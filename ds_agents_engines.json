@@ -1,0 +1,201 @@
+{
+  "version": 1,
+  "active_profile": "free-proxy",
+  "providers": {
+    "freellmapi": {
+      "name": "freellmapi",
+      "kind": "openai_compatible",
+      "base_url": "http://127.0.0.1:3001/v1",
+      "base_url_env": "FREELLMAPI_BASE_URL",
+      "api_key_env": "FREELLMAPI_API_KEY",
+      "models_endpoint": true,
+      "model_preferences": {"cheap": ["auto"], "strong": ["auto"], "frontier": ["auto"], "judge": ["auto"]},
+      "rpm_limit": 100,
+      "timeout_s": 180,
+      "quota_wait_s": 120,
+      "notes": "local FreeLLMAPI proxy (the ARGUS default); every tier asks for 'auto' so the proxy keeps failing over between free models"
+    },
+    "anthropic": {
+      "name": "anthropic",
+      "kind": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "base_url_env": "ANTHROPIC_BASE_URL",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "models_endpoint": false,
+      "known_models": ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+      "supports_temperature": false,
+      "default_max_tokens": 16000,
+      "extra_body": {"cache_control": {"type": "ephemeral"}},
+      "timeout_s": 600,
+      "retry_after_cap_s": 60,
+      "notes": "native Messages API (official anthropic SDK): effort per engine, automatic prompt caching, refusal fallbacks on Opus/Sonnet/Fable engines; temperature is never sent"
+    },
+    "openai": {
+      "name": "openai",
+      "kind": "openai_compatible",
+      "base_url": "https://api.openai.com/v1",
+      "api_key_env": "OPENAI_API_KEY",
+      "supports_json_mode": true,
+      "token_param": "max_completion_tokens",
+      "timeout_s": 300
+    },
+    "gemini": {
+      "name": "gemini",
+      "kind": "openai_compatible",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+      "api_key_env": "GEMINI_API_KEY",
+      "timeout_s": 300,
+      "notes": "Gemini's OpenAI-compatible (beta) layer; a judge of another family than Claude writers"
+    },
+    "openrouter": {
+      "name": "openrouter",
+      "kind": "openai_compatible",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "headers": {"X-Title": "DS Agents"},
+      "timeout_s": 300
+    },
+    "groq": {
+      "name": "groq",
+      "kind": "openai_compatible",
+      "base_url": "https://api.groq.com/openai/v1",
+      "api_key_env": "GROQ_API_KEY",
+      "supports_json_mode": true,
+      "rpm_limit": 25
+    },
+    "ollama": {
+      "name": "ollama",
+      "kind": "openai_compatible",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "base_url_env": "OLLAMA_BASE_URL",
+      "supports_json_mode": true,
+      "timeout_s": 600
+    },
+    "lmstudio": {
+      "name": "lmstudio",
+      "kind": "openai_compatible",
+      "base_url": "http://127.0.0.1:1234/v1",
+      "timeout_s": 600
+    },
+    "noetrix": {
+      "name": "noetrix",
+      "kind": "noetrix",
+      "base_url": "http://127.0.0.1:8051",
+      "base_url_env": "NOETRIX_BASE_URL",
+      "api_key_env": "RAG_API_TOKEN",
+      "api_key_optional": true,
+      "models_endpoint": false,
+      "known_models": ["default"],
+      "timeout_s": 180,
+      "notes": "the owner's course-vault RAG (query API :8051). As a provider: /query writes a grounded, cited answer with Noetrix's own generator ('default' or a configured '<alias>[/<model>]'). As grounding: /search or /evidence_pack evidence injected before any role's call."
+    }
+  },
+  "profiles": {
+    "free-proxy": {
+      "name": "free-proxy",
+      "description": "FreeLLMAPI for every tier (zero cost; quality varies with what the proxy routes to)",
+      "tiers": {
+        "cheap": {"provider": "freellmapi", "model_from_preferences": "cheap"},
+        "strong": {"provider": "freellmapi", "model_from_preferences": "strong"},
+        "frontier": {"provider": "freellmapi", "model_from_preferences": "frontier"},
+        "judge": {"provider": "freellmapi", "model_from_preferences": "judge"}
+      }
+    },
+    "claude-max": {
+      "name": "claude-max",
+      "description": "Claude for every tier: Haiku 5.5 routes and extracts, Sonnet 5.5 works, Opus 5.5 plans and judges",
+      "tiers": {
+        "cheap": {"provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low"},
+        "strong": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                   "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "frontier": {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high",
+                     "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "judge": {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high",
+                  "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}}
+      },
+      "roles": {
+        "intake.classify": {"primary": {"provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low"},
+                            "fallbacks": [{"provider": "freellmapi", "model_from_preferences": "cheap"}],
+                            "on_exhausted": "degrade"}
+      }
+    },
+    "claude-fable": {
+      "name": "claude-fable",
+      "description": "claude-max with Fable 5.1 for frontier planning and judging (T3 projects; most capable, priciest)",
+      "tiers": {
+        "cheap": {"provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low"},
+        "strong": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                   "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "frontier": {"provider": "anthropic", "model": "claude-fable-5-1", "effort": "high",
+                     "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "judge": {"provider": "anthropic", "model": "claude-fable-5-1", "effort": "high",
+                  "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}}
+      }
+    },
+    "hybrid": {
+      "name": "hybrid",
+      "description": "Free proxy for cheap roles, Claude for work and plans, Gemini as a judge of another family",
+      "tiers": {
+        "cheap": {"provider": "freellmapi", "model_from_preferences": "cheap"},
+        "strong": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                   "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "frontier": {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high",
+                     "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "judge": {"provider": "gemini", "model": null}
+      },
+      "roles": {
+        "review.critique": {"primary": {"provider": "gemini", "model": null},
+                            "fallbacks": [{"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high"}],
+                            "on_exhausted": "degrade"}
+      }
+    },
+    "hybrid+noetrix": {
+      "name": "hybrid+noetrix",
+      "description": "hybrid, with the owner's Noetrix vault grounding synthesis, method choice and quick answers",
+      "tiers": {
+        "cheap": {"provider": "freellmapi", "model_from_preferences": "cheap"},
+        "strong": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                   "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "frontier": {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high",
+                     "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "judge": {"provider": "gemini", "model": null}
+      },
+      "roles": {
+        "knowledge.synthesize": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                             "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                                 "grounding": {"mode": "search", "preset": "synthesis", "top_k": 8, "include_text": 900}},
+        "method.select": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                      "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                          "grounding": {"mode": "search", "preset": "concept", "top_k": 6}},
+        "chat.answer": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                    "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                        "grounding": {"mode": "search", "top_k": 6, "include_text": 700}},
+        "code.write": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                   "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                       "grounding": {"mode": "search", "preset": "code", "top_k": 5, "include_text": 1200}}
+      }
+    },
+    "local-ollama": {
+      "name": "local-ollama",
+      "description": "Ollama for every tier (choose its models with /engines tier)",
+      "tiers": {
+        "cheap": {"provider": "ollama", "model": null},
+        "strong": {"provider": "ollama", "model": null},
+        "frontier": {"provider": "ollama", "model": null},
+        "judge": {"provider": "ollama", "model": null}
+      }
+    }
+  },
+  "pricing": {
+    "models": {
+      "anthropic/claude-fable-5-1": {"input_per_mtok": 10.0, "output_per_mtok": 50.0, "cache_read_per_mtok": 0.25,
+                                     "prices_as_of": "2026-10-06", "notes": "Claude API reference cache; verify before budgeting"},
+      "anthropic/claude-opus-5-5": {"input_per_mtok": 4.0, "output_per_mtok": 20.0, "cache_read_per_mtok": 0.20,
+                                    "prices_as_of": "2026-10-06", "notes": "fast mode is 2x and not used here"},
+      "anthropic/claude-sonnet-5-5": {"input_per_mtok": 2.0, "output_per_mtok": 10.0, "cache_read_per_mtok": 0.20,
+                                      "prices_as_of": "2026-10-06"},
+      "anthropic/claude-haiku-5-5": {"input_per_mtok": 0.10, "output_per_mtok": 0.50,
+                                     "prices_as_of": "2026-10-06", "notes": "prompts up to 100K tokens; 0.50 / 2.50 beyond"}
+    }
+  }
+}
