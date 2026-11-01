@@ -8,7 +8,8 @@
 > **Where it comes from:** the run's event log ([TRD §Events](TRD.md#events)) and plan revisions
 > ([TRD §Plan IR](TRD.md#plan-ir)), through a pure, deterministic **presence projector**.
 > **Prototype:** [`mockups/agent-studio.html`](mockups/agent-studio.html) plays a scripted A/B-test run alongside a
-> forecast run, using example data.
+> forecast run, using example data. A copy is published, private to the owner, at
+> (private link removed).
 
 ---
 
