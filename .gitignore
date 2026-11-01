@@ -1,0 +1,25 @@
+# secrets and local overrides
+.env
+.env.*
+!.env.example
+ds_agents_engines.local.json
+
+# python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# local state (the real data lives under DS_AGENTS_HOME, never in the repo)
+*.sqlite
+*.sqlite-journal
+*.duckdb
+logs/
+tools/bin/
+.DS_Store

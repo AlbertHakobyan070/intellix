@@ -1,0 +1,475 @@
+<title>DS Agents Console</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;1,9..144,400&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a ledger desk — four phone-width Mini App screens of one A/B-test run, laid side by side on paper.
+   Tokens are the arsenal web-ui kit's: "ledger" (light) and the Noetrix "Tokyo Night" theme (dark). */
+:root {
+  --ground: #F2ECDF; --panel: #FAF6ED; --panel-2: #EDE5D4; --sunk: #E7DECB;
+  --line: #D6CAB4; --line-soft: #E4DAC7;
+  --ink: #2E2619; --ink-dim: #6C6051; --ink-faint: #8E8170;
+  --accent: #B26E10; --accent-soft: rgba(178,110,16,.10); --accent-line: rgba(178,110,16,.40); --on-fill: #FFFFFF;
+  --why: #B26E10; --trap: #AE3A31; --mech: #2F6597; --cost: #54732F;
+  --good: #0CA30C; --warning: #B7790B; --serious: #C4603A; --critical: #D03B3B;
+  --c1: #2B63A8; --c2: #C07A12; --c3: #008C7E;
+  --tg-bar: #FFFFFF; --tg-ink: #1F1F1F; --shadow: 0 1px 2px rgba(46,38,25,.10), 0 12px 32px rgba(46,38,25,.10);
+  --disp: "IBM Plex Sans Condensed", "Arial Narrow", Arial, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --serif: Fraunces, Georgia, "Times New Roman", serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #1A1B26; --panel: #16161E; --panel-2: #24283B; --sunk: #13141C;
+    --line: #2F3549; --line-soft: rgba(47,53,73,.5);
+    --ink: #A9B1D6; --ink-dim: #787C99; --ink-faint: #565C80;
+    --accent: #E0AF68; --accent-soft: rgba(224,175,104,.10); --accent-line: rgba(224,175,104,.34); --on-fill: #15161E;
+    --why: #E0AF68; --trap: #F7768E; --mech: #7AA2F7; --cost: #9ECE6A;
+    --good: #2FBF71; --warning: #E0AF68; --serious: #FF9E64; --critical: #F7768E;
+    --c1: #5A86D8; --c2: #C08026; --c3: #1FA08A;
+    --tg-bar: #212121; --tg-ink: #ECECEC; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #1A1B26; --panel: #16161E; --panel-2: #24283B; --sunk: #13141C;
+  --line: #2F3549; --line-soft: rgba(47,53,73,.5);
+  --ink: #A9B1D6; --ink-dim: #787C99; --ink-faint: #565C80;
+  --accent: #E0AF68; --accent-soft: rgba(224,175,104,.10); --accent-line: rgba(224,175,104,.34); --on-fill: #15161E;
+  --why: #E0AF68; --trap: #F7768E; --mech: #7AA2F7; --cost: #9ECE6A;
+  --good: #2FBF71; --warning: #E0AF68; --serious: #FF9E64; --critical: #F7768E;
+  --c1: #5A86D8; --c2: #C08026; --c3: #1FA08A;
+  --tg-bar: #212121; --tg-ink: #ECECEC; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { background: var(--ground); color: var(--ink); font: 400 15px/1.55 var(--body); }
+.page { max-width: 1560px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.masthead { display: grid; gap: 6px; max-width: 72ch; margin-bottom: 26px; }
+.kicker { font: 600 10.5px/1 var(--body); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-dim); }
+.masthead h1 { font: 600 clamp(28px, 4vw, 42px)/1.05 var(--disp); letter-spacing: -.015em; margin: 0; text-wrap: balance; }
+.masthead p { margin: 0; color: var(--ink-dim); }
+.rail-note { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.tag { font: 500 12px/1 var(--mono); padding: 6px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-dim); background: var(--panel); }
+
+.frames { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.phone { width: 360px; max-width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 26px;
+  box-shadow: var(--shadow); overflow: hidden; position: relative; display: flex; flex-direction: column; }
+.phone-cap { font: 600 11px/1 var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-dim); margin: 0 0 10px 6px; }
+.frame-wrap { display: grid; max-width: 100%; }
+.tgbar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--tg-bar); color: var(--tg-ink);
+  font: 500 14px/1 var(--body); border-bottom: 1px solid var(--line); }
+.tgbar .x { margin-left: auto; opacity: .7; }
+.tgbar .back { font-size: 18px; line-height: 1; opacity: .8; }
+.app { padding: 16px; display: grid; gap: 16px; }
+.crumbs { font: 500 12px/1.2 var(--body); color: var(--ink-dim); display: flex; gap: 6px; }
+.crumbs b { color: var(--ink); font-weight: 600; }
+h2 { font: 600 23px/1.12 var(--disp); margin: 4px 0 0; letter-spacing: -.01em; text-wrap: balance; }
+h3 { font: 600 15px/1.25 var(--disp); margin: 0; letter-spacing: .01em; }
+.muted { color: var(--ink-dim); }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sec { display: grid; gap: 10px; }
+.sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.card { background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
+.card.gate { background: var(--accent-soft); border-color: var(--accent-line); }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.spacer { margin-left: auto; }
+.status { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--body); padding: 5px 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+.status i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.status[data-s="good"] i { background: var(--good); }
+.status[data-s="warning"] i { background: var(--warning); box-shadow: 0 0 0 3px var(--accent-soft); }
+.status[data-s="serious"] i { background: var(--serious); transform: rotate(45deg); border-radius: 1px; }
+.status[data-s="idle"] i { background: transparent; border: 1.5px solid var(--ink-faint); }
+.chip { font: 500 11.5px/1 var(--mono); padding: 4px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--ink-dim); background: var(--panel); }
+.chip.why { color: var(--why); border-color: var(--accent-line); }
+.chip.mech { color: var(--mech); }
+.chip.cost { color: var(--cost); }
+
+/* meters */
+.meter { display: grid; gap: 5px; }
+.meter-top { display: flex; justify-content: space-between; gap: 8px; font: 500 12.5px/1.2 var(--body); }
+.bar { position: relative; height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
+.bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 4px; }
+.bar .resv { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--accent-line) 0 3px, transparent 3px 6px); }
+.bar .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.bar .tick.p80 { background: var(--ink-faint); }
+.meter-foot { font: 400 11.5px/1.3 var(--mono); color: var(--ink-dim); }
+
+/* KPI tiles */
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.kpi { border: 1px solid var(--line-soft); border-radius: 8px; padding: 9px; display: grid; gap: 2px; background: var(--panel); }
+.kpi-v { font: 600 21px/1.05 var(--disp); font-variant-numeric: tabular-nums; }
+.kpi-k { font: 500 11px/1.2 var(--body); color: var(--ink-dim); }
+
+/* steps */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.steps li { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.steps li:last-child { border-bottom: 0; }
+.dot { width: 14px; height: 14px; border-radius: 50%; margin-top: 3px; border: 2px solid var(--ink-faint); }
+.dot.done { background: var(--good); border-color: var(--good); }
+.dot.run { border-color: var(--accent); background: conic-gradient(var(--accent) 0 62%, transparent 62% 100%); }
+.dot.gate { border-color: var(--why); border-radius: 3px; }
+.steps .t { font: 500 14px/1.3 var(--body); }
+.steps .s { font: 400 12px/1.35 var(--mono); color: var(--ink-dim); }
+.steps .d { font: 500 12px/1.3 var(--mono); color: var(--ink-dim); white-space: nowrap; }
+.depth { font: 600 10px/1 var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); padding-top: 8px; }
+
+/* timeline */
+.timeline { font: 400 11.5px/1.6 var(--mono); color: var(--ink-dim); white-space: pre; margin: 0; padding: 10px; background: var(--sunk); border-radius: 6px; overflow-x: auto; }
+.timeline span { color: var(--ink); }
+
+/* callouts */
+.callout { border-left: 3px solid var(--why); background: var(--panel-2); padding: 10px 12px; border-radius: 0 6px 6px 0; display: grid; gap: 6px; }
+.callout.trap { border-left-color: var(--trap); }
+.callout.mech { border-left-color: var(--mech); }
+.callout h4 { margin: 0; font: 600 10.5px/1 var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--why); }
+.callout.trap h4 { color: var(--trap); }
+.callout.mech h4 { color: var(--mech); }
+dl.kv { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 13px; }
+dl.kv dt { color: var(--ink-dim); }
+dl.kv dd { margin: 0; font-family: var(--mono); font-size: 12.5px; }
+
+/* segmented control */
+.seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { flex: 1; font: 500 12.5px/1.2 var(--body); padding: 8px 6px; background: var(--panel); color: var(--ink-dim); border: 0; border-right: 1px solid var(--line); cursor: pointer; }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-fill); font-weight: 600; }
+.seg button:focus-visible, .num:focus-visible, .cite:focus-visible, .btn:focus-visible, .mainbtn:focus-visible { outline: 2px solid var(--mech); outline-offset: 2px; }
+
+/* Telegram MainButton */
+.mainbtn { position: static; padding: 12px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.mainbtn button { font: 600 15px/1 var(--body); padding: 14px; border-radius: 10px; border: 0; background: var(--accent); color: var(--on-fill); cursor: pointer; }
+.mainbtn .sub { background: transparent; color: var(--accent); border: 1px solid var(--accent-line); padding: 11px; }
+.btn { font: 600 13px/1 var(--body); padding: 9px 12px; border-radius: 6px; border: 1px solid var(--accent-line); background: var(--panel); color: var(--accent); cursor: pointer; }
+
+/* report */
+.tldr { font: 500 16px/1.45 var(--body); }
+.num { font: 600 15px/1 var(--mono); color: var(--ink); background: var(--accent-soft); border: 0; border-bottom: 1.5px dotted var(--accent); padding: 1px 3px; border-radius: 3px; cursor: pointer; }
+.cite { font: 600 12px/1 var(--mono); color: var(--accent); background: none; border: 0; border-bottom: 1px dotted var(--accent); cursor: pointer; padding: 0 1px; }
+.pop { position: absolute; left: 16px; right: 16px; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; box-shadow: var(--shadow); display: grid; gap: 8px; }
+.pop q { font: italic 400 14px/1.5 var(--serif); color: var(--ink); quotes: "“" "”"; }
+.pop pre { margin: 0; font: 400 11.5px/1.5 var(--mono); background: var(--sunk); padding: 8px; border-radius: 5px; overflow-x: auto; white-space: pre; }
+.pop .close { justify-self: end; font: 600 12px/1 var(--body); background: none; border: 0; color: var(--ink-dim); cursor: pointer; }
+.chart { display: grid; gap: 6px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.toggle { font: 500 12px/1 var(--body); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 5px 9px; color: var(--ink-dim); cursor: pointer; }
+table.data { width: 100%; border-collapse: collapse; font: 400 12.5px/1.4 var(--mono); }
+table.data th, table.data td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line-soft); }
+table.data th { font: 600 11px/1.2 var(--body); color: var(--ink-dim); text-transform: uppercase; letter-spacing: .08em; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--panel); font: 500 11.5px/1.4 var(--mono); padding: 6px 8px; border-radius: 5px; white-space: nowrap; z-index: 4; }
+ul.lim { margin: 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 4px; }
+.foot { margin-top: 30px; font: 400 12.5px/1.5 var(--body); color: var(--ink-dim); max-width: 80ch; }
+@media (max-width: 420px) { .phone { border-radius: 18px; } .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="page">
+  <header class="masthead">
+    <span class="kicker">Design reference · milestone M7</span>
+    <h1>DS Agents Console</h1>
+    <p>Four screens of the Telegram Mini App during one real-shaped run: an A/B test on a new checkout page. Every number is tappable and opens the cell that computed it or the source that supports it. Example data.</p>
+    <div class="rail-note"><span class="tag">arsenal web-ui kit · ledger</span><span class="tag">Noetrix theme · Tokyo Night (dark)</span><span class="tag">validated chart palette --c1…--c8</span></div>
+  </header>
+
+  <div class="frames">
+    <!-- 1 HOME -->
+    <div class="frame-wrap">
+      <p class="phone-cap">1 · Home</p>
+      <section class="phone" aria-label="Home screen">
+        <div class="tgbar"><span>DS Agents</span><span class="x" aria-hidden="true">✕</span></div>
+        <div class="app">
+          <div class="crumbs"><b>DS Agents</b></div>
+          <div class="sec">
+            <div class="sec-head"><span class="kicker">Needs you</span><span class="chip why">1 gate</span></div>
+            <div class="card gate">
+              <div class="row"><span class="status" data-s="serious"><i></i>Plan waiting for you</span><span class="chip">T2</span></div>
+              <h3>Weekly demand forecast, 12 stores</h3>
+              <div class="mono muted" style="font-size:12px">ts.forecast_univariate · ~$1.80 · ~38 min (prior)</div>
+              <div><button class="btn" type="button">Review plan</button></div>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="kicker">Running</span></div>
+            <div class="card">
+              <div class="row"><span class="status" data-s="warning"><i></i>Running · step 4 of 7</span><span class="chip">T2</span></div>
+              <h3>Did the new checkout lift conversion?</h3>
+              <div class="meter">
+                <div class="meter-top"><span>ETA ~5 min</span><span class="mono muted">p80 9 min</span></div>
+                <div class="bar" aria-label="ETA band"><span class="fill" style="width:55%"></span><span class="tick" style="left:72%"></span><span class="tick p80" style="left:88%"></span></div>
+                <div class="meter-foot">from 9 past runs of these steps</div>
+              </div>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="kicker">Today</span></div>
+            <div class="kpis">
+              <div class="kpi"><span class="kpi-v mono">$0.61</span><span class="kpi-k">spend of $5.00</span></div>
+              <div class="kpi"><span class="kpi-v mono">3</span><span class="kpi-k">runs</span></div>
+              <div class="kpi"><span class="kpi-v mono">1m 40s</span><span class="kpi-k">median gate wait</span></div>
+            </div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="kicker">Health</span></div>
+            <div class="row">
+              <span class="status" data-s="good"><i></i>Bot</span>
+              <span class="status" data-s="good"><i></i>Postgres</span>
+              <span class="status" data-s="good"><i></i>Kernels 2/4</span>
+              <span class="status" data-s="good"><i></i>Noetrix 0.32</span>
+              <span class="status" data-s="warning"><i></i>ARGUS busy</span>
+              <span class="status" data-s="good"><i></i>Tunnel</span>
+            </div>
+          </div>
+        </div>
+        <div class="mainbtn"><button type="button">New request</button></div>
+      </section>
+    </div>
+
+    <!-- 2 RUN -->
+    <div class="frame-wrap">
+      <p class="phone-cap">2 · Run</p>
+      <section class="phone" aria-label="Run screen">
+        <div class="tgbar"><span class="back" aria-hidden="true">‹</span><span>DS Agents</span><span class="x" aria-hidden="true">✕</span></div>
+        <div class="app">
+          <div class="crumbs">Runs › <b>checkout_ab</b></div>
+          <div>
+            <span class="kicker">Run · T2 · checkout_ab</span>
+            <h2>Did the new checkout lift conversion?</h2>
+          </div>
+          <div class="row"><span class="status" data-s="warning"><i></i>Running · step 4 of 7</span><span class="chip mech">claude-max</span><span class="chip">cloud_ok</span></div>
+          <div class="meter">
+            <div class="meter-top"><span>ETA ~5 min left</span><span class="mono muted">p50 11 · p80 15 min total</span></div>
+            <div class="bar"><span class="fill" style="width:55%"></span><span class="tick" style="left:72%"></span><span class="tick p80" style="left:88%"></span></div>
+            <div class="meter-foot">elapsed 6 min · from 9 past runs · waiting for you: 1m 12s</div>
+          </div>
+          <div class="meter">
+            <div class="meter-top"><span>Budget</span><span class="mono">$0.42 <span class="muted">+ $0.18 reserved / $3.00</span></span></div>
+            <div class="bar"><span class="fill" style="width:14%;background:var(--cost)"></span><span class="resv" style="left:14%;width:6%"></span></div>
+          </div>
+          <div class="kpis">
+            <div class="kpi"><span class="kpi-v mono">3/7</span><span class="kpi-k">steps done</span></div>
+            <div class="kpi"><span class="kpi-v mono">6·1·0</span><span class="kpi-k">checks pass·warn·fail</span></div>
+            <div class="kpi"><span class="kpi-v mono">14</span><span class="kpi-k">LLM calls</span></div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="kicker">Plan</span><span class="chip">rev 1 · locked</span></div>
+            <ol class="steps">
+              <li class="depth" style="display:block;border:0;padding:0">Depth 1</li>
+              <li><span class="dot done"></span><div><div class="t">Profile the experiment data</div><div class="s">eda.profile · profiler · outcome-blind</div></div><span class="d">41 s</span></li>
+              <li class="depth" style="display:block;border:0;padding:0">Depth 2</li>
+              <li><span class="dot done"></span><div><div class="t">Sample-ratio mismatch check</div><div class="s">χ² = 0.005, p = 0.94 · stat.srm_pass</div></div><span class="d">8 s</span></li>
+              <li><span class="dot done"></span><div><div class="t">Choose the test (decision table)</div><div class="s">st.test_selector row 7 → two-proportion z</div></div><span class="d">0 s</span></li>
+              <li class="depth" style="display:block;border:0;padding:0">Depth 3</li>
+              <li><span class="dot run"></span><div><div class="t">Primary test: conversion</div><div class="s">analyst · statistics desk · sonnet-5.5</div></div><span class="d">2m 10s</span></li>
+              <li><span class="dot"></span><div><div class="t">Guardrails: AOV, bounce (Holm)</div><div class="s">waits for: primary test</div></div><span class="d">~2 min</span></li>
+              <li class="depth" style="display:block;border:0;padding:0">Depth 4</li>
+              <li><span class="dot"></span><div><div class="t">Critic: results and grounding</div><div class="s">critic · gemini (other family)</div></div><span class="d">~1 min</span></li>
+              <li><span class="dot gate"></span><div><div class="t">Decision memo</div><div class="s">reporter · report gate if critic degrades</div></div><span class="d">~1 min</span></li>
+            </ol>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="kicker">Live events</span><span class="muted mono" style="font-size:11px">seq 214</span></div>
+            <pre class="timeline"><span>10:22:31</span> step.started   s4.test (attempt 1)
+<span>10:22:33</span> llm.call       code.write sonnet-5.5 2.1k→640 tok $0.011
+<span>10:22:41</span> sandbox.exec   ds-py · cell 4 · 2.1 s · 3 outputs
+<span>10:22:42</span> check.pass     stat.effect_ci_present</pre>
+          </div>
+        </div>
+        <div class="mainbtn"><button type="button" class="sub">Cancel run (drains the current step)</button></div>
+      </section>
+    </div>
+
+    <!-- 3 PLAN GATE -->
+    <div class="frame-wrap">
+      <p class="phone-cap">3 · Plan gate</p>
+      <section class="phone" aria-label="Plan gate screen">
+        <div class="tgbar"><span class="back" aria-hidden="true">‹</span><span>DS Agents</span><span class="x" aria-hidden="true">✕</span></div>
+        <div class="app">
+          <div class="crumbs">checkout_ab › <b>Plan</b></div>
+          <div>
+            <span class="kicker">Plan gate · revision 1</span>
+            <h2>Approve the analysis plan</h2>
+          </div>
+          <div class="callout">
+            <h4>Pre-registration · locked on approve</h4>
+            <dl class="kv">
+              <dt>Primary metric</dt><dd>conversion_rate</dd>
+              <dt>Hypothesis</dt><dd>H1: B ≠ A, two-sided</dd>
+              <dt>α</dt><dd>0.05</dd>
+              <dt>Guardrails</dt><dd>aov, bounce_rate · Holm</dd>
+              <dt>Stop rule</dt><dd>fixed horizon (no peeking)</dd>
+              <dt>Baseline</dt><dd>naive difference</dd>
+            </dl>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><h3>Test for the primary metric</h3></div>
+            <div class="seg" role="group" aria-label="Test choice">
+              <button type="button" aria-pressed="true" id="seg-z">Two-prop. z</button>
+              <button type="button" aria-pressed="false" id="seg-fisher">Fisher exact</button>
+              <button type="button" aria-pressed="false" id="seg-bayes">Bayesian</button>
+            </div>
+            <p class="muted" style="margin:0;font-size:12.5px" id="seg-rule">Table <span class="mono">st.test_selector</span> row 7: binary outcome, two independent groups, every expected count ≥ 5. Interval: Newcombe. Effect: risk difference.</p>
+          </div>
+          <div class="callout mech">
+            <h4>Side effects</h4>
+            <div style="font-size:13.5px">L0–L1 only: reads the project data, writes the workspace. No network egress, no external writes.</div>
+          </div>
+          <div class="kpis">
+            <div class="kpi"><span class="kpi-v mono">$1.10</span><span class="kpi-k">estimate (p80 $1.60)</span></div>
+            <div class="kpi"><span class="kpi-v mono">~12 min</span><span class="kpi-k">prior · no past runs</span></div>
+            <div class="kpi"><span class="kpi-v mono">7</span><span class="kpi-k">steps · 4 depths</span></div>
+          </div>
+          <div class="callout">
+            <h4>Critic · plan pass</h4>
+            <div style="font-size:13.5px">SRM check present before testing. Guardrails corrected with Holm within their family. Power 0.82 to detect +0.75 pp at α 0.05 with ≈ 38,750 users per arm.</div>
+          </div>
+        </div>
+        <div class="mainbtn"><button type="button">Approve plan</button><button type="button" class="sub">Edit</button></div>
+      </section>
+    </div>
+
+    <!-- 4 REPORT -->
+    <div class="frame-wrap">
+      <p class="phone-cap">4 · Report · tap-to-verify</p>
+      <section class="phone" aria-label="Report screen" id="report">
+        <div class="tgbar"><span class="back" aria-hidden="true">‹</span><span>DS Agents</span><span class="x" aria-hidden="true">✕</span></div>
+        <div class="app">
+          <div class="crumbs">checkout_ab › <b>Decision memo</b></div>
+          <div>
+            <span class="kicker">Report · reviewed by critic</span>
+            <h2>Ship variant B</h2>
+          </div>
+          <p class="tldr" style="margin:0">B lifts conversion by <button class="num" type="button" data-pop="p-diff">+0.62 pp</button> (95% CI <button class="num" type="button" data-pop="p-ci">0.11 to 1.13</button>), relative <button class="num" type="button" data-pop="p-rel">+4.1%</button>, p = <button class="num" type="button" data-pop="p-p">0.017</button>. Guardrails show no detectable harm. Test choice follows your course notes <button class="cite" type="button" data-pop="p-cite">[2]</button>.</p>
+          <div class="chart">
+            <div class="chart-tools"><h3>Relative change vs A, 95% CI</h3><button class="toggle" type="button" id="tbl-toggle" aria-pressed="false">Table</button></div>
+            <div id="forest-wrap" style="position:relative">
+              <svg id="forest" viewBox="0 0 340 150" role="img" aria-label="Forest plot of relative change for conversion, AOV and bounce rate">
+                <g font-family="IBM Plex Mono, monospace" font-size="10">
+                  <line x1="170" y1="16" x2="170" y2="128" stroke="var(--ink-faint)" stroke-width="1" stroke-dasharray="3 3"/>
+                  <text x="170" y="142" text-anchor="middle" fill="var(--ink-dim)">0%</text>
+                  <text x="98" y="142" text-anchor="middle" fill="var(--ink-dim)">−4%</text>
+                  <text x="242" y="142" text-anchor="middle" fill="var(--ink-dim)">+4%</text>
+                  <line x1="98" y1="128" x2="98" y2="132" stroke="var(--ink-faint)"/><line x1="242" y1="128" x2="242" y2="132" stroke="var(--ink-faint)"/>
+                  <text x="8" y="40" fill="var(--ink)" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600">Conversion</text>
+                  <text x="8" y="52" fill="var(--why)" font-size="9">primary</text>
+                  <text x="8" y="78" fill="var(--ink)" font-family="IBM Plex Sans, sans-serif" font-size="11.5">AOV</text>
+                  <text x="8" y="112" fill="var(--ink)" font-family="IBM Plex Sans, sans-serif" font-size="11.5">Bounce rate</text>
+                </g>
+                <!-- scale: 18 px per 1% around x=170 -->
+                <g class="mark" data-tip="Conversion +4.1% (CI +0.7 to +7.5)">
+                  <line x1="182.6" y1="42" x2="305" y2="42" stroke="var(--c1)" stroke-width="2"/>
+                  <circle cx="243.8" cy="42" r="5" fill="var(--c1)" stroke="var(--panel)" stroke-width="2"/>
+                  <rect x="170" y="30" width="150" height="24" fill="transparent"/>
+                </g>
+                <g class="mark" data-tip="AOV −0.8% (CI −2.9 to +1.3)">
+                  <line x1="117.8" y1="76" x2="193.4" y2="76" stroke="var(--c2)" stroke-width="2"/>
+                  <circle cx="155.6" cy="76" r="5" fill="var(--c2)" stroke="var(--panel)" stroke-width="2"/>
+                  <rect x="110" y="64" width="90" height="24" fill="transparent"/>
+                </g>
+                <g class="mark" data-tip="Bounce rate −1.2% (CI −3.4 to +1.0)">
+                  <line x1="108.8" y1="110" x2="188" y2="110" stroke="var(--c3)" stroke-width="2"/>
+                  <circle cx="148.4" cy="110" r="5" fill="var(--c3)" stroke="var(--panel)" stroke-width="2"/>
+                  <rect x="100" y="98" width="95" height="24" fill="transparent"/>
+                </g>
+              </svg>
+              <div class="tip" id="tip" hidden></div>
+            </div>
+            <table class="data" id="forest-table" hidden>
+              <thead><tr><th>Metric</th><th>Change</th><th>95% CI</th><th>p</th></tr></thead>
+              <tbody>
+                <tr><td>Conversion</td><td>+4.1%</td><td>+0.7 to +7.5</td><td>0.017 (primary)</td></tr>
+                <tr><td>AOV</td><td>−0.8%</td><td>−2.9 to +1.3</td><td>0.92 (Holm)</td></tr>
+                <tr><td>Bounce rate</td><td>−1.2%</td><td>−3.4 to +1.0</td><td>0.58 (Holm)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="callout trap">
+            <h4>Limitations</h4>
+            <ul class="lim">
+              <li>14 days of traffic; weekly seasonality covered twice.</li>
+              <li>Novelty effects cannot be ruled out; a 30-day holdout is suggested.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="pop" id="pop" hidden role="dialog" aria-label="Source of this number"></div>
+        <div class="mainbtn"><button type="button">Send memo to chat</button></div>
+      </section>
+    </div>
+  </div>
+
+  <p class="foot">Built with the arsenal web-ui kit's tokens (ledger light; Noetrix Tokyo Night in dark mode), IBM Plex and Fraunces. The live console runs on vanilla ES modules behind a strict content-security policy; screens and states are specified in <span class="mono">docs/MINIAPP_APP_FLOW.md</span> and <span class="mono">docs/CONSOLE_UX_BRIEF.md</span>.</p>
+</div>
+
+<script>
+(function () {
+  var POPS = {
+    "p-diff": { k: "Computed · cell s4.test · analyst", body: "<pre>diff = p_b - p_a\n     = 0.15739 - 0.15120\n     = 0.00619   (0.62 pp)</pre><div class='mono muted' style='font-size:11.5px'>ds-py@sha256:9e1d… · seed 7341 · checks: stat.effect_ci_present ✓ stat.power_reported ✓</div>" },
+    "p-ci": { k: "Computed · cell s4.test · Newcombe interval", body: "<pre>newcombe(conv_b=6102, n_b=38770,\n         conv_a=5859, n_a=38750)\n→ [0.00110, 0.01128]</pre><div class='mono muted' style='font-size:11.5px'>method chosen by st.test_selector row 7 (MethodChoice art://checkout_ab/…/s3)</div>" },
+    "p-rel": { k: "Computed · cell s4.test", body: "<pre>relative = diff / p_a\n         = 0.00619 / 0.15120\n         = 0.0409</pre>" },
+    "p-p": { k: "Computed · cell s4.test · two-proportion z", body: "<pre>z = diff / se = 0.00619 / 0.00259 = 2.386\np = 2 · (1 − Φ(2.386)) = 0.0171</pre><div class='mono muted' style='font-size:11.5px'>primary metric, pre-registered α 0.05, two-sided; no peeking (fixed horizon)</div>" },
+    "p-cite": { k: "From your notes · Noetrix · authored", body: "<q>For two independent proportions with all expected counts at least five, the two-proportion z-test is adequate; report the difference with a Newcombe interval rather than a Wald interval.</q><div class='mono muted' style='font-size:11.5px'>Applied Statistics · Lecture 9 · p. 14 · chunk verified 10:24</div>" }
+  };
+  var pop = document.getElementById("pop");
+  var report = document.getElementById("report");
+  function closePop() { pop.hidden = true; pop.innerHTML = ""; }
+  document.querySelectorAll("[data-pop]").forEach(function (b) {
+    b.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      var d = POPS[b.getAttribute("data-pop")];
+      if (!d) return;
+      var k = document.createElement("span"); k.className = "kicker"; k.textContent = d.k;
+      var c = document.createElement("button"); c.className = "close"; c.type = "button"; c.textContent = "Close";
+      c.addEventListener("click", closePop);
+      pop.innerHTML = "";
+      pop.appendChild(k);
+      var holder = document.createElement("div"); holder.innerHTML = d.body; pop.appendChild(holder);
+      pop.appendChild(c);
+      var r = b.getBoundingClientRect(), base = report.getBoundingClientRect();
+      pop.style.top = (r.bottom - base.top + 8) + "px";
+      pop.hidden = false;
+      c.focus();
+    });
+  });
+  document.addEventListener("click", function (ev) { if (!pop.hidden && !pop.contains(ev.target)) closePop(); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closePop(); });
+
+  var seg = { "seg-z": "Table st.test_selector row 7: binary outcome, two independent groups, every expected count ≥ 5. Interval: Newcombe. Effect: risk difference.",
+              "seg-fisher": "Alternative: Fisher exact test. The table prefers it when any expected count is below 5; here all are above 5,800, so it changes nothing but cost.",
+              "seg-bayes": "Alternative: Beta-binomial with an expected-loss rule. Choosing it edits the pre-registration and creates revision 2." };
+  Object.keys(seg).forEach(function (id) {
+    var b = document.getElementById(id);
+    b.addEventListener("click", function () {
+      Object.keys(seg).forEach(function (o) { document.getElementById(o).setAttribute("aria-pressed", String(o === id)); });
+      document.getElementById("seg-rule").textContent = seg[id];
+    });
+  });
+
+  var tip = document.getElementById("tip"), wrap = document.getElementById("forest-wrap");
+  document.querySelectorAll("#forest .mark").forEach(function (g) {
+    function show(ev) {
+      tip.textContent = g.getAttribute("data-tip");
+      var w = wrap.getBoundingClientRect();
+      var x = (ev.clientX || (g.getBoundingClientRect().left + 20)) - w.left;
+      var y = (ev.clientY || g.getBoundingClientRect().top) - w.top;
+      tip.style.left = Math.max(0, Math.min(x - 60, w.width - 190)) + "px";
+      tip.style.top = Math.max(0, y - 34) + "px";
+      tip.hidden = false;
+    }
+    g.addEventListener("pointermove", show);
+    g.addEventListener("click", show);
+    g.addEventListener("pointerleave", function () { tip.hidden = true; });
+  });
+  var tbtn = document.getElementById("tbl-toggle");
+  tbtn.addEventListener("click", function () {
+    var on = tbtn.getAttribute("aria-pressed") !== "true";
+    tbtn.setAttribute("aria-pressed", String(on));
+    tbtn.textContent = on ? "Chart" : "Table";
+    document.getElementById("forest-table").hidden = !on;
+    wrap.hidden = on;
+  });
+})();
+</script>

@@ -1,0 +1,265 @@
+---
+id: ts.forecast_univariate
+version: 1.2.0
+title: Univariate forecasting — diagnostics, rolling-origin backtest, statistical baselines, selection, intervals
+area: ts
+status: stable
+tier_min: T1
+desk: analyst.time_series
+match:
+  intents: [forecast, predict_future_values, demand_forecast, sales_forecast]
+  keywords: [forecast, next month, next quarter, horizon, seasonal, trend, time series, arima, ets, demand]
+  data_kinds: [timeseries.univariate, tabular.with_time_index]
+  question_kinds: [empirical]
+params:
+  time_column: {type: column_ref, required: true}
+  value_column: {type: column_ref, required: true}
+  horizon: {type: int, min: 1, required: true, description: "steps ahead at the series' frequency"}
+  freq: {type: string, default: null, description: "pandas offset alias; inferred when null"}
+  season_length: {type: int, min: 1, default: null, description: "inferred from freq and STL when null"}
+  metric: {type: enum, values: [mase, rmsse, smape, mae, rmse], default: mase}
+  interval_levels: {type: "list[float]", default: [0.8, 0.95]}
+  n_backtest_windows: {type: int, min: 3, default: null, description: "rolling origins; default = min(8, floor(n / (2*horizon)))"}
+  allow_foundation_models: {type: bool, default: false, description: "add zero-shot Chronos-2 / TimesFM candidates via Darts (ts.forecast_foundation)"}
+  transform: {type: enum, values: [none, log, box_cox_auto], default: box_cox_auto}
+requires:
+  - {name: series, kind: dataset.tabular, contract: tabular.v1}
+produces:
+  - {name: diagnostics, kind: result.json, schema: ts_diagnostics.v1}
+  - {name: backtest, kind: result.json, schema: ts_backtest.v1}
+  - {name: forecast, kind: table.parquet, deliverable: true}
+  - {name: forecast_report, kind: report.md, deliverable: true}
+preregistration:
+  confirmatory_when: "true"
+  primary_metric: $params.metric
+  horizon: $params.horizon
+  backtest: {scheme: rolling_origin_expanding, n_windows: $steps.backtest_design.backtest_spec.n_windows, step: $params.horizon}
+  baselines: [naive, seasonal_naive, drift, ets_auto, arima_auto]
+  selection_rule: "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model"
+  interval_levels: $params.interval_levels
+  outcome_blind_profile: false
+skills: [ts.diagnostics, ts.forecasting, ml.validation_design]
+steps:
+  - id: diagnostics
+    kind: agent_task
+    agent: analyst
+    desk: time_series
+    skills: [ts.diagnostics]
+    inputs: [{name: series}]
+    outputs: [{name: diagnostics, kind: result.json, schema: ts_diagnostics.v1}, {name: diagnostic_figures, kind: figure.png}]
+    tools: [sandbox.exec.py, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: fc.regular_frequency, args: {max_gap_share: 0.02}, on_fail: gate}
+      - {check: fc.minimum_history, args: {min_seasons: 2, min_points: 3 * $params.horizon}, on_fail: gate}
+      - {check: dq.outlier_share, args: {max_share: 0.05}, on_fail: warn}
+    budget: {usd: 0.15, tokens: 60000, wall_s: 300, tool_calls: 10}
+    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
+    on_exhausted: ask_owner
+    eta_prior: {p50_s: 60, p90_s: 180}
+  - id: backtest_design
+    kind: tool
+    tool: ts.backtest_spec
+    depends_on: [diagnostics]
+    args: {n: $diagnostics.n_points, horizon: $params.horizon, season_length: $diagnostics.season_length, n_windows: $params.n_backtest_windows}
+    outputs: [{name: backtest_spec, kind: spec.json, schema: ts_backtest_spec.v1}]
+    acceptance:
+      - {check: fc.backtest_windows_min, args: {min: 3}, on_fail: gate}
+  - id: baselines
+    kind: agent_task
+    agent: analyst
+    desk: time_series
+    skills: [ts.forecasting]
+    depends_on: [backtest_design]
+    inputs: [{name: series}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}]
+    outputs: [{name: baseline_backtest, kind: result.json, schema: ts_backtest.v1}]
+    tools: [sandbox.exec.py, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: fc.baselines_present, args: {required: [naive, seasonal_naive, drift, ets_auto, arima_auto]}, on_fail: retry}
+      - {check: fc.rolling_origin_used, args: {spec: $steps.backtest_design.backtest_spec}, on_fail: abort}
+      - {check: repro.seeded, on_fail: warn}
+    budget: {usd: 0.25, tokens: 100000, wall_s: 900, tool_calls: 15, sandbox_cpu_s: 900}
+    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
+    on_exhausted: replan
+    eta_prior: {p50_s: 180, p90_s: 480}
+  - id: candidates
+    kind: agent_task
+    agent: analyst
+    desk: time_series
+    skills: [ts.forecasting, {id: ts.foundation, when: "params.allow_foundation_models == true"}]
+    depends_on: [baselines]
+    inputs: [{name: series}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}, {name: baseline_backtest, from: baselines.baseline_backtest}]
+    outputs: [{name: candidate_backtest, kind: result.json, schema: ts_backtest.v1}]
+    tools: [sandbox.exec.py, artifact.write, knowledge.ask]
+    side_effect_max: L1
+    acceptance:
+      - {check: fc.rolling_origin_used, args: {spec: $steps.backtest_design.backtest_spec}, on_fail: abort}
+      - {check: fc.same_windows_as_baselines, on_fail: retry}
+    budget: {usd: 0.35, tokens: 120000, wall_s: 1200, tool_calls: 15, sandbox_cpu_s: 1500}
+    retry: {max_attempts: 1, on: [transient, acceptance_failed], fresh_context: true}
+    on_exhausted: degrade:baselines_only
+    eta_prior: {p50_s: 240, p90_s: 700}
+  - id: select
+    kind: tool
+    tool: ts.select_by_backtest
+    depends_on: [candidates]
+    args: {backtests: [$steps.baselines.baseline_backtest, $steps.candidates.candidate_backtest], metric: $params.metric, rule: simplest_within_one_se}
+    outputs: [{name: model_choice, kind: method_choice.json, schema: method_choice.v1}]
+    acceptance:
+      - {check: fc.beats_seasonal_naive, args: {metric: $params.metric}, on_fail: gate}
+  - id: forecast
+    kind: agent_task
+    agent: analyst
+    desk: time_series
+    skills: [ts.forecasting]
+    depends_on: [select]
+    inputs: [{name: series}, {name: model_choice, from: select.model_choice}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}]
+    outputs: [{name: forecast, kind: table.parquet}, {name: residual_checks, kind: result.json}, {name: forecast_figure, kind: figure.png}]
+    tools: [sandbox.exec.py, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: fc.residual_autocorrelation, args: {test: ljung_box, lags: 2 * $diagnostics.season_length, alpha: 0.05}, on_fail: warn}
+      - {check: fc.interval_coverage, args: {levels: $params.interval_levels, tolerance: 0.1}, on_fail: warn}
+      - {check: fc.horizon_matches, args: {horizon: $params.horizon}, on_fail: retry}
+      - {check: repro.seeded, on_fail: warn}
+      - {check: critic, rubric: skills/ts.forecasting/rubrics/forecast.v1.md, min_score: 0.7, blocking: false}
+    budget: {usd: 0.20, tokens: 80000, wall_s: 600, tool_calls: 10}
+    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
+    on_exhausted: replan
+    eta_prior: {p50_s: 90, p90_s: 240}
+  - id: report
+    kind: agent_task
+    agent: reporter
+    depends_on: [forecast]
+    inputs: [{name: forecast, from: forecast.forecast}, {name: residual_checks, from: forecast.residual_checks}, {name: model_choice, from: select.model_choice}, {name: baseline_backtest, from: baselines.baseline_backtest}, {name: candidate_backtest, from: candidates.candidate_backtest, optional: true}, {name: diagnostics, from: diagnostics.diagnostics}]
+    outputs: [{name: forecast_report, kind: report.md}]
+    tools: [artifact.read, evidence.lookup, report.render]
+    side_effect_max: L1
+    acceptance:
+      - {check: report.numbers_traced, on_fail: retry}
+      - {check: report.limitations_present, on_fail: retry}
+      - {check: report.prereg_adherence, on_fail: gate}
+    budget: {usd: 0.15, tokens: 50000, wall_s: 240, tool_calls: 6}
+    retry: {max_attempts: 2, on: [acceptance_failed], fresh_context: true}
+    on_exhausted: ask_owner
+    eta_prior: {p50_s: 60, p90_s: 150}
+budgets:
+  T1: {usd: 0.40, wall_s: 900}
+  T2: {usd: 1.50, wall_s: 3600}
+eta_priors:
+  diagnostics: {p50_s: 60, p90_s: 180}
+  baselines: {p50_s: 180, p90_s: 480}
+  candidates: {p50_s: 240, p90_s: 700}
+  forecast: {p50_s: 90, p90_s: 240}
+  report: {p50_s: 60, p90_s: 150}
+knowledge:
+  noetrix_queries: ["rolling origin time series cross-validation", "seasonal naive benchmark MASE", "ETS ARIMA model selection", "Ljung-Box residual autocorrelation", "prediction interval coverage forecast"]
+  argus: never
+goldens: [goldens/ts_ar1_seasonal_known_future.yaml, goldens/ts_nonstationary_trap.yaml, goldens/ts_random_walk_no_signal.yaml, goldens/ts_short_history_gate.yaml]
+changelog:
+  - {version: 1.2.0, date: 2026-11-01, note: "pre-registered backtest and selection rule, foundation-model option behind a flag, interval coverage check"}
+---
+
+# Univariate forecasting
+
+## Purpose
+
+Forecast one series `horizon` steps ahead with honest uncertainty, choosing the
+model by a **pre-registered rolling-origin backtest** against strong simple
+baselines. Most series are won or tied by seasonal naive, ETS or ARIMA
+(Makridakis, Spiliotis & Assimakopoulos 2020, M4); the cookbook's job is to
+prove whether anything beats them on this series, not to assume it.
+
+## When to use, when not
+
+One series (or a handful run independently), no or few exogenous drivers. Use
+`ts.forecast_ml` for many related series or rich exogenous features,
+`ts.forecast_hierarchical` when the series add up (regions → country) and the
+forecasts must reconcile, `ts.anomaly_detection` when the question is "is this
+point unusual", `ts.diagnostics` alone when the owner only wants to understand
+the series.
+
+## Procedure
+
+### `diagnostics`
+
+Infer the frequency and fill gaps explicitly (never silently); count missing
+and duplicated timestamps; STL decomposition to read trend and seasonality
+(Cleveland et al. 1990); ADF and KPSS together to classify stationarity (both
+agree → clear; disagree → difference-stationary vs trend-stationary; Kwiatkowski
+et al. 1992); ACF/PACF; robust outlier scan on the remainder; a Box-Cox lambda
+estimate (Guerrero 1993). Gate when more than 2 % of the timestamps are gaps or
+when the history holds fewer than two full seasons or 3× the horizon: a forecast
+from that is a guess and the owner should say so explicitly.
+
+### `backtest_design`
+
+Rolling-origin evaluation with an expanding window (Tashman 2000; Hyndman &
+Athanasopoulos 2021 §5.10): `n_windows` origins, each forecasting `horizon`
+steps, stepping by `horizon`. Default `n_windows = min(8, floor(n / (2·horizon)))`,
+at least 3. The spec (origins, horizon, metric) enters the pre-registration before
+any model is fitted.
+
+### `baselines`
+
+StatsForecast: `Naive`, `SeasonalNaive`, `RandomWalkWithDrift`, `AutoETS`,
+`AutoARIMA` (Hyndman & Khandakar 2008 for the ARIMA search), all on the same
+origins, with the pre-registered metric. MASE (Hyndman & Koehler 2006) is the
+default because it is scale-free and reads directly as "× the in-sample seasonal
+naive error": below 1 beats the naive benchmark.
+
+### `candidates`
+
+Theta (Assimakopoulos & Nikolopoulos 2000), MSTL + ETS for multiple
+seasonalities, and the ensemble mean of the top baselines (simple combinations
+are hard to beat; Makridakis et al. 2020). With `allow_foundation_models`, add
+zero-shot Chronos-2 and TimesFM 2.5 through Darts' foundation-model wrappers,
+evaluated on exactly the same origins; they are candidates, never defaults. Every
+candidate is backtested on the baselines' windows (`fc.same_windows_as_baselines`).
+
+### `select`
+
+Deterministic: the lowest mean metric across origins; if the best and a simpler
+model differ by less than one standard error of the paired per-origin
+differences, the simpler model wins (the pre-registered rule). If nothing beats
+seasonal naive, the step **gates**: the owner is told the series has no
+forecastable structure beyond seasonality at this horizon, and the seasonal
+naive forecast with intervals is offered as the deliverable.
+
+### `forecast`
+
+Refit the chosen model on the full history; produce point forecasts and
+prediction intervals at `interval_levels` (model-based, or conformalised from the
+backtest errors when the model has none); check residuals with Ljung-Box at
+2 × season lags (Ljung & Box 1978) and the empirical coverage of the intervals on
+the backtest (within ±10 points of nominal, else widen by conformal scaling and
+say so). Plot history, fit, forecast and intervals.
+
+### `report`
+
+Decision first ("next quarter's demand: 12.4k units, 80 % interval 11.1–13.8k"),
+then the model and why it won, the backtest table with all baselines, residual
+and coverage checks, and limitations (structural breaks, short history, regime
+changes the backtest did not cover).
+
+## Interpretation language
+
+Intervals are the result; the point forecast is their centre. "The 80 % interval
+covered 76 % of backtest origins; the 95 % interval 93 %." Report MASE against
+seasonal naive: "0.72 — a 28 % reduction in error over repeating last year."
+
+## Pitfalls
+
+Random-split cross-validation on a series; selecting the model on in-sample fit;
+one origin only; differencing away a seasonality the model handles; reporting
+only point forecasts; trusting a foundation model's zero-shot number without a
+backtest; filling gaps with zeros for a count series that was simply not recorded.
+
+## References
+
+Hyndman & Athanasopoulos 2021 *FPP3* (ch. 3, 5, 8, 9) · Hyndman & Koehler 2006
+(MASE) · Hyndman & Khandakar 2008 · Tashman 2000 · Bergmeir & Benítez 2012 ·
+Makridakis, Spiliotis & Assimakopoulos 2020 (M4) · Cleveland et al. 1990 (STL) ·
+Kwiatkowski, Phillips, Schmidt & Shin 1992 · Ljung & Box 1978 · Guerrero 1993 ·
+Assimakopoulos & Nikolopoulos 2000.

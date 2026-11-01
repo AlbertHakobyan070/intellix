@@ -1,0 +1,186 @@
+import json
+
+import pytest
+from pydantic import ValidationError
+
+from ds_agents.engines import registry, roles
+from ds_agents.engines.registry import EngineConfigError
+from ds_agents.engines.schema import EnginesConfig, ProviderSpec, RoleBinding
+
+from .conftest import SHIPPED, TEST_CONFIG
+
+
+def test_role_tables_are_consistent():
+    assert set(roles.ROLE_TIERS) == set(roles.ROLES)
+    assert roles.JSON_ROLES <= set(roles.ROLES)
+    assert set(roles.DEGRADABLE_ROLES) <= set(roles.ROLES)
+    assert roles.SKIPPABLE_ROLES <= set(roles.ROLES)
+    assert roles.MUST_RAISE_ROLES <= set(roles.ROLES)
+
+
+@pytest.mark.parametrize("role, policy, ok", [
+    ("plan.draft", "degrade", False),          # must raise
+    ("review.grounding", "skip_item", True),   # skippable
+    ("intake.classify", "skip_item", False),   # degradable, not skippable
+    ("intake.classify", "degrade", True),
+    ("no.such.role", "raise", False),
+])
+def test_policy_validation(role, policy, ok):
+    spec = {"primary": {"provider": "p1", "model": "m1"}, "on_exhausted": policy}
+    data = json.loads(json.dumps(TEST_CONFIG))
+    data["profiles"]["test"]["roles"] = {role: spec}
+    if ok:
+        EnginesConfig.model_validate(data)
+    else:
+        with pytest.raises(ValidationError):
+            EnginesConfig.model_validate(data)
+
+
+def test_grounding_must_name_a_noetrix_provider():
+    data = json.loads(json.dumps(TEST_CONFIG))
+    data["profiles"]["test"]["roles"]["knowledge.synthesize"]["grounding"]["provider"] = "p1"
+    with pytest.raises(ValidationError, match="kind 'noetrix'"):
+        EnginesConfig.model_validate(data)
+
+
+def test_noetrix_provider_has_no_models_endpoint():
+    with pytest.raises(ValidationError, match="models_endpoint"):
+        ProviderSpec(name="nx", kind="noetrix", base_url="http://x")
+
+
+def test_profile_needs_every_tier():
+    data = json.loads(json.dumps(TEST_CONFIG))
+    del data["profiles"]["test"]["tiers"]["frontier"]
+    with pytest.raises(ValidationError, match="frontier"):
+        EnginesConfig.model_validate(data)
+
+
+def test_the_shipped_engines_file_validates_without_network():
+    cfg = registry.load_config_sync([SHIPPED])
+    registry.validate_schema(cfg)
+    assert cfg.active_profile == "free-proxy"
+    assert {p.kind for p in cfg.providers.values()} == {"openai_compatible", "anthropic", "noetrix"}
+    for name in ("free-proxy", "claude-max", "claude-fable", "hybrid", "hybrid+noetrix", "local-ollama"):
+        assert name in cfg.profiles
+
+
+def test_static_problems_name_missing_keys(monkeypatch):
+    cfg = registry.load_config_sync([SHIPPED])
+    problems = registry.static_problems(cfg)
+    assert any("FREELLMAPI_API_KEY is not set" in p for p in problems)
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "x")
+    assert registry.static_problems(cfg) == []
+
+
+async def test_claude_max_resolves_offline_with_a_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("FREELLMAPI_API_KEY", "x")
+    monkeypatch.setattr(registry, "_get_json", lambda url, headers: {"data": [{"id": "auto"}]})
+    cfg = registry.load_config_sync([SHIPPED])
+    snap = await registry.resolve_snapshot(cfg, "claude-max")
+    assert snap.roles["plan.draft"].primary.model == "claude-opus-5-5"
+    assert snap.roles["plan.draft"].primary.effort == "high"
+    assert snap.roles["util.title"].primary.model == "claude-haiku-5-5"
+    assert snap.roles["intake.classify"].fallbacks[0].model == "auto"     # resolved from the live list
+    # class default policies apply without per-profile declarations
+    assert snap.roles["util.title"].on_exhausted == "degrade"
+    assert snap.roles["review.grounding"].on_exhausted == "skip_item"
+    assert snap.roles["code.write"].on_exhausted == "raise"
+
+
+async def test_a_keyless_primary_names_role_and_provider():
+    cfg = registry.load_config_sync([SHIPPED])
+    with pytest.raises(EngineConfigError, match=r"role .*: provider anthropic: ANTHROPIC_API_KEY is not set"):
+        await registry.resolve_snapshot(cfg, "claude-max")
+
+
+async def test_a_keyless_fallback_is_dropped_with_a_warning(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    cfg = registry.load_config_sync([SHIPPED])
+    snap = await registry.resolve_snapshot(cfg, "claude-max")
+    assert snap.roles["intake.classify"].fallbacks == []
+    assert any("intake.classify: fallback 1 (freellmapi) dropped" in w for w in snap.warnings)
+
+
+async def test_optional_noetrix_token_is_not_required(snapshot):
+    assert snapshot.roles["knowledge.synthesize"].grounding.provider == "nx"
+
+
+def test_policy_only_declaration_follows_the_tier(test_config):
+    data = json.loads(json.dumps(TEST_CONFIG))
+    data["profiles"]["test"]["roles"]["intake.classify"] = {"primary": {"provider": "p1", "model": "m1"},
+                                                            "on_exhausted": "degrade"}
+    data["overrides"] = {"test": {"tiers": {"cheap": {"provider": "p2", "model": "m2"}}}}
+    cfg = EnginesConfig.model_validate(data)
+    tier, b = registry.bindings(cfg, "test")["intake.classify"]
+    assert tier == "cheap" and b.primary.provider == "p2" and b.on_exhausted == "degrade"
+
+
+def test_local_file_merges_and_replaces_engine_specs(tmp_path, test_config):
+    base = tmp_path / "engines.json"
+    local = tmp_path / "engines.local.json"
+    local.write_text(json.dumps({"profiles": {"test": {"tiers": {"judge": {"provider": "p1", "model": "m1b"}}}}}))
+    cfg = registry.load_config_sync([base, local])
+    assert cfg.profiles["test"].tiers["judge"].model == "m1b"
+    assert cfg.profiles["test"].tiers["cheap"].model == "m1"
+
+
+def test_bad_files_raise_engine_config_errors(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(EngineConfigError, match="invalid JSON"):
+        registry.load_config_sync([bad])
+    with pytest.raises(EngineConfigError, match="not found"):
+        registry.load_config_sync([tmp_path / "nope.json"])
+
+
+def test_a_listing_error_never_leaks_the_key(monkeypatch):
+    prov = ProviderSpec(name="leaky", base_url="http://leaky.invalid/v1", api_key_env="LEAKY_KEY")
+    monkeypatch.setenv("LEAKY_KEY", "sk-secret-123")
+
+    def boom(url, headers):
+        raise ValueError(f"bad answer for {headers['Authorization']}")
+    monkeypatch.setattr(registry, "_get_json", boom)
+    with pytest.raises(EngineConfigError) as e:
+        registry._models_for(prov)
+    assert "sk-secret-123" not in str(e.value) and e.value.__cause__ is None
+
+
+@pytest.mark.parametrize("model, fam", [("claude-opus-5-5", "anthropic"), ("google/gemini-3-pro", "google"),
+                                        ("gpt-oss-120b", "openai"), ("qwen3-32b", "qwen"), ("auto", "auto")])
+def test_family(model, fam):
+    assert registry.family(model) == fam
+
+
+def test_summarize_calls_counts_usd_and_family_overlap():
+    calls = [
+        {"role": "report.section", "ok": True, "served_model": "claude-sonnet-5-5", "requested_model": "claude-sonnet-5-5",
+         "usd": 0.01, "latency_ms": 100},
+        {"role": "review.critique", "ok": False, "served_model": "", "requested_model": "m", "latency_ms": 5},
+        {"role": "review.critique", "ok": True, "served_model": "claude-opus-5-5", "requested_model": "claude-opus-5-5",
+         "fallback_rank": 1, "usd": 0.02, "latency_ms": 200},
+    ]
+    s = registry.summarize_calls(calls, ["role util.title: every engine failed after 2 attempts (last: x)",
+                                         "degrade: util.title → timestamp_title"])
+    assert s["usd"] == pytest.approx(0.03)
+    assert s["by_role"]["review.critique"]["fallbacks"] == 1
+    assert s["by_role"]["util.title"]["exhausted"] == 1 and s["by_role"]["util.title"]["degraded"] == 1
+    assert s["judge_writer_same_family"] is True and s["warnings"]
+
+
+def test_default_policy_classes():
+    assert registry.default_policy("util.title") == "degrade"
+    assert registry.default_policy("report.section") == "skip_item"
+    assert registry.default_policy("plan.draft") == "raise"
+    assert RoleBinding(primary={"provider": "p1"}).on_exhausted == "raise"
+
+
+def test_final_catalogue_matches_consensus():
+    assert len(roles.ROLES) == 24
+    for role in ("knowledge.digest", "design.schema", "util.digest_output", "memory.episode", "eval.judge"):
+        assert role in roles.ROLES
+    assert roles.DEGRADABLE_ROLES["method.select"] == "owner_choice_gate"
+    assert roles.ALL_SKIPPED_RAISES == {"report.section", "knowledge.digest"}
+    assert "design.schema" in roles.MUST_RAISE_ROLES and "design.schema" in roles.JSON_ROLES
+    assert registry.default_policy("method.select") == "degrade"
+    assert "eval.judge" in registry.JUDGE_ROLES and "design.schema" in registry.WRITER_ROLES

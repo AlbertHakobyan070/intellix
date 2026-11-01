@@ -1,0 +1,1377 @@
+<title>Agent Studio</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: the Mini App's Agent Studio. A 3D room of seven desks (one WebGL canvas drawn into the stage, or into the
+   eight roster tiles), the agent sheet and the event log beside it. Tokens: arsenal "ledger" (light), Noetrix "Tokyo Night" (dark). */
+:root {
+  --ground: #F2ECDF; --panel: #FAF6ED; --panel-2: #EDE5D4; --sunk: #E7DECB;
+  --line: #D6CAB4; --line-soft: #E4DAC7;
+  --ink: #2E2619; --ink-dim: #6C6051; --ink-faint: #8E8170;
+  --accent: #B26E10; --accent-soft: rgba(178,110,16,.10);
+  --trap: #AE3A31; --mech: #2F6597; --cost: #54732F;
+  --good: #0CA30C; --warning: #B7790B; --serious: #C4603A; --critical: #D03B3B;
+  --c1: #2B63A8; --c2: #C07A12; --c3: #008C7E; --c4: #B8473C; --c5: #7B5AA6; --c6: #5F7F24; --c7: #C4628A;
+  --skin: #E6D6BF; --cloth: #4A4034; --wood: #D9C7A6; --floor: #E9DFCB; --wall: #F4EDE0;
+  --shadow: 0 1px 2px rgba(46,38,25,.10), 0 12px 32px rgba(46,38,25,.10);
+  --disp: "IBM Plex Sans Condensed", "Arial Narrow", Arial, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --t-fast: 140ms; --t-med: 300ms; --ease: cubic-bezier(.2,.7,.2,1);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ground: #1A1B26; --panel: #16161E; --panel-2: #24283B; --sunk: #13141C;
+    --line: #2F3549; --line-soft: rgba(47,53,73,.5);
+    --ink: #A9B1D6; --ink-dim: #787C99; --ink-faint: #565C80;
+    --accent: #E0AF68; --accent-soft: rgba(224,175,104,.10);
+    --trap: #F7768E; --mech: #7AA2F7; --cost: #9ECE6A;
+    --good: #2FBF71; --warning: #E0AF68; --serious: #FF9E64; --critical: #F7768E;
+    --c1: #5A86D8; --c2: #C08026; --c3: #1FA08A; --c4: #D5675C; --c5: #9580CC; --c6: #7A9A44; --c7: #CC7495;
+    --skin: #C9B9A6; --cloth: #2B2F45; --wood: #3A3F58; --floor: #222536; --wall: #1D2030;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.45);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --ground: #1A1B26; --panel: #16161E; --panel-2: #24283B; --sunk: #13141C;
+  --line: #2F3549; --line-soft: rgba(47,53,73,.5);
+  --ink: #A9B1D6; --ink-dim: #787C99; --ink-faint: #565C80;
+  --accent: #E0AF68; --accent-soft: rgba(224,175,104,.10);
+  --trap: #F7768E; --mech: #7AA2F7; --cost: #9ECE6A;
+  --good: #2FBF71; --warning: #E0AF68; --serious: #FF9E64; --critical: #F7768E;
+  --c1: #5A86D8; --c2: #C08026; --c3: #1FA08A; --c4: #D5675C; --c5: #9580CC; --c6: #7A9A44; --c7: #CC7495;
+  --skin: #C9B9A6; --cloth: #2B2F45; --wood: #3A3F58; --floor: #222536; --wall: #1D2030;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 36px rgba(0,0,0,.45);
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { background: var(--ground); }
+body { color: var(--ink); font: 400 15px/1.5 var(--body); }
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+.page { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding-block: 22px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.kicker { font: 600 10.5px/1 var(--body); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-dim); }
+.masthead { display: grid; gap: 6px; margin-bottom: 16px; max-width: 74ch; }
+.masthead h1 { font: 600 clamp(28px, 4.2vw, 40px)/1.05 var(--disp); letter-spacing: -.01em; margin: 0; text-wrap: balance; }
+.masthead p { margin: 0; color: var(--ink-dim); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); padding: 3px; }
+.seg button { font: 500 13px/1 var(--body); color: var(--ink-dim); background: none; border: 0; border-radius: 999px;
+  padding: 9px 14px; min-height: 36px; cursor: pointer; }
+.seg button[aria-selected="true"] { background: var(--ink); color: var(--panel); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 500 12.5px/1 var(--body); color: var(--ink-dim); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 8px 11px; min-height: 34px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent); }
+.chip .tagl { font: 600 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 4px; padding: 2px 4px; }
+.live { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font: 500 12.5px/1 var(--body); color: var(--ink-dim); }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); display: inline-block; }
+.live[data-stale="true"] i { background: var(--warning); }
+.iconbtn { font: 500 12.5px/1 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 8px 12px; min-height: 34px; cursor: pointer; }
+button:focus-visible, .tile:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr) 360px; } }
+.main { min-width: 0; display: grid; gap: 10px; align-content: start; }
+.stage { touch-action: none; user-select: none; -webkit-user-select: none; position: relative; width: 100%; aspect-ratio: 1 / 1.12; max-height: 76vh; border: 1px solid var(--line);
+  border-radius: 6px; overflow: hidden; touch-action: manipulation; cursor: pointer; }
+@media (min-width: 640px) { .stage { aspect-ratio: 16 / 10.5; } }
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); display: grid; justify-items: center; gap: 3px;
+  white-space: nowrap; transition: opacity var(--t-fast); }
+.tag .nm { box-shadow: 0 1px 3px rgba(0,0,0,.18); font: 600 13px/1 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 5px 9px 5px 7px; display: inline-flex; gap: 6px; align-items: center; }
+.tag .nm b { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tag .st { font: 500 12.5px/1 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  box-shadow: 0 1px 3px rgba(0,0,0,.18); border-radius: 5px; padding: 4px 7px; display: inline-flex; gap: 4px; align-items: center; }
+.tag .st[data-tone="warning"] { border-color: var(--warning); color: var(--ink); }
+.tag .st[data-tone="critical"] { border-color: var(--critical); color: var(--ink); }
+.tag .st[data-tone="serious"] { border-color: var(--serious); color: var(--ink); }
+.tag .st[data-tone="good"] { border-color: var(--good); }
+.tag .st .ic { font-weight: 600; }
+.tag .st .ic[data-tone="warning"] { color: var(--warning); } .tag .st .ic[data-tone="critical"] { color: var(--critical); }
+.tag .st .ic[data-tone="good"] { color: var(--good); } .tag .st .ic[data-tone="serious"] { color: var(--serious); }
+.tag .note { font: 400 12.5px/1.35 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 7px; max-width: 200px; white-space: normal; text-align: center; box-shadow: var(--shadow); }
+.tag[data-focus="true"] .nm { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.slabel { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); font: 500 11.5px/1.2 var(--mono);
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 4px; padding: 2px 5px;
+  white-space: nowrap; }
+.slabel[data-state="busy"] { color: var(--ink); border-color: var(--mech); }
+.slabel[data-state="attention"] { color: var(--ink); border-color: var(--warning); }
+.slabel[data-state="degraded"], .slabel[data-state="down"] { color: var(--ink); border-color: var(--serious); }
+.stale-banner { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); font: 500 12.5px/1.3 var(--body);
+  color: var(--ink); background: var(--panel); border: 1px solid var(--warning); border-radius: 6px; padding: 7px 10px;
+  box-shadow: var(--shadow); white-space: nowrap; }
+.stage[data-stale="true"] { filter: saturate(.25); }
+.player { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px 10px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.player .time { font: 500 12px/1 var(--mono); color: var(--ink-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.player select { font: 500 12.5px/1 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 7px 8px; min-height: 34px; }
+.scrub { position: relative; min-width: 0; height: 34px; display: flex; align-items: center; }
+.scrub input { width: 100%; accent-color: var(--accent); }
+.ticks { position: absolute; left: 8px; right: 8px; top: 2px; height: 6px; pointer-events: none; }
+.ticks i { position: absolute; top: 0; width: 2px; height: 6px; background: var(--ink-faint); border-radius: 1px; }
+.ticks i[data-k="gate"] { background: var(--warning); height: 8px; } .ticks i[data-k="fail"] { background: var(--critical); height: 8px; }
+.player .extra { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.roster { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 720px) { .roster { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tile { background: transparent; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer;
+  display: grid; grid-template-rows: auto auto; text-align: left; padding: 0; color: inherit; font: inherit; }
+.tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tview { display: block; height: 148px; border-bottom: 1px solid var(--line-soft); background: transparent; }
+.tinfo .s, .tinfo .a { display: block; }
+.tinfo { padding: 8px 10px 10px; display: grid; gap: 4px; min-width: 0; background: var(--panel); height: 100%; }
+.tinfo .n { font: 600 13px/1.1 var(--body); display: flex; gap: 6px; align-items: center; }
+.tinfo .n b { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.tinfo .s { font: 500 12px/1.25 var(--body); color: var(--ink); }
+.tinfo .a { font: 400 11.5px/1.3 var(--body); color: var(--ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svc { padding: 10px; display: grid; gap: 6px; align-content: start; font: 400 12px/1.3 var(--body); color: var(--ink-dim); background: var(--panel); }
+.svc div { display: flex; justify-content: space-between; gap: 8px; } .svc span:last-child { font-family: var(--mono); color: var(--ink); }
+.list { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.list li { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; padding: 10px 12px; border-top: 1px solid var(--line-soft); }
+.list li:first-child { border-top: 0; }
+.list .who { font: 600 13px/1.3 var(--body); display: flex; gap: 6px; align-items: center; }
+.list .who b { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.list .what { font: 400 13px/1.4 var(--body); min-width: 0; }
+.list .what small { display: block; color: var(--ink-dim); font-size: 12px; }
+.side { min-width: 0; display: grid; gap: 12px; align-content: start; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; }
+.card h2 { font: 600 11px/1 var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-dim); margin: 0 0 10px; }
+.sheet .who { display: flex; align-items: center; gap: 8px; font: 600 18px/1.1 var(--disp); }
+.sheet .who b { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.sheet .stl { margin: 6px 0 10px; font: 500 13px/1.3 var(--body); }
+.sheet .act { border-top: 1px solid var(--line-soft); padding: 8px 0; display: grid; gap: 3px; font-size: 13px; }
+.sheet .act .t { font-weight: 600; } .sheet .act .m { color: var(--ink-dim); font: 400 12px/1.35 var(--mono); }
+.sheet .flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sheet .flag { font: 500 11.5px/1 var(--body); border: 1px solid var(--serious); border-radius: 4px; padding: 4px 6px; }
+.sheet .desk { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sheet .art { font: 500 11.5px/1 var(--mono); color: var(--ink-dim); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+.sheet .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.btn { font: 600 13px/1 var(--body); border-radius: 6px; padding: 10px 12px; min-height: 40px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.btn-a { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.hint { font-size: 12px; color: var(--ink-dim); margin: 8px 0 0; }
+.log ol { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; display: grid; gap: 2px;
+  font: 400 11.5px/1.35 var(--mono); }
+.log li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-bottom: 1px dashed var(--line-soft); }
+.log li span:first-child { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.log li b { font-weight: 600; color: var(--mech); } .log li[data-lvl="warn"] b { color: var(--warning); } .log li[data-lvl="error"] b { color: var(--critical); }
+.log li em { font-style: normal; color: var(--ink-dim); }
+.foot { margin-top: 18px; font-size: 12.5px; color: var(--ink-dim); max-width: 90ch; }
+.toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  z-index: 3; font: 500 13px/1.3 var(--body); color: var(--panel); background: var(--ink); border-radius: 6px; padding: 9px 12px;
+  box-shadow: var(--shadow); opacity: 0; transition: opacity var(--t-med) var(--ease); pointer-events: none; }
+.toast[data-on="true"] { opacity: 1; }
+.fallback { padding: 18px; font-size: 14px; color: var(--ink-dim); }
+@media (prefers-reduced-motion: reduce) { .toast, .tag { transition: none; } }
+</style>
+
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="page">
+  <header class="masthead">
+    <div class="kicker">DS Agents · Mini App · prototype · example data</div>
+    <h1>Agent Studio</h1>
+    <p>The seven agents at their desks, live. Everything you see is folded from the event log of two runs: a checkout A/B
+      test (run A) and a weekly revenue forecast (run B). Tap an agent to see what it is doing and why.</p>
+  </header>
+  <div class="bar">
+    <div class="seg" role="tablist" aria-label="View">
+      <button role="tab" id="tab-studio" aria-selected="true" data-view="studio">Studio</button>
+      <button role="tab" id="tab-roster" aria-selected="false" data-view="roster">Roster</button>
+      <button role="tab" id="tab-list" aria-selected="false" data-view="list">List</button>
+    </div>
+    <div class="chips" id="scope" aria-label="Runs shown"></div>
+    <div class="live" id="live"><i></i><span id="live-t">Live</span></div>
+    <button class="iconbtn" id="theme" type="button">Dark theme</button>
+  </div>
+  <div class="layout">
+    <main class="main">
+      <section id="v-studio" class="view" aria-label="Studio">
+        <div class="stage" id="stage">
+          <div class="labels" id="labels"></div>
+          <div class="stale-banner" id="stale" hidden>Live view paused · reconnecting · last update <span id="stale-t"></span></div>
+        </div>
+      </section>
+      <section id="v-roster" class="view" aria-label="Roster" hidden><div class="roster" id="roster"></div></section>
+      <section id="v-list" class="view" aria-label="List" hidden><ul class="list" id="list"></ul></section>
+      <div class="player" role="group" aria-label="Playback">
+        <button class="iconbtn" id="play" type="button">Pause</button>
+        <select id="speed" aria-label="Speed">
+          <option value="6">6×</option><option value="12" selected>12×</option><option value="30">30×</option><option value="60">60×</option>
+        </select>
+        <div class="scrub"><div class="ticks" id="ticks"></div><input type="range" id="scrub" min="0" max="700" step="1" value="0" aria-label="Run time"></div>
+        <span class="time" id="clock">t+00:00</span>
+        <div class="extra">
+          <button class="iconbtn" id="reset-view" type="button">Reset view</button>
+          <button class="iconbtn" id="drop" type="button" aria-pressed="false">Drop connection</button>
+          <button class="iconbtn" id="next-gate" type="button">Next gate</button>
+          <button class="iconbtn" id="next-fail" type="button">Next failure</button>
+        </div>
+      </div>
+    </main>
+    <aside class="side">
+      <section class="card sheet" id="sheet" aria-live="off"></section>
+      <section class="card log"><h2>Event log being folded</h2><ol id="log"></ol></section>
+    </aside>
+  </div>
+  <p class="foot">Prototype for <span class="kicker">docs/AGENT_STUDIO.md</span>. Characters are procedural (no assets); presence
+    follows the spec's precedence: needs you › blocked › paused › handing off › reviewing › working › thinking › queued ›
+    waiting › done › idle. Numbers are example data. Time is compressed.</p>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+    "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.core.js": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.core.min.js"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ------------------------------------------------------------------------------------------------
+   1. Catalogue, room layout and the two example runs (AGENT_STUDIO.md §3, §5). Example data only.
+   ------------------------------------------------------------------------------------------------ */
+const FACE = 0.5;                                   // every seat turns slightly toward the camera
+const AGENTS = [
+  { id: 'intake',        name: 'Intake',        slot: '--c1', seat: [-4.4,  2.7], lane: [[-4.4, 1.25]], prop: 'headset' },
+  { id: 'planner',       name: 'Planner',       slot: '--c2', seat: [-4.4, -3.3], lane: [[-5.5, -3.4], [-5.5, -1.85]], prop: 'stylus' },
+  { id: 'researcher',    name: 'Researcher',    slot: '--c3', seat: [-0.6, -3.3], lane: [[0.75, -3.35], [0.75, -1.85]], prop: 'glasses' },
+  { id: 'data_engineer', name: 'Data engineer', slot: '--c4', seat: [-4.4, -0.3], lane: [[-4.4, -1.85]], prop: 'hardhat' },
+  { id: 'analyst',       name: 'Analyst',       slot: '--c5', seat: [-0.4, -0.3], lane: [[-0.4, -1.85]], prop: 'monitors' },
+  { id: 'reporter',      name: 'Reporter',      slot: '--c6', seat: [ 1.8,  2.7], lane: [[1.8, 1.25]], prop: 'pages' },
+  { id: 'critic',        name: 'Critic',        slot: '--c7', seat: [ 3.8, -3.1], lane: [[5.1, -3.1], [5.1, -1.85]], prop: 'magnifier', dais: 0.3 },
+];
+const A_BY = Object.fromEntries(AGENTS.map((a, i) => [a.id, Object.assign(a, { i })]));
+const YOU_SLOTS = [[4.4, 3.45], [5.3, 3.45], [6.2, 3.45]];
+const CORRIDORS = [ [[-5.6, -1.85], [6.2, -1.85]], [[-5.6, 1.25], [6.2, 1.25]],
+                    [[-2.6, -1.85], [-2.6, 1.25]], [[2.2, -1.85], [2.2, 1.25]], [[6.2, -1.85], [6.2, 1.25]] ];
+const STATIONS = {
+  door:    { label: 'Door', at: [-6.9, 1.9, 3.4] },     board: { label: 'DAG board', at: [-4.4, 3.0, -4.9] },
+  vault:   { label: 'Vault · Noetrix', at: [-2.1, 2.6, -4.5] },
+  window:  { label: 'ARGUS · web', at: [1.3, 2.75, -4.9] },
+  kernels: { label: 'Kernels', at: [-6.45, 2.45, -0.5] }, ledger: { label: 'Ledger', at: [3.0, 2.95, -4.9] },
+  clock:   { label: 'ETA', at: [5.2, 3.0, -4.9] },       outbox: { label: 'Outbox', at: [3.4, 1.35, 1.9] },
+  owner:   { label: 'You', at: [5.3, 1.45, 4.15] },
+};
+const RUNS = {
+  A: { title: 'Checkout redesign A/B', tier: 'T2', cap: 3.0, steps: {
+    'critic.plan':      { agent: 'critic', title: 'critic.plan · review the plan', inputs: ['@plan'] },
+    'ab.load':          { agent: 'data_engineer', title: 'Load assignment and order exports', inputs: [], out: ['Table'] },
+    'ab.prior':         { agent: 'researcher', kind: 'knowledge', title: 'Prior lifts of checkout tests', inputs: [], out: ['EvidenceBundle'] },
+    'ab.profile':       { agent: null, kind: 'tool', title: 'Profile the tables (outcome-blind)', inputs: ['ab.load'], out: ['DataProfile'] },
+    'ab.srm':           { agent: 'analyst', desk: 'analyst.stats', title: 'Sample-ratio mismatch check', inputs: ['ab.profile'], out: ['TestResult'] },
+    'ab.effect':        { agent: 'analyst', desk: 'analyst.stats', title: 'Two-proportion test, Newcombe CI', inputs: ['ab.load', 'ab.srm'], out: ['TestResult'] },
+    'ab.power':         { agent: 'analyst', desk: 'analyst.stats', title: 'Achieved power at 0.75 pp', inputs: ['ab.effect'], out: ['TestResult'] },
+    'critic.results':   { agent: 'critic', title: 'critic.results · check the analysis', inputs: ['ab.effect', 'ab.power'], out: ['CriticVerdict'] },
+    'ab.report':        { agent: 'reporter', title: 'Write the decision report', inputs: ['ab.effect', 'ab.power', 'ab.prior'], out: ['ReportMD', 'Chart'] },
+    'critic.grounding': { agent: 'critic', title: 'critic.grounding · trace every number', inputs: ['ab.report'], out: ['CriticVerdict'] },
+  } },
+  B: { title: 'Weekly revenue forecast', tier: 'T2', cap: 2.0, steps: {
+    'ts.ingest':        { agent: 'data_engineer', title: 'Pull weekly revenue from the warehouse', inputs: [], out: ['Table'] },
+    'ts.backtest':      { agent: 'analyst', desk: 'analyst.ts', title: 'Rolling-origin backtest: ETS, SARIMA, GBM', inputs: ['ts.ingest'], out: ['Forecast'] },
+    'critic.results':   { agent: 'critic', title: 'critic.results · check the backtest', inputs: ['ts.backtest'], out: ['CriticVerdict'] },
+    'ts.report':        { agent: 'reporter', title: 'Forecast brief with fan chart', inputs: ['ts.backtest'], out: ['ReportMD', 'Chart'] },
+  } },
+};
+const K = (t, run, kind, step = null, data = {}) => ({ t, run, kind, step, data });
+const SCRIPT = [
+  K(0, 'A', 'run.created', null, { summary: 'Is the new checkout better? (2 CSV exports)' }),
+  K(4, 'A', 'llm.call', null, { role: 'intake.classify', model: 'Haiku 5.5', usd: 0.002 }),
+  K(20, 'A', 'run.classified', null, { tier: 'T2', cookbook: 'stats.ab_test' }),
+  K(24, 'A', 'llm.call', null, { role: 'plan.draft', model: 'Opus 5.5', usd: 0.21 }),
+  K(66, 'A', 'run.planned', null, { revision: 1, steps: 9 }),
+  K(66, 'A', 'eta.updated', null, { p50: 840, p80: 1260 }),
+  K(68, 'A', 'step.ready', 'critic.plan'), K(70, 'A', 'step.started', 'critic.plan'),
+  K(74, 'A', 'tool.call', 'critic.plan', { tool: 'checks.run' }), K(92, 'A', 'tool.result', 'critic.plan', { tool: 'checks.run' }),
+  K(104, 'A', 'critic.verdict', 'critic.plan', { pass: 'plan', score: 0.88, flags: 0 }),
+  K(106, 'A', 'step.completed', 'critic.plan'),
+  K(110, 'A', 'gate.opened', null, { gate: 'g-A1', kind: 'plan', agent: 'planner', prompt: 'Approve plan r1 (pre-registration locked at approval)' }),
+  K(130, 'B', 'run.created', null, { summary: 'Forecast next quarter of weekly revenue' }),
+  K(134, 'B', 'llm.call', null, { role: 'intake.classify', model: 'Haiku 5.5', usd: 0.002 }),
+  K(150, 'B', 'run.classified', null, { tier: 'T2', cookbook: 'ts.forecast_univariate' }),
+  K(152, 'B', 'llm.call', null, { role: 'plan.draft', model: 'Opus 5.5', usd: 0.18 }),
+  K(205, 'B', 'run.planned', null, { revision: 1, steps: 4 }),
+  K(206, 'B', 'gate.decided', null, { gate: 'g-B1', action: 'approve', by: 'policy', kind: 'plan' }),
+  K(206, 'B', 'eta.updated', null, { p50: 900, p80: 1380 }),
+  K(225, 'A', 'gate.decided', null, { gate: 'g-A1', action: 'approve', by: 'owner', kind: 'plan' }),
+  K(226, 'A', 'plan.locked', null, { prereg: 'sha256:9f3c…' }),
+  K(228, 'A', 'step.ready', 'ab.load'), K(228, 'A', 'step.ready', 'ab.prior'),
+  K(230, 'A', 'step.started', 'ab.load'), K(230, 'A', 'step.started', 'ab.prior'),
+  K(232, 'A', 'llm.call', 'ab.load', { model: 'Sonnet 5.5', usd: 0.03 }),
+  K(236, 'A', 'tool.call', 'ab.load', { tool: 'sandbox.exec.py', kernel: 'k1' }),
+  K(238, 'A', 'knowledge.route_decided', 'ab.prior', { route: 'noetrix' }),
+  K(239, 'A', 'tool.call', 'ab.prior', { tool: 'noetrix.evidence_pack' }),
+  K(240, 'B', 'step.ready', 'ts.ingest'),
+  K(248, 'A', 'tool.result', 'ab.prior', { tool: 'noetrix.evidence_pack' }),
+  K(249, 'A', 'knowledge.evidence_added', 'ab.prior', { items: 4 }),
+  K(252, 'A', 'knowledge.route_decided', 'ab.prior', { route: 'argus' }),
+  K(253, 'A', 'tool.call', 'ab.prior', { tool: 'argus.research' }),
+  K(254, 'A', 'knowledge.argus_progress', 'ab.prior', { stage: 'searching' }),
+  K(258, 'A', 'step.progress', 'ab.load', { note: 'Loaded 77,520 users, 11,961 orders' }),
+  K(262, 'A', 'tool.result', 'ab.load', { tool: 'sandbox.exec.py' }),
+  K(266, 'A', 'step.completed', 'ab.load'),
+  K(268, 'A', 'step.ready', 'ab.profile'), K(270, 'A', 'step.started', 'ab.profile'),
+  K(270, 'A', 'tool.call', 'ab.profile', { tool: 'sandbox.exec.py', kernel: 'k1' }),
+  K(272, 'B', 'step.started', 'ts.ingest'), K(276, 'B', 'tool.call', 'ts.ingest', { tool: 'sandbox.exec.sql', kernel: 'k2' }),
+  K(282, 'A', 'knowledge.argus_progress', 'ab.prior', { stage: 'judging sources' }),
+  K(288, 'A', 'tool.result', 'ab.profile', { tool: 'sandbox.exec.py' }), K(290, 'A', 'step.completed', 'ab.profile'),
+  K(292, 'A', 'step.ready', 'ab.srm'), K(294, 'A', 'step.started', 'ab.srm'),
+  K(296, 'A', 'llm.call', 'ab.srm', { model: 'Sonnet 5.5', usd: 0.02 }),
+  K(298, 'A', 'tool.call', 'ab.srm', { tool: 'sandbox.exec.py', kernel: 'k1' }),
+  K(300, 'B', 'tool.result', 'ts.ingest', { tool: 'sandbox.exec.sql' }),
+  K(302, 'B', 'step.progress', 'ts.ingest', { note: '156 weeks, no gaps after the 2024 calendar fix' }),
+  K(304, 'B', 'step.completed', 'ts.ingest'),
+  K(306, 'B', 'step.ready', 'ts.backtest'), K(308, 'B', 'step.started', 'ts.backtest'),
+  K(310, 'A', 'check.pass', 'ab.srm', { check: 'stat.srm' }),
+  K(311, 'A', 'step.progress', 'ab.srm', { note: 'SRM χ² = 0.005, p = 0.94: allocation looks fine' }),
+  K(312, 'A', 'tool.result', 'ab.srm', { tool: 'sandbox.exec.py' }),
+  K(314, 'B', 'tool.call', 'ts.backtest', { tool: 'sandbox.exec.py', kernel: 'k2' }),
+  K(318, 'A', 'step.completed', 'ab.srm'),
+  K(320, 'A', 'step.ready', 'ab.effect'), K(322, 'A', 'step.started', 'ab.effect'),
+  K(324, 'A', 'llm.call', 'ab.effect', { model: 'Sonnet 5.5', usd: 0.03 }),
+  K(326, 'A', 'tool.call', 'ab.effect', { tool: 'sandbox.exec.py', kernel: 'k1' }),
+  K(332, 'A', 'knowledge.argus_progress', 'ab.prior', { stage: 'done: 3 judged findings' }),
+  K(333, 'A', 'tool.result', 'ab.prior', { tool: 'argus.research' }),
+  K(334, 'A', 'knowledge.evidence_added', 'ab.prior', { items: 3 }),
+  K(336, 'A', 'step.completed', 'ab.prior'),
+  K(340, 'B', 'sandbox.oom', 'ts.backtest', { kernel: 'k2', mem: '2 GB' }),
+  K(340, 'B', 'tool.result', 'ts.backtest', { tool: 'sandbox.exec.py', ok: false }),
+  K(342, 'B', 'step.retry', 'ts.backtest', { attempt: 2, of: 2, reason: 'oom → larger profile' }),
+  K(352, 'B', 'step.started', 'ts.backtest', { attempt: 2 }),
+  K(356, 'B', 'tool.call', 'ts.backtest', { tool: 'sandbox.exec.py', kernel: 'k3' }),
+  K(360, 'A', 'step.progress', 'ab.effect', { note: '+0.62 pp, 95 % CI 0.11 to 1.13 (Newcombe), p = 0.017' }),
+  K(366, 'A', 'tool.result', 'ab.effect', { tool: 'sandbox.exec.py' }), K(368, 'A', 'step.completed', 'ab.effect'),
+  K(370, 'A', 'step.ready', 'ab.power'), K(372, 'A', 'step.started', 'ab.power'),
+  K(374, 'A', 'tool.call', 'ab.power', { tool: 'sandbox.exec.py', kernel: 'k1' }),
+  K(386, 'A', 'step.progress', 'ab.power', { note: 'Power 0.82 at the pre-registered 0.75 pp' }),
+  K(388, 'A', 'tool.result', 'ab.power', { tool: 'sandbox.exec.py' }), K(390, 'A', 'step.completed', 'ab.power'),
+  K(390, 'A', 'eta.updated', null, { p50: 300, p80: 480 }),
+  K(392, 'A', 'step.ready', 'critic.results'), K(394, 'A', 'step.started', 'critic.results'),
+  K(398, 'A', 'tool.call', 'critic.results', { tool: 'checks.run' }),
+  K(404, 'B', 'check.warn', 'ts.backtest', { check: 'fc.residual_autocorr' }),
+  K(420, 'A', 'tool.result', 'critic.results', { tool: 'checks.run' }),
+  K(430, 'A', 'critic.verdict', 'critic.results', { pass: 'results', score: 0.86, flags: 0 }),
+  K(432, 'A', 'step.completed', 'critic.results'),
+  K(434, 'A', 'step.ready', 'ab.report'), K(436, 'A', 'step.started', 'ab.report'),
+  K(440, 'A', 'llm.call', 'ab.report', { role: 'report.section', model: 'Sonnet 5.5', usd: 0.09 }),
+  K(450, 'B', 'step.progress', 'ts.backtest', { note: 'ETS wins: MASE 0.71 vs seasonal naive' }),
+  K(452, 'B', 'tool.result', 'ts.backtest', { tool: 'sandbox.exec.py' }), K(454, 'B', 'step.completed', 'ts.backtest'),
+  K(456, 'B', 'step.ready', 'critic.results'), K(458, 'B', 'step.started', 'critic.results'),
+  K(470, 'A', 'step.progress', 'ab.report', { note: 'Writing the decision section' }),
+  K(478, 'A', 'artifact.registered', 'ab.report', { kind: 'Chart', alias: 'art://A/forest.svg' }),
+  K(492, 'B', 'critic.verdict', 'critic.results', { pass: 'results', score: 0.74, flags: 1, note: 'lag-1 residual autocorrelation: widen the 80 % band' }),
+  K(494, 'B', 'step.completed', 'critic.results'),
+  K(496, 'B', 'step.ready', 'ts.report'), K(498, 'B', 'step.started', 'ts.report'),
+  K(500, 'A', 'step.completed', 'ab.report'),
+  K(502, 'A', 'step.ready', 'critic.grounding'), K(504, 'A', 'step.started', 'critic.grounding'),
+  K(508, 'A', 'tool.call', 'critic.grounding', { tool: 'evidence.lookup' }),
+  K(530, 'A', 'tool.result', 'critic.grounding', { tool: 'evidence.lookup' }),
+  K(540, 'A', 'critic.verdict', 'critic.grounding', { pass: 'grounding', score: 0.9, flags: 0, cut: 1, note: '1 unsourced benchmark cut' }),
+  K(542, 'A', 'step.completed', 'critic.grounding'),
+  K(544, 'A', 'artifact.published', null, { alias: 'art://A/report.md' }),
+  K(548, 'A', 'run.completed', null, { usd: 0.42 }),
+  K(560, 'B', 'llm.call', 'ts.report', { role: 'report.section', model: 'Sonnet 5.5', usd: 0.07 }),
+  K(600, 'B', 'step.progress', 'ts.report', { note: 'Median +3.1 % w/w; 80 % band ±4.2 %' }),
+  K(620, 'B', 'step.completed', 'ts.report'),
+  K(622, 'B', 'artifact.published', null, { alias: 'art://B/forecast_brief.md' }),
+  K(626, 'B', 'run.completed', null, { usd: 0.31 }),
+];
+SCRIPT.forEach((e, i) => { e.id = i + 1; });
+const END = 680;
+
+/* ------------------------------------------------------------------------------------------------
+   2. The presence projector: a pure fold of the events up to t (AGENT_STUDIO.md §4–§6).
+      Same events + same t → same presence, so scrubbing and replay are exact.
+   ------------------------------------------------------------------------------------------------ */
+const RANK = { waiting_owner: 1, blocked: 2, paused: 3, handing_off: 4, reviewing: 5, working: 6, thinking: 7,
+               queued: 8, waiting: 9, done: 10, idle: 11 };
+const STATE_UI = {
+  waiting_owner: { ic: '✋', label: 'Needs you', tone: 'warning' }, blocked: { ic: '!', label: 'Blocked', tone: 'critical' },
+  paused: { ic: '⏸', label: 'Paused' }, handing_off: { ic: '↗', label: 'Handing off' },
+  reviewing: { ic: '⌕', label: 'Reviewing' }, working: { ic: '⚙', label: 'Working' }, thinking: { ic: '…', label: 'Thinking' },
+  queued: { ic: '⧗', label: 'Queued' }, waiting: { ic: '⋯', label: 'Waiting' }, done: { ic: '✓', label: 'Done', tone: 'good' },
+  idle: { ic: '·', label: 'Idle' },
+};
+const SEATED = new Set(['idle', 'done', 'thinking', 'working', 'queued', 'waiting', 'blocked', 'paused']);
+const DONE_WIN = 28;                                 // sim seconds a "done" nod lasts in this prototype
+const TOOL_WORDS = { 'sandbox.exec.py': 'running a Python cell', 'sandbox.exec.sql': 'running a SQL cell',
+  'noetrix.evidence_pack': 'reading your vault', 'argus.research': 'waiting on ARGUS', 'checks.run': 'running checks',
+  'evidence.lookup': 'checking citations' };
+const nameOf = (id) => (A_BY[id] ? A_BY[id].name.toLowerCase() : id === 'kernels' ? 'the profiler' : id === 'owner' ? 'you' : id);
+
+function producersOf(run, stepId) {
+  const s = RUNS[run].steps[stepId];
+  return (s.inputs || []).map((src) => src === '@plan' ? { agent: 'planner', kinds: ['Plan'] }
+    : { agent: RUNS[run].steps[src].agent || 'kernels', kinds: RUNS[run].steps[src].out || [], step: src });
+}
+function participants(run) {
+  const ids = new Set(['intake', 'planner']);
+  Object.values(RUNS[run].steps).forEach((s) => s.agent && ids.add(s.agent));
+  return ids;
+}
+function stationTool(st, d, open) {
+  const n = open ? 1 : -1;
+  if (d.tool.startsWith('noetrix')) st.vault = Math.max(0, st.vault + n);
+  else if (d.tool.startsWith('argus') || d.tool.startsWith('web')) st.window = Math.max(0, st.window + n);
+  else if (d.tool.startsWith('sandbox.exec') && d.kernel) st.kernels[d.kernel] = open ? 'busy' : 'idle';
+}
+const verdictLabel = (d) => d.cut ? `✂ ${d.note}` : d.flags ? `! ${d.flags} flag · ${d.note}` : `✓ ${d.pass} passed · ${d.score.toFixed(2)}`;
+
+function project(t, scope) {
+  const acts = new Map(), lastDone = {}, runs = {}, status = {}, transients = [], log = [], open = new Map();
+  const flags = {}, desk = {};
+  AGENTS.forEach((a) => { flags[a.id] = []; desk[a.id] = []; });
+  const st = { vault: 0, window: 0, windowLabel: 'ARGUS · web', kernels: { k1: 'idle', k2: 'idle', k3: 'idle' },
+               oomAt: -1e9, oomKernel: null, lastRun: null, deliveredAt: -1e9 };
+  for (const e of SCRIPT) {
+    if (e.t > t) break;
+    if (scope !== 'all' && e.run !== scope) continue;
+    log.push(e);
+    st.lastRun = e.run;
+    const key = e.step ? `${e.run}:${e.step}` : null;
+    const step = e.step ? RUNS[e.run].steps[e.step] : null;
+    const d = e.data;
+    switch (e.kind) {
+      case 'run.created':
+        runs[e.run] = { status: 'running', usd: 0, planned: false, since: e.t, eta: null };
+        status[e.run] = {};
+        acts.set(`${e.run}:@classify`, { agent: 'intake', run: e.run, step: null, title: 'Reading the request', state: 'thinking', since: e.t, note: d.summary });
+        transients.push({ id: `${e.id}`, kind: 'envelope', at: e.t, source: 'door', target: 'intake', run: e.run, kinds: ['Request'] });
+        break;
+      case 'run.classified':
+        acts.delete(`${e.run}:@classify`); lastDone.intake = e.t;
+        transients.push({ id: `${e.id}`, kind: 'handoff', at: e.t, source: 'intake', target: 'planner', run: e.run, kinds: ['Request'] });
+        acts.set(`${e.run}:@draft`, { agent: 'planner', run: e.run, step: null, title: `Drafting the plan from ${d.cookbook}`, state: 'thinking', since: e.t });
+        break;
+      case 'llm.call': {
+        const a = acts.get(key || (d.role === 'plan.draft' ? `${e.run}:@draft` : `${e.run}:@classify`));
+        if (a) a.model = d.model;
+        runs[e.run].usd += d.usd || 0;
+        break; }
+      case 'run.planned': acts.delete(`${e.run}:@draft`); lastDone.planner = e.t; runs[e.run].planned = true; runs[e.run].plannedAt = e.t; break;
+      case 'eta.updated': runs[e.run].eta = { p50: d.p50, p80: d.p80, at: e.t }; break;
+      case 'gate.opened':
+        acts.set(`${e.run}:@gate:${d.gate}`, { agent: d.agent, run: e.run, step: null, title: d.prompt, state: 'waiting_owner', reason: `gate:${d.kind}`, gate: d.gate, since: e.t });
+        break;
+      case 'gate.decided':
+        acts.delete(`${e.run}:@gate:${d.gate}`);
+        transients.push({ id: `${e.id}`, kind: 'gate_decided', at: e.t, source: 'owner', run: e.run, label: d.by === 'policy' ? 'plan auto-approved within policy ✓' : 'plan approved by you ✓' });
+        break;
+      case 'step.ready': {
+        status[e.run][e.step] = 'ready';
+        const agent = step.agent || 'kernels';
+        if (step.agent) acts.set(key, { agent, run: e.run, step: e.step, title: step.title, desk: step.desk, state: 'queued', since: e.t, attempt: 1 });
+        producersOf(e.run, e.step).forEach((p, n) => {
+          if (p.agent !== agent) transients.push({ id: `${e.id}:${n}`, kind: 'handoff', at: e.t + n * 2, source: p.agent, target: agent, run: e.run, kinds: p.kinds });
+        });
+        break; }
+      case 'step.started': {
+        status[e.run][e.step] = 'running';
+        if (!step.agent) break;
+        const a = acts.get(key) || {};
+        const targets = step.agent === 'critic' ? [...new Set(producersOf(e.run, e.step).map((p) => p.agent))] : [];
+        Object.assign(a, { agent: step.agent, run: e.run, step: e.step, title: step.title, desk: step.desk, since: e.t,
+          state: step.agent === 'critic' ? 'reviewing' : 'thinking', attempt: d.attempt || a.attempt || 1, targets });
+        acts.set(key, a);
+        flags[step.agent] = flags[step.agent].filter((f) => !(f.kind === 'retrying' && f.step === e.step && f.run === e.run));
+        break; }
+      case 'tool.call': {
+        open.set(key, d);
+        const a = acts.get(key);
+        if (a) { a.tool = d.tool; if (a.state !== 'reviewing') { a.state = 'working'; a.since = e.t; } }
+        stationTool(st, d, true);
+        break; }
+      case 'tool.result': {
+        const od = open.get(key) || d; open.delete(key);
+        const a = acts.get(key);
+        if (a) { a.tool = null; if (a.state === 'working') { a.state = 'thinking'; a.since = e.t; } }
+        stationTool(st, od, false);
+        break; }
+      case 'step.progress': { const a = acts.get(key); if (a) a.note = d.note; break; }
+      case 'step.completed':
+        status[e.run][e.step] = 'done';
+        acts.delete(key);
+        if (step.agent) {
+          lastDone[step.agent] = e.t;
+          (step.out || []).forEach((k) => desk[step.agent].push({ kind: k, run: e.run, alias: `art://${e.run}/${e.step}` }));
+        }
+        break;
+      case 'step.retry': {
+        const a = acts.get(key);
+        if (a) Object.assign(a, { state: 'queued', since: e.t, attempt: d.attempt, tool: null, note: 'Retrying with the larger kernel profile' });
+        flags[step.agent].push({ kind: 'retrying', label: `retry ${d.attempt}/${d.of} · ${d.reason}`, run: e.run, step: e.step });
+        break; }
+      case 'sandbox.oom':
+        st.oomAt = e.t; st.oomKernel = d.kernel;
+        transients.push({ id: `${e.id}`, kind: 'oom', at: e.t, source: 'kernels', run: e.run, label: `OOM in ${d.kernel} (${d.mem})` });
+        break;
+      case 'check.warn': case 'check.fail':
+        flags[step.agent].push({ kind: e.kind === 'check.fail' ? 'check_failed' : 'check_warned', label: d.check, run: e.run, step: e.step });
+        break;
+      case 'critic.verdict':
+        transients.push({ id: `${e.id}`, kind: 'verdict', at: e.t, source: 'critic', target: producersOf(e.run, e.step)[0].agent, run: e.run, label: verdictLabel(d) });
+        break;
+      case 'knowledge.route_decided': { const a = acts.get(key); if (a) a.look = d.route === 'noetrix' ? 'vault' : 'window'; break; }
+      case 'knowledge.evidence_added':
+        transients.push({ id: `${e.id}`, kind: 'glow', at: e.t, source: (acts.get(key) || {}).look || 'vault', run: e.run });
+        break;
+      case 'knowledge.argus_progress': st.windowLabel = `ARGUS · ${d.stage}`; break;
+      case 'artifact.registered': if (step && step.agent) desk[step.agent].push({ kind: d.kind, run: e.run, alias: d.alias }); break;
+      case 'artifact.published':
+        st.deliveredAt = e.t;
+        transients.push({ id: `${e.id}`, kind: 'delivery', at: e.t, source: 'reporter', target: 'owner', run: e.run, kinds: ['ReportMD'] });
+        break;
+      case 'run.completed':
+        runs[e.run].status = 'completed'; runs[e.run].ended = e.t;
+        for (const [k, a] of acts) if (a.run === e.run) acts.delete(k);
+        participants(e.run).forEach((id) => { lastDone[id] = Math.max(lastDone[id] ?? -1e9, e.t); });
+        transients.push({ id: `${e.id}`, kind: 'toast', at: e.t, run: e.run, label: `Run ${e.run} delivered: ${RUNS[e.run].title}` });
+        break;
+      default: break;                                  // unknown kinds are ignored (spec P7 counts them)
+    }
+  }
+  // "waiting": planned steps whose inputs do not exist yet point at the agents that will produce them.
+  for (const r of Object.keys(runs)) {
+    if (!runs[r].planned || runs[r].status !== 'running') continue;
+    const gateOpen = [...acts.values()].some((a) => a.run === r && a.state === 'waiting_owner');
+    for (const [sid, s] of Object.entries(RUNS[r].steps)) {
+      if (!s.agent || status[r][sid]) continue;
+      const missing = producersOf(r, sid).filter((p) => p.step && status[r][p.step] !== 'done');
+      const targets = gateOpen && !missing.length ? ['owner'] : [...new Set(missing.map((p) => p.agent))];
+      if (!targets.length) continue;
+      acts.set(`${r}:${sid}:wait`, { agent: s.agent, run: r, step: sid, title: s.title, desk: s.desk, state: 'waiting', since: runs[r].plannedAt, targets });
+    }
+  }
+  const agents = {};
+  for (const a of AGENTS) {
+    const mine = [...acts.values()].filter((x) => x.agent === a.id)
+      .sort((p, q) => RANK[p.state] - RANK[q.state] || p.since - q.since);
+    const recent = t - (lastDone[a.id] ?? -1e9) < DONE_WIN;
+    const top = mine[0];
+    const state = top ? top.state : recent ? 'done' : 'idle';     // precedence: waiting outranks done
+    agents[a.id] = { state, since: state === top?.state ? top.since : (lastDone[a.id] ?? 0), acts: mine, flags: flags[a.id], desk: desk[a.id].slice(-5) };
+  }
+  const waitingOwner = [...acts.values()].filter((x) => x.state === 'waiting_owner').sort((p, q) => p.since - q.since);
+  const kern = Object.entries(st.kernels).map(([id, s]) => ({ id, state: st.oomKernel === id && t - st.oomAt < 14 ? 'oom' : s }));
+  const busy = kern.filter((k) => k.state === 'busy').length;
+  const live = Object.entries(runs).filter(([, r]) => r.status === 'running');
+  const usd = Object.values(runs).reduce((s, r) => s + r.usd, 0);
+  const cap = Object.keys(runs).reduce((s, r) => s + RUNS[r].cap, 0) || (scope === 'all' ? 5 : RUNS[scope].cap);
+  const etaRun = live.map(([id, r]) => ({ id, r })).filter((x) => x.r.eta)
+    .map((x) => ({ id: x.id, p50: Math.max(0, x.r.eta.p50 - (t - x.r.eta.at)), p80: Math.max(0, x.r.eta.p80 - (t - x.r.eta.at)) }))
+    .sort((p, q) => p.p50 - q.p50)[0];
+  const boardRun = st.lastRun && runs[st.lastRun]?.planned ? st.lastRun : Object.keys(runs).find((r) => runs[r].planned);
+  const stations = {
+    owner: { state: waitingOwner.length ? 'attention' : 'idle', label: waitingOwner.length ? `You · ${waitingOwner.length} waiting` : 'You' },
+    vault: { state: st.vault ? 'busy' : 'idle', label: st.vault ? 'Vault · searching' : 'Vault · Noetrix' },
+    window: { state: st.window ? 'busy' : 'idle', label: st.window ? st.windowLabel : 'ARGUS · web' },
+    kernels: { state: kern.some((k) => k.state === 'oom') ? 'attention' : busy ? 'busy' : 'idle',
+               label: kern.some((k) => k.state === 'oom') ? `Kernel ${st.oomKernel} OOM` : `Kernels ${busy}/3`, list: kern },
+    ledger: { state: usd / cap > 0.8 ? 'attention' : 'idle', label: `$${usd.toFixed(2)} / $${cap.toFixed(2)}`, frac: Math.min(1, usd / cap) },
+    clock: { state: etaRun ? 'busy' : 'idle', label: etaRun ? `${etaRun.id} done in ~${Math.ceil(etaRun.p50 / 60)} min, latest ~${Math.ceil(etaRun.p80 / 60)}` : 'no run in progress' },
+    outbox: { state: t - st.deliveredAt < 24 ? 'busy' : 'idle', label: t - st.deliveredAt < 24 ? 'Outbox · delivering' : 'Outbox' },
+    board: { run: boardRun, steps: boardRun ? Object.keys(RUNS[boardRun].steps).map((sid) => ({ sid, s: status[boardRun][sid] || 'pending' })) : [] },
+  };
+  return { t, scope, agents, stations, transients, runs, log, waitingOwner };
+}
+const fmtT = (s) => `t+${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/* ------------------------------------------------------------------------------------------------
+   3. Scene: one WebGL context, the room, the stations and a procedural low-poly cast (§3, §8).
+   ------------------------------------------------------------------------------------------------ */
+const CSS_CACHE = new Map();
+const css = (n) => {
+  let v = CSS_CACHE.get(n);
+  if (v === undefined) { v = getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888888'; CSS_CACHE.set(n, v); }
+  return v;
+};
+const MATS = [];
+function mat(token, opts = {}) {
+  const m = new THREE.MeshStandardMaterial({ color: css(token), roughness: 0.88, metalness: 0, ...opts });
+  m.userData.token = token; MATS.push(m); return m;
+}
+function glow(token, opacity = 1) {
+  const m = new THREE.MeshBasicMaterial({ color: css(token), transparent: opacity < 1, opacity });
+  m.userData.token = token; MATS.push(m); return m;
+}
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas = document.getElementById('gl');
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  renderer.setScissorTest(true);
+} catch (err) { renderer = null; }
+
+const scene = new THREE.Scene();
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7f70, 2.1);
+const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+sun.position.set(6, 11, 8);
+scene.add(hemi, sun);
+const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+const put = (o, x, y, z, parent = scene) => { o.position.set(x, y, z); parent.add(o); return o; };
+
+const M = { floor: mat('--floor'), wall: mat('--wall'), wood: mat('--wood'), sunk: mat('--sunk'), line: mat('--line'),
+  panel: mat('--panel'), ink: mat('--ink'), dim: mat('--ink-dim'), cloth: mat('--cloth'), skin: mat('--skin'),
+  accent: mat('--accent'), cost: mat('--cost') };
+put(box(14, 0.2, 10, M.floor), 0, -0.1, 0);
+put(box(14.2, 3.2, 0.2, M.wall), -0.1, 1.6, -5.1);
+put(box(0.2, 3.2, 10, M.wall), -7.1, 1.6, 0);
+put(box(14.2, 0.12, 0.24, M.line), -0.1, 0.06, -4.98);
+put(box(0.24, 0.12, 10, M.line), -6.98, 0.06, 0);
+put(box(4.6, 0.02, 2.9, M.sunk), -0.2, 0.01, 0.0);
+put(box(0.08, 2.3, 1.3, M.line), -6.97, 1.15, 3.4);
+const doorPanel = put(box(0.06, 2.1, 1.1, M.sunk), -6.93, 1.05, 3.4);
+put(box(2.9, 0.3, 2.1, M.sunk), 3.9, 0.15, -3.0);                        // the critic's dais (x 2.45–5.35, z −4.05–−1.95)
+
+// Blob shadow texture (a soft radial gradient drawn once on a 2D canvas).
+const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 2, 32, 32, 31); r.addColorStop(0, 'rgba(0,0,0,0.55)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0.5 });
+const blob = (s) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), blobMat); m.rotation.x = -Math.PI / 2; return m; };
+
+function seatXZ(a) { return { x: a.seat[0], z: a.seat[1], y: a.dais || 0 }; }
+function deskAt(a, ahead = 0.74) { return { x: a.seat[0] + Math.sin(FACE) * ahead, z: a.seat[1] + Math.cos(FACE) * ahead, y: a.dais || 0 }; }
+const DESKS = {};
+for (const a of AGENTS) {
+  const g = new THREE.Group(); const w = a.id === 'analyst' ? 2.6 : 1.5; const d = 0.8;
+  put(box(w, 0.06, d, M.wood), 0, 0.74, 0, g);
+  put(box(0.06, 0.71, d * 0.9, M.sunk), -w / 2 + 0.05, 0.355, 0, g);
+  put(box(0.06, 0.71, d * 0.9, M.sunk), w / 2 - 0.05, 0.355, 0, g);
+  put(box(w - 0.1, 0.3, 0.04, M.sunk), 0, 0.5, d / 2 - 0.05, g);
+  const strip = put(box(w, 0.035, 0.02, mat(a.slot)), 0, 0.72, d / 2 + 0.01, g);  // identity strip on the desk front
+  const p = deskAt(a); g.position.set(p.x, p.y, p.z); g.rotation.y = FACE; scene.add(g);
+  const chair = new THREE.Group();
+  put(box(0.5, 0.06, 0.48, M.sunk), 0, 0.45, 0, chair); put(box(0.5, 0.5, 0.05, M.sunk), 0, 0.73, -0.26, chair);
+  put(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.42, 8), M.line), 0, 0.21, 0, chair);
+  const s = seatXZ(a); chair.position.set(s.x, s.y, s.z); chair.rotation.y = FACE; scene.add(chair);
+  DESKS[a.id] = { g, w, strip, top: new THREE.Vector3(p.x, p.y + 0.8, p.z), screens: [] };
+}
+// Desk props
+const deskG = (id) => DESKS[id].g;
+put(box(0.42, 0.07, 0.3, M.line), 0.4, 0.8, 0.05, deskG('intake'));
+const board = put(box(1.0, 0.03, 0.62, M.panel), -0.15, 0.86, -0.05, deskG('planner')); board.rotation.x = -0.45;
+put(box(0.32, 0.05, 0.24, mat('--c3')), 0.35, 0.8, 0.0, deskG('researcher'));
+const pageStack = put(box(0.3, 0.05, 0.4, M.panel), 0.4, 0.8, 0.0, deskG('reporter'));
+put(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.12, 12), M.ink), 0.45, 0.83, 0.1, deskG('critic'));
+for (let i = 0; i < 3; i++) {                                              // the analyst's three monitors
+  const x = (i - 1) * 0.78;
+  put(box(0.66, 0.42, 0.04, M.ink), x, 1.06, -0.18, deskG('analyst'));
+  put(box(0.05, 0.22, 0.05, M.line), x, 0.86, -0.2, deskG('analyst'));
+  const lit = put(box(0.62, 0.035, 0.05, glow('--line')), x, 1.29, -0.18, deskG('analyst'));
+  DESKS.analyst.screens.push(lit);
+}
+// Stations
+const ST = {};
+ST.board = put(new THREE.Group(), -4.4, 2.15, -4.97);
+put(box(2.7, 1.45, 0.05, M.sunk), 0, 0, 0, ST.board);
+ST.boardNodes = [];
+ST.vault = put(new THREE.Group(), -2.1, 0, -4.55);
+put(box(1.95, 2.35, 0.6, M.wood), 0, 1.175, 0, ST.vault);
+const spineTones = ['--c1', '--c3', '--c5', '--line', '--ink-dim', '--c6', '--sunk'];
+for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) {
+  const h = 0.32 + ((i * 7 + r * 3) % 5) * 0.03;
+  put(box(0.16, h, 0.42, mat(spineTones[(i + r * 2) % spineTones.length])), -0.72 + i * 0.18, 0.28 + r * 0.55 + h / 2, 0.12, ST.vault);
+}
+ST.vaultGlow = put(box(1.9, 2.3, 0.02, glow('--accent', 0.0)), 0, 1.175, 0.32, ST.vault);
+ST.window = put(new THREE.Group(), 1.3, 1.95, -4.97);
+put(box(1.95, 1.35, 0.06, M.line), 0, 0, 0, ST.window);
+ST.pane = put(box(1.75, 1.15, 0.03, glow('--mech', 0.35)), 0, 0, 0.03, ST.window);
+put(box(0.04, 1.15, 0.05, M.line), 0, 0, 0.05, ST.window);
+ST.rack = put(new THREE.Group(), -6.45, 0, -0.5);
+put(box(0.72, 2.15, 1.75, M.sunk), 0, 1.075, 0, ST.rack);
+ST.leds = ['k1', 'k2', 'k3'].map((k, i) => put(box(0.04, 1.6, 0.2, glow('--line')), 0.37, 1.1, -0.55 + i * 0.55, ST.rack));
+const pipe = put(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.3, 8), M.line), -5.2, 0.06, -0.25);
+pipe.rotation.z = Math.PI / 2; pipe.rotation.y = 0.22;
+ST.ledger = put(new THREE.Group(), 3.0, 2.05, -4.97);
+put(box(0.5, 1.45, 0.05, M.sunk), 0, 0, 0, ST.ledger);
+ST.ledgerFill = put(box(0.34, 1.0, 0.06, M.cost), 0, -0.62, 0.02, ST.ledger);
+ST.ledgerTick = put(box(0.44, 0.02, 0.07, M.ink), 0, -0.62 + 1.24 * 0.8, 0.03, ST.ledger);
+ST.clock = put(new THREE.Group(), 5.2, 2.3, -4.96);
+const face = put(new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.05, 32), M.panel), 0, 0, 0, ST.clock); face.rotation.x = Math.PI / 2;
+ST.hand1 = put(new THREE.Group(), 0, 0, 0.05, ST.clock); put(box(0.04, 0.36, 0.02, M.ink), 0, 0.16, 0, ST.hand1);
+ST.hand2 = put(new THREE.Group(), 0, 0, 0.06, ST.clock); put(box(0.05, 0.24, 0.02, M.accent), 0, 0.1, 0, ST.hand2);
+ST.outbox = put(new THREE.Group(), 3.4, 0, 1.9);
+put(box(0.55, 0.95, 0.45, M.line), 0, 0.475, 0, ST.outbox);
+put(box(0.45, 0.06, 0.04, M.ink), 0, 0.78, 0.23, ST.outbox);
+ST.flag = put(new THREE.Group(), 0.3, 0.7, 0, ST.outbox); put(box(0.03, 0.4, 0.03, M.ink), 0, 0.2, 0, ST.flag);
+put(box(0.03, 0.14, 0.2, mat('--critical')), 0, 0.34, 0.1, ST.flag);
+ST.owner = put(new THREE.Group(), 5.3, 0, 4.15);
+put(box(2.8, 1.0, 0.5, M.wood), 0, 0.5, 0, ST.owner);
+put(box(2.95, 0.06, 0.62, M.accent), 0, 1.03, 0, ST.owner);
+const ownerBell = put(new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.ink), 1.1, 1.06, 0, ST.owner);
+const envelope = put(box(0.3, 0.02, 0.2, M.panel), -6.6, 1.0, 3.4); envelope.visible = false;
+
+/* The cast. Local +z is forward; index 0 is the agent's right side (−x). */
+function capsule(r, len, m) { return new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), m); }
+function makeAgent(a) {
+  const body = mat(a.slot);
+  const root = new THREE.Group(); const hips = new THREE.Group(); root.add(hips);
+  const torso = new THREE.Group(); hips.add(torso);
+  put(capsule(0.2, 0.3, body), 0, 0.32, 0, torso);
+  const head = put(new THREE.Group(), 0, 0.72, 0, torso);
+  put(new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 14), M.skin), 0, 0.12, 0, head);
+  for (const s of [-1, 1]) put(new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), M.ink), s * 0.06, 0.15, 0.155, head);
+  const sh = [], el = [], hp = [], kn = [], hand = [];
+  for (const s of [-1, 1]) {
+    const S = put(new THREE.Group(), s * 0.27, 0.55, 0, torso);
+    put(capsule(0.06, 0.2, body), 0, -0.15, 0, S);
+    const E = put(new THREE.Group(), 0, -0.3, 0, S);
+    put(capsule(0.052, 0.18, body), 0, -0.13, 0, E);
+    const H = put(new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), M.skin), 0, -0.28, 0, E);
+    const P = put(new THREE.Group(), s * 0.1, 0, 0, hips);
+    put(capsule(0.075, 0.26, M.cloth), 0, -0.2, 0, P);
+    const Kn = put(new THREE.Group(), 0, -0.4, 0, P);
+    put(capsule(0.065, 0.26, M.cloth), 0, -0.19, 0, Kn);
+    put(box(0.12, 0.07, 0.22, M.ink), 0, -0.4, 0.05, Kn);
+    sh.push(S); el.push(E); hand.push(H); hp.push(P); kn.push(Kn);
+  }
+  if (a.prop === 'headset') { const hs = put(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.018, 6, 20, Math.PI), M.ink), 0, 0.14, 0, head); hs.rotation.z = 0; put(box(0.05, 0.1, 0.05, M.ink), -0.18, 0.1, 0.02, head); }
+  if (a.prop === 'glasses') for (const s of [-1, 1]) { const g = put(new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 14), M.ink), s * 0.06, 0.15, 0.165, head); g.rotation.y = 0; }
+  if (a.prop === 'hardhat') { put(new THREE.Mesh(new THREE.SphereGeometry(0.185, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat('--wood')), 0, 0.16, 0, head); put(box(0.42, 0.02, 0.42, mat('--wood')), 0, 0.16, 0.02, head); }
+  if (a.prop === 'stylus') put(box(0.02, 0.2, 0.02, M.ink), 0, -0.36, 0.03, el[0]);
+  if (a.prop === 'pages') put(box(0.22, 0.02, 0.28, M.panel), 0, -0.3, 0.1, el[1]);
+  const magnifier = put(new THREE.Group(), 0, 0, 0, el[0]);
+  put(new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.014, 6, 18), M.ink), 0, -0.42, 0.04, magnifier);
+  put(box(0.025, 0.12, 0.025, M.ink), 0, -0.33, 0.04, magnifier);
+  magnifier.visible = a.prop === 'magnifier';
+  const card = put(box(0.34, 0.24, 0.012, M.panel), 0, 1.3, 0.34, root); card.visible = false;
+  const cardMark = put(box(0.2, 0.03, 0.014, M.accent), 0, 0.03, 0.002, card);
+  const shadow = put(blob(0.95), 0, 0.012, 0, root);
+  scene.add(root);
+  return { a, root, hips, torso, head, sh, el, hp, kn, hand, card, cardMark, shadow,
+           pos: new THREE.Vector3(a.seat[0], a.dais || 0, a.seat[1]), yaw: FACE, path: [], mode: 'seated',
+           cur: {}, goalKey: 'seat', handoff: null, nod: 0, phase: a.i * 1.7 };
+}
+const CAST = Object.fromEntries(AGENTS.map((a) => [a.id, makeAgent(a)]));
+
+/* ------------------------------------------------------------------------------------------------
+   4. Motion: aisle graph and routes, poses per presence state, handoff parcels, station signals (§9).
+   ------------------------------------------------------------------------------------------------ */
+const REVIEW = { planner: [[-5.5, -3.0], [[-5.5, -1.85]]], researcher: [[0.75, -3.0], [[0.75, -1.85]]],
+  data_engineer: [[-3.3, -0.55], [[-4.4, -1.85]]], analyst: [[0.75, -0.6], [[-0.4, -1.85]]],
+  reporter: [[2.9, 2.35], [[1.8, 1.25]]], intake: [[-3.3, 2.35], [[-4.4, 1.25]]] };
+const floorY = (x, z) => (x > 2.45 && x < 5.35 && z > -4.05 && z < -1.95 ? 0.3 : 0);
+const NODES = [];
+const node = (x, z) => NODES.find((n) => Math.abs(n.x - x) < 1e-6 && Math.abs(n.z - z) < 1e-6) || (NODES.push({ x, z, adj: [] }), NODES[NODES.length - 1]);
+CORRIDORS.forEach(([a, b]) => { node(...a); node(...b); });
+for (const [h1, h2] of CORRIDORS.filter(([a, b]) => a[1] === b[1]))
+  for (const [v1, v2] of CORRIDORS.filter(([a, b]) => a[0] === b[0]))
+    if (v1[0] >= Math.min(h1[0], h2[0]) && v1[0] <= Math.max(h1[0], h2[0]) && h1[1] >= Math.min(v1[1], v2[1]) && h1[1] <= Math.max(v1[1], v2[1])) node(v1[0], h1[1]);
+AGENTS.forEach((a) => node(...a.lane[a.lane.length - 1]));
+YOU_SLOTS.forEach(([x]) => node(x, 1.25));
+Object.values(REVIEW).forEach(([, lane]) => node(...lane[lane.length - 1]));
+for (const [a, b] of CORRIDORS) {
+  const horiz = a[1] === b[1];
+  const lo = horiz ? Math.min(a[0], b[0]) : Math.min(a[1], b[1]), hi = horiz ? Math.max(a[0], b[0]) : Math.max(a[1], b[1]);
+  const on = NODES.filter((n) => horiz ? Math.abs(n.z - a[1]) < 1e-6 && n.x >= lo - 1e-6 && n.x <= hi + 1e-6
+                                       : Math.abs(n.x - a[0]) < 1e-6 && n.z >= lo - 1e-6 && n.z <= hi + 1e-6)
+    .sort((p, q) => (horiz ? p.x - q.x : p.z - q.z));
+  for (let i = 0; i + 1 < on.length; i++) {
+    const d = Math.hypot(on[i].x - on[i + 1].x, on[i].z - on[i + 1].z);
+    on[i].adj.push([on[i + 1], d]); on[i + 1].adj.push([on[i], d]);
+  }
+}
+function shortest(from, to) {
+  const dist = new Map([[from, 0]]), prev = new Map(), todo = new Set(NODES);
+  while (todo.size) {
+    let u = null; for (const n of todo) if (dist.has(n) && (u === null || dist.get(n) < dist.get(u))) u = n;
+    if (!u || u === to) break;
+    todo.delete(u);
+    for (const [v, w] of u.adj) { const alt = dist.get(u) + w; if (!dist.has(v) || alt < dist.get(v)) { dist.set(v, alt); prev.set(v, u); } }
+  }
+  const out = []; for (let n = to; n; n = prev.get(n)) { out.unshift(n); if (n === from) break; }
+  return out[0] === from ? out : [from, to];
+}
+// A place is where an agent can be: its seat, a slot at "You", or the review spot beside a desk.
+function placeLane(pl) {                              // points from the place out to its corridor node
+  if (pl.kind === 'seat') { const a = A_BY[pl.agent]; return [a.seat, ...a.lane]; }
+  if (pl.kind === 'you') { const [x, z] = YOU_SLOTS[pl.slot]; return [[x, z], [x, 1.25]]; }
+  const [slot, lane] = REVIEW[pl.target]; return [slot, ...lane];
+}
+const placeKey = (pl) => `${pl.kind}:${pl.agent || pl.target || pl.slot}`;
+function route(from, to) {
+  const A = placeLane(from), B = placeLane(to);
+  const mid = shortest(node(...A[A.length - 1]), node(...B[B.length - 1])).map((n) => [n.x, n.z]);
+  return [...A.slice(1), ...mid.slice(1, -1), ...B.slice().reverse()].map(([x, z]) => new THREE.Vector3(x, floorY(x, z), z));
+}
+function placeYaw(c, pl) {
+  if (pl.kind === 'seat') return FACE;
+  if (pl.kind === 'you') return 0;
+  const [sx, sz] = REVIEW[pl.target][0]; const d = deskAt(A_BY[pl.target]);
+  return Math.atan2(d.x - sx, d.z - sz);
+}
+function anchorOf(id) {                               // world point for parcels and stamps
+  if (DESKS[id]) return DESKS[id].top.clone();
+  const S = { door: [-6.8, 1.2, 3.4], kernels: [-6.05, 1.35, -0.5], owner: [5.3, 1.15, 4.15], outbox: [3.4, 1.05, 1.9],
+              vault: [-2.1, 1.4, -4.2], window: [1.3, 1.9, -4.8] }[id] || [0, 1, 0];
+  return new THREE.Vector3(...S);
+}
+
+const lerp = (a, b, k) => a + (b - a) * k;
+const POSE0 = () => ({ hipsY: 0.84, torsoX: 0, torsoZ: 0, headX: 0, headY: 0, headZ: 0,
+  sh: [[0, 0, -0.06], [0, 0, 0.06]], el: [[-0.15, 0, 0], [-0.15, 0, 0]], hp: [0, 0], kn: [0, 0] });
+function seatedRest(P) { P.hipsY = 0.52; P.hp = [-1.5, -1.5]; P.kn = [1.5, 1.5]; P.torsoX = 0.05;
+  P.sh = [[-0.7, 0, -0.08], [-0.7, 0, 0.08]]; P.el = [[-0.85, 0, 0], [-0.85, 0, 0]]; return P; }
+function poseFor(c, state, now, look) {
+  const P = POSE0(), w = reduceMotion ? 0 : 1, ph = now * 0.001 + c.phase;
+  if (c.walking) {
+    const s = Math.sin(c.stride);
+    P.hp = [0.5 * s, -0.5 * s]; P.kn = [0.55 * Math.max(0, -s), 0.55 * Math.max(0, s)];
+    P.sh = [[-0.45 * s, 0, -0.08], [0.45 * s, 0, 0.08]]; P.el = [[-0.35, 0, 0], [-0.35, 0, 0]];
+    P.hipsY = 0.84 + 0.03 * Math.abs(Math.cos(c.stride)); return P;
+  }
+  if (c.handoff && now < c.handoff.until) {
+    P.sh = [[-1.45, 0, -0.1], [-0.2, 0, 0.08]]; P.el = [[-0.1, 0, 0], [-0.3, 0, 0]]; P.torsoX = 0.08; return P;
+  }
+  if (state === 'waiting_owner') {
+    P.sh = [[-1.1, 0, 0.22], [-1.1, 0, -0.22]]; P.el = [[-0.9, 0, 0], [-0.9, 0, 0]];
+    P.torsoZ = 0.03 * Math.sin(ph * 1.3) * w; P.headX = -0.05; return P;
+  }
+  if (state === 'reviewing') {
+    P.torsoX = 0.42; P.headX = 0.35; P.sh = [[-1.3, 0, 0.1], [0.25, 0, 0.1]]; P.el = [[-0.35, 0, 0], [-0.7, 0, 0]];
+    P.headY = 0.12 * Math.sin(ph * 0.7) * w; return P;
+  }
+  seatedRest(P);
+  const breathe = 0.02 * Math.sin(ph * 1.6) * w;
+  P.torsoX += breathe;
+  if (state === 'working') {
+    P.sh = [[-0.85, 0, -0.08], [-0.85, 0, 0.08]];
+    P.el = [[-0.8 + 0.08 * Math.sin(ph * 17) * w, 0, 0], [-0.8 - 0.08 * Math.sin(ph * 17 + 1) * w, 0, 0]]; P.headX = 0.22;
+  } else if (state === 'thinking') {
+    P.sh[0] = [-1.25, 0, 0.25]; P.el[0] = [-2.1, 0, 0]; P.headX = -0.12; P.headZ = 0.1 + 0.04 * Math.sin(ph * 0.9) * w;
+  } else if (state === 'queued') {
+    P.torsoX = -0.12; P.sh = [[-0.5, 0, 0.45], [-0.5, 0, -0.45]]; P.el = [[-1.7, 0, 0], [-1.7, 0, 0]]; P.headX = 0.12;
+  } else if (state === 'blocked') {
+    P.torsoX = 0.35; P.headX = 0.45; P.sh[0] = [-2.7, 0, 0.3]; P.el[0] = [-1.2, 0, 0];
+  } else if (state === 'paused') {
+    P.torsoX = 0.6; P.headX = 0.6; P.sh = [[-1.35, 0, 0.35], [-1.35, 0, -0.35]]; P.el = [[-1.3, 0, 0], [-1.3, 0, 0]];
+  } else if (state === 'done') {
+    P.headX = c.nod > now ? 0.25 * Math.sin((c.nod - now) / 120) * w : 0;
+  }
+  if (look) P.headY = look;
+  return P;
+}
+function applyPose(c, P, k) {
+  const cur = c.cur;
+  const sm = (key, v) => { cur[key] = cur[key] === undefined || k >= 1 ? v : lerp(cur[key], v, k); return cur[key]; };
+  const y0 = floorY(c.pos.x, c.pos.z);
+  c.hips.position.y = sm('hipsY', P.hipsY) + sm('y0', y0);
+  c.torso.rotation.x = sm('tx', P.torsoX); c.torso.rotation.z = sm('tz', P.torsoZ);
+  c.head.rotation.x = sm('hx', P.headX); c.head.rotation.y = sm('hy', P.headY); c.head.rotation.z = sm('hz', P.headZ);
+  for (let i = 0; i < 2; i++) {
+    c.sh[i].rotation.x = sm(`s${i}x`, P.sh[i][0]); c.sh[i].rotation.z = sm(`s${i}z`, P.sh[i][2]);
+    c.el[i].rotation.x = sm(`e${i}x`, P.el[i][0]);
+    c.hp[i].rotation.x = sm(`h${i}x`, P.hp[i]); c.kn[i].rotation.x = sm(`k${i}x`, P.kn[i]);
+  }
+}
+
+const PARCELS = [];
+const PARCEL_GEOM = { box: new THREE.BoxGeometry(0.26, 0.2, 0.26), sheet: new THREE.BoxGeometry(0.3, 0.02, 0.38),
+  card: new THREE.BoxGeometry(0.34, 0.24, 0.02), diamond: new THREE.OctahedronGeometry(0.17), sphere: new THREE.SphereGeometry(0.14, 14, 10),
+  roll: new THREE.CylinderGeometry(0.06, 0.06, 0.36, 10) };
+const shapeOf = (kind) => ({ Table: 'box', DataProfile: 'box', DQReport: 'box', Request: 'sheet', Plan: 'roll', ReportMD: 'sheet',
+  Spec: 'sheet', MethodChoice: 'sheet', CriticVerdict: 'sheet', Chart: 'card', Notebook: 'card', EvidenceBundle: 'diamond',
+  ERD: 'roll', DDL: 'roll' }[kind] || 'sphere');
+function spawnParcel(kind, from, to, delay = 0, dur = 1200) {
+  if (reduceMotion) return;
+  const m = new THREE.Mesh(PARCEL_GEOM[shapeOf(kind)], kind === 'Request' ? M.panel : M.accent);
+  m.visible = false; scene.add(m);
+  PARCELS.push({ m, from, to, t0: performance.now() + delay, dur });
+}
+function stepParcels(now) {
+  for (let i = PARCELS.length - 1; i >= 0; i--) {
+    const p = PARCELS[i], u = (now - p.t0) / p.dur;
+    if (u < 0) continue;
+    if (u >= 1) { scene.remove(p.m); PARCELS.splice(i, 1); continue; }
+    const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+    p.m.visible = true;
+    p.m.position.lerpVectors(p.from, p.to, e); p.m.position.y += Math.sin(Math.PI * e) * 1.2;
+    p.m.rotation.y = e * Math.PI;
+  }
+}
+function setColor(m, token) { m.userData.token = token; m.color.set(css(token)); }
+
+/* ------------------------------------------------------------------------------------------------
+   5. Per-frame update: goals from presence, walking, stations, and rendering into the stage or the
+      roster tiles from one renderer (scissored viewports).
+   ------------------------------------------------------------------------------------------------ */
+let snapNext = true;                                   // teleport to the goals on the next frame (after a jump)
+const glowUntil = {};
+for (const c of Object.values(CAST)) { c.place = { kind: 'seat', agent: c.a.id }; c.stride = 0; c.lastState = 'idle'; }
+function desiredPlace(id, snap) {
+  const p = snap.agents[id];
+  if (p.state === 'waiting_owner') {
+    const idx = snap.waitingOwner.findIndex((x) => x.agent === id);
+    return { kind: 'you', slot: Math.min(YOU_SLOTS.length - 1, Math.max(0, idx)) };
+  }
+  if (p.state === 'reviewing') { const tg = (p.acts[0].targets || []).find((x) => REVIEW[x]); if (tg) return { kind: 'review', target: tg }; }
+  return { kind: 'seat', agent: id };
+}
+const wrapPi = (a) => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+const tmpV = new THREE.Vector3();
+function updateAgent(c, snap, now, dt, frozen) {
+  const pres = snap.agents[c.a.id];
+  if (pres.state !== c.lastState) { if (pres.state === 'done') c.nod = now + 900; c.lastState = pres.state; }
+  if (frozen) return;
+  const want = desiredPlace(c.a.id, snap);
+  if (!c.walking && placeKey(want) !== placeKey(c.place)) {
+    if (snapNext || reduceMotion) {
+      const [x, z] = placeLane(want)[0]; c.pos.set(x, 0, z); c.place = want; c.yaw = placeYaw(c, want);
+    } else { c.path = route(c.place, want); c.place = want; c.walking = c.path.length > 0; }
+  }
+  if (c.walking) {
+    const tg = c.path[0], dx = tg.x - c.pos.x, dz = tg.z - c.pos.z, dist = Math.hypot(dx, dz), stepLen = 1.6 * dt;
+    if (dist <= stepLen) { c.pos.set(tg.x, 0, tg.z); c.path.shift(); if (!c.path.length) c.walking = false; }
+    else { c.pos.x += (dx / dist) * stepLen; c.pos.z += (dz / dist) * stepLen; }
+    if (dist > 1e-4) c.targetYaw = Math.atan2(dx, dz);
+    c.stride += dt * 9;
+  } else {
+    c.targetYaw = placeYaw(c, c.place);
+    if (c.handoff && now < c.handoff.until) c.targetYaw = Math.atan2(c.handoff.to.x - c.pos.x, c.handoff.to.z - c.pos.z);
+  }
+  c.yaw += wrapPi(c.targetYaw - c.yaw) * (snapNext ? 1 : Math.min(1, dt * 8));
+  c.root.position.set(c.pos.x, 0, c.pos.z); c.root.rotation.y = c.yaw;
+  let look = 0;
+  const act = pres.acts[0];
+  const lookAt = (p) => Math.max(-1.1, Math.min(1.1, wrapPi(Math.atan2(p.x - c.pos.x, p.z - c.pos.z) - c.yaw)));
+  if (c.lookAt && now < c.lookAt.until) look = lookAt(c.lookAt.to);
+  else if (pres.state === 'waiting' && act.targets[0]) look = lookAt(act.targets[0] === 'owner' ? anchorOf('owner') : anchorOf(act.targets[0]));
+  else if (act && act.look && (pres.state === 'working' || pres.state === 'thinking')) look = lookAt(anchorOf(act.look));
+  const P = poseFor(c, pres.state, now, look);
+  applyPose(c, P, snapNext || reduceMotion ? 1 : Math.min(1, dt * 10));
+  c.card.visible = !c.walking && pres.state === 'waiting_owner';
+  c.shadow.position.y = floorY(c.pos.x, c.pos.z) + 0.012;
+}
+const BOARD_TONE = { pending: '--line', ready: '--ink-faint', running: '--mech', done: '--ink' };
+function updateStations(snap, now) {
+  const S = snap.stations, w = reduceMotion ? 0 : 1, pulse = 0.5 + 0.5 * Math.sin(now / 1000 * Math.PI * 2 * 1.2);
+  S.kernels.list.forEach((k, i) => {
+    const m = ST.leds[i].material;
+    setColor(m, k.state === 'oom' ? '--critical' : k.state === 'busy' ? '--mech' : '--line');
+    if (k.state === 'busy') m.color.lerp(new THREE.Color(css('--panel')), 0.35 * pulse * w);
+  });
+  ST.vaultGlow.material.opacity = (glowUntil.vault > now ? 0.32 : S.vault.state === 'busy' ? 0.12 + 0.08 * pulse * w : 0);
+  ST.pane.material.opacity = glowUntil.window > now ? 0.85 : S.window.state === 'busy' ? 0.55 + 0.15 * pulse * w : 0.3;
+  const f = Math.max(0.01, S.ledger.frac); ST.ledgerFill.scale.y = f * 1.24; ST.ledgerFill.position.y = -0.62 + (f * 1.24) / 2;
+  setColor(ST.ledgerFill.material, S.ledger.state === 'attention' ? '--warning' : '--cost');
+  ST.hand1.rotation.z = -(simT / 600) * Math.PI * 2; ST.hand2.rotation.z = -(simT / 60) * Math.PI * 2;
+  ST.flag.rotation.z = S.outbox.state === 'busy' ? 0 : -1.35;
+  ownerBell.rotation.z = S.owner.state === 'attention' ? 0.25 * Math.sin(now / 90) * w : 0;
+  const steps = S.board.steps;
+  while (ST.boardNodes.length < steps.length) {
+    const n = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), glow('--line'));
+    n.rotation.x = Math.PI / 2; ST.board.add(n); ST.boardNodes.push(n);
+  }
+  ST.boardNodes.forEach((n, i) => {
+    n.visible = i < steps.length;
+    if (!n.visible) return;
+    n.position.set(-1.05 + (i % 5) * 0.52, 0.32 - Math.floor(i / 5) * 0.55, 0.04);
+    setColor(n.material, BOARD_TONE[steps[i].s] || '--line');
+  });
+  const anyDesk = DESKS.analyst.screens;
+  const live = snap.agents.analyst.acts.filter((a) => a.state === 'working' || a.state === 'thinking').length;
+  anyDesk.forEach((s, i) => setColor(s.material, i < live ? '--mech' : '--line'));
+  pageStack.scale.y = 1 + snap.agents.reporter.desk.length * 1.6; pageStack.position.y = 0.8 + 0.025 * pageStack.scale.y;
+}
+
+const camStudio = new THREE.PerspectiveCamera(32, 1.6, 0.1, 120);
+const TARGET = new THREE.Vector3(-0.1, 0.6, -0.1), DIR = new THREE.Vector3(0.5, 0.66, 0.82).normalize();
+const CORNERS = [];
+for (const x of [-7.1, 7]) for (const z of [-5.1, 5]) CORNERS.push(new THREE.Vector3(x, 0, z));
+CORNERS.push(new THREE.Vector3(-7.1, 2.6, -5.1), new THREE.Vector3(6, 2.6, -5.1), new THREE.Vector3(-7.1, 2.6, 4));
+let fittedAspect = 0, userMoved = false;
+function fitStudio(aspect) {
+  if (Math.abs(aspect - fittedAspect) < 1e-3) return;
+  fittedAspect = aspect; camStudio.aspect = aspect; camStudio.updateProjectionMatrix();
+  if (userMoved) return;                               // spectator mode keeps the owner's own view
+  for (let dist = 10; dist < 60; dist += 0.25) {
+    camStudio.position.copy(TARGET).addScaledVector(DIR, dist); camStudio.lookAt(TARGET);
+    camStudio.updateProjectionMatrix(); camStudio.updateMatrixWorld();
+    if (CORNERS.every((p) => { tmpV.copy(p).project(camStudio); return Math.abs(tmpV.x) < 0.97 && Math.abs(tmpV.y) < 0.95; })) break;
+  }
+}
+const tileCams = Object.fromEntries(AGENTS.map((a) => [a.id, new THREE.PerspectiveCamera(30, 1.4, 0.1, 60)]));
+const svcCam = new THREE.PerspectiveCamera(36, 1.4, 0.1, 60);
+let lastW = 0, lastH = 0;
+function render(view, now) {
+  if (!renderer) return;
+  const W = innerWidth, H = innerHeight;
+  if (W !== lastW || H !== lastH) { renderer.setSize(W, H, false); lastW = W; lastH = H; }
+  renderer.setScissorTest(false); renderer.setClearColor(0x000000, 0); renderer.clear();
+  renderer.setScissorTest(true);
+  const draw = (el, cam, bg) => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > H || r.width < 2 || r.height < 2) return false;
+    renderer.setViewport(r.left, H - r.bottom, r.width, r.height);
+    renderer.setScissor(r.left, H - r.bottom, r.width, r.height);
+    scene.background = new THREE.Color(css(bg));
+    renderer.render(scene, cam);
+    return true;
+  };
+  if (view === 'studio') {
+    const r = stageEl.getBoundingClientRect(); fitStudio(r.width / Math.max(1, r.height));
+    draw(stageEl, camStudio, '--ground');
+  } else if (view === 'roster') {
+    for (const a of AGENTS) {
+      const el = tileViews[a.id]; const c = CAST[a.id]; const r = el.getBoundingClientRect();
+      const cam = tileCams[a.id]; cam.aspect = r.width / Math.max(1, r.height); cam.updateProjectionMatrix();
+      const standing = c.walking || c.place.kind !== 'seat';
+      const yaw = c.yaw, y = floorY(c.pos.x, c.pos.z) + (standing ? 1.2 : 0.95);
+      cam.position.set(c.pos.x + Math.sin(yaw + 0.35) * 2.5, y + 0.75, c.pos.z + Math.cos(yaw + 0.35) * 2.5);
+      cam.lookAt(c.pos.x, y, c.pos.z);
+      draw(el, cam, '--panel-2');
+    }
+    const el = tileViews.services; const r = el.getBoundingClientRect();
+    svcCam.aspect = r.width / Math.max(1, r.height); svcCam.updateProjectionMatrix();
+    svcCam.position.set(-3.6, 3.4, 2.4); svcCam.lookAt(-5.6, 1.2, -1.6);
+    draw(el, svcCam, '--panel-2');
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------
+   6. DOM: labels over the stage, roster tiles, the List, the agent sheet, the log and the player.
+   ------------------------------------------------------------------------------------------------ */
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const stageEl = $('stage'), labelsEl = $('labels');
+let view = 'studio', scope = 'all', focus = null, playing = !reduceMotion, speed = 12, stale = false, simT = 0, prevT = 0;
+stageEl.tabIndex = 0; stageEl.setAttribute('role', 'application');
+stageEl.setAttribute('aria-label', 'Studio room. Use the arrow keys to move between agents; the List view has the same information as text.');
+
+function stateLine(p) {
+  const a = p.acts[0], ui = STATE_UI[p.state];
+  const busy = p.acts.filter((x) => x.state !== 'waiting').length;
+  let detail = '';
+  if (p.state === 'waiting_owner') detail = a.reason === 'gate:plan' ? 'plan gate' : a.reason;
+  else if (p.state === 'working') detail = TOOL_WORDS[a.tool] || a.tool || 'running';
+  else if (p.state === 'thinking') detail = a.model || 'reasoning';
+  else if (p.state === 'queued') detail = a.attempt > 1 ? `retry ${a.attempt}, larger kernel` : 'waiting for a slot';
+  else if (p.state === 'waiting') detail = 'for ' + a.targets.map((x) => (x === 'owner' ? 'the plan gate' : nameOf(x))).join(', ');
+  else if (p.state === 'reviewing') detail = 'work of ' + (a.targets || []).map(nameOf).join(', ');
+  return { ic: ui.ic, text: ui.label + (detail ? ` · ${detail}` : '') + (busy > 1 ? ` · ×${busy}` : ''), tone: ui.tone || '' };
+}
+const ago = (s) => (s < 60 ? `${Math.max(0, Math.round(s))} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
+
+const TAGS = {};
+for (const a of AGENTS) {
+  const t = el('div', 'tag'), nm = el('span', 'nm'), dot = el('b'), st = el('span', 'st'), ic = el('span', 'ic'), tx = el('span'), note = el('span', 'note');
+  nm.append(dot, document.createTextNode(a.name)); st.append(ic, tx); note.hidden = true; t.append(note, st, nm);
+  labelsEl.append(t); TAGS[a.id] = { t, dot, st, ic, tx, note, key: '' };
+}
+const SLAB = {};
+['owner', 'vault', 'window', 'kernels', 'ledger', 'clock', 'outbox', 'board'].forEach((id) => { const s = el('div', 'slabel'); labelsEl.append(s); SLAB[id] = s; });
+const STAMPS = [];
+function stamp(text, at, until) { const s = el('div', 'tag'); s.append(el('span', 'note', text)); labelsEl.append(s); STAMPS.push({ s, at, until }); }
+function screenOf(p, r) { tmpV.copy(p).project(camStudio); return [((tmpV.x + 1) / 2) * r.width, ((1 - tmpV.y) / 2) * r.height]; }
+function placeLabels(snap, now) {
+  labelsEl.hidden = view !== 'studio' || !renderer;
+  if (labelsEl.hidden) return;
+  const r = stageEl.getBoundingClientRect(), narrow = r.width < 560;
+  for (const a of AGENTS) {
+    const c = CAST[a.id], T = TAGS[a.id], p = snap.agents[a.id];
+    c.head.getWorldPosition(tmpV); tmpV.y += 0.42;
+    let [x, y] = screenOf(tmpV, r);
+    x = Math.max((T.w || 80) / 2 + 4, Math.min(r.width - (T.w || 80) / 2 - 4, x));
+    T.t.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+    const L = stateLine(p), act = p.acts[0];
+    const noteText = focus === a.id && act ? (act.note || act.title) : '';
+    const chip = p.state !== 'idle' && (!narrow || focus === a.id || ['waiting_owner', 'blocked', 'paused', 'reviewing', 'working', 'thinking'].includes(p.state));
+    const key = `${L.text}|${L.tone}|${noteText}|${focus === a.id}|${chip}`;
+    if (key !== T.key) {
+      T.key = key; T.ic.textContent = L.ic; T.tx.textContent = L.text; T.st.dataset.tone = L.tone; T.ic.dataset.tone = L.tone;
+      T.st.hidden = !chip; T.note.hidden = !noteText; T.note.textContent = noteText; T.t.dataset.focus = String(focus === a.id);
+      T.w = T.t.offsetWidth;
+    }
+  }
+  for (const [id, s] of Object.entries(SLAB)) {
+    const S = snap.stations[id], at = STATIONS[id].at;
+    const text = id === 'board' ? (S.run ? `DAG board · run ${S.run}` : 'DAG board') : S.label;
+    s.hidden = narrow && (S.state === 'idle' || !S.state) && id !== 'owner';
+    if (s.textContent !== text) { s.textContent = text; s._w = s.offsetWidth; }
+    s.dataset.state = S.state || 'idle';
+    let [x, y] = screenOf(new THREE.Vector3(...at), r);
+    x = Math.max((s._w || 60) / 2 + 4, Math.min(r.width - (s._w || 60) / 2 - 4, x));
+    s.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+  }
+  for (let i = STAMPS.length - 1; i >= 0; i--) {
+    const st = STAMPS[i];
+    if (now > st.until) { st.s.remove(); STAMPS.splice(i, 1); continue; }
+    const p = st.at.clone(); p.y += 0.75; const [x, y] = screenOf(p, r);
+    st.s.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  }
+}
+const toastEl = $('toast'); let toastTimer = 0;
+function toast(text) { toastEl.textContent = text; toastEl.dataset.on = 'true'; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.dataset.on = 'false'; }, 3200); }
+
+function spawnTransients(snap, now) {
+  for (const tr of snap.transients) {
+    if (!(tr.at > prevT && tr.at <= snap.t)) continue;
+    if (tr.kind === 'handoff' || tr.kind === 'envelope') {
+      const from = anchorOf(tr.source), to = anchorOf(tr.target);
+      tr.kinds.slice(0, 3).forEach((k, n) => spawnParcel(k, from, to, n * 250, 1200));
+      const c = CAST[tr.source]; if (c && !c.walking) c.handoff = { until: now + 1400, to };
+      const rcv = CAST[tr.target]; if (rcv) rcv.lookAt = { until: now + 1700, to: from };
+    } else if (tr.kind === 'delivery') {
+      spawnParcel('ReportMD', anchorOf('reporter'), anchorOf('outbox'), 0, 1100);
+      spawnParcel('ReportMD', anchorOf('outbox'), anchorOf('owner'), 1100, 1100);
+    } else if (tr.kind === 'verdict') stamp(tr.label, anchorOf(tr.target), now + 3400);
+    else if (tr.kind === 'gate_decided') stamp(tr.label, anchorOf('owner'), now + 2600);
+    else if (tr.kind === 'oom') stamp(tr.label, anchorOf('kernels'), now + 3000);
+    else if (tr.kind === 'glow') glowUntil[tr.source] = now + 1500;
+    else if (tr.kind === 'toast') toast(tr.label);
+  }
+  for (const a of AGENTS) {
+    const p = snap.agents[a.id];
+    if (p.state === 'waiting_owner' && CAST[a.id].lastState !== 'waiting_owner' && !snapNext) toast(`${a.name} needs you: ${p.acts[0].title}`);
+  }
+}
+
+// Roster tiles (seven agents + services), all drawn by the same renderer.
+const rosterEl = $('roster'), tileViews = {}, TILE = {};
+for (const a of AGENTS) {
+  const b = el('button', 'tile'); b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+  const v = el('span', 'tview'), info = el('span', 'tinfo'), n = el('span', 'n'), dot = el('b'), s = el('span', 's'), ac = el('span', 'a');
+  n.append(dot, document.createTextNode(a.name)); info.append(n, s, ac); b.append(v, info); rosterEl.append(b);
+  b.addEventListener('click', () => setFocus(a.id));
+  tileViews[a.id] = v; TILE[a.id] = { b, s, ac, dot };
+}
+{
+  const b = el('div', 'tile'); const v = el('div', 'tview'); const info = el('div', 'svc');
+  b.append(v, info); rosterEl.append(b); tileViews.services = v; TILE.services = { info };
+}
+function paintDots() {
+  for (const a of AGENTS) { const c = css(a.slot); TAGS[a.id].dot.style.background = c; TILE[a.id].dot.style.background = c; }
+}
+function updateRoster(snap) {
+  for (const a of AGENTS) {
+    const p = snap.agents[a.id], L = stateLine(p), act = p.acts[0], T = TILE[a.id];
+    T.s.textContent = `${L.ic} ${L.text}`;
+    T.ac.textContent = act ? `${act.run} · ${act.title}` : 'No work in scope';
+    T.b.setAttribute('aria-pressed', String(focus === a.id));
+    T.b.setAttribute('aria-label', `${a.name}: ${L.text}${act ? `, run ${act.run}, ${act.title}` : ''}`);
+  }
+  const S = snap.stations, rows = [['You', S.owner.state === 'attention' ? S.owner.label.replace('You · ', '') : 'nothing waiting'],
+    ['Kernels', S.kernels.label.startsWith('Kernels ') ? S.kernels.label.replace('Kernels ', '') + ' busy' : S.kernels.label], ['Vault', S.vault.state === 'busy' ? 'searching' : 'idle'],
+    ['ARGUS', S.window.state === 'busy' ? S.window.label.replace('ARGUS · ', '') : 'idle'], ['Spend', S.ledger.label], ['ETA', S.clock.label]];
+  const info = TILE.services.info; info.textContent = '';
+  info.append(el('div', 'n', 'Services'));
+  rows.forEach(([k, v]) => { const d = el('div'); d.append(el('span', '', k), el('span', '', v)); info.append(d); });
+}
+function updateList(snap) {
+  const ul = $('list'); ul.textContent = '';
+  for (const a of AGENTS) {
+    const p = snap.agents[a.id], L = stateLine(p), li = el('li'), who = el('div', 'who'), dot = el('b'), what = el('div', 'what');
+    dot.style.background = css(a.slot); who.append(dot, document.createTextNode(a.name));
+    what.append(document.createTextNode(`${L.ic} ${L.text}`));
+    p.acts.forEach((x) => what.append(el('small', '', `${x.run} · ${x.title}${x.note ? ` — ${x.note}` : ''}`)));
+    p.flags.forEach((f) => what.append(el('small', '', `flag: ${f.label}`)));
+    li.append(who, what); ul.append(li);
+  }
+  const S = snap.stations, li = el('li'), what = el('div', 'what');
+  what.append(document.createTextNode(`${S.owner.label} · ${S.kernels.label} · ${S.window.label} · ${S.ledger.label} · ${S.clock.label}`));
+  li.append(el('div', 'who', 'Services'), what); ul.append(li);
+}
+function gateDecisionFor(gate) { return SCRIPT.find((e) => e.kind === 'gate.decided' && e.data.gate === gate); }
+let sheetKey = '', sheetStl = null;
+function updateSheet(snap) {
+  const sh = $('sheet');
+  const fp = focus ? snap.agents[focus] : null;
+  const key = JSON.stringify(focus ? [focus, fp.state, fp.acts.map((x) => [x.run, x.title, x.state, x.tool, x.model, x.note, x.attempt]), fp.flags.map((f) => f.label), fp.desk.length]
+    : [AGENTS.map((a) => snap.agents[a.id].state), snap.waitingOwner.map((g) => g.gate)]);
+  if (key === sheetKey) { if (sheetStl && fp) sheetStl.textContent = `${stateLine(fp).ic} ${stateLine(fp).text} · for ${ago(snap.t - fp.since)}`; return; }
+  sheetKey = key; sh.textContent = ''; sheetStl = null;
+  if (!focus) {
+    sh.append(el('h2', '', 'The team now'));
+    const counts = {};
+    AGENTS.forEach((a) => { const s = snap.agents[a.id].state; counts[s] = (counts[s] || 0) + 1; });
+    const parts = Object.keys(RANK).filter((s) => counts[s]).map((s) => `${counts[s]} ${STATE_UI[s].label.toLowerCase()}`);
+    sh.append(el('div', 'stl', parts.join(' · ')));
+    const g = snap.waitingOwner[0];
+    if (g) {
+      sh.append(el('div', 'act', `${A_BY[g.agent].name} is at your window: ${g.title}`));
+      const acts = el('div', 'acts'), btn = el('button', 'btn btn-a', 'Approve plan (as you)');
+      btn.type = 'button'; btn.addEventListener('click', () => { const d = gateDecisionFor(g.gate); if (d) { jump(d.t - 0.5); playing = true; } });
+      acts.append(btn); sh.append(acts);
+      sh.append(el('p', 'hint', 'In the console this is the MainButton "Review gate"; here it plays the scripted approval.'));
+    } else sh.append(el('p', 'hint', 'Tap an agent in the room or a roster tile to see its activities, flags and desk.'));
+    return;
+  }
+  const a = A_BY[focus], p = snap.agents[focus], L = stateLine(p);
+  const who = el('div', 'who'), dot = el('b'); dot.style.background = css(a.slot); who.append(dot, document.createTextNode(a.name));
+  const close = el('button', 'iconbtn', 'Team'); close.type = 'button'; close.style.marginLeft = 'auto';
+  close.addEventListener('click', () => setFocus(null)); who.append(close);
+  sheetStl = el('div', 'stl', `${L.ic} ${L.text} · for ${ago(snap.t - p.since)}`);
+  sh.append(el('h2', '', 'Agent'), who, sheetStl);
+  p.acts.forEach((x) => {
+    const d = el('div', 'act');
+    d.append(el('span', 't', `${x.run} · ${x.title}`));
+    const meta = [x.desk, x.tool && (TOOL_WORDS[x.tool] || x.tool), x.model, x.attempt > 1 && `attempt ${x.attempt}`, `${STATE_UI[x.state].label.toLowerCase()}`].filter(Boolean).join(' · ');
+    d.append(el('span', 'm', meta));
+    if (x.note) d.append(el('span', '', x.note));
+    sh.append(d);
+  });
+  if (!p.acts.length) sh.append(el('div', 'act', 'Nothing in scope right now.'));
+  if (p.flags.length) { const f = el('div', 'flags'); p.flags.forEach((x) => f.append(el('span', 'flag', x.label))); sh.append(f); }
+  if (p.desk.length) { const dk = el('div', 'desk'); p.desk.forEach((x) => dk.append(el('span', 'art', `${x.run} · ${x.kind}`))); sh.append(dk); }
+  const acts = el('div', 'acts');
+  const open = el('button', 'btn', 'Open step'); open.type = 'button'; open.disabled = true; acts.append(open);
+  if (p.state === 'waiting_owner') {
+    const g = p.acts[0], btn = el('button', 'btn btn-a', 'Approve plan (as you)'); btn.type = 'button';
+    btn.addEventListener('click', () => { const d = gateDecisionFor(g.gate); if (d) { jump(d.t - 0.5); playing = true; } });
+    acts.append(btn);
+  }
+  sh.append(acts, el('p', 'hint', p.acts[0]?.step ? `In the console: #/run/${p.acts[0].run}/step/${p.acts[0].step}` : 'Steps open in the console.'));
+}
+let logCount = 0;
+function updateLog(snap) {
+  const ol = $('log');
+  if (snap.log.length < logCount) { ol.textContent = ''; logCount = 0; }
+  for (let i = logCount; i < snap.log.length; i++) {
+    const e = snap.log[i], li = el('li');
+    li.dataset.lvl = /oom|failed/.test(e.kind) ? 'error' : /warn|retry/.test(e.kind) ? 'warn' : 'info';
+    const s = e.step ? RUNS[e.run].steps[e.step] : null;
+    const who = s ? (s.agent ? nameOf(s.agent) : 'service') : '';
+    const body = el('span'); body.append(el('b', '', e.kind), document.createTextNode(` ${e.run}${e.step ? ` · ${e.step}` : ''} `), el('em', '', who));
+    li.append(el('span', '', fmtT(e.t)), body); ol.append(li);
+  }
+  if (snap.log.length !== logCount) ol.scrollTop = ol.scrollHeight;
+  logCount = snap.log.length;
+}
+
+// Scope chips, view switch, focus, keyboard
+const scopeEl = $('scope');
+[['all', 'All runs'], ['A', RUNS.A.title], ['B', RUNS.B.title]].forEach(([id, label]) => {
+  const b = el('button', 'chip'); b.type = 'button'; b.dataset.scope = id; b.setAttribute('aria-pressed', String(id === 'all'));
+  if (id !== 'all') b.append(el('span', 'tagl', id));
+  b.append(document.createTextNode(label));
+  b.addEventListener('click', () => { scope = id; scopeEl.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === b))); jump(simT); });
+  scopeEl.append(b);
+});
+function setView(v) {
+  view = ['studio', 'roster', 'list'].includes(v) ? v : 'studio';
+  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === view)));
+  $('v-studio').hidden = view !== 'studio'; $('v-roster').hidden = view !== 'roster'; $('v-list').hidden = view !== 'list';
+}
+document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { history.replaceState(null, '', `#${b.dataset.view}`); setView(b.dataset.view); }));
+addEventListener('hashchange', () => setView(location.hash.slice(1)));
+function setFocus(id) { focus = id; dirty = true; }
+// Spectator mode: drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan, double-tap to reset.
+const controls = renderer ? new OrbitControls(camStudio, stageEl) : null;
+if (controls) {
+  controls.target.copy(TARGET); controls.enableDamping = !reduceMotion; controls.dampingFactor = 0.08;
+  controls.minDistance = 4; controls.maxDistance = 40; controls.minPolarAngle = 0.15; controls.maxPolarAngle = 1.2;
+  controls.minAzimuthAngle = -0.35; controls.maxAzimuthAngle = 1.55;   // stay on the open (cut-away) sides of the room
+  controls.screenSpacePanning = false;
+  controls.addEventListener('start', () => { userMoved = true; });
+}
+function resetView() { userMoved = false; fittedAspect = 0; if (controls) controls.target.copy(TARGET); }
+$('reset-view').addEventListener('click', resetView);
+stageEl.addEventListener('dblclick', resetView);
+let downAt = null;
+stageEl.addEventListener('pointerdown', (ev) => { downAt = [ev.clientX, ev.clientY]; });
+stageEl.addEventListener('click', (ev) => {
+  if (downAt && Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 6) return;   // that was a drag
+  const r = stageEl.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  let best = null, bd = 44;
+  for (const a of AGENTS) {
+    CAST[a.id].torso.getWorldPosition(tmpV); tmpV.y += 0.35;
+    const [x, y] = screenOf(tmpV, r), d = Math.hypot(x - mx, y - my);
+    if (d < bd) { bd = d; best = a.id; }
+  }
+  setFocus(best);
+});
+stageEl.addEventListener('keydown', (ev) => {
+  if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Escape'].includes(ev.key)) return;
+  ev.preventDefault();
+  if (ev.key === 'Escape') return setFocus(null);
+  const i = focus ? A_BY[focus].i : -1, n = AGENTS.length, step = ev.key === 'ArrowRight' || ev.key === 'ArrowDown' ? 1 : -1;
+  setFocus(AGENTS[(i + step + n) % n].id);
+});
+
+// Player
+const playBtn = $('play'), scrub = $('scrub'), clockEl = $('clock'), liveEl = $('live'), liveT = $('live-t');
+scrub.max = String(END);
+function jump(t) {
+  simT = Math.max(0, Math.min(END, t)); prevT = simT; snapNext = true;
+  PARCELS.splice(0).forEach((p) => scene.remove(p.m));
+  STAMPS.splice(0).forEach((s) => s.s.remove());
+  for (const c of Object.values(CAST)) { c.walking = false; c.path = []; c.handoff = null; c.lookAt = null; }
+  logCount = 1e9; dirty = true;
+}
+playBtn.addEventListener('click', () => { playing = !playing; });
+$('speed').addEventListener('change', (e) => { speed = Number(e.target.value) || 12; });
+scrub.addEventListener('input', () => jump(Number(scrub.value)));
+const inScope = (e) => scope === 'all' || e.run === scope;
+function nextOf(kinds) {
+  const list = SCRIPT.filter((e) => kinds.includes(e.kind) && inScope(e));
+  const nx = list.find((e) => e.t > simT + 1) || list[0];
+  if (nx) { jump(nx.t - 3); playing = true; }
+}
+$('next-gate').addEventListener('click', () => nextOf(['gate.opened']));
+$('next-fail').addEventListener('click', () => nextOf(['sandbox.oom', 'step.failed']));
+const dropBtn = $('drop');
+dropBtn.addEventListener('click', () => {
+  stale = !stale; dropBtn.setAttribute('aria-pressed', String(stale)); dropBtn.textContent = stale ? 'Restore connection' : 'Drop connection';
+  stageEl.dataset.stale = String(stale); liveEl.dataset.stale = String(stale);
+  $('stale').hidden = !stale; $('stale-t').textContent = fmtT(simT);
+});
+const ticks = $('ticks');
+SCRIPT.filter((e) => ['gate.opened', 'sandbox.oom', 'run.completed'].includes(e.kind)).forEach((e) => {
+  const i = el('i'); i.dataset.k = e.kind === 'gate.opened' ? 'gate' : e.kind === 'sandbox.oom' ? 'fail' : 'done';
+  i.style.left = `${(e.t / END) * 100}%`; ticks.append(i);
+});
+
+// Theme
+const themeBtn = $('theme');
+const isDark = () => { const d = document.documentElement.dataset.theme; return d ? d === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+function applyTheme() { CSS_CACHE.clear(); MATS.forEach((m) => m.color.set(css(m.userData.token))); paintDots(); themeBtn.textContent = isDark() ? 'Light theme' : 'Dark theme'; dirty = true; }
+themeBtn.addEventListener('click', () => { document.documentElement.dataset.theme = isDark() ? 'light' : 'dark'; applyTheme(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+// Main loop
+let last = performance.now(), dirty = true, domAt = 0;
+function frame(now) {
+  try {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (playing && !stale) { simT += dt * speed; if (simT > END) jump(0); }
+    const snap = project(simT, scope);
+    if (!stale) spawnTransients(snap, now);
+    prevT = simT;
+    for (const c of Object.values(CAST)) updateAgent(c, snap, now, dt, stale);
+    if (!stale) { updateStations(snap, now); stepParcels(now); }
+    snapNext = false;
+    if (controls && view === 'studio') controls.update();
+    render(view, now);
+    placeLabels(snap, now);
+    if (dirty || now - domAt > 250) {
+      domAt = now; dirty = false;
+      updateSheet(snap); updateLog(snap);
+      if (view === 'roster') updateRoster(snap);
+      if (view === 'list') updateList(snap);
+      scrub.value = String(Math.round(simT));
+      clockEl.textContent = `${fmtT(simT)} · ${speed}×`;
+      playBtn.textContent = playing ? 'Pause' : 'Play';
+      liveT.textContent = stale ? 'Reconnecting…' : playing ? 'Live · example run' : 'Paused';
+    }
+  } catch (err) { console.error(err); }
+  requestAnimationFrame(frame);
+}
+if (!renderer) {
+  const f = el('div', 'fallback', 'WebGL is not available in this browser, so the room cannot be drawn. The Roster and List views show the same presence as text.');
+  stageEl.append(f); setView('list');
+} else setView(location.hash.slice(1) || 'studio');
+applyTheme();
+window.__studio = { renderer };                       // for the resource measurement
+requestAnimationFrame(frame);
+</script>

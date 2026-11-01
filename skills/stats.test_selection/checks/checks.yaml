@@ -1,0 +1,31 @@
+# Check registry of the stats.test_selection pack (COOKBOOKS.md §6.3).
+# check id → entry point and the default binding of its arguments to artifacts and step args.
+# The checks runner resolves "$artifact.<name>.<path>" against the step's inputs/outputs and
+# "$args.<name>" against the acceptance entry's args; unresolved bindings make the check `error`.
+stat.srm:
+  entry: srm:srm_check
+  binds:
+    counts: "$artifact.profile.arms.counts"            # {arm: n_units}
+    expected_ratios: "$args.planned_ratios"            # null → equal allocation
+  args: {alpha: 0.001}
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Fabijan et al. 2019; Kohavi, Tang & Xu 2020 ch. 21"
+stat.two_sample.welch_t:
+  entry: two_sample:welch_t
+  binds: {x: "$artifact.analysis_input.x", y: "$artifact.analysis_input.y"}
+  args: {alpha: 0.05, alternative: two-sided}
+  on_fail_default: retry
+  kind: estimator                                        # produces the result; status pass/warn/error
+stat.two_sample.two_proportions:
+  entry: two_sample:two_proportions
+  binds: {x1: "$artifact.analysis_input.x1", n1: "$artifact.analysis_input.n1", x2: "$artifact.analysis_input.x2", n2: "$artifact.analysis_input.n2"}
+  args: {alpha: 0.05, alternative: two-sided}
+  on_fail_default: retry
+  kind: estimator
+stat.two_sample.mann_whitney_cliffs:
+  entry: two_sample:mann_whitney_cliffs
+  binds: {x: "$artifact.analysis_input.x", y: "$artifact.analysis_input.y"}
+  args: {alpha: 0.05, alternative: two-sided, n_boot: 2000, seed: "$run.seed"}
+  on_fail_default: retry
+  kind: estimator
