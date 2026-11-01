@@ -5,6 +5,8 @@
 > **reshaped from the ARGUS console**: the same shell, auth, CSP, router, arsenal web-ui kit and
 > Noetrix themes, with DS-specific screens and components. Screen-by-screen flows live in
 > [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md); requirements in [`PRD.md` §5.6](PRD.md#56-mini-app-console).
+> **Visual reference**: [`mockups/console-mockup.html`](mockups/console-mockup.html) — Home, Run, Plan gate and Report
+> screens of one A/B-test run in the ledger / Tokyo Night tokens (example data, statistics recomputed with scipy).
 
 ---
 
@@ -132,26 +134,32 @@ Problem panels, skeletons and the citation popover come from ARGUS's `views/comm
 Method: the bundled data-viz procedure — form first, colour by job, **validated** palettes, thin marks,
 interaction by default, table view always.
 
-**Categorical palette** (data series; the UI accent is never a series colour). Validated with
-`validate_palette.js` on the ledger panel `#FAF6ED` (light) and on the Tokyo Night `#16161E` and
-Obsidian `#13151C` panels (dark): all hard checks pass; worst adjacent CVD ΔE 9.1 light / 8.4 dark,
-normal-vision ΔE ≥ 19.3.
+**Categorical palette** (data series; the UI accent is never a series colour). The arsenal kit already
+defines a categorical palette per theme as `--c1 … --c8`; charts use those tokens, so every theme brings its
+own validated steps. Validated with the data-viz `validate_palette.js` (2026-11-01):
 
-| Slot | Light | Dark |
+| Slot | Ledger (light, on `#FAF6ED`) | Tokyo Night (dark, on `#16161E`) |
 |---|---|---|
-| 1 blue | `#2a78d6` | `#3987e5` |
-| 2 orange | `#eb6834` | `#d95926` |
-| 3 aqua | `#1baf7a` | `#199e70` |
-| 4 yellow | `#eda100` | `#c98500` |
-| 5 magenta | `#e87ba4` | `#d55181` |
-| 6 green | `#008300` | `#008300` |
-| 7 violet | `#6250d6` | `#9085e9` |
-| 8 red | `#e34948` | `#e66767` |
+| `--c1` | `#2B63A8` | `#5A86D8` |
+| `--c2` | `#C07A12` | `#C08026` |
+| `--c3` | `#008C7E` | `#1FA08A` |
+| `--c4` | `#B8473C` | `#D5675C` |
+| `--c5` | `#7B5AA6` | `#9580CC` |
+| `--c6` | `#5F7F24` | `#7A9A44` |
+| `--c7` | `#C4628A` | `#CC7495` |
+| `--c8` | `#A68A1E` | `#A88C2A` |
+
+Ledger: all checks pass, worst adjacent CVD ΔE 9.5, normal-vision ΔE 18.5, **every slot ≥ 3:1** on the panel.
+Tokyo Night: all pass, worst adjacent CVD ΔE 8.2, normal-vision ΔE 17.4, every slot ≥ 3:1. M7 runs the validator
+on the remaining nine themes' `--c1…--c8` against each theme's `--panel` and fixes any failing step in the theme
+file (the theme JSON in `themes-noetrix.json` is the source). Fallback for a theme without its own steps: the
+data-viz reference palette (light `#2a78d6 #eb6834 #1baf7a #eda100 #e87ba4 #008300 #6250d6 #e34948`, which needs
+the relief rule on light surfaces).
 
 - Fixed order, never cycled; a 9th series folds into "Other" or small multiples. Colour follows the
   entity (filtering never repaints survivors).
-- Light slots 2, 3, 4, 5 are below 3:1 on the ledger panel → **relief rule**: visible direct labels or
-  the table view on every chart that uses them.
+- Any slot that validates below 3:1 on a theme's panel → **relief rule** on that theme: visible direct labels
+  or the table view on every chart that uses it.
 - Scatter/bubble/small multiples (all pairs in view): **at most 3 series**, else facet.
 - **Sequential**: one blue ramp `#cde2fb → #0d366b` (steps 100–700) for heat strips and heatmaps; for
   **ordinal** steps on ledger surfaces start at step **300** `#6da7ec` (validated 2.32:1 on `#FAF6ED`,
