@@ -120,7 +120,7 @@ tests/<area>/…                                              owned by the WP of
 
 **Goal:** build the persistent spine and freeze the core contracts. The role catalogue is already final; this milestone keeps its tests green and adds the database, IR, artifacts, ledger, events and substrate interface.
 
-**Frozen contracts (`docs/contracts/M1.md`):**
+**Frozen contracts (`docs/contracts/M1.md`)**, each with a JSON Schema generated from its pydantic model and golden JSON fixtures for canonical digests and the condition grammar (ADR-0007: contracts stay language-neutral):
 
 - the SQL DDL of [TRD §Database schema](TRD.md#database-schema);
 - the Plan IR models, canonicalisation and digest rules ([TRD §Plan IR](TRD.md#plan-ir)), including the condition-grammar EBNF;

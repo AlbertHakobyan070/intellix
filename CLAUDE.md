@@ -43,6 +43,9 @@ clear-cut). Never silently deviate.
 - Paths derive from `DS_AGENTS_HOME` (config: `ds_agents.config.paths()`); database rows store `art://` URIs, never
   absolute Windows paths. Timestamps from the database clock. Canonical JSON (RFC 8785) for digests.
 - Errors are explicit: typed exceptions, a code + human message at the edges (API, Telegram).
+- Languages (`docs/adr/0007-language-policy-rust.md`): agents' code and all DS content is Python/R/Rmd/Jupyter/SQL;
+  the platform is Python for now. Keep cross-process contracts language-neutral (JSON Schema next to each pydantic
+  contract, golden JSON fixtures) so a component can later move to Rust where that costs nothing.
 
 ## Commands
 
