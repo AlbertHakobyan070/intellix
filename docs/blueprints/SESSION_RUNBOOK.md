@@ -168,9 +168,11 @@ via Noetrix), regression gates in CI. Then review-milestone {milestone: "M8"}. E
 
 ```text
 ultracode. Read CLAUDE.md, docs/COOKBOOKS.md (catalogue and waves), IMPLEMENTATION_PLAN.md §M9, notes M8.
-Branch milestone/M9-<wave>. Run cookbook-factory {area: "<stats|ml|ts|causal|de|db|bi|nlp|viz|report|mlops>"} for
-this wave, then build-milestone {milestone: "M9"} for the platform items of this wave (ds-r image, GPU profile,
-T3 phases, local Bot API option, Agent SDK executor behind a flag). Then review-milestone {milestone: "M9"}.
+Branch milestone/M9-<wave> (waves M9a, M9b, M9c = COOKBOOKS.md Waves 2–4). Run cookbook-factory {ids: [...]} with
+exactly the ids that wave lists (or {area: "<prefix>"} for one catalogue area: stats, ml, dl, ts, causal, eda, prep,
+fe, data, de, db, dwh, bi, mkt, nlp, genai, rl, viz, report, research, knowledge, math, prob, mlops), then
+build-milestone {milestone: "M9"} for the platform items of this wave (ds-r image, GPU profile, T3 phases, local
+Bot API option, Agent SDK executor behind a flag). Then review-milestone {milestone: "M9"}.
 ```
 
 ### M10 — Hardening  *(Opus, max)*

@@ -26,6 +26,7 @@ Telegram chat + Mini App ─► gateway / api ─► orchestrator (plan compiler
 | Engines layer (ported from ARGUS + native Claude + Noetrix grounding + data policy) | **implemented** — `src/ds_agents/`, tests green |
 | Cookbook format, exemplar cookbooks and skill packs | done — `docs/COOKBOOKS.md`, `cookbooks/`, `skills/` |
 | Claude Code build blueprints | done — `CLAUDE.md`, `.claude/agents/`, `.claude/workflows/`, `docs/blueprints/` |
+| Agent Studio (the team live in 3D in the Mini App) | designed and prototyped — [`docs/AGENT_STUDIO.md`](docs/AGENT_STUDIO.md), [`docs/mockups/agent-studio.html`](docs/mockups/agent-studio.html); built in M7 |
 | Run engine, sandbox, gateway, Mini App, knowledge routing | to build: milestones M0–M10 ([`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)) |
 
 ## Quick start (engines layer)
