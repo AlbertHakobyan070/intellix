@@ -9,6 +9,8 @@
 
 ## 1. One-time preparation
 
+> First time on the PC? Follow [`PC_KICKOFF.md`](PC_KICKOFF.md): prerequisites, settings for low-intervention runs, Remote Control, and the exact M0 start command.
+
 **On the PC** (needed from M0 on; the spikes must run where Docker, WSL2 and `A:` are):
 
 ```powershell
@@ -27,10 +29,10 @@ cd app; git checkout main   # or the branch the previous session left
 | What | How |
 |---|---|
 | Main model | Opus 5.5 (`/model opus`), effort **max** (`/effort max`) for M0, M3, M4, M6; `xhigh` is enough for the rest |
-| Ultracode | include the word **ultracode** in the kickoff prompt (or start with `--settings '{"ultracode": true}'`) |
+| Ultracode | `"ultracode": true` in user settings, `/effort ultracode` for one session, or the word **ultracode** in the prompt; `/config` → Dynamic workflow size = **large** |
 | Subagents | the eight definitions in `.claude/agents/` (Opus: architect, reviewer, methodologist, security auditor; Sonnet: implementer, test engineer, UI builder, docs keeper) load automatically |
 | Saved workflows | `.claude/workflows/build-milestone.js`, `review-milestone.js`, `cookbook-factory.js`, `adr-panel.js` — run by name |
-| Permissions (optional) | copy `docs/blueprints/claude-settings.recommended.json` to `.claude/settings.json` yourself (tests, lint, git, compose without prompts; `.env` unreadable) |
+| Permissions | **auto** mode in `%USERPROFILE%\.claude\settings.json` (it is ignored in project files) plus an allow rule for `Workflow`; copy `docs/blueprints/claude-settings.recommended.json` to `.claude/settings.json` (tests, lint, git, compose without prompts; `.env` unreadable). Full steps: [`PC_KICKOFF.md`](PC_KICKOFF.md) |
 | Noetrix MCP (optional, M5+) | `claude mcp add --transport http noetrix http://127.0.0.1:8053/mcp` — lets sessions ground cookbooks in your course material |
 | Token budget | add a budget to heavy prompts, e.g. "+2M" — workflows read it as a hard ceiling (`budget.total`) |
 
