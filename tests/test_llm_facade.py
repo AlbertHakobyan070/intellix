@@ -145,3 +145,21 @@ async def test_acomplete_runs_in_a_thread(snapshot, fake):
     fake({("p1", "m1"): ["async ok"]})
     res = await llm.acomplete("chat.answer", MSGS, engines=snapshot)
     assert res.text == "async ok"
+
+
+async def test_local_only_refuses_cloud_engines_before_any_request(snapshot, fake, test_config):
+    test_config.providers["p2"] = test_config.providers["p2"].model_copy(update={"locality": "local"})
+    drv = fake({("p1", "m1"): ["cloud answer"], ("p2", "m2"): ["local answer"]})
+    res = llm.complete("chat.answer", MSGS, engines=snapshot, data_policy="local_only")
+    assert res.text == "local answer"
+    assert "refused by data policy local_only" in res.records[0].error
+    assert [c["provider"] for c in drv.calls] == ["p2"]          # p1 (cloud) never received the prompt
+
+
+async def test_local_only_with_no_local_engine_fails_by_policy(snapshot, fake):
+    drv = fake({("p1", "m1"): ["cloud answer"], ("p1", "m1b"): ["x"], ("p2", "m2"): ["x"]})
+    with pytest.raises(llm.EngineError):
+        llm.complete("plan.draft", MSGS, engines=snapshot, data_policy="local_only")
+    assert drv.calls == []
+    with pytest.raises(ValueError):
+        llm.complete("chat.answer", MSGS, engines=snapshot, data_policy="public")

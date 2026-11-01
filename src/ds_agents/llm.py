@@ -48,7 +48,7 @@ from .engines.drivers import AnthropicDriver, DriverError, NoetrixDriver, OpenAI
 from .engines.grounding import GroundingUnavailable, ground
 from .engines.registry import EngineConfigError  # noqa: F401  (re-export: llm.EngineConfigError)
 from .engines.roles import DEGRADABLE_ROLES, JSON_ROLES, ROLES
-from .engines.schema import EngineSpec, EnginesSnapshot, ProviderSpec, ResolvedBinding
+from .engines.schema import DataPolicy, EngineSpec, EnginesSnapshot, ProviderSpec, ResolvedBinding
 
 logger = logging.getLogger("ds_agents.llm")
 
@@ -219,14 +219,22 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
              json_mode: bool | None = None, expect_json: bool | None = None,
              validate: Callable[[str], Any] | None = None, item: str = "",
              run_id: str = "", step_id: str = "", grounding_query: str | None = None,
-             sub_questions: list[str] | None = None,
+             sub_questions: list[str] | None = None, data_policy: DataPolicy = "cloud_ok",
              observer: Callable[[CallRecord], None] | None = None) -> LLMResult:
     """Whatever a provider answers, this raises only ``EngineError`` (or its
     subclasses, by policy), never a provider's own exception; ``ValueError``
-    only for an unknown or unbound role or malformed messages; and
-    ``GroundingUnavailable`` when a ``required`` grounding step fails."""
+    only for an unknown or unbound role, malformed messages or an unknown data
+    policy; and ``GroundingUnavailable`` when a ``required`` grounding step fails.
+
+    ``data_policy`` is the project's (docs/TRD.md §Data policy): under
+    ``local_only`` every engine whose provider is not ``locality: local`` is
+    refused before any request (a recorded, failed attempt), so the call can
+    only be served by a local fallback. ``redacted`` and ``cloud_ok`` allow
+    cloud engines; redaction itself happens upstream, where data enters a prompt."""
     if role not in ROLES:
         raise ValueError(f"unknown role {role!r}")
+    if data_policy not in ("cloud_ok", "redacted", "local_only"):
+        raise ValueError(f"unknown data policy {data_policy!r}")
     binding = engines.roles.get(role)
     if binding is None:
         raise ValueError(f"role {role} is not bound in the engines snapshot (profile {engines.profile})")
@@ -248,7 +256,8 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     out_of_quota: list[int] = []
     chain = [binding.primary, *binding.fallbacks]
     ctx = _Ctx(role=role, binding=binding, profile=engines.profile, records=records, out_of_quota=out_of_quota,
-               item=item, run_id=run_id, step_id=step_id, grounding=grounding_info, observer=observer)
+               item=item, run_id=run_id, step_id=step_id, grounding=grounding_info, observer=observer,
+               data_policy=data_policy)
     for rank, engine in enumerate(chain):
         result = _on_engine(ctx, engine, rank, msgs, temperature=temperature, max_tokens=max_tokens,
                             json_mode=json_mode, expect_json=expect_json, validate=validate)
@@ -288,6 +297,7 @@ class _Ctx:
     step_id: str
     grounding: dict | None
     observer: Callable[[CallRecord], None] | None
+    data_policy: str = "cloud_ok"
 
 
 def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *,
@@ -319,6 +329,10 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
         provider = registry.provider(engine.provider)
     except EngineConfigError as e:
         emit(record(ok=False, error=str(e)))
+        return None
+    if ctx.data_policy == "local_only" and provider.locality != "local":
+        emit(record(ok=False, error=f"refused by data policy local_only: provider {provider.name} is "
+                                    f"{provider.locality}"))
         return None
     latched = _quota_out.get(provider.name, 0.0) - time.monotonic()
     if latched > 0:

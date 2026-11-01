@@ -13,7 +13,7 @@
       "rpm_limit": 100,
       "timeout_s": 180,
       "quota_wait_s": 120,
-      "notes": "local FreeLLMAPI proxy (the ARGUS default); every tier asks for 'auto' so the proxy keeps failing over between free models"
+      "notes": "local FreeLLMAPI proxy (the ARGUS default); every tier asks for 'auto' so the proxy keeps failing over between free models. locality stays 'cloud': the proxy forwards prompts to free cloud models"
     },
     "anthropic": {
       "name": "anthropic",
@@ -66,6 +66,7 @@
     "ollama": {
       "name": "ollama",
       "kind": "openai_compatible",
+      "locality": "local",
       "base_url": "http://127.0.0.1:11434/v1",
       "base_url_env": "OLLAMA_BASE_URL",
       "supports_json_mode": true,
@@ -74,6 +75,7 @@
     "lmstudio": {
       "name": "lmstudio",
       "kind": "openai_compatible",
+      "locality": "local",
       "base_url": "http://127.0.0.1:1234/v1",
       "timeout_s": 600
     },
@@ -87,6 +89,7 @@
       "models_endpoint": false,
       "known_models": ["default"],
       "timeout_s": 180,
+      "locality": "cloud",
       "notes": "the owner's course-vault RAG (query API :8051). As a provider: /query writes a grounded, cited answer with Noetrix's own generator ('default' or a configured '<alias>[/<model>]'). As grounding: /search or /evidence_pack evidence injected before any role's call."
     }
   },

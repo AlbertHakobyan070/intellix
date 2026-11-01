@@ -24,6 +24,8 @@ from .roles import DEGRADABLE_ROLES, MUST_RAISE_ROLES, ROLES, SKIPPABLE_ROLES, T
 
 ProviderKind = Literal["openai_compatible", "anthropic", "noetrix"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+Locality = Literal["local", "cloud"]
+DataPolicy = Literal["cloud_ok", "redacted", "local_only"]
 
 
 def _check_policy(role: str, on_exhausted: str) -> None:
@@ -43,6 +45,7 @@ def _check_policy(role: str, on_exhausted: str) -> None:
 class ProviderSpec(BaseModel):
     name: str
     kind: ProviderKind = "openai_compatible"
+    locality: Locality = "cloud"                                     # where prompts end up: "local" only for models on this machine/LAN
     base_url: str                                                    # may be overridden by base_url_env
     base_url_env: str | None = None
     api_key_env: str | None = None                                   # env var NAME; None for keyless local servers
