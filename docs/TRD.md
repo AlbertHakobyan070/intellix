@@ -1143,6 +1143,7 @@ The event row schema is in [Database schema](#database-schema). An event is appe
 | `sandbox.kernel_started` · `sandbox.queued` · `sandbox.oom` · `sandbox.timeout` · `sandbox.reaped` · `sandbox.egress` | `{kernel_id, profile, mem, host?}` |
 | `security.injection_suspect` | `{source, sha256, span}` |
 | `service.degraded` · `service.recovered` | `{service, reason}` |
+| `hook.fired` · `hook.paused` | `{hook_id, trigger, recipe, run_id?, reason?}` (M9, [`RECIPE_BOOK.md`](RECIPE_BOOK.md) §4) |
 
 **NOTIFY channels:**
 
@@ -1392,5 +1393,6 @@ These are decided by measurement (CONSENSUS §6), not by this document:
 - ADR-0004: reaching native Noetrix, ARGUS and FreeLLMAPI from containers.
 - ADR-0005: SSE through the tunnel in mobile WebViews.
 - ADR-0006: WSL2 memory budget.
+- ADR-0007 (proposed): language policy. Python/R/Rmd/Jupyter for the DS crew; Rust only where it has no negative trade-off (candidates: a Tauri desktop shell, `sandboxd`, profiled hot paths). From M1, every frozen contract also ships a JSON Schema and golden JSON fixtures, so a component can be reimplemented without changing its callers.
 - M8: Monte Carlo vs plain critical path for ETA.
 - M0 facts this TRD depends on, to verify then: Docker Engine ≥ 26 for `volume-subpath` (else per-project volumes); exact DBOS signatures (`SetWorkflowID`, `Queue`, `recv`, `send`, `cancel_workflow`).

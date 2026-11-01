@@ -6,12 +6,13 @@ Opus 5.5 / Sonnet 5.5 sessions.
 
 ## Sources of truth (in this order)
 
-1. `docs/debate/CONSENSUS.md` — every architectural decision (D1–D21), the role catalogue, the M0 bake-off.
+1. `docs/debate/CONSENSUS.md` — every architectural decision (D1–D22), the role catalogue, the M0 bake-off.
 2. `docs/contracts/M<n>.md` — contracts frozen for the current milestone (names, fields, types, routes, events).
 3. `docs/TRD.md` — technical design. `docs/SPEC.md` — behaviour and guarantees. `docs/PRD.md` — requirements.
 4. `docs/IMPLEMENTATION_PLAN.md` — milestones, work packages, acceptance.
 5. Topic docs: `docs/COOKBOOKS.md`, `docs/EVALUATION.md`, `docs/MINIAPP_APP_FLOW.md`, `docs/CONSOLE_UX_BRIEF.md`,
-   `docs/TELEGRAM_PC_LINK.md`, `docs/ARGUS_INTEGRATION.md`, `docs/NOETRIX_INTEGRATION.md`, `docs/AGENT_STUDIO.md`.
+   `docs/TELEGRAM_PC_LINK.md`, `docs/ARGUS_INTEGRATION.md`, `docs/NOETRIX_INTEGRATION.md`, `docs/AGENT_STUDIO.md`,
+   `docs/RECIPE_BOOK.md`.
 
 A change to a CONSENSUS decision needs an ADR in `docs/adr/` (use the `adr-panel` workflow when it is not
 clear-cut). Never silently deviate.
@@ -43,6 +44,9 @@ clear-cut). Never silently deviate.
 - Paths derive from `DS_AGENTS_HOME` (config: `ds_agents.config.paths()`); database rows store `art://` URIs, never
   absolute Windows paths. Timestamps from the database clock. Canonical JSON (RFC 8785) for digests.
 - Errors are explicit: typed exceptions, a code + human message at the edges (API, Telegram).
+- Languages (`docs/adr/0007-language-policy-rust.md`): agents' code and all DS content is Python/R/Rmd/Jupyter/SQL;
+  the platform is Python for now. Keep cross-process contracts language-neutral (JSON Schema next to each pydantic
+  contract, golden JSON fixtures) so a component can later move to Rust where that costs nothing.
 
 ## Commands
 

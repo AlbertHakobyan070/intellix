@@ -76,7 +76,9 @@ one Markdown file cookbooks/<area>/<id>.md (YAML front matter = the compiled par
 and interpretation language); skill packs ${(item.skills || []).join(', ') || '(as needed)'} under skills/<pack>/
 (SKILL.md + checks/*.py + templates/ + rubrics/ + tables/*.csv decision tables with first-match rows, a wildcard
 default row and why_not/source columns, for ${(item.tables || []).join(', ') || 'any decision it makes'});
-golden tests under cookbooks/<area>/goldens/ with synthetic data whose ground truth is known, plus the trap cases
+the owner-facing recipe recipes/<area>/<recipe id>.md per docs/RECIPE_BOOK.md §2 (template, slots mapped to the
+cookbook params, an example_request that must classify to this cookbook); golden tests under
+cookbooks/<area>/goldens/ with synthetic data whose ground truth is known, plus the trap cases
 ${(item.traps || []).join(', ') || 'relevant to it'}. Cite a source for every non-obvious rule in the skill body.`,
     { agentType: 'dsa-implementer', schema: BUILT, phase: 'Author', label: `author ${item.id}` }),
   (built, item) => agent(`Prove cookbook ${item.id}: compile it with sample parameters (dsa cookbook compile ${item.id}),
