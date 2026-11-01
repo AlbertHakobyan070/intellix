@@ -6,7 +6,8 @@
 > Noetrix themes, with DS-specific screens and components. Screen-by-screen flows live in
 > [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md); requirements in [`PRD.md` §5.6](PRD.md#56-mini-app-console).
 > **Visual reference**: [`mockups/console-mockup.html`](mockups/console-mockup.html) — Home, Run, Plan gate and Report
-> screens of one A/B-test run in the ledger / Tokyo Night tokens (example data, statistics recomputed with scipy).
+> screens of one A/B-test run in the ledger / Tokyo Night tokens (example data, statistics recomputed with scipy);
+> [`mockups/agent-studio.html`](mockups/agent-studio.html) — the Agent Studio prototype (3D team workspace, [`AGENT_STUDIO.md`](AGENT_STUDIO.md)).
 
 ---
 
@@ -89,7 +90,7 @@ Phone (360–430 px)                         Desktop (≥ 1140 px)
 │ RUN · T2 · analyst           │ kicker   │ New    │  page head + KPI row          │  (inputs,    │
 │ Churn model + drivers        │ h1       │ Runs   │  ┌─DAG──────────────────────┐ │  calls,      │
 │ ◐ Running · step 4/9         │ status   │ Proj.  │  │ ○─○─●─◐─○                │ │  checks,     │
-│ ETA ~14 min ▕▓▓▓▓░░▏ p90 26  │ ETA band │ Evid.  │  └──────────────────────────┘ │  notebook)   │
+│ ETA ~14 min ▕▓▓▓▓░░▏ p80 22  │ ETA band │ Evid.  │  └──────────────────────────┘ │  notebook)   │
 │ $0.84 of $3.00 ▕▓▓░░░░░▏     │ budget   │ Cookb. │  timeline (live events)       │              │
 │ [Plan] [Steps] [Data] [Evid] │ tabs     │ Engines│                               │              │
 │ … timeline / DAG list …      │          │ Ops    │                               │              │
@@ -115,7 +116,7 @@ Problem panels, skeletons and the citation popover come from ARGUS's `views/comm
 | Component | Anatomy | Notes |
 |---|---|---|
 | **Run card** | kicker (tier · project), title, status chip, ETA band, budget meter, gate badge | Home and Runs lists; tap → Run |
-| **ETA band** | thin meter: elapsed fill, p50 tick, p90 tick; label `~14 min (p90 26) · from 12 past runs` | `prior` label when < 3 observations; owner wait shown separately as "waiting for you" |
+| **ETA band** | thin meter: elapsed fill, p50 tick, p80 tick; label `~14 min (p80 22) · from 12 past runs` | `prior` label when < 3 observations; owner wait shown separately as "waiting for you" |
 | **Budget meter** | committed (solid) + reserved (hatched) of cap; mono `$0.84 / $3.00` | warning icon + label at 80 %; hatched = texture, not a second colour |
 | **Plan DAG** | layered DAG (coordinates computed on the server), nodes = step chips (agent glyph, title, status ring), gated nodes carry a lock icon | phone: collapses to a depth-grouped vertical list; tap → step drawer; current step pulses (reduced-motion: static ring) |
 | **Step drawer** | header (step id, agent, skills, engine, attempt), tabs: Inputs/Outputs (artifact chips) · Calls (LLM/tool rows with tokens, $ and ms) · Checks · Notebook · Events | actions: Retry, Fork from here (`.btn-s`), Open trace (Phoenix link, desktop) |
@@ -128,6 +129,23 @@ Problem panels, skeletons and the citation popover come from ARGUS's `views/comm
 | **Artifact viewers** | Table (server-side DuckDB preview: 50 masked rows + column stats), Figure (PNG + interactive spec), Notebook (sanitised HTML, cells tagged step · agent · engine · ms), Report reader (citations + `[a:…]` computed-number chips), Model card, ERD (server-rendered SVG + DDL with copy) | "Send to chat" on each |
 | **Engines** | ARGUS's engines screen + data-policy constraints and the judge-diversity warning | — |
 | **Ops** | queue and leases, kernels (memory, idle), resource gates, error/fallback rates, ETA calibration, cost by agent/model/day, outbox lag | desktop-first, readable on phone |
+| **Agent Studio** | 3D room (seven desks, stations, "You" window), Roster tiles, List rows, agent sheet, Home presence strip, replay bar | [`AGENT_STUDIO.md`](AGENT_STUDIO.md); rules below |
+
+**Agent Studio visual rules** (full spec in [`AGENT_STUDIO.md`](AGENT_STUDIO.md)):
+
+- **Identity**: agent *k* in catalogue order wears `--c<k>` (intake `--c1` … critic `--c7`) on its torso, desk strip,
+  name-tag dot and in every chart that splits by agent; the same agent never changes colour. Runs get tag letters, not
+  colours.
+- **State** = pose + icon + label; status colours (`--status-*`) only on badges (`waiting_owner` warning, `blocked`
+  critical, `degraded` serious, `done` good); other states use ink icons. Labels, chips and bubbles are DOM text in ink
+  tokens on `--panel`, never series-coloured text.
+- **Room** from surface tokens: floor `--panel-2`, walls `--panel`, furniture `--sunk`/`--line`, the "You" window
+  `--accent` outline (interaction). Re-read on every theme change; works in all ten Noetrix themes because it only
+  uses roles.
+- **Motion**: idle breathes only; transitions use `--t-med` with `--ease`, camera moves `--t-slow`; reduced motion →
+  no walking, arcs or breathing, 140 ms cross-fades; never more than three flashes per second.
+- **Stale**: a lost stream desaturates the room and freezes motion under a "Live view paused" banner with the time
+  of the last update.
 
 ## 6. Data visualisation conventions (validated)
 
@@ -205,7 +223,7 @@ graphics (SHAP beeswarm, pair plots) rendered server-side to SVG/PNG by the sand
 
 | Card | Content (≤ 4,096 chars, HTML parse mode, escaped with ARGUS helpers) | Buttons |
 |---|---|---|
-| **Progress** (one per run, edited ≤ every 3 s, only on change) | `◐ Running · T2 · Churn model` / `Step 4/9 analyst · ml.split` / `ETA ~14 min (p90 26) · $0.84 of $3.00` | Open in console · Cancel |
+| **Progress** (one per run, edited ≤ every 3 s, only on change) | `◐ Running · T2 · Churn model` / `Step 4/9 analyst · ml.split` / `ETA ~14 min (p80 22) · $0.84 of $3.00` | Open in console · Cancel |
 | **Plan gate** | goal, cookbooks, 3–6 key steps, pre-registration one-liner, side effects, budget, ETA, critic verdict | Approve · Edit · Reject · Open plan |
 | **Question** | numbered questions with defaults | option buttons per question · Send · Use defaults |
 | **Result** | 3–6 bullets with key numbers (each with CI), confidence label, banners (degraded / not checked) | Report · Notebook · Data · Open in console |
@@ -227,13 +245,16 @@ Figures go out as albums (≤ 10), reports as documents; anything longer than a 
 WCAG 2.1 AA text contrast in every theme (theme files are validated); focus rings on every control;
 keyboard navigation and `cmdk` on desktop; `aria-live="polite"` for the timeline; every chart has a
 table view and a text summary; status = icon + label; motion respects `prefers-reduced-motion`;
-touch targets ≥ 44 px.
+touch targets ≥ 44 px. The Agent Studio's canvas is `aria-hidden`: its List view and DOM labels carry the meaning,
+and its live region announces only owner waits, blocked agents and deliveries.
 
 ## 10. Performance budget
 
 First view ≤ 1.5 s on a mid-range phone through the tunnel; app JS ≤ 150 KB gzip before chart
 libraries (lazy); viewers load on demand; tables paginate server-side; images are sized server-side;
-the live stream resumes from the last `seq` after a reconnect without re-downloading the run.
+the live stream resumes from the last `seq` after a reconnect without re-downloading the run. The Agent Studio
+is lazy-loaded (studio JS ≤ 60 KB gzip, tree-shaken three ≤ 160 KB gzip), renders only while something moves,
+stops when hidden, and steps down quality tiers to a 2D plan ([`AGENT_STUDIO.md` §8, §11](AGENT_STUDIO.md)).
 
 ## 11. Design QA checklist (per milestone)
 
@@ -243,3 +264,5 @@ the live stream resumes from the last `seq` after a reconnect without re-downloa
 - [ ] Every chart: one axis, validated palette slots, legend or direct labels, table toggle, tooltip.
 - [ ] Empty, loading, degraded, error and expired-session states exist for every screen.
 - [ ] CSP unchanged (no inline code, no `unsafe-eval`); labels from data via `textContent`.
+- [ ] Agent Studio: every presence state reachable from a fixture; List equals the snapshot; 2D fallback and reduced
+      motion checked; frame time within budget at 4× CPU throttle.

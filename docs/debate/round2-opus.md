@@ -6,15 +6,15 @@
 ## 1. Answers to Fable's three challenges
 
 **1. "What would a `time_series` persona add over `analyst.ts` plus a skill bundle plus a deterministic selector?"**
-Nothing, and I did not propose personas. Her test for an agent (a different stance, tool surface or model family) is the same as mine (different permissions, authority or independence). Applied strictly, it removes three more agents. Two are hers: `profiler` is "mostly code; cheap for semantic labels" and `librarian` is "cheap memory.write". One is mine: `mlops` (§3).
+Nothing, and I did not propose personas. Fable's test for an agent (a different stance, tool surface or model family) is the same as mine (different permissions, authority or independence). Applied strictly, it removes three more agents. Two are Fable's: `profiler` is "mostly code; cheap for semantic labels" and `librarian` is "cheap memory.write". One is mine: `mlops` (§3).
 
 **2. "If the planner picks methods free-form, how do the same profile and goal give the same test, and what stops forking paths without pre-registration?"**
-In Round 1 my planner selected only cookbooks and parameters, but methods were then chosen inside agent steps. There were no decision tables and no lock, so the challenge lands. I adopt both of her mechanisms (§2):
+In Round 1 my planner selected only cookbooks and parameters, but methods were then chosen inside agent steps. There were no decision tables and no lock, so the challenge lands. I adopt both of Fable's mechanisms (§2):
 
 - Methods come from CSV decision tables evaluated by the compiler. The LLM (`method.select`) is asked only when a table returns `tie` or `unknown`, and its answer is recorded in the plan revision.
 - The pre-registration block is part of the plan digest and is locked at the plan gate.
 
-That makes determinism a testable statement: `compile(cookbook versions, profile digest, goal params, prefs, recorded choices) → digest` is a pure function. I adopt her "plan determinism 100%" CI gate to check it.
+That makes determinism a testable statement: `compile(cookbook versions, profile digest, goal params, prefs, recorded choices) → digest` is a pure function. I adopt Fable's "plan determinism 100%" CI gate to check it.
 
 **3. "If the Agent SDK or Managed Agents executes, how do you honour C4 and the critic-family rule, and where does a dead session resume? If one LangGraph node per agent, how does a compiled plan fit a static topology?"**
 Neither applies to my design.
@@ -33,13 +33,13 @@ What remains in dispute is narrower: **what durably executes the plan's DAG** (�
    - **Deviations** become `plan.deviation` events that the owner must acknowledge.
    - **`critic.grounding`** checks every confirmatory claim against the lock.
 2. **CSV decision tables with `choice` points** (`test_selector`, `problem_to_model_family`, `db_selection` with its "why not" column). The `MethodChoice` record is `{selected, alternatives, rule_or_rationale}`.
-3. **Her named checks library** (`schema.* dq.* stat.* leak.* model.* fc.* causal.* report.* repro.*`, with `on_fail: retry|degrade|gate|abort|warn`), run before any LLM reads results. It replaces my ad-hoc `checks/*.py` references.
+3. **Fable's named checks library** (`schema.* dq.* stat.* leak.* model.* fc.* causal.* report.* repro.*`, with `on_fail: retry|degrade|gate|abort|warn`), run before any LLM reads results. It replaces my ad-hoc `checks/*.py` references.
 4. **One critic with three passes** (plan, results, grounding). `skip_item` never counts as a pass.
 5. **Roster names `intake` and `reporter`;** my `mlops` agent is dropped. `data_engineer` runs packaging and image builds, `analyst.ml` runs monitoring design, and the librarian service handles registry writes.
 6. **Cookbook format:** one Markdown file per cookbook with YAML front matter (the compile part), a SKILL.md-compatible body and CSV tables beside it, so the owner can edit it in Obsidian. One condition: `when` / `applies_when` strings are parsed by a restricted grammar (`path op literal`, joined by `and`/`or`) into an AST stored in the plan. Nothing is ever evaluated as code.
 7. **Path URIs with a mandatory digest:** `art://<project>/<run>/<step>/<name>`, where the sha256 is the identity used for idempotency, caching and replay. Committed artifacts live on `A:/DS_Agents` (NTFS) as the system of record. I withdraw my content-addressed store with a separate publisher, provided the M0 benchmark of commit throughput passes. Hot kernel data and Postgres stay on ext4 volumes.
-8. **ETA inputs:** `step_stats` keyed by engines profile; tokens/s × token budget for LLM steps; Noetrix `/stats` p95; ARGUS stage timings; a "prior" label; and her p50 + p80 display.
-9. **Evaluation:** her suites (quick-qa, single-step, workflow, project, traps, external) mined from the owner's coursework; paired bootstrap and McNemar tests; a sealed test split; gates on plan determinism and trap recall.
+8. **ETA inputs:** `step_stats` keyed by engines profile; tokens/s × token budget for LLM steps; Noetrix `/stats` p95; ARGUS stage timings; a "prior" label; and Fable's p50 + p80 display.
+9. **Evaluation:** Fable's suites (quick-qa, single-step, workflow, project, traps, external) mined from the owner's coursework; paired bootstrap and McNemar tests; a sealed test split; gates on plan determinism and trap recall.
 10. **Two self-corrections:** the package is `ds_agents`, not `dsa`, and the engines port already exists. D11 is now "finalise the roles". The tiers are cheap / strong / frontier / judge.
 
 ## 3. Holds: what I still dispute
@@ -53,7 +53,7 @@ All three options share the same core: the plan is data, read by a scheduler tha
 | **Barriers** | **Verified:** parallel nodes share a super-step, "the entire superstep is transactional", and `defer=True` waits for tasks "anywhere in the graph". A fast branch's dependents wait for the slowest sibling unless long steps become submit/poll jobs. | None | None: each plan step is its own workflow. |
 | **Gates on one branch** | **Verified:** `interrupt()` suspends the run until `Command(resume)`; parallel interrupts resume by id; matching is index-based; the resumed node "restarts from the beginning". Gates must be data, with `interrupt()` only when nothing can run. | Native | `DBOS.recv` inside the step's workflow (moderator-listed; confirm in the spike). |
 | **Replans** | At super-step boundaries. | Fenced cancel. | Cancel "preempts… at the beginning of its next step" (verified), then enqueue. |
-| **Leases / workers** | None in open-source LangGraph; her `SKIP LOCKED` jobs table has no expiry or fencing, so it needs B's code. | Native | **Verified:** queues are persisted and seen by every process, with worker and global concurrency, rate limits, dedup and priority. Recovery across executors not verified. |
+| **Leases / workers** | None in open-source LangGraph; Fable's `SKIP LOCKED` jobs table has no expiry or fencing, so it needs B's code. | Native | **Verified:** queues are persisted and seen by every process, with worker and global concurrency, rate limits, dedup and priority. Recovery across executors not verified. |
 | **Crash and resume** | **Verified:** the interrupted node re-runs from its start, so a long agent step repeats every LLM call unless a journal is added. | Journal | **Verified:** a completed step "will never be re-executed". Each LLM or tool call as a step gives resume inside a step; start order must be deterministic. |
 | **Byte-identical replay** | No: checkpoints are "at super-step boundaries, not mid-function", so replay re-samples. | Yes | Recovery yes; an audit replay of a finished run reuses B's driver. |
 | **ARGUS driver reuse** | Highest: `RunControl`, `GraphDrained`, `durability="sync"` (`runs.py:509`). Its gate detection (`snap.next`) is specific to ARGUS's graph. | UX layer | UX layer; drain = cancel at the next step. |
@@ -79,12 +79,12 @@ All three options share the same core: the plan is data, read by a scheduler tha
 
 ### Other holds
 
-- **Seven agents, not nine.** `profiler` and `librarian` are deterministic services, each with one cheap role (`data.profile_summary`, `memory.episode`), no tool loop and no distinct stance or model family. They fail her own criterion.
+- **Seven agents, not nine.** `profiler` and `librarian` are deterministic services, each with one cheap role (`data.profile_summary`, `memory.episode`), no tool loop and no distinct stance or model family. They fail Fable's own criterion.
   - *Would change my mind:* a profiling job that needs an iterative, judgement-driven tool loop, such as reconciling schemas across many files. Even then it becomes a `profile` step run by `data_engineer`, not a new agent.
-- **Levels L0–L4 plus a data policy.** I adopt her L2 (network egress or paid calls). I keep a separate **L4 for destructive actions**: confirmed per action with the exact list echoed, never approved automatically, and never pre-approved at a plan gate (Noetrix's "destructive" tier).
-  - The data policy (`cloud_ok | redacted | local_only`) already exists in `ds_agents.llm` (`data_policy`, provider `locality`). Her design has nothing that stops dataset rows from reaching cloud models.
-  - *Would change my mind:* only the owner declaring that all of his data may go to cloud providers.
-- **ETA aggregation.** Her §10 says "plan ETA = longest path" but then "remaining = Σ remaining steps", and a sum over-estimates any parallel DAG.
+- **Levels L0–L4 plus a data policy.** I adopt Fable's L2 (network egress or paid calls). I keep a separate **L4 for destructive actions**: confirmed per action with the exact list echoed, never approved automatically, and never pre-approved at a plan gate (Noetrix's "destructive" tier).
+  - The data policy (`cloud_ok | redacted | local_only`) already exists in `ds_agents.llm` (`data_policy`, provider `locality`). Fable's design has nothing that stops dataset rows from reaching cloud models.
+  - *Would change my mind:* only the owner declaring that all of the owner's data may go to cloud providers.
+- **ETA aggregation.** Fable's §10 says "plan ETA = longest path" but then "remaining = Σ remaining steps", and a sum over-estimates any parallel DAG.
   - Keep critical-path aggregation, with a seeded Monte Carlo band (cheap for fewer than 50 nodes) and a survival-conditional estimate for running steps. Calibrate the p80 to 75–85% coverage.
   - *Would change my mind:* if the simple critical path meets the coverage target in M8, drop the Monte Carlo.
 - **Containers, not Windows host processes.** On Windows, psycopg's async mode needs the selector event loop, and that loop has no asyncio subprocesses. ARGUS's tunnel supervisor calls `asyncio.create_subprocess_exec` (`webapp/tunnel.py:58`). Postgres must use a named volume, never an NTFS bind mount.
@@ -101,9 +101,9 @@ All three options share the same core: the plan is data, read by a scheduler tha
 | D5 | Long-lived per-project kernels (`ds-py`, `ds-r`, `ds-dl`) created only by `sandboxd`, on an **internal per-project network** (no egress); non-root, read-only root, capabilities dropped, limits. Hot data on ext4; results committed at step end; one cell per step. Packages only via gated image builds. |
 | D6 | 7 agents: intake, planner, researcher, data_engineer, analyst (profiles stats/ml/ts/causal/nlp/viz/maths), critic (passes: plan, results, grounding), reporter. Profiler and librarian are services; domains are cookbooks plus skills. |
 | D7 | Typed IR; immutable revisions; a digest over steps, cookbook versions, input digests, engines snapshot and recorded choices; a locked pre-registration block; checks by id; idempotency keys; gates by level; plan determinism checked in CI. |
-| D8 | T0–T3 with her signal rules and my hysteresis; T1 skips the planner LLM; tier decisions are events. |
+| D8 | T0–T3 with Fable's signal rules and my hysteresis; T1 skips the planner LLM; tier decisions are events. |
 | D9 | Each sub-question gets a kind and a route: compute; Noetrix by question shape; ARGUS or light web for current facts; labelled model knowledge; or the owner. Evidence carries provenance, credibility and verified quotes. Numbers cite computed evidence only. |
-| D10 | Markdown with YAML front matter, a SKILL.md body and CSV decision tables; restricted condition grammar compiled to an AST; golden tests; her catalogue (81 ids) built in waves. |
+| D10 | Markdown with YAML front matter, a SKILL.md body and CSV decision tables; restricted condition grammar compiled to an AST; golden tests; Fable's catalogue (81 ids) built in waves. |
 | D11 | The existing `ds_agents.engines` port, with the role catalogue in §5. The judge runs on a different model family when a key exists; otherwise a diversity banner appears. |
 | D12 | The Postgres event log (plus a JSONL mirror) is the source of truth; OTel to Phoenix; MLflow for experiments. ETA from `step_stats` with priors, aggregated along the critical path with a p50/p80 band and calibration tracking. |
 | D13 | ARGUS's console stack; screens are the union of both proposals. SSE read through `fetch` with a session token; polling as fallback, and always polling on a quick tunnel. |
@@ -111,7 +111,7 @@ All three options share the same core: the plan is data, read by a scheduler tha
 | D15 | ARGUS over HTTP with a service token and `origin`/`notify` flags (a small ARGUS PR); one ARGUS run at a time; findings become evidence; when busy, queue with an ETA. |
 | D16 | The existing `noetrix_client.py` (`/search`, `/evidence_pack`, `/chunks`, ladder climbed once) plus per-role grounding; semaphore, per-run cache, circuit breaker; MCP secondary; replicas later. |
 | D17 | One owner; secrets per container, never in sandboxes or prompts. Levels: **L0** read/compute, **L1** workspace write, **L2** egress/paid, **L3** external write or vault ingest, **L4** destructive (confirmed per action). Declared L2 is approved at the plan gate within budget. `data_policy` is enforced. Fetched content is data; an injection test suite. |
-| D18 | Her suites, plus synthetic-truth generators for the trap and workflow suites, plus recorded-call replays as CI goldens. Deterministic checks first; judges from another family with κ; paired bootstrap; a sealed test split. Gates: goldens 100%, determinism 100%, trap recall ≥ 90%, success within −2 points, plus bounds on cost and ETA coverage. |
+| D18 | Fable's suites, plus synthetic-truth generators for the trap and workflow suites, plus recorded-call replays as CI goldens. Deterministic checks first; judges from another family with κ; paired bootstrap; a sealed test split. Gates: goldens 100%, determinism 100%, trap recall ≥ 90%, success within −2 points, plus bounds on cost and ETA coverage. |
 | D19 | PC (Docker data under `A:`) → hybrid (control plane on a VPS, workers on the PC via Tailscale) → AWS (gVisor, RDS, S3, EKS). |
 | D20 | M0 spikes and the D1 bake-off → roles and Postgres schema → executor → sandbox and T1 → checks, critic and first cookbooks (T2) → knowledge routing → Mini App → ETA and evaluation → breadth → hardening. Contracts frozen per milestone; Opus for kernel, sandbox and reviews; Sonnet for content, UI and tests. |
 

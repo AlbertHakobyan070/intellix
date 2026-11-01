@@ -28,7 +28,7 @@ owner's machine, and returns deliverables. It **must not** act on external syste
 | Component | Responsibility | Must not |
 |---|---|---|
 | **gateway** | Telegram I/O: commands, messages, files, cards, buttons; the single poller of the bot token | run plans; hold provider keys beyond the bot token |
-| **api** | Mini App server: auth (`initData` → session), REST, live stream, uploads | expose anything but the console; run plans |
+| **api** | Mini App server: auth (`initData` → session), REST, live stream, uploads, Agent Studio presence (a pure projection of the event log) | expose anything but the console; run plans; store or invent presence state |
 | **orchestrator** | intake → plan → execute → review → deliver: the scheduler, step runtime, engines, knowledge clients, ledger, publisher, outbox | talk to Docker directly |
 | **sandboxd** | create, exec, limit and reap project kernels from pinned images | accept arbitrary flags, mounts or images from callers |
 | **kernels** | run Python / R / SQL cells for one project; write artifacts | reach the network (unless a step's approved egress), hold secrets |
@@ -203,14 +203,15 @@ aggregates only), `local_only` (only local models; enforced in the engine facade
   question, result, problem) in [`CONSOLE_UX_BRIEF.md` §7](CONSOLE_UX_BRIEF.md#7-telegram-chat-surfaces). One
   progress card per run, edited at most every 3 s; messages ≤ 4,096 characters.
 - **Mini App**: screens and flows in [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md).
+- **Agent Studio**: `GET /api/studio` (snapshot), `GET /api/studio/stream` (presence deltas), `GET /api/runs/:id/studio/timeline` (replay) and `/team` in chat. Each agent has one presence state at a time, the highest of `waiting_owner > blocked > paused > handing_off > reviewing > working > thinking > queued > waiting > done > idle` over its activities; presence is a deterministic function of events, plan revisions and the instant, and a lost stream is shown as stale ([`AGENT_STUDIO.md`](AGENT_STUDIO.md)).
 - **Noetrix**: [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md). **ARGUS**: [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md).
 - **LLM providers**: through the engines registry only (`ds_agents.llm.complete(role, …)`); no other code
   imports a provider SDK.
 
 ## 12. Operability
 
-- **Events**: every run has an append-only event log with a gapless sequence; the chat card and the console are
-  views of it.
+- **Events**: every run has an append-only event log with a gapless sequence; the chat card, the console and the
+  Agent Studio are views of it.
 - **ETA**: estimated from past durations of the same step kind (never guessed); shown as p50/p80 with its basis
   ("from N past runs" or "prior"); time waiting for the owner shown separately.
 - **Cost**: every LLM call reserves budget before it is sent and commits the actual cost after; caps per call,

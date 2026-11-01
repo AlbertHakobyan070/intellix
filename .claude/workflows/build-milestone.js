@@ -102,13 +102,22 @@ const IMPLEMENTER = { backend: 'dsa-implementer', infra: 'dsa-implementer', cont
 const REVIEWER = { backend: 'dsa-reviewer', infra: 'dsa-security-auditor', content: 'dsa-ds-methodologist',
                    frontend: 'dsa-reviewer', tests: 'dsa-reviewer' }
 
+// Does owned path `a` include path `b`? Exact match, "dir/**" (everything under dir/) or a trailing "*" prefix.
+function covers(a, b) {
+  if (a === b) return true
+  if (a.endsWith('/**')) return b.startsWith(a.slice(0, -2))
+  if (a.endsWith('*')) return b.startsWith(a.slice(0, -1))
+  return false
+}
+
 function clashes(wps) {
-  const owner = {}
+  const all = wps.flatMap((wp) => wp.owned_files.map((f) => ({ f, id: wp.id })))
   const out = []
-  for (const wp of wps) {
-    for (const f of wp.owned_files) {
-      if (owner[f]) out.push(`${f} (${owner[f]} and ${wp.id})`)
-      else owner[f] = wp.id
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      const a = all[i]
+      const b = all[j]
+      if (a.id !== b.id && (covers(a.f, b.f) || covers(b.f, a.f))) out.push(`${a.f} (${a.id}) overlaps ${b.f} (${b.id})`)
     }
   }
   return out

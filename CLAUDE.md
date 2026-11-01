@@ -6,12 +6,12 @@ Opus 5.5 / Sonnet 5.5 sessions.
 
 ## Sources of truth (in this order)
 
-1. `docs/debate/CONSENSUS.md` — every architectural decision (D1–D20), the role catalogue, the M0 bake-off.
+1. `docs/debate/CONSENSUS.md` — every architectural decision (D1–D21), the role catalogue, the M0 bake-off.
 2. `docs/contracts/M<n>.md` — contracts frozen for the current milestone (names, fields, types, routes, events).
 3. `docs/TRD.md` — technical design. `docs/SPEC.md` — behaviour and guarantees. `docs/PRD.md` — requirements.
 4. `docs/IMPLEMENTATION_PLAN.md` — milestones, work packages, acceptance.
 5. Topic docs: `docs/COOKBOOKS.md`, `docs/EVALUATION.md`, `docs/MINIAPP_APP_FLOW.md`, `docs/CONSOLE_UX_BRIEF.md`,
-   `docs/TELEGRAM_PC_LINK.md`, `docs/ARGUS_INTEGRATION.md`, `docs/NOETRIX_INTEGRATION.md`.
+   `docs/TELEGRAM_PC_LINK.md`, `docs/ARGUS_INTEGRATION.md`, `docs/NOETRIX_INTEGRATION.md`, `docs/AGENT_STUDIO.md`.
 
 A change to a CONSENSUS decision needs an ADR in `docs/adr/` (use the `adr-panel` workflow when it is not
 clear-cut). Never silently deviate.

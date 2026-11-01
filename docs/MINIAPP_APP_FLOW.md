@@ -21,7 +21,7 @@ flowchart TB
   HOME["#/ Home<br/>active runs, waiting gates, spend, health"]
   NEW["#/new New request"]
   RUNS["#/runs Runs"]
-  RUN["#/run/:id Run<br/>tabs: Overview · Plan · Steps · Data · Artifacts · Evidence · Critic · Events · Cost"]
+  RUN["#/run/:id Run<br/>tabs: Overview · Plan · Steps · Data · Artifacts · Evidence · Critic · Studio · Events · Cost"]
   GATE["#/run/:id/gate/:gid<br/>Plan gate · Approval · Question"]
   STEP["#/run/:id/step/:sid<br/>step drawer"]
   ART["#/artifact/:ref<br/>table · figure · notebook · report · model card · ERD"]
@@ -32,7 +32,14 @@ flowchart TB
   ENG["#/engines"]
   OPS["#/ops"]
   SET["#/settings"]
+  STUDIO["#/studio Agent Studio<br/>Studio · Roster · List"]
+  AGENT["#/studio/agent/:agent<br/>agent sheet"]
   HOME --> NEW & RUNS & PROJS & OPS
+  HOME -->|presence strip| STUDIO
+  STUDIO --> AGENT
+  AGENT -->|open step| STEP
+  AGENT -->|review gate| GATE
+  RUN -->|Studio tab| STUDIO
   HOME -->|waiting gate badge| GATE
   NEW -->|submit| RUN
   RUNS --> RUN
@@ -73,7 +80,7 @@ console belongs to someone else"; network → the Connection panel with retry.
 
 1. `#/new`: request text, attachments (resumable chunked upload), project picker, optional tier.
 2. As the owner types (debounced), `POST /api/requests/dry_run` returns `{tier, confidence,
-   cookbooks, missing_params, estimate: {usd_p50, usd_p90, eta_p50_s, eta_p90_s}, data_policy}`:
+   cookbooks, missing_params, estimate: {usd_p50, usd_p80, eta_p50_s, eta_p80_s}, data_policy}`:
    shown as "T2 · `ml.tabular_classification` · ~$1.40 · ~25 min (prior)".
 3. MainButton **Start** → `POST /api/runs` → navigate to `#/run/<id>`; the chat receives the progress card.
 
@@ -116,6 +123,22 @@ Auto-approval within policy shows as an event, never silently.
   notebook cells, events. Actions: **Retry step**, **Fork from here** (→ new run, parameters
   editable, upstream artifacts reused by hash).
 
+### F4b — Watching the team (Agent Studio)
+
+Full design in [`AGENT_STUDIO.md`](AGENT_STUDIO.md).
+
+1. Home's presence strip ("3 working · 1 needs you"), `/team` in chat or the Run tab *Studio* opens `#/studio`
+   (all active runs) or the studio scoped to one run.
+2. `GET /api/studio` draws the room at once; `GET /api/studio/stream` (fetch stream, `Last-Event-ID`) moves the
+   characters as events arrive; polling `GET /api/studio?after=<cursor>` every 2 s is the fallback.
+3. The segmented control switches **Studio** (shared room), **Roster** (each agent in its own tile) and **List**
+   (text). Run chips filter the room to one run; each activity carries its run tag (A, B, …).
+4. Tap an agent → `#/studio/agent/:agent`: the camera eases to its desk and the sheet lists its activities, flags,
+   desk artifacts and last events, with **Open step** and **Open gate**. MainButton **Review gate** when that agent
+   waits for the owner; with nothing focused, **Review 1 gate** opens the oldest open gate.
+5. Stream lost → the room desaturates and freezes under "Live view paused — reconnecting"; it resumes from the cursor.
+6. A finished run's *Studio* tab replays its event log (1×–600×, scrubber, next gate / next failure).
+
 ### F5 — Answering a question card
 
 The run raised `question.asked` with batched questions + defaults → chat card and
@@ -155,10 +178,11 @@ data policy, question timeout.
 
 | Screen | Purpose | Data | Primary action (MainButton) | Other actions |
 |---|---|---|---|---|
-| **Home** `#/` | what needs me now | `/api/home`: active runs, waiting gates/questions, spend today vs cap, health strip | — | open run, open gate |
+| **Home** `#/` | what needs me now | `/api/home`: active runs, waiting gates/questions, spend today vs cap, health strip, presence strip (`/api/studio`) | — | open run, open gate, open studio |
 | **New** `#/new` | start work | dry run as you type | **Start** | attach, choose project/tier |
 | **Runs** `#/runs` | history | `/api/runs?filter=` | — | filter by status/tier/project |
 | **Run** `#/run/:id` | one run | `/api/runs/:id`, stream | context-dependent: **Approve plan** when a gate waits | cancel, continue, fork, send results |
+| **Studio** `#/studio` (+ `/agent/:agent`) | who is doing what, now | `/api/studio`, studio stream (timeline for replay) | **Review gate** when an agent waits for the owner, else hidden | switch Studio/Roster/List, filter by run, open step, replay |
 | **Gate** `#/run/:id/gate/:gid` | decide | plan revision + diff + critic notes / question set | **Approve plan** / **Send answers** / **Approve action** | edit, reject |
 | **Step** `#/run/:id/step/:sid` | inspect a step | `/api/runs/:id/steps/:sid` | — | retry, fork from here |
 | **Artifact** `#/artifact/:ref` | look at output | `/api/artifacts/:ref` | — | send to chat, download, pin |
@@ -189,7 +213,8 @@ data policy, question timeout.
 `POST /api/gates/:gid` · `GET /api/artifacts/:ref` (+ `/preview`, `/download`) · `POST /api/artifacts/:ref/send` ·
 `GET /api/evidence/:bundle` · `GET /api/projects[/:slug]` · `GET /api/cookbooks[/:id]` ·
 `POST /api/cookbooks/:id/compile_preview` · `GET|PUT /api/engines` · `GET /api/ops` · `GET|PUT /api/settings` ·
-`POST /api/uploads` (+ chunk `PUT`, `finish`, `DELETE`, ported from ARGUS media uploads).
+`POST /api/uploads` (+ chunk `PUT`, `finish`, `DELETE`, ported from ARGUS media uploads) ·
+`GET /api/studio` · `GET /api/studio/stream` · `GET /api/runs/:id/studio/timeline` (Agent Studio).
 
 Every response error is `{error: {code, message}}` and renders as an explicit problem panel
 (codes: `expired`, `missing_field`, `hash_mismatch`, `wrong_user`, `not_found`, `conflict`,

@@ -10,6 +10,7 @@
 | write or review cookbooks | [`COOKBOOKS.md`](COOKBOOKS.md) — format, condition grammar, decision tables, catalogue · `../cookbooks/` · `../skills/` |
 | measure quality | [`EVALUATION.md`](EVALUATION.md) — suites, traps, judges, gates |
 | design the console | [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md) · [`CONSOLE_UX_BRIEF.md`](CONSOLE_UX_BRIEF.md) · [`mockups/console-mockup.html`](mockups/console-mockup.html) |
+| see the team at work (3D Agent Studio) | [`AGENT_STUDIO.md`](AGENT_STUDIO.md) — presence states, event mapping, projector contract, scene, tests · [`mockups/agent-studio.html`](mockups/agent-studio.html) |
 | connect Telegram to the PC | [`TELEGRAM_PC_LINK.md`](TELEGRAM_PC_LINK.md) |
 | link ARGUS / Noetrix | [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md) · [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md) |
 | see how the design was argued | [`debate/`](debate/) — Round 1 and Round 2 of Opus 5.5 vs Fable 5.1 |

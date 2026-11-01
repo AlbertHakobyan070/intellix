@@ -72,8 +72,10 @@ log(`Building ${sel.items.length} cookbooks`)
 const results = await pipeline(
   sel.items,
   (item) => agent(`Author cookbook ${item.id} (${item.purpose}) exactly in the format of docs/COOKBOOKS.md:
-cookbooks/<area>/<name>.yaml; skill packs ${(item.skills || []).join(', ') || '(as needed)'} under skills/<pack>/
-(SKILL.md + checks/*.py + templates/ + rubrics/ + tables/*.yaml for ${(item.tables || []).join(', ') || 'any decision it makes'});
+one Markdown file cookbooks/<area>/<id>.md (YAML front matter = the compiled part; body = the procedure, pitfalls
+and interpretation language); skill packs ${(item.skills || []).join(', ') || '(as needed)'} under skills/<pack>/
+(SKILL.md + checks/*.py + templates/ + rubrics/ + tables/*.csv decision tables with first-match rows, a wildcard
+default row and why_not/source columns, for ${(item.tables || []).join(', ') || 'any decision it makes'});
 golden tests under cookbooks/<area>/goldens/ with synthetic data whose ground truth is known, plus the trap cases
 ${(item.traps || []).join(', ') || 'relevant to it'}. Cite a source for every non-obvious rule in the skill body.`,
     { agentType: 'dsa-implementer', schema: BUILT, phase: 'Author', label: `author ${item.id}` }),

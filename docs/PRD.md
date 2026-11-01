@@ -20,7 +20,7 @@ report, notebook, charts and data — with an ETA, a live event log and a cost l
 
 - General chat assistants answer DS questions fluently but **do not run the analysis**, choose tests and
   models inconsistently, invent numbers, and forget the owner's own conventions.
-- The owner already has two strong pieces — **Noetrix** (grounded RAG over his DS courses) and
+- The owner already has two strong pieces — **Noetrix** (grounded RAG over the owner's DS courses) and
   **ARGUS** (judged, cited web research) — but nothing that turns a request into an executed, reviewed,
   reproducible DS deliverable.
 - DS work spans many specialities (statistics, ML, time series, causal inference, databases, BI…).
@@ -118,15 +118,18 @@ Priorities: **P0** must ship in v1 (M0–M8), **P1** v1.x (M9–M10), **P2** lat
 ### 5.6 Mini App console
 | ID | Requirement | P |
 |---|---|---|
-| FR-50 | Screens: Home, New, Run (DAG + timeline), Plan gate, Artifacts, Evidence, Critic, Projects, Cookbooks, Engines, Ops, Settings ([`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md)) | P0 |
+| FR-50 | Screens: Home, New, Run (DAG + timeline), Plan gate, Artifacts, Evidence, Critic, Studio, Projects, Cookbooks, Engines, Ops, Settings ([`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md)) | P0 |
 | FR-51 | Live updates by server push with automatic polling fallback; resumes by event sequence | P0 |
 | FR-52 | Tap-to-verify on citations and on computed numbers (quote or code cell + output) | P0 |
 | FR-53 | ARGUS's look: arsenal web-ui kit, Noetrix themes, Telegram light/dark sync, accessible | P0 |
+| FR-54 | **Agent Studio**: each of the seven agents as an animated 3D character, alone (Roster) and together in a shared room (Studio), showing live whether it is idle, waiting on another agent, queued, thinking, working, handing an artifact over, reviewing, waiting for the owner, paused, blocked or done; projected deterministically from the event log; a text List view and a 2D fallback ([`AGENT_STUDIO.md`](AGENT_STUDIO.md)) | P1 |
+| FR-55 | A presence strip on Home and `/team` in chat summarise the team's state and open the studio | P1 |
+| FR-56 | A finished run can be replayed in the studio as a time-lapse of its event log (1×–600×, scrubber, jump to gates and failures) | P2 |
 
 ### 5.7 Operability
 | ID | Requirement | P |
 |---|---|---|
-| FR-60 | One **edited progress card** per run in Telegram (throttled), with ETA p50/p90 and spend | P0 |
+| FR-60 | One **edited progress card** per run in Telegram (throttled), with the ETA band (p50 and p80) and spend | P0 |
 | FR-61 | **ETA from history**: per-step duration models updated by every finished run; "from N past runs" shown; priors labelled | P0 |
 | FR-62 | Append-only **event log** for every run; cost **ledger** with budget reservation per call, step, run and day | P0 |
 | FR-63 | `/status` health: gateway, engine, database, sandboxes, tunnel, Noetrix, ARGUS, providers | P0 |
@@ -150,6 +153,7 @@ Priorities: **P0** must ship in v1 (M0–M8), **P1** v1.x (M9–M10), **P2** lat
 | `/project <name> [goal]` | create or open a project; T3 phases |
 | `/runs` | recent runs with status, ETA, spend |
 | `/status` | health of every component |
+| `/team` | what each agent is doing right now (Agent Studio summary), with an Open studio button |
 | `/cancel [run]`, `/continue [run]` | drain-cancel, resume |
 | `/budget` | spend today/month vs caps; change caps |
 | `/engines` | profile, per-tier models, switch profile (ARGUS-style) |
@@ -183,7 +187,7 @@ console (`web_app` deep link) on every card.
 | Trap recall (planted leakage, SRM, Simpson's paradox, peeking, duplicates) | ≥ 90 % |
 | Numbers traced in deliverables | 100 % (untraceable numbers cut) |
 | Citations that resolve (vault chunk / ARGUS quote / artifact) | 100 % |
-| ETA calibration: share of steps finishing under p90 | 85–95 % |
+| ETA calibration: share of steps finishing under their p80 | 75–85 % |
 | Plan determinism (same inputs → same plan digest) | 100 % |
 | Median owner time at gates | < 2 min |
 | Cost per T2 task (claude-max profile) | ≤ $3 p90 |

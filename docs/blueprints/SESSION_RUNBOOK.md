@@ -145,11 +145,14 @@ auto-approve flags). Then review-milestone {milestone: "M6"}.
 ### M7 — Mini App v1  *(Sonnet UI, Opus security review)*
 
 ```text
-ultracode. Read CLAUDE.md, docs/CONSOLE_UX_BRIEF.md, docs/MINIAPP_APP_FLOW.md, CONSENSUS.md (D13, D14),
-IMPLEMENTATION_PLAN.md §M7, notes M6. Branch milestone/M7. Port the ARGUS console (static/, server.py, auth.py,
-api.js, router, arsenal kit, Noetrix themes) and run build-milestone {milestone: "M7"}: session tokens, the fetch-based
-SSE stream with polling fallback, every screen in the app flow, the named tunnel. UI builders must screenshot
-360 px and 1280 px in light, dark and one Noetrix theme. Then review-milestone {milestone: "M7"}.
+ultracode. Read CLAUDE.md, docs/CONSOLE_UX_BRIEF.md, docs/MINIAPP_APP_FLOW.md, docs/AGENT_STUDIO.md,
+CONSENSUS.md (D13, D14, D21), IMPLEMENTATION_PLAN.md §M7, notes M6. Branch milestone/M7. Port the ARGUS console
+(static/, server.py, auth.py, api.js, router, arsenal kit, Noetrix themes) and run build-milestone {milestone: "M7"}:
+session tokens, the fetch-based SSE stream with polling fallback, every screen in the app flow, the named tunnel, and
+the Agent Studio (M7-8 projector first: it is pure and needs no UI; then the studio API, scene and views; open
+docs/mockups/agent-studio.html for the intended look, but build to AGENT_STUDIO.md, not to the prototype's code).
+UI builders must screenshot 360 px and 1280 px in light, dark and one Noetrix theme. Then review-milestone
+{milestone: "M7"}, and run the AGENT_STUDIO §12 live table with the owner during a real T2 run.
 ```
 
 ### M8 — ETA, observability, evaluation  *(Opus design, Sonnet harness)*

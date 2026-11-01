@@ -30,7 +30,8 @@
    `step_stats`); DuckDB + Parquet per project; everything runs as **Linux containers**, with Docker's disk
    image under `A:\DS_Agents\runtime`.
 9. **Telegram** (python-telegram-bot, long polling) is the front door; the **Mini App** is the ARGUS console
-   reshaped, behind a **named Cloudflare tunnel**, live over SSE read through `fetch`.
+   reshaped, behind a **named Cloudflare tunnel**, live over SSE read through `fetch`; its
+   **Agent Studio** shows the team at work in 3D, projected from the event log (D21).
 10. The **engines layer is already built** (`src/ds_agents/`, ported from ARGUS): any provider, native Claude,
     Noetrix as provider and grounding, per-role bindings, failure policies, data policy, priced call records.
 11. **ETA from history** (lognormal per step key, Monte Carlo over the DAG), an append-only event log, a cost
@@ -48,7 +49,7 @@
 | Bind-mount `A:` / native Windows processes | **Linux containers; ext4 volumes inside a VHDX stored under `A:`** | psycopg async needs the selector loop on Windows, which cannot run asyncio subprocesses; Postgres must not sit on an NTFS bind mount; 9P mounts lack inotify and reliable locks. |
 | Free-form method choice by agents | **Decision tables + pre-registration** | Determinism and protection against forking paths become testable (plan determinism 100 % gate). |
 
-## 2. Decisions D1–D20
+## 2. Decisions D1–D21
 
 | D | Decision | Notes / owner of the argument |
 |---|---|---|
@@ -72,6 +73,7 @@
 | **D18 Evaluation** | Suites: `quick-qa`, `single-step`, `workflow`, `project`, `traps` (planted leakage, SRM, Simpson's paradox, non-stationarity, peeking, duplicates across splits), `external` (DSBench, DA-Code, InfiAgent-DABench, DataSciBench, DAComp subsets, quarterly); synthetic-truth generators; goldens mined from the owner's coursework (via Noetrix); recorded-call replays as CI goldens. Deterministic checks first; judges from another family (`eval.judge`) with κ; paired bootstrap and McNemar; sealed test split with an opening ledger. Gates: cookbook goldens 100 %, plan determinism 100 %, trap recall ≥ 90 %, success not more than 2 points below baseline (paired interval), cost and ETA-coverage bounds. | union |
 | **D19 Deployment** | Stage 1 PC (Compose) → Stage 2 hybrid (control plane `postgres`/`gateway`/`api` on a VPS; `orchestrator` workers + `sandboxd` + kernels on the PC over Tailscale) → Stage 3 AWS (EKS with a gVisor pool or ECS, RDS, S3, Secrets Manager, ALB). Unattended boot: Docker Desktop + auto sign-in, or Docker Engine in a systemd WSL2 distro started at boot (M0 spike decides). | Opus stages, Fable boot option |
 | **D20 Build** | M0 spikes + D1 bake-off → M1 roles, schema & contracts → M2 run lifecycle core → M3 IR, compiler, scheduler, step runtime, journal, gates → M4 sandbox, T1 → M5 checks, critic, decision tables, first 8 cookbooks (T2) → M6 knowledge routing → M7 Mini App → M8 ETA, observability, evaluation → M9 breadth (cookbook waves, `ds-r`, GPU, T3, local Bot API option, Agent SDK executor) → M10 hardening. Contracts frozen per milestone; one work package per subagent with disjoint files; Opus for kernel/sandbox/reviews/methodology, Sonnet for content/UI/tests. ([`../IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md)) | both |
+| **D21 Agent Studio** | Owner request (2026-11-01): the Mini App shows each agent as an animated 3D character, alone (**Roster**) and in a shared room (**Studio**): working, thinking, queued, waiting on upstream agents, handing artifacts over, being reviewed by the critic, waiting at the owner's window for a gate or question, paused, blocked, done. Presence is a **projection**: a pure, deterministic `project(events, plans, at)` in `src/ds_agents/studio/` run by the `api` (snapshot + SSE deltas + replay timeline); it stores nothing, changes nothing and carries only allow-listed fields. Status = pose + icon + label; identity = the validated `--c1…--c7` slots in catalogue order; the stream going stale is shown, never hidden. Three.js vendored and tree-shaken (CSP unchanged), procedural low-poly cast in v1, one WebGL context, quality tiers and a 2D fallback, reduced motion honoured; a text List view and `/team` in chat. Built in M7 (M7-8…M7-11). ([`../AGENT_STUDIO.md`](../AGENT_STUDIO.md)) | moderator, from the owner's request |
 
 ### The M0 bake-off (D1)
 
