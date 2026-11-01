@@ -1,0 +1,45 @@
+# M0 handoff checkpoint (temporary; folded into docs/notes/M0.md and deleted when M0 closes)
+
+A fresh session resumes M0 from here. The owner's standing rules for this run: work autonomously, never ask; docs
+(CONSENSUS > contracts > TRD > IMPLEMENTATION_PLAN) decide choices, record why in docs/notes/M0.md; owner-only steps become
+"pending owner" with exact steps; stay inside A:\DS_Agents; no destructive git, commit locally, never push; never read
+or edit `.env` (it holds credentials).
+
+## State (2026-11-02, ~00:00 UTC)
+
+- Commits on `milestone/M0`: `963c423` (build-milestone close), `22bebf8` (spike 0004 re-measure).
+- `build-milestone {M0}` done: 7 WPs pass review; hermetic 195 passed / 6 skipped; ruff clean on `src tests`.
+- `DSA_PG_ADMIN_PASSWORD` is not in `.env`. Live runs use throwaway compose projects with a password generated in the
+  shell and kept only in process env (never written): see the scratchpad script pattern below.
+
+## Running jobs
+
+| What | Where | Ends | Output |
+|---|---|---|---|
+| DBOS bake-off, criteria 1-11, time_scale 1.0 (c7 has the real 86 400 s gate leg, started 2026-11-01T22:02Z) | container `m03final`, compose project `m03dbos` | c7 ~2026-11-02T22:05Z, then c8-c11 | `prototypes/bakeoff/results/dbos.json`, `results/logs/dbos/c*.log` |
+| LangGraph c1-c6 re-run with image digests, then DBOS c8-c11 preview | compose project `m0verify` (no host port) | ~01:30Z | `results/langgraph.json`, `results/dbos_c8-11.preview.json` |
+| `review-milestone {M0}` | workflow `wf_51867c94-24d` | ? | `docs/reviews/` |
+
+Do not run anything against `m03dbos`'s postgres: `harness.run` calls `db.reset()` and would wipe c7.
+When `m03final` exits: `docker compose -p m03dbos down -v` (both are throwaway).
+
+## Spike status
+
+- 0001 run substrate: DBOS c1-c6 pass (logs); LangGraph c1, c2 fail (s3 started 840 s after s1: superstep barrier), c3-c6
+  pass. Decide with `harness.results.decide()` once `dbos.json` exists; `adr-panel` if undecided or contested.
+- 0002 boot: pending owner (two reboots, `scripts/spikes/boot.py --mode ... --json`).
+- 0003 CAS: ext4 ~7.7x (big) / ~28x (small) faster than NTFS on the reduced run. Still to do: full-size ext4-only run.
+- 0004 host reach: measured 2026-11-01T23:43Z. ARGUS and FreeLLMAPI 200; Noetrix 400 for Host `host.docker.internal`
+  (allowed_hosts), 404 for Host 127.0.0.1. Decided; owner adds `host.docker.internal` to
+  `A:\DS_Vault\DS Main Vault\rag_project\config.yaml` -> `security.allowed_hosts`, restarts Noetrix, re-runs host_reach.
+- 0005 SSE tunnel: hermetic green; pending owner (cloudflared login + three WebViews).
+- 0006 WSL memory: idle measured. Still to do: `--state postgres` and `--state noetrix` (Noetrix is up on :8051/:8052)
+  once `m0verify` has finished (fewer containers = cleaner reading; note `m03final` still running).
+
+## Remaining steps
+
+1. When `m0verify` and the review finish: WSL memory states, the full CAS run, apply substantiated review fixes (tests first).
+2. ADR-0001..0006: Accepted where the evidence decides, otherwise "Proposed, pending owner" with exact steps.
+3. `uv run pytest -q`, `uv run ruff check src tests`; record the output.
+4. Rewrite `docs/notes/M0.md` (built, spike results, test/lint status, decisions + why, Owner actions); delete this file;
+   local commit.
