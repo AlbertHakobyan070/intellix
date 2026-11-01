@@ -78,7 +78,7 @@ colour in every chart, card and screen; a filter never repaints it. `--c8` stays
 | **Window** | ARGUS, light web | busy while `argus.research` or `web.*` is open; a sign shows the `knowledge.argus_progress` stage |
 | **Kernel rack** | `sandboxd`, kernels | one light column per kernel: idle, executing, queued, OOM or timeout pulse; an egress lamp while an allow-list is active |
 | **Ledger meter** | budget ledger | spend against the cap, with the 80 % tick; warning and exhausted states |
-| **Clock** | ETA estimator | p50 and p80 for the focused run, plus "+ your approval" while a gate waits |
+| **Clock** | ETA estimator | time left for the focused run ("A done in ~6 min, latest ~9") and its current step, plus "+ your approval" while a gate waits |
 | **Outbox** | publisher, outbox | a flag while an L3 action is approved but unconfirmed; deliveries pass through it |
 | **Your window** ("You") | the owner | the count of open gates and questions; agents waiting for the owner queue here (three slots, then "+n") |
 
@@ -361,8 +361,11 @@ protocol.
 
 **Camera and input.**
 
-- A fixed three-quarter perspective (35° field of view) frames the room. Pinch and drag pan and zoom within bounds;
-  double-tap resets. Focusing an agent eases the camera to it over `--t-slow`.
+- **Spectator mode.** The room opens on a three-quarter view (35° field of view) that frames it. Drag rotates the
+  camera around the room, pinch or the wheel zooms (4–40 units), and two fingers or a right-drag pans. Rotation is
+  limited to the room's open, cut-away sides (azimuth −0.35 to 1.55 rad, polar 0.15 to 1.2 rad), so the camera never
+  ends up behind a wall or under the floor. Double-tap or *Reset view* returns to the framed view; focusing an agent
+  eases the camera to it over `--t-slow`. A drag never counts as a tap, and dragging never selects label text.
 - While the studio is open, the Mini App calls `Telegram.WebApp.disableVerticalSwipes()` (Bot API 7.7) so a drag does
   not close the app. It re-enables swipes on leave.
 - **Hit testing:** a tap picks the nearest agent or station anchor in screen space within 28 px (a target of at least
@@ -371,7 +374,8 @@ protocol.
 **Labels and bubbles** are DOM elements positioned each frame from projected anchors, not WebGL text, so they stay
 crisp, accessible and in the ink tokens.
 
-- **Name tags:** always visible, as an identity dot plus the name.
+- **Name tags:** always visible, as an identity dot plus the name, at least 13 px on an opaque panel chip with a
+  shadow (state chips and notes at least 12.5 px), so they stay readable over any part of the room.
 - **State chips:** shown for agents that are not idle.
 - **Note bubbles:** shown for the focused agent, and for `waiting_owner` and `blocked`.
 - **Text:** inserted with `textContent`.

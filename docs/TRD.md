@@ -1177,7 +1177,7 @@ Listeners always re-read from the table, so a payload is a hint, never data. A l
 5. **LLM-heavy steps** add (step token budget ÷ observed tokens/s for the bound engine, from `CallRecord` history) when that exceeds the model's p50.
 6. **Running steps:** remaining time is sampled from the predictive distribution truncated at the elapsed time.
 7. **Run ETA:** 1,000 Monte Carlo draws (seed = H(run_id, last_seq)). Each draw samples the remaining steps and simulates `schedule()` list scheduling with resource capacities and gate contention; the run's p50 and p80 come from those draws. Queue wait ahead of the run is added. Owner-wait time is excluded and shown separately ("+ your approval").
-8. **Display:** "~14 min (p80 22 min) · from 12 past runs", or "· prior" when n < 3.
+8. **Display:** the ETA is the estimated time until the current step and the whole run finish, in plain words: "Run done in ~14 min (by 15:42, at the latest ~22 min) · this step ~2 min · from 12 past runs", or "· rough estimate" when n < 3. The likely finish is p50 and "at the latest" is p80; percentile names never reach the UI.
 9. **Calibration:**
    - At each step start, record whether it later finished under its p80 (`p80_hits` / `p80_total`).
    - The Ops view shows coverage per key family.

@@ -76,17 +76,17 @@ button:focus-visible, .tile:focus-visible, [tabindex]:focus-visible { outline: 2
 .layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr) 360px; } }
 .main { min-width: 0; display: grid; gap: 10px; align-content: start; }
-.stage { position: relative; width: 100%; aspect-ratio: 1 / 1.12; max-height: 76vh; border: 1px solid var(--line);
+.stage { touch-action: none; user-select: none; -webkit-user-select: none; position: relative; width: 100%; aspect-ratio: 1 / 1.12; max-height: 76vh; border: 1px solid var(--line);
   border-radius: 6px; overflow: hidden; touch-action: manipulation; cursor: pointer; }
 @media (min-width: 640px) { .stage { aspect-ratio: 16 / 10.5; } }
 .labels { position: absolute; inset: 0; pointer-events: none; }
 .tag { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); display: grid; justify-items: center; gap: 3px;
   white-space: nowrap; transition: opacity var(--t-fast); }
-.tag .nm { font: 600 11px/1 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
-  border-radius: 999px; padding: 3px 7px 3px 5px; display: inline-flex; gap: 5px; align-items: center; }
+.tag .nm { box-shadow: 0 1px 3px rgba(0,0,0,.18); font: 600 13px/1 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 5px 9px 5px 7px; display: inline-flex; gap: 6px; align-items: center; }
 .tag .nm b { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.tag .st { font: 500 10.5px/1 var(--body); color: var(--ink-dim); background: var(--panel); border: 1px solid var(--line-soft);
-  border-radius: 4px; padding: 3px 5px; display: inline-flex; gap: 4px; align-items: center; }
+.tag .st { font: 500 12.5px/1 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  box-shadow: 0 1px 3px rgba(0,0,0,.18); border-radius: 5px; padding: 4px 7px; display: inline-flex; gap: 4px; align-items: center; }
 .tag .st[data-tone="warning"] { border-color: var(--warning); color: var(--ink); }
 .tag .st[data-tone="critical"] { border-color: var(--critical); color: var(--ink); }
 .tag .st[data-tone="serious"] { border-color: var(--serious); color: var(--ink); }
@@ -94,11 +94,11 @@ button:focus-visible, .tile:focus-visible, [tabindex]:focus-visible { outline: 2
 .tag .st .ic { font-weight: 600; }
 .tag .st .ic[data-tone="warning"] { color: var(--warning); } .tag .st .ic[data-tone="critical"] { color: var(--critical); }
 .tag .st .ic[data-tone="good"] { color: var(--good); } .tag .st .ic[data-tone="serious"] { color: var(--serious); }
-.tag .note { font: 400 11px/1.3 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+.tag .note { font: 400 12.5px/1.35 var(--body); color: var(--ink); background: var(--panel); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 7px; max-width: 200px; white-space: normal; text-align: center; box-shadow: var(--shadow); }
 .tag[data-focus="true"] .nm { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.slabel { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); font: 500 10px/1.15 var(--mono);
-  color: var(--ink-dim); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 4px; padding: 2px 5px;
+.slabel { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); font: 500 11.5px/1.2 var(--mono);
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 4px; padding: 2px 5px;
   white-space: nowrap; }
 .slabel[data-state="busy"] { color: var(--ink); border-color: var(--mech); }
 .slabel[data-state="attention"] { color: var(--ink); border-color: var(--warning); }
@@ -208,6 +208,7 @@ button:focus-visible, .tile:focus-visible, [tabindex]:focus-visible { outline: 2
         <div class="scrub"><div class="ticks" id="ticks"></div><input type="range" id="scrub" min="0" max="700" step="1" value="0" aria-label="Run time"></div>
         <span class="time" id="clock">t+00:00</span>
         <div class="extra">
+          <button class="iconbtn" id="reset-view" type="button">Reset view</button>
           <button class="iconbtn" id="drop" type="button" aria-pressed="false">Drop connection</button>
           <button class="iconbtn" id="next-gate" type="button">Next gate</button>
           <button class="iconbtn" id="next-fail" type="button">Next failure</button>
@@ -227,11 +228,13 @@ button:focus-visible, .tile:focus-visible, [tabindex]:focus-visible { outline: 2
 <script type="importmap">
 { "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
     "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.core.js": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.core.min.js"
 } }
 </script>
 <script type="module">
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 /* ------------------------------------------------------------------------------------------------
    1. Catalogue, room layout and the two example runs (AGENT_STUDIO.md §3, §5). Example data only.
@@ -573,7 +576,7 @@ function project(t, scope) {
     kernels: { state: kern.some((k) => k.state === 'oom') ? 'attention' : busy ? 'busy' : 'idle',
                label: kern.some((k) => k.state === 'oom') ? `Kernel ${st.oomKernel} OOM` : `Kernels ${busy}/3`, list: kern },
     ledger: { state: usd / cap > 0.8 ? 'attention' : 'idle', label: `$${usd.toFixed(2)} / $${cap.toFixed(2)}`, frac: Math.min(1, usd / cap) },
-    clock: { state: etaRun ? 'busy' : 'idle', label: etaRun ? `${etaRun.id} ~${Math.ceil(etaRun.p50 / 60)} min · p80 ${Math.ceil(etaRun.p80 / 60)}` : 'ETA —' },
+    clock: { state: etaRun ? 'busy' : 'idle', label: etaRun ? `${etaRun.id} done in ~${Math.ceil(etaRun.p50 / 60)} min, latest ~${Math.ceil(etaRun.p80 / 60)}` : 'no run in progress' },
     outbox: { state: t - st.deliveredAt < 24 ? 'busy' : 'idle', label: t - st.deliveredAt < 24 ? 'Outbox · delivering' : 'Outbox' },
     board: { run: boardRun, steps: boardRun ? Object.keys(RUNS[boardRun].steps).map((sid) => ({ sid, s: status[boardRun][sid] || 'pending' })) : [] },
   };
@@ -987,10 +990,11 @@ const TARGET = new THREE.Vector3(-0.1, 0.6, -0.1), DIR = new THREE.Vector3(0.5, 
 const CORNERS = [];
 for (const x of [-7.1, 7]) for (const z of [-5.1, 5]) CORNERS.push(new THREE.Vector3(x, 0, z));
 CORNERS.push(new THREE.Vector3(-7.1, 2.6, -5.1), new THREE.Vector3(6, 2.6, -5.1), new THREE.Vector3(-7.1, 2.6, 4));
-let fittedAspect = 0;
+let fittedAspect = 0, userMoved = false;
 function fitStudio(aspect) {
   if (Math.abs(aspect - fittedAspect) < 1e-3) return;
-  fittedAspect = aspect; camStudio.aspect = aspect;
+  fittedAspect = aspect; camStudio.aspect = aspect; camStudio.updateProjectionMatrix();
+  if (userMoved) return;                               // spectator mode keeps the owner's own view
   for (let dist = 10; dist < 60; dist += 0.25) {
     camStudio.position.copy(TARGET).addScaledVector(DIR, dist); camStudio.lookAt(TARGET);
     camStudio.updateProjectionMatrix(); camStudio.updateMatrixWorld();
@@ -1262,7 +1266,22 @@ function setView(v) {
 document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { history.replaceState(null, '', `#${b.dataset.view}`); setView(b.dataset.view); }));
 addEventListener('hashchange', () => setView(location.hash.slice(1)));
 function setFocus(id) { focus = id; dirty = true; }
+// Spectator mode: drag to rotate, wheel or pinch to zoom, right-drag or two fingers to pan, double-tap to reset.
+const controls = renderer ? new OrbitControls(camStudio, stageEl) : null;
+if (controls) {
+  controls.target.copy(TARGET); controls.enableDamping = !reduceMotion; controls.dampingFactor = 0.08;
+  controls.minDistance = 4; controls.maxDistance = 40; controls.minPolarAngle = 0.15; controls.maxPolarAngle = 1.2;
+  controls.minAzimuthAngle = -0.35; controls.maxAzimuthAngle = 1.55;   // stay on the open (cut-away) sides of the room
+  controls.screenSpacePanning = false;
+  controls.addEventListener('start', () => { userMoved = true; });
+}
+function resetView() { userMoved = false; fittedAspect = 0; if (controls) controls.target.copy(TARGET); }
+$('reset-view').addEventListener('click', resetView);
+stageEl.addEventListener('dblclick', resetView);
+let downAt = null;
+stageEl.addEventListener('pointerdown', (ev) => { downAt = [ev.clientX, ev.clientY]; });
 stageEl.addEventListener('click', (ev) => {
+  if (downAt && Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 6) return;   // that was a drag
   const r = stageEl.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
   let best = null, bd = 44;
   for (const a of AGENTS) {
@@ -1332,6 +1351,7 @@ function frame(now) {
     for (const c of Object.values(CAST)) updateAgent(c, snap, now, dt, stale);
     if (!stale) { updateStations(snap, now); stepParcels(now); }
     snapNext = false;
+    if (controls && view === 'studio') controls.update();
     render(view, now);
     placeLabels(snap, now);
     if (dirty || now - domAt > 250) {
@@ -1352,5 +1372,6 @@ if (!renderer) {
   stageEl.append(f); setView('list');
 } else setView(location.hash.slice(1) || 'studio');
 applyTheme();
+window.__studio = { renderer };                       // for the resource measurement
 requestAnimationFrame(frame);
 </script>

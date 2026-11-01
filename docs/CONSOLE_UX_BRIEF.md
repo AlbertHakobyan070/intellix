@@ -90,7 +90,7 @@ Phone (360–430 px)                         Desktop (≥ 1140 px)
 │ RUN · T2 · analyst           │ kicker   │ New    │  page head + KPI row          │  (inputs,    │
 │ Churn model + drivers        │ h1       │ Runs   │  ┌─DAG──────────────────────┐ │  calls,      │
 │ ◐ Running · step 4/9         │ status   │ Proj.  │  │ ○─○─●─◐─○                │ │  checks,     │
-│ ETA ~14 min ▕▓▓▓▓░░▏ p80 22  │ ETA band │ Evid.  │  └──────────────────────────┘ │  notebook)   │
+│ Done in ~14 min ▕▓▓▓░░▏ ≤22  │ ETA band │ Evid.  │  └──────────────────────────┘ │  notebook)   │
 │ $0.84 of $3.00 ▕▓▓░░░░░▏     │ budget   │ Cookb. │  timeline (live events)       │              │
 │ [Plan] [Steps] [Data] [Evid] │ tabs     │ Engines│                               │              │
 │ … timeline / DAG list …      │          │ Ops    │                               │              │
@@ -116,7 +116,7 @@ Problem panels, skeletons and the citation popover come from ARGUS's `views/comm
 | Component | Anatomy | Notes |
 |---|---|---|
 | **Run card** | kicker (tier · project), title, status chip, ETA band, budget meter, gate badge | Home and Runs lists; tap → Run |
-| **ETA band** | thin meter: elapsed fill, p50 tick, p80 tick; label `~14 min (p80 22) · from 12 past runs` | `prior` label when < 3 observations; owner wait shown separately as "waiting for you" |
+| **ETA band** | the estimated time to finish, in plain words, for **the current step** and **the whole run**: `Run done in ~14 min (by 15:42, at the latest ~22 min) · this step ~2 min` + `from 12 past runs`; thin meter: elapsed fill, a tick at the likely finish, a tick at the latest | percentiles are never shown as jargon (the likely finish is p50, "at the latest" is p80); `rough estimate` when < 3 past runs; time waiting for the owner shown separately as "+ your approval" |
 | **Budget meter** | committed (solid) + reserved (hatched) of cap; mono `$0.84 / $3.00` | warning icon + label at 80 %; hatched = texture, not a second colour |
 | **Plan DAG** | layered DAG (coordinates computed on the server), nodes = step chips (agent glyph, title, status ring), gated nodes carry a lock icon | phone: collapses to a depth-grouped vertical list; tap → step drawer; current step pulses (reduced-motion: static ring) |
 | **Step drawer** | header (step id, agent, skills, engine, attempt), tabs: Inputs/Outputs (artifact chips) · Calls (LLM/tool rows with tokens, $ and ms) · Checks · Notebook · Events | actions: Retry, Fork from here (`.btn-s`), Open trace (Phoenix link, desktop) |
@@ -223,7 +223,7 @@ graphics (SHAP beeswarm, pair plots) rendered server-side to SVG/PNG by the sand
 
 | Card | Content (≤ 4,096 chars, HTML parse mode, escaped with ARGUS helpers) | Buttons |
 |---|---|---|
-| **Progress** (one per run, edited ≤ every 3 s, only on change) | `◐ Running · T2 · Churn model` / `Step 4/9 analyst · ml.split` / `ETA ~14 min (p80 22) · $0.84 of $3.00` | Open in console · Cancel |
+| **Progress** (one per run, edited ≤ every 3 s, only on change) | `◐ Running · T2 · Churn model` / `Step 4/9 analyst · ml.split` / `Done in ~14 min (by 15:42) · $0.84 of $3.00` | Open in console · Cancel |
 | **Plan gate** | goal, cookbooks, 3–6 key steps, pre-registration one-liner, side effects, budget, ETA, critic verdict | Approve · Edit · Reject · Open plan |
 | **Question** | numbered questions with defaults | option buttons per question · Send · Use defaults |
 | **Result** | 3–6 bullets with key numbers (each with CI), confidence label, banners (degraded / not checked) | Report · Notebook · Data · Open in console |
