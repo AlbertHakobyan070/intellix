@@ -1,5 +1,9 @@
 # Public release checklist
 
+> **Do not run any of this until the owner explicitly asks for a public release.** `AlbertHakobyan070/DS-multi-agents`
+> stays **private** (verified private on 2026-11-01). No public clone, fork or mirror is to be created, pushed or
+> made visible by a build session; sessions only push to the private repository.
+
 The owner's instruction (2026-11-01): a **public** variant of this repository carries no AI-assistant signatures or
 contribution markings in its git history. The record of which model and session wrote what is kept **locally** on
 the owner's Windows 11 PC, not in the public repository.
