@@ -38,7 +38,7 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 
 | Service | Image / command | Port (host binding) | Networks | Holds secrets | Restart |
 |---|---|---|---|---|---|
-| `postgres` | `pgvector/pgvector:0.8.7-pg17` (pin the digest at M0) | 5432 (`127.0.0.1:55432`) | `dsa_core` | DB superuser password | unless-stopped |
+| `postgres` | `pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8` | 5432 (`127.0.0.1:55432`) | `dsa_core` | DB superuser password | unless-stopped |
 | `migrate` | `dsa/core` `dsa db migrate` (one-shot, before the others) | none | `dsa_core` | DB admin URL | no |
 | `gateway` | `dsa/core` `dsa serve gateway` | none (outbound only) | `dsa_core` (+ default egress) | `DSA_TELEGRAM_BOT_TOKEN`, DB URL (role `dsa_gateway`) | unless-stopped |
 | `api` | `dsa/core` `dsa serve api` | 8790 (`127.0.0.1:8790`) | `dsa_core` | `DSA_INITDATA_KEY` (derived, not the bot token), DB URL (`dsa_api`) | unless-stopped |
@@ -60,7 +60,7 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 
 - `dsa_pg`: the database.
 - `dsa_cas`: artifact blobs.
-- `dsa_projects`: hot working sets. Kernels mount it per project with `volume-subpath=<slug>`; that needs Docker Engine ≥ 26, checked in M0, with per-project volumes as the fallback.
+- `dsa_projects`: hot working sets. Kernels mount it per project with `volume-subpath=<slug>`; that needs Docker Engine ≥ 26, checked in M0, with per-project volumes as the fallback (M0: Engine 29.9.2 supports it, so the fallback is not needed; ADR-0004).
 - `dsa_hf_cache`: model downloads.
 - `dsa_mlflow`: MLflow artifacts.
 
@@ -827,7 +827,7 @@ The pump is idempotent per command.
 - gates as rows that `wait_gate` polls under `NOTIFY gates`;
 - cancellation by bumping the epoch, checked at call boundaries.
 
-**LangGraph prototype** (bake-off only, `prototypes/langgraph_kernel/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It is deleted after ADR-0001 unless it wins.
+**LangGraph prototype** (bake-off only, `prototypes/bakeoff/proto_langgraph/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It is deleted after ADR-0001 unless it wins.
 
 ## Step runtime
 
@@ -1352,7 +1352,7 @@ Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_peri
 | `dsa bench run <suite>` | the evaluation harness (`EVALUATION.md`) |
 | `dsa images build <name>` | build and lock a kernel image |
 | `dsa secrets split` · `dsa secrets derive-initdata-key` | generate per-service environment files and the derived initData key |
-| `dsa doctor` | check Docker, WSL memory, volumes, tunnel, Noetrix, ARGUS, providers, clock |
+| `dsa doctor` | check Docker, WSL memory, volumes, tunnel, Noetrix, ARGUS, providers, clock. M0 stub in `src/ds_agents/cli.py` checks python, home, engines, docker (server >= 26), postgres (TCP); `--json`, `--only`; exit 0/1/2 |
 
 ## NFR traceability
 
@@ -1375,7 +1375,7 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 | Component | Pin | Evidence |
 |---|---|---|
 | Python | 3.12 (`>=3.12,<3.13`) | `pyproject.toml` |
-| PostgreSQL + pgvector | `pgvector/pgvector:0.8.7-pg17` (digest at M0) | Docker Hub tag list, updated 2026-10-31 |
+| PostgreSQL + pgvector | `pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8` | Docker Hub tag list, updated 2026-10-31 |
 | DBOS Transact | `dbos>=3.4,<4` | PyPI 3.4.0, MIT, Python ≥ 3.10; needs `psycopg[binary]>=3.1`, `sqlalchemy[asyncio]>=2.0.43` |
 | psycopg | `psycopg[binary,pool]>=3.2,<4` | `langgraph-checkpoint-postgres` 3.2.0 requires ≥ 3.2; DBOS ≥ 3.1 |
 | python-telegram-bot | `python-telegram-bot[ext]>=22.8,<23` | PyPI 22.8 (Bot API 10.0); Telegram Bot API 10.3 (2026-08-24) |
@@ -1387,12 +1387,12 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 
 These are decided by measurement (CONSENSUS §6), not by this document:
 
-- ADR-0001: run substrate (bake-off).
-- ADR-0002: boot mode.
-- ADR-0003: artifact primary copies.
-- ADR-0004: reaching native Noetrix, ARGUS and FreeLLMAPI from containers.
-- ADR-0005: SSE through the tunnel in mobile WebViews.
-- ADR-0006: WSL2 memory budget.
+- ADR-0001 (proposed): run substrate. Undecided: `dbos.json` is missing, so `decide()` cannot run; LangGraph fails criteria 1 and 2. Complete the DBOS run, then apply `decide()` verbatim (adr-panel if undecided).
+- ADR-0002 (proposed): boot mode. Open: the two reboot measurements are not done.
+- ADR-0003 (proposed): artifact primary copies. CAS on an ext4 named volume (7.7x blobs, 28x small files vs NTFS); NTFS for exports only. Full-size run on ext4 owed.
+- ADR-0004 (proposed): host services from containers. `host.docker.internal` works for ARGUS and FreeLLMAPI; Noetrix re-measure open. `volume-subpath` works.
+- ADR-0005 (proposed): SSE through the tunnel. Open: live iOS/Android/Desktop run pending.
+- ADR-0006 (proposed): WSL2 memory budget. Open: postgres and noetrix states unmeasured.
 - ADR-0007 (proposed): language policy. Python/R/Rmd/Jupyter for the DS crew; Rust only where it has no negative trade-off (candidates: a Tauri desktop shell, `sandboxd`, profiled hot paths). From M1, every frozen contract also ships a JSON Schema and golden JSON fixtures, so a component can be reimplemented without changing its callers.
 - M8: Monte Carlo vs plain critical path for ETA.
-- M0 facts this TRD depends on, to verify then: Docker Engine ≥ 26 for `volume-subpath` (else per-project volumes); exact DBOS signatures (`SetWorkflowID`, `Queue`, `recv`, `send`, `cancel_workflow`).
+- M0 facts this TRD depends on, to verify then: Docker Engine ≥ 26 for `volume-subpath`: verified (29.9.2); exact DBOS signatures (`SetWorkflowID`, `Queue`, `recv`, `send`, `cancel_workflow`).

@@ -17,13 +17,22 @@ dependencies = [
 dev = [
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
+    "ruff>=0.17,<0.18",
+    "pyyaml>=6,<7",
+    "aiohttp>=3.14,<4",
 ]
+bakeoff = ["psycopg[binary,pool]>=3.2,<4", "pyyaml>=6,<7"]
+bakeoff-dbos = ["dbos>=3.4,<4"]
+bakeoff-langgraph = ["langgraph>=1.2.19,<2", "langgraph-checkpoint-postgres>=3.2,<4"]
 # Skill-pack checks (skills/*/checks/*.py) and their tests: `uv run pytest -q skills`.
 checks = [
     "numpy>=2.0",
     "scipy>=1.13",
     "pandas>=2.2",
 ]
+
+[project.scripts]
+dsa = "ds_agents.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -35,8 +44,10 @@ packages = ["src/ds_agents"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
-pythonpath = ["src"]
+testpaths = ["tests", "prototypes"]
+pythonpath = ["src", "prototypes", "prototypes/bakeoff"]
+markers = ["live: needs Docker/Postgres/network; run with -m live"]
+addopts = "-m 'not live'"
 
 [tool.ruff]
 line-length = 130

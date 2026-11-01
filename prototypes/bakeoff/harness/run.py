@@ -1,0 +1,152 @@
+"""Bake-off runner (contract §5.7).
+
+    python -m harness.run --proto {dbos,langgraph} [--criteria 1,2,...] [--time-scale 1.0] [--out FILE]
+
+Resets dsa_bakeoff (+ dsa_bakeoff_dbos_sys), runs each criterion on a fresh run id with real worker
+subprocesses, closes the drives of dead workers, writes per-criterion logs and the results file.
+Exit 0 iff the results file was written (a failed criterion is a result, not an error).
+Needs DSA_BAKEOFF_DB_URL: an admin-capable URL (it creates databases), host as seen from the runner.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib
+import importlib.metadata
+import importlib.util
+import json
+import os
+import platform
+import socket
+import subprocess
+import tempfile
+import traceback
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from . import db
+from .adapter import Ctx
+from .criteria import SHARED
+from .plan import load_plan
+from .recorder import PgRecorder
+from .results import BakeoffResult, CriterionResult, LocCount
+
+ROOT = Path(__file__).resolve().parents[3]
+RESULTS = ROOT / "prototypes" / "bakeoff" / "results"
+DIST = {"dbos": "dbos", "langgraph": "langgraph"}
+
+
+class ProcWorker:
+    """A worker subprocess; when its exit is observed, its open `drives` rows are closed."""
+
+    def __init__(self, proc: subprocess.Popen, worker_id: str, recorder: PgRecorder):
+        self.proc, self.worker_id, self._rec, self._closed = proc, worker_id, recorder, False
+
+    def _observed(self, rc: int | None) -> int | None:
+        if rc is not None and not self._closed:
+            self._rec.close_drives(self.worker_id)
+            self._closed = True
+        return rc
+
+    def poll(self) -> int | None:
+        return self._observed(self.proc.poll())
+
+    def wait(self, timeout_s: float) -> int | None:
+        try:
+            return self._observed(self.proc.wait(timeout_s))
+        except subprocess.TimeoutExpired:
+            return None
+
+    def terminate(self) -> None:
+        if self.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        self._observed(self.proc.returncode)
+
+
+def _load_loc(path: str) -> LocCount:
+    spec = importlib.util.spec_from_file_location("bakeoff_loc", ROOT / "scripts" / "loc.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    files, loc = mod.count(ROOT / path)
+    return LocCount(path=path, files=files, loc=loc)
+
+
+def _fail(cid: int, name: str, evidence: str) -> CriterionResult:
+    return CriterionResult(id=cid, name=name, status="fail", evidence=evidence)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="harness.run")
+    ap.add_argument("--proto", required=True, choices=["dbos", "langgraph"])
+    ap.add_argument("--criteria", default="", help="comma-separated ids; default all 1..11")
+    ap.add_argument("--time-scale", type=float, default=1.0)
+    ap.add_argument("--out", type=Path)
+    args = ap.parse_args(argv)
+    selected = {int(x) for x in args.criteria.split(",") if x} or set(range(1, 12))
+    out = args.out or RESULTS / f"{args.proto}.json"
+    admin_url = os.environ["DSA_BAKEOFF_DB_URL"]
+
+    adapter = importlib.import_module(f"proto_{args.proto}.adapter").ADAPTER
+    plan = load_plan()
+    started = datetime.now(UTC)
+    bakeoff_url, sys_url = db.reset(admin_url)
+    art_root = Path(tempfile.mkdtemp(prefix="bakeoff-art-"))
+    env = {"BAKEOFF_DB_URL": bakeoff_url, "BAKEOFF_DBOS_SYS_URL": sys_url, "BAKEOFF_TIME_SCALE": str(args.time_scale),
+           "BAKEOFF_ART_DIR": str(art_root)}
+    adapter.setup(env)
+    recorder = PgRecorder(bakeoff_url, art_root)
+    criteria = {**SHARED, **adapter.extra_criteria()}
+    log_dir = RESULTS / "logs" / args.proto
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    results: list[CriterionResult] = []
+    for cid in range(1, 12):
+        if cid not in selected:
+            results.append(CriterionResult(id=cid, name="not_selected", status="n/a", evidence="not selected by --criteria"))
+            continue
+        if args.proto == "langgraph" and cid >= 7:
+            results.append(CriterionResult(id=cid, name="dbos_only", status="n/a", evidence="DBOS-only criterion"))
+            continue
+        if cid not in criteria:
+            results.append(_fail(cid, "missing", f"adapter provides no implementation of criterion {cid}"))
+            continue
+        log_path = log_dir / f"c{cid}.log"
+        counter = iter(range(1, 100))
+        with log_path.open("w", encoding="utf-8") as log:
+            def spawn(kill_at: str, _log: Any = log, _ids: Any = counter) -> ProcWorker:
+                wid = f"w{next(_ids)}"
+                proc_env = {**os.environ, **env, "BAKEOFF_WORKER_ID": wid, "BAKEOFF_KILL_AT": kill_at}
+                proc = subprocess.Popen(adapter.worker_argv(), env=proc_env, stdout=_log, stderr=subprocess.STDOUT)
+                return ProcWorker(proc, wid, recorder)
+
+            ctx = Ctx(adapter, plan, f"{args.proto}-c{cid}-{uuid.uuid4().hex[:8]}", art_root, args.time_scale, recorder, spawn)
+            try:
+                res = criteria[cid](ctx)
+            except Exception as e:  # a crashing criterion is a failed criterion with its traceback in the log
+                log.write(traceback.format_exc())
+                res = _fail(cid, getattr(criteria[cid], "__name__", f"c{cid}"), f"raised {type(e).__name__}: {e}")
+            finally:
+                ctx.close()
+            log.write("\n== result ==\n" + res.model_dump_json(indent=2) + "\n")
+        results.append(res.model_copy(update={"log": log_path.relative_to(ROOT).as_posix()}))
+
+    versions = {"python": platform.python_version(), args.proto: importlib.metadata.version(DIST[args.proto]),
+                "postgres_image_digest": os.environ.get("BAKEOFF_PG_IMAGE_DIGEST", "unrecorded"),
+                "runner_image_digest": os.environ.get("BAKEOFF_RUNNER_IMAGE_DIGEST", "unrecorded")}
+    result = BakeoffResult(proto=args.proto, versions=versions, host=socket.gethostname(), time_scale=args.time_scale,
+                           started_at=started, finished_at=datetime.now(UTC),
+                           loc=_load_loc(f"prototypes/bakeoff/proto_{args.proto}"), criteria=results)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(json.loads(result.model_dump_json()), indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

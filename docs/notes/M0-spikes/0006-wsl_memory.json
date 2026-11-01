@@ -1,0 +1,16 @@
+{
+  "host": {
+    "docker_server": "29.9.2",
+    "measured_at": "2026-11-01T18:42:08+00:00",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "windows_build": "10.0.26300",
+    "wsl_version": "3.0.3.0"
+  },
+  "spike": "wsl_memory",
+  "states": {
+    "idle": {
+      "free_used_mb": 995,
+      "vmmem_mb": 3552.8
+    }
+  }
+}

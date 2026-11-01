@@ -1,0 +1,155 @@
+{
+  "$defs": {
+    "CriterionResult": {
+      "properties": {
+        "evidence": {
+          "title": "Evidence",
+          "type": "string"
+        },
+        "id": {
+          "maximum": 11,
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "log": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Log"
+        },
+        "measurements": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "default": {},
+          "title": "Measurements",
+          "type": "object"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "n/a"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "evidence"
+      ],
+      "title": "CriterionResult",
+      "type": "object"
+    },
+    "LocCount": {
+      "properties": {
+        "files": {
+          "title": "Files",
+          "type": "integer"
+        },
+        "loc": {
+          "title": "Loc",
+          "type": "integer"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "files",
+        "loc"
+      ],
+      "title": "LocCount",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "criteria": {
+      "items": {
+        "$ref": "#/$defs/CriterionResult"
+      },
+      "title": "Criteria",
+      "type": "array"
+    },
+    "finished_at": {
+      "format": "date-time",
+      "title": "Finished At",
+      "type": "string"
+    },
+    "host": {
+      "title": "Host",
+      "type": "string"
+    },
+    "loc": {
+      "$ref": "#/$defs/LocCount"
+    },
+    "proto": {
+      "enum": [
+        "dbos",
+        "langgraph"
+      ],
+      "title": "Proto",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "time_scale": {
+      "title": "Time Scale",
+      "type": "number"
+    },
+    "versions": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Versions",
+      "type": "object"
+    }
+  },
+  "required": [
+    "proto",
+    "versions",
+    "host",
+    "time_scale",
+    "started_at",
+    "finished_at",
+    "loc",
+    "criteria"
+  ],
+  "title": "BakeoffResult",
+  "type": "object"
+}
