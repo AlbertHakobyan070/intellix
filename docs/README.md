@@ -6,6 +6,7 @@
 | understand the product | [`PRD.md`](PRD.md) — goals, requirements, commands, metrics |
 | understand behaviour and guarantees | [`SPEC.md`](SPEC.md) — components, agents, tiers, plan/run lifecycles, invariants |
 | build it | [`TRD.md`](TRD.md) — services, schema, Plan IR, scheduler, sandbox, events, ETA, security · [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — M0–M10 |
+| publish a public copy | [`blueprints/PUBLIC_RELEASE.md`](blueprints/PUBLIC_RELEASE.md) — strip assistant trailers from history, keep the contribution log locally |
 | run the build with Claude Code | [`blueprints/SESSION_RUNBOOK.md`](blueprints/SESSION_RUNBOOK.md) · [`../CLAUDE.md`](../CLAUDE.md) · `../.claude/agents/` · `../.claude/workflows/` |
 | write or review cookbooks | [`COOKBOOKS.md`](COOKBOOKS.md) — format, condition grammar, decision tables, catalogue · `../cookbooks/` · `../skills/` |
 | measure quality | [`EVALUATION.md`](EVALUATION.md) — suites, traps, judges, gates |

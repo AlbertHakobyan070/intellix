@@ -23,3 +23,6 @@ build/
 logs/
 tools/bin/
 .DS_Store
+
+# local-only records (see docs/blueprints/PUBLIC_RELEASE.md)
+CONTRIBUTIONS.local.md
