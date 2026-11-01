@@ -173,3 +173,14 @@ def test_default_policy_classes():
     assert registry.default_policy("report.section") == "skip_item"
     assert registry.default_policy("plan.draft") == "raise"
     assert RoleBinding(primary={"provider": "p1"}).on_exhausted == "raise"
+
+
+def test_final_catalogue_matches_consensus():
+    assert len(roles.ROLES) == 24
+    for role in ("knowledge.digest", "design.schema", "util.digest_output", "memory.episode", "eval.judge"):
+        assert role in roles.ROLES
+    assert roles.DEGRADABLE_ROLES["method.select"] == "owner_choice_gate"
+    assert roles.ALL_SKIPPED_RAISES == {"report.section", "knowledge.digest"}
+    assert "design.schema" in roles.MUST_RAISE_ROLES and "design.schema" in roles.JSON_ROLES
+    assert registry.default_policy("method.select") == "degrade"
+    assert "eval.judge" in registry.JUDGE_ROLES and "design.schema" in registry.WRITER_ROLES

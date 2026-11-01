@@ -3,7 +3,7 @@
 > Screens, navigation, and the flows between the Telegram chat and the console. Visual rules are in
 > [`CONSOLE_UX_BRIEF.md`](CONSOLE_UX_BRIEF.md); the API and event contracts in [`TRD.md`](TRD.md).
 > The app is a port of the ARGUS console (hash router, `views/*.js`, `api.js`, `auth.js`, arsenal
-> kit, Noetrix themes) served by the `api` service at `:8797` behind the tunnel.
+> kit, Noetrix themes) served by the `api` service at `:8790` behind the tunnel.
 
 ## 1. Entry points
 
@@ -12,7 +12,7 @@
 | Chat **menu button** ("DS Agents") | `#/` Home | `setChatMenuButton(web_app=<public URL>)`, re-registered whenever the URL changes |
 | **"Open in console"** on any card | the card's object: `#/run/<id>`, `#/run/<id>/gate/<gate>`, `#/artifact/<ref>` | inline `web_app` button with the hash in the URL |
 | Telegram **Settings** button | `#/settings` | `SettingsButton.onClick` |
-| Desktop browser | `http://127.0.0.1:8797/` | dev mode signs a local `initData` (ARGUS `scripts/webapp_dev_url.py`) |
+| Desktop browser | `http://127.0.0.1:8790/` | dev mode signs a local `initData` (ARGUS `scripts/webapp_dev_url.py`) |
 
 ## 2. Route map
 

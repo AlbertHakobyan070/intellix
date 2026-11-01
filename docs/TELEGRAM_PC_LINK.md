@@ -1,8 +1,8 @@
 # Telegram ↔ PC link — setup guide
 
-> How the Telegram bot and its Mini App reach the DS Agents backend running on the owner's
-> Windows PC, where everything is stored (`A:/DS_Agents`), and how the same setup moves to a
-> VPS or AWS later. Decisions referenced as **D2/D3/D14/D19** are settled in
+> How the Telegram bot and its Mini App reach the DS Agents backend on the owner's Windows PC,
+> where everything is stored (`A:/DS_Agents`), how it survives reboots, and how the same stack
+> moves to a VPS or AWS. Decisions **D2, D3, D4, D14, D19** are settled in
 > [`debate/CONSENSUS.md`](debate/CONSENSUS.md); the technical design is in [`TRD.md`](TRD.md).
 
 ---
@@ -11,183 +11,174 @@
 
 ```mermaid
 flowchart LR
-  subgraph TG["Telegram cloud"]
-    BOTAPI["Bot API (api.telegram.org)"]
-    CLIENT["Owner's Telegram app<br/>chat + Mini App WebView"]
+  subgraph TGC["Telegram cloud"]
+    BOTAPI["Bot API"]
+    WV["Owner's Telegram app<br/>chat + Mini App WebView"]
   end
-  subgraph CF["Tunnel edge (HTTPS)"]
-    EDGE["console.example.com<br/>or *.trycloudflare.com / *.ts.net"]
-  end
+  CFE["Cloudflare edge<br/>named tunnel: console.your-domain"]
   subgraph PC["Owner's Windows PC"]
-    subgraph HOST["Windows host + WSL2 + Docker Desktop"]
-      GW["gateway<br/>bot (long polling) + Mini App server :8797"]
-      ORC["orchestrator<br/>control API :8790 + LangGraph runs"]
-      SBX["sandboxd<br/>(only process with Docker API access)"]
-      PG[("postgres :5432")]
-      PHX[("phoenix :6006")]
-      MLF[("mlflow :5000")]
-      K1["project sandboxes<br/>(Jupyter kernels, no network)"]
-      TUN["cloudflared / tailscale"]
+    subgraph VM["Linux VM (Docker Desktop WSL2, or Docker Engine in a WSL2 distro)<br/>disk image under A:\\DS_Agents\\runtime"]
+      subgraph CORE["network dsa_core"]
+        GW["gateway<br/>python-telegram-bot, long polling, sole poller"]
+        API["api :8790<br/>Mini App, REST, SSE"]
+        ORC["orchestrator<br/>run engine, step runtime, engines, knowledge clients, outbox"]
+        SBXD["sandboxd :8791<br/>sole Docker API client"]
+        PG[("postgres 17<br/>system of record")]
+        CFD["cloudflared"]
+        OBS["phoenix :6006 · mlflow :5000<br/>(profile obs)"]
+      end
+      subgraph SBX["network dsa_sbx_&lt;project&gt; (internal, no egress)"]
+        K["project kernels<br/>ds-py · ds-py-ml · ds-r · ds-py-gpu"]
+      end
+      VOL[("ext4 volumes: dsa_pg · dsa_cas · dsa_projects")]
     end
-    NX["Noetrix :8051/:8052/:8053 (existing)"]
-    AR["ARGUS bot + console :8787 (existing)"]
-    FL["FreeLLMAPI :3001 (existing)"]
-    DISK[("A:/DS_Agents")]
+    subgraph NATIVE["Windows native (existing)"]
+      AR["ARGUS :8787"]
+      NX["Noetrix :8051 · :8052 · :8053"]
+      FL["FreeLLMAPI :3001"]
+    end
+    WS[("A:\\DS_Agents\\workspace<br/>published copies + inbox")]
   end
-  CLIENT <--> BOTAPI
-  GW -- "getUpdates (outbound only)" --> BOTAPI
-  CLIENT -- "Mini App HTTPS" --> EDGE --> TUN --> GW
-  GW --> ORC --> SBX --> K1
-  ORC --> PG & PHX & MLF
-  ORC --> NX & AR & FL
-  K1 --- DISK
-  ORC --- DISK
+  GW <-->|getUpdates / send (outbound)| BOTAPI
+  WV -->|HTTPS| CFE --> CFD --> API
+  GW & API & ORC --> PG
+  ORC -->|profile name only| SBXD --> K
+  K --- VOL
+  PG --- VOL
+  ORC -->|host.docker.internal| AR & NX & FL
+  ORC -->|publish, write once| WS
 ```
 
-- **Chat traffic never needs an inbound port**: the bot long-polls `getUpdates` (outbound HTTPS).
-  Telegram keeps undelivered updates for up to 24 hours, so a PC that was asleep catches up
-  on wake.
-- **Only the Mini App needs a public HTTPS URL**, and only the gateway's console port is
-  exposed through the tunnel. Postgres, Phoenix, MLflow, Noetrix, ARGUS, FreeLLMAPI and the
-  sandboxes stay on `127.0.0.1` / the Docker network.
-- **One bot per token**: only one machine may poll a token at a time (a second poller gets
-  `409 Conflict`). Moving to a VPS means stopping the PC's gateway first (ARGUS's rule).
+- **Chat never needs an inbound port**: the `gateway` long-polls `getUpdates`. Telegram keeps
+  undelivered updates for 24 hours, so a PC that slept catches up on wake. Chat keeps working when
+  the tunnel is down.
+- **Only the Mini App is public**, and only through the tunnel to `api:8790`. Postgres, sandboxd,
+  kernels, Phoenix, MLflow, Noetrix, ARGUS and FreeLLMAPI are never exposed.
+- **All Python runs in Linux containers.** psycopg's async driver is not compatible with Windows'
+  default Proactor event loop, and the Selector loop breaks asyncio subprocess pipes; containers
+  avoid both, and the same images run on a VPS.
+- **One bot per token**: only one machine polls a token at a time (a second poller gets
+  `409 Conflict`). DS Agents gets its **own** bot token, separate from ARGUS's.
 
 ## 2. Prerequisites on the PC
 
-| Item | Why | Notes |
+| Item | Why | How |
 |---|---|---|
-| Windows 11 + **WSL2** | Linux containers and tooling | `wsl --install`, then `wsl --update` |
-| **Docker Desktop** (WSL2 backend) | Postgres, Phoenix, MLflow, sandboxes | Settings → Resources → File sharing: add `A:\DS_Agents`. Give WSL ≥ 8 GB RAM in `%UserProfile%\.wslconfig` (`[wsl2] memory=12GB processors=8`) |
-| **Python 3.12** + `uv` | gateway / orchestrator / sandboxd on the host | the repo pins `requires-python = ">=3.12,<3.13"` like ARGUS |
-| `git`, Git Bash | run scripts (ARGUS convention) | |
-| **NVIDIA driver + WSL CUDA** (optional) | `ds-dl` GPU sandbox image | `docker run --gpus all nvidia/cuda:… nvidia-smi` must work |
-| **cloudflared** *or* **Tailscale** | the Mini App URL | binary in `A:/DS_Agents/tools/bin/` or `ARGUS`-style env var |
-| Power plan: never sleep while plugged in | runs are long | or accept pause/resume: cancel = drain, `/continue` resumes |
-| Defender exclusion for `A:\DS_Agents\projects` and `\state` | real-time scanning slows Parquet/DuckDB I/O 2–5× | keep `\inbox` (owner uploads) scanned |
+| Windows 11 + **WSL2** | the Linux VM | `wsl --install`, `wsl --update` |
+| **Docker** — option A: **Docker Desktop** (WSL2 backend) | containers | Settings → Resources → Advanced → **Disk image location** = `A:\DS_Agents\runtime\docker-data` (moves every volume to `A:`; a global setting, ADR-0002) |
+| **Docker** — option B: **Docker Engine in a WSL2 distro** | unattended reboots without signing in | `wsl --import ds-agents A:\DS_Agents\runtime\wsl <ubuntu rootfs>`; enable systemd in `/etc/wsl.conf`; install Docker Engine CE; Task Scheduler "At startup" runs `wsl -d ds-agents --exec systemctl start docker` |
+| `.wslconfig` | memory for kernels | `[wsl2] memory=<~half of RAM> processors=8 autoMemoryReclaim=gradual`; `sandboxd` admits a kernel only if its profile's memory is free |
+| **NVIDIA driver + WSL CUDA** (optional) | `ds-py-gpu` kernels | `docker run --gpus all nvidia/cuda:… nvidia-smi` must work |
+| **Cloudflare account + a domain** (recommended) | stable Mini App URL | §5 option B |
+| Git + `uv` (for development only) | running tests on the host | the services themselves run in containers |
+| Power plan: no sleep while plugged in (recommended) | long runs | sleep is survivable anyway: runs resume from the last completed step |
+| Defender exclusion for `A:\DS_Agents\runtime` | VHDX scanning slows I/O | keep `workspace\inbox` scanned |
 
-**Never put `A:/DS_Agents/state` (Postgres data, checkpoints) in a synced folder**
-(OneDrive/Dropbox/iCloud): databases and file sync corrupt each other.
+The **M0 spike** chooses A or B (measured: boot without sign-in, I/O on the relocated disk image,
+reachability of the native services). Never put `A:\DS_Agents\runtime` or any database in a synced
+folder (OneDrive/Dropbox/iCloud).
 
 ## 3. Directory layout (`DS_AGENTS_HOME`, default `A:/DS_Agents`)
 
-The canonical layout is defined in [`TRD.md` §Storage layout](TRD.md#storage-layout); the short
-version:
-
 ```
-A:/DS_Agents/
-├── config/            engines.json, engines.local.json, settings.yaml, sandbox images, egress allow-lists
-├── cookbooks/         <domain>/<id>.md  (YAML front matter + procedure; golden tests beside them)
-├── skills/            <name>/SKILL.md   (loaded into agents)
-├── projects/<slug>/   data/{raw,interim,processed}, warehouse.duckdb, notebooks, models, reports, figures, memory
-├── runs/<run_id>/     plan.v*.json, plan.lock.json, events.jsonl, ledger.json, evidence.json, checks.json, artifacts/
-├── inbox/             files the owner sends in Telegram land here first (scanned, then moved to a project)
-├── reports/           delivered reports (md/html/pdf/ipynb), also linked from runs
-├── memory/            owner.yaml preferences, episodes/
-├── state/             postgres/, phoenix/, mlflow/ volumes  (never synced)
-├── logs/              gateway, orchestrator, sandboxd, cloudflared
-├── backups/           nightly pg_dump + config snapshot
-└── tools/bin/         cloudflared(.exe) etc.
+A:\DS_Agents\
+├─ app\                    git checkout: compose.yaml, src\, images\, cookbooks\, skills\, bench\
+│  ├─ .env                 secrets only (gitignored)
+│  └─ config\              dsa.yaml · engines.json (= ds_agents_engines.json) · engines.local.json · policies.yaml
+├─ runtime\
+│  ├─ docker-data\         Docker disk image (VHDX) holding the ext4 volumes:
+│  │                       dsa_pg (Postgres) · dsa_cas (content-addressed blobs) ·
+│  │                       dsa_projects\<slug>\{raw,bronze,silver,gold,work,notebooks,warehouse.duckdb}
+│  ├─ wsl\                 (option B) the ds-agents distro's VHDX
+│  └─ logs\                JSON logs per service · cloudflared.log
+├─ workspace\              NTFS, owner-facing, written once by the publisher
+│  ├─ inbox\               drop files here (or send them in Telegram) → ingested into the CAS → inbox\done\
+│  └─ projects\<slug>\     PROJECT.md · runs\<run_id>\{plan.yaml, report.*, evidence.json, notebooks\, figures\, manifest.json} · data\ · models\
+└─ backups\                nightly pg_dump (keep 14) · CAS manifests
 ```
 
-Code never hard-codes `A:/`: every path derives from `DS_AGENTS_HOME`, and database rows store
-`art://<project>/<run>/<path>` URIs, so the same rows work on a VPS (`/srv/ds_agents`) or with an
-S3 backend later.
-
-**WSL2 / Docker paths**: Docker Desktop mounts `A:\DS_Agents` into containers through the
-Windows file-sharing layer. It works, but many small-file operations are slow. Rules:
-- sandboxes bind-mount only their **project** folder (`/work`) and the **run** folder (`/run`);
-- big analytical files are Parquet/DuckDB (few large files, which the mount handles well);
-- heavy jobs may stage into a named Docker volume (`ds_hot_cache`) and copy results back at
-  step end (a sandbox option, measured in M1 with a 1 GB Parquet smoke test);
-- Postgres/Phoenix/MLflow keep their data in named volumes **or** in `A:/DS_Agents/state/*`
-  (named volumes are faster; the nightly `pg_dump` to `A:/DS_Agents/backups` is the portable copy).
+Rules: the **CAS + Postgres are the source of truth**; `workspace\` is a view (edits there come back
+only through `/import`). Code never hard-codes `A:`: paths derive from `DS_AGENTS_HOME`, and rows store
+`art://<project>/<sha256>` URIs, so the same rows work on a VPS or with S3.
 
 ## 4. Telegram side (once)
 
-1. **Create the bot** with [@BotFather](https://t.me/BotFather): `/newbot` → name (e.g. *DS
-   Agents*) and username → copy the token into `.env` as `TELEGRAM_BOT_TOKEN`.
-2. **Your user id**: message [@userinfobot](https://t.me/userinfobot) (or the bot's own
-   `/whoami` once it runs) → `TELEGRAM_ALLOWED_USER_ID`. Every other user is refused, and the
-   Mini App's `initData` is checked against the same id.
-3. **Commands**: the gateway registers them at start (`setMyCommands`), so BotFather's
-   `/setcommands` is optional. The list is in [`PRD.md` §Telegram commands](PRD.md#telegram-commands).
-4. **Profile**: `/setdescription`, `/setabouttext`, `/setuserpic` as you like.
-5. **Mini App button**: nothing to do in BotFather. The gateway calls `setChatMenuButton`
-   with the current public URL every time the tunnel URL changes (ARGUS behaviour), so the
-   menu button always opens the live console.
-6. **Group privacy**: leave it on; the bot is used in a private chat. (Forum topics per project are a later
-   option; see `debate/CONSENSUS.md` on the Gemini forum-topic proposal.)
+1. **Create the bot** with [@BotFather](https://t.me/BotFather): `/newbot` → name (e.g. *DS Agents*),
+   username → token into `.env` as `TELEGRAM_BOT_TOKEN`.
+2. **Your user id**: [@userinfobot](https://t.me/userinfobot) or the bot's `/whoami` →
+   `TELEGRAM_ALLOWED_USER_ID`. Every other user is refused; the Mini App's `initData` must carry the same id.
+3. **Commands**: registered by the gateway at start (`setMyCommands`); see [`PRD.md` §6](PRD.md#6-telegram-commands).
+4. **Menu button**: set by the gateway with `setChatMenuButton(web_app=<public URL>)` and re-set
+   whenever the URL changes (ARGUS behaviour). Nothing to configure in BotFather.
+5. Group privacy stays on: the bot works in a private chat.
 
-## 5. The Mini App URL (choose one)
+## 5. The Mini App URL
 
-| Option | URL | Cost | Setup | When |
+| Option | URL | Push (SSE) | Setup | Use |
 |---|---|---|---|---|
-| **A. cloudflared quick tunnel** | random `https://<words>.trycloudflare.com`, changes on every restart | free, no account | binary only | day one; the gateway re-registers the menu button on each new URL (ported from ARGUS `webapp/tunnel.py`) |
-| **B. cloudflared named tunnel** *(recommended once you own a domain on Cloudflare)* | stable `https://console.<your-domain>` | free | `cloudflared tunnel login` → `cloudflared tunnel create ds-agents` → DNS route → `config.yml` with `ingress: - hostname: console.<domain> service: http://127.0.0.1:8797` → run as a Windows service (`cloudflared service install`) | daily use; optional **Cloudflare Access** policy in front (email OTP) as a second lock |
-| **C. Tailscale Funnel** | stable `https://<pc>.<tailnet>.ts.net` | free tier | install Tailscale → `tailscale funnel --bg 8797` | no domain; Funnel serves only ports 443/8443/10000 publicly |
-| D. ngrok | stable only on paid plans | paid | — | not recommended |
+| **B. Cloudflare named tunnel** *(default)* | stable `https://console.<your-domain>` | yes | `cloudflared tunnel login` → `cloudflared tunnel create ds-agents` → DNS route → the `cloudflared` service in Compose with `ingress: - hostname: console.<domain> service: http://api:8790` and only `/`, `/static/*`, `/api/*` routed; optional Cloudflare Access + WAF rate limit | daily |
+| **C. Tailscale Funnel** | stable `https://<pc>.<tailnet>.ts.net` | yes | `tailscale funnel --bg 8790` (ports 443/8443/10000 only; beta; bandwidth-limited) | no domain |
+| **A. cloudflared quick tunnel** | random `*.trycloudflare.com`, new on every restart | **no** (the console falls back to polling) | binary only | first day, testing |
+| ngrok | stable only when paid | — | — | not used |
 
-Settings (`.env`): `DS_WEBAPP_TUNNEL=quick|named|none`, `DS_WEBAPP_PUBLIC_URL=` (set it for B or
-C: the gateway then skips spawning a quick tunnel and just registers that URL),
-`DS_CLOUDFLARED=` (binary path), `DS_WEBAPP_PORT=8797` (ARGUS keeps `:8787`).
+`.env`: `DS_WEBAPP_TUNNEL=named|funnel|quick|none`, `DS_WEBAPP_PUBLIC_URL=` (set for named/funnel:
+the gateway registers it as the menu button), `CLOUDFLARE_TUNNEL_TOKEN=` (named tunnel).
 
-**Security of the console, in every option** (ported from ARGUS `webapp/auth.py` + `server.py`):
-- every `/api/*` request carries `Authorization: tma <initData>`; the server checks the HMAC
-  with the bot token, `auth_date` age (default 1 h) and the single allowed user id;
-- strict CSP: scripts only from self and `telegram.org`; no inline script/style; frames only
-  from Telegram's origins;
-- the console server listens on `127.0.0.1` only; the tunnel is its only public face;
-- service-to-service calls (orchestrator ↔ ARGUS, a dev script) use a separate bearer token
-  (`DS_LINK_TOKEN`), never initData.
+**Console security in every option** (ported from ARGUS `webapp/auth.py`, `server.py`): every `/api/*`
+call carries `Authorization: tma <initData>` (HMAC with the bot token, `auth_date` ≤ max age, the
+single allowed user id), exchanged for a 12 h session token; strict CSP (scripts only from self and
+`telegram.org`, no inline code, no `unsafe-eval`); admin UIs (Phoenix, MLflow, Postgres) bound to
+`127.0.0.1` only; service calls (orchestrator → ARGUS) use their own bearer tokens.
 
 ## 6. Running it
 
-**Day one (development):**
-
 ```bash
-cp .env.example .env            # fill TELEGRAM_*, engine keys, DS_AGENTS_HOME
-docker compose up -d postgres phoenix mlflow
-uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e ".[dev]"
-./scripts/run.sh                # pre-flight checks, then gateway + orchestrator + sandboxd
+# once
+cd A:/DS_Agents/app && cp .env.example .env      # fill TELEGRAM_*, engine keys, CLOUDFLARE_TUNNEL_TOKEN
+docker compose build                              # images are digest-pinned
+docker compose run --rm orchestrator dsa db migrate
+# every day (or at boot)
+docker compose up -d                              # profile core: postgres gateway api orchestrator sandboxd cloudflared
+docker compose --profile obs up -d phoenix mlflow # optional
 ```
 
-**Always on (the PC as a server):**
-- Docker services: `restart: unless-stopped` in `compose.yaml`.
-- Host processes (gateway, orchestrator, sandboxd): one Windows **Task Scheduler** task "At
-  log on" running `scripts/run.ps1` with "restart on failure", or wrap each as a Windows
-  service with NSSM. Only one instance per token (the pre-flight refuses to start a second).
-- Tunnel: option B/C run as their own Windows services.
-
-**Health:** `/status` in Telegram shows gateway, orchestrator, Postgres, sandbox pool, tunnel,
-Noetrix (`GET :8051/health`), ARGUS and engine-profile problems. A tunnel or service that dies
-sends one DM, and a "back up" DM when it recovers (ARGUS console supervisor).
+- Every service has `restart: unless-stopped`; `docker compose ps` must show all healthy.
+- **Unattended reboot** (option A): enable Windows auto sign-in and "Start Docker Desktop when you sign
+  in". (Option B): the startup task starts Docker in the `ds-agents` distro; Compose restarts the stack.
+- **After a reboot**: pending runs resume from their last completed step; kernels are rebuilt from
+  artifacts; the gateway posts "back online: N runs resumed, M gates pending" and re-posts open gate cards.
+- **Native services from containers**: Noetrix, ARGUS and FreeLLMAPI are reached at
+  `http://host.docker.internal:<port>`; add `host.docker.internal` to Noetrix's `security.allowed_hosts`.
+  (If Noetrix is containerised later: a shared external network `dsa_knowledge` and `http://rag:8051`.)
+- **Health**: `/status` in Telegram (gateway, api, orchestrator, Postgres, sandboxd and kernels, tunnel,
+  Noetrix `/health`, ARGUS, providers, engine profile); one DM when something goes down and one when it
+  is back (ARGUS console supervisor behaviour).
 
 ## 7. Files between Telegram and the PC
 
-- Files sent to the bot (CSV/XLSX/Parquet/JSON/PDF/images, ≤ 20 MB via the cloud Bot API)
-  are saved to `A:/DS_Agents/inbox/<date>/`, hashed, scanned (type, size, PII sniff) and then
-  attached to a project (`projects/<slug>/data/raw/`, immutable).
-- Larger datasets do not travel through Telegram: point the bot at a path under
-  `A:/DS_Agents`, a URL, a database, or upload through the Mini App's chunked uploader
-  (ported from ARGUS's media uploader). A **local Bot API server** (2 GB limit) is an optional
-  later add-on, not a requirement.
-- Outputs go back as Telegram documents/photos (charts as PNG albums, report as PDF/HTML,
-  notebook as `.ipynb`) and are always viewable in the Mini App.
+- Files sent to the bot (≤ 20 MB through the cloud Bot API: CSV, XLSX, Parquet, JSON, PDF, images) are
+  written to `workspace\inbox\<date>\`, hashed into the CAS, type-checked and PII-sniffed, then attached to
+  a project's raw zone (immutable).
+- Bigger data: drop it into `workspace\inbox\`, give a URL or a database connection, or use the Mini
+  App's resumable uploader (ported from ARGUS). A **local Bot API server** (2000 MB uploads) is an
+  optional M9 add-on.
+- Outputs come back as Telegram documents and photo albums (≤ 10 per album, ≤ 50 MB per file) and are
+  always in the console and under `workspace\projects\<slug>\runs\<run_id>\`.
 
 ## 8. Backups
 
-- Nightly `pg_dump` → `A:/DS_Agents/backups/pg/<date>.sql.gz` (keep 14).
-- Weekly copy of `config/`, `cookbooks/`, `skills/`, `memory/` and `projects/*/reports`.
-- Optional: `restic` to cloud storage for `projects/` (raw data is immutable, so increments are small).
+- Nightly `pg_dump` → `A:\DS_Agents\backups\pg\` (keep 14) + a CAS manifest (sha256 list); weekly copy of
+  `app\config`, `cookbooks`, `skills`. Restore drill in M10 (target < 30 min).
+- Optional `restic` of `workspace\` and the CAS to cloud storage (raw data is immutable, so increments are small).
 
 ## 9. Moving off the PC
 
-| Stage | What changes | What stays |
+| Stage | Shape | Notes |
 |---|---|---|
-| **VPS** (Hetzner/OVH/DigitalOcean, 8–16 vCPU, 32–64 GB) | same `compose.yaml`; `DS_AGENTS_HOME=/srv/ds_agents`; bot switches to **webhook** behind Caddy (TLS) or keeps polling; sandboxes get **gVisor** (`runsc`) runtime; the tunnel is replaced by the VPS's own HTTPS | images, config, `art://` URIs, cookbooks, data (rsync `A:/DS_Agents` → `/srv/ds_agents`) |
-| **AWS** | ECS/EKS for gateway, orchestrator, sandboxd (sandboxes as Fargate/EKS pods with gVisor-like isolation or Firecracker-based runtimes); **RDS Postgres**; **S3** behind the `ArtifactStore` (`s3://` backend); Secrets Manager instead of `.env`; ALB + ACM for the Mini App | the same Plan IR, events, ledger and engine registry |
-| **Noetrix** on Kubernetes | see [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md#scale-out): today `replicas: 1` (ChromaDB single writer, RWO volumes); scale reads with read-only replicas over a snapshot (ROX) or a server-mode vector DB (Qdrant/pgvector) or Pinecone | the DS Agents side only changes `NOETRIX_BASE_URL` |
+| **1. PC** (now) | everything above | — |
+| **2. VPS control plane + PC workers** | `postgres`, `gateway`, `api`, `cloudflared`/Caddy on a small VPS (always reachable); `orchestrator` workers and `sandboxd` + kernels stay on the PC with the data, connected over **Tailscale** | workers lease runs from the VPS Postgres; the bot answers even while the PC sleeps; gVisor (`runsc`) for kernels where they run on the VPS |
+| **3. AWS** | EKS (a gVisor node pool for kernels) or ECS; RDS Postgres; S3 behind the `ArtifactStore`; Secrets Manager; ALB + ACM for the Mini App; webhook instead of polling | same images, same Plan IR, events and ledger |
+| **Noetrix on Kubernetes** | today `replicas: 1` (ChromaDB single writer, RWO volumes); scale reads with read-only replicas over a snapshot, a server-mode vector DB, or Pinecone | DS Agents changes only `NOETRIX_BASE_URLS` ([`NOETRIX_INTEGRATION.md` §7](NOETRIX_INTEGRATION.md#7-scale-out-path-noetrix-on-kubernetes-vps-or-aws)) |
 
-Moving checklist: stop the PC gateway (one bot per token) → restore the latest `pg_dump` →
-rsync the home folder → set the new `DS_AGENTS_HOME` / public URL → start → `/status` green.
+Move checklist: stop the PC `gateway` (one poller per token) → restore the latest `pg_dump` and CAS →
+copy `workspace\` → set `DS_AGENTS_HOME` and the public URL → `docker compose up -d` → `/status` green.

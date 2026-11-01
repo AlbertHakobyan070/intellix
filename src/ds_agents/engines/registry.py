@@ -536,9 +536,9 @@ def family(model_id: str) -> str:
     return re.split(r"[^a-z0-9]+", name, maxsplit=1)[0] or name
 
 
-WRITER_ROLES = frozenset({"chat.answer", "knowledge.synthesize", "specialist.reason", "code.write",
+WRITER_ROLES = frozenset({"chat.answer", "knowledge.synthesize", "specialist.reason", "design.schema", "code.write",
                           "report.section"})
-JUDGE_ROLES = frozenset({"plan.review", "review.critique", "review.grounding"})
+JUDGE_ROLES = frozenset({"plan.review", "review.critique", "review.grounding", "eval.judge"})
 _ITEM_LINE = re.compile(r"^(?:\[[^\]]+\]\s*)?(skip|degrade):\s*(?:\[[^\]]+\]\s*)?(\S+)")
 _EXHAUSTED = re.compile(r"\brole ([a-z0-9_.]+): every engine failed after (\d+) attempts?")
 
