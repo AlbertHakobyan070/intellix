@@ -125,6 +125,9 @@ Priorities: **P0** must ship in v1 (M0–M8), **P1** v1.x (M9–M10), **P2** lat
 | FR-54 | **Agent Studio**: each of the seven agents as an animated 3D character, alone (Roster) and together in a shared room (Studio), showing live whether it is idle, waiting on another agent, queued, thinking, working, handing an artifact over, reviewing, waiting for the owner, paused, blocked or done; projected deterministically from the event log; a text List view and a 2D fallback ([`AGENT_STUDIO.md`](AGENT_STUDIO.md)) | P1 |
 | FR-55 | A presence strip on Home and `/team` in chat summarise the team's state and open the studio | P1 |
 | FR-56 | A finished run can be replayed in the studio as a time-lapse of its event log (1×–600×, scrubber, jump to gates and failures) | P2 |
+| FR-57 | **Recipe Book** for the owner: recipes with fill-in prompt templates, what to attach, what you get, fit verdicts and typical time/cost; a commands guide and template library; browse in `#/recipes`, use from chat with `/recipes` ([`RECIPE_BOOK.md`](RECIPE_BOOK.md)) | P1 |
+| FR-58 | **Hooks**: owner automations (schedule, inbox file, run event, threshold → a recipe), always through the normal gates, data policy and budgets | P2 |
+| FR-59 | Visual walkthrough per recipe (studio replay clip, plan diagram, sample outputs) | P3 |
 
 ### 5.7 Operability
 | ID | Requirement | P |
@@ -154,6 +157,8 @@ Priorities: **P0** must ship in v1 (M0–M8), **P1** v1.x (M9–M10), **P2** lat
 | `/runs` | recent runs with status, ETA, spend |
 | `/status` | health of every component |
 | `/team` | what each agent is doing right now (Agent Studio summary), with an Open studio button |
+| `/recipes [topic]` | request recipes that fit the crew, with fill-in templates; Use starts one |
+| `/hooks` | list, pause or delete your automations |
 | `/cancel [run]`, `/continue [run]` | drain-cancel, resume |
 | `/budget` | spend today/month vs caps; change caps |
 | `/engines` | profile, per-tier models, switch profile (ARGUS-style) |

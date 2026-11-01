@@ -9,6 +9,7 @@
 | publish a public copy | [`blueprints/PUBLIC_RELEASE.md`](blueprints/PUBLIC_RELEASE.md) — strip assistant trailers from history, keep the contribution log locally |
 | run the build with Claude Code | [`blueprints/SESSION_RUNBOOK.md`](blueprints/SESSION_RUNBOOK.md) · [`../CLAUDE.md`](../CLAUDE.md) · `../.claude/agents/` · `../.claude/workflows/` |
 | write or review cookbooks | [`COOKBOOKS.md`](COOKBOOKS.md) — format, condition grammar, decision tables, catalogue · `../cookbooks/` · `../skills/` |
+| learn how to ask the crew (recipes, templates, commands, hooks) | [`RECIPE_BOOK.md`](RECIPE_BOOK.md) |
 | measure quality | [`EVALUATION.md`](EVALUATION.md) — suites, traps, judges, gates |
 | design the console | [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md) · [`CONSOLE_UX_BRIEF.md`](CONSOLE_UX_BRIEF.md) · [`mockups/console-mockup.html`](mockups/console-mockup.html) |
 | see the team at work (3D Agent Studio) | [`AGENT_STUDIO.md`](AGENT_STUDIO.md) — presence states, event mapping, projector contract, scene, tests · [`mockups/agent-studio.html`](mockups/agent-studio.html) |

@@ -33,6 +33,8 @@ flowchart TB
   OPS["#/ops"]
   SET["#/settings"]
   STUDIO["#/studio Agent Studio<br/>Studio · Roster · List"]
+  RECIPES["#/recipes Recipe Book<br/>browse · search · Use"]
+  HOOKS["#/hooks your automations"]
   AGENT["#/studio/agent/:agent<br/>agent sheet"]
   HOME --> NEW & RUNS & PROJS & OPS
   HOME -->|presence strip| STUDIO
@@ -40,6 +42,9 @@ flowchart TB
   AGENT -->|open step| STEP
   AGENT -->|review gate| GATE
   RUN -->|Studio tab| STUDIO
+  HOME --> RECIPES
+  RECIPES -->|Use this recipe: prefilled| NEW
+  SET --> HOOKS
   HOME -->|waiting gate badge| GATE
   NEW -->|submit| RUN
   RUNS --> RUN
@@ -183,6 +188,8 @@ data policy, question timeout.
 | **Runs** `#/runs` | history | `/api/runs?filter=` | — | filter by status/tier/project |
 | **Run** `#/run/:id` | one run | `/api/runs/:id`, stream | context-dependent: **Approve plan** when a gate waits | cancel, continue, fork, send results |
 | **Studio** `#/studio` (+ `/agent/:agent`) | who is doing what, now | `/api/studio`, studio stream (timeline for replay) | **Review gate** when an agent waits for the owner, else hidden | switch Studio/Roster/List, filter by run, open step, replay |
+| **Recipes** `#/recipes` (+ `/:id`) | how to ask the crew | `/api/recipes` | **Use this recipe** (→ `#/new` prefilled) | search, filter by area and fit |
+| **Hooks** `#/hooks` | automations | `/api/hooks` | **Save** | pause, delete, see firings |
 | **Gate** `#/run/:id/gate/:gid` | decide | plan revision + diff + critic notes / question set | **Approve plan** / **Send answers** / **Approve action** | edit, reject |
 | **Step** `#/run/:id/step/:sid` | inspect a step | `/api/runs/:id/steps/:sid` | — | retry, fork from here |
 | **Artifact** `#/artifact/:ref` | look at output | `/api/artifacts/:ref` | — | send to chat, download, pin |
@@ -214,7 +221,8 @@ data policy, question timeout.
 `GET /api/evidence/:bundle` · `GET /api/projects[/:slug]` · `GET /api/cookbooks[/:id]` ·
 `POST /api/cookbooks/:id/compile_preview` · `GET|PUT /api/engines` · `GET /api/ops` · `GET|PUT /api/settings` ·
 `POST /api/uploads` (+ chunk `PUT`, `finish`, `DELETE`, ported from ARGUS media uploads) ·
-`GET /api/studio` · `GET /api/studio/stream` · `GET /api/runs/:id/studio/timeline` (Agent Studio).
+`GET /api/studio` · `GET /api/studio/stream` · `GET /api/runs/:id/studio/timeline` (Agent Studio). ·
+`GET /api/recipes[/:id]` · `GET|POST|PUT|DELETE /api/hooks` (Recipe Book).
 
 Every response error is `{error: {code, message}}` and renders as an explicit problem panel
 (codes: `expired`, `missing_field`, `hash_mismatch`, `wrong_user`, `not_found`, `conflict`,
