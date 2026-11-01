@@ -49,6 +49,7 @@ clear-cut). Never silently deviate.
 ```bash
 uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e ".[dev]"   # setup
 uv run pytest -q                                                               # hermetic suite
+VIRTUAL_ENV=.venv uv pip install -e ".[dev,checks]" && uv run pytest -q skills   # skill-pack checks (numpy, scipy, pandas)
 uv run ruff check src tests                                                    # lint (line length 130)
 docker compose up -d && docker compose ps                                      # the stack (from M2)
 ```

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:split_spec.v1",
+  "title": "split_spec.v1 — the validation design of a modelling step",
+  "type": "object",
+  "required": ["schema_version", "method_choice", "scheme", "n_splits", "repeats", "tuning", "holdout", "holdout_fingerprint", "fold_assignment_digest", "checks", "seed"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "method_choice": {"type": "object", "description": "the MethodChoice record from cv_scheme.csv (rule_id, selected, alternatives, rule_or_rationale, why_not, source)"},
+    "scheme": {"type": "string", "enum": ["grouped_forward_chaining", "expanding_window_forward_chaining", "stratified_group_kfold", "group_kfold", "repeated_stratified_or_plain_kfold", "stratified_kfold", "stratified_holdout_80_10_10", "stratified_kfold_if_classification_else_kfold", "kfold"]},
+    "n_splits": {"type": "integer", "minimum": 1},
+    "repeats": {"type": "integer", "minimum": 1},
+    "embargo": {"type": ["string", "number", "null"], "description": "purge gap between training and test periods; a Timedelta string for datetimes"},
+    "tuning": {"type": "string", "enum": ["nested", "nested_forward_chaining", "inner_validation_split"]},
+    "holdout": {"type": "string"},
+    "holdout_fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "sha256 over the sorted holdout keys; copied into the pre-registration"},
+    "fold_assignment_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "time_column": {"type": ["string", "null"]},
+    "group_column": {"type": ["string", "null"]},
+    "stratify_column": {"type": ["string", "null"]},
+    "seed": {"type": "integer"},
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["check_id", "status"],
+        "properties": {
+          "check_id": {"type": "string", "pattern": "^leak\\."},
+          "status": {"type": "string", "enum": ["pass", "warn", "fail", "error"]},
+          "message": {"type": "string"},
+          "details": {"type": "object"}
+        }
+      }
+    }
+  }
+}
