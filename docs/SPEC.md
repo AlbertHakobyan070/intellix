@@ -241,4 +241,4 @@ into plan steps. **Skill pack** — knowledge + checks + decision tables + rubri
 rules choosing a method. **Gate** — a point where the owner decides. **Evidence bundle** — the evidence gathered for one
 sub-question. **Journal** — the record of every LLM/tool call of a run, enabling resume and replay. **Outbox** — the
 at-most-once queue for external side effects. **Run substrate** — the durable execution layer under the scheduler
-(DBOS Transact, plan A).
+(the in-house reconciler on Postgres, plan A per ADR-0001; DBOS Transact is plan B).

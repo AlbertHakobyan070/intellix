@@ -34,11 +34,12 @@ Units: `free -m` reports MiB. The script reads `vmmem` as `WorkingSet64 / 1MB` i
   a guess, not a finding.
 - No sandbox kernel was running in any state. TRD kernel profiles are `medium` 8 GB and `large` 16 GB (TRD, kernel
   profiles table). This ADR takes them as `docker --memory 8g` / `16g`. Docker parses `g` as 1024^3 bytes
-  (`binaryMap` in `docker/go-units` `size.go`), so `medium` = 8 GiB. TRD says ADR-0006 sets the budget with Noetrix's
-  ~4.2 GB reserved (TRD, host settings) and sets `DSA_SANDBOX_MEM_BUDGET_GB`, the kernel admission budget (TRD,
+  (`binaryMap` in `docker/go-units` `size.go`), so `medium` = 8 GiB. The TRD said ADR-0006 sets the budget with Noetrix's
+  ~4.2 GB reserved (TRD, host settings; since the 2026-11-02 sync it says R is open) and sets `DSA_SANDBOX_MEM_BUDGET_GB`, the kernel admission budget (TRD,
   sandbox admission).
-- The "about half of RAM" proposal comes from `docs/debate/round2-fable.md:19` (attributed to Opus, with
-  `autoMemoryReclaim=gradual`) and `docs/TELEGRAM_PC_LINK.md:70`. CONSENSUS holds no cap value.
+- The "about half of RAM" proposal came from `docs/debate/round2-fable.md:19` (attributed to Opus, with
+  `autoMemoryReclaim=gradual`) and the `.wslconfig` row of `docs/TELEGRAM_PC_LINK.md` (since 2026-11-02 that row points
+  here for the cap). CONSENSUS holds no cap value.
 
 ### Open input: the Noetrix reserve
 The figure is not settled.
@@ -79,7 +80,7 @@ On the committed numbers, max guest used is 1251 MiB = 1251 / 1024 = 1.222 GiB:
 | raw = 8 + 1.222 + 1 | 10.222 GiB |
 | cap = ceil(10.222) | 11 (`memory=11GB`) |
 | budget = floor(11 - 1.222 - 1) = floor(8.778) | 8 GiB (one `medium` kernel) |
-| check with R = 4.2 (TRD): 16 - 11 - 4.2 | 0.8 GiB: FAILS the 2 GiB floor |
+| check with R = 4.2 (round2-fable.md:111; the TRD's figure until the 2026-11-02 sync): 16 - 11 - 4.2 | 0.8 GiB: FAILS the 2 GiB floor |
 | check with R = 3.3 (round2-fable.md:111): 16 - 11 - 3.3 | 1.7 GiB: FAILS |
 | check with R = 2.6 (commit 7f60852): 16 - 11 - 2.6 | 2.4 GiB: passes |
 | largest R that passes: 16 - 11 - 2 | 3 GiB |
@@ -134,7 +135,12 @@ The kernel-load image is pinned too:
 `python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159`
 (the local `python:3.12-slim` RepoDigest, read with `docker image inspect` on 2026-11-02; not a committed artifact).
 
-1. Stop the bake-off stack and FreeLLMAPI. Check that `docker ps` shows no containers.
+Claude can run the commands of steps 1-5 in a session while the owner stops and starts their own services (Noetrix,
+FreeLLMAPI), runs a heavy Noetrix query for step 3, closes other apps and does the Task Manager readings (Noetrix's
+peak in step 3; available memory and `vmmem` in step 4); step 6 stays with the owner.
+
+1. Stop the bake-off stack, the `dsagents` compose stack (`docker compose stop`, run from `A:\DS_Agents\app`; restart it
+   after step 5 with `docker compose start`) and FreeLLMAPI. Check that `docker ps` shows no containers.
    Then re-measure idle in this session: run `python scripts/spikes/wsl_memory.py --state idle --json` and copy
    `docs/notes/M0-spikes/0006-wsl_memory.json` to `0006-wsl_memory.run1-idle.json`. All rows now share one session.
 2. Start the throwaway postgres (no port, no volume; the password is a throwaway, not a secret):
@@ -184,9 +190,9 @@ Use the rounded `cap` in the check: accept only if `16 - cap - R >= 2`; otherwis
 - Follow-up ADR or TRD edit for the `large` profile on a 16 GB host.
 - Settle the Noetrix figure (2.6, 3.3 or 4.2 GiB) in the TRD after owner step 3.
 - If Noetrix is ever containerised, its reserve must be inside the cap (round 2 note in `docs/debate/round2-fable.md`).
-- Docs-keeper: `docs/TELEGRAM_PC_LINK.md:70` puts `autoMemoryReclaim` under `[wsl2]`; Microsoft's page puts it
-  under `[experimental]`.
+- Docs-keeper: the `.wslconfig` row of `docs/TELEGRAM_PC_LINK.md` put `autoMemoryReclaim` under `[wsl2]`; Microsoft's page
+  puts it under `[experimental]`. Done 2026-11-02: the row shows it under `[experimental]` and points here for the cap.
 - Script follow-up: append samples, keep a `measured_at` per state, and add a `kernel` state to
   `scripts/spikes/wsl_memory.py` (not in this ADR's files).
-- Docs-keeper: update `docs/TRD.md:1395` to say the states are measured once each, in two sessions, with repeats and
-  a kernel-load run still open.
+- Docs-keeper: update the ADR-0006 bullet in TRD Open items to say the states are measured once each, in two sessions,
+  with repeats and a kernel-load run still open. Done 2026-11-02.

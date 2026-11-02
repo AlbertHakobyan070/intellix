@@ -2,7 +2,7 @@
 
 > **Sources:** decisions in [`debate/CONSENSUS.md`](debate/CONSENSUS.md) (wins on conflict), design in [`TRD.md`](TRD.md), requirements in [`PRD.md`](PRD.md). How to run each session (kickoff prompts, definition of done) is in [`blueprints/SESSION_RUNBOOK.md`](blueprints/SESSION_RUNBOOK.md).
 > **Topic docs, linked rather than repeated:** [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md), [`CONSOLE_UX_BRIEF.md`](CONSOLE_UX_BRIEF.md), [`TELEGRAM_PC_LINK.md`](TELEGRAM_PC_LINK.md), [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md), [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md), `COOKBOOKS.md`, `EVALUATION.md`.
-> **Starting point:** the engines layer exists (`src/ds_agents/`, ported from ARGUS) with the final role catalogue of CONSENSUS §3 and **65 hermetic tests green**. Nothing else is built.
+> **Starting point (before M0):** the engines layer exists (`src/ds_agents/`, ported from ARGUS) with the final role catalogue of CONSENSUS §3 and **65 hermetic tests green**. Nothing else is built.
 
 ## How this plan is used
 
@@ -45,7 +45,7 @@ src/ds_agents/
   artifacts/ store.py cas.py registry.py                    M1-3;  publisher.py preview.py → M4-5 / M7-6
   budget/    pg_ledger.py reservation.py                    M1-4
   events/    append.py kinds.py listen.py mirror.py         M1-5
-  engine/    substrate.py                                   M1-7;  substrate_dbos.py → M2-4 / M3-7
+  engine/    substrate.py                                   M1-7;  substrate_reconciler.py → M2-4 / M3-7 (ADR-0001)
              commands.py lifecycle.py                       M2-3
              schedule.py state.py actions.py                M3-3
              runtime.py protocol.py                         M3-4
@@ -111,6 +111,8 @@ tests/<area>/…                                              owned by the WP of
   - ADR-0001…0006 accepted.
   - The bake-off rule applied verbatim (CONSENSUS D1): DBOS wins if it passes; LangGraph only with all six and ≤ 25% more code; the in-house reconciler if neither passes 3 and 6.
   - Prototypes stay under `prototypes/`, never imported by `src/`.
+- **Status:** `docs/notes/M0.md` records which criteria are met and the status of each ADR. The bake-off returned `undecided`, so ADR-0001 amends the bake-off rule above.
+- **Gate before M2:** the reconciler re-run (ADR-0001 Follow-ups 1–2). Build `prototypes/bakeoff/proto_reconciler/`, run it on the PC at `time_scale` 1.0 (test 7 with a real 24 h gate timeout), and commit a passing `prototypes/bakeoff/results/reconciler.json`: tests 1–9 and 11, plus the lease-kill scenario.
 - **Risks:**
   - The owner's hands are needed (phones, reboot): batch those asks in one sitting.
   - DBOS criteria 9 (fork) and 11 (cross-process recovery) may fail. Our fork does not depend on DBOS fork, and Stage 1 has one executor, so failing them does not disqualify DBOS; ADR-0001 records the gap.
@@ -138,11 +140,11 @@ tests/<area>/…                                              owned by the WP of
 | M1-4 | `PgLedger` (the `RunLedger` interface, persisted) and the reservation algorithm | backend | `src/ds_agents/budget/**`, `tests/budget/**` | M1-1 | property test: concurrent reservations never exceed step, run or day caps; reserve → commit → release arithmetic; 80% warning event; `BudgetExceeded` | — |
 | M1-5 | Events library (append, kind registry, listener with a safety poll, JSONL mirror) and the `CallRecord` observer → `llm.call` event plus ledger commit | backend | `src/ds_agents/events/**`, `tests/events/**` | M1-1, M1-4 | unknown kind rejected; observer failure never breaks a call; NOTIFY loss covered by the poll | — |
 | M1-6 | `config.Paths` aligned with TRD §Storage layout | backend | `src/ds_agents/config.py`, `tests/test_config_paths.py` | — | host and container views; no `A:` literal outside the default (lint test across `src/`) | — |
-| M1-7 | `RunSubstrate` protocol, contract test suite (parametrised by implementation), skeleton of the chosen adapter (launch, `durable_call`) | backend | `src/ds_agents/engine/substrate.py`, `src/ds_agents/engine/substrate_dbos.py` (or `_reconciler.py`), `tests/engine/test_substrate_contract.py` | M1-1 | contract suite: idempotent `start_step` by id; `durable_call` returns the recorded result on a second invocation | — |
+| M1-7 | `RunSubstrate` protocol, contract test suite (parametrised by implementation), skeleton of the reconciler adapter chosen by ADR-0001 (launch, `durable_call` with the provider or tool call outside any transaction, item 4) | backend | `src/ds_agents/engine/substrate.py`, `src/ds_agents/engine/substrate_reconciler.py`, `tests/engine/test_substrate_contract.py` | M1-1 | contract suite: idempotent `start_step` by id; `durable_call` returns the recorded result on a second invocation | — |
 | M1-8 | `dsa/core` image, compose `postgres` + `migrate` | infra | `images/core/**`, `compose.yaml` | M1-1 | image builds; non-root; `dsa --version` | `docker compose up migrate` → exit 0 on the PC |
 
 - **Parallel tracks:** M1-2 ∥ M1-6 ∥ M1-1, then M1-3 ∥ M1-4 ∥ M1-7, then M1-5 and M1-8.
-- **Exit criteria:** contracts frozen; 65 + new tests green; migrations apply on the PC; digest vectors pass.
+- **Exit criteria:** contracts frozen; the existing suite + new tests green; migrations apply on the PC; digest vectors pass.
 - **Risks:**
   - DDL churn → migrations are append-only, and a change after freeze needs an ADR.
   - JCS float edge cases → IR floats must be finite and are rounded to 6 decimals before canonicalisation (documented in the contract).
@@ -152,14 +154,16 @@ tests/<area>/…                                              owned by the WP of
 
 **Goal:** chat in and out, end to end; runs, commands, outbox and events on the chosen substrate; the T0 path; crash and sleep safety.
 
-**Frozen contracts (`docs/contracts/M2.md`):** command kinds and payloads; outbox kinds; `tg_messages`; card formats (progress, problem, result-T0); gateway commands `/start /help /ask /status /whoami /cancel /continue /runs`; heartbeat protocol; queue names and resource classes.
+**Entry condition:** a passing `prototypes/bakeoff/results/reconciler.json`, the confirming re-run of ADR-0001 (see the M0 gate; ADR-0001 Consequences: M2 waits on it). If it fails, ADR-0001 re-opens with `adr-panel` and plan B.
+
+**Frozen contracts (`docs/contracts/M2.md`):** command kinds and payloads; outbox kinds; `tg_messages`; card formats (progress, problem, result-T0); gateway commands `/start /help /ask /status /whoami /cancel /continue /runs`; heartbeat protocol; resource classes and their slot counts; the run-substrate items of ADR-0001 Follow-up 5 (`core.runs.driver_epoch`, `Fenced`, journal `issued`/`ok` states, events `run.fenced`, `call.reissued_uncommitted`, `step.queued`).
 
 | WP | Title | Kind | Owned paths | Depends on | Acceptance tests | Live checks |
 |---|---|---|---|---|---|---|
 | M2-1 | Gateway: PTB 22.8 long polling, allow-list, leave groups, commands → `commands` rows, attachments ≤ 20 MB → inbox (port ARGUS `bot/common.py` patterns) | backend | `src/ds_agents/gateway/app.py`, `handlers.py`, `inbox.py`, `tests/gateway/test_handlers.py` | — | fake updates: other users dropped; group join → leave; callback `dedupe_key`; 25 MB file refused with guidance | 🖐 `/whoami`, `/start` in Telegram |
 | M2-2 | Cards and outbox consumer: progress card throttled ≥ 3 s, edited only when its render sha changes; ≤ 4,096 chars; `RetryAfter` deferral (port ARGUS `bot/progress.py`) | backend | `src/ds_agents/gateway/cards.py`, `outbox_consumer.py`, `tests/gateway/test_cards.py` | M2-1 | edit coalescing; render-sha skip; flood-limit deferral never blocks other chats | progress card updates live |
 | M2-3 | Command pump and run lifecycle (create run, status transitions, drain, continue) | backend | `src/ds_agents/engine/commands.py`, `lifecycle.py`, `tests/engine/test_commands.py` | — | dedupe; idempotent pump; drain finishes the current call and keeps state; continue resumes | — |
-| M2-4 | Substrate integration for runs: queues `interactive`/`batch`, fixed executor id, recovery, `step_workflow` executing a one-step plan | backend | `src/ds_agents/engine/substrate_dbos.py`, `tests/engine/test_substrate_runs.py` | M2-3 | kill -9 mid-step → recovery re-issues only unfinished calls; two orchestrator processes never drive one step (bake-off tests 3 and 6 as regression) | kill the orchestrator container mid-T0 → answer still arrives |
+| M2-4 | Substrate integration for runs on the reconciler (ADR-0001 items 1–4, 7, 9, 10): advisory-lock run lease plus `driver_epoch` fence (`Fenced`, `run.fenced`); three-phase `durable_call` with journal states `issued` and `ok`; global resource-class slots `interactive`/`batch` (`step.queued` while waiting); recovery by re-drive from rows; drive identity `worker@host:pid:epoch`; a step attempt as an asyncio task executing a one-step plan | backend | `src/ds_agents/engine/substrate_reconciler.py`, `tests/engine/test_substrate_runs.py` | M2-3 | kill -9 mid-step → `ok` calls come back from the journal and only `issued` calls are re-issued, with `call.reissued_uncommitted`; two orchestrator processes never drive one run (bake-off tests 3, 6 and 11, plus ADR-0001's lease-kill scenario, as regression) | kill the orchestrator container mid-T0 → answer still arrives |
 | M2-5 | T0 path: `intake.classify` → `chat.answer` (grounded in `hybrid+noetrix`), route label, intake charter | backend | `src/ds_agents/agents/intake.py`, `src/ds_agents/agents/charters/intake.md`, `tests/agents/test_intake.py` | M2-3, M2-4 | fake drivers: tiers from signals; owner flags override; degraded classify → rules; route label always present | 🖐 10 T0 questions: p90 ≤ 30 s |
 | M2-6 | Heartbeats, `/status`, `dsa doctor` (Docker, WSL memory, volumes, Noetrix, ARGUS, providers, clock) | backend | `src/ds_agents/health/**`, `src/ds_agents/cli_doctor.py`, `tests/health/**` | — | stale heartbeat → component down; doctor exits non-zero with named causes | `/status` in Telegram |
 | M2-7 | Compose services `gateway` + `orchestrator`, per-service env (`dsa secrets split`), healthchecks | infra | `compose.yaml`, `src/ds_agents/cli_secrets.py`, `tests/test_secrets_split.py` | M2-1, M2-4 | each service receives only its variables; no secret in `docker inspect` of another service | `docker compose up -d` green |
@@ -175,7 +179,10 @@ tests/<area>/…                                              owned by the WP of
 - **Risks:**
   - PTB lags the Bot API: use core methods only.
   - Telegram flood limits: edit coalescing.
-  - DBOS executor id after a container rename: pin it via env.
+  - DBOS executor id after a container rename (plan B only, ADR-0001): pin it via env.
+  - A lost lease connection: libpq keepalives, a `statement_timeout` and a 5 s probe; on failure the driver cancels its in-flight tasks, retries the probe twice, then exits (`os._exit`) and the container restarts (ADR-0001 item 1).
+  - Session advisory locks do not work through a transaction-pooling pgbouncer: direct or session-pooled connections only (ADR-0001 item 1; a D19 Stage 3 constraint).
+  - A crash or lease loss between a call and its commit: the next driver re-issues the `issued` call with `call.reissued_uncommitted`, so a possible provider-side double charge shows in the budget; the ledger is charged once (ADR-0001 item 4).
 - **Subagents:** implementers, test engineer (crash and sleep), reviewer, security auditor (allow-list, secrets split), docs keeper.
 
 ## M3 — Plan IR, compiler, scheduler, step runtime, journal, gates
@@ -202,7 +209,7 @@ tests/<area>/…                                              owned by the WP of
 | M3-4 | Step runtime: JSON-action loop over `ds_agents.llm`, tool registry and grant checks, `util.digest_output` > 2k tokens, continuation at the context budget, budgets per call | backend | `src/ds_agents/engine/runtime.py`, `protocol.py`, `src/ds_agents/tools/registry.py`, `tests/engine/test_runtime.py` | M3-3 | history prefix never mutated (byte-compare across turns); an ungranted tool is never executed; a digested result keeps the full output in the CAS; budget exhaustion → `on_exhausted` | — |
 | M3-5 | Journal, `replay --audit`, fork | backend | `src/ds_agents/engine/journal.py`, `replay.py`, `fork.py`, `src/ds_agents/cli_replay.py`, `tests/engine/test_replay.py` | M3-4 | replay of a recorded fixture run → identical artifact digests; a changed prompt → divergence naming step and call; fork reuses upstream sha256s without copying | — |
 | M3-6 | Gates and questions (lifecycle, payload-sha binding, defaults, L4 owner-only), gate and question cards | backend | `src/ds_agents/engine/gates.py`, `questions.py`, `src/ds_agents/gateway/gate_cards.py`, `tests/engine/test_gates.py` | M3-3 | a stale `payload_sha256` → conflict; L4 never auto-approved (DB CHECK and code); timeout → default + event; branch-local blocking with the substrate | 🖐 approve, edit and reject a plan gate in Telegram |
-| M3-7 | Substrate completion: `recv` gates, cancel at the next step, `reconcile` serialisation, carry-over across revisions | backend | `src/ds_agents/engine/substrate_dbos.py`, `tests/engine/test_substrate_dag.py` | M3-3, M3-6 | bake-off tests 1–6 as the permanent regression suite | 7-step fake plan on the PC with kill -9 at random points |
+| M3-7 | Substrate completion on the reconciler (ADR-0001 items 3, 5, 6, 8): one driver loop per leased run, re-running `schedule()` on every completion, gate decision, replan or cancel; gates as rows with a database-clock `deadline_at`, awaited under `NOTIFY gates` or the earliest deadline; the L3+ outbox claim and its dedupe key in one fenced transaction (at most once); cancel at call boundaries and before every fenced write; carry-over across revisions | backend | `src/ds_agents/engine/substrate_reconciler.py`, `tests/engine/test_substrate_dag.py` | M3-3, M3-6 | bake-off tests 1–6, plus 7 and 11 in ADR-0001's substrate-neutral form and its lease-kill scenario, as the permanent regression suite | 7-step fake plan on the PC with kill -9 at random points; test 7 with a real 24 h gate timeout (ADR-0001) |
 | M3-8 | Anthropic driver: raw content-block pass-through (append-only history with thinking blocks) | backend | `src/ds_agents/engines/drivers/anthropic_native.py`, `tests/test_anthropic_driver.py` | — | blocks round-trip unchanged; the existing driver tests stay green | — |
 
 - **Parallel tracks:** M3-1 ∥ M3-3 ∥ M3-8, then M3-2 ∥ M3-4, then M3-5 ∥ M3-6, then M3-7.
@@ -213,7 +220,8 @@ tests/<area>/…                                              owned by the WP of
   - the live gate flow works in Telegram.
 - **Risks:**
   - Ownership clash between the compiler and the loader → the M3-1/M3-2 split is fixed in the contracts.
-  - DBOS deterministic-start rule violated by parallel tool calls → sort call ids; a test asserts the order.
+  - DBOS deterministic-start rule violated by parallel tool calls (plan B only, ADR-0001) → sort call ids; a test asserts the order.
+  - We own durable timers, recovery and the driver loop (ADR-0001 Consequences) → tests 7 and 11 and the lease-kill scenario run on every change to `substrate_reconciler.py`: fake-clock versions in CI, the real 24 h leg before each milestone sign-off.
   - JSON-action protocol quality on weak free-proxy models → the facade's nudge-retry, plus the `claude-max` profile for agent steps.
 - **Subagents:** architect, implementers, test engineer (properties, crash points), reviewer (engine dimension), docs keeper.
 
@@ -238,7 +246,7 @@ tests/<area>/…                                              owned by the WP of
 - **Parallel tracks:** M4-1 ∥ M4-2 ∥ M4-6, then M4-3 ∥ M4-4 ∥ M4-5, then M4-7 ∥ M4-8.
 - **Exit criteria:** T1 usable; the red-team suite green; the security auditor signs off every infra WP; live checks recorded.
 - **Risks:**
-  - `volume-subpath` unavailable → per-project volumes, per ADR from M0.
+  - `volume-subpath` works on the Engine measured in M0 (ADR-0004) → per-project volumes only on an Engine without it.
   - Image size and build time → layered `ds-py` / `ds-py-ml` split; build once, pin the digest.
   - WSL memory → admission control limits from ADR-0006.
 

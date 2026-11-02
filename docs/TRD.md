@@ -42,7 +42,7 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 | `migrate` | `dsa/core` `dsa db migrate` (one-shot, before the others) | none | `dsa_core` | DB admin URL | no |
 | `gateway` | `dsa/core` `dsa serve gateway` | none (outbound only) | `dsa_core` (+ default egress) | `DSA_TELEGRAM_BOT_TOKEN`, DB URL (role `dsa_gateway`) | unless-stopped |
 | `api` | `dsa/core` `dsa serve api` | 8790 (`127.0.0.1:8790`) | `dsa_core` | `DSA_INITDATA_KEY` (derived, not the bot token), DB URL (`dsa_api`) | unless-stopped |
-| `orchestrator` | `dsa/core` `dsa serve orchestrator` | none (internal `:8792` `/healthz`, `/metrics`) | `dsa_core` (+ egress) | provider keys, `RAG_API_TOKEN`, `ARGUS_LINK_TOKEN`, `DSA_SANDBOXD_TOKEN`, DB URL (`dsa_orchestrator`), DBOS system DB URL | unless-stopped |
+| `orchestrator` | `dsa/core` `dsa serve orchestrator` | none (internal `:8792` `/healthz`, `/metrics`) | `dsa_core` (+ egress) | provider keys, `RAG_API_TOKEN`, `ARGUS_LINK_TOKEN`, `DSA_SANDBOXD_TOKEN`, DB URL (`dsa_orchestrator`) | unless-stopped |
 | `sandboxd` | `dsa/core` `dsa serve sandboxd` | 8791 (not published) | `dsa_core` + every `dsa_sbx_<project>` | `DSA_SANDBOXD_TOKEN`, Docker socket | unless-stopped |
 | `egress` | Squid, pinned at M4 | 3128 (not published) | `dsa_egress` (+ project networks while a grant is active) | none | unless-stopped |
 | `cloudflared` | `cloudflare/cloudflared` (digest at M0), profile `tunnel` | none | `dsa_core` (+ egress) | `DSA_CF_TUNNEL_TOKEN` | unless-stopped |
@@ -141,7 +141,7 @@ networks: {dsa_core: {}, dsa_egress: {}}
 **Windows host settings** (documented in `TELEGRAM_PC_LINK.md`, measured in M0):
 
 - the Docker disk image location;
-- a `.wslconfig` memory cap (ADR-0006 sets the budget with Noetrix's ~4.2 GB reserved);
+- a `.wslconfig` memory cap (ADR-0006, proposed: no cap is chosen until the owner picks the Noetrix reserve `R`, which is still open);
 - an unattended boot (ADR-0002).
 
 ## Storage layout
@@ -175,7 +175,7 @@ A:\DS_Agents\                         host view (DS_AGENTS_HOME_HOST)        con
 1. **Truth is Postgres plus the CAS.** `workspace\` is a published view, written once via a temporary file and rename. An edit there comes back only through `/import`, which creates a new artifact.
 2. **Artifact identity is the sha256.** The registry maps the readable alias `art://<project>/<run>/<step>/<name>` to the identity `art://<project>/sha256/<hex>`. Large Parquet outputs may stay in the lake (`storage = lake`), named `<table>/<hex>.parquet`, and are never rewritten.
 3. **Nothing lives in a synced folder.** The publisher refuses a workspace path inside OneDrive or Dropbox.
-4. **ADR-0003** (M0 commit-throughput benchmark) may make NTFS the primary store for some kinds. The registry's `storage` and `location` fields absorb that change without touching rows elsewhere.
+4. **ADR-0003** (accepted 2026-11-02): the CAS's primary copies stay on the ext4 named volume `dsa_cas`; NTFS holds the published workspace and exports (plus the inbox, logs and backups), never CAS primary copies.
 
 **`ds_agents.config.Paths` alignment (an M1 work package).** The current properties `projects, runs, datasets, artifacts, reports, sandboxes, state` predate this layout. They are replaced by:
 
@@ -199,7 +199,7 @@ A:\DS_Agents\                         host view (DS_AGENTS_HOME_HOST)        con
 **Databases.**
 
 - `dsa`: our schema `core`.
-- `dsa_dbos_sys`: DBOS's system database. It is migrated by DBOS itself at launch, so DBOS version churn cannot collide with our migrations; that is M0 bake-off criterion 10.
+- `dsa_dbos_sys`: DBOS's system database, present only if plan B (DBOS, ADR-0001) is invoked; the reconciler needs no second system database. It is migrated by DBOS itself at launch, so DBOS version churn cannot collide with our migrations; that is M0 bake-off criterion 10.
 - `mlflow`: optional.
 
 **Migrations** are numbered SQL files, `src/ds_agents/db/migrations/NNNN_<name>.sql`. `dsa db migrate` applies them, one transaction each, recorded in `core.schema_migrations(version, sha256, applied_at)`; a checksum mismatch is fatal.
@@ -829,11 +829,11 @@ The pump is idempotent per command.
 - cancellation checked at call boundaries and before every fenced write; drive spans identified as `worker@host:pid:epoch`;
 - `substrate_ref` is the plain key `"<run>:<rev>:<step>:<attempt>"`.
 
-**LangGraph prototype** (bake-off only, `prototypes/bakeoff/proto_langgraph/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It is deleted after ADR-0001 unless it wins.
+**LangGraph prototype** (bake-off only, `prototypes/bakeoff/proto_langgraph/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It is kept until `proto_reconciler` (copied from it) passes the confirming re-run (`results/reconciler.json`), then deleted (ADR-0001, Follow-up 6).
 
 ## Step runtime
 
-`src/ds_agents/engine/runtime.py`. One step attempt equals one call to `run_step(ctx)` inside `step_workflow`.
+`src/ds_agents/engine/runtime.py`. One step attempt equals one call to `run_step(ctx)` inside that attempt's asyncio task (ADR-0001, item 3).
 
 **Tool protocol (v1): JSON actions.** The ported drivers expose text and JSON completions but no native tool calling. Every turn is therefore one `ds_agents.llm.acomplete(role, …, expect_json=True, validate=parse_action, run_id, step_id, data_policy, observer)`. Native tool use (Anthropic `tools` + `strict`, OpenAI `tools`) is an M9 driver extension behind a provider capability flag, and needs an ADR.
 
@@ -1338,7 +1338,7 @@ The progress card, gate keyboards, Markdown fallback and attach-on-action are po
 | 2 | Hybrid | `postgres`, `gateway`, `api` and `cloudflared` on a small VPS; `orchestrator`, `sandboxd` and kernels on the PC, reaching Postgres over Tailscale. Runs queue while the PC sleeps; published artifacts move to S3-compatible storage (`S3Store`); the webhook option becomes available |
 | 3 | AWS | EKS (orchestrator; kernel pods on a gVisor or Kata node pool via RuntimeClass) or ECS for the stateless services; RDS Postgres 17; S3 for the CAS; Secrets Manager; ALB; Noetrix read replicas per `NOETRIX_INTEGRATION.md` §7 |
 
-Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_period 120 s`), and DBOS recovery resumes work on restart.
+Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_period 120 s`), and on restart a worker takes the run lease and re-drives from rows; completed calls come back from the journal (ADR-0001, item 7).
 
 ## CLI
 
@@ -1361,7 +1361,7 @@ Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_peri
 | NFR (PRD §7) | Mechanism | Test or live check |
 |---|---|---|
 | NFR-1 latency (T0 ≤ 30 s p90, T1 ≤ 5 min p90) | interactive queue lane; T1 skips the planner | `bench quick-qa` / `single-step` latency report; live T0 in Telegram (M2), T1 (M4) |
-| NFR-2 no lost work, at-most-once | DBOS steps or journal; outbox `in_flight → unknown`; `step_one_live` index | bake-off tests 2–6; `tests/engine/test_crash_points.py` (kill -9 at every journal boundary); sleep test (M2) |
+| NFR-2 no lost work, at-most-once | journal `issued`/`ok` rows (reconciler, ADR-0001); outbox `in_flight → unknown`; `step_one_live` index | bake-off tests 2–6; `tests/engine/test_crash_points.py` (kill -9 at every journal boundary); sleep test (M2) |
 | NFR-3 cost caps | `PgLedger` reservations, daily/monthly caps, 80% alerts | `tests/budget/test_reservation.py` (concurrent reservations never exceed caps); bench cost gate |
 | NFR-4 security | levels, gates, sandbox hardening, initData/session, CSP | `tests/security/` red-team suite (escape, egress, injection → side effect); auditor review per infra WP |
 | NFR-5 privacy | facade refusal under `local_only`; egress filter; V015/V016 | `tests/policy/test_local_only.py` (no cloud driver call); PII masking golden |
@@ -1391,10 +1391,10 @@ These are decided by measurement (CONSENSUS §6), not by this document:
 
 - ADR-0001 (owner-accepted 2026-11-02): `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2); the in-house reconciler is plan A, DBOS with owner-addressed queues plan B. Accepted in full only after `prototypes/bakeoff/results/reconciler.json` passes 1-9 and 11 (plus the lease-kill c6 scenario) at time_scale 1.0; the owner has signed off.
 - ADR-0002 (proposed): boot mode. Open: the two reboot measurements are not done.
-- ADR-0003 (proposed): artifact primary copies. CAS on an ext4 named volume (7.7x blobs, 28x small files vs NTFS); NTFS for exports only. Full-size run on ext4 owed.
-- ADR-0004 (proposed): host services from containers. `host.docker.internal` works for ARGUS and FreeLLMAPI; Noetrix re-measure open. `volume-subpath` works.
+- ADR-0003 (accepted 2026-11-02): artifact primary copies. CAS on an ext4 named volume (contract-size run, 3 repetitions: 6.9x blobs, 6.2x small files vs NTFS); NTFS for the published workspace and exports, not CAS primary copies. Open: blob backup of `dsa_cas`.
+- ADR-0004 (accepted 2026-11-02): host services from containers. `host.docker.internal` works for Noetrix (with `host.docker.internal` in its `security.allowed_hosts`), ARGUS and FreeLLMAPI. `volume-subpath` works.
 - ADR-0005 (proposed): SSE through the tunnel. Open: live iOS/Android/Desktop run pending.
-- ADR-0006 (proposed): WSL2 memory budget. Open: postgres and noetrix states unmeasured.
+- ADR-0006 (proposed): WSL2 memory budget. Idle, postgres and noetrix are measured once each, across two sessions (963c423, 7f60852). Open: same-session repeats, the kernel-load reading, and the Noetrix reserve `R` (the owner picks it).
 - ADR-0007 (proposed): language policy. Python/R/Rmd/Jupyter for the DS crew; Rust only where it has no negative trade-off (candidates: a Tauri desktop shell, `sandboxd`, profiled hot paths). From M1, every frozen contract also ships a JSON Schema and golden JSON fixtures, so a component can be reimplemented without changing its callers.
 - M8: Monte Carlo vs plain critical path for ETA.
-- M0 facts this TRD depends on, to verify then: Docker Engine ≥ 26 for `volume-subpath`: verified (29.9.2); exact DBOS signatures (`SetWorkflowID`, `Queue`, `recv`, `send`, `cancel_workflow`).
+- M0 facts this TRD depends on: Docker Engine ≥ 26 for `volume-subpath`: verified (29.9.2); DBOS signatures (`SetWorkflowID`, queue registration, `recv`, `send`, `cancel_workflow`): exercised by the M0 prototype within the pinned range (Pinned versions), and relevant only if plan B is invoked (ADR-0001).

@@ -14,7 +14,8 @@ D1 settles the substrate with a bake-off on one 7-step plan, judged by `harness.
 (`prototypes/bakeoff/harness/results.py`): DBOS if it passes 1-8 and 10; else LangGraph if it passes 1-6 and its LOC
 is at most 1.25 x DBOS's; else the reconciler if neither passes both 3 and 6; else `undecided`.
 
-Evidence (fixed code, commit 70debb2, `time_scale` 1.0, Postgres and runner image digests recorded in both files):
+Evidence (fixed code: both runs started 2026-11-02T02:38Z, after `dcaa06c`; `time_scale` 1.0; Postgres and runner image
+digests recorded in both files; `results/langgraph.json` committed in 70debb2, `results/dbos_no-c7.preview.json` in 0f0f16f):
 
 | # | Criterion | DBOS 3.4.0, 588 LOC (`results/dbos_no-c7.preview.json`) | LangGraph 1.2.19, 356 LOC (`results/langgraph.json`) |
 |---|---|---|---|
@@ -143,7 +144,7 @@ c6 with two workers, c7 with a real kill -9 and 24 h timeout (about 1.6 h plus 2
   advisory lock + epoch fence, c6 including the lease-kill scenario); durable gates (c7); determinism, replay and
   fork unchanged (c5, c8, c9); every failure mode is a typed error plus a named event.
 - D1's selection rule is amended: the reconciler is chosen on the evidence although its trigger did not fire. The
-  CONSENSUS D1 row gets "superseded in part by ADR-0001" **only after** the owner accepts.
+  CONSENSUS D1 row was annotated "superseded in part by ADR-0001" once the owner accepted (2026-11-02, 32a746c).
 - We own durable timers, recovery and the driver loop. c7, c11 and the lease-kill scenario run on every change to
   `substrate_reconciler.py` (hermetic fake-clock versions in CI; the real 24 h leg before each milestone sign-off).
 - One process drives a run, so a run's steps do not spread across hosts. Fits D3 (2-3 runs, at most 3 parallel
@@ -173,7 +174,8 @@ Panel scores (3 judges, mean of totals):
 2. Run it on the PC at `time_scale` 1.0 with digests (all criteria; c7 real 24 h); commit
    `results/reconciler.json` and logs. If it fails: re-open with `adr-panel`, plan B, and the authoritative DBOS c7.
 3. Done 2026-11-02: the owner accepted the reconciler; CONSENSUS D1 annotated. Status becomes Accepted when 2 passes.
-4. TRD updated (Run substrate, Database schema, Pinned versions, Open items) as "proposed by ADR-0001".
+4. TRD updated (Overview, Run substrate, Database schema, Pinned versions, Open items) as owner-accepted 2026-11-02, and
+   the remaining DBOS-as-plan-A wording synced across the docs the same day; Accepted in full after 2.
 5. M2 contract (`docs/contracts/M2.md`): `core.runs.driver_epoch`, `Fenced`, journal `issued|ok` states, events
    `run.fenced`, `call.reissued_uncommitted`, `step.queued`.
 6. Delete `proto_langgraph` after acceptance (TRD rule), but only once `proto_reconciler` (copied from it) passes 2.

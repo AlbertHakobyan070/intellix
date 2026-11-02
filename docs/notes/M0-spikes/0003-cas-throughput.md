@@ -21,5 +21,5 @@
 
 - **Commit budget check:** CONSENSUS, `docs/TRD.md`, `docs/contracts/M0.md` and `docs/IMPLEMENTATION_PLAN.md` set no commit-time budget for CAS writes. Nothing to miss. The contract-size ext4 figures are the baseline.
 - **Acceptance:** PASS: contract-size workload with the 3 repetitions `docs/contracts/M0.md` section 9 requires. No threshold exists to meet.
-- **Decision:** Accepted: ext4 named volume, see `docs/adr/0003-artifact-primary-copies.md`. 6.9x faster for the blob and 6.2x for 10 000 small files. Deliverables are published write-once to `A:\DS_Agents\workspace` (D4 default). This keeps the CONSENSUS D4 default.
+- **Decision:** Accepted by the owner (2026-11-02): ext4 named volume, see `docs/adr/0003-artifact-primary-copies.md`. 6.9x faster for the blob and 6.2x for 10 000 small files. Deliverables are published write-once to `A:\DS_Agents\workspace` (D4 default). This keeps the CONSENSUS D4 default.
 - **Open:** blob backup of `dsa_cas` is not covered by the TRD (the nightly job writes a CAS manifest only).

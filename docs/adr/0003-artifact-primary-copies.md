@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted (2026-11-02, by the decision rule below; 3-repetition contract-size run, commit 6f07261) |
+| Status | Accepted by the owner (2026-11-02), after the decision rule below was met by the 3-repetition contract-size run (commit 6f07261) |
 | Date | 2026-11-02 |
 | Decides | CONSENSUS §6 open measurement (CAS location); D4 default kept |
 
@@ -38,8 +38,8 @@ NTFS under `A:\DS_Agents` holds deliverables, published write-once to `A:\DS_Age
 
 This keeps the D4 default. It changes no CONSENSUS decision.
 
-Accepted by the rule set before the run: "accept if ext4 beats NTFS on median MB/s and median files/s in the
-3-repetition run". No owner judgement was needed beyond that rule.
+The rule set before the run, "accept if ext4 beats NTFS on median MB/s and median files/s in the 3-repetition run",
+is met. The owner accepted this ADR on 2026-11-02 (the M0 contract keeps an ADR `proposed` until the owner accepts).
 
 ## Consequences
 TRD storage layout stands: CAS on a named volume; workspace and exports on NTFS. The nightly job in the TRD

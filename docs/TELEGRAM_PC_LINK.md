@@ -67,7 +67,7 @@ flowchart LR
 | Windows 11 + **WSL2** | the Linux VM | `wsl --install`, `wsl --update` |
 | **Docker** — option A: **Docker Desktop** (WSL2 backend) | containers | Settings → Resources → Advanced → **Disk image location** = `A:\DS_Agents\runtime\docker-data` (moves every volume to `A:`; a global setting, ADR-0002) |
 | **Docker** — option B: **Docker Engine in a WSL2 distro** | unattended reboots without signing in | `wsl --import ds-agents A:\DS_Agents\runtime\wsl <ubuntu rootfs>`; enable systemd in `/etc/wsl.conf`; install Docker Engine CE; Task Scheduler "At startup" runs `wsl -d ds-agents --exec systemctl start docker` |
-| `.wslconfig` | memory for kernels | `[wsl2] memory=<~half of RAM> processors=8 autoMemoryReclaim=gradual`; `sandboxd` admits a kernel only if its profile's memory is free |
+| `.wslconfig` | memory for kernels | `[wsl2] memory=<cap>GB processors=8`, then `[experimental] autoMemoryReclaim=gradual` (a separate section); the cap is set by the rule in ADR-0006; `sandboxd` admits a kernel only if its profile's memory is free |
 | **NVIDIA driver + WSL CUDA** (optional) | `ds-py-gpu` kernels | `docker run --gpus all nvidia/cuda:… nvidia-smi` must work |
 | **Cloudflare account + a domain** (recommended) | stable Mini App URL | §5 option B |
 | Git + `uv` (for development only) | running tests on the host | the services themselves run in containers |
@@ -104,9 +104,9 @@ only through `/import`). Code never hard-codes `A:`: paths derive from `DS_AGENT
 ## 4. Telegram side (once)
 
 1. **Create the bot** with [@BotFather](https://t.me/BotFather): `/newbot` → name (e.g. *DS Agents*),
-   username → token into `.env` as `TELEGRAM_BOT_TOKEN`.
+   username → token into `.env` as `DSA_TELEGRAM_BOT_TOKEN`.
 2. **Your user id**: [@userinfobot](https://t.me/userinfobot) or the bot's `/whoami` →
-   `TELEGRAM_ALLOWED_USER_ID`. Every other user is refused; the Mini App's `initData` must carry the same id.
+   `DSA_TELEGRAM_ALLOWED_USER_ID`. Every other user is refused; the Mini App's `initData` must carry the same id.
 3. **Commands**: registered by the gateway at start (`setMyCommands`); see [`PRD.md` §6](PRD.md#6-telegram-commands).
 4. **Menu button**: set by the gateway with `setChatMenuButton(web_app=<public URL>)` and re-set
    whenever the URL changes (ARGUS behaviour). Nothing to configure in BotFather.
@@ -122,7 +122,7 @@ only through `/import`). Code never hard-codes `A:`: paths derive from `DS_AGENT
 | ngrok | stable only when paid | — | — | not used |
 
 `.env`: `DS_WEBAPP_TUNNEL=named|funnel|quick|none`, `DS_WEBAPP_PUBLIC_URL=` (set for named/funnel:
-the gateway registers it as the menu button), `CLOUDFLARE_TUNNEL_TOKEN=` (named tunnel).
+the gateway registers it as the menu button), `DSA_CF_TUNNEL_TOKEN=` (named tunnel).
 
 **Console security in every option** (ported from ARGUS `webapp/auth.py`, `server.py`): every `/api/*`
 call carries `Authorization: tma <initData>` (HMAC with the bot token, `auth_date` ≤ max age, the
@@ -134,7 +134,7 @@ single allowed user id), exchanged for a 12 h session token; strict CSP (scripts
 
 ```bash
 # once
-cd A:/DS_Agents/app && cp .env.example .env      # fill TELEGRAM_*, engine keys, CLOUDFLARE_TUNNEL_TOKEN
+cd A:/DS_Agents/app && cp .env.example .env      # fill DSA_TELEGRAM_*, engine keys, DSA_CF_TUNNEL_TOKEN
 docker compose build                              # images are digest-pinned
 docker compose run --rm orchestrator dsa db migrate
 # every day (or at boot)

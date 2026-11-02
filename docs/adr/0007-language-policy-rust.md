@@ -17,7 +17,8 @@ written for those ecosystems.
 What CONSENSUS fixes today:
 
 - the engines layer is Python and already built, ported from ARGUS;
-- the run engine is on DBOS Transact, which is Python;
+- the run substrate is the in-house reconciler, which is Python (psycopg and asyncio), with DBOS Transact, also Python,
+  as plan B (ADR-0001, owner-accepted 2026-11-02; D1 first named DBOS);
 - the gateway uses python-telegram-bot;
 - the Mini App is the ARGUS console, which is vanilla JS and runs under a strict CSP (no `eval`; WebAssembly would
   need `'wasm-unsafe-eval'`);
