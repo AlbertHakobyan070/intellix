@@ -1,56 +1,48 @@
 {
-  "big_mb": 256,
+  "big_mb": 1024,
   "host": {
     "docker_server": "29.9.2",
-    "measured_at": "2026-11-01T19:36:20+00:00",
-    "ntfs_dir": "A:\\DS_Agents\\runtime\\dsa_spike_cas_zcz_by1n",
+    "measured_at": "2026-11-02T01:38:25+00:00",
+    "ntfs_dir": "A:\\DS_Agents\\runtime\\dsa_spike_cas_3xonyexg",
     "platform": "Windows-11-10.0.26300-SP0",
     "windows_build": "10.0.26300",
     "wsl_version": "3.0.3.0"
   },
-  "reps": 3,
+  "reps": 1,
   "results": {
     "ext4_named_volume": {
-      "big_mb_per_s_median": 331.7,
-      "big_s_median": 0.772,
-      "big_s_p95": 0.883,
+      "big_mb_per_s_median": 91.7,
+      "big_s_median": 11.17,
+      "big_s_p95": 11.17,
       "raw": {
         "big_s": [
-          0.8828503919999093,
-          0.7370498969999062,
-          0.771794055999635
+          11.170228749000671
         ],
         "small_s": [
-          1.3816309539997746,
-          1.4107803120000426,
-          1.459468268999899
+          132.94542525600264
         ]
       },
-      "small_files_per_s_median": 354.4,
-      "small_s_median": 1.411,
-      "small_s_p95": 1.459
+      "small_files_per_s_median": 75.2,
+      "small_s_median": 132.945,
+      "small_s_p95": 132.945
     },
     "ntfs_bind_mount": {
-      "big_mb_per_s_median": 42.9,
-      "big_s_median": 5.966,
-      "big_s_p95": 6.081,
+      "big_mb_per_s_median": 16.4,
+      "big_s_median": 62.321,
+      "big_s_p95": 62.321,
       "raw": {
         "big_s": [
-          6.0814110860001165,
-          5.966297753000163,
-          5.4880086729999675
+          62.32143118900058
         ],
         "small_s": [
-          39.85531773399998,
-          39.98961745099996,
-          39.761212032
+          1659.059711277001
         ]
       },
-      "small_files_per_s_median": 12.5,
-      "small_s_median": 39.855,
-      "small_s_p95": 39.99
+      "small_files_per_s_median": 6.0,
+      "small_s_median": 1659.06,
+      "small_s_p95": 1659.06
     }
   },
-  "small_files": 500,
+  "small_files": 10000,
   "spike": "cas_throughput"
 }
