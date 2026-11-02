@@ -40,6 +40,13 @@ Clean re-run on fixed code, scratchpad scripts `m0rerun.sh` / `m0rerun-full.sh`:
 Copy result JSONs + logs into `prototypes/bakeoff/results/` when done, then `decide()`.
 ADR-0002..0006 workflow `wf_c17c3887-89d` running (writer + trace verifier per ADR).
 
+Update ~04:20Z: ADR-0002..0006 committed `d9efd58` (all Proposed - pending owner, every number traced). Clean bake-off
+committed `70debb2`: LangGraph c1/c2 fail, c3-c6 pass; DBOS preview c6 FAILS (queue runs one run's step workflows on two
+executors), all else pass; `decide()` = undecided for c7 pass or fail -> `adr-panel` for ADR-0001 running
+(`wf_afab44e5-dbb`, writes docs/adr/0001-run-substrate.md; set Status to "Proposed - pending owner acceptance" after).
+Authoritative DBOS run `m0rr-dbos` in c7 since 04:13Z (real leg ends ~04:15Z+24h, then c8-c11) -> var/bakeoff-results-full/.
+3-rep full CAS run starts ~04:30Z (task bbdhj6xia) -> 0003-cas_throughput.json; then ADR-0003 can be Accepted.
+
 Old note (pre-review): D1 outcome hinges only on c7: pass -> `decide()` = dbos (clear-cut, no panel); fail -> undecided -> `adr-panel`.
 
 Do not run anything against `m03dbos`'s postgres: `harness.run` calls `db.reset()` and would wipe c7.
