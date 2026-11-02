@@ -15,7 +15,7 @@
 
 ## Overview
 
-A request becomes a **run**. The `intake` agent classifies its tier (T0–T3). For T1, the compiler builds a plan from one cookbook step; for T2/T3, the `planner` selects cookbooks and parameters and the compiler expands them. Every plan is an immutable, digested **plan revision** that passes a gate (automatically within policy). A pure **`schedule(plan, state)`** decides which steps start. Each step runs as a durable workflow on the **run substrate** (the in-house reconciler, plan A per ADR-0001, proposed), and every LLM and tool call inside it is a durable, recorded call. Agents act through allow-listed tools. Compute runs in per-project **kernels** behind `sandboxd`. Steps exchange **artifacts**, identified by sha256. The `critic` reviews the plan, the results and the grounding. The `reporter` writes the deliverables, which are published to the owner's workspace. Every state change is an **event** in Postgres, pushed to Telegram cards and the Mini App.
+A request becomes a **run**. The `intake` agent classifies its tier (T0–T3). For T1, the compiler builds a plan from one cookbook step; for T2/T3, the `planner` selects cookbooks and parameters and the compiler expands them. Every plan is an immutable, digested **plan revision** that passes a gate (automatically within policy). A pure **`schedule(plan, state)`** decides which steps start. Each step runs as a durable workflow on the **run substrate** (the in-house reconciler, plan A per ADR-0001, owner-accepted), and every LLM and tool call inside it is a durable, recorded call. Agents act through allow-listed tools. Compute runs in per-project **kernels** behind `sandboxd`. Steps exchange **artifacts**, identified by sha256. The `critic` reviews the plan, the results and the grounding. The `reporter` writes the deliverables, which are published to the owner's workspace. Every state change is an **event** in Postgres, pushed to Telegram cards and the Mini App.
 
 ```mermaid
 flowchart LR
@@ -502,7 +502,7 @@ CREATE TABLE core.evidence_index (bundle_sha256 text NOT NULL, item_id text NOT 
     conflict_group text, locator jsonb NOT NULL, PRIMARY KEY (bundle_sha256, item_id));   -- M6
 ```
 
-The **reconciler** (plan A per ADR-0001, proposed; see [Run substrate](#run-substrate)) adds `core.runs.driver_epoch bigint NOT NULL DEFAULT 0` and a `core.journal` status `issued | ok`; the run lease is a session advisory lock, so there is no `core.leases` table. `dsa_dbos_sys` exists only if plan B is invoked.
+The **reconciler** (plan A per ADR-0001, owner-accepted; see [Run substrate](#run-substrate)) adds `core.runs.driver_epoch bigint NOT NULL DEFAULT 0` and a `core.journal` status `issued | ok`; the run lease is a session advisory lock, so there is no `core.leases` table. `dsa_dbos_sys` exists only if plan B is invoked.
 
 ## Plan IR
 
@@ -782,7 +782,7 @@ Action = (StartStep | CancelAttempt | OpenGate | MarkSucceeded | MarkSkipped | M
 
 ## Run substrate
 
-`src/ds_agents/engine/substrate.py` defines the interface. **ADR-0001 (Proposed - pending owner acceptance and the `results/reconciler.json` re-run) makes the in-house reconciler `substrate_reconciler.py` plan A** and DBOS with owner-addressed queues plan B (described, not built); the bake-off returned `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2). The M0 bake-off rules are in CONSENSUS D1.
+`src/ds_agents/engine/substrate.py` defines the interface. **ADR-0001 (owner-accepted 2026-11-02; Accepted in full after the `results/reconciler.json` re-run) makes the in-house reconciler `substrate_reconciler.py` plan A** and DBOS with owner-addressed queues plan B (described, not built); the bake-off returned `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2). The M0 bake-off rules are in CONSENSUS D1.
 
 ```python
 class RunSubstrate(Protocol):
@@ -1389,7 +1389,7 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 
 These are decided by measurement (CONSENSUS §6), not by this document:
 
-- ADR-0001 (Proposed - pending owner acceptance): `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2); the in-house reconciler is plan A, DBOS with owner-addressed queues plan B. Accepted only after `prototypes/bakeoff/results/reconciler.json` passes 1-9 and 11 (plus the lease-kill c6 scenario) at time_scale 1.0 and the owner signs off.
+- ADR-0001 (owner-accepted 2026-11-02): `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2); the in-house reconciler is plan A, DBOS with owner-addressed queues plan B. Accepted in full only after `prototypes/bakeoff/results/reconciler.json` passes 1-9 and 11 (plus the lease-kill c6 scenario) at time_scale 1.0; the owner has signed off.
 - ADR-0002 (proposed): boot mode. Open: the two reboot measurements are not done.
 - ADR-0003 (proposed): artifact primary copies. CAS on an ext4 named volume (7.7x blobs, 28x small files vs NTFS); NTFS for exports only. Full-size run on ext4 owed.
 - ADR-0004 (proposed): host services from containers. `host.docker.internal` works for ARGUS and FreeLLMAPI; Noetrix re-measure open. `volume-subpath` works.

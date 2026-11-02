@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Proposed - pending owner acceptance** (the M0 plan requires the owner to read and accept ADR-0001; the workflow asked for "Accepted", which this ADR cannot claim before the owner signs off and before the confirming re-run below passes) |
+| Status | **Owner-accepted 2026-11-02; Accepted in full when the confirming re-run below passes** (`results/reconciler.json`, still to build and run). If it fails, this ADR re-opens (Follow-up 2) |
 | Date | 2026-11-02 |
 | Decides | CONSENSUS D1 (run substrate), after the M0 bake-off returned `decide() = undecided` |
 | Amends | D1's selection rule: the reconciler is chosen although its trigger ("neither passes 3 and 6") did not fire |
@@ -172,11 +172,11 @@ Panel scores (3 judges, mean of totals):
    scenario, `"reconciler"` in the result schema and `decide_reconciler()`, with hermetic self-tests.
 2. Run it on the PC at `time_scale` 1.0 with digests (all criteria; c7 real 24 h); commit
    `results/reconciler.json` and logs. If it fails: re-open with `adr-panel`, plan B, and the authoritative DBOS c7.
-3. Owner reads and accepts this ADR; then set Status to Accepted and annotate CONSENSUS D1.
+3. Done 2026-11-02: the owner accepted the reconciler; CONSENSUS D1 annotated. Status becomes Accepted when 2 passes.
 4. TRD updated (Run substrate, Database schema, Pinned versions, Open items) as "proposed by ADR-0001".
 5. M2 contract (`docs/contracts/M2.md`): `core.runs.driver_epoch`, `Fenced`, journal `issued|ok` states, events
    `run.fenced`, `call.reissued_uncommitted`, `step.queued`.
-6. Delete `proto_langgraph` after acceptance (TRD rule).
+6. Delete `proto_langgraph` after acceptance (TRD rule), but only once `proto_reconciler` (copied from it) passes 2.
 
 ## Verified
 
