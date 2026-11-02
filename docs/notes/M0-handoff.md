@@ -17,8 +17,14 @@ or edit `.env` (it holds credentials).
 | What | Where | Ends | Output |
 |---|---|---|---|
 | DBOS bake-off, criteria 1-11, time_scale 1.0 (c7 has the real 86 400 s gate leg, started 2026-11-01T22:02Z) | container `m03final`, compose project `m03dbos` | c7 ~2026-11-02T22:05Z, then c8-c11 | `prototypes/bakeoff/results/dbos.json`, `results/logs/dbos/c*.log` |
-| LangGraph c1-c6 re-run with image digests, then DBOS c8-c11 preview | compose project `m0verify` (no host port) | ~01:30Z | `results/langgraph.json`, `results/dbos_c8-11.preview.json` |
 | `review-milestone {M0}` | workflow `wf_51867c94-24d` | ? | `docs/reviews/` |
+| Full-size CAS (1 GB, 10 000 files, 1 rep, 90 min cap) | `scripts/spikes/cas_throughput.py` | ~02:30Z | `docs/notes/M0-spikes/0003-cas_throughput.json` |
+
+Done since: `m0verify` re-run (commit `90cd127`): LangGraph c1/c2 fail again, c3-c6 pass, digests recorded; DBOS c8-c11 all
+pass (`results/dbos_c8-11.preview.json`). WSL memory postgres/noetrix states measured (`7f60852`). Noetrix
+`allowed_hosts` edited by the owner but Noetrix not yet restarted (probe still 400).
+
+D1 outcome hinges only on c7: pass -> `decide()` = dbos (clear-cut, no panel); fail -> undecided -> `adr-panel`.
 
 Do not run anything against `m03dbos`'s postgres: `harness.run` calls `db.reset()` and would wipe c7.
 When `m03final` exits: `docker compose -p m03dbos down -v` (both are throwaway).
