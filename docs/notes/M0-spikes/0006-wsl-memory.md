@@ -1,13 +1,19 @@
 # Spike 0006: WSL2 VM memory footprint
 - **Question:** How much memory does the WSL2 VM use idle, with `postgres`, and with Noetrix running, to size `.wslconfig` and decide what may run alongside?
-- **Method:** `python scripts/spikes/wsl_memory.py --state idle|postgres|noetrix --json` (reads `wsl -e free -m` used MB and the Windows `vmmem*` working set; one JSON entry per state). Host: Windows 11 build 10.0.26300, Docker Engine 29.9.2, WSL 3.0.3.0. Only the idle state was measured so far; the other two need the services started first.
-- **Measurements:** [0006-wsl_memory.json](0006-wsl_memory.json)
+- **Method:** `python scripts/spikes/wsl_memory.py --state idle|postgres|noetrix --json` (reads `wsl -e free -m` used and the Windows `vmmem*` working set as `WorkingSet64 / 1MB`; both MiB; one JSON entry per state, one shared host block whose `measured_at` is overwritten on each write). One sample per state. Host: Windows 11 build 10.0.26300, Docker Engine 29.9.2, WSL 3.0.3.0, 16 GB RAM.
+- **Measurements:** [0006-wsl_memory.json](0006-wsl_memory.json). Two sessions:
 
-  | state | free -m used MB | vmmem MB |
-  |---|---|---|
-  | idle | 995 | 3552.8 |
-  | postgres | not measured | not measured |
-  | noetrix | not measured | not measured |
+  | state | free -m used MiB | vmmem MiB | vmmem / used | first committed | measured at |
+  |---|---|---|---|---|---|
+  | idle | 995 | 3552.8 | 3.6 | 963c423 | 2026-11-01T18:42:08Z |
+  | postgres | 1251 | 1548.9 | 1.2 | 7f60852 | 2026-11-02T01:00:52Z |
+  | noetrix | 1227 | 2043.0 | 1.7 | 7f60852 | 2026-11-02T01:00:52Z |
 
-- **Acceptance:** OPEN: postgres and noetrix states not measured (needs `DSA_PG_ADMIN_PASSWORD` in `.env`, then `docker compose up -d postgres`, and Noetrix running).
-- **Decision:** open. Idle shows `vmmem` (about 3.5 GB) far above the guest's used memory (about 1 GB), so the VM caches reclaimable memory; cap it in `.wslconfig` once the postgres and Noetrix states are measured. Run the two missing states and decide the cap from them.
+  Repro for idle: `git show 963c423:docs/notes/M0-spikes/0006-wsl_memory.json`. 7f60852 left it unchanged. The 2.3 GB free figure (7f60852 message) applies to the postgres and noetrix rows only; free memory for the idle session is not recorded.
+- **Context not in the JSON** (commit 7f60852 message): the postgres state also ran a bake-off runner and FreeLLMAPI. Noetrix runs natively on Windows (query API about 2.6 GB private memory), so it is not in the VM and the noetrix row shows the VM beside it.
+- **Reading:** cross-session, guest use is 256 MiB higher with postgres (1251 - 995) and 232 MiB higher in the noetrix state (1227 - 995); idle is from a session about 6 h earlier. `vmmem` is not monotone and does not track guest use. The cause is not shown by this evidence (the script reads only the `vmmem*` working set). No kernel was running.
+- **Rule result on these numbers (ADR-0006, GiB):** raw = 8 + 1251/1024 + 1 = 10.222, cap rounded up = 11 (`memory=11GB`), budget = floor(11 - 1.222 - 1) = 8 GiB. Windows check 16 - 11 - R >= 2 passes only for R <= 3: with 2.6 (commit 7f60852) 2.4 GiB, passes; with 3.3 1.7, fails; with 4.2 0.8, fails. The Noetrix figure is an open input: 2.6 GB measured vs 4.2 / 3.3 GB in `docs/debate/round2-fable.md:111`.
+- **Acceptance:** PARTIAL. All three states are measured, but one sample each, across two sessions, with a confounded postgres row and no kernel load. Not enough to size a cap.
+- **Decision:** open, see ADR-0006 (Proposed - pending owner). Needed: a same-session idle re-run, repeated runs without the bake-off runner and FreeLLMAPI, plus the kernel overhead from a 4000 MiB allocation (an 8 GiB one cannot fit under the 6 GB cap). Observation for a follow-up: a `large` (16 GiB) kernel cannot fit a 16 GB host.
+- **Verified 2026-11-02** at https://learn.microsoft.com/windows/wsl/wsl-config (page date 2026-10-16, MicrosoftDocs/WSL commit 50342fc): `memory` and `swap` are `[wsl2]` keys; `memory` defaults to "50% of total memory on Windows" (8 GB on this host), `swap` to 25% rounded up to the nearest GB (4 GB). `autoMemoryReclaim` is an `[experimental]` key (default `dropCache`). Sizes take a unit such as `8GB` or `512MB`, as whole numbers; the page does not say whether GB is 1000^3 or 1024^3, so ADR-0006 rounds the cap up. The default does not apply: the host's `C:\Users\<owner>\.wslconfig` (file date 2026-10-13, read 2026-11-02, not committed) sets `memory=6GB`, `swap=4GB`, `networkingMode=mirrored`, so these readings most likely ran under a 6 GB cap.
+- **Images used:** the bake-off's `postgres` service, image `pgvector/pgvector:0.8.7-pg17` pinned by digest in `compose.yaml` (commit 963c423). Repeats use a throwaway `docker run` of the same pinned image, without the bake-off runner or FreeLLMAPI. The kernel-load run uses `python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159` (local RepoDigest, 2026-11-02). Exact commands are in ADR-0006, Owner steps.

@@ -59,11 +59,12 @@ async def test_401_without_token(make):
 
 
 async def test_gapless_ids_and_headers(make):
-    c = await make(tick_s=0.02)
+    c = await make(tick_s=100)  # clock frozen by a huge tick; latest() == 10 so the stream must replay from 1
+    c.server.app["start"] = time.monotonic() - 1000.5
     r = await c.get("/stream", headers=AUTH)
     assert r.headers["Content-Type"].startswith("text/event-stream") and r.headers["Cache-Control"] == "no-cache"
     blocks = await read_events(r, 6)
-    assert ids(blocks) == [1, 2, 3, 4, 5, 6]
+    assert ids(blocks)[:6] == [1, 2, 3, 4, 5, 6]
     d = json.loads(blocks[0].split("data: ")[1])
     assert d["n"] == 1 and "server_ts" in d
 

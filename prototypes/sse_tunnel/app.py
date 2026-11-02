@@ -67,15 +67,14 @@ async def _serve(request: web.Request, tick: float, hb: float, window: int, star
     nxt = latest() + 1
     last_id = request.headers.get("Last-Event-ID", "")
     try:
-        if last_id:
-            try:
-                k = int(last_id)
-            except ValueError:
-                k = -1
-            if 0 <= k <= latest() and latest() - k <= window:
-                nxt = k + 1
-            else:
-                await resp.write(b"event: reset\ndata: {}\n\n")
+        try:
+            k = int(last_id) if last_id else 0  # no Last-Event-ID: n is gapless from 1, so replay from the start
+        except ValueError:
+            k = -1
+        if 0 <= k <= latest() and latest() - k <= window:
+            nxt = k + 1
+        else:
+            await resp.write(b"event: reset\ndata: {}\n\n")
         last_write = time.monotonic()
         while True:
             while nxt <= latest():
