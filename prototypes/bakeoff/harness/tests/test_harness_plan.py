@@ -50,7 +50,9 @@ def test_compose_overlay_has_the_runner_service():
     svc = compose["services"]["bakeoff-runner"]
     assert svc["image"].startswith("python:3.12-slim")
     assert svc["depends_on"]["postgres"]["condition"] == "service_healthy"
-    assert svc["networks"] == ["dsa_core"] and svc["working_dir"] == "/work" and ".:/work" in svc["volumes"]
+    assert svc["networks"] == ["dsa_core"] and svc["working_dir"] == "/work"
+    assert all(v.endswith(":ro") for v in svc["volumes"] if "bakeoff-results" not in v)
+    assert any(v.startswith("./var/bakeoff-results:") for v in svc["volumes"]) and ".:/work" not in svc["volumes"]
     assert "DSA_BAKEOFF_DB_URL" in svc["environment"]
     assert [k for k in svc["environment"] if "PASSWORD" in k or "TOKEN" in k or "KEY" in k] == []
 

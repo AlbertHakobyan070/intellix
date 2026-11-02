@@ -62,14 +62,20 @@ class LangGraphAdapter:
             revision += 1
             c.execute(f"UPDATE {SCHEMA}.runs SET plan = %s::jsonb, revision = %s WHERE run_id = %s",
                       (plan.model_dump_json(), revision, run_id))
+            c.execute(f"INSERT INTO {SCHEMA}.revisions VALUES (%s, %s, %s)",
+                      (run_id, revision, affected(Plan.model_validate(old), plan)))
+            # a decision made for the old revision must not approve the replanned gate
+            stale = [sid for sid in affected(Plan.model_validate(old), plan) if plan.step(sid).gate]
+            c.execute(f"DELETE FROM {SCHEMA}.decisions WHERE run_id = %s AND step_id = ANY(%s)", (run_id, stale))
             self._wake(c, run_id)
         self.rec.commit_revision(run_id, revision, affected(Plan.model_validate(old), plan))
         return revision
 
     @staticmethod
     def _wake(c, run_id: str) -> None:
+        # every non-cancelled run (also failed/succeeded) is driven again, or the decision/replan would be silently lost
         c.execute(f"UPDATE {SCHEMA}.runs SET wake = wake + 1, "
-                  "status = CASE WHEN status = 'waiting' THEN 'running' ELSE status END WHERE run_id = %s", (run_id,))
+                  "status = CASE WHEN status = 'cancelled' THEN status ELSE 'running' END WHERE run_id = %s", (run_id,))
 
     def status(self, run_id: str) -> Literal["running", "waiting", "succeeded", "failed", "cancelled"]:
         with connect(self.url) as c:

@@ -12,6 +12,7 @@ from typing import Any
 from .adapter import CriterionTimeout, Ctx
 from .detect import double_charges, duplicate_effects, overlapping_drivers, reissued_calls, stale_writes, start_lag
 from .digest import compare, digest_tree
+from .fakes import call_key
 from .plan import Plan
 from .results import CriterionResult
 
@@ -94,24 +95,43 @@ def c2_branch_independent(ctx: Ctx) -> _Outcome:
         {f"{s}_starts": v for s, v in starts.items()}
 
 
+def _ancestors(plan: Plan, step_id: str) -> set[str]:
+    out: set[str] = set()
+    todo = list(plan.step(step_id).needs)
+    while todo:
+        sid = todo.pop()
+        if sid not in out:
+            out.add(sid)
+            todo += plan.step(sid).needs
+    return out
+
+
 @_criterion(3, "kill_after_call_3")
 def c3_kill_after_call_3(ctx: Ctx) -> _Outcome:
+    """Kill inside s5 of the shared plan, right after s5's 3rd call is durable (contract §5.6).
+
+    call.committed counts per process, so the n-th point is s5's 3rd call only after s5's upstream calls (s1, s3)
+    committed; s2's single call is far longer than that whole path, so it cannot commit first."""
     n = _nominal(ctx.plan)
     s5 = ctx.plan.step("s5")
-    # s5 alone, so that the 3rd call.committed of the worker process is s5's 3rd call
-    solo = ctx.plan.model_copy(update={"steps": [s5.model_copy(update={"needs": []})]})
-    ctx.adapter.submit(ctx.run_id, solo)
-    killed = ctx.start_worker(kill_at="call.committed:3")
+    upstream = _ancestors(ctx.plan, "s5")
+    kill_n = sum(len(ctx.plan.step(s).calls) for s in upstream) + 3
+    in_flight = {call_key(ctx.run_id, s.id, q) for s in ctx.plan.steps if s.id not in upstream | {"s5"}
+                 for q in range(1, len(s.calls) + 1)}   # steps killed mid-call may legitimately re-issue their call
+    ctx.adapter.submit(ctx.run_id, ctx.plan)
+    killed = ctx.start_worker(kill_at=f"call.committed:{kill_n}")
     rc = killed.wait(n * ctx.time_scale + ctx.slack_s)
     if rc != SIGKILL_RC:
-        return False, f"worker with KILL_AT=call.committed:3 exited with {rc!r}, expected SIGKILL ({SIGKILL_RC})", {}
+        return False, f"worker with KILL_AT=call.committed:{kill_n} exited with {rc!r}, expected SIGKILL ({SIGKILL_RC})", {}
     ctx.start_worker()
-    ctx.wait_until(lambda: _succeeded(ctx), n, "s5 to succeed after restart")
+    ctx.wait_until(lambda: _has(ctx, "s4", "gate_waiting"), n, "s4 gate_waiting after restart")
+    ctx.adapter.decide_gate(ctx.run_id, "s4", "approve")
+    ctx.wait_until(lambda: _succeeded(ctx), n, "run to succeed after restart")
     rows = ctx.rows()
-    issued = {seq: sum(c.seq == seq for c in rows.calls) for seq in range(1, len(s5.calls) + 1)}
-    dc, re = double_charges(rows.ledger), reissued_calls(rows.calls)
+    issued = {seq: sum(c.seq == seq and c.step_id == "s5" for c in rows.calls) for seq in range(1, len(s5.calls) + 1)}
+    dc, re = double_charges(rows.ledger), reissued_calls(rows.calls, in_flight)
     ok = all(v == 1 for v in issued.values()) and not dc and not re
-    return ok, (f"issue counts per call after kill+restart {issued} (want 1 each); "
+    return ok, (f"issue counts per s5 call after kill+restart {issued} (want 1 each); "
                 f"double charges {dc}; reissued {re}"), {"double_charges": len(dc), "reissued": len(re)}
 
 
@@ -130,16 +150,21 @@ def c4_replan_no_stale(ctx: Ctx) -> _Outcome:
     ctx.wait_until(lambda: _has(ctx, "s5", "started"), n, "s5 started")
     if _has(ctx, "s5", "finished"):
         return False, "s5 had already finished when the replan was issued; the scenario needs a replan during s5", {}
-    revision = ctx.adapter.replan(ctx.run_id, _replanned(ctx.plan))
+    new_plan = _replanned(ctx.plan)
+    changed = {s.id for s, o in zip(new_plan.steps, ctx.plan.steps, strict=True) if s != o}
+    revision = ctx.adapter.replan(ctx.run_id, new_plan)
     ctx.wait_until(lambda: _has(ctx, "s4", "gate_waiting"), n, "s4 gate_waiting")
     ctx.adapter.decide_gate(ctx.run_id, "s4", "approve")
     ctx.wait_until(lambda: _succeeded(ctx), n, "run succeeded after replan")
     rows = ctx.rows()
     stale = stale_writes(rows.writes, rows.revisions)
     rev2_writes = sum(w.revision == 2 for w in rows.writes)
-    ok = revision == 2 and not stale and rev2_writes > 0 and any(r.revision == 2 for r in rows.revisions)
+    reported = {s for r in rows.revisions if r.revision == 2 for s in r.steps}  # the prototype's own changed-step set
+    missing = sorted(changed - reported)   # an under-reported set would hide stale writes from the detector
+    ok = revision == 2 and not stale and not missing and rev2_writes > 0 and any(r.revision == 2 for r in rows.revisions)
     return ok, (f"replan returned revision {revision} (want 2); stale writes {[(w.step_id, w.revision) for w in stale]}; "
-                f"revision-2 writes {rev2_writes}"), {"stale_writes": len(stale), "revision_2_writes": rev2_writes}
+                f"revision-2 writes {rev2_writes}; changed steps missing from revision 2 {missing}"), \
+        {"stale_writes": len(stale), "revision_2_writes": rev2_writes}
 
 
 @_criterion(5, "offline_replay")

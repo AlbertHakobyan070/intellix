@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from dbos import DBOS, DBOSConfig, SetWorkflowID
 from harness import kill
+from harness.digest import canonical, sha256_hex
 from harness.fakes import FakeDriver, artifact_bytes, call_key
 from harness.plan import Plan, StepSpec
 from harness.recorder import PgRecorder
@@ -78,22 +79,30 @@ def _event(run_id: str, step_id: str, attempt: int, event: str, point: str | Non
 
 @DBOS.step(name="call")
 def _call(run_id: str, rev: int, step_id: str, seq: int, ins: dict[str, str], spec: dict) -> dict:
+    """Issue one call at most once per (call key, input digest), whatever the revision or executor.
+
+    A transaction-scoped advisory lock on the revisionless key is held from the lookup to the commit, so a second attempt
+    (a replanned revision, or a second executor running the same workflow) waits for the first and then reads its row
+    instead of issuing and charging again. A changed input digest is a different call and gets its own row.
+    """
     key = call_key(run_id, step_id, seq)
-    jkey = f"{rev}:{key}"  # a replanned step re-issues its calls under the new revision
-    with connect(DB) as c:
-        # also earlier revisions: a replan re-issues the same call, which must not be charged twice (ledger key is revisionless)
-        keys = [jkey] + [f"{r}:{key}" for r in range(rev - 1, 0, -1)]
-        row = c.execute(f"SELECT response FROM {SCHEMA}.calls_done WHERE call_key = ANY(%s) LIMIT 1", (keys,)).fetchone()
-    if row:  # committed before a crash or by an earlier revision: our row says it is done
-        return row[0]
-    st = StepSpec.model_validate(spec).model_copy(update={"needs": []})
-    drv = _Driver(Plan(plan_id="one", gate_timeout_s=0, steps=[st]), REC, worker_id=WORKER, time_scale=SCALE)
-    resp = drv.call(run_id, step_id, seq, input_digests=ins)
-    kill.point("call.returned")
-    usd = Decimal("0.010000") if resp["kind"] == "llm" else Decimal("0.001000")
-    with connect(DB) as c:  # response + charge commit together
-        c.execute(f"INSERT INTO {SCHEMA}.calls_done (call_key, response) VALUES (%s, %s::jsonb)", (jkey, _json(resp)))
-        REC.charge(run_id, key, usd, WORKER, conn=c)
+    jkey = f"{key}:{sha256_hex(canonical(ins))}"
+    lookup = f"SELECT response FROM {SCHEMA}.calls_done WHERE call_key = %s"
+    with connect(DB) as c:  # one transaction: lock, lookup, issue, response + charge
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"call:{jkey}",))
+        row = c.execute(lookup, (jkey,)).fetchone()
+        if row:  # committed before a crash, by an earlier revision or by another executor
+            return row[0]
+        st = StepSpec.model_validate(spec).model_copy(update={"needs": []})
+        drv = _Driver(Plan(plan_id="one", gate_timeout_s=0, steps=[st]), REC, worker_id=WORKER, time_scale=SCALE)
+        resp = drv.call(run_id, step_id, seq, input_digests=ins)
+        kill.point("call.returned")
+        usd = Decimal("0.010000") if resp["kind"] == "llm" else Decimal("0.001000")
+        ins_sql = f"INSERT INTO {SCHEMA}.calls_done (call_key, response) VALUES (%s, %s::jsonb) ON CONFLICT DO NOTHING"
+        if c.execute(ins_sql, (jkey, _json(resp))).rowcount == 1:
+            REC.charge(run_id, key, usd, WORKER, conn=c)
+        else:  # lost a race the lock should have prevented: take the winner's response, charge nothing
+            resp = c.execute(lookup, (jkey,)).fetchone()[0]
     kill.point("call.committed")
     return resp
 
@@ -116,7 +125,7 @@ def _finish(run_id: str, rev: int, step_id: str, attempt: int, ins: dict[str, st
             return False
         if done is None:
             sha = REC.write_artifact(
-                run_id, cur, step_id, attempt, f"{step_id}.json", artifact_bytes(step_id, ins, responses), WORKER, conn=c
+                run_id, rev, step_id, attempt, f"{step_id}.json", artifact_bytes(step_id, ins, responses), WORKER, conn=c
             )
             c.execute(
                 f"UPDATE {SCHEMA}.steps SET done_rev = %s, sha = %s, outcome = 'ok' WHERE run_id = %s AND step_id = %s",
@@ -151,10 +160,11 @@ def _gate_close(run_id: str, rev: int, step_id: str, gate_id: str, decision: str
             f"UPDATE {SCHEMA}.gates SET status = 'resolved', decision = %s, reason = %s WHERE gate_id = %s",
             (decision, reason, gate_id),
         )
-        if done is None:
+        if done is None:  # the gate's digest is what downstream artifacts list under `inputs` (contract §4)
+            sha = sha256_hex(canonical({"step": step_id, "decision": decision}))
             c.execute(
-                f"UPDATE {SCHEMA}.steps SET done_rev = %s, outcome = %s WHERE run_id = %s AND step_id = %s",
-                (cur, "ok" if decision == "approve" else "rejected", run_id, step_id),
+                f"UPDATE {SCHEMA}.steps SET done_rev = %s, sha = %s, outcome = %s WHERE run_id = %s AND step_id = %s",
+                (cur, sha, "ok" if decision == "approve" else "rejected", run_id, step_id),
             )
     REC.step_event(run_id, step_id, 1, "gate_resolved", WORKER)
     return True
@@ -196,10 +206,9 @@ def reconcile(run_id: str) -> dict:
                 f"SELECT adopted_rev, to_cancel FROM {SCHEMA}.runs WHERE run_id = %s", (run_id,)
             ).fetchone()
             cancel: list[str] = []
-            if adopted < rev:
+            if adopted < rev:  # consumed by `_adopt` after the cancels ran, so a crash in between cancels again
                 kill.point("replan.committed")
                 cancel = list(to_cancel)
-                c.execute(f"UPDATE {SCHEMA}.runs SET adopted_rev = %s, to_cancel = '{{}}' WHERE run_id = %s", (rev, run_id))
             state = {
                 r[0]: r[1:]
                 for r in c.execute(
@@ -218,7 +227,7 @@ def reconcile(run_id: str) -> dict:
                 for s in plan.steps
                 if state[s.id][1] is None and all(state[n][1] is not None and state[n][2] == "ok" for n in s.needs)
             ]
-            return {"start": start, "cancel": cancel}
+            return {"start": start, "cancel": cancel, "adopt": rev if adopted < rev else None}
 
 
 @DBOS.step(name="cancel")
@@ -229,9 +238,21 @@ def _cancel(wid: str) -> bool:
     return True
 
 
+@DBOS.step(name="adopt")
+def _adopt(run_id: str, rev: int, cancelled: list[str]) -> None:
+    with connect(DB) as c:
+        c.execute(
+            f"UPDATE {SCHEMA}.runs SET adopted_rev = GREATEST(adopted_rev, %s), "
+            f"to_cancel = ARRAY(SELECT unnest(to_cancel) EXCEPT SELECT unnest(%s::text[])) WHERE run_id = %s",
+            (rev, cancelled, run_id),
+        )
+
+
 def _launch(run_id: str, actions: dict) -> list:
     for wid in actions["cancel"]:
         _cancel(wid)
+    if actions.get("adopt"):
+        _adopt(run_id, actions["adopt"], actions["cancel"])
     handles = []
     for a in actions["start"]:
         with SetWorkflowID(f"{run_id}:{a['rev']}:{a['step']}:{a['attempt']}"):
@@ -250,25 +271,26 @@ def reconcile_workflow(run_id: str) -> None:
 
 @DBOS.workflow(name="step_workflow")
 def step_workflow(run_id: str, rev: int, step_id: str, attempt: int, spec: dict, gate_timeout_s: int) -> None:
-    st = StepSpec.model_validate(spec)
-    ins = _inputs(run_id, list(st.needs))
-    _event(run_id, step_id, attempt, "started", "step.started")
-    if st.gate:
-        gid = f"{run_id}:{step_id}"
-        _gate_open(run_id, step_id, gid)
-        # the kill point sits while the recv is blocked; recv records its deadline durably before it blocks
-        threading.Timer(1.0, kill.point, ("gate.waiting",)).start()
-        msg = DBOS.recv(topic=f"gate:{gid}", timeout_seconds=gate_timeout_s)
-        decision, reason = (msg, "owner") if msg in ("approve", "reject") else (st.gate.default_on_timeout, "timeout")
-        ok = _gate_close(run_id, rev, step_id, gid, decision, reason)
-    elif st.effect:
-        ok = _effect(run_id, rev, step_id, st.effect.effect_key)
-    else:
-        responses = [_call(run_id, rev, step_id, seq, ins, spec) for seq in range(1, len(st.calls) + 1)]
-        ok = _finish(run_id, rev, step_id, attempt, ins, responses)
-    if ok:  # a superseded attempt ends here: its replacement is scheduled by the replan's reconcile
-        _event(run_id, step_id, attempt, "finished", "step.finished")
-        _launch(run_id, reconcile(run_id))
+    with REC.drive(run_id, WORKER):  # contract §5.3: the whole section in which this worker drives the run
+        st = StepSpec.model_validate(spec)
+        ins = _inputs(run_id, list(st.needs))
+        _event(run_id, step_id, attempt, "started", "step.started")
+        if st.gate:
+            gid = f"{run_id}:{rev}:{step_id}"
+            _gate_open(run_id, step_id, gid)
+            # the kill point sits while the recv is blocked; recv records its deadline durably before it blocks
+            threading.Timer(1.0, kill.point, ("gate.waiting",)).start()
+            msg = DBOS.recv(topic=f"gate:{gid}", timeout_seconds=gate_timeout_s)
+            decision, reason = (msg, "owner") if msg in ("approve", "reject") else (st.gate.default_on_timeout, "timeout")
+            ok = _gate_close(run_id, rev, step_id, gid, decision, reason)
+        elif st.effect:
+            ok = _effect(run_id, rev, step_id, st.effect.effect_key)
+        else:
+            responses = [_call(run_id, rev, step_id, seq, ins, spec) for seq in range(1, len(st.calls) + 1)]
+            ok = _finish(run_id, rev, step_id, attempt, ins, responses)
+        if ok:  # a superseded attempt ends here: its replacement is scheduled by the replan's reconcile
+            _event(run_id, step_id, attempt, "finished", "step.finished")
+            _launch(run_id, reconcile(run_id))
 
 
 @DBOS.step(name="dag_trace")
@@ -289,27 +311,28 @@ def _load_plan(run_id: str) -> dict:
 @DBOS.workflow(name="dag_workflow")
 def dag_workflow(run_id: str) -> list[str]:
     """Criterion 8: a dynamic DAG driven by `DBOS.wait_first` (a recorded step), so a recovery replays the same order."""
-    plan = Plan.model_validate(_load_plan(run_id))
-    pending, launched, order = {}, set(), []
-    while len(order) < len(plan.steps):
-        for s in plan.steps:  # deterministic order
-            if s.id not in launched and all(n in order for n in s.needs):
-                launched.add(s.id)
-                a = {
-                    "rev": 1,
-                    "step": s.id,
-                    "attempt": 1,
-                    "queue": queue_for(s),
-                    "spec": s.model_dump(),
-                    "gate_timeout_s": plan.gate_timeout_s,
-                }
-                pending[f"{run_id}:1:{s.id}:1"] = s.id
-                _launch(run_id, {"cancel": [], "start": [a]})
-        first = DBOS.wait_first([DBOS.retrieve_workflow(w) for w in pending])
-        step = pending.pop(first.workflow_id)
-        order.append(step)
-        _trace(run_id, len(order), step)
-    return order
+    with REC.drive(run_id, WORKER):  # contract §5.3
+        plan = Plan.model_validate(_load_plan(run_id))
+        pending, launched, order = {}, set(), []
+        while len(order) < len(plan.steps):
+            for s in plan.steps:  # deterministic order
+                if s.id not in launched and all(n in order for n in s.needs):
+                    launched.add(s.id)
+                    a = {
+                        "rev": 1,
+                        "step": s.id,
+                        "attempt": 1,
+                        "queue": queue_for(s),
+                        "spec": s.model_dump(),
+                        "gate_timeout_s": plan.gate_timeout_s,
+                    }
+                    pending[f"{run_id}:1:{s.id}:1"] = s.id
+                    _launch(run_id, {"cancel": [], "start": [a]})
+            first = DBOS.wait_first([DBOS.retrieve_workflow(w) for w in pending])
+            step = pending.pop(first.workflow_id)
+            order.append(step)
+            _trace(run_id, len(order), step)
+        return order
 
 
 def _reaper() -> None:
@@ -326,6 +349,18 @@ def _reaper() -> None:
                     DBOS._recover_pending_workflows([ex])
 
 
+def _watchdog(alive, interval: float = 1.0, die=os._exit) -> None:
+    """Exit when the liveness connection is gone: its advisory lock is released with it, so another executor may recover
+    this worker's workflows and two executors must never run the same one. (ponytail: a silent network hang is not seen.)"""
+    while True:
+        time.sleep(interval)
+        try:
+            alive.execute("SELECT 1")
+        except Exception:  # noqa: BLE001 - any failure of the lease connection means the lease is lost
+            die(70)
+            return
+
+
 def main() -> None:
     import psycopg
 
@@ -337,6 +372,7 @@ def main() -> None:
     if "--exit-after-launch" in sys.argv:
         DBOS.destroy()
         return
+    threading.Thread(target=_watchdog, args=(alive,), daemon=True).start()
     threading.Thread(target=_reaper, daemon=True).start()
     threading.Event().wait()
 

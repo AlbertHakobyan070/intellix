@@ -1,6 +1,7 @@
 """Hermetic: the adapter satisfies the harness protocol and importing it launches nothing (no dbos, no Postgres, no network)."""
 
 import inspect
+import subprocess
 import sys
 
 from harness.adapter import Adapter
@@ -21,8 +22,15 @@ def test_worker_argv_is_a_python_module_invocation():
 
 
 def test_importing_the_adapter_does_not_import_dbos_or_psycopg():
-    assert "proto_dbos.worker" not in sys.modules
-    assert "dbos" not in sys.modules or "proto_dbos.adapter" in sys.modules  # another test may have imported dbos itself
+    """A fresh interpreter, so no other test can have imported them."""
+    code = (
+        "import sys; sys.path[:0] = sys.argv[1:]; import proto_dbos.adapter; "
+        "bad = {'dbos', 'psycopg', 'proto_dbos.worker'} & set(sys.modules); "
+        "sys.exit('imported: ' + ', '.join(sorted(bad)) if bad else 0)"
+    )
+    paths = [p for p in sys.path if p]  # -I ignores PYTHONPATH, so hand the paths over as arguments
+    r = subprocess.run([sys.executable, "-I", "-c", code, *paths], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 
 
 def test_extra_criteria_are_7_to_11_and_the_shared_ones_are_untouched():

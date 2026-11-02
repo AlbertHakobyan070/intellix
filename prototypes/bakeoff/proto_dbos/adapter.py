@@ -19,6 +19,15 @@ from harness.recorder import PgRecorder
 from .store import QUEUES, SCHEMA, app_version, connect, lock_run, migrate, sa_url
 
 
+def _runnable(plan: Plan, outcome: dict[str, str | None]) -> bool:
+    """True if some step is unfinished and not blocked behind a rejected one (so it is running or can still start)."""
+    blocked = {k for k, o in outcome.items() if o == "rejected"}
+    for s in plan.steps:  # declaration order is topological
+        if blocked & set(s.needs):
+            blocked.add(s.id)
+    return any(o is None and k not in blocked for k, o in outcome.items())
+
+
 class DbosAdapter:
     name: Literal["dbos"] = "dbos"
 
@@ -109,7 +118,7 @@ class DbosAdapter:
                 f"SELECT req_rev FROM {SCHEMA}.steps WHERE run_id = %s AND step_id = %s", (run_id, step_id)
             ).fetchone()[0]
         wid = f"{run_id}:{req}:{step_id}:1"
-        self.client.send(wid, decision, topic=f"gate:{run_id}:{step_id}", idempotency_key=f"decide:{wid}")
+        self.client.send(wid, decision, topic=f"gate:{run_id}:{req}:{step_id}", idempotency_key=f"decide:{wid}")
 
     def replan(self, run_id: str, plan: Plan) -> int:
         with connect(self.db) as c:
@@ -142,6 +151,10 @@ class DbosAdapter:
                     f"DO UPDATE SET req_rev = %s, done_rev = NULL, sha = NULL, outcome = NULL",
                     (run_id, sid, new, new),
                 )
+            c.execute(  # a waiting gate of a replaced step is superseded; the new revision announces its own
+                f"UPDATE {SCHEMA}.gates SET status = 'superseded' WHERE run_id = %s AND step_id = ANY(%s) AND status = 'waiting'",
+                (run_id, sorted(invalid)),
+            )
             self.rec.commit_revision(run_id, new, sorted(invalid))  # committed while the run row is still locked
         self.kick(run_id)
         return new
@@ -158,7 +171,7 @@ class DbosAdapter:
                 redo.add(s.id)
         reuse = {k: v for k, v in shas.items() if k not in redo}
         art = Path(self.env["BAKEOFF_ART_DIR"])
-        for step, sha in ((k, v) for k, v in reuse.items() if v):
+        for step, sha in ((k, v) for k, v in reuse.items() if v and plan.step(k).calls):  # gates/effects have no file
             data = (art / run_id / f"{step}.json").read_bytes()
             if sha256_hex(data) != sha:
                 raise RuntimeError(f"artifact {run_id}/{step}.json does not match its recorded sha256")
@@ -170,11 +183,12 @@ class DbosAdapter:
 
     def status(self, run_id: str) -> Literal["running", "waiting", "succeeded", "failed", "cancelled"]:
         with connect(self.db) as c:
-            steps = c.execute(f"SELECT outcome FROM {SCHEMA}.steps WHERE run_id = %s", (run_id,)).fetchall()
+            steps = c.execute(f"SELECT step_id, outcome FROM {SCHEMA}.steps WHERE run_id = %s", (run_id,)).fetchall()
+            plan_row = c.execute(f"SELECT plan FROM {SCHEMA}.runs WHERE run_id = %s", (run_id,)).fetchone()
             waiting = c.execute(f"SELECT 1 FROM {SCHEMA}.gates WHERE run_id = %s AND status = 'waiting'", (run_id,)).fetchone()
-        outcomes = [r[0] for r in steps]
-        if "rejected" in outcomes:
-            return "cancelled"
+        outcomes = [r[1] for r in steps]
+        if "rejected" in outcomes and not _runnable(Plan.model_validate(plan_row[0]), dict(steps)):
+            return "cancelled"  # only when nothing else is still runnable or in flight (other branches keep spending)
         if outcomes and all(o == "ok" for o in outcomes):
             return "succeeded"
         failed = self.client.list_workflows(
@@ -198,6 +212,8 @@ class DbosAdapter:
         plan, shas = Plan.model_validate(plan_json), {}
         for s in plan.steps:  # declaration order is topological for the shared plan
             if not s.calls:
+                if state[s.id][1]:  # a gate's digest is an input of its dependents
+                    shas[s.id] = state[s.id][1]
                 continue
             steps = self.client.list_workflow_steps(f"{run_id}:{state[s.id][0]}:{s.id}:1")
             responses = [x["output"] for x in sorted(steps, key=lambda x: x["function_id"]) if x["function_name"] == "call"]

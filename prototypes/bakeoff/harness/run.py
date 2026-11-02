@@ -13,14 +13,17 @@ import argparse
 import importlib
 import importlib.metadata
 import importlib.util
+import itertools
 import json
 import os
 import platform
+import shutil
 import socket
 import subprocess
 import tempfile
 import traceback
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -69,12 +72,34 @@ class ProcWorker:
         self._observed(self.proc.returncode)
 
 
+LOC_SCRIPT = ROOT / "scripts" / "loc.py"
+# contract §8: DBOS-only criteria 7-11 are not platform code, so they do not count against DBOS in decide()
+LOC_SKIP = {"prototypes/bakeoff/proto_dbos": ("criteria.py",)}
+
+
 def _load_loc(path: str) -> LocCount:
-    spec = importlib.util.spec_from_file_location("bakeoff_loc", ROOT / "scripts" / "loc.py")
+    spec = importlib.util.spec_from_file_location("bakeoff_loc", LOC_SCRIPT)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    files, loc = mod.count(ROOT / path)
+    skip = LOC_SKIP.get(path, ())
+    with tempfile.TemporaryDirectory(prefix="bakeoff-loc-") as tmp:
+        root = Path(tmp) / "src"
+        shutil.copytree(ROOT / path, root, ignore=lambda d, names: [n for n in names if Path(d) == ROOT / path and n in skip])
+        files, loc = mod.count(root)
     return LocCount(path=path, files=files, loc=loc)
+
+
+def make_spawn(adapter: Any, env: dict[str, str], recorder: Any, log: Any, cid: int) -> Callable[[str], ProcWorker]:
+    """Worker factory of one criterion. Ids are unique across the invocation (`c{cid}-w{n}`): a DBOS executor id
+    that is reused would recover the PENDING workflows an earlier, failed criterion left behind."""
+    ids = itertools.count(1)
+
+    def spawn(kill_at: str) -> ProcWorker:
+        wid = f"c{cid}-w{next(ids)}"
+        proc_env = {**os.environ, **env, "BAKEOFF_WORKER_ID": wid, "BAKEOFF_KILL_AT": kill_at}
+        proc = subprocess.Popen(adapter.worker_argv(), env=proc_env, stdout=log, stderr=subprocess.STDOUT)
+        return ProcWorker(proc, wid, recorder)
+    return spawn
 
 
 def _fail(cid: int, name: str, evidence: str) -> CriterionResult:
@@ -117,14 +142,8 @@ def main(argv: list[str] | None = None) -> int:
             results.append(_fail(cid, "missing", f"adapter provides no implementation of criterion {cid}"))
             continue
         log_path = log_dir / f"c{cid}.log"
-        counter = iter(range(1, 100))
         with log_path.open("w", encoding="utf-8") as log:
-            def spawn(kill_at: str, _log: Any = log, _ids: Any = counter) -> ProcWorker:
-                wid = f"w{next(_ids)}"
-                proc_env = {**os.environ, **env, "BAKEOFF_WORKER_ID": wid, "BAKEOFF_KILL_AT": kill_at}
-                proc = subprocess.Popen(adapter.worker_argv(), env=proc_env, stdout=_log, stderr=subprocess.STDOUT)
-                return ProcWorker(proc, wid, recorder)
-
+            spawn = make_spawn(adapter, env, recorder, log, cid)
             ctx = Ctx(adapter, plan, f"{args.proto}-c{cid}-{uuid.uuid4().hex[:8]}", art_root, args.time_scale, recorder, spawn)
             try:
                 res = criteria[cid](ctx)
@@ -133,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
                 res = _fail(cid, getattr(criteria[cid], "__name__", f"c{cid}"), f"raised {type(e).__name__}: {e}")
             finally:
                 ctx.close()
+                if args.proto == "dbos":  # a live reaper would recover dead workers' leftovers in the next criterion
+                    db.cancel_pending(sys_url)
             log.write("\n== result ==\n" + res.model_dump_json(indent=2) + "\n")
         results.append(res.model_copy(update={"log": log_path.relative_to(ROOT).as_posix()}))
 

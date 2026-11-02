@@ -56,6 +56,13 @@ def test_stale_writes():
     assert stale_writes([write(1, 99)], [RevisionRow("r", 1, (), t(0))]) == []
 
 
+def test_stale_writes_ignore_steps_the_replan_did_not_touch():
+    revs = [RevisionRow("r", 1, ("s1", "s2", "s5"), t(0)), RevisionRow("r", 2, ("s5", "s6"), t(10))]
+    untouched, touched = write(1, 11, step="s2"), write(1, 12, step="s5")
+    assert stale_writes([untouched, touched, write(2, 12, step="s5")], revs) == [touched]
+    assert stale_writes([write(1, 12, step="s6")], revs) != []
+
+
 def test_overlapping_drivers():
     a, b = drive("w1", 0, 10), drive("w2", 5, 15)
     assert overlapping_drivers([a, b]) == [(a, b)]

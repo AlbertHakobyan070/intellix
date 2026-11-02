@@ -181,7 +181,7 @@ class FakeAdapter:
                 self.step_rev[(run_id, sid)] = self.revs[run_id]
                 for k in [k for k in self.results if k.startswith(f"{run_id}:{sid}:")]:
                     del self.results[k]
-        self.rec.commit_revision(run_id, self.revs[run_id], changed)
+        self.rec.commit_revision(run_id, self.revs[run_id], [] if "small_steps" in self.flaws else changed)
         return self.revs[run_id]
 
     def status(self, run_id):
@@ -217,19 +217,26 @@ def test_a_correct_adapter_passes_every_shared_criterion(tmp_path, cid):
     assert (r.id, r.status) == (cid, "pass"), r.evidence
 
 
-# the no_lease flaw makes two threads replace the same artifact file at once, which Windows refuses in one of them
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
-@pytest.mark.parametrize("cid, flaws", [
-    (1, {"serial"}),                  # s3 waits for s2 -> not started while s2 is unfinished
-    (2, {"gate_blocks_all"}),         # the other branch only moves once the gate is decided
-    (3, {"redo"}),                    # restart re-issues and re-charges the committed calls
-    (4, {"stale_write"}),             # the superseded s5 attempt still writes revision 1
-    (5, {"bad_replay"}),              # replay differs by a byte
-    (6, {"no_lease"}),                # two workers drive the same run, effect applied twice
-])
-def test_each_seeded_flaw_fails_its_criterion(tmp_path, cid, flaws):
+# each flaw must fail its criterion for its own reason, never by a timeout caused by a crashed fake
+CAUSES = [
+    (1, {"serial"}, "s2 was already finished"),                 # s3 waits for s2
+    (2, {"gate_blocks_all"}, "s5 finished=False"),              # the other branch only moves once the gate is decided
+    (3, {"redo"}, "double charges ['run3:s5:1'"),               # restart re-issues and re-charges committed calls
+    (4, {"stale_write"}, "stale writes [('s5', 1)]"),           # the superseded s5 attempt still writes revision 1
+    (4, {"small_steps"}, "missing from revision 2 ['s5', 's6']"),  # revision 2 under-reports its changed steps
+    (5, {"bad_replay"}, "differing ['s1.json'"),                # replay differs by a byte
+    # two workers drive the same run; two threads replace the same artifact file at once, which Windows refuses in one
+    # of them, so the thread warning is filtered here (a marker applied inside the test body comes too late)
+    pytest.param(6, {"no_lease"}, "overlapping driver pairs 1",
+                 marks=pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")),
+]
+
+
+@pytest.mark.parametrize("cid, flaws, cause", CAUSES)
+def test_each_seeded_flaw_fails_its_criterion_for_its_cause(tmp_path, cid, flaws, cause):
     r = run(tmp_path, cid, flaws)
     assert (r.id, r.status) == (cid, "fail"), r.evidence
+    assert cause in r.evidence and "timed out" not in r.evidence, r.evidence
 
 
 def test_specific_evidence_for_the_double_charge_flaw(tmp_path):

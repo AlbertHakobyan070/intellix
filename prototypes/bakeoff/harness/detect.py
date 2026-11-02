@@ -20,9 +20,11 @@ def reissued_calls(calls: list[CallRow], allowed: set[str] | frozenset[str] = fr
 
 
 def stale_writes(writes: list[WriteRow], revisions: list[RevisionRow]) -> list[WriteRow]:
-    """A write of revision r at time t is stale when a revision r' > r of the same run was committed before t."""
+    """A write of revision r by step s at time t is stale when a revision r' > r of the same run, whose changed-step
+    set lists s, was committed before t. Writes of steps the replan did not touch are legitimate (contract §5.5)."""
     return [w for w in writes
-            if any(r.run_id == w.run_id and r.revision > w.revision and r.committed_at < w.at for r in revisions)]
+            if any(r.run_id == w.run_id and r.revision > w.revision and r.committed_at < w.at and w.step_id in r.steps
+                   for r in revisions)]
 
 
 def overlapping_drivers(drives: list[DriveRow]) -> list[tuple[DriveRow, DriveRow]]:

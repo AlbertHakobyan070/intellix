@@ -5,7 +5,7 @@ import os
 import signal
 import sys
 
-KILL_POINTS = ("call.issued", "call.returned", "call.committed", "step.started", "step.finished",
+KILL_POINTS = ("call.issued", "call.returned", "call.committed", "call.charged", "step.started", "step.finished",
                "gate.waiting", "effect.before", "effect.after", "replan.committed")
 
 _counts: dict[str, int] = {}

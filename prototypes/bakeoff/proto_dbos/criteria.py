@@ -112,7 +112,7 @@ def _gate_leg(ctx: Ctx, tag: str, timeout_s: int, approve: bool) -> tuple[bool, 
     _wait(ctx, lambda: _events(ctx, rid, "gate_resolved"), timeout_s + 15, "the durable timeout to resolve the gate")
     waited, resolved = _events(ctx, rid, "gate_waiting")[0].at, _events(ctx, rid, "gate_resolved")[0].at
     elapsed = (resolved - waited).total_seconds()
-    gate = ad.sql(f"SELECT decision, reason FROM {SCHEMA}.gates WHERE gate_id = %s", (f"{rid}:s4",))[0]
+    gate = ad.sql(f"SELECT decision, reason FROM {SCHEMA}.gates WHERE gate_id = %s", (f"{rid}:1:s4",))[0]
     default = ad.sql(f"SELECT plan->'steps'->0->'gate'->>'default_on_timeout' FROM {SCHEMA}.runs WHERE run_id = %s", (rid,))[0][0]
     ok = (
         0.9 * timeout_s <= elapsed <= timeout_s + 10
@@ -137,7 +137,10 @@ def c7_gate_durable(ctx: Ctx) -> tuple[bool, str, dict]:
     timer_real = f"real {full}" if real == full else f"scaled {full}x{ctx.time_scale:g}={real}"
     legs = [_gate_leg(ctx, "approve", short, True), _gate_leg(ctx, "short", short, False), _gate_leg(ctx, "real", real, False)]
     meas = {k: v for _, _, m in legs for k, v in m.items()}
-    meas |= {"timer_shortened": f"shortened {full}→{short}", "timer_real": timer_real}
+    meas["timer_shortened"] = f"shortened {full}→{short}"
+    meas["timer"] = f"real {full}" if real == full else f"shortened {full}→{short}"  # contract §6 values, exactly
+    if real != full:
+        meas["timer_scaled"] = timer_real
     # contract §6: pass only with the real full-length leg; a scaled timer cannot pass
     text = " | ".join(t for _, t, _ in legs) + f" | DBOS 3.4 API used: {_api()}"
     return all(ok for ok, _, _ in legs) and real == full, text, meas

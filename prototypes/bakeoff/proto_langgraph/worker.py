@@ -11,7 +11,7 @@ import traceback
 
 from harness.recorder import PgRecorder
 
-from .kernel import SCHEMA, Kernel, connect, env_worker, saver_url
+from .kernel import SCHEMA, Fenced, Kernel, connect, env_worker, saver_url
 
 POLL_S = 0.2
 
@@ -21,9 +21,15 @@ async def _claimed(k: Kernel, graph, run_id: str, wake: int) -> None:
         if not lock.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (run_id,)).fetchone()[0]:
             return  # another worker drives this run
         try:
+            # the lock connection can drop silently: every call/charge/write/effect re-checks this epoch (kernel._fence)
+            k.epochs[run_id] = lock.execute(f"UPDATE {SCHEMA}.runs SET driver_epoch = driver_epoch + 1 WHERE run_id = %s "
+                                            "RETURNING driver_epoch", (run_id,)).fetchone()[0]
             with k.rec.drive(run_id, k.wid):
                 try:
                     status = await k.drive(graph, run_id)
+                except Fenced:
+                    traceback.print_exc()
+                    return  # another worker owns the run now: leave its status alone
                 except Exception:
                     traceback.print_exc()
                     status = "failed"

@@ -12,6 +12,7 @@ Known cost: a superstep is a barrier, so a 900 s call blocks the dependents of e
 """
 from __future__ import annotations
 
+import json
 import os
 from decimal import Decimal
 from typing import Annotated, Any, TypedDict
@@ -26,11 +27,19 @@ CALL_USD = Decimal("0.010000")
 DDL = f"""
 CREATE SCHEMA IF NOT EXISTS {SCHEMA};
 CREATE TABLE IF NOT EXISTS {SCHEMA}.runs (run_id text PRIMARY KEY, plan jsonb NOT NULL, revision int NOT NULL DEFAULT 1,
-    status text NOT NULL DEFAULT 'running', wake int NOT NULL DEFAULT 0);
+    status text NOT NULL DEFAULT 'running', wake int NOT NULL DEFAULT 0, driver_epoch int NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS {SCHEMA}.decisions (run_id text NOT NULL, step_id text NOT NULL, decision text NOT NULL,
     PRIMARY KEY (run_id, step_id));
-CREATE TABLE IF NOT EXISTS {SCHEMA}.once (key text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS {SCHEMA}.once (key text PRIMARY KEY, response jsonb);
+CREATE TABLE IF NOT EXISTS {SCHEMA}.revisions (run_id text NOT NULL, revision int NOT NULL, steps text[] NOT NULL,
+    PRIMARY KEY (run_id, revision));
+ALTER TABLE {SCHEMA}.runs ADD COLUMN IF NOT EXISTS driver_epoch int NOT NULL DEFAULT 0;
+ALTER TABLE {SCHEMA}.once ADD COLUMN IF NOT EXISTS response jsonb;
 """
+
+
+class Fenced(RuntimeError):
+    """This worker no longer owns the run (another worker claimed a newer driver_epoch): abort the drive, change nothing."""
 
 
 def connect(url: str):
@@ -118,6 +127,7 @@ def route(state: State) -> list | str:
 class Kernel:
     def __init__(self, url: str, recorder: Any, worker_id: str, time_scale: float):
         self.url, self.rec, self.wid = url, recorder, worker_id
+        self.epochs: dict[str, int] = {}  # run_id -> driver_epoch this worker claimed (set by the worker before drive)
         self.driver = FakeDriver(Plan(plan_id="", gate_timeout_s=0, steps=[]), recorder, worker_id=worker_id,
                                  time_scale=time_scale)
 
@@ -147,6 +157,10 @@ class Kernel:
                     d.pop(sid, None)
                 committed = {k: v for k, v in committed.items() if not k.startswith(f"{run_id}:{sid}:")}
             kill.point("replan.committed")
+        for s in plan.steps:  # a full call set without `done` was fenced as stale (a later replan may have reverted it): redo
+            if not s.effect and s.calls and len(results.get(s.id, {})) >= len(s.calls) and s.id not in done:
+                results.pop(s.id)
+                committed = {k: v for k, v in committed.items() if not k.startswith(f"{run_id}:{s.id}:")}
         for sid, rs in results.items():  # results that are in a checkpoint now: this is "call.committed"
             for seq in sorted(rs, key=int):
                 key = call_key(run_id, sid, int(seq))
@@ -168,11 +182,20 @@ class Kernel:
                                                             (("results", results), ("done", done), ("gates", gates),
                                                              ("committed", committed))}}
 
+    def _fence(self, c: Any, run_id: str) -> tuple[int, dict]:
+        """Inside a transaction: the run row must still carry our driver_epoch (a claim by another worker bumps it)."""
+        epoch, revision, plan = c.execute(f"SELECT driver_epoch, revision, plan FROM {SCHEMA}.runs WHERE run_id = %s FOR SHARE",
+                                          (run_id,)).fetchone()
+        if epoch != self.epochs[run_id]:
+            raise Fenced(f"{run_id}: driver_epoch {epoch} != ours {self.epochs[run_id]}")
+        return revision, plan
+
     async def execute_step(self, p: dict) -> dict:
         run_id, step, wid = p["run_id"], p["step"], self.wid
         if "effect_key" in p:  # at most once: the `once` row and the effect row share one transaction
             kill.point("effect.before")
             with connect(self.url) as c, c.transaction():
+                self._fence(c, run_id)
                 if self._once(c, f"effect:{p['effect_key']}"):
                     self.rec.effect(run_id, p["effect_key"], wid, conn=c)
             kill.point("effect.after")
@@ -181,18 +204,28 @@ class Kernel:
         if seq == 1:
             self.rec.step_event(run_id, step, 1, "started", wid)
             kill.point("step.started")
-        kill.point("call.issued")  # FakeDriver records the issue itself, so this fires just before it
-        resp = await self.driver.acall(run_id, step, seq, input_digests=p["inputs"])
-        kill.point("call.returned")
+        ckey = charge_once_key(p["revision"], key)  # per revision: re-issued calls after a replan are charged
         with connect(self.url) as c, c.transaction():
-            if self._once(c, charge_once_key(p["revision"], key)):  # per revision: re-issued calls after a replan are charged
-                self.rec.charge(run_id, key, CALL_USD, wid, conn=c)
+            self._fence(c, run_id)
+            resp = self._stored(c, ckey)  # paid for already (worker died before its checkpoint): never call again
+        if resp is None:
+            kill.point("call.issued")  # FakeDriver records the issue itself, so this fires just before it
+            resp = await self.driver.acall(run_id, step, seq, input_digests=p["inputs"])
+            kill.point("call.returned")
+            with connect(self.url) as c, c.transaction():
+                self._fence(c, run_id)
+                if self._once(c, ckey, resp):  # the response is stored with the charge
+                    self.rec.charge(run_id, key, CALL_USD, wid, conn=c)
+                else:
+                    resp = self._stored(c, ckey)
         out: dict = {"results": {step: {str(seq): resp}}}
         if p["last"]:
             data = artifact_bytes(step, p["inputs"], [*p["prior"], resp])
             with connect(self.url) as c, c.transaction():  # fence: a replan holds the row lock while it bumps the revision
-                (current,) = c.execute(f"SELECT revision FROM {SCHEMA}.runs WHERE run_id = %s FOR SHARE", (run_id,)).fetchone()
-                if current != p["revision"]:
+                self._fence(c, run_id)
+                # stale only if a revision committed after this attempt's changed this step (the revisions table, not a plan diff)
+                if c.execute(f"SELECT EXISTS (SELECT 1 FROM {SCHEMA}.revisions WHERE run_id = %s AND revision > %s "
+                             "AND %s = ANY(steps))", (run_id, p["revision"], step)).fetchone()[0]:
                     return out  # stale: schedule will drop this step's results
                 sha = self.rec.write_artifact(run_id, p["revision"], step, 1, f"{step}.json", data, wid, conn=c)
             self.rec.step_event(run_id, step, 1, "finished", wid)
@@ -201,8 +234,14 @@ class Kernel:
         return out
 
     @staticmethod
-    def _once(conn: Any, key: str) -> bool:
-        return conn.execute(f"INSERT INTO {SCHEMA}.once (key) VALUES (%s) ON CONFLICT DO NOTHING", (key,)).rowcount == 1
+    def _once(conn: Any, key: str, response: dict | None = None) -> bool:
+        return conn.execute(f"INSERT INTO {SCHEMA}.once (key, response) VALUES (%s, %s::jsonb) ON CONFLICT DO NOTHING",
+                            (key, None if response is None else json.dumps(response))).rowcount == 1
+
+    @staticmethod
+    def _stored(conn: Any, key: str) -> dict | None:
+        row = conn.execute(f"SELECT response FROM {SCHEMA}.once WHERE key = %s", (key,)).fetchone()
+        return None if row is None else row[0]
 
     async def drive(self, graph: Any, run_id: str) -> str:
         """Run the thread until the graph ends; returns the status the run is left in."""

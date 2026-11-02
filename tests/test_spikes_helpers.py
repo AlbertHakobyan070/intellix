@@ -22,9 +22,7 @@ def test_median_and_p95():
 def test_table_aligns_columns():
     out = c.table(["a", "bb"], [["x", 1], ["longer", 22]]).splitlines()
     assert out[0].split() == ["a", "bb"]
-    assert out[1].split() == ["-", "--"] or set(out[1].replace(" ", "")) == {"-"}
-    assert out[3].startswith("longer")
-    assert len(out) == 4
+    assert out == ["a       bb", "------  --", "x       1", "longer  22"]  # exact: a misaligned column fails
 
 
 def test_parse_docker_version():

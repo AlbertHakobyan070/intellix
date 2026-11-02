@@ -67,9 +67,24 @@ def _docker() -> DoctorCheck:
     return DoctorCheck("docker", "ok", f"server {ver}")
 
 
+def _db_host_port(url: str) -> tuple[str | None, int]:
+    """(host, port) of a postgres URL, or (None, 0) if malformed. The password may hold unescaped '/', '?', '#', '@':
+    the userinfo ends at the *last* '@' of the authority-ish text, so it can never be mistaken for host or port."""
+    _, sep, rest = url.partition("://")
+    if not sep:
+        return None, 0
+    head = rest.rsplit("@", 1)[-1] if "@" in rest else rest
+    try:
+        u = urlsplit("//" + head)
+        return u.hostname or "127.0.0.1", u.port or 5432
+    except ValueError:
+        return None, 0
+
+
 def _postgres() -> DoctorCheck:
-    u = urlsplit(os.environ.get("DSA_DB_ADMIN_URL") or _DEFAULT_DB)
-    host, port = u.hostname or "127.0.0.1", u.port or 5432  # never echo the URL: it holds the password
+    host, port = _db_host_port(os.environ.get("DSA_DB_ADMIN_URL") or _DEFAULT_DB)
+    if host is None:  # never echo the URL or any part of it: it holds the password
+        return DoctorCheck("postgres", "fail", "DSA_DB_ADMIN_URL is malformed (percent-encode '/?#@' in the password)")
     try:
         socket.create_connection((host, port), timeout=3).close()
     except OSError as e:

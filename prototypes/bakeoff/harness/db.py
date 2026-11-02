@@ -47,3 +47,17 @@ def reset(admin_url: str) -> tuple[str, str]:
     with psycopg.connect(bakeoff_url, autocommit=True) as conn:
         conn.execute(DDL)
     return bakeoff_url, database_url(admin_url, DBOS_SYS_DB)
+
+
+def cancel_pending(sys_url: str) -> int:
+    """Cancel every PENDING/ENQUEUED DBOS workflow left in the system database; returns how many.
+
+    Run after each criterion: a DBOS worker's reaper recovers the work of any dead executor, so a failed criterion's
+    leftovers would otherwise be driven (and counted) inside the next criterion. No-op while DBOS has no tables yet."""
+    import psycopg
+
+    with psycopg.connect(sys_url, autocommit=True) as c:
+        if c.execute("SELECT to_regclass('dbos.workflow_status')").fetchone()[0] is None:
+            return 0
+        return c.execute("UPDATE dbos.workflow_status SET status = 'CANCELLED' "
+                         "WHERE status IN ('PENDING', 'ENQUEUED')").rowcount

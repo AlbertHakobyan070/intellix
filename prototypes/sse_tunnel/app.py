@@ -16,6 +16,7 @@ from aiohttp import web
 
 HERE = Path(__file__).parent
 PORT = 8795
+MAX_BODY = 2048  # bytes per /report; the real payload is ~200
 REPORT_FIELDS = {"client": str, "duration_s": (int, float), "received": int, "gaps": int,
                  "max_gap_s": (int, float), "reconnects": int, "visibility_changes": int}
 
@@ -42,7 +43,20 @@ async def stream(request: web.Request) -> web.StreamResponse:
     if not _authorized(request):
         return web.Response(status=401, text="unauthorized")
     app = request.app
+    counters = app["counters"]
+    if counters["streams"] >= app["max_streams"]:
+        return web.Response(status=429, text="too many open streams")
     tick, hb, window, start = app["tick_s"], app["hb_s"], app["window"], app["start"]
+
+    counters["streams"] += 1
+    try:
+        return await _serve(request, tick, hb, window, start)
+    finally:
+        counters["streams"] -= 1
+
+
+async def _serve(request: web.Request, tick: float, hb: float, window: int, start: float) -> web.StreamResponse:
+    app = request.app
 
     def latest() -> int:  # highest tick n produced so far; ticks are a function of the clock, so replay is free
         return int((time.monotonic() - start) / tick)
@@ -91,6 +105,9 @@ async def report(request: web.Request) -> web.Response:
     ):
         return web.Response(status=400, text=f"body needs fields {sorted(REPORT_FIELDS)}")
     line = json.dumps({k: body[k] for k in REPORT_FIELDS} | {"received_at": _ts(time.time())})
+    if request.app["counters"]["reports"] >= request.app["max_reports"]:
+        return web.Response(status=429, text="report cap reached")
+    request.app["counters"]["reports"] += 1
     path: Path = request.app["reports"]
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
@@ -99,12 +116,16 @@ async def report(request: web.Request) -> web.Response:
 
 
 def create_app(token: str, *, tick_s: float = 1.0, hb_s: float = 15.0, window: int = 3600,
-               reports: Path | None = None) -> web.Application:
+               reports: Path | None = None, max_reports: int = 2000, max_streams: int = 8) -> web.Application:
     if not token:
         raise ValueError("DSA_SSE_SPIKE_TOKEN is required")
-    app = web.Application()
+    app = web.Application(client_max_size=MAX_BODY)
+    path = reports or HERE / "results" / "reports.jsonl"
     app.update(token=token, tick_s=tick_s, hb_s=hb_s, window=window, start=time.monotonic(), wall0=time.time(),
-               reports=reports or HERE / "results" / "reports.jsonl")
+               reports=path, max_reports=max_reports, max_streams=max_streams,
+               # one mutable dict, set before startup: aiohttp deprecates reassigning keys on a started app
+               counters={"streams": 0,
+                         "reports": len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0})
     app.add_routes([web.get("/healthz", healthz), web.get("/", index), web.get("/stream", stream),
                     web.post("/report", report), web.static("/static", HERE / "static")])
     return app

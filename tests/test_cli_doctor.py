@@ -81,3 +81,24 @@ def test_ci_ruff_paths_exist():
     line = next(x for x in (root / ".github/workflows/ci.yml").read_text().splitlines() if "ruff check" in x)
     paths = line.split("ruff check", 1)[1].split()
     assert paths and all((root / p).exists() for p in paths), paths
+
+
+def test_password_with_url_delimiters_never_leaks(monkeypatch):
+    # review #25: '4321/Xy' used to parse as host dsa_admin, port 4321; 'ab/cd' made u.port raise
+    for pw in ("4321/Xy", "ab/cd", "a?b#c", "p@ss", "9999"):
+        monkeypatch.setenv("DSA_DB_ADMIN_URL", f"postgresql://dsa_admin:{pw}@dbhost:5433/postgres")
+        seen = _pg(monkeypatch)
+        c = cli.run_checks(["postgres"])[0]
+        assert c.status == "ok" and seen == [("dbhost", 5433)], pw
+        assert pw not in c.detail and "dsa_admin" not in c.detail
+        _pg(monkeypatch, ok=False)
+        c = cli.run_checks(["postgres"])[0]
+        assert c.detail.startswith("dbhost:5433") and pw not in c.detail
+
+
+def test_malformed_url_prints_fixed_message(monkeypatch):
+    _pg(monkeypatch)
+    for url in ("postgresql://u:secret123@h:notaport/db", "u:secret123@h", "postgresql://u:secret123@h:99999999/db"):
+        monkeypatch.setenv("DSA_DB_ADMIN_URL", url)
+        c = cli.run_checks(["postgres"])[0]
+        assert c.status == "fail" and "malformed" in c.detail and "secret123" not in c.detail, url
