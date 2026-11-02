@@ -65,7 +65,7 @@ flowchart LR
 | Item | Why | How |
 |---|---|---|
 | Windows 11 + **WSL2** | the Linux VM | `wsl --install`, `wsl --update` |
-| **Docker** — option A: **Docker Desktop** (WSL2 backend) | containers | Settings → Resources → Advanced → **Disk image location** = `A:\DS_Agents\runtime\docker-data` (moves every volume to `A:`; a global setting, ADR-0002) |
+| **Docker** — option A: **Docker Desktop** (WSL2 backend) | containers | Settings → Resources → Advanced → **Disk image location** = `A:\DS_Agents\runtime\docker-data` (moves every volume to `A:`; a global setting, ADR-0002). On hold: [ADR-0009](adr/0009-docker-disk-image-location.md) (on the owner's PC `A:` is a hard disk and the image already sits on the NVMe `G:`) |
 | **Docker** — option B: **Docker Engine in a WSL2 distro** | unattended reboots without signing in | `wsl --import ds-agents A:\DS_Agents\runtime\wsl <ubuntu rootfs>`; enable systemd in `/etc/wsl.conf`; install Docker Engine CE; Task Scheduler "At startup" runs `wsl -d ds-agents --exec systemctl start docker` |
 | `.wslconfig` | memory for kernels | `[wsl2] memory=<cap>GB processors=8`, then `[experimental] autoMemoryReclaim=gradual` (a separate section); the cap is set by the rule in ADR-0006; `sandboxd` admits a kernel only if its profile's memory is free |
 | **NVIDIA driver + WSL CUDA** (optional) | `ds-py-gpu` kernels | `docker run --gpus all nvidia/cuda:… nvidia-smi` must work |

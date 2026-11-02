@@ -27,6 +27,11 @@ Host load during the runs is unmeasured (other agents and a bake-off container w
 than NTFS's (small files 143-226 s across repetitions). Treat absolute numbers as a baseline for this workload only;
 the ratios are the signal.
 
+Disk note (2026-11-03, ADR-0009): the two targets sat on different disks. The ext4 volume lives in Docker Desktop's disk
+image on `G:` (NVMe SSD); the NTFS bind mount was on `A:` (`ntfs_dir` in the JSON; a Storage Space on one HDD). Each
+ratio therefore measures filesystem and disk together, not ext4 alone. The decision below holds while the image stays
+on `G:`; if ADR-0009 moves it to `A:`, re-measure there.
+
 CONSENSUS D4, `docs/TRD.md`, `docs/contracts/M0.md` and `docs/IMPLEMENTATION_PLAN.md` set no commit-time budget
 (no seconds, MB/s or files/s target for CAS commits). So no budget is missed.
 

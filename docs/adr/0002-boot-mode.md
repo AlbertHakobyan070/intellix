@@ -24,14 +24,16 @@ Decision rule (from the spike report), applied to `modes.<mode>.boot_to_healthy_
 Do the Docker Desktop mode first, then the WSL2 mode. Each needs a reboot with nobody touching the machine (mode 1 signs in automatically; mode 2 does not sign in). The stack must start on its own.
 
 Mode 1, `docker-desktop` (option A, TELEGRAM_PC_LINK §2):
-1. Docker Desktop: Settings > Resources > Advanced > Disk image location = `A:\DS_Agents\runtime\docker-data`; apply.
+1. Docker Desktop's disk image: on hold (ADR-0009). Leave it where it is, `G:\DockerData\DockerDesktopWSL` (NVMe);
+   `A:` is a hard disk (read 2026-11-03). Move it to `A:\DS_Agents\runtime\docker-data` only if ADR-0009 picks option 2.
 2. Enable Windows auto sign-in and "Start Docker Desktop when you sign in" (TELEGRAM_PC_LINK §6). Stack: `docker compose up -d`.
 3. Reboot. Do not click anything. Wait until `docker compose ps` shows `postgres` healthy (check from another device or after the wait).
 4. From `A:\DS_Agents\app`: `uv run python scripts/spikes/boot.py --mode docker-desktop --json`
 
 Mode 2, `wsl2-engine` (option B, TELEGRAM_PC_LINK §2):
 1. Quit Docker Desktop and disable its autostart. Disable Windows auto sign-in (enabled in Mode 1 step 2), so the Mode 2 reboot stays at the sign-in screen. For setting up the distro, follow TELEGRAM_PC_LINK §2 row B:
-   `wsl --import ds-agents A:\DS_Agents\runtime\wsl <ubuntu rootfs>`, enable systemd in `/etc/wsl.conf`, install Docker Engine CE
+   `wsl --import ds-agents <dir> <ubuntu rootfs>`, with `<dir>` on the disk that holds Mode 1's image (`G:` while
+   ADR-0009 is open; the documented `A:\DS_Agents\runtime\wsl` is on the hard disk), enable systemd in `/etc/wsl.conf`, install Docker Engine CE
    (see Docker docs for the install), and a Task Scheduler "At startup" task running `wsl -d ds-agents --exec systemctl start docker`.
    Also now, before the stack runs: make dockerd in the distro listen on `127.0.0.1:2375` as well as the unix socket. Add a
    systemd drop-in (`systemctl edit docker`) that sets `ExecStart=` empty and then
@@ -68,7 +70,7 @@ guarantee is touched.
 ## Alternatives considered
 | Option | Result |
 |---|---|
-| Docker Desktop, data under `A:\DS_Agents\runtime\docker-data` | not measured |
+| Docker Desktop, disk image on `G:` (location: ADR-0009) | not measured |
 | WSL2 Docker Engine distro | not measured |
 
 ## Follow-ups
