@@ -30,6 +30,16 @@ workflow `wf_4db71644-b8f` (script `m0-review-fixes`, 5 disjoint packages A-E, a
 running. After it: commit, then re-run BOTH bake-offs at time_scale 1.0 on a fresh throwaway project (DBOS incl. a new
 24 h c7); `m03final`'s c7 is kept only as a supplementary early signal on the DBOS durable timer (old code).
 
+Update ~03:40Z: fixes committed `dcaa06c` (38/40 verified; #26 open; .env Read-deny regression found and fixed by the
+orchestrator with tests). Hermetic suite: 1 expected failure (stale LangGraph LOC record, cleared by the re-run). CAS full
+run committed `b44cd00`. Tearing down `m03dbos` was denied by the auto-mode classifier: leave it running (supplementary).
+Clean re-run on fixed code, scratchpad scripts `m0rerun.sh` / `m0rerun-full.sh`:
+- `m0rr-lg`: LangGraph c1-c6 -> `var/bakeoff-results/langgraph.json` (~80 min)
+- `m0rr-dbosfast`: DBOS c1-6,8-11 preview -> `var/bakeoff-results/dbos_no-c7.preview.json` (~90 min)
+- `m0rr-dbos`: DBOS c1-c11 authoritative, incl. 24 h c7 -> `var/bakeoff-results-full/dbos.json` (~25 h)
+Copy result JSONs + logs into `prototypes/bakeoff/results/` when done, then `decide()`.
+ADR-0002..0006 workflow `wf_c17c3887-89d` running (writer + trace verifier per ADR).
+
 Old note (pre-review): D1 outcome hinges only on c7: pass -> `decide()` = dbos (clear-cut, no panel); fail -> undecided -> `adr-panel`.
 
 Do not run anything against `m03dbos`'s postgres: `harness.run` calls `db.reset()` and would wipe c7.
