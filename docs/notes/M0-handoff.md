@@ -24,7 +24,13 @@ Done since: `m0verify` re-run (commit `90cd127`): LangGraph c1/c2 fail again, c3
 pass (`results/dbos_c8-11.preview.json`). WSL memory postgres/noetrix states measured (`7f60852`). Noetrix
 `allowed_hosts` edited by the owner but Noetrix not yet restarted (probe still 400).
 
-D1 outcome hinges only on c7: pass -> `decide()` = dbos (clear-cut, no panel); fail -> undecided -> `adr-panel`.
+`review-milestone` done (`e542c0e`, `docs/reviews/M0-review.md`): 40 verified findings, 21 major, incl. bugs in both
+prototypes and the c4 detector, and an unfalsifiable DBOS c6. So every bake-off result so far measures buggy code. Fix
+workflow `wf_4db71644-b8f` (script `m0-review-fixes`, 5 disjoint packages A-E, adversarial re-verify, whole suite) is
+running. After it: commit, then re-run BOTH bake-offs at time_scale 1.0 on a fresh throwaway project (DBOS incl. a new
+24 h c7); `m03final`'s c7 is kept only as a supplementary early signal on the DBOS durable timer (old code).
+
+Old note (pre-review): D1 outcome hinges only on c7: pass -> `decide()` = dbos (clear-cut, no panel); fail -> undecided -> `adr-panel`.
 
 Do not run anything against `m03dbos`'s postgres: `harness.run` calls `db.reset()` and would wipe c7.
 When `m03final` exits: `docker compose -p m03dbos down -v` (both are throwaway).
