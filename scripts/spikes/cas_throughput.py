@@ -66,7 +66,7 @@ def main() -> int:
             names.append(cname)
             p = c.run(["docker", "run", "--rm", "--name", cname, "-v", mount,
                        IMAGE, "python", "-c", BENCH, path, str(args.reps), str(args.big_mb),
-                       str(args.small)], timeout=3600)
+                       str(args.small)], timeout=3600 * args.reps)  # NTFS needs ~30 min per full-size rep
             if p.returncode:
                 raise RuntimeError(f"{label}: {p.stderr.strip()[:300]}")
             results[label] = summarize(json.loads(p.stdout.strip().splitlines()[-1]), args.big_mb, args.small)

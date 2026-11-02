@@ -1,0 +1,40 @@
+21:18:17 [ WARNING] (dbos:_core.py:900) Workflow dbos-c4-14626f1b:1:s5:1 is no longer owned by this execution. Waiting for the owner's recorded outcome
+21:18:17 [   ERROR] (dbos:_core.py:1203) Exception encountered in background workflow:
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/dbos/_core.py", line 1196, in _execute_workflow_wthread
+    return Immediate[R](
+           ^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/dbos/_outcome.py", line 213, in __call__
+    return self._func()
+           ^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/dbos/_outcome.py", line 133, in <lambda>
+    return Immediate(lambda: resolve_deferred(next(self._func)))
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/dbos/_outcome.py", line 70, in resolve_deferred
+    return cast(R, value.resolve())
+                   ^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/dbos/_outcome.py", line 60, in resolve
+    return self._sync_resolve()
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/dbos/_core.py", line 170, in wait
+    return dbos._sys_db.await_workflow_result(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/dbos/_sys_db.py", line 2762, in await_workflow_result
+    result = self.check_workflow_result(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/dbos/_sys_db.py", line 2749, in check_workflow_result
+    raise DBOSAwaitedWorkflowCancelledError(workflow_id)
+dbos._error.DBOSAwaitedWorkflowCancelledError: DBOS Error 13: Awaited workflow dbos-c4-14626f1b:1:s5:1 was cancelled
+
+== result ==
+{
+  "id": 4,
+  "name": "replan_no_stale",
+  "status": "pass",
+  "evidence": "replan returned revision 2 (want 2); stale writes []; revision-2 writes 3",
+  "measurements": {
+    "stale_writes": 0,
+    "revision_2_writes": 3
+  },
+  "log": null
+}

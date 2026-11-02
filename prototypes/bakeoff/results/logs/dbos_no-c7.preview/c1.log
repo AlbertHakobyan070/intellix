@@ -1,0 +1,12 @@
+
+== result ==
+{
+  "id": 1,
+  "name": "dependent_starts",
+  "status": "pass",
+  "evidence": "s3 started 1.103s after s1 finished (limit 5s); s2 was still running at that moment",
+  "measurements": {
+    "lag_s": 1.103356
+  },
+  "log": null
+}

@@ -15,7 +15,7 @@
 
 ## Overview
 
-A request becomes a **run**. The `intake` agent classifies its tier (T0–T3). For T1, the compiler builds a plan from one cookbook step; for T2/T3, the `planner` selects cookbooks and parameters and the compiler expands them. Every plan is an immutable, digested **plan revision** that passes a gate (automatically within policy). A pure **`schedule(plan, state)`** decides which steps start. Each step runs as a durable workflow on the **run substrate** (DBOS Transact, plan A), and every LLM and tool call inside it is a durable, recorded call. Agents act through allow-listed tools. Compute runs in per-project **kernels** behind `sandboxd`. Steps exchange **artifacts**, identified by sha256. The `critic` reviews the plan, the results and the grounding. The `reporter` writes the deliverables, which are published to the owner's workspace. Every state change is an **event** in Postgres, pushed to Telegram cards and the Mini App.
+A request becomes a **run**. The `intake` agent classifies its tier (T0–T3). For T1, the compiler builds a plan from one cookbook step; for T2/T3, the `planner` selects cookbooks and parameters and the compiler expands them. Every plan is an immutable, digested **plan revision** that passes a gate (automatically within policy). A pure **`schedule(plan, state)`** decides which steps start. Each step runs as a durable workflow on the **run substrate** (the in-house reconciler, plan A per ADR-0001, proposed), and every LLM and tool call inside it is a durable, recorded call. Agents act through allow-listed tools. Compute runs in per-project **kernels** behind `sandboxd`. Steps exchange **artifacts**, identified by sha256. The `critic` reviews the plan, the results and the grounding. The `reporter` writes the deliverables, which are published to the owner's workspace. Every state change is an **event** in Postgres, pushed to Telegram cards and the Mini App.
 
 ```mermaid
 flowchart LR
@@ -277,7 +277,7 @@ CREATE TABLE core.step_attempts (
     step_key       text NOT NULL CHECK (step_key ~ '^[0-9a-f]{64}$'),
     status         text NOT NULL CHECK (status IN ('ready', 'running', 'waiting_gate', 'succeeded', 'degraded',
                                                    'failed', 'skipped', 'cancelled')),
-    substrate_ref  text NOT NULL,                           -- DBOS workflow id "<run>:<rev>:<step>:<attempt>"
+    substrate_ref  text NOT NULL,                           -- key "<run>:<rev>:<step>:<attempt>" (reconciler; DBOS workflow id under plan B)
     resource       text NOT NULL,                           -- interactive | batch | gpu | argus
     outputs        jsonb NOT NULL DEFAULT '[]'::jsonb,      -- [{name, alias, sha256}]
     checks         jsonb NOT NULL DEFAULT '[]'::jsonb,      -- [{id, status, detail}]
@@ -502,7 +502,7 @@ CREATE TABLE core.evidence_index (bundle_sha256 text NOT NULL, item_id text NOT 
     conflict_group text, locator jsonb NOT NULL, PRIMARY KEY (bundle_sha256, item_id));   -- M6
 ```
 
-The **reconciler fallback** (see [Run substrate](#run-substrate)) adds `core.leases(run_id PK, owner text, epoch bigint, expires_at timestamptz)`. That table exists only if ADR-0001 selects the fallback.
+The **reconciler** (plan A per ADR-0001, proposed; see [Run substrate](#run-substrate)) adds `core.runs.driver_epoch bigint NOT NULL DEFAULT 0` and a `core.journal` status `issued | ok`; the run lease is a session advisory lock, so there is no `core.leases` table. `dsa_dbos_sys` exists only if plan B is invoked.
 
 ## Plan IR
 
@@ -782,7 +782,7 @@ Action = (StartStep | CancelAttempt | OpenGate | MarkSucceeded | MarkSkipped | M
 
 ## Run substrate
 
-`src/ds_agents/engine/substrate.py` defines the interface. Plan A (DBOS) is `substrate_dbos.py`; the fallback is `substrate_reconciler.py`. ADR-0001 records which one ships. The M0 bake-off rules are in CONSENSUS D1.
+`src/ds_agents/engine/substrate.py` defines the interface. **ADR-0001 (Proposed - pending owner acceptance and the `results/reconciler.json` re-run) makes the in-house reconciler `substrate_reconciler.py` plan A** and DBOS with owner-addressed queues plan B (described, not built); the bake-off returned `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2). The M0 bake-off rules are in CONSENSUS D1.
 
 ```python
 class RunSubstrate(Protocol):
@@ -795,7 +795,7 @@ class RunSubstrate(Protocol):
     def durable_call(self, call_key: str, fn: Callable[[], T], *, kind: str, name: str, side_effect: SideEffect) -> T: ...
 ```
 
-**DBOS mapping** (plan A; `dbos` 3.4.x, MIT).
+**DBOS mapping** (plan B per ADR-0001; `dbos` 3.4.x, MIT). As measured in the bake-off this mapping fails c6 (shared resource-class queues let two executors drive one run). If plan B is ever invoked, the queues become per (resource class, executor) with a run-ownership epoch fence and `resume_workflow(..., queue_name=)` takeover, as ADR-0001 describes.
 
 | Concept | DBOS realisation |
 |---|---|
@@ -818,14 +818,16 @@ class RunSubstrate(Protocol):
 
 The pump is idempotent per command.
 
-**Reconciler fallback.** It has the same interface and semantics, without DBOS:
+**Reconciler** (plan A per ADR-0001). Same interface and semantics, without DBOS; one Postgres, no new dependency:
 
-- `core.leases` (60 s, heartbeat 15 s, `epoch` fencing, so every write carries `WHERE epoch = $epoch`);
-- a worker loop with `SKIP LOCKED`;
-- step attempts as asyncio tasks;
-- `durable_call` returns the recorded response when `core.journal` already holds `call_key` with status `ok`;
-- gates as rows that `wait_gate` polls under `NOTIFY gates`;
-- cancellation by bumping the epoch, checked at call boundaries.
+- run lease: `pg_try_advisory_lock(hashtextextended(run_id, 0))` on a dedicated session connection (keepalives, `statement_timeout`, 5 s probe; on probe failure cancel in-flight tasks, then `os._exit`), then `UPDATE core.runs SET driver_epoch = driver_epoch + 1`. Direct or session-pooled connections only (no transaction-pooling pgbouncer);
+- fence: every journal, ledger, artifact, gate, step and outbox transaction starts with `SELECT driver_epoch … FOR SHARE` and raises `Fenced` (+ `run.fenced` event) on mismatch;
+- driver: one asyncio loop per leased run; `schedule()` re-runs on every completion, gate decision, replan or cancel; step attempts are asyncio tasks (no superstep barrier);
+- `durable_call` in three phases: fenced lookup (`ok` → recorded response) / insert `issued`; the call outside any transaction; fenced commit of response + `ok` + ledger charge. Re-issuing an `issued` row after a crash emits `call.reissued_uncommitted`;
+- gates as rows with `deadline_at` from the database clock, awaited under `NOTIFY gates` or the earliest deadline; recomputed after a crash;
+- resource classes as global advisory-lock slots (`interactive` 1, `batch` 3, `gpu` 1, `argus` 1), emitting `step.queued` while waiting;
+- cancellation checked at call boundaries and before every fenced write; drive spans identified as `worker@host:pid:epoch`;
+- `substrate_ref` is the plain key `"<run>:<rev>:<step>:<attempt>"`.
 
 **LangGraph prototype** (bake-off only, `prototypes/bakeoff/proto_langgraph/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It is deleted after ADR-0001 unless it wins.
 
@@ -1376,7 +1378,7 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 |---|---|---|
 | Python | 3.12 (`>=3.12,<3.13`) | `pyproject.toml` |
 | PostgreSQL + pgvector | `pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8` | Docker Hub tag list, updated 2026-10-31 |
-| DBOS Transact | `dbos>=3.4,<4` | PyPI 3.4.0, MIT, Python ≥ 3.10; needs `psycopg[binary]>=3.1`, `sqlalchemy[asyncio]>=2.0.43` |
+| DBOS Transact (bake-off and plan B only, ADR-0001) | `dbos>=3.4,<4` | PyPI 3.4.0, MIT, Python ≥ 3.10; needs `psycopg[binary]>=3.1`, `sqlalchemy[asyncio]>=2.0.43` |
 | psycopg | `psycopg[binary,pool]>=3.2,<4` | `langgraph-checkpoint-postgres` 3.2.0 requires ≥ 3.2; DBOS ≥ 3.1 |
 | python-telegram-bot | `python-telegram-bot[ext]>=22.8,<23` | PyPI 22.8 (Bot API 10.0); Telegram Bot API 10.3 (2026-08-24) |
 | aiohttp | `>=3.14,<4` | ARGUS v4 Appendix B (3.14.5, checked 2026-10-18) |
@@ -1387,7 +1389,7 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 
 These are decided by measurement (CONSENSUS §6), not by this document:
 
-- ADR-0001 (proposed): run substrate. Undecided: `dbos.json` is missing, so `decide()` cannot run; LangGraph fails criteria 1 and 2. Complete the DBOS run, then apply `decide()` verbatim (adr-panel if undecided).
+- ADR-0001 (Proposed - pending owner acceptance): `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2); the in-house reconciler is plan A, DBOS with owner-addressed queues plan B. Accepted only after `prototypes/bakeoff/results/reconciler.json` passes 1-9 and 11 (plus the lease-kill c6 scenario) at time_scale 1.0 and the owner signs off.
 - ADR-0002 (proposed): boot mode. Open: the two reboot measurements are not done.
 - ADR-0003 (proposed): artifact primary copies. CAS on an ext4 named volume (7.7x blobs, 28x small files vs NTFS); NTFS for exports only. Full-size run on ext4 owed.
 - ADR-0004 (proposed): host services from containers. `host.docker.internal` works for ARGUS and FreeLLMAPI; Noetrix re-measure open. `volume-subpath` works.

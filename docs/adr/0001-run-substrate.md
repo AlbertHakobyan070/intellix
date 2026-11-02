@@ -1,54 +1,195 @@
-# ADR-0001: Run substrate
+# ADR-0001: Run substrate (CONSENSUS D1): the in-house reconciler; DBOS with owner-addressed queues as plan B
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | **Proposed - pending owner acceptance** (the M0 plan requires the owner to read and accept ADR-0001; the workflow asked for "Accepted", which this ADR cannot claim before the owner signs off and before the confirming re-run below passes) |
 | Date | 2026-11-02 |
-| Decides | CONSENSUS D1 (run substrate, M0 bake-off) |
+| Decides | CONSENSUS D1 (run substrate), after the M0 bake-off returned `decide() = undecided` |
+| Amends | D1's selection rule: the reconciler is chosen although its trigger ("neither passes 3 and 6") did not fire |
+| Depends on DBOS c7? | **No.** `var/bakeoff-results-full/dbos.json` (still pending; the directory holds only `logs/`) matters only if plan B is invoked |
 
 ## Context
-CONSENSUS D1 settles the substrate by a bake-off of DBOS Transact against a LangGraph kernel on one 7-step plan
-(`prototypes/bakeoff/plan.yaml`), judged by `harness.results.decide(dbos, langgraph)`.
 
-Evidence on disk:
-- `prototypes/bakeoff/results/langgraph.json` (committed, time_scale 1.0, 313 LOC).
-- `prototypes/bakeoff/results/dbos.json` does **not exist**. Only per-criterion logs exist for DBOS:
-  `prototypes/bakeoff/results/logs/dbos/c1.log` to `c6.log` (all pass); `c7.log` is empty and there is no log for 8-11.
+D1 settles the substrate with a bake-off on one 7-step plan, judged by `harness.results.decide(dbos, langgraph)`
+(`prototypes/bakeoff/harness/results.py`): DBOS if it passes 1-8 and 10; else LangGraph if it passes 1-6 and its LOC
+is at most 1.25 x DBOS's; else the reconciler if neither passes both 3 and 6; else `undecided`.
 
-Criterion table (1-6 are the scripted tests; 7-11 are DBOS-only):
+Evidence (fixed code, commit 70debb2, `time_scale` 1.0, Postgres and runner image digests recorded in both files):
 
-| # | Criterion | DBOS (logs) | LangGraph (json) |
+| # | Criterion | DBOS 3.4.0, 588 LOC (`results/dbos_no-c7.preview.json`) | LangGraph 1.2.19, 356 LOC (`results/langgraph.json`) |
 |---|---|---|---|
-| 1 | dependent_starts | pass, s3 0.499 s after s1 | **fail**, s3 840.041 s after s1 (limit 5 s) |
-| 2 | branch_independent | pass | **fail**, s5 unfinished, s6 not started while s4 gate waited |
-| 3 | kill_after_call_3 | pass, 0 double charges | pass |
+| 1 | dependent_starts | pass: s3 started 1.103 s after s1, s2 still running | **fail**: s3 started 840.227 s after s1 (limit 5 s) |
+| 2 | branch_independent | pass | **fail**: s5 unfinished, s6 not started while the s4 gate waited |
+| 3 | kill_after_call_3 | pass: 0 reissued, 0 double charges | pass: 0 reissued, 0 double charges |
 | 4 | replan_no_stale | pass | pass |
-| 5 | offline_replay | pass | pass |
-| 6 | single_driver | pass | pass |
-| 7-11 | DBOS-only | not recorded (c7 empty, 8-11 absent) | n/a |
+| 5 | offline_replay | pass: 5 artifacts identical | pass: 5 artifacts identical |
+| 6 | single_driver | **fail**: 4 overlapping driver pairs, 1 effect, 0 duplicates | pass: 0 overlaps, 1 effect |
+| 7 | gate survives kill -9 + real 24 h timeout | not in this file (authoritative run pending) | n/a |
+| 8-11 | DBOS-only | pass | n/a |
 
-Output of `decide(dbos.json, langgraph.json)`: **cannot be computed**, because `dbos.json` is missing.
-Applying D1 by hand on the logs is not a substitute: D1 needs criteria 7, 8 and 10 for DBOS.
-What the logs do establish: LangGraph fails 1 and 2, so it cannot win on D1's second clause; DBOS passes 1-6.
-DBOS gaps on 9 and 11: unknown (not recorded); D1 allows them to fail.
+`decide()` = **undecided**: DBOS fails 6; LangGraph fails 1 and 2; the reconciler branch does not fire because
+LangGraph passes 3 and 6. A DBOS c7 pass cannot change this, since c6 already fails.
+
+Causes, read from the code:
+- **LangGraph c1/c2** come from the Pregel superstep barrier: a step's successors wait for every node of the same
+  superstep, so a dependent waits for a slow sibling and a waiting gate holds its sibling branch. The parts the
+  prototype wrote itself (the per-run `pg_try_advisory_lock(hashtextextended(run_id,0))` plus `driver_epoch` bump in
+  `proto_langgraph/worker.py`, the `FOR SHARE` fence raising `Fenced` in `kernel.py`, the call journal) are the ones
+  that passed 3-6. Removing the barrier means one graph per step scheduled from outside LangGraph, i.e. a
+  reconciler that uses LangGraph only as a checkpointer.
+- **DBOS c6**: `step_workflow` is enqueued on shared queues (`batch`, `argus`, `gate`) that every executor
+  dequeues, so one run's step workflows ran on both executors at once. No duplicate effect occurred (the
+  `calls_done`/effects advisory locks held), but M0 review findings 7 and 8 define "drive" to include step
+  workflows, so this is a real violation of "two workers never drive one run". Re-reading c6 so that only
+  `reconcile` counts as driving would make DBOS pass; this ADR rejects that reading because it weakens the guarantee.
+
+DBOS 3.4.0 routing facts (wheel `dbos-3.4.0-py3-none-any.whl` from PyPI, sha256 `78f6015d…1912`, source read; see
+"Verified" below):
+- Partitioned queues (`register_queue(..., partition_concurrency, partition_worker_concurrency, partition_limiter)`
+  with `SetEnqueueOptions(queue_partition_key=...)`) cap concurrency per key across executors; they do not pin a key
+  to an executor. `partition_concurrency=1` per run would pass c6 only by serialising s1 and s2, breaking c1 and D3.
+- The only routing primitive is `DBOS.listen_queues(names)`, callable once and only before `launch()`.
+- Recovery re-enqueues a workflow on its original queue, falling back to `INTERNAL_QUEUE_NAME` only when it had none
+  (`_recovery.py`, `reenqueue_for_recovery` in `_sys_db.py`); every executor always dequeues the internal queue
+  (`_queue.py`). Dequeue and recovery filter on `application_version`.
+- `DBOS.resume_workflow(workflow_id, queue_name=...)` is public; the prototype's cross-executor recovery uses the
+  private `DBOS._recover_pending_workflows` (`proto_dbos/worker.py:349`).
+
+So fixing DBOS needs per-executor queues, a run-ownership lease of our own, a takeover path for a dead executor's
+queued work, and a version-drain policy, on top of 588 LOC and a second system database. The DBOS prototype already
+owns its journal (`calls_done`), effect dedupe, steps and gates tables; DBOS contributes durable workflow recovery,
+`recv`/`send` and queues, and the queues are what broke c6.
 
 ## Decision
-No substrate is chosen by this ADR. The D1 result is **undecided until `dbos.json` is produced**. Action: run the DBOS
-prototype to completion (criteria 7-11) and commit `results/dbos.json`, then re-run `decide()` and apply its output
-verbatim. If the output is `undecided`, run the `adr-panel` workflow rather than choosing. Plan A (DBOS) remains the
-working assumption only as CONSENSUS already states; this ADR does not confirm it.
+
+**The platform builds on the in-house reconciler** (`src/ds_agents/engine/substrate_reconciler.py`, M2/M3), made
+from the parts of the LangGraph prototype that passed 3-6, with LangGraph removed. The `RunSubstrate` protocol in
+the TRD is unchanged. One Postgres (`dsa_core`); no second system database; no new dependency (psycopg, asyncio).
+LangGraph is rejected. DBOS with owner-addressed queues is **plan B**, described below and not built unless the
+confirming re-run fails.
+
+1. **Run lease.** A worker loop selects `running` runs. For each it tries
+   `pg_try_advisory_lock(hashtextextended(run_id, 0))` on a dedicated lease connection (session lock: the server
+   releases it when the session dies), then `UPDATE core.runs SET driver_epoch = driver_epoch + 1 RETURNING
+   driver_epoch`. No heartbeat table, no clock-based expiry. The lease connection sets libpq TCP keepalives and a
+   `statement_timeout`; a liveness probe on it every 5 s. On a probe failure the driver cancels every in-flight task
+   of the runs it held, retries the probe twice, then exits the process (`os._exit(70)`; the container restarts).
+   Session advisory locks require a direct or session-pooled connection: never a transaction-pooling pgbouncer
+   (D19 Stage 3 constraint).
+2. **Fence.** Every journal, ledger, artifact-registry, gate, step-status and outbox transaction begins with
+   `SELECT driver_epoch FROM core.runs WHERE id = $run FOR SHARE` and raises the typed `Fenced` error (plus a
+   `run.fenced` event) if the epoch is not ours. Fenced transactions are short (see 4), so a claimant's epoch
+   `UPDATE` is never blocked behind a provider call.
+3. **Driver.** One asyncio loop per leased run: `state = rows; actions = schedule(plan, state)` (the pure function
+   D1 already requires); each ready step becomes an asyncio task; any step completion, gate decision, replan or
+   cancel wakes the loop. There is no superstep, so a dependent starts as soon as its inputs exist (c1) and a gate is
+   a task waiting on a row, blocking only its branch (c2).
+4. **`durable_call` in three phases** (fixes the judges' "transaction held across the provider call" flaw):
+   (a) fenced transaction: look up `core.journal` by `call_key` + input digest; if `ok`, return the recorded
+   response (never re-issued, never re-charged); else insert/refresh the row as `issued` with our epoch;
+   (b) make the provider/tool call **outside** any transaction, via `ds_agents.llm.complete` or the tool runtime;
+   (c) fenced transaction: write the response (CAS body), set `ok`, and write the ledger charge, in one commit.
+   Only an `ok` row is a completed call. A crash between (b) and (c), or a zombie fenced at (c), leaves an `issued`
+   row: the next driver re-issues it (allowed: the call never completed) and emits the named degradation
+   `call.reissued_uncommitted` with the prior epoch, so a possible provider-side double charge is visible in the
+   budget, never silent. The ledger is charged once.
+5. **Gates.** A row with `deadline_at = now()` (database clock) `+ timeout`, written when the gate opens. The driver
+   waits on `NOTIFY gates` or until the earliest `deadline_at`; after a crash it recomputes from the row, so a 24 h
+   timeout is durable without a timer service. On timeout the plan default applies (L4 defaults to reject),
+   recorded as a decision event.
+6. **Outbox (L3+).** The `pending -> in_flight` claim and the dedupe key commit in one fenced transaction; an
+   interrupted `in_flight` becomes `unknown` and is never auto-retried (TRD rule unchanged). At most once.
+7. **Recovery.** A surviving or restarted worker takes the lease and re-drives from rows; completed calls come back
+   from the journal; `issued` rows are re-issued with the event in 4.
+8. **Cancel.** The attempt's status is checked at every call boundary and before every fenced write.
+9. **Resource classes are global, not per worker.** A slot is `pg_try_advisory_lock(class_key, slot_no)` for
+   `slot_no < capacity` (`interactive` 1, `batch` 3, `gpu` 1, `argus` 1), held on the lease connection for the
+   step's lifetime and released by the server if the worker dies. A step waiting for a slot emits a named
+   `step.queued` event.
+10. **Drive identity.** Drive spans log `worker@host:pid:epoch`, so two processes can never share an identity in the
+    c6 detector.
+
+`substrate_ref` becomes the plain key `"<run>:<rev>:<step>:<attempt>"`. `core.leases` (the TRD's old fallback
+design) is dropped in favour of `core.runs.driver_epoch` plus the advisory lock.
+
+**Plan B (only if the confirming re-run fails): DBOS 3.4.x with per-run executor ownership.** Per-executor queues
+`<class>:<executor>` and `gate:<executor>` via `listen_queues` (before launch); `core.runs.owner_executor` and
+`owner_epoch` claimed in one transaction; every enqueue targets the owner's queues; the same epoch fence on every
+app write; a lint test failing the build on any `DBOS.start_workflow` or `resume_workflow` without `queue_name`;
+takeover of a dead executor's work with `DBOS.resume_workflow(wid, queue_name=<class>:<me>)` after acquiring its
+liveness lock and a DB-clock grace; fixed executor ids, no conductor key; explicit `version_drain_required`
+degradation on an `application_version` mismatch. A fence abort inside a `@DBOS.step` must hard-exit the process
+before DBOS checkpoints the exception. Plan B would also wait on the authoritative DBOS c7 result in
+`var/bakeoff-results-full/dbos.json`.
+
+**Confirming re-run** (`results/reconciler.json`). Add `prototypes/bakeoff/proto_reconciler/` (`adapter.py`,
+`worker.py`, `kernel.py`: `proto_langgraph` minus `kernel.build` and `AsyncPostgresSaver`, plus 1-10 above). Extend
+`Adapter.name`/`BakeoffResult.proto` with `"reconciler"` and add `decide_reconciler(result)`: accepted only if it
+passes **1-9 and 11** (c7, c8 and c9 and c11 ported from `proto_dbos/criteria.py` to a substrate-neutral form: gate
+survives kill -9 plus a real 24 h timeout; dynamic DAG replays identically after kill -9; fork reuses by hash;
+recovery by another worker with 0 double charges). c10 (DBOS system DB coexistence) is n/a. Add one adversarial c6
+scenario: `pg_terminate_backend` on the leasing worker's lease connection mid-step; pass = its next write is
+`Fenced`, the new driver re-issues only `issued` calls with the event, 0 double ledger charges, 0 duplicate effects,
+0 overlapping `worker@host:pid:epoch` drive intervals. Run on the PC at `time_scale` 1.0 with image digests,
+c6 with two workers, c7 with a real kill -9 and 24 h timeout (about 1.6 h plus 24 h). Commit
+`prototypes/bakeoff/results/reconciler.json` and its logs. ADR-0001 becomes Accepted only when that file passes
+**and** the owner signs off.
 
 ## Consequences
-- TRD "Run substrate" and M2 work depend on the final choice; the `RunSubstrate` interface is unaffected.
-- No CONSENSUS guarantee is weakened.
+
+- Every CONSENSUS guarantee is kept, and each maps to a re-run criterion: steps start as soon as inputs exist (c1);
+  a gate blocks only its branch (c2); completed calls are never re-issued or re-charged (c3, c11, journal `ok` rows);
+  L3+ writes at most once through the fenced outbox (c6 effects, c7); two workers never drive one run (session
+  advisory lock + epoch fence, c6 including the lease-kill scenario); durable gates (c7); determinism, replay and
+  fork unchanged (c5, c8, c9); every failure mode is a typed error plus a named event.
+- D1's selection rule is amended: the reconciler is chosen on the evidence although its trigger did not fire. The
+  CONSENSUS D1 row gets "superseded in part by ADR-0001" **only after** the owner accepts.
+- We own durable timers, recovery and the driver loop. c7, c11 and the lease-kill scenario run on every change to
+  `substrate_reconciler.py` (hermetic fake-clock versions in CI; the real 24 h leg before each milestone sign-off).
+- One process drives a run, so a run's steps do not spread across hosts. Fits D3 (2-3 runs, at most 3 parallel
+  steps); heavy compute runs in kernels behind `sandboxd`.
+- `dsa_dbos_sys`, its migrations, DBOS version churn (c10) and the `dbos` production dependency go away; `dbos` stays
+  pinned for the bake-off only.
+- M2 waits on the confirming re-run (one to two sessions plus about 26 h of wall time).
+- A provider-side double charge is possible only for an `issued` call interrupted by a crash or lease loss; it is
+  visible as `call.reissued_uncommitted`, not hidden.
 
 ## Alternatives considered
-| Option | Result |
-|---|---|
-| DBOS Transact | passes 1-6 per logs; 7-11 unmeasured |
-| LangGraph kernel | fails 1 and 2 (840 s start lag; branch blocked by gate) |
-| In-house reconciler | only if neither passes 3 and 6; LangGraph passes both, so not triggered |
+
+Panel scores (3 judges, mean of totals):
+
+| Option | Score | Why not chosen |
+|---|---|---|
+| **Reconciler from the LangGraph prototype's lease, fence and journal, DBOS plan B** (chosen) | 37.67 | Chosen. Weaknesses fixed above: three-phase `durable_call` (no transaction across the call), global resource slots, lease-connection keepalives/self-exit, uncommitted-reissue event |
+| DBOS 3.4 with per-run executor ownership (owner-addressed queues, epoch fence, liveness-lock takeover) | 37.33 | Fixes c6 on paper, but adds per-executor queues, takeover, self-kill, version drain and a lint-only guard against affinity breaks, and rests on undocumented behaviours (recovery keeps `queue_name`, internal queue always dequeued) plus the private recovery API. Kept as plan B |
+| DBOS with a single active orchestrator (cluster-wide epoch-fenced leader lease) | 36.67 | c6 passes by construction (the second worker never launches); with a shared `executor_id` the c6 detector cannot see a deposed leader; the fence does not cover DBOS system tables, so a fenced abort inside a `@DBOS.step` can be checkpointed as the step's output and replayed instead of re-issued |
+| LangGraph restructured (one graph per step, or `Send` fan-out without the barrier) | not scored separately | Becomes the reconciler with LangGraph as a checkpointer: more code, no value left |
+| Re-read c6 so only `reconcile` counts as driving (DBOS passes) | rejected | Weakens a CONSENSUS guarantee |
 
 ## Follow-ups
-- Complete the DBOS run and commit `prototypes/bakeoff/results/dbos.json` (also record the image digests, `unrecorded` in langgraph.json).
-- Re-run `decide()`, then update this ADR to Accepted or call `adr-panel`.
+
+1. Build `prototypes/bakeoff/proto_reconciler/`, the substrate-neutral c7/c8/c9/c11 port, the lease-kill c6
+   scenario, `"reconciler"` in the result schema and `decide_reconciler()`, with hermetic self-tests.
+2. Run it on the PC at `time_scale` 1.0 with digests (all criteria; c7 real 24 h); commit
+   `results/reconciler.json` and logs. If it fails: re-open with `adr-panel`, plan B, and the authoritative DBOS c7.
+3. Owner reads and accepts this ADR; then set Status to Accepted and annotate CONSENSUS D1.
+4. TRD updated (Run substrate, Database schema, Pinned versions, Open items) as "proposed by ADR-0001".
+5. M2 contract (`docs/contracts/M2.md`): `core.runs.driver_epoch`, `Fenced`, journal `issued|ok` states, events
+   `run.fenced`, `call.reissued_uncommitted`, `step.queued`.
+6. Delete `proto_langgraph` after acceptance (TRD rule).
+
+## Verified
+
+- Result files and `decide()`: read `prototypes/bakeoff/results/langgraph.json`,
+  `prototypes/bakeoff/results/dbos_no-c7.preview.json`, `prototypes/bakeoff/harness/results.py`;
+  `var/bakeoff-results-full/` holds only `logs/`.
+- Lease and fence: `proto_langgraph/worker.py:21-25`, `kernel.py:41, 186-190`; private API at
+  `proto_dbos/worker.py:349`; `BakeoffResult.proto` is `Literal["dbos", "langgraph"]`.
+- DBOS 3.4.0 wheel sha256 from PyPI metadata: `78f6015dbcfffb1a981a371a37a46b1991949b3bf9b5f03d1588f53475081912`.
+  Downloaded wheel re-hashed to the same value; source read: `register_queue(..., partition_concurrency, ...)`
+  (`_dbos.py:1177`); `listen_queues` raises "listen_queues called after DBOS is launched" (`_dbos.py:4314`);
+  `resume_workflow(workflow_id, *, queue_name=None, shard_key=None)` public (`_dbos.py:2641`);
+  `_recover_pending_workflows` docstring "Internal." (`_dbos.py:2390`); internal queue always added to the dequeue
+  set (`_queue.py:918`); `application_version == app_version` filters in `_sys_db.py`. Not verified: DBOS
+  checkpointing of an exception raised by a fenced abort inside `@DBOS.step` (plan B mitigates by hard exit).
+- Noetrix was not searched; nothing here rests on it.

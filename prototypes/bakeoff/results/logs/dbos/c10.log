@@ -1,0 +1,13 @@
+
+== result ==
+{
+  "id": 10,
+  "name": "system_db_and_own_migrations_coexist",
+  "status": "pass",
+  "evidence": "our migrations [1]->[1, 2]; DBOS schema version 125->125 (unchanged by our migration or an app-version change bakeoff-1.0.0->bakeoff-1.0.0.1); workflow rows 30->38, versions ['bakeoff-1.0.0', 'bakeoff-1.0.0.1']; schemas leaked across databases (0, 0); library upgrade: 3.3.0 schema v123 -> installed release v125, old workflow output 41",
+  "measurements": {
+    "dbos_schema_version": 125,
+    "own_migrations": 2
+  },
+  "log": null
+}
