@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "proto": "dbos",
+  "versions": {
+    "python": "3.12.16",
+    "dbos": "3.4.0",
+    "postgres_image_digest": "pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8",
+    "runner_image_digest": "python@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159"
+  },
+  "host": "4441966b891b",
+  "time_scale": 1.0,
+  "started_at": "2026-11-02T00:55:09.172469Z",
+  "finished_at": "2026-11-02T00:58:00.947250Z",
+  "loc": {
+    "path": "prototypes/bakeoff/proto_dbos",
+    "files": 5,
+    "loc": 872
+  },
+  "criteria": [
+    {
+      "id": 1,
+      "name": "not_selected",
+      "status": "n/a",
+      "evidence": "not selected by --criteria",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 2,
+      "name": "not_selected",
+      "status": "n/a",
+      "evidence": "not selected by --criteria",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 3,
+      "name": "not_selected",
+      "status": "n/a",
+      "evidence": "not selected by --criteria",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 4,
+      "name": "not_selected",
+      "status": "n/a",
+      "evidence": "not selected by --criteria",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 5,
+      "name": "not_selected",
+      "status": "n/a",
+      "evidence": "not selected by --criteria",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 6,
+      "name": "not_selected",
+      "status": "n/a",
+      "evidence": "not selected by --criteria",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 7,
+      "name": "not_selected",
+      "status": "n/a",
+      "evidence": "not selected by --criteria",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 8,
+      "name": "dynamic_dag_wait_first_replays",
+      "status": "pass",
+      "evidence": "completion order without a crash ['b', 'after_b', 'a', 'after_a']; after kill -9 at call.committed:3 and recovery on w3 ['b', 'after_b', 'a', 'after_a']; 4 DBOS.waitFirst steps recorded; trace written by ['w2', 'w3']",
+      "measurements": {
+        "wait_first_steps": 4
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c8.log"
+    },
+    {
+      "id": 9,
+      "name": "fork_reuses_by_hash",
+      "status": "pass",
+      "evidence": "fork from s5 reused ['s1', 's2', 's3', 's4'] by sha256 (calls rows for them: [], writes: []); re-ran ['s5', 's6']; artifact trees identical: True. Our fork does not use DBOS.fork_workflow (it forks one workflow, not a plan)",
+      "measurements": {
+        "reused_steps": 4,
+        "rerun_steps": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c9.log"
+    },
+    {
+      "id": 10,
+      "name": "system_db_and_own_migrations_coexist",
+      "status": "pass",
+      "evidence": "our migrations [1]->[1, 2]; DBOS schema version 125->125 (unchanged by our migration or an app-version change bakeoff-1.0.0->bakeoff-1.0.0.1); workflow rows 30->38, versions ['bakeoff-1.0.0', 'bakeoff-1.0.0.1']; schemas leaked across databases (0, 0); library upgrade: 3.3.0 schema v123 -> installed release v125, old workflow output 41",
+      "measurements": {
+        "dbos_schema_version": 125,
+        "own_migrations": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c10.log"
+    },
+    {
+      "id": 11,
+      "name": "recovery_by_another_executor",
+      "status": "pass",
+      "evidence": "w1 killed with 2 in-flight workflows ['dbos-c11-cab7109b:1:s1:1', 'dbos-c11-cab7109b:1:s2:1']; w2 (another executor id) completed 2 of them; double charges []",
+      "measurements": {
+        "inflight": 2,
+        "recovered": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c11.log"
+    }
+  ]
+}

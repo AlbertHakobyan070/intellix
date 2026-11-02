@@ -4,13 +4,13 @@
   "versions": {
     "python": "3.12.16",
     "langgraph": "1.2.19",
-    "postgres_image_digest": "unrecorded",
-    "runner_image_digest": "unrecorded"
+    "postgres_image_digest": "pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8",
+    "runner_image_digest": "python@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159"
   },
-  "host": "f75bcae1e1c5",
+  "host": "ac8a09da558d",
   "time_scale": 1.0,
-  "started_at": "2026-11-01T21:45:06.406467Z",
-  "finished_at": "2026-11-01T23:05:53.460907Z",
+  "started_at": "2026-11-01T23:31:39.845843Z",
+  "finished_at": "2026-11-02T00:53:43.373523Z",
   "loc": {
     "path": "prototypes/bakeoff/proto_langgraph",
     "files": 4,
@@ -21,9 +21,9 @@
       "id": 1,
       "name": "dependent_starts",
       "status": "fail",
-      "evidence": "s3 started 840.041s after s1 finished (limit 5s); s2 was already finished at that moment",
+      "evidence": "s3 started 840.382s after s1 finished (limit 5s); s2 was already finished at that moment",
       "measurements": {
-        "lag_s": 840.040998
+        "lag_s": 840.382246
       },
       "log": "prototypes/bakeoff/results/logs/langgraph/c1.log"
     },
