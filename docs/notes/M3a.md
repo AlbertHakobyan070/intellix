@@ -6,8 +6,8 @@ M3-3, M3-8, then M3-2 of `docs/IMPLEMENTATION_PLAN.md` §M3. Contract: `docs/con
 Base: `milestone/M0` at `94b18f3` (fast-forward), then M1's reviewed contract (`claude/milestone-m1-7bda7d` at
 `ff86b4c`, which contains `d36bc64`) merged as `be5a877`. `be5a877` is the base for `review-milestone`.
 
-Status: contract frozen after a pre-build review. The build waits for M1's build commit: M1-3, M1-5 and M1-7 were still
-open at `30d7786` on 2026-11-03T17:57Z.
+Status: contract frozen after a pre-build review, then amended after a third check. The build waits for M1's build
+commit: M1-3 and M1-7 have landed, and M1-5 was still open at `d08abe8` on 2026-11-03T20:24Z.
 
 ## Working rules from the lead (2026-11-03)
 
@@ -41,7 +41,9 @@ Decisions D2-D34 were taken while freezing `docs/contracts/M3a.md`, all at **202
 otherwise. Each points to its contract section. A pre-build review then amended D7, D9, D11, D13, D16, D17, D19, D21,
 D26, D27, D29, D30, D31 and D34, and added D35-D40, at **2026-11-03T18:00Z**. The original entries stand as written,
 and "Amendments after the pre-build review", at the end, records each change. A second re-check amended D12, D16,
-D29, D31 and D39 again and added D41-D43, at **2026-11-03T18:45Z** ("Second re-check after the amendments").
+D29, D31 and D39 again and added D41-D43, at **2026-11-03T18:45Z** ("Second re-check after the amendments"). A third,
+narrow check amended D9, D16, D27, D29, D31, D38, D41, D42 and D43 and added D44, at **2026-11-03T20:35Z** ("Third
+check before the build").
 
 ### M3a-D2 — The workflows run as limited copies, with one commit per work package (§10)
 
@@ -801,3 +803,117 @@ Owner review is open for every entry.
 - `depends_on` is sorted once plan order exists (F49).
 - The lock waits for facts that can exist (F22).
 - The rest are wording fixes: R5, R9, R11-R17, R21, R22, R24, R26-R31, R33, R34 and R42.
+
+## Third check before the build
+
+**When:** 2026-11-03T20:35Z. A third, narrow read-only workflow ran two reviewers over the text the second round
+changed: the scheduler (base continuation, the lock rule and the other §6 changes), and the compiler and load-time
+rules read against M1-2 as built (`b3185ee`). Each reviewer checked its claims with a literal model of the text; the
+scheduler model also ran random plans. It returned 18 findings (4 major, 14 minor), ids TS1-TS9 and TC1-TC9 in the
+session's `third-check-findings.md`, and it confirmed most second-round fixes as resolved (its list is in the same
+file).
+
+Every finding was acted on. Before each fix, the claim behind it was checked against the contract text and, where it
+depends on M1, against M1's branch (now at `d08abe8`):
+- M1 §7.3's `reserve` checks only kinds with a quantity above 0, and a commit never refuses, so `budget_left` can be
+  negative;
+- M1's NAME is `^[a-z][a-z0-9_]*$` and STEP_ID needs a dot, so a free step `Tidy-Up` and the source `zz.out` fail M1's
+  models;
+- §4.5 makes every transitive dependent of the lock step confirmatory, so "every step below a skipped lock step" and
+  "every confirmatory step below it" are the same set;
+- the four exemplars author `tables.evaluate` args as a literal table path and an `inputs` mapping, so the new load
+  rule refuses nothing that ships;
+- §2.2 already refuses int literals beyond `2**53 - 1`, so only computed values needed a rule.
+
+Owner review is open for every entry.
+
+### Amended decisions (third round)
+
+- **M3a-D16 (the lock).**
+  - The lock also waits until every step that its references name is done or skipped (TS1). A dependency can be
+    skipped before its own dependencies finish, so a satisfied lock step did not imply a finished producer: the run
+    failed `lock_failed` while the producer's before-gate was still open, and gate isolation broke on the same input.
+    The reviewer's model found no failure with the fix over 6000 random lock plans.
+  - A skipped lock step skips every step that depends on it, directly or transitively, not only its direct dependents
+    (TS3). Those steps are all confirmatory (§4.5), and their keys never become known without the lock, so a run
+    whose confirmatory branch was skipped ended `failed` (`stalled`). For owner review: a step that reads the
+    confirmatory branch only through optional inputs, such as a report, is skipped with it, because it is
+    confirmatory too.
+
+  **Alternatives** for TS3: key confirmatory steps by the unresolved pre-registration once the lock step is skipped,
+  so that they run (R7 chose never to run confirmatory work against an unlocked pre-registration); or make only the
+  lock step's descendants through non-optional inputs confirmatory (§4.5), so that an optional reader runs.
+  **Reverse:** each clause on its own.
+- **M3a-D27 (a decision carries over with the step key).** A kept attempt of an older revision that ends `cancelled`
+  with failure `rejected`, which is a gate-kind step's rejected ask, makes the step rejected when nothing has run in
+  the current revision and its step key equals the current one (TS6). Before this, the step started again and the
+  owner was asked again. **Reverse:** drop the state-table clause.
+- **M3a-D29 (drain).** `CancelAttempt`'s applier also cancels the attempt's own open gates, which have ULID ids: its
+  in-step gates and a gate-kind step's ask (TS4). Scheduler gates and `AskOwner` questions still stay open across a
+  drain. Before this, after `/continue` a gate-kind step's first card stayed open with no attempt behind it, and a
+  second card opened. **Reverse:** leave in-step gates open, and have M3-6 route an answer on an old card to the
+  step's new attempt.
+- **M3a-D31 (budget left-outs).** A candidate left out by budget is a budget left-out when no non-gate attempt is
+  running and item 6 takes no candidate (TS7). This replaces "this call emits no `StartStep` that is not a resume",
+  which read the call's final output, and a run failure empties that output: two inputs had two readings, and one
+  had no consistent output. **Reverse:** restore the output-based wording, with a rule for which reading wins.
+- **M3a-D38 (a tool step's service).** A tool step's own `tool` counts as a grant in exactly six rules: V006, V007,
+  `side_effect_max`, the `approve_l3` gate, the plan gate's L2 list and the `argus` resource rule (TC8). This is D38's
+  closed list, with the two rules the second round added. The second round's "everywhere a grant is read" made all
+  eight exemplar tool steps fail V005, which gives a step without an agent no grants. **Reverse:** not needed; the
+  wording now matches D38.
+- **M3a-D41 (lock continuation).** `cur(S)` takes the base revision's attempts for confirmatory steps too (TS5). In
+  `base` a confirmatory step can only have been skipped, because its key is unknown there, so only its skips carry
+  over. Before this, the lock revision skipped it again, writing a second skipped row and a second `step.skipped`,
+  one level per call. **Reverse:** confirmatory steps start fresh in the lock revision again.
+- **M3a-D42 (a replan ends the run).** A rejected proposal or a failed repair first cancels every live attempt of the
+  run, with `cancel_step(ref, "run_failed")`, then the run's gates and questions (TS2). A `RequestReplan` does not
+  stop other branches, so before this they kept calling providers, and being charged, after the run had ended. That
+  broke M3a-D30's "every run failure cancels the live attempts". **Reverse:** none that keeps D30.
+- **M3a-D43 (load-time checks).**
+  - Free steps get every check that a loaded cookbook step gets, reported as C011: a NAME id, §2.4's field comments
+    and M1 IR rules, L006 for their compile-time conditions, L007, L008's names and L009 (TC1). Free steps come from
+    `plan.draft`, an LLM, and never pass through `load_cookbook`, so `retry.max_attempts: 0` crashed `compile_plan`
+    with M1's `ValidationError`.
+  - A cookbook's `budgets` entries need a number `usd` and an int `wall_s`, both at least 0 (TC2).
+  - A `tables.evaluate` step's `args` hold a literal table path and an `inputs` mapping (TC3).
+  - An arithmetic result, or a budget sum, outside I-JSON's range is C008 (TC4).
+
+  **Why:** each input crashed `compile_plan` on M1's models or on canonical JSON, which §4.1 calls a compiler bug.
+  **Reverse:** drop each check.
+- **M3a-D9 (parameter questions).**
+  - A null in the selection supplies nothing, as it already did for parameter questions (TC5). Before this, a
+    selection null for a required param, or for one with a non-null default, was C003 before the question that R22's
+    rule meant to ask. Null is allowed only where the default is already null, so a selection loses nothing it could
+    express.
+  - A parameter question's `when` is evaluated over stage 3's compile-time context (params, `run.tier`, `prefs`), and
+    L006 makes it compile-time only (TC6). Before this, a `run.tier` condition read a missing path, and the question
+    disappeared without a message.
+  - A field that two parameter questions of a cookbook would ask is asked once, by the first in authored order (TC7).
+    Before this, two `ParamQuestion`s tied in the sort key.
+
+  **Reverse:** each clause on its own.
+
+### M3a-D44 — The scheduler's budget fit checks only the kinds a candidate spends (§6.3)
+
+- **When:** 2026-11-03T20:35Z.
+- **Decision:** a start candidate fits the budget when, in every kind in which its own estimate is above 0, the
+  cumulative estimate of the candidates taken in the call is at most `budget_left` of that kind. A candidate whose
+  estimate is 0 in every kind, a gate step included, always fits, even when `budget_left` is below 0.
+- **Alternatives:**
+  - every kind must fit, as the frozen text said. A run that overspent `llm_usd` by a cent then turns every zero-cost
+    gate or tool step into a budget left-out, and a gate step requests a replan;
+  - stop the run at once when any kind of `budget_left` is below 0. That is stricter than M1, whose ledger admits such
+    a step.
+- **Why:** TS8: M1 §7.3's `reserve` checks only kinds with a quantity above 0, and a commit never refuses, so
+  `budget_left` can be negative. The scheduler now admits what the ledger admits, and the next step that spends money
+  is still a budget left-out.
+- **Reverse:** restore the all-kinds fit.
+- **Owner review:** open.
+
+### Other third-round fixes (no new decision)
+
+- `finish_attempt` adds a `MemoEntry` for a succeeded attempt, as M3-7 builds the memo. The Verify test's memo
+  carry-over crosses a hand-built replan revision, because a lock revision continues its parent instead (TS9).
+- The CLI prints an issue that has no line as `path: code message` (TC9).
+- §12's hand-offs to M3-5, M3-6 and M3-7 repeat the D29 and D42 changes.

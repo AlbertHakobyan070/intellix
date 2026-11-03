@@ -45,14 +45,14 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D6 | Every M3a schema, `cookbook.v1.json` included, lives in `contracts/schemas/` under M1's §2.7 rule | §9 |
 | M3a-D7 | The `$` grammar. A reference is a whole string. `$params` is interpolated inside longer strings. Compile-time arithmetic needs a `$params` operand and is allowed in budgets and in tool and check `args`. Any other `$` (`$diagnostics`, an unknown root, an embedded late reference) is rejected | §2.3 |
 | M3a-D8 | `PlanRevision.params` is namespaced by cookbook id | §4.4 |
-| M3a-D9 | A `question` gate step whose fields are all params is a compile-time parameter question (`NeedsAnswers`). It asks only fields nobody supplied, with per-field defaults, and never becomes a plan step. Violations win over questions | §4.3 |
+| M3a-D9 | A `question` gate step whose fields are all params is a compile-time parameter question (`NeedsAnswers`). It asks only fields nobody supplied, with per-field defaults, each field once, and never becomes a plan step. A null in the selection supplies nothing. Violations win over questions | §4.3 |
 | M3a-D10 | T1 compiles the whole selected cookbook with `run.tier` in the condition context, and V012 requires exactly one executor step. `t1_selection()` is pure, with no LLM | §3, §5 |
 | M3a-D11 | References imply input bindings and dependencies, so step keys cover what a step reads. A source already bound under another name adds nothing. `$profile` needs the cookbook's own profiler step; no profile step is inserted | §4.4 |
 | M3a-D12 | A decision table whose inputs are known at compile time is evaluated then and recorded in `PlanRevision.choices`. Its tool step carries `choice_id`. Ties stay with the cookbook; M3a makes no compile-time `method.select` call | §4.3 |
 | M3a-D13 | Critic placement. `critic.plan` runs in the plan lifecycle, outside the DAG. `critic.results` is the in-step `CriticSpec`. `critic.grounding` is a step inserted at T2+ and followed by a report gate that the scheduler opens, which does not auto-approve until M5 freezes the grounding verdict | §4.5, §6.3 |
 | M3a-D14 | Gates from policy. Each L3 step gets an `approve_l3` before-gate. A free step gets a `review` after-gate and may use L2 at most. L4 is gated per action at run time. L2 is listed at the plan gate | §4.5 |
 | M3a-D15 | Resource classes are assigned by a fixed rule | §4.5 |
-| M3a-D16 | The lock point and `confirmatory` follow fixed rules, within the confirmatory cookbook. `$steps` values in the pre-registration are resolved at the lock step by a mechanical lock revision (`LockPreregistration`). A failed lock, or a re-lock that changes the values, is a named run failure. A lock revision continues its parent for every non-confirmatory step | §4.5, §6 |
+| M3a-D16 | The lock point and `confirmatory` follow fixed rules, within the confirmatory cookbook. `$steps` values in the pre-registration are resolved at the lock step by a mechanical lock revision (`LockPreregistration`). The lock waits for the steps its references name. A failed lock, or a re-lock that changes the values, is a named run failure. A skipped lock step skips every step below it. A lock revision continues its parent | §4.5, §6 |
 | M3a-D17 | Budget rules: defaults (agent-run steps author `tool_calls`, and a `sandbox.exec*` grant needs `sandbox_cpu_s`), run caps, the V011 formulas in `Decimal`, and a data-size factor of 1 | §4.6 |
 | M3a-D18 | ETA p90 is converted to p80 with a pinned lognormal formula | §4.6 |
 | M3a-D19 | Pins cover only what the plan uses and the catalogue holds. `seed_root` is derived from params and inputs, so a param edit changes every step key. The engines pin excludes `resolved_at` and defaults | §4.7 |
@@ -63,9 +63,9 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D24 | `CompileResult` is `Compiled \| NeedsAnswers \| Invalid`. `PlannerSelection` has no `include_optional` and no `preregistration_draft` (M5 adds them) | §3, §4.1 |
 | M3a-D25 | `RunState` holds attempts per step plus facts, a memo limited to the run and its fork ancestors, and attached refs. It has no `running_by_resource` | §6.1 |
 | M3a-D26 | Attempt numbers are unique per `(run, step)` across revisions, while `max_attempts` counts per revision. One failure vocabulary, with `rejected` for a gate-kind step's rejected ask | §6.1 |
-| M3a-D27 | Scheduler gate and question ids are ULID-shaped hashes of a slot, so `OpenGate` and `AskOwner` are idempotent without a migration. Step gates are keyed by step key, so a decision carries over with the step | §6.3, §6.4 |
+| M3a-D27 | Scheduler gate and question ids are ULID-shaped hashes of a slot, so `OpenGate` and `AskOwner` are idempotent without a migration. Step gates are keyed by step key, so a decision carries over with the step, a gate-kind step's rejected ask included | §6.3, §6.4 |
 | M3a-D28 | New actions: `ExpireGate`, `LockPreregistration` and `ReadyStep`. `AskOwner` uses a question with `retry \| skip \| abort` | §6.2 |
-| M3a-D29 | Drain starts nothing, cancels `waiting_gate` attempts (gate-kind steps' included) and lets running attempts finish. Drained attempts do not count against `max_attempts`, and open gates and questions stay open for `/continue` | §6.3 |
+| M3a-D29 | Drain starts nothing, cancels `waiting_gate` attempts (gate-kind steps' included) and lets running attempts finish. Drained attempts do not count against `max_attempts`. Scheduler gates and questions stay open for `/continue`, while a cancelled attempt's own gates are cancelled with it | §6.3 |
 | M3a-D30 | Terminal rules. Completed means every step is done or skipped and the report gate is approved. A rejection gives cancelled. A stall gives failed. Every run failure cancels the live attempts and is its call's only outcome | §6.3 |
 | M3a-D31 | Capacity counts only running attempts of non-gate steps. Gate steps and `waiting_gate` attempts hold no capacity, and the substrate releases a slot while an attempt waits (an ADR-0001 item 9 amendment, via the lead) | §6.3, §6.5 |
 | M3a-D32 | M3-8 adds `DriverResponse.content` and owns that one field in `base.py`. The input side and the facade go to M3-4 | §7 |
@@ -77,9 +77,10 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D38 | V005 admits an L4 grant only for `l4_agents`. A tool step's own service is levelled and gated like a grant | §4.4, §5 |
 | M3a-D39 | A recorded method choice can only pick the table's own options or rows. Everything else is rebuilt from the table | §4.3 |
 | M3a-D40 | An absent `$project` field behaves as `default: null` | §4.3 |
-| M3a-D41 | A lock revision continues its parent: non-confirmatory steps keep their attempts, questions and report slot (`base`). Confirmatory step keys are unknown until the lock, and the lock waits while a replan is pending | §6.3 |
-| M3a-D42 | A replan the owner rejects ends the run `cancelled`; a repair that fails ends it `failed` | §6.5 |
-| M3a-D43 | Load-time checks mirror M1's IR rules (ids, names, ask defaults, bounds), so no loaded cookbook makes `compile_plan` raise | §2.4 |
+| M3a-D41 | A lock revision continues its parent (`base`): every step keeps its attempts there (a confirmatory step has only skips), and questions and the report slot carry over. Confirmatory step keys are unknown until the lock, and the lock waits while a replan is pending | §6.3 |
+| M3a-D42 | A replan the owner rejects ends the run `cancelled`; a repair that fails ends it `failed`. Either way the live attempts are cancelled first | §6.5 |
+| M3a-D43 | Load-time checks mirror M1's IR rules (ids, names, ask defaults, bounds), so no loaded cookbook makes `compile_plan` raise. Free steps get the same checks as C011, and out-of-range numbers are C008 | §2.4, §4.4 |
+| M3a-D44 | The scheduler's budget fit checks only the kinds a candidate spends, as M1's `reserve` does, so a zero-cost step still starts when the run has overspent | §6.3 |
 
 ## 1. Scope, modules, purity (Frozen)
 
@@ -203,7 +204,8 @@ Each front-matter string outside the condition fields is classified in this orde
 2. A string that fully matches `expr` and contains at least one `PARAMREF` and at least one binary `+`, `-` or `*` is
    **arithmetic**. It is evaluated at compile time in `decimal` with `prec=28`, after its params are substituted. Each
    param must be an int or a float: bool and null are C008. The result is an int when every operand is an int;
-   otherwise it is `round_computed(float(result))`. So `2026-12-15` and `1-2` are literals.
+   otherwise it is `round_computed(float(result))`. So `2026-12-15` and `1-2` are literals. An int result with
+   `|n| > 2**53 - 1`, or a float result that is not finite, is C008, because M1's `Json` and canonical JSON refuse it.
 3. A string that contains `PARAMREF` is **interpolated** at compile time. Each maximal match is replaced by the
    param's text: a string as itself, any other value as `jcs(value).decode()` (`5`, `0.05`, `true`, `null`,
    `["a","b"]`).
@@ -402,7 +404,7 @@ Per kind:
 |---|---|
 | `agent_task`, `map`, `reduce` | `agent` is required. `map` needs `over` and `item` |
 | `knowledge` | `agent` is absent or `researcher` |
-| `tool` | `tool` is required, and `agent`, `skills`, `tools`, `acceptance` with a critic, and `gate` are absent |
+| `tool` | `tool` is required, and `agent`, `skills`, `tools`, `acceptance` with a critic, and `gate` are absent. A `tables.evaluate` step's `args` hold `table`, a literal `skills/<pack>/tables/<file>.csv`, and `inputs`, an authored mapping |
 | `gate` | `gate` is required, and `acceptance`, `tools`, `tool` and `args` are absent |
 | `free` | never in a cookbook; free steps exist only in `PlannerSelection.free_steps` |
 
@@ -414,7 +416,10 @@ M1's IR rules are checked at load (L004), so no loaded cookbook makes `compile_p
   SCHEMA_ID;
 - a short-form `desk` is a NAME, and a long form matches M1's DESK;
 - `RetrySpec.max_attempts >= 1`, and `0 <= AcceptanceSpec.min_score <= 1`;
-- an `AskSpec` meets M1's `OwnerAsk` rules, as its comments say.
+- an `AskSpec` meets M1's `OwnerAsk` rules, as its comments say;
+- each `budgets` entry's `usd` is a number and its `wall_s` an int, neither of them a bool, and both are at least 0.
+
+Free steps get the same checks as C011 (§4.4).
 
 ### 2.5 Load rules and codes
 
@@ -436,7 +441,7 @@ class LoadedCookbook(Frozen):
 | L003 | the YAML subset (§2.2) |
 | L004 | front-matter shape: the §2.4 models, the per-kind rules and M1's IR rules (§2.4) |
 | L005 | layout. The file starts with a `---` line and front matter ends at the next `---` line. The path is `cookbooks/<area>/<id without area>.md`, and `area` equals the id prefix and the directory. No `digest` key is authored. Every pack path in `provides` exists. Symbolic links are refused |
-| L006 | a condition fails `conditions.parse`, or uses a root its place forbids. Compile-time roots are `params`, `run` (`run.tier` only) and `prefs`. Late roots are `steps`, `inputs` and `profile`; a late condition may also read `params`. `required_if` reads `params` only. `confirmatory_when`, `skills[].when`, acceptance `when` and every `requires`/`produces` `when` are compile-time only. A `params.<name>` path must name a declared param of the cookbook |
+| L006 | a condition fails `conditions.parse`, or uses a root its place forbids. Compile-time roots are `params`, `run` (`run.tier` only) and `prefs`. Late roots are `steps`, `inputs` and `profile`; a late condition may also read `params`. `required_if` reads `params` only. `confirmatory_when`, `skills[].when`, acceptance `when`, every `requires`/`produces` `when` and a parameter question's `when` (§4.3 stage 2) are compile-time only. A `params.<name>` path must name a declared param of the cookbook |
 | L007 | the `$` grammar and placement (§2.3) |
 | L008 | the graph inside one cookbook: unknown step ids in `depends_on`, `from` or a reference; an unknown output; an unknown `requires` name; a `produces` entry that no step outputs; an `eta_priors` key that is not a step; a `$profile` without exactly one profiler step; a `$params` reference to an undeclared param; a `question` gate that has at least one field naming a param of the cookbook and at least one field that does not |
 | L009 | an ETA prior: `p90_s < p50_s`, or `p50_s == 0 < p90_s` |
@@ -740,7 +745,8 @@ steps left, and is reported by stage 3. Stage 6 appends `critic.grounding` last.
 2. **Params**, per cookbook, in selection order, and within a cookbook in param-name order. The first C003 or C004
    returns `Invalid`. Only when there is none are the questions of every cookbook collected, and any question at all
    returns `NeedsAnswers`.
-   - Values are merged in this order: defaults, then the selection's params, then `answers[cookbook id]`. A
+   - Values are merged in this order: defaults, then the selection's params that are not null (a null there supplies
+     nothing, as for parameter questions), then `answers[cookbook id]`, nulls included. A
      `$project.<field>` default is read from `project_settings`. An absent field behaves as `default: null`; a present
      field that fails the param's type is C004.
    - Unknown names, type errors, enum or range errors, and a null given to a param that is neither nullable nor
@@ -760,9 +766,11 @@ steps left, and is reported by stage 3. Stage 6 appends `critic.grounding` last.
        `values`.
    - `required_if` is evaluated over the merged params.
    - **Parameter questions** (M3a-D9). A `kind: gate` step with `gate.kind: question` whose fields are all params of
-     its cookbook never becomes a plan step. If its `when` holds over the merged params, each field is asked unless
-     `answers[cookbook]` holds it (null included, as a timeout writes it) or the selection's params hold it with a
-     non-null value. Per field:
+     its cookbook never becomes a plan step. If its `when` holds over `{"params": <the merged params>, "run": {"tier":
+     tier}, "prefs": project_settings}`, the context of stage 3, each field is asked unless `answers[cookbook]` holds
+     it (null included, as a timeout writes it) or the selection's params hold it with a non-null value. A field that
+     more than one parameter question of a cookbook would ask is asked once, by the first of them in authored order.
+     Per field:
      - `default` is `gate.default[field]`, with `has_default = True`, when `gate.default` is a mapping that holds the
        field;
      - otherwise it is the param's default as resolved above (a `$project.<field>` default read from
@@ -846,7 +854,7 @@ steps left, and is reported by stage 3. Stage 6 appends `critic.grounding` last.
 | `inputs` | authored inputs: `from: "<step>.<output>"` becomes `"<plan id>.<output>"`, and a name with no `from` takes its `requires` binding. Then the implicit inputs (M3a-D11): every `$inputs.<n>` gives `(n, <requires n's source>)`, every `$steps.<s>.<o>…` gives `(o, "<plan s>.<o>")`, and every `$profile` gives `(<profile output>, "<profiler plan id>.<output>")`, all from `args`, acceptance `args` and the step's `when`, in that order. An implicit input whose source is already the source of one of the step's inputs (authored, or implicit and added earlier) is not added again. C006 is one name bound to two different sources. At run time a reference resolves through the input bound to its source, whatever that input's name. Sorted by name |
 | `outputs` | `ArtifactContract(name, kind, schema_id, optional, deliverable)`, sorted by name. `deliverable` and `optional` come from the surviving `produces` entry of the same name, applied to the last surviving step in authored order that outputs it |
 | `depends_on` | the authored dependencies, the input sources' steps, and the steps named by references and by the late `when`, all as plan ids and sorted in plan order, once stage 3 has computed it (stage 5 re-sorts after adding link sources). A dependency on a dropped step is removed. A non-optional input, reference or late path to a dropped step or a dropped `requires` entry is C006, while an optional input to one is removed |
-| `tools` | `ToolGrant(name, level, args={})` for each authored tool, sorted by name. The level is the first match in `context.tool_levels`. A tool with no match is V006, reported by stage 6, and gets no grant. A tool step's own `tool` is levelled the same way and counts as one of its grants everywhere a grant is read (V006, V007, `side_effect_max`, the `approve_l3` gate, the plan gate's L2 list and the `argus` resource rule), but no `ToolGrant` is added for it |
+| `tools` | `ToolGrant(name, level, args={})` for each authored tool, sorted by name. The level is the first match in `context.tool_levels`. A tool with no match is V006, reported by stage 6, and gets no grant. A tool step's own `tool` is levelled the same way and counts as one of its grants in exactly these rules: V006, V007, `side_effect_max`, the `approve_l3` gate, the plan gate's L2 list and the `argus` resource rule. No `ToolGrant` is added for it |
 | `side_effect_max` | as authored. `critic.grounding` is `L0` |
 | `checks` | non-critic acceptance entries, in authored order: `CheckSpec(id, args, on_fail)`. `args` are resolved like tool `args`. `on_fail` is the authored value, else the check's `on_fail_default`, else `"retry"`. When `blocking` (authored, else `blocking_default`) is `False`, `on_fail` becomes `"warn"` |
 | `critic` | the `check: critic` entry: `CriticSpec(rubric, min_score (default 0.7), blocking (default False))`. The rubric must be in a loaded pack (V010), and its pack in the cookbook's `skills` (C010, reported by stage 3) |
@@ -863,14 +871,24 @@ steps left, and is reported by stage 3. Stage 6 appends `critic.grounding` last.
 and nulls too.
 
 **Free steps** are `StepSpec`s with `kind: "free"`:
-- an `id` of at most 123 characters, so that `free.<id>` meets M1's STEP_ID;
+- an `id` that is a NAME of at most 123 characters, so that `free.<id>` meets M1's STEP_ID;
 - an agent of `analyst`, `data_engineer`, `researcher` or `reporter`;
 - no `when`, `gate`, `tool` or `requires_lock`;
 - `inputs[].from` naming `"<plan step id>.<output>"` or `"run.<name>"`;
 - `depends_on` naming plan step ids;
-- a budget with `usd`, `tokens`, `wall_s` and `tool_calls`, plus `sandbox_cpu_s > 0` when it grants `sandbox.exec*`.
+- a budget with `usd`, `tokens`, `wall_s` and `tool_calls`, plus `sandbox_cpu_s > 0` when it grants `sandbox.exec*`;
+- every other rule a loaded cookbook step meets, because free steps never pass through `load_cookbook`:
+  - §2.4's field comments and its list of M1's IR rules: a desk, input and output NAMEs, `schema` ids, `check` ids,
+    `tools` as TOOL_NAMEs, `on_exhausted`, `over` and `item`, `retry.max_attempts`, `min_score`, a critic's
+    `rubric`, and at most one critic;
+  - L006 for its `skills[].when` and acceptance `when`, which are compile-time only;
+  - L007's `$` grammar and placement;
+  - L008's names: a `$params` name that the cookbook selected first declares, and a `$steps.<plan step id>.<output>`
+    of an existing step and output;
+  - L009 for its `eta_prior`.
 
-A violation is C011. A free step's references allow only the `params` and `steps` roots (C011), and its `$params.x`
+A violation is C011. So no selection that passes C011 makes `compile_plan` raise. A free step's references allow
+only the `params` and `steps` roots (C011), and its `$params.x`
 means the params of the cookbook selected first.
 
 ### 4.5 Policy: gates, critic, resources, lock point (M3a-D13 to D16)
@@ -942,7 +960,7 @@ The compiler never assigns `gpu`; M4 adds that rule.
 `budgets[tier]`. A missing tier entry is C008.
 - `usd = round_computed(min(Σ B.usd, C.usd))`
 - `wall_s = min(Σ B.wall_s, C.wall_s)`, or `Σ B.wall_s` when `C.wall_s` is `None`
-- `tokens = Σ step.tokens`
+- `tokens = Σ step.tokens`. A sum above `2**53 - 1`, here or in `Σ B.wall_s`, is C008
 - `tool_calls = C.tool_calls`
 - `sandbox_cpu_s = C.sandbox_cpu_s`
 
@@ -999,7 +1017,7 @@ Then `p50 ≤ p80 ≤ p90` holds by the clamp, which M1's `EtaPrior` needs (`p80
 | C005 | a `requires` entry that is unbound or ambiguous |
 | C006 | a dependency on a dropped step or dropped `requires` entry, or one input name bound to two different sources |
 | C007 | a recorded choice that is invalid |
-| C008 | budget: a missing required field or tier entry (`tool_calls` included for agent-run steps), a missing or zero `sandbox_cpu_s` with a `sandbox.exec*` grant, a non-integral or negative result, or non-numeric arithmetic |
+| C008 | budget: a missing required field or tier entry (`tool_calls` included for agent-run steps), a missing or zero `sandbox_cpu_s` with a `sandbox.exec*` grant, a non-integral or negative result, or non-numeric arithmetic. Also any arithmetic result or budget sum outside I-JSON's range (§2.3, §4.6) |
 | C009 | pre-registration: two confirmatory blocks, two lock steps, a lock step outside the confirmatory cookbook, no lock step, a non-string field that is late, or a model error |
 | C010 | a table or rubric outside the cookbook's packs, or two deliverables sharing a name under `critic.grounding` |
 | C011 | an invalid free step |
@@ -1022,7 +1040,7 @@ Each code has at least one hermetic test.
 | V002 | step ids are unique, and no step id is a dot-prefix of another (so late paths and nested facts are unambiguous) | |
 | V003 | every input is bound. `run.<n>` names a plan input; `"<S>.<o>"` names a step `S` that is an ancestor and has output `o` | |
 | V004 | artifact kinds are compatible (checked at link time, §4.3 stage 5) | |
-| V005 | a grant at level L4 passes only when `step.agent` is in `context.l4_agents`; a pattern match is not enough. Every other grant must match a pattern of `context.agent_tools[step.agent]`. Steps without an agent hold no grants | |
+| V005 | a grant at level L4 passes only when `step.agent` is in `context.l4_agents`; a pattern match is not enough. Every other grant must match a pattern of `context.agent_tools[step.agent]`. Steps without an agent hold no grants (a tool step's own `tool` is not one here) | |
 | V006 | a tool step's `tool` has a level in `context.tool_levels`, and `side_effect_max` ≥ the highest level among the step's grants and its `tool`. (An authored grant with no level never reaches the IR: stage 6 reports it) | `no level for tool X` |
 | V007 | an L3 grant or L3 `tool` needs `gate` with `kind="approve_l3"` and `when="before"`. An L4 grant or `tool` needs `side_effect_max == "L4"`; the runtime opens `confirm_l4` per action | |
 | V008 | every `confirmatory` step needs `preregistration`, and every `requires_lock` step is confirmatory, with at most one in the plan | |
@@ -1234,9 +1252,10 @@ def schedule(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAULT_C
 
 **Terms.** For a plan step `S` in the current revision `R = plan.revision`:
 - `base` is `plan.parent_revision` when `plan.reason` is `"preregistration locked"`, else `R`. A lock changes only
-  confirmatory steps' keys (M1 §2.5), so a lock revision continues its parent for every other step;
-- `cur(S)` is `S`'s attempts with revision `R` and, when `S` is not confirmatory, those with revision `base`;
-  `latest(S)` is the one with the highest number;
+  confirmatory steps' keys (M1 §2.5), so a lock revision continues its parent;
+- `cur(S)` is `S`'s attempts with revision `R` or `base`. A confirmatory step has at most skipped rows in `base`,
+  because its key is unknown there (below), so only its skips carry over. `latest(S)` is the one with the highest
+  number;
 - `old(S)` is `S`'s live attempt of a revision below `R` that is not in `cur(S)`, if there is one;
 - `next(S)` is `1 + max(attempt)` over all revisions, or 1;
 - `live` means status `running` or `waiting_gate`;
@@ -1249,7 +1268,7 @@ def schedule(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAULT_C
 | State | When |
 |---|---|
 | **live** | `latest(S)` is live, or `old(S)` exists |
-| **rejected** | `S`'s before- or after-gate is rejected; or `latest(S)` is `cancelled` with failure `rejected`; or a dependency of `S` is rejected |
+| **rejected** | `S`'s before- or after-gate is rejected; or `latest(S)` is `cancelled` with failure `rejected`; or `cur(S)` is empty and `S`'s newest attempt, of an older revision, is `cancelled` with failure `rejected` and has the step key `key(S)`; or a dependency of `S` is rejected |
 | **done** | `latest(S)` is `succeeded` or `degraded`, and `S` has no after-gate or its after-gate is approved. Its outputs are `latest(S).outputs` |
 | **gated** | `latest(S)` is `succeeded` or `degraded`, and its after-gate is absent or open |
 | **skipped** | `latest(S)` is `skipped` |
@@ -1258,7 +1277,8 @@ def schedule(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAULT_C
 
 **Dependencies.** A dependency `D` of `S` is satisfied when `D` is done, or when `D` is skipped, is not a
 `requires_lock` step, and every input of `S` from `D` is optional (or `S` has none). A skipped `D` that feeds a
-non-optional input, or a skipped `requires_lock` `D`, skips `S` too.
+non-optional input skips `S` too, and so does a skipped `requires_lock` step that `S` depends on directly or
+transitively: every such `S` is confirmatory (§4.5), and without the lock its `key(S)` never becomes known.
 
 **Inputs.**
 - `run.<n>` takes `plan.inputs[n].sha256`.
@@ -1307,10 +1327,11 @@ differs from it, is the run failure `lock_deviation:<its requires_lock step, or 
    - a step absent from the plan gets `CancelAttempt(reason="superseded")`;
    - once `key(S)` is known, the attempt is kept when its `step_key` equals `key(S)`, and gets
      `CancelAttempt(reason="superseded")` when it differs;
-   - it also gets `CancelAttempt(reason="superseded")` as soon as a dependency of `S` in `R` is rejected, or is
-     skipped in a way that skips `S` (Dependencies);
-   - otherwise it is kept. A kept attempt that succeeds reaches `R` through the memo. One that fails or is cancelled
-     leaves `S` pending in `R`.
+   - it also gets `CancelAttempt(reason="superseded")` as soon as a dependency of `S` in `R` is rejected, or a
+     skipped step skips `S` (Dependencies);
+   - otherwise it is kept. A kept attempt that succeeds reaches `R` through the memo, and one cancelled with failure
+     `rejected` makes `S` rejected (the state table). One that fails or is otherwise cancelled leaves `S` pending in
+     `R`.
 4. **Resume.** Every live attempt, of any revision, that this call does not cancel and whose `substrate_ref` is not in
    `attached` gets `StartStep(resume=True, …)` with its own revision, attempt, resource and `step_key`, `inputs=()`
    and `image=None`.
@@ -1333,18 +1354,21 @@ differs from it, is the run failure `lock_deviation:<its requires_lock step, or 
      of `S.resource` taken in this call, are at most `capacity.per_class[S.resource]`;
    - for a non-gate step, the running non-gate attempts in all classes, plus the non-gate candidates taken in this
      call, are at most `capacity.max_parallel_steps`;
-   - the cumulative estimate `{llm_usd: usd, tool_calls: tool_calls, sandbox_seconds: sandbox_cpu_s}` of the
-     candidates taken in this call fits `budget_left`. Sums are in `Decimal(repr(x))`, and gate steps count zero. A
-     candidate whose budget question has the option `retry` is exempt from this condition; its estimate still counts
-     in the cumulative estimate of the candidates taken after it.
+   - in every kind in which `S`'s own estimate `{llm_usd: usd, tool_calls: tool_calls, sandbox_seconds:
+     sandbox_cpu_s}` is above 0, the cumulative estimate of the candidates taken in this call is at most `budget_left`
+     of that kind, because M1 §7.3's `reserve` checks only such kinds (M3a-D44). Sums are in `Decimal(repr(x))`. A
+     gate step's estimate is 0, and a candidate whose estimate is 0 in every kind always fits, even when
+     `budget_left` is below 0. A candidate whose budget question has the option `retry` is exempt from this
+     condition; its estimate still counts in the cumulative estimate of the candidates taken after it.
 
    Each taken candidate gets `StartStep(attempt=next(S), …)`. A retry also gets `fresh_context=S.retry.fresh_context`,
    and an `oom` retry gets `larger_profile=S.retry.larger_profile_on_oom`. Capacity counts only `running` attempts of
    non-gate steps; gate steps and `waiting_gate` attempts hold none (M3a-D31).
 
    A candidate left out by capacity or budget gets `ReadyStep(attempt=next(S))`. When no `running` attempt of a
-   non-gate step exists and this call emits no `StartStep` that is not a resume, each candidate left out by budget gets the terminal-failure
-   rule instead, as a **budget left-out**.
+   non-gate step exists and item 6 takes no candidate, each candidate left out by budget gets the terminal-failure
+   rule instead, as a **budget left-out**. This depends only on item 6's own choices, never on the call's final
+   output, which a run failure can empty.
 7. **Report gate** (M3a-D13). When the plan has `critic.grounding`, that step is done or skipped, and the report gate
    is absent from `state.gates`: emit `OpenGate(gate_id(run, f"{base}:_run:report"), gate_kind="report", step_id=None,
    revision=R, attempt=None, when="run", default_action="approve", timeout_s=None, prompt="Approve the report")`. It
@@ -1370,21 +1394,23 @@ differs from it, is the run failure `lock_deviation:<its requires_lock step, or 
   context is `ctx = {"params": plan.params.get(S.origin.cookbook, {}) if S.origin else {}, "steps": <the facts nested
   by step-id segments, then output>, "inputs": {n: {"kind": k, "sha256": s}}}`. If `conditions.evaluate(S.when, ctx)`
   is false, emit `MarkSkipped(reason="when_false")`; if it is true, go on to the next rule.
-- **Cascade skip.** A skipped dependency that skips `S` (Dependencies) gives
+- **Cascade skip.** A skipped step `D` that skips `S` (Dependencies) gives
   `MarkSkipped(reason="upstream_skipped:<D>")`, naming the first such `D` in plan order.
 - **Lock step.** This applies when `S.requires_lock` holds, `plan.reason` is not `"preregistration locked"`, and some
   string in `plan.preregistration` fully matches a `$steps.` reference. Wait while `replan_pending` holds or this call
-  requests a replan, so that revisions are made one at a time, and until every dependency of `S` is satisfied. Then,
-  while a reference names a done producer that has that output and its fact is not in `state.facts`, it is a **fact
-  hold**: wait. A skipped producer, or a done one without that output, is not waited for: `lock_revision` raises
-  `KeyError` for it. Then compute `L = lock_revision(plan, state.facts, revision=R + 1)`:
+  requests a replan, so that revisions are made one at a time. Wait, too, until every dependency of `S` is satisfied
+  and every step that a reference names is done or skipped: a dependency can be skipped before its own dependencies
+  finish, so a satisfied `S` does not imply a finished producer. Then, while a reference names a done producer that
+  has that output and its fact is not in `state.facts`, it is a **fact hold**: wait. A skipped producer, or a done
+  one without that output, is not waited for: `lock_revision` raises `KeyError` for it. Then compute
+  `L = lock_revision(plan, state.facts, revision=R + 1)`:
   - a `KeyError` (an output that its done producer lacks, or a missing path) or a `ValidationError` is the run
     failure `lock_failed:<S>:<the path or field>`;
   - when `state.locked` is None or equals `L.preregistration`, emit `LockPreregistration(R, S)`;
   - otherwise it is the run failure `lock_deviation:<S>`, until M3-6 adds a deviation gate for it (§12).
 
-  `S` is not started in revision `R`. The applier applies `L` as the next revision, which continues every step that
-  is not confirmatory (`base`, Terms).
+  `S` is not started in revision `R`. The applier applies `L` as the next revision, which continues its parent
+  (`base`, Terms).
 - **Memo.** Once `key(S)` is known, a key found in `state.memo` gives `MarkSucceeded(step_key, source_ref, outputs)`.
   A memo hit uses no capacity or budget, and it passes the before-gate, since nothing is executed.
 - **Before-gate**, once `key(S)` is known:
@@ -1477,7 +1503,9 @@ def apply_action(plan: PlanRevision, state: RunState, action: Action) -> RunStat
 def finish_attempt(state: RunState, step_id: str, attempt: int, *, status: AttemptStatus,
                    outputs: Sequence[OutputRef] = (), failure: Failure | None = None,
                    degradation: str | None = None, facts: Mapping[str, Json] = {}) -> RunState: ...
-    # a test and simulation helper; adds Fact(step_id, o, value) for each entry of facts
+    # a test and simulation helper; adds Fact(step_id, o, value) for each entry of facts and, for status succeeded,
+    # MemoEntry(step_key, substrate_ref(run_id, revision, step_id, attempt), outputs) unless state.memo holds that
+    # step_key, as M3-7 builds the memo from succeeded attempts (§6.5)
 ```
 
 Scheduler gate ids and question ids are hashes of their slot (§6.3). ULIDs are not used, so the applier can insert
@@ -1505,13 +1533,13 @@ derive. M2a §5.5's `new_ulid` therefore applies only to those.
 | Action | Applier (M3-7, with M3-6 for gates and questions) | Event | Idempotent on |
 |---|---|---|---|
 | `StartStep` | `start_step(run_id, revision, step_id, attempt, resource, step_key)`, then launch the task with its inputs, image and profile. A gate-kind step's attempt is created `waiting_gate` and takes no substrate slot. An attempt holds its resource-class slot only while it is `running`: it releases the slot on entering `waiting_gate` and re-acquires it, with `step.queued` while it waits, when it resumes (amends ADR-0001 item 9, §12). `resume=True` re-launches the task with the image `step_image` gives for the attempt's own revision (its `plan_revisions` row) and with its inputs rebuilt as §6.3 builds them for that revision: each `run.<n>` from that row's `inputs`, each `"<D>.<o>"` from D's outputs. M3-7 checks that `step_key` over them equals the attempt's `step_key`; a mismatch raises | `step.started`, plus `step.retry` when the previous attempt failed | the attempt's primary key |
-| `CancelAttempt` | `cancel_step(ref, reason)`, at the next call boundary | `step.cancelled` | attempt status |
+| `CancelAttempt` | `cancel_step(ref, reason)`, at the next call boundary. The attempt's own open gates, which have ULID ids (its in-step gates, and a gate-kind step's ask), are cancelled with it. Scheduler gates and `AskOwner` questions are not touched (M3a-D29) | `step.cancelled` | attempt status |
 | `OpenGate` | `INSERT core.gates (id = gate_id, run_id, kind, revision, step_id, payload, payload_sha256 = digest(payload), default_action, deadline_at = now() + timeout_s or NULL) ON CONFLICT (id) DO NOTHING`, plus the card | `gate.opened` | gate id |
 | `ExpireGate` | under the row lock, if the gate is still open and `deadline_at <= now()`: the default decision with `decided_by="timeout"` | `gate.expired`, `gate.decided` | gate status |
 | `MarkSucceeded` | a succeeded row with the memo's outputs, its aliases registered in this run | `step.completed` (and `artifact.registered`) | primary key |
 | `MarkSkipped` | a skipped row | `step.skipped` | primary key |
 | `MarkDegraded` | run the named degradation (M3b's registry), then a degraded row with its outputs | `step.degraded` | primary key |
-| `RequestReplan` | the lifecycle's replan (`plan.repair`, `plan_repairs`); set `replan_pending`. A proposal the owner rejects ends the run `cancelled` (resumable false, reason `replan_rejected:<first step of the request>`), and a repair that fails ends it `failed` (reason `replan_failed:<first step>`); either way the run's open gates and questions are cancelled | later `plan.revision_proposed` | `(run, revision)` |
+| `RequestReplan` | the lifecycle's replan (`plan.repair`, `plan_repairs`); set `replan_pending`. A proposal the owner rejects ends the run `cancelled` (resumable false, reason `replan_rejected:<first step of the request>`), and a repair that fails ends it `failed` (reason `replan_failed:<first step>`). Either way the applier first calls `cancel_step(ref, "run_failed")` for every live attempt of the run (M3a-D30), then cancels the run's open gates and questions | later `plan.revision_proposed` | `(run, revision)` |
 | `AskOwner` | `INSERT core.questions (id, batch_id, run_id, step_id, question = prompt, options = [{"id": o, "label": o} …], default_option = 'abort', deadline_at = now() + questions.timeout_s) ON CONFLICT (id) DO NOTHING`; M3-6 chooses `batch_id` | `question.asked` | question id |
 | `LockPreregistration` | apply `lock_revision()` as the next approved revision, with `plan_revisions.locked_at` set and no new plan gate (M3a-D16) | `plan.revision_proposed`, `plan.revision_applied`, `plan.locked` | `(run, revision)` |
 | `ReadyStep` | append the event once | `step.ready` | `(run, revision, step, attempt)` |
@@ -1607,12 +1635,12 @@ dsa plan compile REQUEST [--selection FILE] [--root DIR]
   `load_ledger_kinds()`, and from the request's `provider_locality`, `no_retention` and `gate_policy`.
 - **Output.** stdout gets `json.dumps({"status", "digest"?, "plan"?, "questions"?, "violations"?, "warnings"?},
   indent=2, sort_keys=True, ensure_ascii=False)`. Catalogue issues go to stderr, one per line, as
-  `path:line: code message`.
+  `path:line: code message`, or `path: code message` when `line` is None.
 - **Exit codes:**
   - 0 compiled;
   - 1 `needs_answers`, `invalid` or `no_t1_candidate`;
   - 2 a usage error, an unreadable or invalid request, selection or snapshot, or a `--root` that `load_catalogue`
-    refuses (its `ContentError` issues go to stderr as `path:line: code message`); a one-line message, no traceback.
+    refuses (its `ContentError` issues go to stderr in the same format); a one-line message, no traceback.
 
 ## 9. Schemas, goldens, dependencies, migrations, events (Frozen)
 
@@ -1662,8 +1690,8 @@ re-locked. Nothing else is added: tables use `csv`, ETA uses `decimal`, and patt
 
 The **Verify** phase (test engineer) owns `tests/engine/test_compile_schedule.py`. It compiles a fixture 7-step plan
 and drives `schedule()` to `CompleteRun(completed)` through `apply_action` and `finish_attempt`, with one before-gate,
-one late `when`, one retry and one memo carry-over across a revision. It also runs the whole suite, `ruff` and
-`pytest skills`.
+one late `when`, one retry and one memo carry-over across a replan revision that the test builds by hand (a lock
+revision continues its parent instead, M3a-D41). It also runs the whole suite, `ruff` and `pytest skills`.
 
 ## 11. Acceptance
 
@@ -1683,9 +1711,9 @@ one late `when`, one retry and one memo carry-over across a revision. It also ru
 | To | What |
 |---|---|
 | M3b, M3-4 | the input side and facade (§7), including the scrubbed-replay rule; the facade's ground-before-policy order (`llm.py`, grounding before the `local_only` refusal); `tables.evaluate` with `choice_id`, and the same null-omission rule at run time (§4.3 stage 4); resolving `$steps`, `$inputs`, `$prereg` and `$run` at run time, each through the input bound to its source; the runtime's failure classes; the named degradations (including `ungrounded_report`); `column_ref` checks; the tool registry that supersedes `tool_levels` |
-| M3b, M3-6 | gate and question payloads and cards; scheduler gates take approve or reject only (an edit is a conflict); a gate-kind step's ask, ending its attempt `succeeded` or `cancelled` with failure `rejected`; parameter-question timeouts that answer every asked field with its default (§4.3 stage 2); mapping `OwnerAsk` approve/choose to gate kinds; the plan gate and auto-approval (T1 only for L2+); setting `plan_revisions.locked_at` at the approval of a plan whose `preregistration` holds no `$steps.` string, and at a lock revision; a deviation gate to replace the run failure `lock_deviation`; the report-gate payload; applying `lock_revision`; hiding, never cancelling, open scheduler gates and questions that the current revision no longer derives (a step that is gone, or a changed step key); `questions.timeout_s`; `batch_id` for `AskOwner` questions; ending the run when the owner rejects a replan proposal or a repair fails (§6.5). M2a §5.5's `new_ulid` applies only to in-step gates |
-| M3b, M3-7 | §6.5; `step_one_live`; facts loading (only for outputs that exist); `RunState.locked`; memo scope; the `error` jsonb shape; gate-kind attempts created `waiting_gate` without slots; a non-gate attempt holding its slot only while `running`, which amends ADR-0001 item 9 (via the lead); resume re-launching from the attempt's own revision, with its inputs rebuilt and its step key checked |
-| M3b, M3-5 | a fork or replan pins its parent's stored engines snapshot and does not resolve it again; a replan the owner rejects, or a repair that fails, ends the run (§6.5) |
+| M3b, M3-6 | gate and question payloads and cards; scheduler gates take approve or reject only (an edit is a conflict); a gate-kind step's ask, ending its attempt `succeeded` or `cancelled` with failure `rejected`; parameter-question timeouts that answer every asked field with its default (§4.3 stage 2); mapping `OwnerAsk` approve/choose to gate kinds; the plan gate and auto-approval (T1 only for L2+); setting `plan_revisions.locked_at` at the approval of a plan whose `preregistration` holds no `$steps.` string, and at a lock revision; a deviation gate to replace the run failure `lock_deviation`; the report-gate payload; applying `lock_revision`; hiding, never cancelling, open scheduler gates and questions that the current revision no longer derives (a step that is gone, or a changed step key); `questions.timeout_s`; `batch_id` for `AskOwner` questions; ending the run, after cancelling its live attempts, when the owner rejects a replan proposal or a repair fails (§6.5). M2a §5.5's `new_ulid` applies only to in-step gates |
+| M3b, M3-7 | §6.5; `step_one_live`; facts loading (only for outputs that exist); `RunState.locked`; memo scope; the `error` jsonb shape; gate-kind attempts created `waiting_gate` without slots; a non-gate attempt holding its slot only while `running`, which amends ADR-0001 item 9 (via the lead); resume re-launching from the attempt's own revision, with its inputs rebuilt and its step key checked; cancelling an attempt's own in-step gates and ask with it (§6.5) |
+| M3b, M3-5 | a fork or replan pins its parent's stored engines snapshot and does not resolve it again; a replan the owner rejects, or a repair that fails, cancels the run's live attempts and ends the run (§6.5) |
 | M2b | M2-5: producing `Classification`, including the `risk_flags` and `route_hints` vocabularies and `rules_classification`. M2-4: `cancel_step` and `settle_drain` write `step_attempts.error = {"failure": "cancelled" \| "drained" \| "superseded", "message": …}`. M2-7: compose mounts `app/contracts` read-only at `/srv/dsa/contracts`, beside `cookbooks` and `skills`, because `load_catalogue` needs it (§2.9) |
 | M4b | T1 cookbooks that guard their non-T1 executor steps with `run.tier` conditions; `DataProfile` and profile caching; `dsa cookbook test`; a `gpu` resource rule |
 | M5 | `preregistration_draft` and `include_optional` (additive); compile-time `method.select` (`NeedsChoice`); core checks (`report.*`, `repro.*`, `schema.*`); `config/agents/` replacing `agent_tools`; `critic.plan` in the lifecycle; runtime tables (M5-3); the grounding verdict's schema, then report-gate auto-approval: add `("critic.grounding", "grounding")` to `late_bound_reads` and give the report gate a timeout only when the verdict passes |
