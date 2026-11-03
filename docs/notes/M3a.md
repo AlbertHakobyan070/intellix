@@ -57,7 +57,8 @@ D26, D27, D29, D30, D31 and D34, and added D35-D40, at **2026-11-03T18:00Z**. Th
 and "Amendments after the pre-build review", at the end, records each change. A second re-check amended D12, D16,
 D29, D31 and D39 again and added D41-D43, at **2026-11-03T18:45Z** ("Second re-check after the amendments"). A third,
 narrow check amended D9, D16, D27, D29, D31, D38, D41, D42 and D43 and added D44, at **2026-11-03T20:35Z** ("Third
-check before the build").
+check before the build"). A fourth check amended D9, D16, D31, D38 and D43 and added D45, at **2026-11-03T21:35Z**
+("Fourth check before the build").
 
 ### M3a-D2 — The workflows run as limited copies, with one commit per work package (§10)
 
@@ -931,3 +932,65 @@ Owner review is open for every entry.
   carry-over crosses a hand-built replan revision, because a lock revision continues its parent instead (TS9).
 - The CLI prints an issue that has no line as `path: code message` (TC9).
 - §12's hand-offs to M3-5, M3-6 and M3-7 repeat the D29 and D42 changes.
+
+## Fourth check before the build
+
+**When:** 2026-11-03T21:35Z. A fourth, narrow read-only check ran two reviewers over `b5dfad7`'s own text, each with a
+literal model: the scheduler (6000 random runs, 19437 gate-isolation checks) and the compiler and loader (field by
+field against M1 at `d08abe8`). It returned 10 findings (1 blocker, 2 major, 7 minor), ids F4S1-F4S5 and F4C1-F4C5 in
+the session's `fourth-check-findings.md`. It confirmed every third-round fix on its own input, and every §6.6
+invariant except gate isolation over all runs. This amendment is committed on the Wave 1 side branch, where the build
+reads the contract (L-29). M3-1 and M3-3 were already being built, and their reviews check the code against this text.
+
+Every finding was checked against the text before the fix. Owner review is open for every entry.
+
+### Amended decisions (fourth round)
+
+- **M3a-D31 (budget left-outs).** Only a non-gate candidate that item 6 takes holds back the budget left-outs (F4S2).
+  A gate step holds no capacity or budget, so taking one frees nothing. Before this, a superseded gate-kind attempt
+  that the owner rejected instead restarted the step, and that start turned a step on another branch from a budget
+  left-out into a `ReadyStep`. This was 68 of the model's 70 gate-isolation failures. **Reverse:** count gate
+  candidates again, and weaken §6.6.
+- **M3a-D16 (the lock).** "This call requests a replan" now means that the terminal-failure rule gives a
+  `RequestReplan` in this call, even when a run failure then empties the output (F4S3). The output-based reading gave
+  two consistent outputs for one input, and two different `FailRun`s for another. **Reverse:** none that gives one
+  output.
+- **M3a-D43 (free steps).** C011 also applies §2.2's L003 number rules, because a selection is JSON (F4C1): `1e400`
+  parses as infinity, which crashed `compile_plan` in `round_computed`, and an int beyond `2**53 - 1` crashed it in
+  `plan_digest`. Every free-step input needs a `from` that names an existing step output or a request input (F4C2).
+  **Reverse:** drop each rule.
+- **M3a-D38 (a tool step's service).** A tool step's `tool` never matches `sandbox.exec*` (F4C3). Every sandbox rule
+  (V019, `step_image`, C008's `sandbox_cpu_s`) reads grants, so such a step compiled with no pinned image and a
+  `sandbox_seconds` cap of 0. No shipped tool step uses a sandbox tool. **Alternative:** add those three rules to the
+  closed list. **Reverse:** that alternative.
+- **M3a-D9 (parameter questions).** A question's `fields` are unique (L004), so a repeated field is not asked twice
+  (F4C4). An unknown param name is C003 whatever its value, a null included (F4C5), so one selection cannot give
+  `Invalid` under one reading and `Compiled` under another. **Reverse:** each clause on its own.
+
+### M3a-D45 — A skipped step stays skipped when a dependency is later rejected (§6.3)
+
+- **When:** 2026-11-03T21:35Z.
+- **Decision:** the state table's last rejected clause reads "a dependency of `S` is rejected and `latest(S)` is not
+  `skipped`". Every skip is decided by steps that are done or skipped, so the steps that a skipped step lets start,
+  through optional inputs, never depend on the rejected step.
+- **Alternatives:**
+  - delay the late `when` and the cascade skip until every dependency is done or skipped. That also passed the model's
+    6000 runs, but it fails on hand-built states, and it makes optional readers wait for a gate whose answer cannot
+    change what they read;
+  - weaken §6.6's gate isolation to "B is never later". That gives up the guarantee "a gate blocks only its branch".
+- **Why:** F4S1, a blocker. A step c, skipped because b was skipped, let its optional reader d start while gate a,
+  another dependency of c, was open. With a rejected instead, c read as rejected, so d was rejected, and a step x on
+  another branch got the capacity. No implementation could pass the frozen property. With this clause and the D31
+  change, the model found no gate-isolation failure in 17691 checks over 6000 runs.
+- **For owner review:** when the owner rejects a gate, a descendant that a skip has already made independent of it
+  keeps running. The run still ends `cancelled`, because the gate's own step is rejected.
+- **Reverse:** drop the clause, and weaken §6.6.
+- **Owner review:** open.
+
+### Other fourth-round fixes (no new decision)
+
+- `finish_attempt` replaces a step's fact for an output instead of adding a second one, and M3-7 loads facts from each
+  done step's `latest(S)` only: one fact per (step, output) (F4S4).
+- `apply_action`'s degraded row also gets a fact for each output that the plan's late reads list, with a value whose
+  digest is the row's synthetic `sha256` (F4S5). Before this, a simulation waited forever on a fact hold over a
+  degraded producer.

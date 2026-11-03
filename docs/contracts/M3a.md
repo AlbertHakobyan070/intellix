@@ -81,6 +81,7 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D42 | A replan the owner rejects ends the run `cancelled`; a repair that fails ends it `failed`. Either way the live attempts are cancelled first | §6.5 |
 | M3a-D43 | Load-time checks mirror M1's IR rules (ids, names, ask defaults, bounds), so no loaded cookbook makes `compile_plan` raise. Free steps get the same checks as C011, and out-of-range numbers are C008 | §2.4, §4.4 |
 | M3a-D44 | The scheduler's budget fit checks only the kinds a candidate spends, as M1's `reserve` does, so a zero-cost step still starts when the run has overspent | §6.3 |
+| M3a-D45 | A step skipped before one of its dependencies is rejected stays skipped, so a gate changes nothing outside its branch | §6.3 |
 
 ## 1. Scope, modules, purity (Frozen)
 
@@ -335,7 +336,7 @@ class EtaSpec(Frozen):
 class AskSpec(Frozen):                 # M1 OwnerAsk's rules hold at load (L004)
     kind: Literal["approve", "question", "choose"]
     prompt: str
-    fields: tuple[str, ...] = ()       # NAMEs
+    fields: tuple[str, ...] = ()       # NAMEs, unique
     options: tuple[str, ...] = ()      # choose: at least two
     default: Json = None               # approve: "approve" | "reject", required. choose: one of options, or null.
                                        # question: a {field: value} mapping with keys within fields, required ({} allowed),
@@ -404,7 +405,7 @@ Per kind:
 |---|---|
 | `agent_task`, `map`, `reduce` | `agent` is required. `map` needs `over` and `item` |
 | `knowledge` | `agent` is absent or `researcher` |
-| `tool` | `tool` is required, and `agent`, `skills`, `tools`, `acceptance` with a critic, and `gate` are absent. A `tables.evaluate` step's `args` hold `table`, a literal `skills/<pack>/tables/<file>.csv`, and `inputs`, an authored mapping |
+| `tool` | `tool` is required, and `agent`, `skills`, `tools`, `acceptance` with a critic, and `gate` are absent. A `tables.evaluate` step's `args` hold `table`, a literal `skills/<pack>/tables/<file>.csv`, and `inputs`, an authored mapping. `tool` never matches `sandbox.exec*`: a kernel runs only in an agent-run step, whose grant pins its image (V019) |
 | `gate` | `gate` is required, and `acceptance`, `tools`, `tool` and `args` are absent |
 | `free` | never in a cookbook; free steps exist only in `PlannerSelection.free_steps` |
 
@@ -749,8 +750,8 @@ steps left, and is reported by stage 3. Stage 6 appends `critic.grounding` last.
      nothing, as for parameter questions), then `answers[cookbook id]`, nulls included. A
      `$project.<field>` default is read from `project_settings`. An absent field behaves as `default: null`; a present
      field that fails the param's type is C004.
-   - Unknown names, type errors, enum or range errors, and a null given to a param that is neither nullable nor
-     conditionally absent are C003.
+   - Unknown names, whatever their value (a null included), type errors, enum or range errors, and a null given to a
+     param that is neither nullable nor conditionally absent are C003.
    - Typing:
      - `int`: a JSON int. A float is C003, even an integral one;
      - `float`: an int or a float, stored as a float;
@@ -874,7 +875,8 @@ and nulls too.
 - an `id` that is a NAME of at most 123 characters, so that `free.<id>` meets M1's STEP_ID;
 - an agent of `analyst`, `data_engineer`, `researcher` or `reporter`;
 - no `when`, `gate`, `tool` or `requires_lock`;
-- `inputs[].from` naming `"<plan step id>.<output>"` or `"run.<name>"`;
+- every input has a `from`, naming `"<plan step id>.<output>"` of an existing step and output, or `"run.<name>"` of a
+  request input;
 - `depends_on` naming plan step ids;
 - a budget with `usd`, `tokens`, `wall_s` and `tool_calls`, plus `sandbox_cpu_s > 0` when it grants `sandbox.exec*`;
 - every other rule a loaded cookbook step meets, because free steps never pass through `load_cookbook`:
@@ -885,7 +887,10 @@ and nulls too.
   - L007's `$` grammar and placement;
   - L008's names: a `$params` name that the cookbook selected first declares, and a `$steps.<plan step id>.<output>`
     of an existing step and output;
-  - L009 for its `eta_prior`.
+  - L009 for its `eta_prior`;
+  - §2.2's L003 number rules, because a selection is JSON, which the YAML subset never reads: every int satisfies
+    `|n| <= 2**53 - 1` and every float is finite (`budget`, `eta_prior`, `retry.max_attempts` and `min_score` among
+    them).
 
 A violation is C011. So no selection that passes C011 makes `compile_plan` raise. A free step's references allow
 only the `params` and `steps` roots (C011), and its `$params.x`
@@ -1268,12 +1273,16 @@ def schedule(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAULT_C
 | State | When |
 |---|---|
 | **live** | `latest(S)` is live, or `old(S)` exists |
-| **rejected** | `S`'s before- or after-gate is rejected; or `latest(S)` is `cancelled` with failure `rejected`; or `cur(S)` is empty and `S`'s newest attempt, of an older revision, is `cancelled` with failure `rejected` and has the step key `key(S)`; or a dependency of `S` is rejected |
+| **rejected** | `S`'s before- or after-gate is rejected; or `latest(S)` is `cancelled` with failure `rejected`; or `cur(S)` is empty and `S`'s newest attempt, of an older revision, is `cancelled` with failure `rejected` and has the step key `key(S)`; or a dependency of `S` is rejected and `latest(S)` is not `skipped` |
 | **done** | `latest(S)` is `succeeded` or `degraded`, and `S` has no after-gate or its after-gate is approved. Its outputs are `latest(S).outputs` |
 | **gated** | `latest(S)` is `succeeded` or `degraded`, and its after-gate is absent or open |
 | **skipped** | `latest(S)` is `skipped` |
 | **failed** | `latest(S)` is `failed` and not retryable (below) |
 | **pending** | anything else: no attempt in `R`, a `cancelled` `latest(S)`, or a retryable failure |
+
+A step skipped before one of its dependencies is rejected stays skipped (M3a-D45). Every skip is decided by steps
+that are done or skipped, so the steps that a skipped step lets start never depend on the rejected step, and a gate
+changes nothing outside its branch (§6.6).
 
 **Dependencies.** A dependency `D` of `S` is satisfied when `D` is done, or when `D` is skipped, is not a
 `requires_lock` step, and every input of `S` from `D` is optional (or `S` has none). A skipped `D` that feeds a
@@ -1366,9 +1375,10 @@ differs from it, is the run failure `lock_deviation:<its requires_lock step, or 
    non-gate steps; gate steps and `waiting_gate` attempts hold none (M3a-D31).
 
    A candidate left out by capacity or budget gets `ReadyStep(attempt=next(S))`. When no `running` attempt of a
-   non-gate step exists and item 6 takes no candidate, each candidate left out by budget gets the terminal-failure
-   rule instead, as a **budget left-out**. This depends only on item 6's own choices, never on the call's final
-   output, which a run failure can empty.
+   non-gate step exists and item 6 takes no non-gate candidate, each candidate left out by budget gets the
+   terminal-failure rule instead, as a **budget left-out**. A gate step holds no capacity or budget, so taking one
+   frees nothing for a candidate left out by budget. This depends only on item 6's own choices, never on the call's
+   final output, which a run failure can empty.
 7. **Report gate** (M3a-D13). When the plan has `critic.grounding`, that step is done or skipped, and the report gate
    is absent from `state.gates`: emit `OpenGate(gate_id(run, f"{base}:_run:report"), gate_kind="report", step_id=None,
    revision=R, attempt=None, when="run", default_action="approve", timeout_s=None, prompt="Approve the report")`. It
@@ -1397,8 +1407,10 @@ differs from it, is the run failure `lock_deviation:<its requires_lock step, or 
 - **Cascade skip.** A skipped step `D` that skips `S` (Dependencies) gives
   `MarkSkipped(reason="upstream_skipped:<D>")`, naming the first such `D` in plan order.
 - **Lock step.** This applies when `S.requires_lock` holds, `plan.reason` is not `"preregistration locked"`, and some
-  string in `plan.preregistration` fully matches a `$steps.` reference. Wait while `replan_pending` holds or this call
-  requests a replan, so that revisions are made one at a time. Wait, too, until every dependency of `S` is satisfied
+  string in `plan.preregistration` fully matches a `$steps.` reference. Wait while `replan_pending` holds, or while
+  the terminal-failure rule gives a `RequestReplan` in this call (for a failed step in item 5, or a budget left-out in
+  item 6), even when a run failure then empties the call's output, so that revisions are made one at a time. Wait,
+  too, until every dependency of `S` is satisfied
   and every step that a reference names is done or skipped: a dependency can be skipped before its own dependencies
   finish, so a satisfied `S` does not imply a finished producer. Then, while a reference names a done producer that
   has that output and its fact is not in `state.facts`, it is a **fact hold**: wait. A skipped producer, or a done
@@ -1495,7 +1507,9 @@ def apply_action(plan: PlanRevision, state: RunState, action: Action) -> RunStat
     # (for run_failed) cancelled; OpenGate adds an open GateState with deadline now + timeout_s; ExpireGate sets
     # expired with the default decision, decided_by "timeout"; MarkSucceeded / MarkSkipped / MarkDegraded add the
     # row, a degraded row with one OutputRef(o, digest({"degradation": n, "step_id": S, "output": o})) per
-    # non-optional output o of S (the real applier records the degradation's own outputs); AskOwner adds an open
+    # non-optional output o of S (the real applier records the degradation's own outputs) and, for each such o that
+    # late_bound_reads(plan) lists, Fact(S, o, {"degradation": n, "step_id": S, "output": o}), whose digest is that
+    # OutputRef's sha256; AskOwner adds an open
     # question; RequestReplan sets replan_pending; LockPreregistration sets locked (when None) and revision to R + 1,
     # and the caller then schedules lock_revision(plan, state.facts, revision=R + 1); ReadyStep and the terminal
     # actions change nothing. Every GateDecision that apply_action or a test builds has
@@ -1503,7 +1517,8 @@ def apply_action(plan: PlanRevision, state: RunState, action: Action) -> RunStat
 def finish_attempt(state: RunState, step_id: str, attempt: int, *, status: AttemptStatus,
                    outputs: Sequence[OutputRef] = (), failure: Failure | None = None,
                    degradation: str | None = None, facts: Mapping[str, Json] = {}) -> RunState: ...
-    # a test and simulation helper; adds Fact(step_id, o, value) for each entry of facts and, for status succeeded,
+    # a test and simulation helper; adds Fact(step_id, o, value) for each entry of facts, replacing any fact of that
+    # (step_id, o), and, for status succeeded,
     # MemoEntry(step_key, substrate_ref(run_id, revision, step_id, attempt), outputs) unless state.memo holds that
     # step_key, as M3-7 builds the memo from succeeded attempts (§6.5)
 ```
@@ -1526,7 +1541,7 @@ derive. M2a §5.5's `new_ulid` therefore applies only to those.
 | `questions` | `core.questions` rows with `question_id()` ids |
 | `budget_left` | `PgLedger` run-scope remaining for `llm_usd`, `tool_calls` and `sandbox_seconds` |
 | `memo` | succeeded attempts of this run and its `fork_of` chain |
-| `facts` | `late_bound_reads(plan)` of done attempts that have that output, from the artifacts' bytes, with the sha256 checked |
+| `facts` | `late_bound_reads(plan)` of each done step's `latest(S)` (§6.3) that has that output, from the artifact's bytes, with the sha256 checked: one fact per (step, output) |
 | `attached` | the driver's live tasks |
 | `locked` | the `preregistration` of the run's first revision that has `plan_revisions.locked_at` set and holds no `$steps.` string, else None |
 
