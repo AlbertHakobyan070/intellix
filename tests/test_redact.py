@@ -104,6 +104,7 @@ def test_secret_shaped_patterns_are_redacted(text, expected):
     ("OPENAI_API_KEY=sk-AbCdEf0123456789xyz", "OPENAI_API_KEY=[redacted:sk]"),           # after "="
     ("use sk-AbCdEf0123456789xyz now", "use [redacted:sk] now"),                         # after a space
     ('{"api": "sk-AbCdEf0123456789xyz"}', '{"api": "[redacted:sk]"}'),                  # inside JSON quotes
+    ("MY_sk-AbCdEf0123456789xyz", "MY_[redacted:sk]"),                                   # after "_": not a letter or digit
     ("sk-proj-SyntheticKey0123456789abcdef", "[redacted:sk]"),
     ("sk-ant-api03-SyntheticKey0123456789", "[redacted:sk]"),
 ])
