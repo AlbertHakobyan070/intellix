@@ -234,7 +234,8 @@ class Driver:
             raise Superseded(f"{self.d.run_id}/{step_id}: revision {revision} superseded by {row.revision}")
 
     def poke(self) -> None:
-        """A NOTIFY for this run (decision, replan, cancel) or a clock change: re-read the rows."""
+        """A NOTIFY for this run (decision, replan, cancel): re-read the rows. Nothing notifies a clock change; gate waits
+        re-read the database clock every GATE_RECHECK_S instead."""
         self.wake.set()
         for e in self._watchers:
             e.set()
@@ -429,7 +430,8 @@ class Worker:
         self._kick.set()
 
     def _notified(self, payload: str) -> None:
-        """NOTIFY on the reconciler channel: a run id, or '*' (missed notifications, a clock change) for every run."""
+        """NOTIFY on the reconciler channel: a run id, or '*' for every run (the listener (re)started, so notifications
+        may have been missed; the hermetic fake also sends it when a test jumps the clock)."""
         for run_id, drv in list(self.drivers.items()):
             if payload in ("*", run_id):
                 drv.poke()
