@@ -72,13 +72,16 @@ sequenceDiagram
   participant API as api service
   U->>TG: tap menu button
   TG->>API: GET / (index.html, static)
-  TG->>API: GET /api/me  [Authorization: tma initData]
+  TG->>API: POST /api/session  [Authorization: tma initData]
   API->>API: HMAC check, auth_date ≤ max age, user == allowed id
+  API-->>TG: {token, expires_at}  (12 h, kept in memory only)
+  TG->>API: GET /api/me  [Authorization: Bearer token]
   API-->>TG: {user, appearance, health, waiting_gates}
-  TG->>TG: apply theme, render Home, open live stream
+  TG->>TG: apply theme, render Home, open live stream (Bearer)
 ```
 
-Failure states: `expired` → "Session expired — reopen from the menu button"; `wrong_user` → "This
+Every call after `POST /api/session`, the stream included, sends the session token: `initData` expires after
+3,600 s, and a console on Telegram Desktop stays open longer (TRD Mini App API). Failure states: `expired` → "Session expired — reopen from the menu button"; `wrong_user` → "This
 console belongs to someone else"; network → the Connection panel with retry.
 
 ### F2 — New request (console) with a dry run

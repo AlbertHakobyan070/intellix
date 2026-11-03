@@ -1230,7 +1230,7 @@ LLM calls are budgeted, not gated.
 
 - **Telegram:** updates from any user other than `DSA_TELEGRAM_ALLOWED_USER_ID` are dropped and logged by id only. Group or channel membership is left immediately (`my_chat_member`).
 - **Mini App:** `Authorization: tma <initData>` is checked by ARGUS's recipe: HMAC with key = HMAC_SHA256("WebAppData", bot_token), pre-derived as `DSA_INITDATA_KEY`, so the `api` never holds the bot token; max age 3600 s; single user. `POST /api/session` exchanges it for an opaque 12 h token (stored hashed in `core.sessions`, revocable by `/logout`), sent as `Authorization: Bearer`.
-- **CSP:** `default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org`. No inline script and no `unsafe-eval`.
+- **CSP:** `default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org`. No inline script and no `unsafe-eval`. Every response also carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and `Cache-Control: no-cache` unless its handler sets one, so a WebView never runs a stale `app.js` after an update (ARGUS `webapp/server.py`).
 
 **Secrets matrix.** Each container receives only its own variables. `dsa secrets split` writes `.env.orchestrator` from `.env`; the other services use explicit `environment:` interpolation.
 
@@ -1258,7 +1258,7 @@ Logs and journal bodies are redacted by the facade's `_redact` plus a global scr
 
 The `api` service is aiohttp on `:8790`. It serves `/`, `/static/*` (the ported ARGUS console) and `/api/*`. Routes match [`MINIAPP_APP_FLOW.md` §6](MINIAPP_APP_FLOW.md):
 
-- **Auth:** every `/api/*` route except `POST /api/session` requires a session or `tma` auth.
+- **Auth:** `POST /api/session` takes `tma` auth; every other `/api/*` route takes only the `Bearer` session, the stream and the polling fallback included. `initData` expires after 3,600 s and a Telegram Desktop console stays open longer (ADR-0005 Desktop), so a client that kept `tma` would fail its first reconnect after an hour (`docs/notes/DECISIONS.md` L-25).
 - **Writes:** writes never mutate state directly. They insert a `commands` row with `dedupe_key` = `api:<client request id>` (the `tg:` and `cb:` prefixes belong to the gateway, M2a §4.1), then return `202 {command_id}` (or `409 conflict` / `400`).
 - **Errors:** `{error: {code, message}}` with codes `expired, missing_field, hash_mismatch, wrong_user, not_found, conflict, busy, budget, policy, bad_request, internal, network`.
 
@@ -1309,7 +1309,7 @@ The `api` service is aiohttp on `:8790`. It serves `/`, `/static/*` (the ported 
   - **Question cards:** options plus "Use default (…)".
   - **Result card:** a summary of at most one screen, files as documents (≤ 50 MB), figures as a media group (≤ 10).
   - **Problem card:** sent on failure, quota pause or a health change.
-- **Callback queries** become commands with `dedupe_key = callback_query.id`, and are answered within 10 s.
+- **Callback queries** become commands with `dedupe_key = cb:<callback_query.id>` (M2a §4.1), and are answered within 10 s.
 - **Messages over 4,096 characters** are never sent; they become a console link.
 - **The outbox consumer** sends `tg.*` rows. On `RetryAfter`, the row is deferred and other chats are not blocked.
 - **The menu button** is set at start to the stable tunnel URL.

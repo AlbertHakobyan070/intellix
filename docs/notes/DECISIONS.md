@@ -42,6 +42,7 @@ How it works:
 | L-22 | 2026-11-03 ~15:00 | Count the confirming run only if `decide_reconciler` says accepted **and** c6's evidence reads `run.fenced by it ['call_commit']` in the fence leg and `run.fenced by it [] (want none)` in the probe leg. Otherwise re-run after the prototype's commits B (criteria) and C (claim after `LISTEN`) | trust `decide_reconciler` alone | the prototype claims before its `LISTEN` is up, so a late wake can let the fence leg pass without exercising the write fence (proto-reconciler, confirmed in the code; TRD Run substrate note) | — | open |
 | L-23 | 2026-11-03 14:47 | Merge proto-reconciler `44e310b` (tests only: the no_fence c6 test) into `milestone/M0` during the live run, as `1f17def`. Hold its commits B (criteria) and C (claim after `LISTEN`) until the run ends | hold everything until the run ends | the run imports no test module, but it does import `kernel`, `store` and `criteria` from this checkout. CI was red on the flake. After the merge, 1 of 9 runs of that file still failed under heavy load; the session is looking for that case | `git revert -m 1 1f17def` | open |
 | L-24 | 2026-11-03 14:53 | During the Desktop SSE run, end the one `OpenWith.exe` process (pid 50420, started 14:25:42Z) that the lead's `tg://resolve` link had opened. This was after the owner declined the lead's control of that window | leave it and ask the owner to dismiss it from the PC | it held the foreground and blocked every click on Telegram. Ending it chooses no app and changes no default, and the owner was away from the PC. The owner's decline was of window control; this ended the process instead, so the owner should review it | — | open |
+| L-25 | 2026-11-03 18:00 | Adopt `docs/research/argus-reuse-map-2026-11.md` (ARGUS `44f7076`, read only) as the port list that the M7a, M6a and M7b contracts cite. M2a's contract already ports its rows (edit answers, `tg_len`/`tg_cut`, token redaction), so M2a changes nothing. Decided from it: the console trades `tma` for a session at load, and every other route, the stream and polling included, takes only the Bearer session (TRD Mini App API, `MINIAPP_APP_FLOW.md` F1) | keep `tma` valid on every route, as the TRD allowed | ARGUS refuses `initData` older than 3,600 s (`webapp/auth.py:58-59`); the Desktop page instance stayed open about 4,500 s (ADR-0005 Desktop). A client on `tma` would fail its first reconnect after an hour | restore the TRD line and F1 | open |
 
 ## Blockers waiting for the owner
 
@@ -66,6 +67,20 @@ From `docs/research/free-llm-apis-2026-11.md` (2026-11-03):
   Ending cheap chains with a local model turns that into a named degradation. Plan: profile change with the F-01 WP.
 - **F-04 Judges need their own key.** In the 2026-10-25 ARGUS run on the free proxy, 0 of 73 findings were judged
   (429s). Plan: give the critic or judge role a separate provider key in the M5 profiles.
+
+From `docs/research/argus-reuse-map-2026-11.md` (2026-11-03):
+- **F-05 Downloads cannot carry `Authorization`.** `WebApp.downloadFile` and plain links fetch without the console's
+  headers, so `GET /api/artifacts/:ref/download` (TRD Mini App API) needs a signed, expiring link (ARGUS
+  `webapp/media_api.py:452-473`, signed with a DS secret, since the `api` holds no bot token) or Send to chat only.
+  Plan: M7-6's contract (M7b).
+- **F-06 PTB's upload timeout is 20 s.** python-telegram-bot 22.8's `HTTPXRequest` defaults `media_write_timeout` to
+  20 s (checked in M2a's venv); M2a sets only the connect, read, write and pool timeouts. ARGUS lost file deliveries
+  this way and raised it to 1,800 s (`bot/app.py:339-346`). M2a sends no files. The first WP that sends documents
+  (result cards, ≤ 50 MB) sets it; under M2a-D4's retry a timed-out upload would repeat.
+- **F-07 ARGUS run events are best effort.** ARGUS keeps them in memory, drops them 1 h after a drive ends and restarts
+  `seq` at 1 when it restarts (`bot/progress.py:24-25`, `92-101`; `bot/runs.py:66`). M6-5's poller (`events?after=`
+  every 3 s, `docs/ARGUS_INTEGRATION.md`) must treat `GET /api/runs/{id}` as the record and reset its cursor when
+  `last_seq` falls below it, or it waits without a degradation. Plan: M6-5's contract (M6b).
 
 ## Indexed from other sessions
 
