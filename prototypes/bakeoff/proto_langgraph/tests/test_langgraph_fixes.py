@@ -122,6 +122,7 @@ def test_finding3_reverted_replan_does_not_strand_a_fenced_step(world):
              "results": {"s2": {str(i): {} for i in range(1, n + 1)}}}
     out = asyncio.run(k.schedule(state))
     assert out["results"]["__replace__"].get("s2") is None
+    pytest.importorskip("langgraph")  # route() builds langgraph Sends; CI installs only `.[dev]`
     sends = kernel_mod.route({**state, **{kk: (v["__replace__"] if isinstance(v, dict) and "__replace__" in v else v)
                                           for kk, v in out.items()}})
     assert any(s.arg["step"] == "s2" and s.arg["seq"] == 1 for s in sends)
