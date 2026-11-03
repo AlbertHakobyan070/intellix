@@ -1,0 +1,56 @@
+PASS 0001-0012 apply in order on an empty database  [[1, 2, 3, 4, 5, 10, 11, 12]]
+PASS 0012: project chat with data policy redacted  [('Chat', 'redacted')]
+PASS 0012: setting projects.default = "chat"  [('chat',)]
+PASS 0012 re-run keeps an owner's edit (ON CONFLICT DO NOTHING)  [cloud_ok]
+PASS 0010: three outbox functions, SECURITY DEFINER, search_path pinned  [[('outbox_recover', True, ['search_path=pg_catalog, pg_temp']), ('outbox_settle', True, ['search_path=pg_catalog, pg_temp']), ('outbox_take', True, ['search_path=pg_catalog, pg_temp'])]]
+PASS 0010: PUBLIC cannot execute them  [False]
+PASS 0010: dsa_orchestrator can execute them (default privileges)  [True]
+PASS gateway cannot SELECT core.outbox
+PASS gateway cannot UPDATE core.outbox
+PASS gateway cannot SELECT core.ledger
+PASS outbox_take serves only due gateway L1 rows, in id order  [taken=[1, 2, 3]; not taken: orchestrator=4 L2=5 L3=6 future=7]
+PASS outbox_take sets in_flight, attempts 1 and a lease  [[(1, 'in_flight', 1, True), (2, 'in_flight', 1, True), (3, 'in_flight', 1, True)]]
+PASS nothing more is due
+PASS outbox_take('orchestrator', 10, 60) refused (22023)
+PASS outbox_take('gateway', 0, 60) refused (22023)
+PASS outbox_take('gateway', 101, 60) refused (22023)
+PASS outbox_take('gateway', 10, 5) refused (22023)
+PASS outbox_take(None, 10, 60) refused (22023)
+PASS outbox_recover('orchestrator') refused (22023)
+PASS settle done on an in_flight row returns true
+PASS settle on a row that is not in_flight returns false
+PASS outbox_settle outcome/delay ('bogus', 1) refused (22023)
+PASS outbox_settle outcome/delay ('retry', -1) refused (22023)
+PASS outbox_settle outcome/delay ('defer', 86401) refused (22023)
+PASS outbox_settle outcome/delay ('retry', None) refused (22023)
+PASS outbox_settle outcome/delay (None, 1) refused (22023)
+PASS settle never touches an orchestrator row  [False]
+PASS done: status done, done_at set, lease cleared, result kept  [('done', 1, False, False, True, True, {'message_id': 7})]
+PASS retry: status failed, due in ~30 s, attempts counted  [('failed', 1, True, True, False, True, {'error': 'timeout'})]
+PASS defer: status pending, due in ~7 s, attempt not counted  [('pending', 0, False, True, False, True, {'retry_after': 7})]
+PASS orchestrator row untouched  [('pending', 0, False, False, False, True, None)]
+PASS failed and pending rows are taken again once due  [[2, 3]]
+PASS outbox_recover moves in_flight rows back to pending (count)  [n=1]
+PASS dead: status failed, next_attempt_at infinity  [('failed', True)]
+PASS recovered row is pending without a lease  [('pending', True)]
+PASS a dead row is never taken again  [[3]]
+PASS concurrent takes are disjoint and cover the due rows (SKIP LOCKED, LIMIT applied once)  [a=[8, 9, 10] b=[11, 12, 13]]
+PASS a retry settle notifies outbox with consumer:id  [['gateway:8']]
+PASS gateway: targeted command insert dedupes by row count (SELECT on dedupe_key only)  [1,0]
+PASS gateway cannot read core.commands.payload
+PASS gateway cannot read core.commands.id
+PASS gateway cannot read core.commands.actor
+PASS gateway cannot read core.commands.*
+PASS gateway: heartbeat upsert  [{'pid': 2}]
+PASS gateway: reads runs
+PASS gateway: reads events and heartbeats
+PASS orchestrator: the pump's take statement  [(1, 'cancel')]
+PASS orchestrator: the lifecycle's row lock
+PASS run_spend sums committed llm_usd only, per run  [[('run_01JC000000000000000000000A', Decimal('0.25001234'))]]
+PASS api: reads run_spend (default privileges)
+PASS one progress card per (chat, run)
+PASS another run or chat may have its own card
+PASS a progress card needs a run
+PASS gateway: tg_messages gone_at and created_at  [(True, True)]
+PASS a row taken in an open transaction is skipped by another taker  [[14] []]
+55/55 passed
