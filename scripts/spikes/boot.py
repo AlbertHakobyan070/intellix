@@ -1,7 +1,7 @@
 """Spike 0002: time from Windows boot to the `postgres` container healthy, per Docker mode.
 
 Unattended (reboot): after each reboot, with the stack set to start on its own, run once per mode:
-`--mode docker-desktop` (disk image under A:\\DS_Agents\\runtime\\docker-data) or `--mode wsl2-engine`.
+`--mode docker-desktop` (disk image on the NVMe G:, ADR-0009) or `--mode wsl2-engine`.
 Read-only apart from the JSON, which merges one entry per mode.
 """
 from __future__ import annotations

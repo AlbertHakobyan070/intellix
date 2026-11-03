@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed - pending owner |
+| Status | Deferred by the owner (2026-11-03) |
 | Date | 2026-11-02 |
 | Decides | CONSENSUS §6 open measurement (boot mode) |
 
@@ -12,8 +12,20 @@ unattended reboots (one per mode) need the owner at the machine, so there is no 
 (Docker Engine 29.9.2, WSL 3.0.3.0, Windows 11 build 10.0.26300; host block of `0003-cas_throughput.json`, commit b44cd00). Both modes are already described in
 `docs/TELEGRAM_PC_LINK.md` §2 (option A Docker Desktop, option B Docker Engine in a WSL2 distro).
 
+## Deferral (2026-11-03)
+The owner decided on 2026-11-03 not to reboot the PC during the build: it runs 24/7. The two unattended reboots are not
+done, so there is no measurement and no boot mode is chosen. The owner steps below are kept as written, for when the
+reboots are done.
+
+Two facts for the time without a reboot:
+- Docker Desktop's `AutoStart` ("Start Docker Desktop when you sign in") was false (read 2026-11-03 in Docker Desktop's
+  `settings-store.json`, the reading ADR-0009 cites). After any restart, Docker and Postgres stay down until Docker
+  Desktop is opened by hand.
+- Turning `AutoStart` on and pausing Windows Update restarts are the owner's safety nets against an unplanned restart.
+  Both are optional and the owner's to take; Claude does not change either.
+
 ## Decision
-Undecided. No boot mode is chosen until `0002-boot.json` holds both modes.
+Undecided, and deferred by the owner (see Deferral). No boot mode is chosen until `0002-boot.json` holds both modes.
 
 Decision rule (from the spike report), applied to `modes.<mode>.boot_to_healthy_s`:
 1. The faster mode wins.
@@ -21,19 +33,19 @@ Decision rule (from the spike report), applied to `modes.<mode>.boot_to_healthy_
 3. If unattended start fails in either mode (no healthy event, script raises), escalate to the `adr-panel` workflow.
 
 ## Owner steps
-Do the Docker Desktop mode first, then the WSL2 mode. Each needs a reboot with nobody touching the machine (mode 1 signs in automatically; mode 2 does not sign in). The stack must start on its own.
+Deferred by the owner (see Deferral); the steps are unchanged. Do the Docker Desktop mode first, then the WSL2 mode. Each needs a reboot with nobody touching the machine (mode 1 signs in automatically; mode 2 does not sign in). The stack must start on its own.
 
 Mode 1, `docker-desktop` (option A, TELEGRAM_PC_LINK §2):
-1. Docker Desktop's disk image: on hold (ADR-0009). Leave it where it is, `G:\DockerData\DockerDesktopWSL` (NVMe);
-   `A:` is a hard disk (read 2026-11-03). Move it to `A:\DS_Agents\runtime\docker-data` only if ADR-0009 picks option 2.
+1. Docker Desktop's disk image: leave it where it is, `G:\DockerData\DockerDesktopWSL` (NVMe), as settled in ADR-0009
+   (accepted 2026-11-03); `A:` is a hard disk (read 2026-11-03).
 2. Enable Windows auto sign-in and "Start Docker Desktop when you sign in" (TELEGRAM_PC_LINK §6). Stack: `docker compose up -d`.
 3. Reboot. Do not click anything. Wait until `docker compose ps` shows `postgres` healthy (check from another device or after the wait).
 4. From `A:\DS_Agents\app`: `uv run python scripts/spikes/boot.py --mode docker-desktop --json`
 
 Mode 2, `wsl2-engine` (option B, TELEGRAM_PC_LINK §2):
 1. Quit Docker Desktop and disable its autostart. Disable Windows auto sign-in (enabled in Mode 1 step 2), so the Mode 2 reboot stays at the sign-in screen. For setting up the distro, follow TELEGRAM_PC_LINK §2 row B:
-   `wsl --import ds-agents <dir> <ubuntu rootfs>`, with `<dir>` on the disk that holds Mode 1's image (`G:` while
-   ADR-0009 is open; the documented `A:\DS_Agents\runtime\wsl` is on the hard disk), enable systemd in `/etc/wsl.conf`, install Docker Engine CE
+   `wsl --import ds-agents <dir> <ubuntu rootfs>`, with `<dir>` on `G:`, the disk of Mode 1's image (ADR-0009; for example
+   `G:\DockerData\ds-agents-wsl`), enable systemd in `/etc/wsl.conf`, install Docker Engine CE
    (see Docker docs for the install), and a Task Scheduler "At startup" task running `wsl -d ds-agents --exec systemctl start docker`.
    Also now, before the stack runs: make dockerd in the distro listen on `127.0.0.1:2375` as well as the unix socket. Add a
    systemd drop-in (`systemctl edit docker`) that sets `ExecStart=` empty and then
@@ -64,8 +76,8 @@ numbers and the rule's outcome. The script's `--container` default is `dsagents-
 Compose project name differs.
 
 ## Consequences
-Unattended-start wiring (autostart task, service dependencies) cannot be finalized until the mode is chosen. No CONSENSUS
-guarantee is touched.
+Unattended-start wiring (autostart task, service dependencies) cannot be finalized until the mode is chosen, which is
+deferred; the Deferral section says what that means for an unplanned restart. No CONSENSUS guarantee is touched.
 
 ## Alternatives considered
 | Option | Result |
@@ -74,4 +86,8 @@ guarantee is touched.
 | WSL2 Docker Engine distro | not measured |
 
 ## Follow-ups
-Owner performs the two reboots; commit `0002-boot.json`; set Status to Accepted with the numbers and the rule outcome.
+Deferred by the owner (2026-11-03): no reboot during the build. When the owner chooses to reboot: perform the two
+reboots, commit `0002-boot.json`, and set Status to Accepted with the numbers and the rule outcome.
+
+M0's exit criterion 1 (`docs/IMPLEMENTATION_PLAN.md`: ADR-0001 to 0006 accepted) cannot hold while this ADR is deferred.
+`docs/blueprints/SCHEDULE.md` (Risks) plans for M0 to merge with the deferral recorded; see `docs/notes/M0.md`.

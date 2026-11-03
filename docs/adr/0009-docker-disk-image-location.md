@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed - pending owner |
+| Status | Accepted by the owner (2026-11-03): option 1 |
 | Date | 2026-11-03 |
 | Decides | CONSENSUS D4, the clause "Docker disk image relocated to `A:\DS_Agents\runtime\docker-data` (C1)" |
 
@@ -28,7 +28,11 @@ Read on 2026-11-03 with read-only PowerShell (`Get-PhysicalDisk`, `Get-Disk`, `G
   blob, 6.2x small files) mix filesystem and disk. ext4 on `A:` was never measured.
 
 ## Decision
-Undecided: C1 is the owner's constraint, so the owner picks.
+Accepted: option 1. The owner relaxed C1 for this PC on 2026-11-03: the PC is a development host, the "all under
+`A:/DS_Agents`" rule may be broken for it, `G:` is not meant as long-term storage, and backups belong on `A:`. Storage
+for the deployment (VPS, EC2, hybrid with this PC) is decided with that target (`docs/TELEGRAM_PC_LINK.md` §9).
+
+The options as put to the owner:
 
 1. **Keep the image on `G:`** (recommended). Postgres, the CAS, DuckDB, kernels and caches stay on the NVMe; everything
    DS Agents writes as files (workspace, inbox, logs, backups) stays under `DS_AGENTS_HOME` on `A:`. C1 then reads
@@ -40,7 +44,7 @@ Undecided: C1 is the owner's constraint, so the owner picks.
 3. **Move `DS_AGENTS_HOME` to `G:`** (for example `G:\DS_Agents`). C1 holds on the fast disk; `G:` has less free space,
    and live data and backups share one disk.
 
-Until the owner picks, the image stays where it is: ADR-0002 Mode 1 step 1 (the move) is on hold.
+The image stays where it is. ADR-0002 measures both boot modes with their disks on `G:`.
 
 ## Consequences
 - Option 1: annotate D4; edit the TRD Volumes paragraph and layout, TELEGRAM_PC_LINK §2 row A and §3, ADR-0002's owner
@@ -57,7 +61,7 @@ Until the owner picks, the image stays where it is: ADR-0002 Mode 1 step 1 (the 
 | 3 `DS_AGENTS_HOME` on `G:` | NVMe; 743 GB free; backups on the same disk |
 
 ## Follow-ups
-- Owner: pick 1, 2 or 3.
-- Then the doc edits under Consequences; the contract row `boot` in `docs/contracts/M0.md` section 12 stays as frozen, and
+- Owner pick: done 2026-11-03, option 1.
+- The option-1 doc edits under Consequences; the contract row `boot` in `docs/contracts/M0.md` section 9 stays as frozen, and
   `docs/notes/M0.md` records the deviation.
 - ADR-0003's open follow-up (blob backup of `dsa_cas`) should target a disk other than the one holding the image.

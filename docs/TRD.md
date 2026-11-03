@@ -56,7 +56,7 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 - `dsa_sbx_<project>` is created by `sandboxd` with `internal: true`, so it has no route out. `sandboxd` attaches itself to each one. The orchestrator reaches kernels **only through `sandboxd`** (a strict reading of D5), and kernel code can reach nothing but `sandboxd` and, while a grant is active, `egress`.
 - `dsa_egress` is a bridge network with internet access, used only by `egress`.
 
-**Volumes.** Named volumes live on ext4 inside the Docker VHDX, which is relocated under `A:\DS_Agents\runtime\docker-data`.
+**Volumes.** Named volumes live on ext4 inside the Docker VHDX. The layout below relocates the VHDX under `A:\DS_Agents\runtime\docker-data`, so that all files live under `A:\DS_Agents` (C1); on the owner's PC it stays on the NVMe `G:` at `G:\DockerData\DockerDesktopWSL` (ADR-0009, accepted 2026-11-03, which relaxes C1 for this development PC).
 
 - `dsa_pg`: the database.
 - `dsa_cas`: artifact blobs.
@@ -159,6 +159,7 @@ A:\DS_Agents\                         host view (DS_AGENTS_HOME_HOST)        con
 │                                     rubrics\ · tables\*.csv
 ├─ runtime\
 │  ├─ docker-data\                    VHDX: dsa_pg · dsa_cas · dsa_projects · dsa_hf_cache · dsa_mlflow
+│  │                                  (owner's PC: the VHDX stays at G:\DockerData\DockerDesktopWSL, ADR-0009)
 │  │   dsa_cas:      cas/sha256/<ab>/<cd>/<hex>                              /srv/dsa/cas
 │  │   dsa_projects: <slug>/{raw,bronze,silver,gold,work,notebooks}/,        /srv/dsa/projects
 │  │                 <slug>/warehouse.duckdb
@@ -1334,7 +1335,7 @@ The progress card, gate keyboards, Markdown fallback and attach-on-action are po
 
 | Stage | Where | What changes |
 |---|---|---|
-| 1 | Owner's PC | Compose as above; Docker data under `A:\DS_Agents\runtime`; boot per ADR-0002 (Docker Desktop + auto sign-in, or a systemd WSL2 distro started by a scheduled task); nightly `backup` job (`pg_dump -Fc` + CAS manifest, 14 kept); restore drill in M10 |
+| 1 | Owner's PC | Compose as above; Docker's disk image on the NVMe `G:` (ADR-0009); everything else under `A:\DS_Agents`; boot per ADR-0002 (Docker Desktop + auto sign-in, or a systemd WSL2 distro started by a scheduled task); nightly `backup` job (`pg_dump -Fc` + CAS manifest, 14 kept); restore drill in M10 |
 | 2 | Hybrid | `postgres`, `gateway`, `api` and `cloudflared` on a small VPS; `orchestrator`, `sandboxd` and kernels on the PC, reaching Postgres over Tailscale. Runs queue while the PC sleeps; published artifacts move to S3-compatible storage (`S3Store`); the webhook option becomes available |
 | 3 | AWS | EKS (orchestrator; kernel pods on a gVisor or Kata node pool via RuntimeClass) or ECS for the stateless services; RDS Postgres 17; S3 for the CAS; Secrets Manager; ALB; Noetrix read replicas per `NOETRIX_INTEGRATION.md` §7 |
 
@@ -1390,10 +1391,10 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 These are decided by measurement (CONSENSUS §6), not by this document:
 
 - ADR-0001 (owner-accepted 2026-11-02): `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2); the in-house reconciler is plan A, DBOS with owner-addressed queues plan B. Accepted in full only after `prototypes/bakeoff/results/reconciler.json` passes 1-9 and 11 (plus the lease-kill c6 scenario) at time_scale 1.0; the owner has signed off.
-- ADR-0002 (proposed): boot mode. Open: the two reboot measurements are not done.
+- ADR-0002 (deferred by the owner 2026-11-03): boot mode. Open: the two reboot measurements are not done; the owner decided not to reboot during the build.
 - ADR-0003 (accepted 2026-11-02): artifact primary copies. CAS on an ext4 named volume (contract-size run, 3 repetitions: 6.9x blobs, 6.2x small files vs NTFS); NTFS for the published workspace and exports, not CAS primary copies. Open: blob backup of `dsa_cas`.
 - ADR-0004 (accepted 2026-11-02): host services from containers. `host.docker.internal` works for Noetrix (with `host.docker.internal` in its `security.allowed_hosts`), ARGUS and FreeLLMAPI. `volume-subpath` works.
-- ADR-0005 (proposed): SSE through the tunnel. Open: live iOS/Android/Desktop run pending.
+- ADR-0005 (proposed): SSE through the tunnel. Android run passed rules 1-3 on 2026-11-03. Open: the iOS and Desktop runs.
 - ADR-0006 (proposed): WSL2 memory budget. Idle, postgres and noetrix are measured once each, across two sessions (963c423, 7f60852). Open: same-session repeats, the kernel-load reading, and the Noetrix reserve `R` (the owner picks it).
 - ADR-0007 (proposed): language policy. Python/R/Rmd/Jupyter for the DS crew; Rust only where it has no negative trade-off (candidates: a Tauri desktop shell, `sandboxd`, profiled hot paths). From M1, every frozen contract also ships a JSON Schema and golden JSON fixtures, so a component can be reimplemented without changing its callers.
 - M8: Monte Carlo vs plain critical path for ETA.

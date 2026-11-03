@@ -17,7 +17,7 @@ flowchart LR
   end
   CFE["Cloudflare edge<br/>named tunnel: console.your-domain"]
   subgraph PC["Owner's Windows PC"]
-    subgraph VM["Linux VM (Docker Desktop WSL2, or Docker Engine in a WSL2 distro)<br/>disk image under A:\\DS_Agents\\runtime"]
+    subgraph VM["Linux VM (Docker Desktop WSL2, or Docker Engine in a WSL2 distro)<br/>disk image on the NVMe G: (ADR-0009)"]
       subgraph CORE["network dsa_core"]
         GW["gateway<br/>python-telegram-bot, long polling, sole poller"]
         API["api :8790<br/>Mini App, REST, SSE"]
@@ -65,16 +65,16 @@ flowchart LR
 | Item | Why | How |
 |---|---|---|
 | Windows 11 + **WSL2** | the Linux VM | `wsl --install`, `wsl --update` |
-| **Docker** — option A: **Docker Desktop** (WSL2 backend) | containers | Settings → Resources → Advanced → **Disk image location** = `A:\DS_Agents\runtime\docker-data` (moves every volume to `A:`; a global setting, ADR-0002). On hold: [ADR-0009](adr/0009-docker-disk-image-location.md) (on the owner's PC `A:` is a hard disk and the image already sits on the NVMe `G:`) |
-| **Docker** — option B: **Docker Engine in a WSL2 distro** | unattended reboots without signing in | `wsl --import ds-agents A:\DS_Agents\runtime\wsl <ubuntu rootfs>`; enable systemd in `/etc/wsl.conf`; install Docker Engine CE; Task Scheduler "At startup" runs `wsl -d ds-agents --exec systemctl start docker` |
+| **Docker** — option A: **Docker Desktop** (WSL2 backend) | containers | Settings → Resources → Advanced → **Disk image location** = `A:\DS_Agents\runtime\docker-data` (moves every volume to `A:`; a global setting, ADR-0002). Not done on the owner's PC: the image stays at `G:\DockerData\DockerDesktopWSL` on the NVMe, [ADR-0009](adr/0009-docker-disk-image-location.md) (accepted 2026-11-03; `A:` is a hard disk, and the rule that all files live under `A:\DS_Agents` is relaxed for this development PC) |
+| **Docker** — option B: **Docker Engine in a WSL2 distro** | unattended reboots without signing in | `wsl --import ds-agents <dir> <ubuntu rootfs>` with `<dir>` on the same disk as the Docker image (on the owner's PC `G:`, for example `G:\DockerData\ds-agents-wsl`, ADR-0009; the generic layout in §3 uses `A:\DS_Agents\runtime\wsl`); enable systemd in `/etc/wsl.conf`; install Docker Engine CE; Task Scheduler "At startup" runs `wsl -d ds-agents --exec systemctl start docker` |
 | `.wslconfig` | memory for kernels | `[wsl2] memory=<cap>GB processors=8`, then `[experimental] autoMemoryReclaim=gradual` (a separate section); the cap is set by the rule in ADR-0006; `sandboxd` admits a kernel only if its profile's memory is free |
 | **NVIDIA driver + WSL CUDA** (optional) | `ds-py-gpu` kernels | `docker run --gpus all nvidia/cuda:… nvidia-smi` must work |
 | **Cloudflare account + a domain** (recommended) | stable Mini App URL | §5 option B |
 | Git + `uv` (for development only) | running tests on the host | the services themselves run in containers |
 | Power plan: no sleep while plugged in (recommended) | long runs | sleep is survivable anyway: runs resume from the last completed step |
-| Defender exclusion for `A:\DS_Agents\runtime` | VHDX scanning slows I/O | keep `workspace\inbox` scanned |
+| Defender exclusion for `A:\DS_Agents\runtime` | VHDX scanning slows I/O | keep `workspace\inbox` scanned. On the owner's PC the image sits under `G:\DockerData\DockerDesktopWSL` (ADR-0009), so the exclusion would target that folder instead; whether to add it is the owner's call |
 
-The **M0 spike** chooses A or B (measured: boot without sign-in, I/O on the relocated disk image,
+The **M0 spike** chooses A or B (measured: boot without sign-in, I/O on the relocated disk image (on the owner's PC the image is not relocated, ADR-0009),
 reachability of the native services). Never put `A:\DS_Agents\runtime` or any database in a synced
 folder (OneDrive/Dropbox/iCloud).
 
@@ -86,10 +86,10 @@ A:\DS_Agents\
 │  ├─ .env                 secrets only (gitignored)
 │  └─ config\              dsa.yaml · engines.json (= ds_agents_engines.json) · engines.local.json · policies.yaml
 ├─ runtime\
-│  ├─ docker-data\         Docker disk image (VHDX) holding the ext4 volumes:
+│  ├─ docker-data\         Docker disk image (VHDX; on the owner's PC it stays on G:, ADR-0009) holding the ext4 volumes:
 │  │                       dsa_pg (Postgres) · dsa_cas (content-addressed blobs) ·
 │  │                       dsa_projects\<slug>\{raw,bronze,silver,gold,work,notebooks,warehouse.duckdb}
-│  ├─ wsl\                 (option B) the ds-agents distro's VHDX
+│  ├─ wsl\                 (option B) the ds-agents distro's VHDX (owner's PC: on G:, ADR-0009)
 │  └─ logs\                JSON logs per service · cloudflared.log
 ├─ workspace\              NTFS, owner-facing, written once by the publisher
 │  ├─ inbox\               drop files here (or send them in Telegram) → ingested into the CAS → inbox\done\

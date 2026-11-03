@@ -6,8 +6,10 @@
   test `prototypes/sse_tunnel/tests/test_sse_tunnel.py`). Run per the README behind `cloudflare/cloudflared` with a named
   tunnel, opened from the bot menu button with `#t=<token>`. >= 10 min per client, one background/foreground cycle, one
   server restart.
-- **Status:** hermetic only (`uv run pytest -q prototypes/sse_tunnel`: 35 passed in each of three runs on 2026-11-02,
-  uncommitted working tree on top of 9a8f753). No measurement JSON is committed; the live table below is empty.
+- **Status:** hermetic suite green (`uv run pytest -q prototypes/sse_tunnel`: 35 passed in each of three runs on 2026-11-02,
+  uncommitted working tree on top of 9a8f753). Live: the Android run of 2026-11-03 (the owner's Samsung S25 Ultra, Telegram
+  Android) passes rules 1-3; its data is `prototypes/sse_tunnel/results/reports.jsonl` (the lead commits the file). iOS and
+  Desktop are not run.
 
 ## What the page counts (current code)
 - `received`: tick events. `gaps`: a tick id that is not last+1, plus every `event: reset`. `max_gap_s`: longest time between
@@ -67,12 +69,73 @@ Bash (Git Bash) shown; replace the `<...>` values. Do not paste tokens into file
 ## Measurements
 | Client | Duration (s) | Received | Gaps | Max gap (s) | Reconnects | Visibility changes | Reconnects after server restart |
 |---|---|---|---|---|---|---|---|
-| iOS | pending | pending | pending | pending | pending | pending | pending |
-| Android | pending | pending | pending | pending | pending | pending | pending |
-| Desktop | pending | pending | pending | pending | pending | pending | pending |
+| iOS | not run | not run | not run | not run | not run | not run | not run |
+| Android | 120.001 | 2637 | 0 | 1.525 | 0 | 0 | yes: gaps 0 -> 1, reconnects 0 -> 4, ticks resumed |
+| Desktop | not run | not run | not run | not run | not run | not run | not run |
+
+Android row, read by the step-9 rules (data: `prototypes/sse_tunnel/results/reports.jsonl`; times are UTC, from `received_at`):
+- Max gap (rule 2) is 1.525 s, from the report at 00:59:52Z: the first with `visibility_changes` 1 after 978.651 s in the
+  foreground (received 2515, gaps 0, reconnects 0).
+- The other columns come from the last report before the restart, at 01:01:55Z. They belong to the page instance that was
+  open at the restart, which is a new instance (see "Page instances"), so its `duration_s` is 120.001 and its
+  `visibility_changes` is 0. Its own `max_gap_s` is 1.551.
+- After the restart, at 01:02:55Z: gaps 1, max_gap_s 18.33, reconnects 4, received 2680. Ticks continue: 2740 at 01:03:55Z
+  and 2800 at 01:04:55Z, the last report in the file.
+- Reading convention: a new page instance restarts every counter, so "the first report where `visibility_changes` is 1" is
+  taken per page instance, from the instance that had run >= 10 min. The instance before it has its own
+  `visibility_changes` 1 report at 24.589 s (max_gap_s 1.139), too early to count. No report before the restart has a
+  `max_gap_s` above 1.629, so rule 2 passes under either reading.
+- Rules 1-3 pass on Android. iOS and Desktop are not run.
+
+## Android run (2026-11-03)
+**Method.**
+- A supervising Claude session ran the PC side. It generated `DSA_SSE_SPIKE_TOKEN` in memory only (never in `.env` or any
+  log), started the server, and set the owner-only menu button with `setChatMenuButton` and the owner's `chat_id`. At the
+  end it reset the button, which rotated the token (step 10), and stopped the server and the connector
+  (`docs/notes/DECISIONS.md` L-09).
+- Connector: `cloudflare/cloudflared:2026.10.1@sha256:a15a3b50b8dabd57ac2090e9484c0247dba9dfa1f0df4d298d4317f9d69eb2d5`,
+  named tunnel `ds-agents`, hostname `dsa-sse.<owner-domain>` -> `http://host.docker.internal:8795`, run without
+  `--network host` (the Docker Desktop variant of step 1). Edge PoPs evn01 and vie06, over QUIC.
+- Checked while writing this note: every figure that comes from `reports.jsonl`, against the file; and the connector
+  image, which is present on the PC with that digest and whose binary prints
+  `cloudflared version 2026.10.1 (built 2026-10-15-17:21 UTC)`. Taken from the supervisor's record, not checkable from
+  the repository: the token handling, the menu-button calls, the PoPs, QUIC, the restart time and the outage length. The
+  pin, the tunnel and the method are also logged in `docs/notes/DECISIONS.md` (L-02 to L-04). The file records only
+  `client` = `android`; the phone model is the owner's word.
+
+**Page instances.** `duration_s` restarts twice in the file, so the Android client had three page instances:
+
+| Instance | Lines | First load to last report | Last `duration_s` | Last `received` | Last `visibility_changes` |
+|---|---|---|---|---|---|
+| 1 | 1-20 | 00:26:13 - 00:43:19 | 1026.05 | 1522 | 3 |
+| 2 | 21-37 | 00:43:34 - 00:59:52 | 978.651 | 2515 | 1 |
+| 3 | 38-42 | 00:59:55 - 01:04:55 | 300.001 | 2800 | 0 |
+
+- Instances 1 and 2 each end with a report posted on a `visibilitychange` (visibility changes 3 and 1). A new instance
+  started 14.2 s and 2.4 s later, with every counter restarted. In every report before the restart `received_at` minus
+  `received` stays within 1 s, i.e. `received` counts the ticks since the server started: each new instance replayed from
+  n=1 and got no `event: reset`. The server had been up about 8 minutes at the first load and about 42 minutes at the
+  last, inside the 3600-tick replay window.
+- Instance 1 also saw two visibility changes 28.056 s apart (at 24.589 s and 52.645 s) and kept receiving: 520 -> 548
+  ticks, `max_gap_s` unchanged at 1.139.
+- What this shows: `gaps` 0 after the switch-away comes from a new page replaying from n=1, not from one page instance
+  resuming its stream with `Last-Event-ID`. The in-window resume path was not exercised live: no reconnect happened
+  before the restart, and the reconnects after it carried an id beyond the new server's clock, so they got
+  `event: reset`. That path is covered by the hermetic tests only.
+
+**Restart.**
+- The lead triggered the restart at about 01:02:35Z. The supervisor stopped the server with `TerminateProcess` and a 10 s
+  wait (step 8 says Ctrl+C) and started it again; it was down 15 s.
+- The page recovered on its own (`visibility_changes` stayed 0). The report at 01:02:55Z has gaps 0 -> 1 (the server's
+  `event: reset`; rule 3 expects exactly 1), reconnects 0 -> 4 and max_gap_s 18.33. That is the longest tick-to-tick time of
+  the run and fits the outage plus the page's 1, 2, 4, 8 s retry backoff; rule 2 does not apply to it.
+- `received` rose by 43 in the 60 s that held the outage (60 would be no loss), then by 60 per minute: 2740 at 01:03:55Z,
+  2800 at 01:04:55Z.
 
 ## Decision
-Open - pending the live run. Rule (unchanged from the proposed threshold; the README defines no different one): on all three
+Open. Android passes rules 1-3 (Measurements, 2026-11-03); iOS and Desktop are not run, so ADR-0005 stays Proposed -
+pending owner. Rule (unchanged from the proposed threshold; the README defines no different one): on all three
 clients `gaps` = 0 and `max_gap_s` <= 20 in the last report before the restart (max gap read before the background cycle),
 and the page reconnects after the server restart with `gaps` rising by exactly 1 from the `reset`. Otherwise that client
-falls back to polling with a declared degradation. See `docs/adr/0005-sse-through-tunnel.md`.
+falls back to polling with a declared degradation. If no iOS device is available, the owner decides whether to accept the
+transport with iOS on the declared polling fallback. See `docs/adr/0005-sse-through-tunnel.md`.
