@@ -35,6 +35,10 @@ How it works:
 | L-15 | 2026-11-03 12:28 | Kill four orphaned Git Bash `find.exe` processes (`find / -path *site-packages/dbos…`, started 2026-11-02 04:30–04:51Z by a dead session's agents; their parents were gone), holding 11.8–16.4 million handles each | wait for the owner | about 50 million handles held 20.5 GB of kernel paged pool and put Windows at 47.9 of 48 GB commit. Process starts failed, sessions crashed, and Docker restarted at 12:23Z. The owner allowed clearing ended or irrelevant processes. After the kill: commit 24.3 GB, paged pool 1.2 GB, 8.8 GB available | — | open |
 | L-16 | 2026-11-03 12:31 | Re-run the reconciler live run from the start | resume at c7 | the Docker restart killed the first run (started 04:30:55Z) 6 h into c7's 24 h leg, after c1–c6 had passed at time_scale 1.0 (logs in `var/bakeoff-results-killed-2026-11-03T1223Z/`). `decide_reconciler` reads one complete result, and the harness cannot resume | — | open |
 | L-17 | 2026-11-03 12:35 | New working rule in `CLAUDE.md`: never search from a filesystem or drive root | no rule; a permission deny rule | this was the cause of L-15: Git Bash mounts every drive, including the owner's 5 TB Google Drive. How a deny rule matches compound commands is unverified, while `CLAUDE.md` reaches every session and subagent | delete the line | open |
+| L-18 | 2026-11-03 13:45 | Accept ADR-0011: `call_key = sha256(run_id:step_key:attempt:call_seq)`, amending M1-D7 while M1 builds | key the journal by `(run_id, call_key)`; keep cross-run equality as a response cache | M3a's finding, checked against M1's DDL, §2.5, §9.2 and M1-D25. A rerun would have returned the first run's responses with no call, journal row or charge, and inherited its errors. Its L3+ outbox writes would have been deduplicated away, and forks would have hit their parent's rows. M1 applied it in `14778d4` | a new ADR | open |
+| L-19 | 2026-11-03 12:48 | Start tracks M3a (lane B) and M2a (lane C) in their own sessions on M1's reviewed contract `d36bc64`: contracts first, code after M1's build commit | start them only after M1's build commit, per SCHEDULE | the outage cost about 7 h; their contracts consume only M1's frozen contract; usage was 15 %, under the 16 % pace line; lane C's first item, ADR-0008, waits for the owner. The app cut both worktrees from `main`, so each session moved to `milestone/M0` first; later briefs name the base | stop the sessions; their branches stay unmerged | open |
+| L-20 | 2026-11-03 ~13:25 | Keep M1 out of the main checkout until the reconciler run ends. No `docker compose` command without its own `-p` runs in any checkout that carries M1's `compose.yaml` | merge M1 when it closes | M1 changes the postgres service (a TCP healthcheck, a port variable), so the next compose command would recreate `dsagents-postgres-1` and kill the live run. A worktree without `.env` also fails on `DSA_PG_ADMIN_PASSWORD` | merge after the run ends, as planned | open |
+| L-21 | 2026-11-03 ~14:00 | Let M2-6 (track M2a) move `dsa doctor` out of M1's `cli.py` into `health/doctor.py`, and edit `tests/test_cli_doctor.py`, while M1 is still open. This covers only the doctor's code and its registration, after M1-1 (`6f2ca9d`) is merged | wait until M1 closes (SCHEDULE rule 6) | M1 §10.1 itself gives the move to M2-6 and keeps `dsa doctor` unchanged. M1 confirmed that only `6f2ca9d` touches `cli.py` and that any later change goes through the lead | revert M2-6's edit | open |
 
 ## Blockers waiting for the owner
 
@@ -62,4 +66,41 @@ From `docs/research/free-llm-apis-2026-11.md` (2026-11-03):
 
 ## Indexed from other sessions
 
-None yet. Each session's entries appear here as its branch is merged.
+Each session's entries appear here as its branch is merged.
+
+### Session `proto-reconciler` (ADR-0001 Follow-up 1; branch `claude/proto-reconciler-97d920`, merged as `11df276`)
+
+The full entries (alternatives, why, evidence, how to reverse) are in
+[`M0-spikes/0001-reconciler.md`](M0-spikes/0001-reconciler.md), section "Decisions taken without the owner, and why". The
+numbers are that section's. The times are the session's own log, all on 2026-11-03 UTC: `~` marks an estimate, and "review"
+marks a decision taken while fixing a finding of the session's adversarial review.
+
+| # | When (UTC) | Decision | Owner review |
+|---|---|---|---|
+| 1 | 2026-11-03 01:34 | The reconciler gets its own database, `dsa_bakeoff_reconciler`, and no DBOS system database | open |
+| 2 | 2026-11-03 01:34 | Review #26 is a hard gate for the reconciler: `harness.run --proto reconciler` refuses any role that is not CREATEDB-only, before it resets anything | open |
+| 3 | 2026-11-03 01:34 / 01:41 | The claimant ends the superseded epoch's drive span when it bumps `driver_epoch` | open |
+| 4 | 2026-11-03 01:41 | A `Store` protocol with `PgStore` and a hermetic in-memory mirror (`tests/rc_fakes.py`), with in-thread workers and a jumpable database clock | open |
+| 5 | 2026-11-03 01:41 | `kernel.py` and `store.py` are written against ADR-0001 items 1-10, not edited from `proto_langgraph/kernel.py` | open |
+| 6 | 2026-11-03 01:41 | Journal key = call key + digest of (step inputs, call spec) | open |
+| 7 | 2026-11-03 01:44 | Outbox: an `in_flight` row found by a later driver becomes `unknown` (event `outbox.unknown`), the step fails, and the row is never retried | open |
+| 8 | 2026-11-03 01:42 | A rejected gate blocks its branch, and the run ends `cancelled`, not `failed` | open |
+| 9 | 2026-11-03 01:44 | A gate decision counts only if recorded at or before `deadline_at` (database clock) | open |
+| 10 | 2026-11-03 01:44 | Runner-side errors are explicit: `decide_gate` on a resolved gate raises, `replan` refuses a cancelled run, `create_run` cancels any other running run | open |
+| 11 | 2026-11-03 01:41 | Lease loss: a failed probe cancels the drive tasks and retries twice, 1 s apart; then the worker re-claims under a new epoch or exits 70; a failed listener also exits 70 | open |
+| 12 | 2026-11-03 01:45 | `RECONCILER_PROBE_S` (default 5) sets the probe interval; only c6's fence leg sets it, to 3600 | open |
+| 13 | 2026-11-03 01:47 | c6 = the shared c6 unchanged plus two lease-kill legs (fence and probe), through an `extra_criteria()` override of id 6 | open |
+| 14 | 2026-11-03 01:47 | Substrate-neutral forms of c7, c8, c9 and c11 that read only harness rows and the adapter | open |
+| 15 | 2026-11-03 02:01 | Cancel and replan never interrupt a provider call in flight; `call_commit` is exempt from the cancel check | open |
+| 16 | 2026-11-03 01:34 | `results.decide_reconciler(result)` returns accepted or rejected, and raises unless the proto is `reconciler` and the time scale is 1.0 | open |
+| 17 | 2026-11-03 01:34 | uv is installed by hash and the lock with `--require-hashes`, for all three protos | open |
+| 18 | 2026-11-03 01:34 | `proto_reconciler/criteria.py` is excluded from the LOC count, as `proto_dbos/criteria.py` is | open |
+| 19 | 2026-11-03 01:34 | `versions` records psycopg for the reconciler (`run.DIST`) | open |
+| 20 | 2026-11-03 02:44 | Pre-flight on an embedded PostgreSQL 16.2 before the container run | open |
+| 21 | 2026-11-03 ~03:00 | Both lease-kill legs cut the lease during one 20 s call (it was 3 s) | open |
+| 22 | 2026-11-03 ~03:33 (review) | `outbox_done` is exempt from the cancel check, like `call_commit` | open |
+| 23 | 2026-11-03 ~03:38 (review) | `decide` locks the gate row and refuses a gate that is resolved or past its deadline | open |
+| 24 | 2026-11-03 ~03:30 (review) | A gate wait re-reads the database clock at least every 5 s (`GATE_RECHECK_S`) | open |
+| 25 | 2026-11-03 ~03:30 (review) | `decide_reconciler` raises when either image digest is `unrecorded` | open |
+| 26 | 2026-11-03 ~03:30 (review) | c7's timeout legs fail fast when their only live worker exits | open |
+| 27 | 2026-11-03 ~03:30 (review) | Not done: server-side TCP keepalives on the lease connection (left to the M2 contract) | open |
