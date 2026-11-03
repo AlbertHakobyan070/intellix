@@ -112,7 +112,8 @@
     "proto": {
       "enum": [
         "dbos",
-        "langgraph"
+        "langgraph",
+        "reconciler"
       ],
       "title": "Proto",
       "type": "string"

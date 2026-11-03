@@ -1,11 +1,12 @@
 """Bake-off runner (contract §5.7).
 
-    python -m harness.run --proto {dbos,langgraph} [--criteria 1,2,...] [--time-scale 1.0] [--out FILE]
+    python -m harness.run --proto {dbos,langgraph,reconciler} [--criteria 1,2,...] [--time-scale 1.0] [--out FILE]
 
-Resets dsa_bakeoff (+ dsa_bakeoff_dbos_sys), runs each criterion on a fresh run id with real worker
-subprocesses, closes the drives of dead workers, writes per-criterion logs and the results file.
+Resets dsa_bakeoff (+ dsa_bakeoff_dbos_sys; the reconciler uses dsa_bakeoff_reconciler alone), runs each criterion on a
+fresh run id with real worker subprocesses, closes the drives of dead workers, writes per-criterion logs and the results file.
 Exit 0 iff the results file was written (a failed criterion is a result, not an error).
-Needs DSA_BAKEOFF_DB_URL: an admin-capable URL (it creates databases), host as seen from the runner.
+Needs DSA_BAKEOFF_DB_URL, host as seen from the runner: an admin-capable URL for dbos and langgraph (they create databases);
+for the reconciler a CREATEDB-only role, and a superuser URL is refused (review M0 #26).
 """
 from __future__ import annotations
 
@@ -37,7 +38,17 @@ from .results import BakeoffResult, CriterionResult, LocCount
 
 ROOT = Path(__file__).resolve().parents[3]
 RESULTS = ROOT / "prototypes" / "bakeoff" / "results"
-DIST = {"dbos": "dbos", "langgraph": "langgraph"}
+# the distribution whose version is recorded; the reconciler has no substrate library, only psycopg
+DIST = {"dbos": "dbos", "langgraph": "langgraph", "reconciler": "psycopg"}
+# criteria a prototype does not run, recorded as "n/a" rows: proto -> {criterion id: (name, evidence)}
+NOT_APPLICABLE: dict[str, dict[int, tuple[str, str]]] = {
+    "langgraph": dict.fromkeys(range(7, 12), ("dbos_only", "DBOS-only criterion")),
+    "reconciler": {10: ("dbos_system_db_only",
+                        "DBOS system-database coexistence; the reconciler has no system database (ADR-0001)")},
+}
+# db.reset arguments where the defaults do not apply: the reconciler has its own database and no DBOS system database
+DATABASES: dict[str, dict[str, str | None]] = {"reconciler": {"bakeoff_db": db.RECONCILER_DB, "dbos_sys_db": None}}
+CREATEDB_ONLY = {"reconciler"}   # protos whose runner must hold a CREATEDB-only role, never a superuser URL (review M0 #26)
 
 
 class ProcWorker:
@@ -73,8 +84,9 @@ class ProcWorker:
 
 
 LOC_SCRIPT = ROOT / "scripts" / "loc.py"
-# contract §8: DBOS-only criteria 7-11 are not platform code, so they do not count against DBOS in decide()
-LOC_SKIP = {"prototypes/bakeoff/proto_dbos": ("criteria.py",)}
+# contract §8: DBOS-only criteria 7-11 are not platform code, so they do not count against DBOS in decide(); the reconciler's
+# criteria.py (its ported 7-9 and 11 and its extra c6 scenario) is test code in the same way
+LOC_SKIP = {"prototypes/bakeoff/proto_dbos": ("criteria.py",), "prototypes/bakeoff/proto_reconciler": ("criteria.py",)}
 
 
 def _load_loc(path: str) -> LocCount:
@@ -108,7 +120,7 @@ def _fail(cid: int, name: str, evidence: str) -> CriterionResult:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="harness.run")
-    ap.add_argument("--proto", required=True, choices=["dbos", "langgraph"])
+    ap.add_argument("--proto", required=True, choices=["dbos", "langgraph", "reconciler"])
     ap.add_argument("--criteria", default="", help="comma-separated ids; default all 1..11")
     ap.add_argument("--time-scale", type=float, default=1.0)
     ap.add_argument("--out", type=Path)
@@ -116,11 +128,13 @@ def main(argv: list[str] | None = None) -> int:
     selected = {int(x) for x in args.criteria.split(",") if x} or set(range(1, 12))
     out = args.out or RESULTS / f"{args.proto}.json"
     admin_url = os.environ["DSA_BAKEOFF_DB_URL"]
+    if args.proto in CREATEDB_ONLY:  # a PermissionError ends the run: nothing is reset or run on a superuser URL
+        db.require_createdb_only(admin_url)
 
     adapter = importlib.import_module(f"proto_{args.proto}.adapter").ADAPTER
     plan = load_plan()
     started = datetime.now(UTC)
-    bakeoff_url, sys_url = db.reset(admin_url)
+    bakeoff_url, sys_url = db.reset(admin_url, **DATABASES.get(args.proto, {}))
     art_root = Path(tempfile.mkdtemp(prefix="bakeoff-art-"))
     env = {"BAKEOFF_DB_URL": bakeoff_url, "BAKEOFF_DBOS_SYS_URL": sys_url, "BAKEOFF_TIME_SCALE": str(args.time_scale),
            "BAKEOFF_ART_DIR": str(art_root)}
@@ -135,8 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         if cid not in selected:
             results.append(CriterionResult(id=cid, name="not_selected", status="n/a", evidence="not selected by --criteria"))
             continue
-        if args.proto == "langgraph" and cid >= 7:
-            results.append(CriterionResult(id=cid, name="dbos_only", status="n/a", evidence="DBOS-only criterion"))
+        if na := NOT_APPLICABLE.get(args.proto, {}).get(cid):
+            results.append(CriterionResult(id=cid, name=na[0], status="n/a", evidence=na[1]))
             continue
         if cid not in criteria:
             results.append(_fail(cid, "missing", f"adapter provides no implementation of criterion {cid}"))
@@ -157,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             log.write("\n== result ==\n" + res.model_dump_json(indent=2) + "\n")
         results.append(res.model_copy(update={"log": log_path.relative_to(ROOT).as_posix()}))
 
-    versions = {"python": platform.python_version(), args.proto: importlib.metadata.version(DIST[args.proto]),
+    versions = {"python": platform.python_version(), DIST[args.proto]: importlib.metadata.version(DIST[args.proto]),
                 "postgres_image_digest": os.environ.get("BAKEOFF_PG_IMAGE_DIGEST", "unrecorded"),
                 "runner_image_digest": os.environ.get("BAKEOFF_RUNNER_IMAGE_DIGEST", "unrecorded")}
     result = BakeoffResult(proto=args.proto, versions=versions, host=socket.gethostname(), time_scale=args.time_scale,

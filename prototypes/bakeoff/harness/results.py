@@ -30,7 +30,7 @@ class CriterionResult(BaseModel):
 
 class BakeoffResult(BaseModel):
     schema_version: Literal[1] = 1
-    proto: Literal["dbos", "langgraph"]
+    proto: Literal["dbos", "langgraph", "reconciler"]
     versions: dict[str, str]
     host: str
     time_scale: float
@@ -66,6 +66,20 @@ def decide(dbos: BakeoffResult, langgraph: BakeoffResult) -> Literal["dbos", "la
     if not (dbos.passes(3, 6) or langgraph.passes(3, 6)):
         return "reconciler"
     return "undecided"
+
+
+def decide_reconciler(result: BakeoffResult) -> Literal["accepted", "rejected"]:
+    """ADR-0001 confirming re-run: accepted only if the reconciler passes 1-9 and 11
+    (10, DBOS system-database coexistence, is n/a)."""
+    if result.proto != "reconciler":
+        raise ValueError(f"decide_reconciler got proto {result.proto!r}, expected 'reconciler'")
+    if result.time_scale != 1.0:
+        raise ValueError(f"only time_scale == 1.0 results count; {result.proto} has {result.time_scale}")
+    keys = ("postgres_image_digest", "runner_image_digest")
+    unrecorded = [k for k in keys if result.versions.get(k, "unrecorded") == "unrecorded"]
+    if unrecorded:  # ADR-0001: the confirming run is "on the PC at time_scale 1.0 with image digests"
+        raise ValueError(f"the confirming run must record both image digests; {', '.join(unrecorded)} unrecorded")
+    return "accepted" if result.passes(1, 2, 3, 4, 5, 6, 7, 8, 9, 11) else "rejected"
 
 
 def export_schema() -> str:

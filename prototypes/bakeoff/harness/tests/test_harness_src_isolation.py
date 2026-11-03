@@ -3,7 +3,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-FORBIDDEN = {"harness", "proto_dbos", "proto_langgraph", "sse_tunnel", "prototypes"}
+FORBIDDEN = {"harness", "proto_dbos", "proto_langgraph", "proto_reconciler", "sse_tunnel", "prototypes"}
 
 
 def forbidden_imports(source: str) -> list[str]:
@@ -19,9 +19,10 @@ def forbidden_imports(source: str) -> list[str]:
 def test_scanner_sees_every_import_form():
     src = "\n".join([
         "import os", "import harness.kill", "from proto_dbos import x",
-        "from prototypes.sse_tunnel import app", "import sse_tunnel as s",
+        "from prototypes.sse_tunnel import app", "import sse_tunnel as s", "import proto_reconciler.kernel",
     ])
-    assert forbidden_imports(src) == ["harness.kill", "proto_dbos", "prototypes.sse_tunnel", "sse_tunnel"]
+    assert forbidden_imports(src) == [
+        "harness.kill", "proto_dbos", "prototypes.sse_tunnel", "sse_tunnel", "proto_reconciler.kernel"]
     assert forbidden_imports("from . import harness\nimport pydantic\n") == []
 
 
