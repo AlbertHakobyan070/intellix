@@ -1,0 +1,18 @@
+
+== result ==
+{
+  "id": 7,
+  "name": "gate_survives_kill_and_24h_timeout",
+  "status": "pass",
+  "evidence": "approve: gate survived SIGKILL, recovered by c7-w2, approve applied, effects 1 | short: gate resolved 30.1s after it began waiting (timer 30s, worker dead for 10s of it); applied default 'reject' by timeout | real: gate resolved 86400.1s after it began waiting (timer 86400s, worker dead for 10s of it); applied default 'reject' by timeout | DBOS 3.4 API used: SetWorkflowID(wfid: 'str', *, workflow_id_reuse_policy: 'Optional[WorkflowIDReusePolicy]' = None) -> 'None'; DBOS.register_queue(name: 'str', *, worker_concurrency: 'Optional[int]' = None, global_concurrency: 'Optional[int]' = None, partition_concurrency: 'Optional[int]' = None, partition_worker_concurrency: 'Optional[int]' = None, partition_limiter: 'Optional[QueueRateLimit]' = None, limiter: 'Optional[QueueRateLimit]' = None, polling_interval_sec: 'float' = 1.0, on_conflict: 'QueueConflictResolution' = 'update_if_latest_version', concurrency: 'Optional[int]' = None) -> 'Queue'; DBOSClient.enqueue(options: dbos._enqueue_options.EnqueueOptions, *args: Any, **kwargs: Any) -> 'WorkflowHandle[R]'; DBOS.recv(topic: 'Optional[str]' = None, timeout_seconds: 'float' = 60) -> 'Any'; DBOS.send(destination_id: 'str', message: 'Any', topic: 'Optional[str]' = None, *, idempotency_key: 'Optional[str]' = None, serialization_type: 'Optional[WorkflowSerializationFormat]' = <WorkflowSerializationFormat.DEFAULT: 'None'>, send_to_forks: 'bool' = False, shard_key: 'Optional[str]' = None) -> 'None'; DBOS.cancel_workflow(workflow_id: 'str', *, cancel_children: 'bool' = False, shard_key: 'Optional[str]' = None) -> 'None'; DBOS.fork_workflow(workflow_id: 'str', start_step: 'int', *, application_version: 'Optional[str]' = None, queue_name: 'Optional[str]' = None, queue_partition_key: 'Optional[str]' = None, replacement_children: 'Optional[dict[str, str]]' = None, timeout_seconds: 'Optional[float]' = None, shard_key: 'Optional[str]' = None) -> 'WorkflowHandle[Any]'; DBOS.wait_first(handles: 'List[WorkflowHandle[Any]]', *, polling_interval_sec: 'float' = 1.0) -> 'WorkflowHandle[Any]'",
+  "measurements": {
+    "approve_effects": 1,
+    "short_elapsed_s": 30.07,
+    "short_decision": "reject",
+    "real_elapsed_s": 86400.13,
+    "real_decision": "reject",
+    "timer_shortened": "shortened 86400→30",
+    "timer": "real 86400"
+  },
+  "log": null
+}

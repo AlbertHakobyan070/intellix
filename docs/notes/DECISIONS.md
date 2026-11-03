@@ -30,12 +30,18 @@ How it works:
 
 | L-11 | 2026-11-03 02:00 | Adopt the overlapping tracks of `docs/blueprints/SCHEDULE.md` (M2a/b, M3a/b, M4a/b) through ADR-0010, accepted under the delegation | the strict D20 chain | the chain misses Sunday by about two days; only the two 24 h runs truly gate | return to the strict chain (ADR-0010 Follow-ups) | open |
 | L-12 | 2026-11-03 02:05 | M1 freeze order: Plan IR, `RunSubstrate` with fake, DDL with `driver_epoch` and `issued`, events and ledger kinds, ArtifactStore and Paths; `cli_*.py` loader; throwaway test databases | let the M1 session choose | unblocks M2a, M3a and M4a soonest; avoids shared-file collisions between sessions | ordering only, nothing to undo | open |
+| L-13 | 2026-11-03 04:08 | Merge `claude/proto-reconciler-97d920` into `milestone/M0` (`11df276`) and push | wait for the owner | the owner delegated merges; the branch touches only `prototypes/bakeoff`, which M0 had not changed since the fork point; on the merged tree 472 tests passed and ruff was clean | `git revert -m 1 11df276` | open |
+| L-14 | 2026-11-03 04:20 | The lead created the CREATEDB-only role `dsa_bakeoff_runner` in `dsagents-postgres-1` for the reconciler live run. Its password is generated at each start, held only in the run's process env, sent to psql on stdin and rotated on restart. The role's existence is checked first, so the statement that carries the password cannot fail and be logged | the owner creates the role | the hand-over makes this an owner or lead action; nothing is written to `.env` or to a file | `DROP ROLE dsa_bakeoff_runner` | open |
+| L-15 | 2026-11-03 12:28 | Kill four orphaned Git Bash `find.exe` processes (`find / -path *site-packages/dbos…`, started 2026-11-02 04:30–04:51Z by a dead session's agents; their parents were gone), holding 11.8–16.4 million handles each | wait for the owner | about 50 million handles held 20.5 GB of kernel paged pool and put Windows at 47.9 of 48 GB commit. Process starts failed, sessions crashed, and Docker restarted at 12:23Z. The owner allowed clearing ended or irrelevant processes. After the kill: commit 24.3 GB, paged pool 1.2 GB, 8.8 GB available | — | open |
+| L-16 | 2026-11-03 12:31 | Re-run the reconciler live run from the start | resume at c7 | the Docker restart killed the first run (started 04:30:55Z) 6 h into c7's 24 h leg, after c1–c6 had passed at time_scale 1.0 (logs in `var/bakeoff-results-killed-2026-11-03T1223Z/`). `decide_reconciler` reads one complete result, and the harness cannot resume | — | open |
+| L-17 | 2026-11-03 12:35 | New working rule in `CLAUDE.md`: never search from a filesystem or drive root | no rule; a permission deny rule | this was the cause of L-15: Git Bash mounts every drive, including the owner's 5 TB Google Drive. How a deny rule matches compound commands is unverified, while `CLAUDE.md` reaches every session and subagent | delete the line | open |
 
 ## Blockers waiting for the owner
 
-- **M1 session stopped** (2026-11-03 01:57Z) with `docs/contracts/M1.md` and `contracts/` written but not committed in
-  its worktree. A resume message sent at 02:05Z was not picked up within 20 s (tight RAM suspected); the app says it can
-  still pick it up later. If it has not resumed by morning, open that session and send any message.
+- **M1 session stopped** (2026-11-03 01:57Z, again at 05:27Z). Resolved by the lead at 12:33Z, nothing needed from the
+  owner. The stops came from the commit-limit exhaustion of L-15, not from RAM as first suspected. It committed its
+  freeze (`0b55f1a`, on its branch) before the second stop and was resumed with its infra/security review's fixes still
+  to apply.
 
 - **ADR-0008 session did not start** (2026-11-03 01:15): "Background full checkout failed: config-hooks-refused". The app
   allows a retry only at the owner's request: retry from that session's row in the app, or say so in the Claude chat.
