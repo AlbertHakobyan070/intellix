@@ -1,0 +1,193 @@
+{
+  "$defs": {
+    "GateDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "approve",
+            "edit",
+            "reject",
+            "choose"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "changes": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/Json"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Changes"
+        },
+        "decided_by": {
+          "pattern": "^(owner:[0-9]+|auto:[a-z0-9_.-]+|timeout)$",
+          "title": "Decided By",
+          "type": "string"
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feedback"
+        },
+        "gate_id": {
+          "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "option": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Option"
+        },
+        "payload_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate_id",
+        "action",
+        "decided_by",
+        "payload_sha256"
+      ],
+      "title": "GateDecision",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "deadline_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Deadline At"
+    },
+    "decision": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GateDecision"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "gate_id": {
+      "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Gate Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "plan",
+        "report",
+        "phase",
+        "approve_l2",
+        "approve_l3",
+        "confirm_l4",
+        "review",
+        "deviation",
+        "method_choice",
+        "argus_plan"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "approved",
+        "edited",
+        "rejected",
+        "expired",
+        "cancelled"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "step_id": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Step Id"
+    }
+  },
+  "required": [
+    "gate_id",
+    "kind",
+    "step_id",
+    "status",
+    "deadline_at"
+  ],
+  "title": "GateState",
+  "type": "object"
+}

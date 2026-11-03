@@ -1,0 +1,76 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "default": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Default"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+    },
+    "resolution": {
+      "default": "",
+      "title": "Resolution",
+      "type": "string"
+    },
+    "rule": {
+      "enum": [
+        "data",
+        "time_sensitive",
+        "notation",
+        "method"
+      ],
+      "title": "Rule",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "resolved"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "winner": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Winner"
+    }
+  },
+  "required": [
+    "id",
+    "items",
+    "rule",
+    "status"
+  ],
+  "title": "Conflict",
+  "type": "object"
+}

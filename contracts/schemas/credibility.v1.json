@@ -1,0 +1,52 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "base": {
+      "minimum": 0,
+      "title": "Base",
+      "type": "number"
+    },
+    "cap": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cap"
+    },
+    "corroboration": {
+      "default": 1.0,
+      "minimum": 0,
+      "title": "Corroboration",
+      "type": "number"
+    },
+    "freshness": {
+      "default": 1.0,
+      "minimum": 0,
+      "title": "Freshness",
+      "type": "number"
+    },
+    "score": {
+      "title": "Score",
+      "type": "number"
+    },
+    "verdict": {
+      "default": 1.0,
+      "minimum": 0,
+      "title": "Verdict",
+      "type": "number"
+    }
+  },
+  "required": [
+    "base",
+    "score"
+  ],
+  "title": "Credibility",
+  "type": "object"
+}

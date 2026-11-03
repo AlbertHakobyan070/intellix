@@ -1,0 +1,1876 @@
+{
+  "source": "docs/contracts/M1.md sections 2.4 and 2.5. `payload` is written out by the rules of the contract (DIGEST_FIELDS only, no run id/project/revision/parent/reason/goal/success_criteria, no input alias, every field equal to its default dropped, schema_v kept), not by the implementation; `jcs` and `digest` come from an independent RFC 8785 implementation (Node.js). Patches are RFC 6902 `replace`/`remove`/`add` operations on the plan JSON.",
+  "plan": {
+    "schema_v": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "project": "checkout-redesign",
+    "revision": 2,
+    "parent_revision": 1,
+    "reason": "the owner lowered alpha to 0.01 at the plan gate",
+    "tier": "T2",
+    "goal": "Did the redesigned checkout change the purchase conversion rate?",
+    "success_criteria": [
+      "a decision memo that states the effect with its 99% interval"
+    ],
+    "data_policy": "redacted",
+    "pins": {
+      "engines_snapshot": "be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f",
+      "cookbooks": [
+        [
+          "stats.ab_test",
+          "1.2.0",
+          "896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658"
+        ]
+      ],
+      "skills": [
+        [
+          "stats.power",
+          "861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1"
+        ],
+        [
+          "stats.test_selection",
+          "4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6"
+        ]
+      ],
+      "tables": [
+        [
+          "skills/stats.test_selection/tables/test_selector.csv",
+          "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b"
+        ]
+      ],
+      "images": [
+        [
+          "kernel-py",
+          "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89"
+        ]
+      ],
+      "seed_root": 20261103
+    },
+    "params": {
+      "mode": "analyze",
+      "unit_column": "user_id",
+      "arm_column": "variant",
+      "metric": "converted",
+      "control_arm": "control",
+      "alpha": 0.01,
+      "sided": "two",
+      "power": 0.8,
+      "min_arms": 2,
+      "planned_ratios": null,
+      "guardrails": [
+        "refund_rate"
+      ],
+      "stop_rule": "fixed_horizon",
+      "bayesian": false
+    },
+    "inputs": [
+      {
+        "name": "events",
+        "kind": "dataset.tabular",
+        "sha256": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18",
+        "alias": "art://checkout-redesign/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/_run/events"
+      }
+    ],
+    "budgets": {
+      "usd": 1.5,
+      "tokens": 400000,
+      "wall_s": 1800,
+      "tool_calls": 60,
+      "sandbox_cpu_s": 0
+    },
+    "policy": {
+      "auto_approve_max_usd": 0.25,
+      "auto_approve_max_level": "L1",
+      "degrade_banner_after": 2
+    },
+    "preregistration": {
+      "primary_metric": "converted",
+      "hypotheses": [
+        {
+          "id": "H1",
+          "claim": "the treatment arm differs from control on converted (caf\u00e9 sessions included)",
+          "family": "two_proportion_z",
+          "sided": "two",
+          "alpha": null
+        }
+      ],
+      "alpha": 0.01,
+      "multiplicity": "holm",
+      "stop_rule": "fixed_horizon",
+      "cv_scheme": null,
+      "baselines": [
+        "naive_difference"
+      ],
+      "guardrails": [
+        "refund_rate"
+      ],
+      "holdout_fingerprint": null,
+      "exploratory_allowed": true,
+      "outcome_blind_profile": true,
+      "locked": {
+        "mde": 0.02,
+        "planned_ratios": null
+      }
+    },
+    "choices": [
+      {
+        "table": "skills/stats.test_selection/tables/test_selector.csv",
+        "digest": "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b",
+        "rule_id": "bin2",
+        "selected": {
+          "test": "two_proportion_z",
+          "effect_size": "risk_difference",
+          "ci_method": "newcombe_hybrid_score",
+          "posthoc": "none",
+          "multiplicity": "none",
+          "fallback": "fisher_exact",
+          "tie": "false",
+          "options": "*"
+        },
+        "alternatives": [
+          {
+            "rule_id": "default",
+            "test": "welch_t",
+            "effect_size": "mean_difference",
+            "ci_method": "welch",
+            "posthoc": "none",
+            "multiplicity": "none",
+            "fallback": "mann_whitney",
+            "tie": "false",
+            "options": "*"
+          }
+        ],
+        "rule_or_rationale": "table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2",
+        "why_not": "the 2x2 chi-square equals z squared and gives no direction",
+        "source": "Newcombe 1998 Stat Med 17:2635",
+        "tie": false,
+        "options": [],
+        "missing_inputs": [],
+        "choice_id": "stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv",
+        "inputs": {
+          "profile": {
+            "outcome": {
+              "type": "binary"
+            },
+            "n_min": 5200,
+            "skew_severe": false,
+            "min_expected_count": 48.5
+          },
+          "design": {
+            "groups": 2,
+            "paired": false
+          }
+        },
+        "decided_by": "table"
+      }
+    ],
+    "steps": [
+      {
+        "id": "stats.ab_test.profile",
+        "title": "Profile the events table (outcome-blind)",
+        "kind": "tool",
+        "origin": {
+          "cookbook": "stats.ab_test",
+          "version": "1.2.0",
+          "step": "profile"
+        },
+        "tool": "profiler.profile",
+        "args": {
+          "dataset": "$inputs.events",
+          "outcome_blind": true,
+          "arm_column": "variant",
+          "unit_column": "user_id",
+          "outcome_column": "converted"
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "source": "run.events"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "profile",
+            "kind": "profile.json",
+            "schema_id": "data_profile.v1"
+          }
+        ],
+        "side_effect_max": "L1",
+        "checks": [
+          {
+            "id": "dq.rows_min",
+            "args": {
+              "min": 100
+            },
+            "on_fail": "abort"
+          },
+          {
+            "id": "dq.unique_key",
+            "args": {
+              "key": "user_id"
+            },
+            "on_fail": "gate"
+          },
+          {
+            "id": "dq.arms_present",
+            "args": {
+              "arm_column": "variant",
+              "min_arms": 2
+            },
+            "on_fail": "abort"
+          }
+        ],
+        "budget": {
+          "usd": 0.0,
+          "tokens": 0,
+          "wall_s": 120
+        },
+        "retry": {
+          "max_attempts": 2,
+          "on": [
+            "transient",
+            "acceptance_failed"
+          ],
+          "fresh_context": true,
+          "larger_profile_on_oom": true
+        },
+        "on_exhausted": "replan",
+        "resource": "batch",
+        "eta_prior": {
+          "p50_s": 30,
+          "p80_s": 75
+        }
+      },
+      {
+        "id": "stats.ab_test.analyze",
+        "title": "Confirmatory analysis of the conversion difference",
+        "kind": "agent_task",
+        "agent": "analyst",
+        "desk": "analyst.statistics",
+        "skills": [
+          "stats.test_selection"
+        ],
+        "origin": {
+          "cookbook": "stats.ab_test",
+          "version": "1.2.0",
+          "step": "analyze"
+        },
+        "depends_on": [
+          "stats.ab_test.profile"
+        ],
+        "inputs": [
+          {
+            "name": "events",
+            "source": "run.events"
+          },
+          {
+            "name": "profile",
+            "source": "stats.ab_test.profile.profile",
+            "optional": false
+          }
+        ],
+        "outputs": [
+          {
+            "name": "analysis",
+            "kind": "result.json",
+            "schema_id": "ab_result.v1",
+            "deliverable": false
+          },
+          {
+            "name": "effect_plot",
+            "kind": "figure.png",
+            "optional": true
+          }
+        ],
+        "tools": [
+          {
+            "name": "sandbox.exec.py",
+            "level": "L1"
+          },
+          {
+            "name": "artifact.write",
+            "level": "L1"
+          },
+          {
+            "name": "knowledge.ask",
+            "level": "L0",
+            "args": {}
+          }
+        ],
+        "side_effect_max": "L1",
+        "checks": [
+          {
+            "id": "stat.method_matches_choice",
+            "args": {
+              "choice_id": "stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv"
+            }
+          },
+          {
+            "id": "stat.effect_ci_present",
+            "on_fail": "retry"
+          },
+          {
+            "id": "stat.multiplicity_applied",
+            "args": {
+              "family": [
+                "converted",
+                "refund_rate"
+              ],
+              "method": "holm"
+            }
+          },
+          {
+            "id": "stat.power_reported",
+            "on_fail": "warn"
+          },
+          {
+            "id": "stat.stop_rule_respected",
+            "args": {
+              "rule": "fixed_horizon"
+            },
+            "on_fail": "gate"
+          },
+          {
+            "id": "repro.seeded",
+            "on_fail": "warn"
+          }
+        ],
+        "critic": {
+          "rubric": "skills/stats.test_selection/rubrics/ab.v1.md",
+          "min_score": 0.7,
+          "blocking": true
+        },
+        "budget": {
+          "usd": 0.4,
+          "tokens": 150000,
+          "wall_s": 600,
+          "tool_calls": 20,
+          "sandbox_cpu_s": 0
+        },
+        "retry": {
+          "max_attempts": 3,
+          "on": [
+            "transient",
+            "acceptance_failed",
+            "oom"
+          ],
+          "fresh_context": true
+        },
+        "on_exhausted": "ask_owner",
+        "gate": {
+          "when": "after",
+          "kind": "review",
+          "prompt": "Review the confirmatory analysis before the ship decision.",
+          "default": "approve",
+          "timeout_s": 43200
+        },
+        "confirmatory": true,
+        "requires_lock": true,
+        "eta_prior": {
+          "p50_s": 180,
+          "p80_s": 384
+        }
+      },
+      {
+        "id": "stats.ab_test.ship",
+        "title": "Owner decision: ship the new checkout",
+        "kind": "gate",
+        "origin": {
+          "cookbook": "stats.ab_test",
+          "version": "1.2.0",
+          "step": "ship"
+        },
+        "when": {
+          "op": "==",
+          "path": "steps.stats.ab_test.analyze.analysis.significant",
+          "value": true
+        },
+        "ask": {
+          "kind": "approve",
+          "prompt": "The analysis found a significant difference. Ship the new checkout to all users?",
+          "default": "reject",
+          "timeout_s": 172800
+        },
+        "depends_on": [
+          "stats.ab_test.analyze"
+        ],
+        "inputs": [
+          {
+            "name": "analysis",
+            "source": "stats.ab_test.analyze.analysis"
+          }
+        ],
+        "budget": {
+          "usd": 0.0,
+          "tokens": 0,
+          "wall_s": 0
+        },
+        "eta_prior": {
+          "p50_s": 0,
+          "p80_s": 0
+        }
+      }
+    ]
+  },
+  "payload": {
+    "schema_v": 1,
+    "tier": "T2",
+    "data_policy": "redacted",
+    "pins": {
+      "engines_snapshot": "be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f",
+      "cookbooks": [
+        [
+          "stats.ab_test",
+          "1.2.0",
+          "896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658"
+        ]
+      ],
+      "skills": [
+        [
+          "stats.power",
+          "861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1"
+        ],
+        [
+          "stats.test_selection",
+          "4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6"
+        ]
+      ],
+      "tables": [
+        [
+          "skills/stats.test_selection/tables/test_selector.csv",
+          "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b"
+        ]
+      ],
+      "images": [
+        [
+          "kernel-py",
+          "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89"
+        ]
+      ],
+      "seed_root": 20261103
+    },
+    "params": {
+      "mode": "analyze",
+      "unit_column": "user_id",
+      "arm_column": "variant",
+      "metric": "converted",
+      "control_arm": "control",
+      "alpha": 0.01,
+      "sided": "two",
+      "power": 0.8,
+      "min_arms": 2,
+      "planned_ratios": null,
+      "guardrails": [
+        "refund_rate"
+      ],
+      "stop_rule": "fixed_horizon",
+      "bayesian": false
+    },
+    "inputs": [
+      {
+        "name": "events",
+        "kind": "dataset.tabular",
+        "sha256": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18"
+      }
+    ],
+    "budgets": {
+      "usd": 1.5,
+      "tokens": 400000,
+      "wall_s": 1800,
+      "tool_calls": 60
+    },
+    "policy": {
+      "auto_approve_max_usd": 0.25
+    },
+    "preregistration": {
+      "primary_metric": "converted",
+      "hypotheses": [
+        {
+          "id": "H1",
+          "claim": "the treatment arm differs from control on converted (caf\u00e9 sessions included)",
+          "family": "two_proportion_z"
+        }
+      ],
+      "alpha": 0.01,
+      "baselines": [
+        "naive_difference"
+      ],
+      "guardrails": [
+        "refund_rate"
+      ],
+      "locked": {
+        "mde": 0.02,
+        "planned_ratios": null
+      }
+    },
+    "steps": [
+      {
+        "id": "stats.ab_test.profile",
+        "title": "Profile the events table (outcome-blind)",
+        "kind": "tool",
+        "origin": {
+          "cookbook": "stats.ab_test",
+          "version": "1.2.0",
+          "step": "profile"
+        },
+        "tool": "profiler.profile",
+        "args": {
+          "dataset": "$inputs.events",
+          "outcome_blind": true,
+          "arm_column": "variant",
+          "unit_column": "user_id",
+          "outcome_column": "converted"
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "source": "run.events"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "profile",
+            "kind": "profile.json",
+            "schema_id": "data_profile.v1"
+          }
+        ],
+        "checks": [
+          {
+            "id": "dq.rows_min",
+            "args": {
+              "min": 100
+            },
+            "on_fail": "abort"
+          },
+          {
+            "id": "dq.unique_key",
+            "args": {
+              "key": "user_id"
+            },
+            "on_fail": "gate"
+          },
+          {
+            "id": "dq.arms_present",
+            "args": {
+              "arm_column": "variant",
+              "min_arms": 2
+            },
+            "on_fail": "abort"
+          }
+        ],
+        "budget": {
+          "usd": 0.0,
+          "tokens": 0,
+          "wall_s": 120
+        },
+        "eta_prior": {
+          "p50_s": 30,
+          "p80_s": 75
+        }
+      },
+      {
+        "id": "stats.ab_test.analyze",
+        "title": "Confirmatory analysis of the conversion difference",
+        "kind": "agent_task",
+        "agent": "analyst",
+        "desk": "analyst.statistics",
+        "skills": [
+          "stats.test_selection"
+        ],
+        "origin": {
+          "cookbook": "stats.ab_test",
+          "version": "1.2.0",
+          "step": "analyze"
+        },
+        "depends_on": [
+          "stats.ab_test.profile"
+        ],
+        "inputs": [
+          {
+            "name": "events",
+            "source": "run.events"
+          },
+          {
+            "name": "profile",
+            "source": "stats.ab_test.profile.profile"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "analysis",
+            "kind": "result.json",
+            "schema_id": "ab_result.v1"
+          },
+          {
+            "name": "effect_plot",
+            "kind": "figure.png",
+            "optional": true
+          }
+        ],
+        "tools": [
+          {
+            "name": "sandbox.exec.py",
+            "level": "L1"
+          },
+          {
+            "name": "artifact.write",
+            "level": "L1"
+          },
+          {
+            "name": "knowledge.ask",
+            "level": "L0"
+          }
+        ],
+        "checks": [
+          {
+            "id": "stat.method_matches_choice",
+            "args": {
+              "choice_id": "stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv"
+            }
+          },
+          {
+            "id": "stat.effect_ci_present"
+          },
+          {
+            "id": "stat.multiplicity_applied",
+            "args": {
+              "family": [
+                "converted",
+                "refund_rate"
+              ],
+              "method": "holm"
+            }
+          },
+          {
+            "id": "stat.power_reported",
+            "on_fail": "warn"
+          },
+          {
+            "id": "stat.stop_rule_respected",
+            "args": {
+              "rule": "fixed_horizon"
+            },
+            "on_fail": "gate"
+          },
+          {
+            "id": "repro.seeded",
+            "on_fail": "warn"
+          }
+        ],
+        "critic": {
+          "rubric": "skills/stats.test_selection/rubrics/ab.v1.md",
+          "blocking": true
+        },
+        "budget": {
+          "usd": 0.4,
+          "tokens": 150000,
+          "wall_s": 600,
+          "tool_calls": 20
+        },
+        "retry": {
+          "max_attempts": 3,
+          "on": [
+            "transient",
+            "acceptance_failed",
+            "oom"
+          ]
+        },
+        "on_exhausted": "ask_owner",
+        "gate": {
+          "when": "after",
+          "kind": "review",
+          "prompt": "Review the confirmatory analysis before the ship decision.",
+          "default": "approve",
+          "timeout_s": 43200
+        },
+        "confirmatory": true,
+        "requires_lock": true,
+        "eta_prior": {
+          "p50_s": 180,
+          "p80_s": 384
+        }
+      },
+      {
+        "id": "stats.ab_test.ship",
+        "title": "Owner decision: ship the new checkout",
+        "kind": "gate",
+        "origin": {
+          "cookbook": "stats.ab_test",
+          "version": "1.2.0",
+          "step": "ship"
+        },
+        "when": {
+          "op": "==",
+          "path": "steps.stats.ab_test.analyze.analysis.significant",
+          "value": true
+        },
+        "ask": {
+          "kind": "approve",
+          "prompt": "The analysis found a significant difference. Ship the new checkout to all users?",
+          "default": "reject",
+          "timeout_s": 172800
+        },
+        "depends_on": [
+          "stats.ab_test.analyze"
+        ],
+        "inputs": [
+          {
+            "name": "analysis",
+            "source": "stats.ab_test.analyze.analysis"
+          }
+        ],
+        "budget": {
+          "usd": 0.0,
+          "tokens": 0,
+          "wall_s": 0
+        },
+        "eta_prior": {
+          "p50_s": 0,
+          "p80_s": 0
+        }
+      }
+    ],
+    "choices": [
+      {
+        "table": "skills/stats.test_selection/tables/test_selector.csv",
+        "digest": "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b",
+        "rule_id": "bin2",
+        "selected": {
+          "test": "two_proportion_z",
+          "effect_size": "risk_difference",
+          "ci_method": "newcombe_hybrid_score",
+          "posthoc": "none",
+          "multiplicity": "none",
+          "fallback": "fisher_exact",
+          "tie": "false",
+          "options": "*"
+        },
+        "alternatives": [
+          {
+            "rule_id": "default",
+            "test": "welch_t",
+            "effect_size": "mean_difference",
+            "ci_method": "welch",
+            "posthoc": "none",
+            "multiplicity": "none",
+            "fallback": "mann_whitney",
+            "tie": "false",
+            "options": "*"
+          }
+        ],
+        "rule_or_rationale": "table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2",
+        "why_not": "the 2x2 chi-square equals z squared and gives no direction",
+        "source": "Newcombe 1998 Stat Med 17:2635",
+        "tie": false,
+        "options": [],
+        "missing_inputs": [],
+        "choice_id": "stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv",
+        "inputs": {
+          "profile": {
+            "outcome": {
+              "type": "binary"
+            },
+            "n_min": 5200,
+            "skew_severe": false,
+            "min_expected_count": 48.5
+          },
+          "design": {
+            "groups": 2,
+            "paired": false
+          }
+        },
+        "decided_by": "table"
+      }
+    ]
+  },
+  "jcs": "{\"budgets\":{\"tokens\":400000,\"tool_calls\":60,\"usd\":1.5,\"wall_s\":1800},\"choices\":[{\"alternatives\":[{\"ci_method\":\"welch\",\"effect_size\":\"mean_difference\",\"fallback\":\"mann_whitney\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"rule_id\":\"default\",\"test\":\"welch_t\",\"tie\":\"false\"}],\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\",\"decided_by\":\"table\",\"digest\":\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\",\"inputs\":{\"design\":{\"groups\":2,\"paired\":false},\"profile\":{\"min_expected_count\":48.5,\"n_min\":5200,\"outcome\":{\"type\":\"binary\"},\"skew_severe\":false}},\"missing_inputs\":[],\"options\":[],\"rule_id\":\"bin2\",\"rule_or_rationale\":\"table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2\",\"selected\":{\"ci_method\":\"newcombe_hybrid_score\",\"effect_size\":\"risk_difference\",\"fallback\":\"fisher_exact\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"test\":\"two_proportion_z\",\"tie\":\"false\"},\"source\":\"Newcombe 1998 Stat Med 17:2635\",\"table\":\"skills/stats.test_selection/tables/test_selector.csv\",\"tie\":false,\"why_not\":\"the 2x2 chi-square equals z squared and gives no direction\"}],\"data_policy\":\"redacted\",\"inputs\":[{\"kind\":\"dataset.tabular\",\"name\":\"events\",\"sha256\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"}],\"params\":{\"alpha\":0.01,\"arm_column\":\"variant\",\"bayesian\":false,\"control_arm\":\"control\",\"guardrails\":[\"refund_rate\"],\"metric\":\"converted\",\"min_arms\":2,\"mode\":\"analyze\",\"planned_ratios\":null,\"power\":0.8,\"sided\":\"two\",\"stop_rule\":\"fixed_horizon\",\"unit_column\":\"user_id\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"seed_root\":20261103,\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"policy\":{\"auto_approve_max_usd\":0.25},\"preregistration\":{\"alpha\":0.01,\"baselines\":[\"naive_difference\"],\"guardrails\":[\"refund_rate\"],\"hypotheses\":[{\"claim\":\"the treatment arm differs from control on converted (caf\u00e9 sessions included)\",\"family\":\"two_proportion_z\",\"id\":\"H1\"}],\"locked\":{\"mde\":0.02,\"planned_ratios\":null},\"primary_metric\":\"converted\"},\"schema_v\":1,\"steps\":[{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"eta_prior\":{\"p50_s\":30,\"p80_s\":75},\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"title\":\"Profile the events table (outcome-blind)\",\"tool\":\"profiler.profile\"},{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"eta_prior\":{\"p50_s\":180,\"p80_s\":384},\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"title\":\"Confirmatory analysis of the conversion difference\",\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]},{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"eta_prior\":{\"p50_s\":0,\"p80_s\":0},\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"title\":\"Owner decision: ship the new checkout\",\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":true}}],\"tier\":\"T2\"}",
+  "digest": "b8807ad7bb680cde154482a832df5a84e8e57ef8b131cb37ef462692394dc97d",
+  "permutations": [
+    {
+      "name": "members_in_reverse_order",
+      "transform": "reverse_members",
+      "note": "every JSON object's members written in reverse order, as a dict or as text",
+      "digest": "b8807ad7bb680cde154482a832df5a84e8e57ef8b131cb37ef462692394dc97d"
+    },
+    {
+      "name": "yaml_like_whitespace",
+      "transform": "yaml_like_whitespace",
+      "note": "text form: json.dumps(plan, indent=4, separators=(',', ':   ')) with CRLF line ends; all of it insignificant JSON whitespace",
+      "digest": "b8807ad7bb680cde154482a832df5a84e8e57ef8b131cb37ef462692394dc97d"
+    },
+    {
+      "name": "another_run_project_and_revision",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/run_id",
+          "value": "run_01JCXA0P2S4V6X8Z1B3D5F7H9K"
+        },
+        {
+          "op": "replace",
+          "path": "/project",
+          "value": "mobile-checkout"
+        },
+        {
+          "op": "replace",
+          "path": "/revision",
+          "value": 5
+        },
+        {
+          "op": "replace",
+          "path": "/parent_revision",
+          "value": 4
+        },
+        {
+          "op": "replace",
+          "path": "/reason",
+          "value": "a fork of another run"
+        },
+        {
+          "op": "replace",
+          "path": "/goal",
+          "value": "another goal text"
+        },
+        {
+          "op": "replace",
+          "path": "/success_criteria",
+          "value": []
+        },
+        {
+          "op": "replace",
+          "path": "/inputs/0/alias",
+          "value": "art://mobile-checkout/run_01JCXA0P2S4V6X8Z1B3D5F7H9K/_run/events"
+        }
+      ],
+      "note": "the excluded fields (run id, project, revision, parent, reason, goal, success criteria, input alias) do not reach the digest",
+      "digest": "b8807ad7bb680cde154482a832df5a84e8e57ef8b131cb37ef462692394dc97d"
+    },
+    {
+      "name": "explicit_defaults_removed",
+      "patch": [
+        {
+          "op": "remove",
+          "path": "/policy/auto_approve_max_level"
+        },
+        {
+          "op": "remove",
+          "path": "/policy/degrade_banner_after"
+        },
+        {
+          "op": "remove",
+          "path": "/budgets/sandbox_cpu_s"
+        },
+        {
+          "op": "remove",
+          "path": "/preregistration/multiplicity"
+        },
+        {
+          "op": "remove",
+          "path": "/preregistration/hypotheses/0/sided"
+        },
+        {
+          "op": "remove",
+          "path": "/steps/0/retry"
+        },
+        {
+          "op": "remove",
+          "path": "/steps/0/resource"
+        },
+        {
+          "op": "remove",
+          "path": "/steps/0/side_effect_max"
+        }
+      ],
+      "note": "a field spelled out with its default value and the same field omitted are one plan",
+      "digest": "b8807ad7bb680cde154482a832df5a84e8e57ef8b131cb37ef462692394dc97d"
+    },
+    {
+      "name": "integral_float_as_integer",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/params/min_arms",
+          "value": 2.0
+        },
+        {
+          "op": "replace",
+          "path": "/steps/0/eta_prior/p50_s",
+          "value": 30.0
+        },
+        {
+          "op": "replace",
+          "path": "/budgets/tokens",
+          "value": 400000.0
+        }
+      ],
+      "note": "2 and 2.0 (a Json value), 30 and 30.0 (a float field), 400000 and 400000.0 (an int field) are one number to RFC 8785",
+      "digest": "b8807ad7bb680cde154482a832df5a84e8e57ef8b131cb37ef462692394dc97d"
+    },
+    {
+      "name": "decomposed_unicode",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/preregistration/hypotheses/0/claim",
+          "value": "the treatment arm differs from control on converted (cafe\u0301 sessions included)"
+        }
+      ],
+      "note": "NFD and NFC text are one string once normalised at construction (M1-D26)",
+      "digest": "b8807ad7bb680cde154482a832df5a84e8e57ef8b131cb37ef462692394dc97d"
+    }
+  ],
+  "changes": [
+    {
+      "name": "table_row_digest",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/pins/tables/0/1",
+          "value": "c03e0cdf06c79766d4837ab31d690ec2766be7f67c4b674e1f1f5943be0211eb"
+        }
+      ],
+      "digest": "ce477460fb3ade3c31a503b0d541d69046d1a6726efd17da7790e03005cc7d41"
+    },
+    {
+      "name": "method_choice_table_digest",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/choices/0/digest",
+          "value": "c03e0cdf06c79766d4837ab31d690ec2766be7f67c4b674e1f1f5943be0211eb"
+        }
+      ],
+      "digest": "98f11ae944bd7c8f6c6fe2dd8e54c7eb673794beb6d6e1b9422f4e6dcfd80a54"
+    },
+    {
+      "name": "input_sha256",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/inputs/0/sha256",
+          "value": "3cc86e2b311d39586d06f3bc74e44f74911f6035637e590eb6cb4d96782c1eda"
+        }
+      ],
+      "digest": "6a264136e3a3523d886c077845475a40d8aa765b4848992ec5cb4acb08fbb3d3"
+    },
+    {
+      "name": "param",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/params/alpha",
+          "value": 0.05
+        }
+      ],
+      "digest": "c4bd7b6842740026e64023bf42dedf87443416b2a50d4235d4a282ffb1188b90"
+    },
+    {
+      "name": "step_title",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/steps/1/title",
+          "value": "Confirmatory analysis"
+        }
+      ],
+      "digest": "a70c3e14e5bdcd229c097e6c7fff1dec1ad89546d41570d1317db85c9787505f"
+    },
+    {
+      "name": "tiny_alpha_1e-7",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/preregistration/alpha",
+          "value": 1e-07
+        }
+      ],
+      "note": "floats are not rounded in the digest, and RFC 8785 writes 1e-7 (not 1e-07)",
+      "digest": "582b4ec1209ac86f35f09e40eae4408f8bfae3d48bd21138023249811a58b0c2",
+      "jcs": "{\"budgets\":{\"tokens\":400000,\"tool_calls\":60,\"usd\":1.5,\"wall_s\":1800},\"choices\":[{\"alternatives\":[{\"ci_method\":\"welch\",\"effect_size\":\"mean_difference\",\"fallback\":\"mann_whitney\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"rule_id\":\"default\",\"test\":\"welch_t\",\"tie\":\"false\"}],\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\",\"decided_by\":\"table\",\"digest\":\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\",\"inputs\":{\"design\":{\"groups\":2,\"paired\":false},\"profile\":{\"min_expected_count\":48.5,\"n_min\":5200,\"outcome\":{\"type\":\"binary\"},\"skew_severe\":false}},\"missing_inputs\":[],\"options\":[],\"rule_id\":\"bin2\",\"rule_or_rationale\":\"table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2\",\"selected\":{\"ci_method\":\"newcombe_hybrid_score\",\"effect_size\":\"risk_difference\",\"fallback\":\"fisher_exact\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"test\":\"two_proportion_z\",\"tie\":\"false\"},\"source\":\"Newcombe 1998 Stat Med 17:2635\",\"table\":\"skills/stats.test_selection/tables/test_selector.csv\",\"tie\":false,\"why_not\":\"the 2x2 chi-square equals z squared and gives no direction\"}],\"data_policy\":\"redacted\",\"inputs\":[{\"kind\":\"dataset.tabular\",\"name\":\"events\",\"sha256\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"}],\"params\":{\"alpha\":0.01,\"arm_column\":\"variant\",\"bayesian\":false,\"control_arm\":\"control\",\"guardrails\":[\"refund_rate\"],\"metric\":\"converted\",\"min_arms\":2,\"mode\":\"analyze\",\"planned_ratios\":null,\"power\":0.8,\"sided\":\"two\",\"stop_rule\":\"fixed_horizon\",\"unit_column\":\"user_id\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"seed_root\":20261103,\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"policy\":{\"auto_approve_max_usd\":0.25},\"preregistration\":{\"alpha\":1e-7,\"baselines\":[\"naive_difference\"],\"guardrails\":[\"refund_rate\"],\"hypotheses\":[{\"claim\":\"the treatment arm differs from control on converted (caf\u00e9 sessions included)\",\"family\":\"two_proportion_z\",\"id\":\"H1\"}],\"locked\":{\"mde\":0.02,\"planned_ratios\":null},\"primary_metric\":\"converted\"},\"schema_v\":1,\"steps\":[{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"eta_prior\":{\"p50_s\":30,\"p80_s\":75},\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"title\":\"Profile the events table (outcome-blind)\",\"tool\":\"profiler.profile\"},{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"eta_prior\":{\"p50_s\":180,\"p80_s\":384},\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"title\":\"Confirmatory analysis of the conversion difference\",\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]},{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"eta_prior\":{\"p50_s\":0,\"p80_s\":0},\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"title\":\"Owner decision: ship the new checkout\",\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":true}}],\"tier\":\"T2\"}"
+    },
+    {
+      "name": "tiny_alpha_2e-7",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/preregistration/alpha",
+          "value": 2e-07
+        }
+      ],
+      "digest": "f33f77d073060f3975ba1db661888028c542df0474fc86c4c4051dcd5257dcb4",
+      "jcs": "{\"budgets\":{\"tokens\":400000,\"tool_calls\":60,\"usd\":1.5,\"wall_s\":1800},\"choices\":[{\"alternatives\":[{\"ci_method\":\"welch\",\"effect_size\":\"mean_difference\",\"fallback\":\"mann_whitney\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"rule_id\":\"default\",\"test\":\"welch_t\",\"tie\":\"false\"}],\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\",\"decided_by\":\"table\",\"digest\":\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\",\"inputs\":{\"design\":{\"groups\":2,\"paired\":false},\"profile\":{\"min_expected_count\":48.5,\"n_min\":5200,\"outcome\":{\"type\":\"binary\"},\"skew_severe\":false}},\"missing_inputs\":[],\"options\":[],\"rule_id\":\"bin2\",\"rule_or_rationale\":\"table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2\",\"selected\":{\"ci_method\":\"newcombe_hybrid_score\",\"effect_size\":\"risk_difference\",\"fallback\":\"fisher_exact\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"test\":\"two_proportion_z\",\"tie\":\"false\"},\"source\":\"Newcombe 1998 Stat Med 17:2635\",\"table\":\"skills/stats.test_selection/tables/test_selector.csv\",\"tie\":false,\"why_not\":\"the 2x2 chi-square equals z squared and gives no direction\"}],\"data_policy\":\"redacted\",\"inputs\":[{\"kind\":\"dataset.tabular\",\"name\":\"events\",\"sha256\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"}],\"params\":{\"alpha\":0.01,\"arm_column\":\"variant\",\"bayesian\":false,\"control_arm\":\"control\",\"guardrails\":[\"refund_rate\"],\"metric\":\"converted\",\"min_arms\":2,\"mode\":\"analyze\",\"planned_ratios\":null,\"power\":0.8,\"sided\":\"two\",\"stop_rule\":\"fixed_horizon\",\"unit_column\":\"user_id\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"seed_root\":20261103,\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"policy\":{\"auto_approve_max_usd\":0.25},\"preregistration\":{\"alpha\":2e-7,\"baselines\":[\"naive_difference\"],\"guardrails\":[\"refund_rate\"],\"hypotheses\":[{\"claim\":\"the treatment arm differs from control on converted (caf\u00e9 sessions included)\",\"family\":\"two_proportion_z\",\"id\":\"H1\"}],\"locked\":{\"mde\":0.02,\"planned_ratios\":null},\"primary_metric\":\"converted\"},\"schema_v\":1,\"steps\":[{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"eta_prior\":{\"p50_s\":30,\"p80_s\":75},\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"title\":\"Profile the events table (outcome-blind)\",\"tool\":\"profiler.profile\"},{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"eta_prior\":{\"p50_s\":180,\"p80_s\":384},\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"title\":\"Confirmatory analysis of the conversion difference\",\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]},{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"eta_prior\":{\"p50_s\":0,\"p80_s\":0},\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"title\":\"Owner decision: ship the new checkout\",\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":true}}],\"tier\":\"T2\"}"
+    },
+    {
+      "name": "tier",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/tier",
+          "value": "T3"
+        }
+      ],
+      "digest": "f6461d40b2dfea9d4e23ba0f0a6aef0cd95ca6998b2b5cb1c4e94221b64211bb",
+      "jcs": "{\"budgets\":{\"tokens\":400000,\"tool_calls\":60,\"usd\":1.5,\"wall_s\":1800},\"choices\":[{\"alternatives\":[{\"ci_method\":\"welch\",\"effect_size\":\"mean_difference\",\"fallback\":\"mann_whitney\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"rule_id\":\"default\",\"test\":\"welch_t\",\"tie\":\"false\"}],\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\",\"decided_by\":\"table\",\"digest\":\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\",\"inputs\":{\"design\":{\"groups\":2,\"paired\":false},\"profile\":{\"min_expected_count\":48.5,\"n_min\":5200,\"outcome\":{\"type\":\"binary\"},\"skew_severe\":false}},\"missing_inputs\":[],\"options\":[],\"rule_id\":\"bin2\",\"rule_or_rationale\":\"table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2\",\"selected\":{\"ci_method\":\"newcombe_hybrid_score\",\"effect_size\":\"risk_difference\",\"fallback\":\"fisher_exact\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"test\":\"two_proportion_z\",\"tie\":\"false\"},\"source\":\"Newcombe 1998 Stat Med 17:2635\",\"table\":\"skills/stats.test_selection/tables/test_selector.csv\",\"tie\":false,\"why_not\":\"the 2x2 chi-square equals z squared and gives no direction\"}],\"data_policy\":\"redacted\",\"inputs\":[{\"kind\":\"dataset.tabular\",\"name\":\"events\",\"sha256\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"}],\"params\":{\"alpha\":0.01,\"arm_column\":\"variant\",\"bayesian\":false,\"control_arm\":\"control\",\"guardrails\":[\"refund_rate\"],\"metric\":\"converted\",\"min_arms\":2,\"mode\":\"analyze\",\"planned_ratios\":null,\"power\":0.8,\"sided\":\"two\",\"stop_rule\":\"fixed_horizon\",\"unit_column\":\"user_id\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"seed_root\":20261103,\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"policy\":{\"auto_approve_max_usd\":0.25},\"preregistration\":{\"alpha\":0.01,\"baselines\":[\"naive_difference\"],\"guardrails\":[\"refund_rate\"],\"hypotheses\":[{\"claim\":\"the treatment arm differs from control on converted (caf\u00e9 sessions included)\",\"family\":\"two_proportion_z\",\"id\":\"H1\"}],\"locked\":{\"mde\":0.02,\"planned_ratios\":null},\"primary_metric\":\"converted\"},\"schema_v\":1,\"steps\":[{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"eta_prior\":{\"p50_s\":30,\"p80_s\":75},\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"title\":\"Profile the events table (outcome-blind)\",\"tool\":\"profiler.profile\"},{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"eta_prior\":{\"p50_s\":180,\"p80_s\":384},\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"title\":\"Confirmatory analysis of the conversion difference\",\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]},{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"eta_prior\":{\"p50_s\":0,\"p80_s\":0},\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"title\":\"Owner decision: ship the new checkout\",\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":true}}],\"tier\":\"T3\"}"
+    },
+    {
+      "name": "choices_removed",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/choices",
+          "value": []
+        }
+      ],
+      "note": "an empty choices tuple is its default and is absent from the payload",
+      "digest": "02497b90f20d7a8a7425e4204b9594c394a299d1da9b957ddf7dfa112360a689",
+      "jcs": "{\"budgets\":{\"tokens\":400000,\"tool_calls\":60,\"usd\":1.5,\"wall_s\":1800},\"data_policy\":\"redacted\",\"inputs\":[{\"kind\":\"dataset.tabular\",\"name\":\"events\",\"sha256\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"}],\"params\":{\"alpha\":0.01,\"arm_column\":\"variant\",\"bayesian\":false,\"control_arm\":\"control\",\"guardrails\":[\"refund_rate\"],\"metric\":\"converted\",\"min_arms\":2,\"mode\":\"analyze\",\"planned_ratios\":null,\"power\":0.8,\"sided\":\"two\",\"stop_rule\":\"fixed_horizon\",\"unit_column\":\"user_id\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"seed_root\":20261103,\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"policy\":{\"auto_approve_max_usd\":0.25},\"preregistration\":{\"alpha\":0.01,\"baselines\":[\"naive_difference\"],\"guardrails\":[\"refund_rate\"],\"hypotheses\":[{\"claim\":\"the treatment arm differs from control on converted (caf\u00e9 sessions included)\",\"family\":\"two_proportion_z\",\"id\":\"H1\"}],\"locked\":{\"mde\":0.02,\"planned_ratios\":null},\"primary_metric\":\"converted\"},\"schema_v\":1,\"steps\":[{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"eta_prior\":{\"p50_s\":30,\"p80_s\":75},\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"title\":\"Profile the events table (outcome-blind)\",\"tool\":\"profiler.profile\"},{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"eta_prior\":{\"p50_s\":180,\"p80_s\":384},\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"title\":\"Confirmatory analysis of the conversion difference\",\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]},{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"eta_prior\":{\"p50_s\":0,\"p80_s\":0},\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"title\":\"Owner decision: ship the new checkout\",\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":true}}],\"tier\":\"T2\"}"
+    },
+    {
+      "name": "no_preregistration",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/preregistration",
+          "value": null
+        }
+      ],
+      "note": "preregistration has no default, so it stays in the payload as null",
+      "digest": "96b28f18865eb47ce8925afbffe6f4f93fb6f6aaa3707920e7d209bc72d0288d",
+      "jcs": "{\"budgets\":{\"tokens\":400000,\"tool_calls\":60,\"usd\":1.5,\"wall_s\":1800},\"choices\":[{\"alternatives\":[{\"ci_method\":\"welch\",\"effect_size\":\"mean_difference\",\"fallback\":\"mann_whitney\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"rule_id\":\"default\",\"test\":\"welch_t\",\"tie\":\"false\"}],\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\",\"decided_by\":\"table\",\"digest\":\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\",\"inputs\":{\"design\":{\"groups\":2,\"paired\":false},\"profile\":{\"min_expected_count\":48.5,\"n_min\":5200,\"outcome\":{\"type\":\"binary\"},\"skew_severe\":false}},\"missing_inputs\":[],\"options\":[],\"rule_id\":\"bin2\",\"rule_or_rationale\":\"table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2\",\"selected\":{\"ci_method\":\"newcombe_hybrid_score\",\"effect_size\":\"risk_difference\",\"fallback\":\"fisher_exact\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"test\":\"two_proportion_z\",\"tie\":\"false\"},\"source\":\"Newcombe 1998 Stat Med 17:2635\",\"table\":\"skills/stats.test_selection/tables/test_selector.csv\",\"tie\":false,\"why_not\":\"the 2x2 chi-square equals z squared and gives no direction\"}],\"data_policy\":\"redacted\",\"inputs\":[{\"kind\":\"dataset.tabular\",\"name\":\"events\",\"sha256\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"}],\"params\":{\"alpha\":0.01,\"arm_column\":\"variant\",\"bayesian\":false,\"control_arm\":\"control\",\"guardrails\":[\"refund_rate\"],\"metric\":\"converted\",\"min_arms\":2,\"mode\":\"analyze\",\"planned_ratios\":null,\"power\":0.8,\"sided\":\"two\",\"stop_rule\":\"fixed_horizon\",\"unit_column\":\"user_id\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"seed_root\":20261103,\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"policy\":{\"auto_approve_max_usd\":0.25},\"preregistration\":null,\"schema_v\":1,\"steps\":[{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"eta_prior\":{\"p50_s\":30,\"p80_s\":75},\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"title\":\"Profile the events table (outcome-blind)\",\"tool\":\"profiler.profile\"},{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"eta_prior\":{\"p50_s\":180,\"p80_s\":384},\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"title\":\"Confirmatory analysis of the conversion difference\",\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]},{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"eta_prior\":{\"p50_s\":0,\"p80_s\":0},\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"title\":\"Owner decision: ship the new checkout\",\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":true}}],\"tier\":\"T2\"}"
+    },
+    {
+      "name": "when_condition",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/steps/2/when/value",
+          "value": false
+        }
+      ],
+      "digest": "d5b78387d24ad90a29ae064bc0d0a2759bb021e115dcb259c4c255f61bf352c2",
+      "jcs": "{\"budgets\":{\"tokens\":400000,\"tool_calls\":60,\"usd\":1.5,\"wall_s\":1800},\"choices\":[{\"alternatives\":[{\"ci_method\":\"welch\",\"effect_size\":\"mean_difference\",\"fallback\":\"mann_whitney\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"rule_id\":\"default\",\"test\":\"welch_t\",\"tie\":\"false\"}],\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\",\"decided_by\":\"table\",\"digest\":\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\",\"inputs\":{\"design\":{\"groups\":2,\"paired\":false},\"profile\":{\"min_expected_count\":48.5,\"n_min\":5200,\"outcome\":{\"type\":\"binary\"},\"skew_severe\":false}},\"missing_inputs\":[],\"options\":[],\"rule_id\":\"bin2\",\"rule_or_rationale\":\"table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2\",\"selected\":{\"ci_method\":\"newcombe_hybrid_score\",\"effect_size\":\"risk_difference\",\"fallback\":\"fisher_exact\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"test\":\"two_proportion_z\",\"tie\":\"false\"},\"source\":\"Newcombe 1998 Stat Med 17:2635\",\"table\":\"skills/stats.test_selection/tables/test_selector.csv\",\"tie\":false,\"why_not\":\"the 2x2 chi-square equals z squared and gives no direction\"}],\"data_policy\":\"redacted\",\"inputs\":[{\"kind\":\"dataset.tabular\",\"name\":\"events\",\"sha256\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"}],\"params\":{\"alpha\":0.01,\"arm_column\":\"variant\",\"bayesian\":false,\"control_arm\":\"control\",\"guardrails\":[\"refund_rate\"],\"metric\":\"converted\",\"min_arms\":2,\"mode\":\"analyze\",\"planned_ratios\":null,\"power\":0.8,\"sided\":\"two\",\"stop_rule\":\"fixed_horizon\",\"unit_column\":\"user_id\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"seed_root\":20261103,\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"policy\":{\"auto_approve_max_usd\":0.25},\"preregistration\":{\"alpha\":0.01,\"baselines\":[\"naive_difference\"],\"guardrails\":[\"refund_rate\"],\"hypotheses\":[{\"claim\":\"the treatment arm differs from control on converted (caf\u00e9 sessions included)\",\"family\":\"two_proportion_z\",\"id\":\"H1\"}],\"locked\":{\"mde\":0.02,\"planned_ratios\":null},\"primary_metric\":\"converted\"},\"schema_v\":1,\"steps\":[{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"eta_prior\":{\"p50_s\":30,\"p80_s\":75},\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"title\":\"Profile the events table (outcome-blind)\",\"tool\":\"profiler.profile\"},{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"eta_prior\":{\"p50_s\":180,\"p80_s\":384},\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"title\":\"Confirmatory analysis of the conversion difference\",\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]},{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"eta_prior\":{\"p50_s\":0,\"p80_s\":0},\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"title\":\"Owner decision: ship the new checkout\",\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":false}}],\"tier\":\"T2\"}"
+    }
+  ],
+  "step_seed": [
+    {
+      "seed_root": 0,
+      "step_id": "a.b",
+      "seed": 670648148
+    },
+    {
+      "seed_root": 1,
+      "step_id": "a.b",
+      "seed": 3819040633
+    },
+    {
+      "seed_root": 20261103,
+      "step_id": "stats.ab_test.profile",
+      "seed": 2087020781
+    },
+    {
+      "seed_root": 20261103,
+      "step_id": "stats.ab_test.analyze",
+      "seed": 1254494310
+    },
+    {
+      "seed_root": 20261103,
+      "step_id": "stats.ab_test.ship",
+      "seed": 1689842053
+    },
+    {
+      "seed_root": 9007199254740991,
+      "step_id": "free.3",
+      "seed": 3410291823
+    },
+    {
+      "seed_root": 123456789,
+      "step_id": "critic.plan",
+      "seed": 1571035418
+    }
+  ],
+  "step_key": [
+    {
+      "step_id": "stats.ab_test.profile",
+      "inputs": {
+        "events": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18"
+      },
+      "image": null,
+      "payload": {
+        "step": {
+          "id": "stats.ab_test.profile",
+          "kind": "tool",
+          "origin": {
+            "cookbook": "stats.ab_test",
+            "version": "1.2.0",
+            "step": "profile"
+          },
+          "tool": "profiler.profile",
+          "args": {
+            "dataset": "$inputs.events",
+            "outcome_blind": true,
+            "arm_column": "variant",
+            "unit_column": "user_id",
+            "outcome_column": "converted"
+          },
+          "inputs": [
+            {
+              "name": "events",
+              "source": "run.events"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "profile",
+              "kind": "profile.json",
+              "schema_id": "data_profile.v1"
+            }
+          ],
+          "checks": [
+            {
+              "id": "dq.rows_min",
+              "args": {
+                "min": 100
+              },
+              "on_fail": "abort"
+            },
+            {
+              "id": "dq.unique_key",
+              "args": {
+                "key": "user_id"
+              },
+              "on_fail": "gate"
+            },
+            {
+              "id": "dq.arms_present",
+              "args": {
+                "arm_column": "variant",
+                "min_arms": 2
+              },
+              "on_fail": "abort"
+            }
+          ],
+          "budget": {
+            "usd": 0.0,
+            "tokens": 0,
+            "wall_s": 120
+          }
+        },
+        "choices": [],
+        "prereg": null,
+        "data_policy": "redacted",
+        "pins": {
+          "engines_snapshot": "be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f",
+          "cookbooks": [
+            [
+              "stats.ab_test",
+              "1.2.0",
+              "896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658"
+            ]
+          ],
+          "skills": [
+            [
+              "stats.power",
+              "861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1"
+            ],
+            [
+              "stats.test_selection",
+              "4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6"
+            ]
+          ],
+          "tables": [
+            [
+              "skills/stats.test_selection/tables/test_selector.csv",
+              "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b"
+            ]
+          ],
+          "images": [
+            [
+              "kernel-py",
+              "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89"
+            ]
+          ]
+        },
+        "seed": 2087020781,
+        "inputs": {
+          "events": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18"
+        },
+        "image": null
+      },
+      "jcs": "{\"choices\":[],\"data_policy\":\"redacted\",\"image\":null,\"inputs\":{\"events\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"prereg\":null,\"seed\":2087020781,\"step\":{\"args\":{\"arm_column\":\"variant\",\"dataset\":\"$inputs.events\",\"outcome_blind\":true,\"outcome_column\":\"converted\",\"unit_column\":\"user_id\"},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":120},\"checks\":[{\"args\":{\"min\":100},\"id\":\"dq.rows_min\",\"on_fail\":\"abort\"},{\"args\":{\"key\":\"user_id\"},\"id\":\"dq.unique_key\",\"on_fail\":\"gate\"},{\"args\":{\"arm_column\":\"variant\",\"min_arms\":2},\"id\":\"dq.arms_present\",\"on_fail\":\"abort\"}],\"id\":\"stats.ab_test.profile\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"}],\"kind\":\"tool\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"profile\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"profile.json\",\"name\":\"profile\",\"schema_id\":\"data_profile.v1\"}],\"tool\":\"profiler.profile\"}}",
+      "key": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121"
+    },
+    {
+      "step_id": "stats.ab_test.analyze",
+      "inputs": {
+        "events": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18",
+        "profile": "f07095c018892f3b07ede123066cb266f11def554e43bb7d03d80bcc159d0fa0"
+      },
+      "image": "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89",
+      "payload": {
+        "step": {
+          "id": "stats.ab_test.analyze",
+          "kind": "agent_task",
+          "agent": "analyst",
+          "desk": "analyst.statistics",
+          "skills": [
+            "stats.test_selection"
+          ],
+          "origin": {
+            "cookbook": "stats.ab_test",
+            "version": "1.2.0",
+            "step": "analyze"
+          },
+          "depends_on": [
+            "stats.ab_test.profile"
+          ],
+          "inputs": [
+            {
+              "name": "events",
+              "source": "run.events"
+            },
+            {
+              "name": "profile",
+              "source": "stats.ab_test.profile.profile"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "analysis",
+              "kind": "result.json",
+              "schema_id": "ab_result.v1"
+            },
+            {
+              "name": "effect_plot",
+              "kind": "figure.png",
+              "optional": true
+            }
+          ],
+          "tools": [
+            {
+              "name": "sandbox.exec.py",
+              "level": "L1"
+            },
+            {
+              "name": "artifact.write",
+              "level": "L1"
+            },
+            {
+              "name": "knowledge.ask",
+              "level": "L0"
+            }
+          ],
+          "checks": [
+            {
+              "id": "stat.method_matches_choice",
+              "args": {
+                "choice_id": "stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv"
+              }
+            },
+            {
+              "id": "stat.effect_ci_present"
+            },
+            {
+              "id": "stat.multiplicity_applied",
+              "args": {
+                "family": [
+                  "converted",
+                  "refund_rate"
+                ],
+                "method": "holm"
+              }
+            },
+            {
+              "id": "stat.power_reported",
+              "on_fail": "warn"
+            },
+            {
+              "id": "stat.stop_rule_respected",
+              "args": {
+                "rule": "fixed_horizon"
+              },
+              "on_fail": "gate"
+            },
+            {
+              "id": "repro.seeded",
+              "on_fail": "warn"
+            }
+          ],
+          "critic": {
+            "rubric": "skills/stats.test_selection/rubrics/ab.v1.md",
+            "blocking": true
+          },
+          "budget": {
+            "usd": 0.4,
+            "tokens": 150000,
+            "wall_s": 600,
+            "tool_calls": 20
+          },
+          "retry": {
+            "max_attempts": 3,
+            "on": [
+              "transient",
+              "acceptance_failed",
+              "oom"
+            ]
+          },
+          "on_exhausted": "ask_owner",
+          "gate": {
+            "when": "after",
+            "kind": "review",
+            "prompt": "Review the confirmatory analysis before the ship decision.",
+            "default": "approve",
+            "timeout_s": 43200
+          },
+          "confirmatory": true,
+          "requires_lock": true
+        },
+        "choices": [
+          {
+            "table": "skills/stats.test_selection/tables/test_selector.csv",
+            "digest": "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b",
+            "rule_id": "bin2",
+            "selected": {
+              "test": "two_proportion_z",
+              "effect_size": "risk_difference",
+              "ci_method": "newcombe_hybrid_score",
+              "posthoc": "none",
+              "multiplicity": "none",
+              "fallback": "fisher_exact",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "welch_t",
+                "effect_size": "mean_difference",
+                "ci_method": "welch",
+                "posthoc": "none",
+                "multiplicity": "none",
+                "fallback": "mann_whitney",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2",
+            "why_not": "the 2x2 chi-square equals z squared and gives no direction",
+            "source": "Newcombe 1998 Stat Med 17:2635",
+            "tie": false,
+            "options": [],
+            "missing_inputs": [],
+            "choice_id": "stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv",
+            "inputs": {
+              "profile": {
+                "outcome": {
+                  "type": "binary"
+                },
+                "n_min": 5200,
+                "skew_severe": false,
+                "min_expected_count": 48.5
+              },
+              "design": {
+                "groups": 2,
+                "paired": false
+              }
+            },
+            "decided_by": "table"
+          }
+        ],
+        "prereg": {
+          "primary_metric": "converted",
+          "hypotheses": [
+            {
+              "id": "H1",
+              "claim": "the treatment arm differs from control on converted (caf\u00e9 sessions included)",
+              "family": "two_proportion_z"
+            }
+          ],
+          "alpha": 0.01,
+          "baselines": [
+            "naive_difference"
+          ],
+          "guardrails": [
+            "refund_rate"
+          ],
+          "locked": {
+            "mde": 0.02,
+            "planned_ratios": null
+          }
+        },
+        "data_policy": "redacted",
+        "pins": {
+          "engines_snapshot": "be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f",
+          "cookbooks": [
+            [
+              "stats.ab_test",
+              "1.2.0",
+              "896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658"
+            ]
+          ],
+          "skills": [
+            [
+              "stats.power",
+              "861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1"
+            ],
+            [
+              "stats.test_selection",
+              "4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6"
+            ]
+          ],
+          "tables": [
+            [
+              "skills/stats.test_selection/tables/test_selector.csv",
+              "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b"
+            ]
+          ],
+          "images": [
+            [
+              "kernel-py",
+              "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89"
+            ]
+          ]
+        },
+        "seed": 1254494310,
+        "inputs": {
+          "events": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18",
+          "profile": "f07095c018892f3b07ede123066cb266f11def554e43bb7d03d80bcc159d0fa0"
+        },
+        "image": "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89"
+      },
+      "jcs": "{\"choices\":[{\"alternatives\":[{\"ci_method\":\"welch\",\"effect_size\":\"mean_difference\",\"fallback\":\"mann_whitney\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"rule_id\":\"default\",\"test\":\"welch_t\",\"tie\":\"false\"}],\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\",\"decided_by\":\"table\",\"digest\":\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\",\"inputs\":{\"design\":{\"groups\":2,\"paired\":false},\"profile\":{\"min_expected_count\":48.5,\"n_min\":5200,\"outcome\":{\"type\":\"binary\"},\"skew_severe\":false}},\"missing_inputs\":[],\"options\":[],\"rule_id\":\"bin2\",\"rule_or_rationale\":\"table:skills/stats.test_selection/tables/test_selector.csv@40a788c5f056#bin2\",\"selected\":{\"ci_method\":\"newcombe_hybrid_score\",\"effect_size\":\"risk_difference\",\"fallback\":\"fisher_exact\",\"multiplicity\":\"none\",\"options\":\"*\",\"posthoc\":\"none\",\"test\":\"two_proportion_z\",\"tie\":\"false\"},\"source\":\"Newcombe 1998 Stat Med 17:2635\",\"table\":\"skills/stats.test_selection/tables/test_selector.csv\",\"tie\":false,\"why_not\":\"the 2x2 chi-square equals z squared and gives no direction\"}],\"data_policy\":\"redacted\",\"image\":\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\",\"inputs\":{\"events\":\"f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18\",\"profile\":\"f07095c018892f3b07ede123066cb266f11def554e43bb7d03d80bcc159d0fa0\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"prereg\":{\"alpha\":0.01,\"baselines\":[\"naive_difference\"],\"guardrails\":[\"refund_rate\"],\"hypotheses\":[{\"claim\":\"the treatment arm differs from control on converted (caf\u00e9 sessions included)\",\"family\":\"two_proportion_z\",\"id\":\"H1\"}],\"locked\":{\"mde\":0.02,\"planned_ratios\":null},\"primary_metric\":\"converted\"},\"seed\":1254494310,\"step\":{\"agent\":\"analyst\",\"budget\":{\"tokens\":150000,\"tool_calls\":20,\"usd\":0.4,\"wall_s\":600},\"checks\":[{\"args\":{\"choice_id\":\"stats.ab_test.analyze:skills/stats.test_selection/tables/test_selector.csv\"},\"id\":\"stat.method_matches_choice\"},{\"id\":\"stat.effect_ci_present\"},{\"args\":{\"family\":[\"converted\",\"refund_rate\"],\"method\":\"holm\"},\"id\":\"stat.multiplicity_applied\"},{\"id\":\"stat.power_reported\",\"on_fail\":\"warn\"},{\"args\":{\"rule\":\"fixed_horizon\"},\"id\":\"stat.stop_rule_respected\",\"on_fail\":\"gate\"},{\"id\":\"repro.seeded\",\"on_fail\":\"warn\"}],\"confirmatory\":true,\"critic\":{\"blocking\":true,\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\"},\"depends_on\":[\"stats.ab_test.profile\"],\"desk\":\"analyst.statistics\",\"gate\":{\"default\":\"approve\",\"kind\":\"review\",\"prompt\":\"Review the confirmatory analysis before the ship decision.\",\"timeout_s\":43200,\"when\":\"after\"},\"id\":\"stats.ab_test.analyze\",\"inputs\":[{\"name\":\"events\",\"source\":\"run.events\"},{\"name\":\"profile\",\"source\":\"stats.ab_test.profile.profile\"}],\"kind\":\"agent_task\",\"on_exhausted\":\"ask_owner\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"analyze\",\"version\":\"1.2.0\"},\"outputs\":[{\"kind\":\"result.json\",\"name\":\"analysis\",\"schema_id\":\"ab_result.v1\"},{\"kind\":\"figure.png\",\"name\":\"effect_plot\",\"optional\":true}],\"requires_lock\":true,\"retry\":{\"max_attempts\":3,\"on\":[\"transient\",\"acceptance_failed\",\"oom\"]},\"skills\":[\"stats.test_selection\"],\"tools\":[{\"level\":\"L1\",\"name\":\"sandbox.exec.py\"},{\"level\":\"L1\",\"name\":\"artifact.write\"},{\"level\":\"L0\",\"name\":\"knowledge.ask\"}]}}",
+      "key": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a"
+    },
+    {
+      "step_id": "stats.ab_test.ship",
+      "inputs": {
+        "analysis": "beb99ac3b4debed869e1400addaf1c5e2bf68a8c6dae5ff08672fb86fe830761"
+      },
+      "image": null,
+      "payload": {
+        "step": {
+          "id": "stats.ab_test.ship",
+          "kind": "gate",
+          "origin": {
+            "cookbook": "stats.ab_test",
+            "version": "1.2.0",
+            "step": "ship"
+          },
+          "when": {
+            "op": "==",
+            "path": "steps.stats.ab_test.analyze.analysis.significant",
+            "value": true
+          },
+          "ask": {
+            "kind": "approve",
+            "prompt": "The analysis found a significant difference. Ship the new checkout to all users?",
+            "default": "reject",
+            "timeout_s": 172800
+          },
+          "depends_on": [
+            "stats.ab_test.analyze"
+          ],
+          "inputs": [
+            {
+              "name": "analysis",
+              "source": "stats.ab_test.analyze.analysis"
+            }
+          ],
+          "budget": {
+            "usd": 0.0,
+            "tokens": 0,
+            "wall_s": 0
+          }
+        },
+        "choices": [],
+        "prereg": null,
+        "data_policy": "redacted",
+        "pins": {
+          "engines_snapshot": "be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f",
+          "cookbooks": [
+            [
+              "stats.ab_test",
+              "1.2.0",
+              "896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658"
+            ]
+          ],
+          "skills": [
+            [
+              "stats.power",
+              "861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1"
+            ],
+            [
+              "stats.test_selection",
+              "4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6"
+            ]
+          ],
+          "tables": [
+            [
+              "skills/stats.test_selection/tables/test_selector.csv",
+              "40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b"
+            ]
+          ],
+          "images": [
+            [
+              "kernel-py",
+              "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89"
+            ]
+          ]
+        },
+        "seed": 1689842053,
+        "inputs": {
+          "analysis": "beb99ac3b4debed869e1400addaf1c5e2bf68a8c6dae5ff08672fb86fe830761"
+        },
+        "image": null
+      },
+      "jcs": "{\"choices\":[],\"data_policy\":\"redacted\",\"image\":null,\"inputs\":{\"analysis\":\"beb99ac3b4debed869e1400addaf1c5e2bf68a8c6dae5ff08672fb86fe830761\"},\"pins\":{\"cookbooks\":[[\"stats.ab_test\",\"1.2.0\",\"896af7f5e8c6ea07bc36a134e343d25d67003d39ed3cb26f4cd2cc54d5e9a658\"]],\"engines_snapshot\":\"be4f478e1d03739f169090292fac4c4761b7aff5267baf3415dc384106ac106f\",\"images\":[[\"kernel-py\",\"sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89\"]],\"skills\":[[\"stats.power\",\"861eec3db08c49395128b9f92ede0c60b7f0423b765052ce7501e527e67032c1\"],[\"stats.test_selection\",\"4485d8d03c0162384b386fe14b851bc89135f572120e80255fbf4b5fb312c0d6\"]],\"tables\":[[\"skills/stats.test_selection/tables/test_selector.csv\",\"40a788c5f0566c65b897060f6a5feac4f9aadda62f721766b58eeb5818127d6b\"]]},\"prereg\":null,\"seed\":1689842053,\"step\":{\"ask\":{\"default\":\"reject\",\"kind\":\"approve\",\"prompt\":\"The analysis found a significant difference. Ship the new checkout to all users?\",\"timeout_s\":172800},\"budget\":{\"tokens\":0,\"usd\":0,\"wall_s\":0},\"depends_on\":[\"stats.ab_test.analyze\"],\"id\":\"stats.ab_test.ship\",\"inputs\":[{\"name\":\"analysis\",\"source\":\"stats.ab_test.analyze.analysis\"}],\"kind\":\"gate\",\"origin\":{\"cookbook\":\"stats.ab_test\",\"step\":\"ship\",\"version\":\"1.2.0\"},\"when\":{\"op\":\"==\",\"path\":\"steps.stats.ab_test.analyze.analysis.significant\",\"value\":true}}}",
+      "key": "a8c3661479cd00aa26d9ac2bd062a503807ad9aa2bcc2225a2311ac2131f1d17"
+    }
+  ],
+  "step_key_arguments": [
+    {
+      "name": "an_input_hash_changes",
+      "step_id": "stats.ab_test.profile",
+      "inputs": {
+        "events": "3cc86e2b311d39586d06f3bc74e44f74911f6035637e590eb6cb4d96782c1eda"
+      },
+      "image": null,
+      "key": "e002db7e4623e95d7f973db6a5f599474ed74663edcad0a2da547ead70a36882",
+      "same_as_base": false
+    },
+    {
+      "name": "the_image_changes",
+      "step_id": "stats.ab_test.analyze",
+      "inputs": {
+        "events": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18",
+        "profile": "f07095c018892f3b07ede123066cb266f11def554e43bb7d03d80bcc159d0fa0"
+      },
+      "image": "sha256:9c8b539eaff495f489d68d7db706a2f3ddcb71be67b42b63a719ddeb3b99a9e7",
+      "key": "b9fbf1a1bd66b736f18150ccb9029cf643d76bfde9ebe77352b5b264bae33a0f",
+      "same_as_base": false
+    },
+    {
+      "name": "the_image_is_dropped",
+      "step_id": "stats.ab_test.analyze",
+      "inputs": {
+        "events": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18",
+        "profile": "f07095c018892f3b07ede123066cb266f11def554e43bb7d03d80bcc159d0fa0"
+      },
+      "image": null,
+      "key": "023df3ceb382be3943c2daa2710144a196600f3c7bcff40b0a56b5ce4fddc1c8",
+      "same_as_base": false
+    },
+    {
+      "name": "input_order_is_irrelevant",
+      "step_id": "stats.ab_test.analyze",
+      "inputs": {
+        "profile": "f07095c018892f3b07ede123066cb266f11def554e43bb7d03d80bcc159d0fa0",
+        "events": "f4efe51675178c2e382947294b3713bf9012ffe3bd0fc5bd19dd54ccf8160d18"
+      },
+      "image": "sha256:d375102c3df3a344dc9c7380494eb119535d0a95892503ca98de6b4fe91cee89",
+      "key": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+      "same_as_base": true
+    }
+  ],
+  "step_key_variants": [
+    {
+      "name": "title_is_not_part_of_the_key",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/steps/0/title",
+          "value": "A different title"
+        },
+        {
+          "op": "replace",
+          "path": "/steps/1/title",
+          "value": "A different title"
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+        "stats.ab_test.analyze": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+        "stats.ab_test.ship": "a8c3661479cd00aa26d9ac2bd062a503807ad9aa2bcc2225a2311ac2131f1d17"
+      },
+      "changed": []
+    },
+    {
+      "name": "eta_prior_and_resource_are_not_part_of_the_key",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/steps/1/eta_prior/p50_s",
+          "value": 100
+        },
+        {
+          "op": "add",
+          "path": "/steps/1/resource",
+          "value": "gpu"
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+        "stats.ab_test.analyze": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+        "stats.ab_test.ship": "a8c3661479cd00aa26d9ac2bd062a503807ad9aa2bcc2225a2311ac2131f1d17"
+      },
+      "changed": []
+    },
+    {
+      "name": "plan_level_fields_are_not_part_of_the_key",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/params/alpha",
+          "value": 0.05
+        },
+        {
+          "op": "replace",
+          "path": "/budgets/usd",
+          "value": 9.5
+        },
+        {
+          "op": "replace",
+          "path": "/policy/auto_approve_max_usd",
+          "value": 1.0
+        },
+        {
+          "op": "replace",
+          "path": "/revision",
+          "value": 3
+        },
+        {
+          "op": "replace",
+          "path": "/reason",
+          "value": "another reason"
+        },
+        {
+          "op": "replace",
+          "path": "/tier",
+          "value": "T3"
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+        "stats.ab_test.analyze": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+        "stats.ab_test.ship": "a8c3661479cd00aa26d9ac2bd062a503807ad9aa2bcc2225a2311ac2131f1d17"
+      },
+      "note": "params, budgets, policy, tier, revision and reason are not part of any step key",
+      "changed": []
+    },
+    {
+      "name": "another_steps_budget_changes",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/steps/1/budget/usd",
+          "value": 0.9
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+        "stats.ab_test.analyze": "bee9f50567889631f8ea6ee30fcb586310ecce2283447221577feb25f58ef15a",
+        "stats.ab_test.ship": "a8c3661479cd00aa26d9ac2bd062a503807ad9aa2bcc2225a2311ac2131f1d17"
+      },
+      "note": "only that step's own key changes (the carry-over case, M1-D25)",
+      "changed": [
+        "stats.ab_test.analyze"
+      ]
+    },
+    {
+      "name": "preregistration_changes",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/preregistration/alpha",
+          "value": 0.05
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+        "stats.ab_test.analyze": "274951edc75cde45b1d7d72aa6a61068e862b9705a24a29a91d69ef39c3742f7",
+        "stats.ab_test.ship": "a8c3661479cd00aa26d9ac2bd062a503807ad9aa2bcc2225a2311ac2131f1d17"
+      },
+      "note": "only confirmatory steps carry it",
+      "changed": [
+        "stats.ab_test.analyze"
+      ]
+    },
+    {
+      "name": "method_choice_changes",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/choices/0/rule_id",
+          "value": "bin2_sparse"
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+        "stats.ab_test.analyze": "6929f69e9a2f0da145f802061055652aac8ca89388a7a5848cd187fa5b737ce3",
+        "stats.ab_test.ship": "a8c3661479cd00aa26d9ac2bd062a503807ad9aa2bcc2225a2311ac2131f1d17"
+      },
+      "note": "only the step named by the choice id carries it",
+      "changed": [
+        "stats.ab_test.analyze"
+      ]
+    },
+    {
+      "name": "data_policy_changes",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/data_policy",
+          "value": "local_only"
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "fc428a7e3ae559671b3c0c3bbaa1db535eececdc5386e6a2f480b0704c738f87",
+        "stats.ab_test.analyze": "a43cd42bef263de365efcc4222c4b46a4274f9fa61e6976e3b86cc4f22f774b1",
+        "stats.ab_test.ship": "c394dbae7c20800933d4e832f83b544adf55904fcf8e100144cfc0c4808fdc7a"
+      },
+      "note": "every key changes",
+      "changed": [
+        "stats.ab_test.profile",
+        "stats.ab_test.analyze",
+        "stats.ab_test.ship"
+      ]
+    },
+    {
+      "name": "a_pin_changes",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/pins/tables/0/1",
+          "value": "c03e0cdf06c79766d4837ab31d690ec2766be7f67c4b674e1f1f5943be0211eb"
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "11776a088f020ad69cd57a2281b532e9e53158ded8bf285139e65bb9ef89a4db",
+        "stats.ab_test.analyze": "fa4cfcacfe6f9fa5a4a1e1155e2663d17e1bb5a4051d6111cea158e75c36e009",
+        "stats.ab_test.ship": "ff079a4486f5725f06b365d268d99efdb57f1547463cd786bea75a642a6d4200"
+      },
+      "note": "every key changes",
+      "changed": [
+        "stats.ab_test.profile",
+        "stats.ab_test.analyze",
+        "stats.ab_test.ship"
+      ]
+    },
+    {
+      "name": "seed_root_changes",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/pins/seed_root",
+          "value": 20261104
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "067e09eb67e67a747b92666391229aea6d957f52ee5f15f50f6b42459319ce47",
+        "stats.ab_test.analyze": "0d1462b7c74b70c6f44db761bbef7a9dbac46b61103e973050a175342b115e5a",
+        "stats.ab_test.ship": "f3435a0afe0fa07aff30db3a8b7ee4e8b3355abff67821bd539af18b9be803b6"
+      },
+      "note": "every key changes through the seed",
+      "changed": [
+        "stats.ab_test.profile",
+        "stats.ab_test.analyze",
+        "stats.ab_test.ship"
+      ]
+    },
+    {
+      "name": "when_condition_changes",
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/steps/2/when/value",
+          "value": false
+        }
+      ],
+      "keys": {
+        "stats.ab_test.profile": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+        "stats.ab_test.analyze": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+        "stats.ab_test.ship": "849a8f9f1c36b297361c2d0c6d7a25c34acb3de659913a2a423b933e4298b87a"
+      },
+      "note": "part of the step's own definition",
+      "changed": [
+        "stats.ab_test.ship"
+      ]
+    }
+  ],
+  "call_key": [
+    {
+      "step_key": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+      "attempt": 1,
+      "call_seq": 1,
+      "call_key": "08ebb0abaec1422b40e103d1e4efee8ddd087cc87c51ba89ec4a15801ad9f1ed"
+    },
+    {
+      "step_key": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+      "attempt": 1,
+      "call_seq": 2,
+      "call_key": "feffb2216dbc388176aff560fac41339178d65ad2710842c8b51bae7b3884a0e"
+    },
+    {
+      "step_key": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+      "attempt": 2,
+      "call_seq": 1,
+      "call_key": "7f675ca2b0d9112bcba5f04e290aef1efe27e03d6de71106ce8a99cf4be23bdd"
+    },
+    {
+      "step_key": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+      "attempt": 11,
+      "call_seq": 1,
+      "call_key": "d7180ce5ac995f3aab34966db5245ee991941454e886f7b689c78dd032707716"
+    },
+    {
+      "step_key": "59416707c8fa2b38f77b524aede9edb168ca1ee0fcda14ded9ef04fbb9089e5a",
+      "attempt": 1,
+      "call_seq": 11,
+      "call_key": "bd43e769f14e306edeea3e22d15ad8cc678401097a1bc3a75aab96165bf597b7"
+    },
+    {
+      "step_key": "ff32e81444a85ff70187377c13076288d28544c3231ae45e921e0463e3045121",
+      "attempt": 1,
+      "call_seq": 1,
+      "call_key": "f6946e229ff55387126d9e650182034b8df36df2989100a8f7a0a99a64bebaff"
+    },
+    {
+      "step_key": "0000000000000000000000000000000000000000000000000000000000000000",
+      "attempt": 1,
+      "call_seq": 1,
+      "call_key": "37259f32304ffb5a8a5ffada2467befef25d33779a28064c5a9ab462f95335ba"
+    },
+    {
+      "step_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "attempt": 3,
+      "call_seq": 7,
+      "call_key": "74fb3ea27c75b320aaccad1cd520e65176e8f00118ebbf257987b6128a005f62"
+    }
+  ],
+  "substrate_ref": [
+    {
+      "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+      "revision": 2,
+      "step_id": "stats.ab_test.analyze",
+      "attempt": 1,
+      "ref": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:2:stats.ab_test.analyze:1"
+    },
+    {
+      "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+      "revision": 1,
+      "step_id": "critic.plan",
+      "attempt": 12,
+      "ref": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:1:critic.plan:12"
+    },
+    {
+      "run_id": "run_01JCXA0P2S4V6X8Z1B3D5F7H9K",
+      "revision": 10,
+      "step_id": "free.3",
+      "attempt": 2,
+      "ref": "run_01JCXA0P2S4V6X8Z1B3D5F7H9K:10:free.3:2"
+    }
+  ],
+  "transforms": {
+    "reverse_members": "recursively reverse the member order of every JSON object",
+    "yaml_like_whitespace": "json.dumps(value, indent=4, ensure_ascii=False, separators=(',', ':   ')).replace('\\n', '\\r\\n')"
+  }
+}
