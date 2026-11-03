@@ -418,7 +418,7 @@ CREATE TABLE core.commands (
     run_id      text,
     payload     jsonb NOT NULL,
     actor       text NOT NULL,                              -- telegram:<id> | console:<id> | cli | system
-    dedupe_key  text UNIQUE,                                -- callback_query id, client request id
+    dedupe_key  text UNIQUE,                                -- tg:<chat_id>:<message_id>, cb:<callback_query.id> (gateway); api:<client request id> (M2a §4.1)
     status      text NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'taken', 'done', 'rejected')),
     result      jsonb,
     created_at  timestamptz NOT NULL DEFAULT now(),
@@ -840,6 +840,7 @@ The pump is idempotent per command.
 > - **Drive spans.** When a claim bumps `driver_epoch`, the claimant ends the superseded epoch's drive span (`kernel.Worker._claim` calls `close_drives(previous, run_id=…)`), and the recorder never extends an ended span (`harness/recorder.py`, `PgRecorder.drive` and `close_drives`). One run's spans therefore never overlap, even while the fenced predecessor is still alive. c6's overlap check then rests on the claim itself; its lease-kill legs also require no writes by the cut worker after the cut, and re-issued calls that are exactly those flagged `call.reissued_uncommitted` (`criteria._lease_kill`). The TRD's bullet above (`worker@host:pid:epoch`) says only how a span is identified. Test: `test_a_takeover_ends_the_predecessors_drive_span_so_spans_never_overlap`.
 > - **Outbox.** `outbox_claim` creates the row under its effect key if absent and moves it `pending → in_flight`, in one fenced transaction; the same attempt then applies the write and marks the row `done` (`store.PgStore.outbox_claim` and `outbox_done`, `kernel.Driver._effect`). The row has no lease (`store.DDL`): an `in_flight` row that a later `outbox_claim` finds (the same attempt re-driven under a new epoch, or the step's next revision after a replan) becomes `unknown` at once and emits `outbox.unknown`; the step fails, and the row is never retried. The bake-off's write is a harness `effects` row (`harness/recorder.py`, `effect`), so there is no target to reconcile against. [Journal, replay, fork](#journal-replay-fork) gives `in_flight` a lease, makes it `unknown` only once the lease expires, and reconciles `unknown` by `dedupe_key` against the target or puts it to the owner. Test: `test_an_interrupted_in_flight_effect_becomes_unknown_and_is_never_retried`.
 > - **Claim before `LISTEN` (a defect, found 2026-11-03 after the merge).** `kernel.Worker.run` claims a run before its `LISTEN` is up, and the listener's late `*` wake (`store.PgStore.listen`) can then wake a deposed driver after a takeover. That driver records only a fence at `load` and cancels its call, so the write fence at `call_commit` is never exercised. The prototype's fix (claim only once `LISTEN` is up) lands after the confirming run. M2-4's contract: the worker loop establishes its `LISTEN` before it claims and re-reads state after the claim, and a test wakes a deposed driver after a takeover and requires its fence at `call_commit`. M1's substrate has no worker loop (M1 §9.4, §13), and its §9.5 case 8 already fences a driver whose call is in flight at commit.
+> - **From M2a's contract (§15).** M2-4's `start_step` refuses a run that is draining, or not `planning` or `running`, by raising `RunNotStartable` (an amendment to M1 §9.4). `cancel_step` must work from the pump's process. The worker loop takes resumed `created` runs (after `/continue`) through its normal path.
 
 **LangGraph prototype** (bake-off only, `prototypes/bakeoff/proto_langgraph/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It is kept until `proto_reconciler` (copied from it) passes the confirming re-run (`results/reconciler.json`), then deleted (ADR-0001, Follow-up 6).
 
@@ -1258,7 +1259,7 @@ Logs and journal bodies are redacted by the facade's `_redact` plus a global scr
 The `api` service is aiohttp on `:8790`. It serves `/`, `/static/*` (the ported ARGUS console) and `/api/*`. Routes match [`MINIAPP_APP_FLOW.md` §6](MINIAPP_APP_FLOW.md):
 
 - **Auth:** every `/api/*` route except `POST /api/session` requires a session or `tma` auth.
-- **Writes:** writes never mutate state directly. They insert a `commands` row with `dedupe_key` = the client request id, then return `202 {command_id}` (or `409 conflict` / `400`).
+- **Writes:** writes never mutate state directly. They insert a `commands` row with `dedupe_key` = `api:<client request id>` (the `tg:` and `cb:` prefixes belong to the gateway, M2a §4.1), then return `202 {command_id}` (or `409 conflict` / `400`).
 - **Errors:** `{error: {code, message}}` with codes `expired, missing_field, hash_mismatch, wrong_user, not_found, conflict, busy, budget, policy, bad_request, internal, network`.
 
 | Route | Returns / does |
