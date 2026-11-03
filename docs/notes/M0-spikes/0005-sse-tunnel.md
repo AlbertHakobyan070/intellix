@@ -71,7 +71,7 @@ Bash (Git Bash) shown; replace the `<...>` values. Do not paste tokens into file
 |---|---|---|---|---|---|---|---|
 | iOS | not run | not run | not run | not run | not run | not run | not run |
 | Android | 120.001 | 2637 | 0 | 1.525 | 0 | 0 | yes: gaps 0 -> 1, reconnects 0 -> 4, ticks resumed |
-| Desktop | not run | not run | not run | not run | not run | not run | not run |
+| Desktop | 4199.937 | 5768 | 0 | 1.113 (see the Desktop row notes) | 26 | 0 | yes: gaps 0 -> 1, reconnects 26 -> 31, ticks resumed |
 
 Android row, read by the step-9 rules (data: `prototypes/sse_tunnel/results/reports.jsonl`; times are UTC, from `received_at`):
 - Max gap (rule 2) is 1.525 s, from the report at 00:59:52Z: the first with `visibility_changes` 1 after 978.651 s in the
@@ -85,7 +85,26 @@ Android row, read by the step-9 rules (data: `prototypes/sse_tunnel/results/repo
   taken per page instance, from the instance that had run >= 10 min. The instance before it has its own
   `visibility_changes` 1 report at 24.589 s (max_gap_s 1.139), too early to count. No report before the restart has a
   `max_gap_s` above 1.629, so rule 2 passes under either reading.
-- Rules 1-3 pass on Android. iOS and Desktop are not run.
+- Rules 1-3 pass on Android. Desktop: see below. iOS is not run.
+
+Desktop row, read by the step-9 rules (the `desktop` lines, 43-114 of `reports.jsonl`, one page instance: first report
+14:49:53Z at `duration_s` 60.004, last 16:03:53Z at 4499.939):
+- The page was first opened at about 14:39Z (it showed received 1012). That load posted no report, and the instance in the
+  file started at 14:48:53Z; why the first one was replaced is not known.
+- Foreground: 0 reconnects through 15:09:53Z (1259.98 s). `max_gap_s` was 1.113 at 15:03:53Z (899.994 s, received 2468),
+  the last report before the switch-away was tried, and 4.336 at 15:09:53Z.
+- Switch-away (step 7) cannot be done as written on Desktop. The Mini App window has no minimise control and ignores
+  Win+Down. It stays on screen when Telegram's main window is minimised, and being covered by another window does not hide
+  the page. `visibility_changes` stays 0 in every line, so there is no hidden-switch report. Rule 2 is read at 15:03:53Z
+  instead: 1.113.
+- From 15:11:53Z, with the page still visible, `max_gap_s` reached 38.065 and reconnects rose to 6, then to 26 by
+  15:58:53Z, the last report before the restart. That stretch coincides with the PC at its commit limit: commit was 41-42 of
+  48 GB, and the supervising session stalled for about 40 minutes. The cause is not proven. `gaps` stayed 0 throughout, so
+  the in-window `Last-Event-ID` resume, which the Android run never exercised live, worked live on all 26 reconnects.
+- Restart (step 8) at 15:59:49Z, Desktop alone: at 16:00:53Z gaps 1 and reconnects 31. Ticks then arrive at 60 a minute
+  with no further reconnects (5924, 5984 and 6044 at 16:01:53Z, 16:02:53Z and 16:03:53Z).
+- Rules 1 and 3 pass on Desktop. Rule 2 passes at the switch-away point, but stalls of up to 38 s occurred later, while
+  visible, under the PC's load.
 
 ## Android run (2026-11-03)
 **Method.**
@@ -132,9 +151,23 @@ Android row, read by the step-9 rules (data: `prototypes/sse_tunnel/results/repo
 - `received` rose by 43 in the 60 s that held the outage (60 would be no loss), then by 60 per minute: 2740 at 01:03:55Z,
   2800 at 01:04:55Z.
 
+## Desktop run (2026-11-03)
+**Method.**
+- The lead session drove Telegram Desktop (Windows 11) through computer use. The owner allowed this for the bot's chat only;
+  the owner's other chats were not opened or read.
+- The supervisor and the connector pin were as in the Android run. The tunnel and hostname were the same, and the token was
+  new, generated in memory. At the end the button was reset, the server stopped and the connector removed. The owner
+  approved accepting Telegram's Mini Apps terms dialog, which Desktop showed at the first launch.
+- A `tg://resolve` deep link opened the chat, but also an unregistered-protocol "Open with" prompt. The lead ended that one
+  stray `OpenWith.exe` process, without choosing an app.
+- Step 7 could not hide the page (Desktop row notes). Step 8 restarted the server with only Desktop open (the supervisor's
+  `restart.flag`).
+- Checked against `reports.jsonl`: every Desktop figure above. Taken from the session's record: the open, close and
+  minimise attempts and the times of the switch-away tries.
+
 ## Decision
-Open. Android passes rules 1-3 (Measurements, 2026-11-03); iOS and Desktop are not run, so ADR-0005 stays Proposed -
-pending owner. Rule (unchanged from the proposed threshold; the README defines no different one): on all three
+Open. Android passes rules 1-3 and Desktop passes rules 1 and 3, with rule 2 read at the switch-away point (Measurements,
+2026-11-03). iOS is not run, so ADR-0005 stays Proposed - pending owner. Rule (unchanged from the proposed threshold; the README defines no different one): on all three
 clients `gaps` = 0 and `max_gap_s` <= 20 in the last report before the restart (max gap read before the background cycle),
 and the page reconnects after the server restart with `gaps` rising by exactly 1 from the `reset`. Otherwise that client
 falls back to polling with a declared degradation. If no iOS device is available, the owner decides whether to accept the
