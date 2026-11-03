@@ -118,6 +118,10 @@ def test_an_sk_key_where_it_starts_a_word_is_redacted(text, expected):
     ("https://user:pw@host?email=a@b.com", "https://user:[redacted]@host?email=a@b.com"),  # the query's "@" stays
     ("https://host:8080/x?y=a@b", "https://host:8080/x?y=a@b"),                           # a port, and an "@" after the authority
     ("redis://:pw@host:6379", "redis://:[redacted]@host:6379"),                           # no user name
+    ("https://user:pw@host#a@b", "https://user:[redacted]@host#a@b"),                     # the run stops at "#"
+    ("redis://:pw@cache ops@example.com", "redis://:[redacted]@cache ops@example.com"),   # and at whitespace: the prose stays
+    ("https://example.org?mailto:a@b.com", "https://example.org?mailto:a@b.com"),        # "?" ends the authority: no userinfo
+    ("https://example.org#a:b@c", "https://example.org#a:b@c"),                           # and so does "#"
 ])
 def test_a_url_password_runs_to_the_last_at_sign_of_the_authority(text, expected):
     assert scrub_text(text, {}) == expected
