@@ -1,4 +1,4 @@
-"""Recorder (contract §5.3): the one place both prototypes write their evidence rows.
+"""Recorder (contract §5.3): the one place every prototype writes its evidence rows.
 
 `conn` lets a prototype put a charge, write or effect in its own transaction. The harness adds no uniqueness
 anywhere, so a double charge or a duplicate effect shows up as two rows instead of being hidden.
@@ -32,6 +32,12 @@ class Recorder(Protocol):
     def step_event(self, run_id: str, step_id: str, attempt: int, event: Event, worker_id: str) -> None: ...
     def drive(self, run_id: str, worker_id: str) -> AbstractContextManager[None]: ...
     def effect(self, run_id: str, effect_key: str, worker_id: str, *, conn: Any = None) -> None: ...
+
+
+def _is_drive_of(drive_worker: str, worker_id: str) -> bool:
+    """A drive belongs to `worker_id` when it is logged as that id or as `worker_id@...` (the reconciler's identity
+    `worker@host:pid:epoch`); `c6-w1` matches `c6-w1@h:1:2`, not `c6-w10@h:1:2`."""
+    return drive_worker == worker_id or drive_worker.startswith(worker_id + "@")
 
 
 def _put_file(art_dir: Path | None, run_id: str, name: str, data: bytes) -> None:
@@ -93,19 +99,23 @@ class MemoryRecorder:
             with self._lock:
                 ds = self._rows.drives
                 i = next(i for i, d in enumerate(ds) if d.id == row.id)
-                ds[i] = replace(ds[i], ended_at=self._clock())
+                if ds[i].ended_at is None:  # close_drives may have ended it already; never extend an ended span
+                    ds[i] = replace(ds[i], ended_at=self._clock())
 
     def effect(self, run_id, effect_key, worker_id, *, conn=None):
         with self._lock:
             self._rows.effects.append(EffectRow(self._id(), run_id, effect_key, worker_id, self._clock()))
 
-    def close_drives(self, worker_id: str) -> None:
-        """Runner hook: the worker process is dead, end its open drives at the observation time."""
+    def close_drives(self, worker_id: str, *, run_id: str | None = None) -> None:
+        """End the open drives of `worker_id` (also logged as `worker_id@...`), optionally of one run only.
+
+        The runner calls it when it sees a worker process die. The reconciler's claimant calls it, with `run_id`, to end
+        the drive of the epoch it supersedes: a fenced predecessor can no longer commit anything for that run."""
         with self._lock:
             now = self._clock()
             ds = self._rows.drives
             for i, d in enumerate(ds):
-                if d.worker_id == worker_id and d.ended_at is None:
+                if _is_drive_of(d.worker_id, worker_id) and d.ended_at is None and run_id in (None, d.run_id):
                     ds[i] = replace(d, ended_at=now)
 
     def snapshot(self, run_id: str) -> Rows:
@@ -170,15 +180,25 @@ class PgRecorder:
             try:
                 yield
             finally:
-                c.execute("UPDATE bakeoff.drives SET ended_at = clock_timestamp() WHERE id = %s", (drive_id,))
+                # never extend a span close_drives already ended
+                c.execute("UPDATE bakeoff.drives SET ended_at = clock_timestamp() WHERE id = %s AND ended_at IS NULL",
+                          (drive_id,))
 
     def effect(self, run_id, effect_key, worker_id, *, conn=None):
         self._exec("INSERT INTO bakeoff.effects (run_id, effect_key, worker_id) VALUES (%s,%s,%s)",
                    (run_id, effect_key, worker_id), conn)
 
-    def close_drives(self, worker_id: str) -> None:
-        self._exec("UPDATE bakeoff.drives SET ended_at = clock_timestamp() WHERE worker_id = %s AND ended_at IS NULL",
-                   (worker_id,))
+    def close_drives(self, worker_id: str, *, run_id: str | None = None) -> None:
+        """End the open drives of `worker_id` (also logged as `worker_id@...`), optionally of one run only.
+
+        The runner calls it when it sees a worker process die. The reconciler's claimant calls it, with `run_id`, to end
+        the drive of the epoch it supersedes: a fenced predecessor can no longer commit anything for that run."""
+        sql = ("UPDATE bakeoff.drives SET ended_at = clock_timestamp() "
+               "WHERE (worker_id = %s OR starts_with(worker_id, %s || '@')) AND ended_at IS NULL")
+        params: tuple = (worker_id, worker_id)
+        if run_id is not None:
+            sql, params = sql + " AND run_id = %s", (*params, run_id)
+        self._exec(sql, params)
 
     def snapshot(self, run_id: str) -> Rows:
         def q(table: str, cols: str, cls, order: str = "id"):

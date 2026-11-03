@@ -1,8 +1,12 @@
-"""Create/reset the bake-off databases (contract §5.4). Needs the `bakeoff` extra (psycopg), imported lazily."""
+"""Create/reset the bake-off databases (contract §5.4) and gate the runner's role.
+
+Needs the `bakeoff` extra (psycopg), imported lazily.
+"""
 from __future__ import annotations
 
 BAKEOFF_DB = "dsa_bakeoff"
 DBOS_SYS_DB = "dsa_bakeoff_dbos_sys"
+RECONCILER_DB = "dsa_bakeoff_reconciler"
 
 DDL = """
 CREATE SCHEMA bakeoff;
@@ -32,21 +36,51 @@ def database_url(admin_url: str, dbname: str) -> str:
     return make_conninfo(admin_url, dbname=dbname)
 
 
-def reset(admin_url: str) -> tuple[str, str]:
-    """Drop and recreate dsa_bakeoff (with the §5.4 schema) and an empty dsa_bakeoff_dbos_sys.
+def reset(admin_url: str, *, bakeoff_db: str = BAKEOFF_DB, dbos_sys_db: str | None = DBOS_SYS_DB) -> tuple[str, str]:
+    """Drop and recreate `bakeoff_db` (with the §5.4 schema) and, unless `dbos_sys_db` is None, an empty DBOS system database.
 
-    Returns (bakeoff_url, dbos_sys_url) as conninfo strings.
+    Returns (bakeoff_url, dbos_sys_url) as conninfo strings; dbos_sys_url is "" when there is no system database
+    (the reconciler has none: it neither drops nor creates one). The defaults give dsa_bakeoff + dsa_bakeoff_dbos_sys.
     """
     import psycopg
 
+    names = (bakeoff_db,) if dbos_sys_db is None else (bakeoff_db, dbos_sys_db)
     with psycopg.connect(admin_url, autocommit=True) as admin:
-        for name in (BAKEOFF_DB, DBOS_SYS_DB):
+        for name in names:
             admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
             admin.execute(f'CREATE DATABASE "{name}"')
-    bakeoff_url = database_url(admin_url, BAKEOFF_DB)
+    bakeoff_url = database_url(admin_url, bakeoff_db)
     with psycopg.connect(bakeoff_url, autocommit=True) as conn:
         conn.execute(DDL)
-    return bakeoff_url, database_url(admin_url, DBOS_SYS_DB)
+    return bakeoff_url, "" if dbos_sys_db is None else database_url(admin_url, dbos_sys_db)
+
+
+def role_problems(attrs: dict[str, object], member_of: list[str]) -> list[str]:
+    """What stops a role from being a CREATEDB-only runner role; `attrs` is its pg_roles row, `member_of` its parent roles."""
+    problems = [label for key, label in (("rolsuper", "superuser"), ("rolcreaterole", "createrole"),
+                                         ("rolreplication", "replication"), ("rolbypassrls", "bypassrls")) if attrs[key]]
+    if not attrs["rolcreatedb"]:
+        problems.append("no createdb")
+    if member_of:
+        problems.append(f"member of {', '.join(member_of)}")
+    return problems
+
+
+def require_createdb_only(url: str) -> None:
+    """Raise PermissionError unless `url` connects as a CREATEDB-only role (review M0 #26); the message never carries the URL."""
+    import psycopg
+
+    cols = ("rolname", "rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication", "rolbypassrls")
+    with psycopg.connect(url, autocommit=True) as c:
+        row = c.execute(f"SELECT {', '.join(cols)} FROM pg_roles WHERE rolname = current_user").fetchone()
+        member_of = [r[0] for r in c.execute(
+            "SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid "
+            "JOIN pg_roles u ON u.oid = m.member WHERE u.rolname = current_user ORDER BY 1").fetchall()]
+    attrs = dict(zip(cols, row, strict=True))
+    if problems := role_problems(attrs, member_of):
+        raise PermissionError(
+            f"DSA_BAKEOFF_DB_URL connects as role '{attrs['rolname']}' ({', '.join(problems)}); the reconciler runner needs a "
+            "CREATEDB-only role (review M0 #26): see prototypes/bakeoff/compose.bakeoff.yaml")
 
 
 def cancel_pending(sys_url: str) -> int:

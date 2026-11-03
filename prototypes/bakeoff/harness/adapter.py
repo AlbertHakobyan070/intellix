@@ -25,7 +25,7 @@ class Worker(Protocol):
 
 
 class Adapter(Protocol):
-    name: Literal["dbos", "langgraph"]
+    name: Literal["dbos", "langgraph", "reconciler"]
 
     def setup(self, env: dict[str, str]) -> None: ...
     def worker_argv(self) -> list[str]: ...
