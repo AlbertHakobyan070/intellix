@@ -15,8 +15,10 @@ from proto_reconciler import criteria
 from proto_reconciler.kernel import Fenced
 from proto_reconciler.tests.rc_fakes import MemWorld
 
+# c8 kills at the run's third call commit, meant to be a's: dag_slow keeps 2.3 s over b plus after_b, so only a worker
+# stall longer than that makes step a commit second (at 0.6 s, a 0.45 s stall did)
 FAST = {"gate_call": 0.02, "dead_approve": 0.2, "dead_timeout": 0.3, "fork_call": 0.02, "recovery_call": 0.05,
-        "dag_slow": 0.6, "dag_fast": 0.1, "lease_call": 0.4, "cut_call": 1.5, "exit": 10.0}
+        "dag_slow": 2.5, "dag_fast": 0.1, "lease_call": 0.4, "cut_call": 1.5, "exit": 10.0}
 
 
 @pytest.fixture
