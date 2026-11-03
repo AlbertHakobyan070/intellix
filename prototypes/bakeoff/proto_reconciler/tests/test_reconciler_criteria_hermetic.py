@@ -1,6 +1,7 @@
 """Hermetic: the bake-off criteria against the real reconciler kernel, on MemStore with in-process workers.
 
-Shared criteria 1-5 run unchanged from harness.criteria; 6 (the shared c6 plus the lease-kill scenario), 7, 8, 9 and 11
+Shared criteria 1-5 run unchanged from harness.criteria (c4 on a plan whose s5 runs longer: _shared_ctx); 6 (the shared
+c6 plus the lease-kill scenario), 7, 8, 9 and 11
 run from proto_reconciler.criteria with their wall-clock seconds shortened. c7 runs at time_scale 1.0 with the database
 clock jumped to each unattended deadline, so its real 86400 s leg is exercised in database time. 10 is n/a. Each seeded
 fault fails its criterion for its own reason. No Postgres, no signals, no network.
@@ -11,6 +12,7 @@ import time
 
 import pytest
 from harness.criteria import SHARED
+from harness.plan import load_plan
 from proto_reconciler import criteria
 from proto_reconciler.kernel import Fenced
 from proto_reconciler.tests.rc_fakes import MemWorld
@@ -30,9 +32,21 @@ def world(tmp_path, monkeypatch):
     w.close()
 
 
+def _shared_ctx(world, cid, run_id):
+    """c4 replans while s5 runs. At scale 0.002 the plan's s5 lasts 0.1 s, and a criterion-thread stall of about 0.07 s
+    let it finish first; here its five calls take 0.3 s each, so the stall must exceed 1.4 s. s1, s3 and s5 still end
+    before s2, as in the plan."""
+    if cid != 4:
+        return world.ctx(run_id)
+    plan = load_plan()
+    s5 = plan.step("s5")
+    slow = s5.model_copy(update={"calls": [c.model_copy(update={"latency_s": 150.0}) for c in s5.calls]})
+    return world.ctx(run_id, plan.model_copy(update={"steps": [slow if s.id == "s5" else s for s in plan.steps]}))
+
+
 @pytest.mark.parametrize("cid", [1, 2, 3, 4, 5])
 def test_shared_criterion_passes(world, cid):
-    r = SHARED[cid](world.ctx(f"run{cid}"))
+    r = SHARED[cid](_shared_ctx(world, cid, f"run{cid}"))
     assert (r.id, r.status) == (cid, "pass"), r.evidence
 
 
@@ -46,13 +60,15 @@ def test_c6_shared_plus_both_lease_kill_legs_pass(world, monkeypatch):
 
 
 def _warp(world, stop):
-    """Nobody decides the timeout legs' gates: jump the database clock to the earliest announced deadline."""
+    """Nobody decides the timeout legs' gates: jump the database clock 1.5 s past the earliest announced deadline. c7
+    measures the wait from gate_waiting, which a worker records after it fixed deadline_at, so a stall between the two
+    must stay under that slack for the full timer to show (with 0.01 s, a stall of about 0.3 s failed the 86400 check)."""
     while not stop.is_set():
         with world.store.lock:
             due = [g["deadline_at"] for (rid, _, _), g in world.store.gates.items()
                    if g["status"] == "waiting" and g["announced"] and not rid.endswith("-approve")]
         if due and (gap := (min(due) - world.clock.now()).total_seconds()) > 0:
-            world.clock.advance(gap + 0.01)
+            world.clock.advance(gap + 1.5)
         time.sleep(0.02)
 
 
@@ -87,7 +103,7 @@ def test_ported_criterion_passes(world, cid):
 
 def test_all_criteria_pass_in_sequence_on_one_store(world):
     """As in harness.run: one database, one criterion after the other, no leftovers driven by a later criterion."""
-    results = [SHARED[c](world.ctx(f"seq{c}")) for c in (1, 2, 3, 4, 5)]
+    results = [SHARED[c](_shared_ctx(world, c, f"seq{c}")) for c in (1, 2, 3, 4, 5)]
     results += [criteria.EXTRA[c](world.ctx(f"seq{c}")) for c in (6, 8, 9, 11)]
     assert [(r.id, r.status) for r in results] == [(c, "pass") for c in (1, 2, 3, 4, 5, 6, 8, 9, 11)], \
         [r.evidence for r in results if r.status != "pass"]
@@ -104,7 +120,7 @@ CAUSES = [
 @pytest.mark.parametrize("cid, flaw, cause", CAUSES)
 def test_each_seeded_fault_fails_its_criterion(world, cid, flaw, cause):
     world.store.flaws.add(flaw)
-    r = SHARED[cid](world.ctx(f"flaw{cid}"))
+    r = SHARED[cid](_shared_ctx(world, cid, f"flaw{cid}"))
     assert (r.id, r.status) == (cid, "fail"), r.evidence
     assert re.search(cause, r.evidence) and "timed out" not in r.evidence, r.evidence
 

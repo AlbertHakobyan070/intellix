@@ -123,6 +123,7 @@ def test_drive_identity_is_worker_at_host_pid_epoch_and_claims_bump_the_epoch(wo
     world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=0.01)])))
     w = world.spawn()
     _until(lambda: world.adapter.status("r") == "succeeded", "success")
+    _until(lambda: world.rec.snapshot("r").drives[0].ended_at, "the drive span to end")   # it ends after the finish
     (span,) = world.rec.snapshot("r").drives
     name, rest = span.worker_id.split("@")
     assert name == w.worker_id and rest.endswith(":1") and rest.count(":") == 2 and span.ended_at is not None
@@ -153,15 +154,36 @@ def test_an_issued_row_is_reissued_with_the_named_degradation_and_charged_once(w
     assert [x.call_key for x in world.rec.snapshot("r").ledger] == [key]
 
 
+def _at_the_first_call(world, monkeypatch, act):
+    """act(run_id, ident) once, on the worker's thread as the first call is recorded and before its latency: what a
+    successor or the runner commits while the call is in the air. No stall of the test thread or the worker's can let the
+    call's commit or the attempt's next boundary go first. Returns [act's result] once it ran."""
+    record_call, done = world.rec.record_call, []
+
+    def recorded(run_id, key, step_id, seq, ident):
+        record_call(run_id, key, step_id, seq, ident)
+        if not done:
+            done.append(act(run_id, ident))
+
+    monkeypatch.setattr(world.rec, "record_call", recorded)
+    return done
+
+
+def _take_over_as_the_call_goes_out(world, monkeypatch):
+    def take_over(run_id, ident):
+        with world.store.lock:   # what a successor's claim does once the lease is gone
+            world.store.runs[run_id]["epoch"] += 1
+        world.store.terminate_lease(ident.split("@", 1)[0])   # ... and the session that held the lease
+
+    _at_the_first_call(world, monkeypatch, take_over)
+
+
 def test_a_deposed_driver_is_fenced_at_its_commit_and_charges_nothing(world, monkeypatch):
     """The epoch moves on while the call is in the air (a takeover): phase (c) raises Fenced plus run.fenced."""
     monkeypatch.setenv("RECONCILER_PROBE_S", "3600")   # the commit, not the probe, is what meets the new epoch
+    _take_over_as_the_call_goes_out(world, monkeypatch)
     world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call("llm", 0.6)])))
     w = world.spawn()
-    _until(lambda: world.rec.snapshot("r").calls, "the call to be issued")
-    with world.store.lock:   # what a successor's claim does once the lease is gone
-        world.store.runs["r"]["epoch"] += 1
-    world.store.end_session(w.lease, listener=False)   # ... and the session that held the lease
     _until(lambda: w.poll() is not None, "the deposed worker to exit")
     assert w.rc == 70
     (fenced,) = _kinds(world, "r", "run.fenced")
@@ -174,20 +196,14 @@ def test_a_late_listen_start_cannot_wake_a_deposed_driver_before_its_commit_is_f
     that could be woken after a takeover: its driver re-loads, stops at `load`, and its commit never meets the fence. A
     worker claims only once LISTEN is up, so the deposed driver's next act is still its commit, fenced."""
     monkeypatch.setenv("RECONCILER_PROBE_S", "3600")
-    listen, record_call = world.store.listen_as, world.rec.record_call
+    listen = world.store.listen_as
 
     async def slow_listen(sess, on_notify):   # store.PgStore.listen: connect and LISTEN, only then '*'
         await asyncio.sleep(0.3)
         await listen(sess, on_notify)
 
-    def taken_over(run_id, key, step_id, seq, ident):   # a successor's claim as the call goes out, on the worker's
-        record_call(run_id, key, step_id, seq, ident)    # thread: no stall of the test thread can let the commit go first
-        with world.store.lock:
-            world.store.runs[run_id]["epoch"] += 1
-        world.store.terminate_lease(ident.split("@", 1)[0])
-
     monkeypatch.setattr(world.store, "listen_as", slow_listen)
-    monkeypatch.setattr(world.rec, "record_call", taken_over)
+    _take_over_as_the_call_goes_out(world, monkeypatch)
     # the call outlasts the late LISTEN by 1.2 s, so a wake by its '*' cannot hide behind a shorter worker stall
     world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call("llm", 1.5)])))
     w = world.spawn()
@@ -308,28 +324,27 @@ def test_an_effect_already_done_is_not_applied_again(world):
     assert world.rec.snapshot("r").effects == []
 
 
-def test_a_cancelled_run_stops_at_the_next_call_boundary(world):
+def test_a_cancelled_run_stops_at_the_next_call_boundary(world, monkeypatch):
     plan = _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=0.3), _call(s=0.3), _call(s=0.3)]))
     world.adapter.submit("r", plan)
+    cancelled = _at_the_first_call(world, monkeypatch, lambda run_id, ident: world.adapter.submit(   # cancels r (hygiene)
+        "r2", _plan(StepSpec(id="b", name="b", needs=[], calls=[_call()]))))
     world.spawn()
-    _until(lambda: world.rec.snapshot("r").calls, "the first call")
-    world.adapter.submit("r2", _plan(StepSpec(id="b", name="b", needs=[], calls=[_call()])))   # cancels r (hygiene)
-    _until(lambda: world.adapter.status("r2") == "succeeded", "the next run")
-    time.sleep(0.4)
+    _until(lambda: cancelled and world.adapter.status("r2") == "succeeded", "the next run")
+    _until(lambda: world.rec.snapshot("r").drives[0].ended_at, "r's drive to end")   # once its attempt has stopped
     rows = world.rec.snapshot("r")
     assert world.adapter.status("r") == "cancelled" and len(rows.calls) == 1 and len(rows.ledger) == 1
     assert rows.writes == []   # the in-flight call is recorded and charged; nothing after it starts
 
 
-def test_a_replan_supersedes_the_running_attempt_which_writes_nothing(world):
+def test_a_replan_supersedes_the_running_attempt_which_writes_nothing(world, monkeypatch):
     plan = _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=0.2), _call(s=0.2)]))
     world.adapter.submit("r", plan)
-    world.spawn()
-    _until(lambda: world.rec.snapshot("r").calls, "the first call")
     new = _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=0.2)]))
-    assert world.adapter.replan("r", new) == 2
-    _until(lambda: world.adapter.status("r") == "succeeded", "the new revision")
-    assert [(w.step_id, w.revision) for w in world.rec.snapshot("r").writes] == [("a", 2)]
+    replanned = _at_the_first_call(world, monkeypatch, lambda run_id, ident: world.adapter.replan("r", new))
+    world.spawn()
+    _until(lambda: replanned and world.adapter.status("r") == "succeeded", "the new revision")
+    assert replanned == [2] and [(w.step_id, w.revision) for w in world.rec.snapshot("r").writes] == [("a", 2)]
     assert world.rec.snapshot("r").revisions[-1].steps == ("a",)
 
 
@@ -373,7 +388,7 @@ def test_slots_cap_a_class_and_a_waiting_step_is_queued_by_name(world):
     _until(lambda: world.adapter.status("r") == "succeeded", "success")
     starts = sorted(e.at for e in world.rec.snapshot("r").events if e.event == "started")
     assert len(_kinds(world, "r", "step.queued")) == 1 and (starts[3] - starts[0]).total_seconds() >= 0.25
-    assert not world.store.locks   # every slot and the run lock released
+    _until(lambda: not world.store.locks, "every slot and the run lock to be released")   # the run lock after the finish
 
 
 def test_a_probe_failure_cancels_retries_twice_then_exits_70(world, monkeypatch):
@@ -389,7 +404,8 @@ def test_a_probe_failure_cancels_retries_twice_then_exits_70(world, monkeypatch)
 def test_a_probe_that_recovers_keeps_the_session_and_re_drives_under_a_new_epoch(world):
     """A transient probe failure (say a statement_timeout): tasks are cancelled, the first retry succeeds, the session
     and its locks are intact, so the worker re-claims (epoch 2) and re-issues the cancelled call visibly."""
-    world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=0.5)])))
+    # the flaky probe must be in and fail before the call commits: 2 s leaves either thread almost that long to stall
+    world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=2.0)])))
     w = world.spawn()
     _until(lambda: world.rec.snapshot("r").calls, "the call")
     probe, failures = w.lease.probe, [LeaseLost("QueryCanceled: canceling statement due to statement timeout")]
@@ -405,10 +421,13 @@ def test_a_probe_that_recovers_keeps_the_session_and_re_drives_under_a_new_epoch
     assert len(_kinds(world, "r", "call.reissued_uncommitted")) == 1 and len(world.rec.snapshot("r").ledger) == 1
 
 
-def test_a_takeover_ends_the_predecessors_drive_span_so_spans_never_overlap(world):
+def test_a_takeover_ends_the_predecessors_drive_span_so_spans_never_overlap(world, monkeypatch):
     from harness.detect import overlapping_drivers
 
-    world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=0.5)])))
+    # the zombie's own probe must not end its drive before the successor claims, or a claim that left the zombie's span
+    # open would go unseen; and the successor must claim within the 2 s call, or the zombie finishes the run itself
+    monkeypatch.setenv("RECONCILER_PROBE_S", "3600")
+    world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call(s=2.0)])))
     w1 = world.spawn()
     _until(lambda: world.rec.snapshot("r").calls, "the call")
     world.spawn()
