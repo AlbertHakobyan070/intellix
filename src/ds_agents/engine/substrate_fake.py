@@ -219,6 +219,7 @@ class FakeSubstrate:
             issue, uncommitted = row.issue_count + 1, row.status == "issued"
             if hooks is not None:
                 await hooks.on_reissue(None, spec, row.issue_count, uncommitted)
+            self._live(epoch)                          # a crash() inside on_reissue drops the issue before on_issue(n+1)
             if uncommitted:
                 events.append(("call.reissued_uncommitted",
                                {"call_key": key, "prior_epoch": row.epoch, "prior_issue": row.issue_count, "issue": issue}))

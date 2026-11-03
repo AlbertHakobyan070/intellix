@@ -1,5 +1,6 @@
-"""The global scrubber (docs/contracts/M1.md §9.6; M1-D28, M1-D33): secret values from the environment, named by their variable,
-longest first; then the secret-shaped patterns; deterministic; an 8-character floor; PWD and OLDPWD skipped."""
+"""The global scrubber (docs/contracts/M1.md §9.6; M1-D28, M1-D33, M1-D34): secret values from the environment, named by their
+variable, longest first; then the secret-shaped patterns; deterministic; an 8-character floor for every mapping; PWD and OLDPWD
+skipped; ordinary text left alone (durable_call returns the scrubbed result, so a false positive changes what a step receives)."""
 import time
 
 import pytest
@@ -41,8 +42,8 @@ def test_each_secret_value_becomes_a_marker_that_names_its_variable():
 
 
 def test_longer_secrets_are_replaced_first():
-    secrets = {"SHORT_KEY": "abcdefgh", "LONG_KEY": "abcdefgh12345"}
-    assert scrub_text("x abcdefgh12345 y abcdefgh", secrets) == "x [redacted:LONG_KEY] y [redacted:SHORT_KEY]"
+    secrets = {"A_SHORT_KEY": "abcdefgh", "Z_LONG_KEY": "abcdefgh12345"}       # name order is the reverse of length order
+    assert scrub_text("x abcdefgh12345 y abcdefgh", secrets) == "x [redacted:Z_LONG_KEY] y [redacted:A_SHORT_KEY]"
 
 
 def test_equal_input_gives_equal_output_whatever_the_order_of_the_secrets():
@@ -57,6 +58,15 @@ def test_a_secret_shorter_than_8_characters_is_not_matched_by_value(monkeypatch)
     monkeypatch.setenv("M17_SHORT_KEY", "abc1234")
     monkeypatch.setenv("M17_LONG_KEY", "xyz12345")
     assert scrub_text("abc1234 xyz12345") == "abc1234 [redacted:M17_LONG_KEY]"
+
+
+@pytest.mark.parametrize(("value", "matched"), [("", False), ("1234567", False), ("12345678", True)])
+def test_the_8_character_floor_holds_for_a_mapping_the_caller_passes(value, matched):
+    secrets = {"CALLER_KEY": value}
+    text = "id 1234567 and 12345678 end"
+    expected = "id 1234567 and [redacted:CALLER_KEY] end" if matched else text      # "" must not put a marker between characters
+    assert scrub_text(text, secrets) == expected
+    assert scrub({"a": [text, {"b": text}]}, secrets) == {"a": [expected, {"b": expected}]}
 
 
 def test_an_environment_secret_is_named_before_a_pattern_could_match_it():
@@ -76,13 +86,49 @@ QUERY_NAMES = ("key", "api_key", "apikey", "token", "access_token", "password", 
     ("https://user@example.org/x", "https://user@example.org/x"),                        # no password
     ("https://example.org:8443/path?q=1", "https://example.org:8443/path?q=1"),          # a port, not a password
     ("Authorization: Bearer eyJhbGciOi.eyJzdWIi.c2ln", "Authorization: Bearer [redacted]"),
-    ("header 'bearer abc-DEF_123~+/==' sent", "header 'bearer [redacted]' sent"),
+    ("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl", "Authorization: Bearer [redacted]"),  # a JWT
+    ("authorization: bearer abcDEF0123456789xyz", "authorization: bearer [redacted]"),
+    ("header 'bearer abc-DEF_123~+/xyz789==' sent", "header 'bearer [redacted]' sent"),   # the b64token alphabet and its padding
+    ("Bearer " + "a" * 16, "Bearer [redacted]"),
+    ("Bearer " + "a" * 15, "Bearer " + "a" * 15),                                        # too short to be a token
     ("sk-" + "A" * 16, "[redacted:sk]"),
     ("key: sk-proj-AbCdEf0123456789_xyz-Q!", "key: [redacted:sk]!"),
     ("sk-" + "A" * 15, "sk-" + "A" * 15),                                                # too short to be a key
 ])
 def test_secret_shaped_patterns_are_redacted(text, expected):
     assert scrub_text(text, {}) == expected
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("sk-AbCdEf0123456789xyz", "[redacted:sk]"),                                         # at the start of the text
+    ("OPENAI_API_KEY=sk-AbCdEf0123456789xyz", "OPENAI_API_KEY=[redacted:sk]"),           # after "="
+    ("use sk-AbCdEf0123456789xyz now", "use [redacted:sk] now"),                         # after a space
+    ('{"api": "sk-AbCdEf0123456789xyz"}', '{"api": "[redacted:sk]"}'),                  # inside JSON quotes
+    ("sk-proj-SyntheticKey0123456789abcdef", "[redacted:sk]"),
+    ("sk-ant-api03-SyntheticKey0123456789", "[redacted:sk]"),
+])
+def test_an_sk_key_where_it_starts_a_word_is_redacted(text, expected):
+    assert scrub_text(text, {}) == expected
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("https://u:p@ss@host/path", "https://u:[redacted]@host/path"),                       # a raw "@" in the password
+    ("https://a@b:pw@host/x", "https://a@b:[redacted]@host/x"),                           # an "@" in the user name
+    ("https://user:pw@host?email=a@b.com", "https://user:[redacted]@host?email=a@b.com"),  # the query's "@" stays
+    ("https://host:8080/x?y=a@b", "https://host:8080/x?y=a@b"),                           # a port, and an "@" after the authority
+    ("redis://:pw@host:6379", "redis://:[redacted]@host:6379"),                           # no user name
+])
+def test_a_url_password_runs_to_the_last_at_sign_of_the_authority(text, expected):
+    assert scrub_text(text, {}) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "pip install flask-sqlalchemy-integration", "the risk-adjusted-returns-v2 table", "task-scheduling-improvements",
+    "disk-usage-monitoring-report", "the API uses Bearer tokens for auth", "the bearer of this card",
+])
+def test_ordinary_text_is_left_alone(text):
+    """durable_call returns the scrubbed result (§9.2): a pattern that matches prose rewrites what the step receives."""
+    assert scrub_text(text, {}) == text
 
 
 @pytest.mark.parametrize("name", QUERY_NAMES)
@@ -104,6 +150,18 @@ def test_the_patterns_stay_linear_on_long_inputs():
     started = time.perf_counter()
     for text in inputs:
         scrub_text(text, {})
+    assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param("://a:" + "a" * 200_000, id="url-password-without-an-at-sign"),
+    pytest.param("Bearer " + "a" * 200_000, id="bearer-token"),
+    pytest.param("sk-" * 70_000, id="sk-key"),
+    pytest.param("?key=" + "a" * 200_000, id="query-parameter"),
+])
+def test_each_pattern_is_linear_on_its_own_adversarial_input(text):
+    started = time.perf_counter()
+    scrub_text(text, {})
     assert time.perf_counter() - started < 5
 
 
