@@ -126,9 +126,9 @@ CREATE TABLE core.journal (
     finished_at      timestamptz,                           -- end of the latest issue
     UNIQUE (run_id, revision, step_id, attempt, call_seq),
     FOREIGN KEY (run_id, revision, step_id, attempt) REFERENCES core.step_attempts (run_id, revision, step_id, attempt),
-    CHECK ((status = 'ok') = (response_sha256 IS NOT NULL)),
-    CHECK ((status = 'issued') = (finished_at IS NULL)),
-    CHECK ((status IN ('error', 'retryable')) = (error IS NOT NULL))
+    CONSTRAINT journal_ok_has_response CHECK ((status = 'ok') = (response_sha256 IS NOT NULL)),
+    CONSTRAINT journal_issued_unfinished CHECK ((status = 'issued') = (finished_at IS NULL)),
+    CONSTRAINT journal_failure_has_error CHECK ((status IN ('error', 'retryable')) = (error IS NOT NULL))
 );
 
 CREATE TABLE core.ledger_kinds (                            -- the ledger kind registry (docs/contracts/M1.md §7)
@@ -146,7 +146,8 @@ CREATE TABLE core.ledger (
     issue      integer NOT NULL DEFAULT 1 CHECK (issue >= 1),        -- core.journal.issue_count of that issue
     kind       text NOT NULL REFERENCES core.ledger_kinds (kind),
     phase      text NOT NULL CHECK (phase IN ('reserve', 'commit', 'release')),
-    qty        numeric(24, 8) NOT NULL CHECK (qty >= 0),            -- 8 decimals: llm.py prices to 1e-8 USD
+    qty        numeric(24, 8) NOT NULL                              -- 8 decimals: llm.py prices to 1e-8 USD
+               CONSTRAINT ledger_qty_check CHECK (qty >= 0 AND qty <> 'NaN'),   -- NaN sorts above every number
     estimated  boolean NOT NULL DEFAULT false,                      -- commit of a call whose price is unknown (TRD Budgets)
     provider   text,
     model      text,
@@ -181,9 +182,12 @@ CREATE TABLE core.gates (
     deadline_at     timestamptz,                            -- database clock (ADR-0001 item 5)
     created_at      timestamptz NOT NULL DEFAULT now(),
     decided_at      timestamptz,
-    CHECK (kind <> 'confirm_l4' OR default_action = 'reject'),
-    CHECK (kind <> 'confirm_l4' OR status <> 'approved' OR decided_by LIKE 'owner:%'),
-    CHECK (kind <> 'confirm_l4' OR status <> 'edited')
+    CONSTRAINT gates_decided_by_set CHECK ((status IN ('open', 'cancelled')) = (decided_by IS NULL)),
+    CONSTRAINT gates_decision_set CHECK ((status IN ('open', 'cancelled')) = (decision IS NULL)),
+    CONSTRAINT gates_confirm_l4_default CHECK (kind <> 'confirm_l4' OR default_action = 'reject'),
+    CONSTRAINT gates_confirm_l4_owner CHECK (kind <> 'confirm_l4' OR status <> 'approved'
+                                             OR coalesce(decided_by, '') LIKE 'owner:%'),
+    CONSTRAINT gates_confirm_l4_not_edited CHECK (kind <> 'confirm_l4' OR status <> 'edited')
 );
 CREATE INDEX gates_open ON core.gates (run_id) WHERE status = 'open';
 CREATE INDEX gates_deadline ON core.gates (deadline_at) WHERE status = 'open';
@@ -238,7 +242,7 @@ CREATE TABLE core.outbox (
     result           jsonb,
     created_at       timestamptz NOT NULL DEFAULT now(),
     done_at          timestamptz,
-    CHECK (side_effect NOT IN ('L3', 'L4') OR gate_id IS NOT NULL)
+    CONSTRAINT outbox_l3_needs_gate CHECK (side_effect NOT IN ('L3', 'L4') OR gate_id IS NOT NULL)
 );
 CREATE INDEX outbox_due ON core.outbox (consumer, next_attempt_at) WHERE status IN ('pending', 'failed');
 
@@ -262,10 +266,10 @@ CREATE TABLE core.artifacts (
     published_path  text,                                   -- relative to workspace\, once published
     created_at      timestamptz NOT NULL DEFAULT now(),     -- first binding
     bound_at        timestamptz NOT NULL DEFAULT now(),     -- latest binding
-    CHECK (split_part(alias, '/', 3) = project_id),
-    CHECK (split_part(alias, '/', 4) = run_id),
-    CHECK ((split_part(alias, '/', 5) = '_run') = (revision = 0 AND attempt = 0)),
-    CHECK (revision = 0 OR attempt >= 1)
+    CONSTRAINT artifacts_alias_project CHECK (split_part(alias, '/', 3) = project_id),
+    CONSTRAINT artifacts_alias_run CHECK (split_part(alias, '/', 4) = run_id),
+    CONSTRAINT artifacts_run_input_binding CHECK ((split_part(alias, '/', 5) = '_run') = (revision = 0 AND attempt = 0)),
+    CONSTRAINT artifacts_step_binding CHECK (revision = 0 OR attempt >= 1)
 );
 CREATE INDEX artifacts_identity ON core.artifacts (project_id, sha256);
 CREATE INDEX artifacts_run ON core.artifacts (run_id);

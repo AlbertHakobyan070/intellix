@@ -24,15 +24,18 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT ALL ON TABLES TO dsa_orchestrator;
 ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT ALL ON SEQUENCES TO dsa_orchestrator;
 ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT EXECUTE ON FUNCTIONS TO dsa_orchestrator;
 
--- dsa_api: SELECT on core (including later tables); INSERT on commands and sessions
+-- dsa_api: SELECT on core (including later tables); INSERT on commands and sessions; its own heartbeat row
 GRANT SELECT ON ALL TABLES IN SCHEMA core TO dsa_api;
 ALTER DEFAULT PRIVILEGES IN SCHEMA core GRANT SELECT ON TABLES TO dsa_api;
 GRANT INSERT ON core.commands, core.sessions TO dsa_api;
 GRANT USAGE ON SEQUENCE core.commands_id_seq TO dsa_api;
 
--- dsa_gateway: SELECT on runs, events, gates, questions, settings and heartbeats; INSERT on commands and heartbeats;
+-- dsa_gateway: SELECT on runs, events, gates, questions, settings and heartbeats; INSERT on commands;
 -- all on tg_messages. Its outbox access (core.outbox_take) arrives with M2's outbox contract.
 GRANT SELECT ON core.runs, core.events, core.gates, core.questions, core.settings, core.heartbeats TO dsa_gateway;
-GRANT INSERT ON core.commands, core.heartbeats TO dsa_gateway;
+GRANT INSERT ON core.commands TO dsa_gateway;
 GRANT USAGE ON SEQUENCE core.commands_id_seq TO dsa_gateway;
 GRANT ALL ON core.tg_messages TO dsa_gateway;
+
+-- heartbeats every 15 s (TRD Observability): an upsert needs INSERT and UPDATE
+GRANT INSERT, UPDATE ON core.heartbeats TO dsa_api, dsa_gateway;

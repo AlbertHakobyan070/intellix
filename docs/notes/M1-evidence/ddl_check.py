@@ -111,39 +111,69 @@ with psycopg.connect(dsn1, autocommit=True) as c:
         check("ledger: a second reserve of one issue is rejected", False)
     except errors.UniqueViolation:
         check("ledger: a second reserve of one issue is rejected", True)
-    # confirm_l4 CHECKs
+    # gate CHECKs: each rejection must come from the constraint it is about
+    def rejected_by(sql, constraint, params=()):
+        names = {constraint} if isinstance(constraint, str) else set(constraint)
+        try:
+            with c.transaction():
+                c.execute(sql, params)
+            return "accepted"
+        except errors.CheckViolation as e:
+            return "ok" if e.diag.constraint_name in names else f"wrong constraint {e.diag.constraint_name}"
+
     gid = "gate_01JC000000000000000000000B"
-    for label, sql in [
-        ("confirm_l4 default approve rejected", f"INSERT INTO core.gates (id, run_id, revision, kind, payload, payload_sha256, default_action) VALUES ('{gid}', '{RUN}', 1, 'confirm_l4', '{{}}', '{'b' * 64}', 'approve')"),
+    G = "INSERT INTO core.gates (id, run_id, revision, kind, payload, payload_sha256, default_action) VALUES "
+    r = rejected_by(G + f"('{gid}', '{RUN}', 1, 'confirm_l4', '{{}}', '{'b' * 64}', 'approve')", "gates_confirm_l4_default")
+    check("confirm_l4 default approve rejected (gates_confirm_l4_default)", r == "ok", r)
+    c.execute(G + f"('{gid}', '{RUN}', 1, 'confirm_l4', '{{}}', '{'b' * 64}', 'reject')")
+    D = "'{\"action\": \"approve\"}'"
+    for label, sql, constraint in [
+        ("confirm_l4 auto approval rejected", f"UPDATE core.gates SET status='approved', decided_by='auto:policy1', decision={D} WHERE id='{gid}'", "gates_confirm_l4_owner"),
+        ("confirm_l4 timeout approval rejected", f"UPDATE core.gates SET status='approved', decided_by='timeout', decision={D} WHERE id='{gid}'", "gates_confirm_l4_owner"),
+        ("confirm_l4 edit rejected", f"UPDATE core.gates SET status='edited', decided_by='owner:42', decision={D} WHERE id='{gid}'", "gates_confirm_l4_not_edited"),
+        ("confirm_l4 approval with decided_by NULL rejected", f"UPDATE core.gates SET status='approved', decided_by=NULL, decision={D} WHERE id='{gid}'", ("gates_confirm_l4_owner", "gates_decided_by_set")),
     ]:
-        try:
-            c.execute(sql)
-            check(label, False)
-        except errors.CheckViolation:
-            check(label, True)
-    c.execute(f"INSERT INTO core.gates (id, run_id, revision, kind, payload, payload_sha256, default_action) "
-              f"VALUES ('{gid}', '{RUN}', 1, 'confirm_l4', '{{}}', '{'b' * 64}', 'reject')")
-    for label, sql, exc in [
-        ("confirm_l4 auto approval rejected", f"UPDATE core.gates SET status='approved', decided_by='auto:policy1' WHERE id='{gid}'", errors.CheckViolation),
-        ("confirm_l4 timeout approval rejected", f"UPDATE core.gates SET status='approved', decided_by='timeout' WHERE id='{gid}'", errors.CheckViolation),
-        ("confirm_l4 edit rejected", f"UPDATE core.gates SET status='edited', decided_by='owner:42' WHERE id='{gid}'", errors.CheckViolation),
+        r = rejected_by(sql, constraint)
+        check(f"{label} ({constraint})", r == "ok", r)
+    gid2 = "gate_01JC000000000000000000000C"
+    c.execute(G + f"('{gid2}', '{RUN}', 1, 'approve_l2', '{{}}', '{'b' * 64}', 'reject')")
+    for label, sql, constraint in [
+        ("an approval without decided_by rejected", f"UPDATE core.gates SET status='approved', decided_by=NULL, decision={D} WHERE id='{gid2}'", "gates_decided_by_set"),
+        ("an approval without a decision rejected", f"UPDATE core.gates SET status='approved', decided_by='auto:policy1', decision=NULL WHERE id='{gid2}'", "gates_decision_set"),
+        ("an open gate with a decision rejected", f"UPDATE core.gates SET decision={D} WHERE id='{gid2}'", "gates_decision_set"),
     ]:
-        try:
-            c.execute(sql)
-            check(label, False)
-        except exc:
-            check(label, True)
-    c.execute(f"UPDATE core.gates SET status='approved', decided_by='owner:42' WHERE id='{gid}'")
+        r = rejected_by(sql, constraint)
+        check(f"{label} ({constraint})", r == "ok", r)
+    c.execute(f"UPDATE core.gates SET status='approved', decided_by='auto:policy1', decision={D} WHERE id='{gid2}'")
+    check("approve_l2 auto approval with a decision accepted", True)
+    c.execute(f"UPDATE core.gates SET status='approved', decided_by='owner:42', decision={D} WHERE id='{gid}'")
     check("confirm_l4 owner approval accepted", True)
     # step_one_live
-    c.execute("INSERT INTO core.step_attempts (run_id, revision, step_id, attempt, step_key, status, substrate_ref, resource) "
-              "VALUES (%s, 1, 'a.b.c', 1, %s, 'running', 'x', 'batch')", (RUN, "c" * 64))
+    SA = "INSERT INTO core.step_attempts (run_id, revision, step_id, attempt, step_key, status, substrate_ref, resource) "
+    c.execute(SA + "VALUES (%s, 1, 'a.b.c', 1, %s, 'running', 'x', 'batch')", (RUN, "c" * 64))
     try:
-        c.execute("INSERT INTO core.step_attempts (run_id, revision, step_id, attempt, step_key, status, substrate_ref, resource) "
-                  "VALUES (%s, 1, 'a.b.c', 2, %s, 'running', 'y', 'batch')", (RUN, "c" * 64))
+        with c.transaction():
+            c.execute(SA + "VALUES (%s, 1, 'a.b.c', 2, %s, 'running', 'y', 'batch')", (RUN, "c" * 64))
         check("step_one_live rejects a second live attempt", False)
     except errors.UniqueViolation:
         check("step_one_live rejects a second live attempt", True)
+    # §9.4 start_step: ON CONFLICT on the primary key still raises for step_one_live; an untargeted one swallows it
+    try:
+        with c.transaction():
+            c.execute(SA + "VALUES (%s, 1, 'a.b.c', 2, %s, 'running', 'y', 'batch') "
+                      "ON CONFLICT (run_id, revision, step_id, attempt) DO NOTHING", (RUN, "c" * 64))
+        targeted = "no error"
+    except errors.UniqueViolation as e:
+        targeted = e.diag.constraint_name
+    with c.transaction():
+        cur = c.execute(SA + "VALUES (%s, 1, 'a.b.c', 2, %s, 'running', 'y', 'batch') ON CONFLICT DO NOTHING", (RUN, "c" * 64))
+        untargeted = cur.rowcount
+    check("start_step's targeted ON CONFLICT raises on step_one_live; an untargeted one inserts nothing silently",
+          targeted == "step_one_live" and untargeted == 0, f"targeted={targeted} untargeted_rows={untargeted}")
+    # ledger quantity: NaN would poison every sum (NaN >= 0 is true in PostgreSQL)
+    r = rejected_by("INSERT INTO core.ledger (run_id, call_key, kind, phase, qty) VALUES (%s, %s, 'llm_usd', 'reserve', 'NaN')",
+                    "ledger_qty_check", (RUN, "3" * 64))
+    check("ledger qty NaN rejected (ledger_qty_check)", r == "ok", r)
     # journal checks
     try:
         c.execute("INSERT INTO core.journal (call_key, run_id, revision, step_id, attempt, call_seq, kind, name, side_effect, "
@@ -241,6 +271,25 @@ with psycopg.connect(dsn1, autocommit=True) as c:
         check("granted paths work (gateway tg_messages, api reads a view, orchestrator appends)", True)
     except Exception as e:  # noqa: BLE001
         check("granted paths work (gateway tg_messages, api reads a view, orchestrator appends)", False, repr(e))
+    HB = ("INSERT INTO core.heartbeats (service, instance) VALUES (%s, 'i1') "
+          "ON CONFLICT (service, instance) DO UPDATE SET beat_at = now(), detail = EXCLUDED.detail")
+    try:
+        for role, service in (("dsa_gateway", "gateway"), ("dsa_api", "api")):
+            as_role(role, HB, (service,))
+            as_role(role, HB, (service,))                    # the second beat is the UPDATE branch
+        check("gateway and api upsert their heartbeat rows", True)
+    except Exception as e:  # noqa: BLE001
+        check("gateway and api upsert their heartbeat rows", False, repr(e))
+    want = {"journal_ok_has_response", "journal_issued_unfinished", "journal_failure_has_error", "ledger_qty_check",
+            "gates_decided_by_set", "gates_decision_set", "gates_confirm_l4_default", "gates_confirm_l4_owner",
+            "gates_confirm_l4_not_edited", "outbox_l3_needs_gate", "artifacts_alias_project", "artifacts_alias_run",
+            "artifacts_run_input_binding", "artifacts_step_binding"}
+    have = {r[0] for r in c.execute("SELECT conname FROM pg_constraint WHERE contype = 'c' "
+                                     "AND connamespace = 'core'::regnamespace")}
+    multi = [r[0] for r in c.execute("SELECT conname FROM pg_constraint WHERE contype = 'c' AND connamespace = "
+                                      "'core'::regnamespace AND cardinality(conkey) > 1 AND conname ~ '_check[0-9]*$'")]
+    check("every multi-column CHECK carries its own name", want <= have and not multi,
+          f"missing={sorted(want - have)} generated_multi={multi}")
 
 
 # fence lock mode (ADR-0001 item 2 says FOR SHARE).
