@@ -150,12 +150,13 @@ def test_no_fence_fails_c6_and_its_deposed_call_commit_is_not_fenced(world, monk
 
 
 def test_c6_fails_on_its_fence_leg_when_only_call_commit_is_unfenced(world, monkeypatch):
-    """no_commit_fence drops only call_commit's fence: the deposed step_fail is still fenced and the run succeeds, so
-    only the fence leg's own check (call_commit fenced first) can fail c6."""
+    """no_commit_fence drops only call_commit's fence: the deposed driver's next write is still fenced and the run
+    succeeds, so only the fence leg's own check (call_commit fenced first) can fail c6. That write is step_fail once the
+    journal's epoch guard refuses the commit, or k1:2's call_begin if the successor had not yet re-issued k1:1."""
     world.store.flaws.add("no_commit_fence")
     deposed = _deposed_commits(world, monkeypatch)
     r = criteria.EXTRA[6](world.ctx("flaw6c"))
     assert (r.id, r.status) == (6, "fail") and "timed out" not in r.evidence, r.evidence
-    assert re.search(r"lease-kill fence: run succeeded;[^|]*run\.fenced by it \['step_fail'\] \(want call_commit first\)",
-                     r.evidence), r.evidence
+    assert re.search(r"lease-kill fence: run succeeded;[^|]*run\.fenced by it \['(?:step_fail|call_begin)'\] "
+                     r"\(want call_commit first\)", r.evidence), r.evidence
     assert deposed and set(deposed) == {"passed"}, deposed
