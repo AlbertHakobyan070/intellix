@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "call_key": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Call Key",
+      "type": "string"
+    },
+    "cap": {
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "title": "Cap",
+      "type": "string"
+    },
+    "issue": {
+      "minimum": 1,
+      "title": "Issue",
+      "type": "integer"
+    },
+    "kind": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Kind",
+      "type": "string"
+    },
+    "qty": {
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "title": "Qty",
+      "type": "string"
+    },
+    "used": {
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "title": "Used",
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_key",
+    "issue",
+    "kind",
+    "qty",
+    "used",
+    "cap"
+  ],
+  "title": "BudgetReserved",
+  "type": "object"
+}

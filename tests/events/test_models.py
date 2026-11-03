@@ -1,0 +1,166 @@
+"""The data models of the kinds M1 emits (docs/contracts/M1.md §8.3, `extra="forbid"`) and their language-neutral JSON
+Schemas (§3.4).
+
+Each file `contracts/schemas/event_<kind with "." as "_">.v1.json` is the model's own schema serialised as in §2.7:
+`json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=True) + "\\n"`. This test regenerates them and compares bytes;
+`DSA_WRITE_SCHEMAS=1` rewrites the files instead."""
+import dataclasses
+import json
+import os
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from ds_agents.events.kinds import load_event_kinds
+from ds_agents.events.models import (
+    EVENT_MODELS,
+    ArtifactRegistered,
+    BudgetReserved,
+    BudgetWarning80,
+    CallReissuedUncommitted,
+    LlmCall,
+    RunFenced,
+    StepStarted,
+)
+from ds_agents.llm import CallRecord
+from tests.events.support import record, sha
+
+SCHEMAS = Path(__file__).resolve().parents[2] / "contracts" / "schemas"
+KEY = sha("call")
+ALIAS = "art://demo/run_00000000000000000000000001/stats.ab_test.profile/result"
+
+# the kinds of the §8.3 table, with a valid example of each
+VALID = {
+    "artifact.registered": {"alias": ALIAS, "sha256": sha("a"), "kind": "result.json", "size": 12, "revision": 1, "attempt": 1,
+                            "previous_sha256": None},
+    "budget.reserved": {"call_key": KEY, "issue": 1, "kind": "llm_usd", "qty": "0.05000000", "used": "0.05000000",
+                        "cap": "3.00000000"},
+    "budget.warning_80": {"kind": "llm_usd", "scope": "run", "used": "2.50000000", "cap": "3.00000000"},
+    "step.started": {"revision": 1, "attempt": 1, "resource": "batch"},
+    "run.fenced": {"epoch": 1, "current_epoch": 2, "worker": "worker@host:123", "at": "issue", "call_key": KEY},
+    "call.reissued_uncommitted": {"call_key": KEY, "prior_epoch": 1, "prior_issue": 1, "issue": 2},
+    "llm.call": {**record().model_dump(), "call_key": KEY, "issue": 1},
+}
+KINDS = list(VALID)
+
+
+def schema_file(kind: str) -> Path:
+    return SCHEMAS / f"event_{kind.replace('.', '_')}.v1.json"
+
+
+def serialise(schema: dict) -> bytes:
+    return (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
+
+
+def test_there_is_one_model_for_each_kind_of_the_table_and_each_is_a_registered_kind():
+    assert set(EVENT_MODELS) == set(VALID) and set(EVENT_MODELS) <= set(load_event_kinds())
+    assert EVENT_MODELS["artifact.registered"] is ArtifactRegistered and EVENT_MODELS["budget.reserved"] is BudgetReserved
+    assert EVENT_MODELS["budget.warning_80"] is BudgetWarning80 and EVENT_MODELS["step.started"] is StepStarted
+    assert EVENT_MODELS["run.fenced"] is RunFenced and EVENT_MODELS["call.reissued_uncommitted"] is CallReissuedUncommitted
+    assert EVENT_MODELS["llm.call"] is LlmCall
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_valid_example_validates(kind):
+    EVENT_MODELS[kind].model_validate(VALID[kind])
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_an_unknown_field_is_refused(kind):
+    with pytest.raises(ValidationError, match="surprise"):
+        EVENT_MODELS[kind].model_validate({**VALID[kind], "surprise": 1})
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_missing_required_field_is_refused_and_a_defaulted_one_is_not(kind):
+    model = EVENT_MODELS[kind]
+    for name, field in model.model_fields.items():
+        data = {k: v for k, v in VALID[kind].items() if k != name}
+        if field.is_required():
+            with pytest.raises(ValidationError, match=name):
+                model.model_validate(data)
+        else:
+            model.model_validate(data)
+
+
+@pytest.mark.parametrize(("kind", "change"), [
+    ("artifact.registered", {"sha256": "ABC"}), ("artifact.registered", {"sha256": "g" * 64}),
+    ("artifact.registered", {"alias": "art://demo/sha256/" + "a" * 64}), ("artifact.registered", {"alias": "result"}),
+    ("artifact.registered", {"kind": "result.csv"}), ("artifact.registered", {"size": -1}),
+    ("artifact.registered", {"previous_sha256": "abc"}), ("artifact.registered", {"revision": -1}),
+    ("budget.reserved", {"qty": 0.05}), ("budget.reserved", {"qty": "1e-8"}), ("budget.reserved", {"used": "-1"}),
+    ("budget.reserved", {"cap": ""}), ("budget.reserved", {"issue": 0}), ("budget.reserved", {"call_key": "abc"}),
+    ("budget.reserved", {"kind": "LLM"}),
+    ("budget.warning_80", {"scope": "week"}), ("budget.warning_80", {"used": 2.5}),
+    ("step.started", {"resource": "cpu"}), ("step.started", {"revision": 0}), ("step.started", {"attempt": 0}),
+    ("run.fenced", {"at": "later"}), ("run.fenced", {"current_epoch": None}), ("run.fenced", {"worker": ""}),
+    ("run.fenced", {"call_key": "abc"}), ("run.fenced", {"epoch": -1}),
+    ("call.reissued_uncommitted", {"issue": 0}), ("call.reissued_uncommitted", {"prior_issue": 0}),
+    ("call.reissued_uncommitted", {"call_key": "z" * 64}),
+    ("llm.call", {"usd": -0.1}), ("llm.call", {"usd": float("nan")}), ("llm.call", {"extra": []}), ("llm.call", {"ok": "maybe"}),
+    ("llm.call", {"prompt_tokens": -1}), ("llm.call", {"issue": 0}), ("llm.call", {"call_key": "abc"}),
+])
+def test_a_value_outside_the_contracts_type_is_refused(kind, change):
+    with pytest.raises(ValidationError):
+        EVENT_MODELS[kind].model_validate({**VALID[kind], **change})
+
+
+@pytest.mark.parametrize(("kind", "change"), [
+    ("artifact.registered", {"previous_sha256": sha("b")}), ("artifact.registered", {"size": 0, "revision": 0, "attempt": 0}),
+    ("budget.reserved", {"qty": "5"}), ("budget.reserved", {"qty": "0.00000001"}),
+    ("budget.warning_80", {"scope": "step"}), ("budget.warning_80", {"scope": "day"}), ("budget.warning_80", {"scope": "month"}),
+    ("step.started", {"resource": "gpu"}),
+    ("run.fenced", {"epoch": None, "call_key": None, "at": "start_step"}), ("run.fenced", {"at": "commit"}),
+    ("run.fenced", {"at": "error", "current_epoch": 0}),
+    ("llm.call", {"ok": False, "error": "boom", "usd": 0.0, "retry_reason": "transient", "extra": {"sources": [{"t": "x"}]}}),
+])
+def test_values_the_emitters_can_produce_are_accepted(kind, change):
+    EVENT_MODELS[kind].model_validate({**VALID[kind], **change})
+
+
+def test_llm_call_is_a_call_record_plus_call_key_and_issue():
+    names = {f.name for f in dataclasses.fields(CallRecord)}
+    assert set(LlmCall.model_fields) == names | {"call_key", "issue"}
+
+
+def test_llm_call_accepts_the_dump_of_a_default_record_and_of_a_record_from_before_a_field_was_added():
+    bare = CallRecord(role="chat.answer", tier="cheap", profile="test", provider="p1", requested_model="m1", served_model="",
+                      routed_via="")
+    dump = {**bare.model_dump(), "call_key": KEY, "issue": 1}
+    assert LlmCall.model_validate(dump).model_dump(exclude={"call_key", "issue"}) == bare.model_dump()
+    required = {"role", "tier", "profile", "provider", "requested_model", "served_model", "routed_via", "call_key", "issue"}
+    assert {name for name, f in LlmCall.model_fields.items() if f.is_required()} == required
+    LlmCall.model_validate({name: dump[name] for name in required})              # every defaulted field may be absent
+
+
+def test_a_model_is_frozen():
+    model = StepStarted.model_validate(VALID["step.started"])
+    with pytest.raises(ValidationError, match="frozen"):
+        model.attempt = 2
+
+
+# --- the JSON Schemas -----------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_schema_file_is_the_generated_one(kind):
+    path, expected = schema_file(kind), serialise(EVENT_MODELS[kind].model_json_schema())
+    if os.environ.get("DSA_WRITE_SCHEMAS") == "1":
+        path.write_bytes(expected)
+    assert path.is_file(), f"{path} is missing; run with DSA_WRITE_SCHEMAS=1"
+    # git on Windows may check text files out with CRLF (core.autocrlf); the committed file has LF line ends
+    assert path.read_bytes().replace(b"\r\n", b"\n") == expected
+
+
+def test_no_other_event_schema_file_exists():
+    assert {p.name for p in SCHEMAS.glob("event_*.v1.json")} == {schema_file(kind).name for kind in KINDS}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_schemas_forbid_extra_properties_hold_no_non_ascii_text_and_end_with_one_newline(kind):
+    schema = EVENT_MODELS[kind].model_json_schema()
+    assert schema["additionalProperties"] is False and set(schema["required"]) <= set(schema["properties"])
+    data = serialise(schema)
+    assert data.endswith(b"}\n") and not data.endswith(b"\n\n") and b"\r" not in data
+    json.loads(data)

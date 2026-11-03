@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "call_key": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Call Key",
+      "type": "string"
+    },
+    "issue": {
+      "minimum": 1,
+      "title": "Issue",
+      "type": "integer"
+    },
+    "prior_epoch": {
+      "minimum": 0,
+      "title": "Prior Epoch",
+      "type": "integer"
+    },
+    "prior_issue": {
+      "minimum": 1,
+      "title": "Prior Issue",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "call_key",
+    "prior_epoch",
+    "prior_issue",
+    "issue"
+  ],
+  "title": "CallReissuedUncommitted",
+  "type": "object"
+}
