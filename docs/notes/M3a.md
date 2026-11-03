@@ -4,10 +4,12 @@ Branch `claude/milestone-m3a-e855a0`. Track M3a of `docs/blueprints/SCHEDULE.md`
 M3-3, M3-8, then M3-2 of `docs/IMPLEMENTATION_PLAN.md` §M3. Contract: `docs/contracts/M3a.md`.
 
 Base: `milestone/M0` at `94b18f3` (fast-forward), then M1's reviewed contract (`claude/milestone-m1-7bda7d` at
-`ff86b4c`, which contains `d36bc64`) merged as `be5a877`. `be5a877` is the base for `review-milestone`.
+`ff86b4c`, which contains `d36bc64`) merged as `be5a877`. The base for `review-milestone` is the merge commit of M1's
+build into `claude/milestone-m3a-e855a0`, so that the review sees only M3a's changes (the lead's L-28,
+2026-11-03T20:45Z).
 
-Status: contract frozen after a pre-build review, then amended after a third check. The build waits for M1's build
-commit: M1-3 and M1-7 have landed, and M1-5 was still open at `d08abe8` on 2026-11-03T20:24Z.
+Status: contract frozen after a pre-build review, then amended after a third check. Wave 1 is being built on the
+side branch `claude/m3a-wave1`, with M1 merged at `d08abe8` (L-29). Wave 2 waits for M1's build commit.
 
 ## Working rules from the lead (2026-11-03)
 
@@ -18,6 +20,18 @@ commit: M1-3 and M1-7 have landed, and M1-5 was still open at `d08abe8` on 2026-
   invocation with a trap teardown.
 - At most four agents at a time. Do not touch `dsa-reconciler-run`, `dsagents-postgres-1`, the role
   `dsa_bakeoff_runner` or `prototypes/`. No Docker Desktop restart, no `wsl --shutdown`. Migrations only in 0030-0034.
+- **Wave 1 on a side branch (the lead's L-29, 2026-11-03T20:50Z).**
+  - M1's `d08abe8` holds every M1 work package except M1-5 (events), and no M3a package imports `ds_agents.events`.
+  - Wave 1 (M3-1, M3-3 and M3-8) is built on the local side branch `claude/m3a-wave1`, made from `b5dfad7` with M1
+    merged at `d08abe8` (`7ee9cf5`). It is never pushed, and `claude/milestone-m3a-e855a0` stays at `b5dfad7`.
+  - When M1's build commit lands, it is merged into `claude/milestone-m3a-e855a0` first; that merge commit is the
+    review base (L-28). Then this side branch is merged in, and the suite runs again on the merged tree before Wave 2.
+  - A fourth-check change to the contract is committed on the side branch, where the build reads it.
+- **Tests and Docker until M1's build is merged (L-29).** Tests run as `uv run pytest -q -m "not live and not pg"`:
+  after the `d08abe8` merge, the default run also selects M1's pg tests, which start or reuse the `dsa-test-pg`
+  container that M1's own runs share. No Docker command of any kind runs in this worktree, and `docker compose` least
+  of all: the worktree now carries M1's `compose.yaml`, and the reconciler's live run needs `dsagents-postgres-1`
+  until about 2026-11-04T14:15Z (L-20). Every build agent's prompt carries both rules.
 
 ## Decisions taken without the owner, and why
 
