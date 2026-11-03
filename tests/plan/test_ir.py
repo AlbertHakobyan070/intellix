@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import get_args
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from ds_agents.plan import ir
@@ -680,6 +681,90 @@ def test_credibility_score_is_base_times_factors_capped(data, ok):
 def test_credibility_defaults():
     c = accepts(Credibility, {"base": 0.6, "score": 0.6})
     assert (c.freshness, c.corroboration, c.verdict, c.cap) == (1.0, 1.0, 1.0, None)
+
+
+# --- no set, no lone surrogate: what is stored must be what is hashed -------------------------------------------------------
+
+def test_a_set_where_a_tuple_is_expected_is_refused_not_turned_into_a_tuple_in_hash_order():
+    """The order of a set of strings follows PYTHONHASHSEED; pydantic would store it as a tuple in that order, and the plan
+    digest and the step keys would change from one process to the next for one logical input."""
+    with pytest.raises(ValidationError, match="set"):
+        Step(id="a.b", title="t", kind="tool", skills={"a", "b"}, budget={"usd": 0.1, "tokens": 100, "wall_s": 10})
+    with pytest.raises(ValidationError, match="set"):
+        CheckSpec(id="a.b", args={"x": {"a"}})
+    assert accepts(Step, step(skills=["a", "b"])).skills == ("a", "b")                   # the same content as a list is fine
+
+
+SET_INPUTS = {
+    "Step.skills": (Step, step(skills={"a", "b"})),
+    "Step.depends_on (frozenset)": (Step, step(depends_on=frozenset({"x.a", "x.b"}))),
+    "Step.args": (Step, step(args={"cols": {"region", "device"}})),
+    "Step.args, deep": (Step, step(args={"a": [{"b": ({"c"},)}]})),
+    "CheckSpec.args": (CheckSpec, {"id": "a.b", "args": {"x": {"a"}}}),
+    "ToolGrant.args": (ToolGrant, {"name": "web.fetch", "level": "L2", "args": {"allow_hosts": frozenset({"a.org"})}}),
+    "OwnerAsk.options": (OwnerAsk, {"kind": "choose", "prompt": "p", "options": {"x", "y"}}),
+    "RetryPolicy.on": (RetryPolicy, {"on": {"oom", "timeout"}}),
+    "Preregistration.baselines": (Preregistration, {"primary_metric": "m", "baselines": {"x", "y"}}),
+    "Preregistration.locked": (Preregistration, {"primary_metric": "m", "locked": {"levels": {0.8, 0.95}}}),
+    "MethodChoice.options": (MethodChoice, {**CHOICE, "options": {"fisher_exact", "two_proportion_z"}}),
+    "PlanRevision.success_criteria": (PlanRevision, {**BASE, "success_criteria": {"a", "b"}}),
+    "PlanRevision.params": (PlanRevision, {**BASE, "params": {**BASE["params"], "cols": {"a", "b"}}}),
+    "PlanRevision.steps[1].skills": (
+        PlanRevision, apply_patch(BASE, [{"op": "replace", "path": "/steps/1/skills", "value": {"a", "b"}}])),
+    "GateDecision.changes": (GateDecision, decision("edit", changes={"x": {"a"}})),
+    "Step.skills, an empty set": (Step, step(skills=set())),
+}
+
+
+@pytest.mark.parametrize("name", SET_INPUTS)
+def test_every_field_refuses_a_set_or_frozenset(name):
+    model, data = SET_INPUTS[name]
+    with pytest.raises(ValidationError, match="set"):
+        model.model_validate(data)
+
+
+def test_a_yaml_set_from_a_cookbook_is_refused():
+    cols = yaml.safe_load("cols: !!set {region, device, channel}")["cols"]
+    assert isinstance(cols, set)
+    with pytest.raises(ValidationError, match="set"):
+        CheckSpec(id="a.b", args={"cols": cols})
+
+
+SURROGATE_INPUTS = {
+    "CheckSpec.args key (the review's case)": (CheckSpec, {"id": "a.b", "args": {"\ud800": 1}}),
+    "CheckSpec.args nested key": (CheckSpec, {"id": "a.b", "args": {"x": {"k\udc80": [1]}}}),
+    "CheckSpec.args key in a list": (CheckSpec, {"id": "a.b", "args": {"x": [{"\udfff": 1}]}}),
+    "Step.args key": (Step, step(args={"\udbff": 1})),
+    "Step.title": (Step, step(title="\ud800")),
+    "Step.skills item": (Step, step(skills=["ok", "\udfff"])),
+    "ToolGrant.args key": (ToolGrant, {"name": "web.fetch", "level": "L2", "args": {"\ud800": 1}}),
+    "Preregistration.locked key": (Preregistration, {"primary_metric": "m", "locked": {"\ud800": 1}}),
+    "Preregistration.primary_metric": (Preregistration, {"primary_metric": "\ud800"}),
+    "MethodChoice.selected key": (MethodChoice, {**CHOICE, "selected": {"\ud800": "x"}}),
+    "MethodChoice.alternatives key": (MethodChoice, {**CHOICE, "alternatives": [{"k\udc80": "x"}]}),
+    "MethodChoice.inputs key": (MethodChoice, {**CHOICE, "inputs": {"\ud800": 1}}),
+    "PlanRevision.params key": (PlanRevision, {**BASE, "params": {**BASE["params"], "\udc80": 1}}),
+    "PlanRevision.goal": (PlanRevision, {**BASE, "goal": "\ud800"}),
+    "GateDecision.changes key": (GateDecision, decision("edit", changes={"\ud800": 1})),
+}
+
+
+@pytest.mark.parametrize("name", SURROGATE_INPUTS)
+def test_every_field_refuses_a_lone_surrogate_in_a_key_or_a_value(name):
+    """A key is not checked by the Json validator, and pydantic dumps a lone surrogate in a key as U+FFFD before the digest
+    sees it: the plan would hash a different string than the one it stores."""
+    model, data = SURROGATE_INPUTS[name]
+    with pytest.raises(ValidationError, match="surrogate"):
+        model.model_validate(data)
+
+
+def test_the_review_case_is_refused_in_the_form_the_review_gives_it():
+    rejects(CheckSpec, {"id": "a.b", "args": {"\ud800": 1}})
+
+
+def test_supplementary_plane_characters_are_kept_in_keys_and_values():
+    args = accepts(CheckSpec, {"id": "a.b", "args": {"k\U0001f600": "\U0001f601", "é": ["\U0001f602"]}}).args
+    assert args == {"k\U0001f600": "\U0001f601", "é": ("\U0001f602",)}
 
 
 def conflict(**kw):

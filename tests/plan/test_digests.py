@@ -11,6 +11,7 @@ import json
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from pydantic import ValidationError
 
 from ds_agents.plan.canonical import (
     DIGEST_FIELDS,
@@ -121,6 +122,46 @@ def test_the_digest_follows_the_content_not_the_python_object():
     assert a == b and plan_digest(a) == plan_digest(b)
     c = build(BASE)
     assert c is not a and plan_digest(c) == plan_digest(a)
+
+
+# --- what is stored is what is hashed ------------------------------------------------------------------------------------
+
+def _with_params_key(key: str) -> dict:
+    return {**BASE, "params": {**BASE["params"], key: 1}}
+
+
+def _with_first_step_arg_key(key: str) -> dict:
+    steps = [dict(s) for s in BASE["steps"]]
+    steps[0] = {**steps[0], "args": {key: 1}}
+    return {**BASE, "steps": steps}
+
+
+@pytest.mark.parametrize("one, other", [("\udc80", "\udfff"), ("\ud800", "\udbff"), ("k\ud83d", "k\ud83e")])
+@pytest.mark.parametrize("variant_of_plan", [_with_params_key, _with_first_step_arg_key], ids=["params", "step_args"])
+def test_plans_that_differ_only_in_a_lone_surrogate_key_are_refused_not_hashed_alike(variant_of_plan, one, other):
+    """pydantic dumps a lone surrogate in a dict key as U+FFFD before jcs sees it. Before the IR refused such keys, these plans
+    were unequal and yet had one plan digest and one step key, and a JSON round trip changed the plan but not its digest."""
+    for key in (one, other):
+        with pytest.raises(ValidationError, match="surrogate"):
+            build(variant_of_plan(key))
+
+
+def test_a_json_round_trip_keeps_the_plan_and_so_its_digest():
+    plan = build(_with_params_key("k\U0001f600"))
+    again = PlanRevision.model_validate_json(plan.model_dump_json())
+    assert again == plan and plan_digest(again) == plan_digest(plan)
+    assert plan_digest(plan) != G["digest"]
+
+
+def test_a_set_cannot_reach_a_digest_so_the_digest_cannot_depend_on_the_hash_seed():
+    steps = [dict(s) for s in BASE["steps"]]
+    steps[1] = {**steps[1], "skills": {"stats.power", "stats.test_selection"}}
+    with pytest.raises(ValidationError, match="set"):
+        build({**BASE, "steps": steps})
+    steps[1] = {**steps[1], "skills": ["stats.power", "stats.test_selection"]}                 # the list keeps its order
+    plan = build({**BASE, "steps": steps})
+    assert plan.steps[1].skills == ("stats.power", "stats.test_selection")
+    assert plan_digest(plan) == plan_digest(build({**BASE, "steps": steps})) != G["digest"]
 
 
 # --- exclude_defaults stability ------------------------------------------------------------------------------------------

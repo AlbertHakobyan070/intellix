@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import re
 
 import pytest
 import yaml
@@ -15,8 +16,19 @@ from hypothesis import strategies as st
 from pydantic import TypeAdapter, ValidationError
 
 from ds_agents.plan import conditions
-from ds_agents.plan.conditions import CHECK_ROOTS, ROOTS, ConditionSyntaxError, evaluate, parse, paths, render, validate_roots
-from ds_agents.plan.ir import Cond, CondBool, CondCmp, CondConst, CondIn, CondNot, CondPath, CondRange
+from ds_agents.plan.canonical import plan_digest, step_key
+from ds_agents.plan.conditions import (
+    CHECK_ROOTS,
+    MAX_NESTING,
+    ROOTS,
+    ConditionSyntaxError,
+    evaluate,
+    parse,
+    paths,
+    render,
+    validate_roots,
+)
+from ds_agents.plan.ir import Cond, CondBool, CondCmp, CondConst, CondIn, CondNot, CondPath, CondRange, PlanRevision
 
 from .golden import ROOT, load
 
@@ -36,6 +48,14 @@ def same(a, b) -> bool:
 
 def build(ast: dict):
     return ADAPTER.validate_python(ast)
+
+
+def assert_round_trip(cond) -> None:
+    """`parse(render(cond))` is `cond` and rendering it again gives the same text. Compared by JSON form: pydantic's `==` says
+    `CondCmp(value=1.0) == CondCmp(value=True)` (and 0.0 == -0.0), so `==` alone would pass a renderer that confuses them."""
+    text = render(cond)
+    assert same(ast_of(parse(text)), ast_of(cond))
+    assert render(parse(text)) == text
 
 
 # --- the reference parser, read-only, loaded by file path ---------------------------------------------------------------------
@@ -174,10 +194,85 @@ def test_a_very_deep_nesting_is_a_syntax_error_not_a_recursion_error():
 
 
 def test_a_moderate_nesting_parses():
-    cond = parse("(" * 40 + "a exists" + ")" * 40)
+    cond = parse("(" * MAX_NESTING + "a exists" + ")" * MAX_NESTING)
     assert cond == CondPath(op="exists", path="a")
-    deep = parse("not " * 40 + "a exists")
-    assert render(deep) == "not " * 40 + "a exists"
+    deep = parse("not " * MAX_NESTING + "a exists")
+    assert render(deep) == "not " * MAX_NESTING + "a exists"
+
+
+# --- the nesting cap: a condition that parses must be one the plan can hash, key and store --------------------------------------
+
+PLAN = load("digests.v1.json")["plan"]
+OPENER = re.compile(r"\bnot\b|\(")
+
+
+def nested_not(n: int) -> str:
+    return "not " * n + "a exists"
+
+
+def nested_parens(n: int) -> str:
+    return "(" * n + "a exists" + ")" * n
+
+
+def nested_bool(n: int) -> str:
+    """n parenthesised groups, each an and/or of a leaf and the group inside: n nested CondBool, the shape that costs pydantic's
+    JSON writer two levels per step."""
+    text = "a exists"
+    for d in range(1, n + 1):
+        text = f"b{d} exists {'and' if d % 2 else 'or'} ({text})"
+    return text
+
+
+def nested_mixed(n: int) -> str:
+    """`not (b or <inner>)` n // 2 times: n levels of `not` and parentheses, a CondNot and a CondBool for every two."""
+    text = "a exists"
+    for d in range(1, n // 2 + 1):
+        text = f"not (b{d} exists {'or' if d % 2 else 'and'} {text})"
+    return text
+
+
+SHAPES = {"not": nested_not, "parentheses": nested_parens, "and_or": nested_bool, "not_and_parentheses": nested_mixed}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_condition_nested_past_the_cap_is_a_syntax_error_at_the_opener_that_exceeds_it(shape):
+    text = SHAPES[shape](MAX_NESTING + 2)
+    too_deep = [m.start() for m in OPENER.finditer(text)][MAX_NESTING]       # the `not` or `(` that nests one level too many
+    with pytest.raises(ConditionSyntaxError, match="nested") as raised:
+        parse(text)
+    assert raised.value.position == too_deep
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_condition_nested_to_the_cap_parses_and_the_plan_holding_it_digests_keys_and_dumps(shape):
+    """pydantic's serialiser gives up at 98 nested `not`, at 49 nested and/or on its JSON writer (two levels each) and at 33
+    pairs of both; before the cap such a condition parsed, went into a Step, and then made plan_digest, step_key and
+    model_dump_json raise 'Circular reference detected (depth exceeded)'."""
+    cond = parse(SHAPES[shape](MAX_NESTING))
+    assert_round_trip(cond)
+    steps = [dict(s) for s in PLAN["steps"]]
+    steps[2]["when"] = cond
+    plan = PlanRevision.model_validate({**PLAN, "steps": steps})
+    plan_digest(plan)
+    step_key(plan=plan, step_id=plan.steps[2].id, inputs={}, image=None)
+    again = PlanRevision.model_validate_json(plan.model_dump_json())
+    assert again == plan and plan_digest(again) == plan_digest(plan)
+
+
+def test_the_cap_counts_the_levels_open_at_once_not_the_groups_in_all():
+    many_groups = parse(" and ".join(f"(a{i} exists or b{i} exists)" for i in range(200)))
+    assert len(many_groups.args) == 200
+    many_nots = parse(" or ".join(f"not a{i} exists" for i in range(200)))
+    assert len(many_nots.args) == 200
+    assert len(parse(" and ".join(f"not (a{i} exists or not b{i} exists)" for i in range(200))).args) == 200
+    both = parse("(" + nested_not(MAX_NESTING - 1) + ") and (" + nested_not(MAX_NESTING - 1) + ")")
+    assert len(both.args) == 2
+
+
+def test_the_cap_is_met_before_the_end_of_the_text_is():
+    with pytest.raises(ConditionSyntaxError, match="nested") as raised:
+        parse("(" * (MAX_NESTING + 8))                                                    # never closed, and also too deep
+    assert raised.value.position == MAX_NESTING
 
 
 @settings(deadline=None)
@@ -188,7 +283,7 @@ def test_parse_of_any_text_returns_a_cond_or_raises_the_syntax_error(text):
     except ConditionSyntaxError as error:
         assert 0 <= error.position <= len(text)
     else:
-        assert parse(render(cond)) == cond
+        assert_round_trip(cond)
 
 
 @settings(deadline=None)
@@ -199,7 +294,7 @@ def test_parse_of_grammar_like_text_returns_a_cond_or_raises_the_syntax_error(te
     except ConditionSyntaxError as error:
         assert 0 <= error.position <= len(text)
     else:
-        assert parse(render(cond)) == cond
+        assert_round_trip(cond)
 
 
 # --- render goldens ------------------------------------------------------------------------------------------------------------
@@ -213,9 +308,7 @@ def test_render_golden(case):
 
 @pytest.mark.parametrize("case", [c for c in G["parse"] if "ast" in c], ids=lambda c: repr(c["text"])[:70])
 def test_render_of_a_parsed_golden_parses_back_to_it_and_is_stable(case):
-    cond = build(case["ast"])
-    text = render(cond)
-    assert parse(text) == cond and render(parse(text)) == text
+    assert_round_trip(build(case["ast"]))
 
 
 @pytest.mark.parametrize("x, text", [
@@ -313,9 +406,27 @@ def test_every_text_only_one_grammar_accepts_says_why():
             assert "reason" not in case
 
 
+@pytest.mark.parametrize("text, position", [
+    ("a == 5.and b exists", 6), ("a == 5.or b exists", 6), ("a == -5.and b exists", 7), ("a == 5.x", 6), ("a == 5._x", 6),
+    ("a in [5.x, 6]", 7), ("a in {1, 5.and}", 10), ("a == 5.", 6),
+])
+def test_a_number_needs_digits_after_its_dot_whatever_follows_the_dot(text, position):
+    """`5.` is not a number (section 2.6: ".5" yes, "5." no). `\\d+\\.\\d*` followed by `\\b` read it as one whenever a word
+    character came next (`a == 5.and b exists` parsed as `a == 5.0 and b exists`); the reference tokenizer has the same quirk."""
+    with pytest.raises(ConditionSyntaxError) as raised:
+        parse(text)
+    assert raised.value.position == position
+
+
+def test_numbers_with_digits_on_both_sides_of_the_dot_still_parse_before_a_word():
+    assert parse("a == 5.5 and b exists") == parse("a == 5.50  and b exists")
+    assert parse("a == .5 or b exists") == parse("a == 0.5 or b exists")
+    assert parse("a == 5 and b exists") == parse("a == 5.0 and b exists")
+
+
 # --- every shipped condition ---------------------------------------------------------------------------------------------------
 
-CONDITION_KEYS = ("when", "required_if", "confirmatory_when", "skip_when")
+CONDITION_KEYS = ("when", "required_if", "confirmatory_when", "skip_when", "applies_when")
 
 
 def _collect(node, found: set[str], where: str) -> None:
@@ -355,10 +466,22 @@ def test_the_fixture_lists_exactly_the_conditions_the_cookbooks_and_skill_packs_
     assert {c["text"] for c in G["parse"] if c.get("shipped")} == SHIPPED
 
 
+def test_the_scan_reads_every_key_the_grammar_is_used_by():
+    """COOKBOOKS 3.2: "Used by `when`, `required_if`, `confirmatory_when`, `skip_when` and skill `applies_when`". A pack that
+    adds `applies_when` to its SKILL.md front matter must not ship a condition that no fixture case and no test covers."""
+    found: set[str] = set()
+    front_matter = {"steps": [{"when": "a exists"}], "params": {"x": {"required_if": "b exists"}},
+                    "step": {"confirmatory_when": "c exists"}, "checks": [{"skip_when": "d exists"}], "applies_when": "e exists"}
+    _collect(front_matter, found, "t")
+    assert found == {"a exists", "b exists", "c exists", "d exists", "e exists"}
+    with pytest.raises(AssertionError, match="not a quoted string"):                          # a bare YAML `applies_when: true`
+        _collect({"applies_when": True}, set(), "t")
+
+
 @pytest.mark.parametrize("text", sorted(SHIPPED))
 def test_every_shipped_condition_parses_renders_and_reads_known_roots(text):
     cond = parse(text)
-    assert parse(render(cond)) == cond
+    assert_round_trip(cond)
     assert validate_roots(cond, CHECK_ROOTS) == ()
     assert cond.model_dump(mode="json") == next(c["ast"] for c in G["parse"] if c["text"] == text)
 
@@ -515,16 +638,31 @@ def conds(with_const: bool = True):
 @settings(max_examples=400, deadline=None)
 @given(conds())
 def test_parse_of_render_is_the_cond(cond):
+    assert_round_trip(cond)
+
+
+def test_the_round_trip_check_tells_a_number_from_a_boolean_and_one_zero_from_the_other(monkeypatch):
+    """`CondCmp(value=1.0) == CondCmp(value=True)` in pydantic, so a renderer that wrote `true` for 1.0 satisfied
+    `parse(render(c)) == c` and `render(parse(text)) == text`; only a comparison of JSON forms sees the difference."""
+    real = conditions._literal
+    monkeypatch.setattr(conditions, "_literal", lambda v: "true" if type(v) is float and v == 1.0 else real(v))
+    cond = CondCmp(op="==", path="a", value=1.0)
     text = render(cond)
-    assert parse(text) == cond
-    assert render(parse(text)) == text
+    assert text == "a == true" and parse(text) == cond and render(parse(text)) == text        # all that == and the text can see
+    with pytest.raises(AssertionError):
+        assert_round_trip(cond)
+    monkeypatch.undo()
+    assert_round_trip(cond)
+    negative, positive = CondCmp(op="==", path="a", value=-0.0), CondCmp(op="==", path="a", value=0.0)
+    assert negative == positive and not same(ast_of(negative), ast_of(positive))
+    assert_round_trip(negative)                                                      # -0.0 keeps its sign through the text
 
 
 @settings(max_examples=200, deadline=None)
 @given(conds())
 def test_a_cond_survives_json(cond):
-    assert ADAPTER.validate_json(ADAPTER.dump_json(cond)) == cond
-    assert ADAPTER.validate_python(ast_of(cond)) == cond
+    assert same(ast_of(ADAPTER.validate_json(ADAPTER.dump_json(cond))), ast_of(cond))
+    assert same(ast_of(ADAPTER.validate_python(ast_of(cond))), ast_of(cond))
 
 
 # --- the reference evaluator agrees on random inputs ---------------------------------------------------------------------------

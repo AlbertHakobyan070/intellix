@@ -111,6 +111,7 @@
     {"text": "a ** 2 > 1", "error": {"position": 2}, "reference": "same"},
     {"text": "a == 1e3", "error": {"position": 5}, "reference": "same"},
     {"text": "a == 5.", "error": {"position": 6}, "reference": "same"},
+    {"text": "a == 5.and b exists", "error": {"position": 6}, "reference": "accepts", "reason": "5. is not a number (section 2.6: a dot needs digits after it); the reference regex \\d+\\.\\d* followed by \\b reads 5. as one when a word character comes next and parses this as a == 5.0 and b exists"},
     {"text": "a == 1.5.2", "error": {"position": 8}, "reference": "same"},
     {"text": "a == - 1", "error": {"position": 5}, "reference": "same"},
     {"text": "a == +1", "error": {"position": 5}, "reference": "same"},

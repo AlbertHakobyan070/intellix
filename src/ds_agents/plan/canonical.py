@@ -4,6 +4,10 @@ Contract:
 - `jcs(value)` is RFC 8785 exactly and never normalises Unicode; `nfc(value)` is the normalising copy; `digest(value)` is
   `sha256(jcs(nfc(value)))`. A value outside the JSON subset (NaN, infinity, an int beyond 2**53 - 1, a lone surrogate, a
   non-str key, any other type) raises `CanonicalizationError`.
+- `nfc` is also the guard of every model input (`ir.Frozen` runs it before validation), so it refuses at construction what a
+  model would otherwise store in a form other than the one that is hashed: a lone surrogate in a key or a value (pydantic
+  dumps one in a dict key as U+FFFD) and a set or frozenset (a model turns it into a tuple in hash order, which for strings
+  follows PYTHONHASHSEED).
 - `plan_payload(plan)` is the part of a `PlanRevision` that the digest covers (`DIGEST_FIELDS`, defaults left out so a field a
   later milestone adds with a default does not change a stored digest); `plan_digest` hashes it.
 - `step_seed`, `step_key`, `call_key` and `substrate_ref` are the keys of section 2.5: a step key follows what the step's outputs
@@ -35,13 +39,18 @@ class CanonicalizationError(ValueError):
 _ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
 
 
-def _string(s: str) -> str:
+def _utf8(s: str) -> str:
+    """`s` itself; `CanonicalizationError` if it cannot be written as UTF-8, which is when it holds a lone surrogate."""
     try:
         s.encode("utf-8")
     except UnicodeEncodeError as error:
         raise CanonicalizationError("a string holds a lone surrogate") from error
+    return s
+
+
+def _string(s: str) -> str:
     out = ['"']
-    for ch in s:
+    for ch in _utf8(s):
         if ch in _ESCAPES:
             out.append(_ESCAPES[ch])
         elif ch < " ":
@@ -126,14 +135,17 @@ def jcs(value: Json) -> bytes:
 def nfc(value: Json) -> Json:
     """A copy of `value` with every str (object keys and values) in NFC; containers keep their type.
 
-    Two keys equal after normalisation raise `CanonicalizationError`. Values of other types are returned as they are
-    (`jcs` refuses them)."""
+    These raise `CanonicalizationError`: two keys equal after normalisation, a str (key or value) that holds a lone
+    surrogate, and a set or frozenset (it has no JSON form and no stable order). Values of other types are returned as they
+    are (`jcs` refuses them)."""
     if isinstance(value, str):
-        return unicodedata.normalize("NFC", value)
+        return unicodedata.normalize("NFC", _utf8(value))
+    if isinstance(value, (set, frozenset)):
+        raise CanonicalizationError(f"a {type(value).__name__} has no JSON form and no stable order: use a list")
     if isinstance(value, dict):
         out: dict[Any, Any] = {}
         for key, item in value.items():
-            new_key = unicodedata.normalize("NFC", key) if isinstance(key, str) else key
+            new_key = unicodedata.normalize("NFC", _utf8(key)) if isinstance(key, str) else key
             if new_key in out:
                 raise CanonicalizationError(f"two object keys are equal after NFC normalisation: {new_key!r}")
             out[new_key] = nfc(item)

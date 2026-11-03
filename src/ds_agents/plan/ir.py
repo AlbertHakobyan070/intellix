@@ -2,7 +2,9 @@
 
 Contract:
 - Every model is a `Frozen` (frozen, no extra fields); lists are tuples. Every `str` of a model's input is NFC-normalised at
-  construction, dict keys included, so what is stored is what is hashed.
+  construction, dict keys included, so what is stored is what is hashed. For the same reason construction refuses a lone
+  surrogate in any str of the input (a key too: pydantic dumps one as U+FFFD) and a set or frozenset (it would become a tuple
+  in hash order); both are `ValidationError`s raised by `canonical.nfc`.
 - `Json` is the recursive JSON value type; a float must be finite, an int within I-JSON (|n| <= 2**53 - 1) and a string free
   of lone surrogates. Floats are finite everywhere in the IR.
 - Model validators check field formats, ranges and the sort/uniqueness rules the contract marks, nothing more. Plan-level rules

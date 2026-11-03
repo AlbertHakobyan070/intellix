@@ -144,6 +144,33 @@ def test_nfc_refuses_keys_that_collide():
         nfc({"\u00e9": 1, "e\u0301": 2})
 
 
+@pytest.mark.parametrize("bad", [
+    {1, 2}, frozenset({"a", "b"}), set(), {"k": {"a"}}, ["x", frozenset({1})], ({"a"},), {"k": [{"k2": ({1},)}]},
+], ids=repr)
+def test_nfc_and_digest_refuse_a_set_wherever_it_hides(bad):
+    # a model turns a set into a tuple in iteration order, which for strings follows PYTHONHASHSEED: one input, many digests
+    with pytest.raises(CanonicalizationError, match="set"):
+        nfc(bad)
+    with pytest.raises(CanonicalizationError):
+        digest(bad)
+
+
+@pytest.mark.parametrize("bad", [
+    "\ud800", "\udfff", "ok\udc80ok", {"\ud800": 1}, {"k": {"\udbff": 1}}, ["x", {"k\ud83d": 1}], ("a", ("\udc00",)),
+], ids=repr)
+def test_nfc_and_digest_refuse_a_lone_surrogate_in_a_key_or_a_value(bad):
+    # pydantic dumps a lone surrogate in a dict key as U+FFFD, so two plans differing only in such a key would share a digest
+    with pytest.raises(CanonicalizationError, match="surrogate"):
+        nfc(bad)
+    with pytest.raises(CanonicalizationError):
+        digest(bad)
+
+
+def test_nfc_keeps_a_supplementary_plane_character_which_is_not_a_surrogate_in_python():
+    assert nfc({"\U0001f600": ["\U0001f601"]}) == {"\U0001f600": ["\U0001f601"]}
+    assert nfc({"e\u0301\U0001f600": 1}) == {"\u00e9\U0001f600": 1}
+
+
 def test_digest_is_sha256_of_the_canonical_form():
     assert digest({}) == "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
     assert digest({"a": 1}) == "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862"

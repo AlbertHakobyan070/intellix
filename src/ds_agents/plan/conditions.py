@@ -9,8 +9,10 @@ Contract:
   test false, `exists` false and `is null` true; ordering and ranges need numbers on both sides (a bool is not a number, NaN is
   not a number); `==` compares numbers within `math.isclose(rel_tol=1e-9, abs_tol=1e-9)`, bools only with bools.
 - `parse` raises `ConditionSyntaxError` with the character offset of the first token that cannot continue the condition (the end
-  of the text when the input ended, the opening bracket of a range that is empty, the first character that starts no token).
-  Lexing is ASCII only. A nesting deeper than the interpreter's recursion limit is a syntax error, not a `RecursionError`.
+  of the text when the input ended, the opening bracket of a range that is empty, the first character that starts no token, the
+  `not` or `(` that opens the level beyond `MAX_NESTING`). Lexing is ASCII only. At most `MAX_NESTING` `not`s and parentheses may
+  be open at once: a parsed condition goes into a plan that must be hashed, keyed and stored, and pydantic's serialiser gives up
+  (with an untyped error) at a depth far below the interpreter's recursion limit.
 
 Pure: no I/O, no clock, no randomness."""
 from __future__ import annotations
@@ -37,13 +39,19 @@ from .ir import (
 )
 
 __all__ = [
-    "CHECK_ROOTS", "KEYWORDS", "ROOTS", "Cond", "CondBool", "CondCmp", "CondConst", "CondIn", "CondLiteral", "CondNot",
-    "CondPath", "CondRange", "ConditionSyntaxError", "FiniteFloat", "evaluate", "parse", "paths", "render", "validate_roots",
+    "CHECK_ROOTS", "KEYWORDS", "MAX_NESTING", "ROOTS", "Cond", "CondBool", "CondCmp", "CondConst", "CondIn", "CondLiteral",
+    "CondNot", "CondPath", "CondRange", "ConditionSyntaxError", "FiniteFloat", "evaluate", "parse", "paths", "render",
+    "validate_roots",
 ]
 
 ROOTS: tuple[str, ...] = ("profile", "params", "goal", "prefs", "data", "design", "task", "workload", "deploy", "ops", "run",
                           "steps", "inputs")                       # the reference's roots + "steps" and "inputs" (late-bound)
 CHECK_ROOTS: tuple[str, ...] = ROOTS + ("artifact", "args")        # a skill check's skip_when (skills/*/checks/checks.yaml)
+# `not`s and parentheses open at once. Measured with pydantic 2.14.2, a plan serialises with 97 nested `not`, 48 nested and/or
+# groups (its JSON writer, model_dump_json, stops at half the depth of its dict writer) and 32 pairs of `not (... and/or ...)`.
+# The cap counts all kinds together, so 32 stays at least 1.5 times inside the worst shape; no shipped condition nests past
+# three. The tests build each shape at the cap and push it through plan_digest, step_key and model_dump_json.
+MAX_NESTING = 32
 
 
 class ConditionSyntaxError(ValueError):
@@ -61,7 +69,7 @@ class ConditionSyntaxError(ValueError):
 
 _SPACE = re.compile(r"\s*", re.ASCII)
 _TOKEN = re.compile(r"""
-    (?P<num>-?(?:\d+\.\d*|\.\d+|\d+)\b)
+    (?P<num>-?(?:\d+(?:\.\d+)?|\.\d+)\b)
   | (?P<ninf>-inf\b)
   | (?P<str>'[^']*'|"[^"]*")
   | (?P<op>==|!=|<=|>=|<|>)
@@ -99,10 +107,17 @@ class _Parser:
     def __init__(self, text: str) -> None:
         self.tokens = _tokenize(text)
         self.i = 0
+        self.depth = 0                                             # `not`s and parentheses open at this point
 
     @property
     def here(self) -> Token:
         return self.tokens[self.i]
+
+    def enter(self, position: int) -> None:
+        """Open one more level at `position`, the offset of its `not` or `(`; `depth` is lowered again when the level closes."""
+        if self.depth == MAX_NESTING:
+            raise ConditionSyntaxError(f"the condition is nested more than {MAX_NESTING} levels deep", position)
+        self.depth += 1
 
     def fail(self, expected: str) -> NoReturn:
         kind, value, pos = self.here
@@ -133,15 +148,22 @@ class _Parser:
         return args[0] if len(args) == 1 else CondBool(op="and", args=tuple(args))
 
     def unary(self) -> Cond:
+        position = self.here[2]
         if self.eat("kw", "not"):
-            return CondNot(op="not", arg=self.unary())
+            self.enter(position)
+            node = CondNot(op="not", arg=self.unary())
+            self.depth -= 1
+            return node
         return self.primary()
 
     def primary(self) -> Cond:
+        position = self.here[2]
         if self.eat("punct", "("):
+            self.enter(position)
             node = self.or_expr()
             if not self.eat("punct", ")"):
                 self.fail("')'")
+            self.depth -= 1
             return node
         for word in ("true", "false"):
             if self.eat("kw", word):
@@ -232,11 +254,7 @@ class _Parser:
 
 def parse(text: str) -> Cond:
     """Text to AST. Raises `ConditionSyntaxError`; never checks roots."""
-    parser = _Parser(text)
-    try:
-        return parser.condition()
-    except RecursionError:
-        raise ConditionSyntaxError("the condition is nested too deeply", parser.here[2]) from None
+    return _Parser(text).condition()
 
 
 # --- rendering -------------------------------------------------------------------------------------------------------------
