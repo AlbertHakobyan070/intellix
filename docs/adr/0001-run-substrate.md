@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Owner-accepted 2026-11-02; Accepted in full when the confirming re-run below passes** (`results/reconciler.json`, pending). If it fails, this ADR re-opens (Follow-up 2) |
+| Status | **Owner-accepted 2026-11-02; Accepted in full when the confirming re-run below passes** (`results/reconciler.json`, pending). If it fails, this ADR re-opens (Follow-up 2). Items 2 and 9 were amended 2026-11-03 without the owner (see the note after item 10); the owner's sign-off covers the text as amended |
 | Date | 2026-11-02 |
 | Decides | CONSENSUS D1 (run substrate), after the M0 bake-off returned `decide() = undecided` |
 | Amends | D1's selection rule: the reconciler is chosen although its trigger ("neither passes 3 and 6") did not fire |
@@ -78,9 +78,10 @@ confirming re-run fails.
    Session advisory locks require a direct or session-pooled connection: never a transaction-pooling pgbouncer
    (D19 Stage 3 constraint).
 2. **Fence.** Every journal, ledger, artifact-registry, gate, step-status and outbox transaction begins with
-   `SELECT driver_epoch FROM core.runs WHERE id = $run FOR SHARE` and raises the typed `Fenced` error (plus a
+   `SELECT driver_epoch FROM core.runs WHERE id = $run FOR NO KEY UPDATE` and raises the typed `Fenced` error (plus a
    `run.fenced` event) if the epoch is not ours. Fenced transactions are short (see 4), so a claimant's epoch
-   `UPDATE` is never blocked behind a provider call.
+   `UPDATE` is never blocked behind a provider call. A transaction that fences two runs (a fork) takes them in
+   ascending id order (M1 §5.6).
 3. **Driver.** One asyncio loop per leased run: `state = rows; actions = schedule(plan, state)` (the pure function
    D1 already requires); each ready step becomes an asyncio task; any step completion, gate decision, replan or
    cancel wakes the loop. There is no superstep, so a dependent starts as soon as its inputs exist (c1) and a gate is
@@ -104,11 +105,38 @@ confirming re-run fails.
    from the journal; `issued` rows are re-issued with the event in 4.
 8. **Cancel.** The attempt's status is checked at every call boundary and before every fenced write.
 9. **Resource classes are global, not per worker.** A slot is `pg_try_advisory_lock(class_key, slot_no)` for
-   `slot_no < capacity` (`interactive` 1, `batch` 3, `gpu` 1, `argus` 1), held on the lease connection for the
-   step's lifetime and released by the server if the worker dies. A step waiting for a slot emits a named
-   `step.queued` event.
+   `slot_no < capacity` (`interactive` 1, `batch` 3, `gpu` 1, `argus` 1), taken on the lease session that holds the
+   lock of the attempt's own run, and released by the server if that session ends. An attempt holds a slot only while
+   it is `running`. A gate-kind step's attempt is inserted `waiting_gate` and never takes one. A non-gate attempt
+   releases its slot once its `waiting_gate` status commits; after the decision, once `running` commits, it takes one
+   again as a new start does. Every acquisition (a new start, a return from a gate wait, a re-drive after a takeover)
+   also keeps the run within its own `Capacity` (`per_class` and `max_parallel_steps`, D3), counted by the run's
+   single driver. A step waiting for a slot emits a named `step.queued` event. A worker releases a run's lock only
+   after that run's step tasks have ended, because ending that session also drops the run's slots.
 10. **Drive identity.** Drive spans log `worker@host:pid:epoch`, so two processes can never share an identity in the
     c6 detector.
+
+**Amended 2026-11-03, without the owner (DECISIONS L-31; owner review open).**
+- Item 2: `FOR SHARE` became `FOR NO KEY UPDATE`, which M1 built (M1-D12; M1 §5.6, which assigns this edit to the
+  lead). Under `FOR SHARE`, two fenced transactions of one run that both appended an event deadlocked. Under
+  `FOR NO KEY UPDATE`, the second waited for the first and both committed, and an insert that references `core.runs`
+  was not blocked (measured at M1's freeze).
+- Item 9: the slot was held for the step's lifetime. So an owner gate opened inside a step on one branch held a slot
+  that another branch needed, against "a gate blocks only its branch" (criterion 2), and capacity was exceeded when the
+  attempt resumed (M3a-D31, M3a §6.5).
+- Its evidence is M3-7's tests, not the confirming run. The run's gates are gate-kind steps, which hold no slot, and
+  M3's 24 h leg reruns c7 on the same 7-step plan. M3-7 must show four things: an in-step gate on one branch, while
+  another branch's steps hold every `batch` slot, does not delay that branch; the returning attempt queues, then
+  continues; a lease kill or a takeover during the wait re-drives it with no leaked slot; after a takeover with four
+  running rows, at most three execute.
+- Two classes are kept safe outside the substrate, which is frozen from M3's 24 h leg until 11-13. An ARGUS step whose
+  ARGUS run waits at ARGUS's own plan gate waits without leaving `running`, so it keeps its `argus` slot (M6's
+  contract). `gpu` is re-decided when M9-3 makes its profile runnable, because a gpu kernel keeps its device while its
+  attempt waits.
+- The confirming run stays valid: this edit touches no file it imports. The confirming-run paragraph and the Verified
+  section still describe the prototype's `FOR SHARE`.
+- Items 2 and 9 as amended are plan A's. If the confirming run fails, the adr-panel re-decides item 9 for plan B, where
+  a DBOS queue holds a step workflow's slot for its whole life.
 
 `substrate_ref` becomes the plain key `"<run>:<rev>:<step>:<attempt>"`. `core.leases` (the TRD's old fallback
 design) is dropped in favour of `core.runs.driver_epoch` plus the advisory lock.

@@ -826,7 +826,7 @@ The pump is idempotent per command.
 - driver: one asyncio loop per leased run; `schedule()` re-runs on every completion, gate decision, replan or cancel; step attempts are asyncio tasks (no superstep barrier);
 - `durable_call` in three phases: fenced lookup (`ok` → recorded response) / insert `issued`; the call outside any transaction; fenced commit of response + `ok` + ledger charge. Re-issuing an `issued` row after a crash emits `call.reissued_uncommitted`;
 - gates as rows with `deadline_at` from the database clock, awaited under `NOTIFY gates` or the earliest deadline; recomputed after a crash;
-- resource classes as global advisory-lock slots (`interactive` 1, `batch` 3, `gpu` 1, `argus` 1), emitting `step.queued` while waiting;
+- resource classes as global advisory-lock slots (`interactive` 1, `batch` 3, `gpu` 1, `argus` 1), taken on the lease session of the attempt's own run and held only while the attempt is `running`: a gate-kind step's attempt takes none, and a non-gate attempt releases its slot when it enters `waiting_gate` and takes one again after the decision; every acquisition also stays within the run's own `Capacity`; `step.queued` while waiting (ADR-0001 item 9, amended 2026-11-03);
 - cancellation checked at call boundaries and before every fenced write; drive spans identified as `worker@host:pid:epoch`;
 - `substrate_ref` is the plain key `"<run>:<rev>:<step>:<attempt>"`.
 
