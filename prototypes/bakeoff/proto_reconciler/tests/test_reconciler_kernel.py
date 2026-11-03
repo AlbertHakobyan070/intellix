@@ -1,5 +1,6 @@
 """Hermetic unit tests of the reconciler kernel: the pure parts, then ADR-0001 items 1-10 one by one on MemStore with
 in-process workers (no Postgres, no network)."""
+import asyncio
 import time
 from decimal import Decimal
 
@@ -166,6 +167,28 @@ def test_a_deposed_driver_is_fenced_at_its_commit_and_charges_nothing(world, mon
     (fenced,) = _kinds(world, "r", "run.fenced")
     assert fenced["detail"]["op"] == "call_commit" and world.rec.snapshot("r").ledger == []
     assert next(iter(world.store.journal.values()))["state"] == "issued"
+
+
+def test_a_late_listen_start_cannot_wake_a_deposed_driver_before_its_commit_is_fenced(world, monkeypatch):
+    """Live, LISTEN is up only after an async connect, and its first '*' pokes every driver. A worker that claimed before
+    that could be woken after a takeover: its driver re-loads, stops at `load`, and its commit never meets the fence. A
+    worker claims only once LISTEN is up, so the deposed driver's next act is still its commit, fenced."""
+    monkeypatch.setenv("RECONCILER_PROBE_S", "3600")
+    listen = world.store.listen_as
+
+    async def slow_listen(sess, on_notify):   # store.PgStore.listen: connect and LISTEN, only then '*'
+        await asyncio.sleep(0.3)
+        await listen(sess, on_notify)
+
+    monkeypatch.setattr(world.store, "listen_as", slow_listen)
+    world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call("llm", 0.6)])))
+    w = world.spawn()
+    _until(lambda: world.rec.snapshot("r").calls, "the call to be issued")
+    with world.store.lock:   # a successor's claim, as above
+        world.store.runs["r"]["epoch"] += 1
+    world.store.end_session(w.lease, listener=False)
+    _until(lambda: w.poll() is not None, "the deposed worker to exit")
+    assert w.rc == 70 and [e["detail"]["op"] for e in _kinds(world, "r", "run.fenced")] == ["call_commit"]
 
 
 def test_gate_deadline_is_durable_on_the_database_clock_and_the_default_applies(world):
