@@ -29,6 +29,7 @@
   - New migration files are numbered per milestone (`M1` → `0001–0009`, `M2` → `0010–0019`, …), so WPs never collide.
 - **Live checks** run on the owner's PC (and in Telegram) and need the owner's hands where marked 🖐.
 - **Subagents** (`.claude/agents/`): `dsa-architect` (contracts, ADRs, scoping), `dsa-implementer`, `dsa-test-engineer`, `dsa-reviewer`, `dsa-ds-methodologist`, `dsa-security-auditor`, `dsa-ui-builder`, `dsa-docs-keeper` (milestone notes, TRD sync).
+- **Delivery schedule (2026-11-03 to 11-13):** [`blueprints/SCHEDULE.md`](blueprints/SCHEDULE.md) runs M1-M7 as parallel tracks, each gated by a contract freeze. Its amendments (the split pieces M2a/b, M3a/b and M4a/b, the early M6a and M7a fronts, the migration ranges) apply on top of the milestone sections below.
 
 ## Source tree and ownership map
 

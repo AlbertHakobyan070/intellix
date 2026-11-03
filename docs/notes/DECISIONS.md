@@ -28,7 +28,14 @@ How it works:
 | L-09 | 2026-11-03 01:05 | Stop the spike server, reset the menu button and remove the connector after the Android run | leave them running for a later Desktop run | rotates the spike token; frees RAM; restarting is one command | rerun the supervisor and the connector | open |
 | L-10 | 2026-11-03 01:25 | At 0.78 GB available RAM, leave the elevated `updater` process (about 950 MB, not identifiable without admin rights) alone and start no new parallel work until the DBOS run ends | kill it; pause a session | never stop the owner's or the system's processes without asking | — | open |
 
+| L-11 | 2026-11-03 02:00 | Adopt the overlapping tracks of `docs/blueprints/SCHEDULE.md` (M2a/b, M3a/b, M4a/b) through ADR-0010, accepted under the delegation | the strict D20 chain | the chain misses Sunday by about two days; only the two 24 h runs truly gate | return to the strict chain (ADR-0010 Follow-ups) | open |
+| L-12 | 2026-11-03 02:05 | M1 freeze order: Plan IR, `RunSubstrate` with fake, DDL with `driver_epoch` and `issued`, events and ledger kinds, ArtifactStore and Paths; `cli_*.py` loader; throwaway test databases | let the M1 session choose | unblocks M2a, M3a and M4a soonest; avoids shared-file collisions between sessions | ordering only, nothing to undo | open |
+
 ## Blockers waiting for the owner
+
+- **M1 session stopped** (2026-11-03 01:57Z) with `docs/contracts/M1.md` and `contracts/` written but not committed in
+  its worktree. A resume message sent at 02:05Z was not picked up within 20 s (tight RAM suspected); the app says it can
+  still pick it up later. If it has not resumed by morning, open that session and send any message.
 
 - **ADR-0008 session did not start** (2026-11-03 01:15): "Background full checkout failed: config-hooks-refused". The app
   allows a retry only at the owner's request: retry from that session's row in the app, or say so in the Claude chat.
