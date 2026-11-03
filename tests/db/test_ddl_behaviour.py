@@ -194,28 +194,35 @@ def test_a_step_has_one_live_attempt_and_start_step_must_name_its_conflict_targe
         assert conn.execute("SELECT count(*) FROM core.step_attempts").fetchone()[0] == 1
 
 
-JOURNAL = ("INSERT INTO core.journal (call_key, run_id, revision, step_id, attempt, call_seq, kind, name, side_effect, "
-           "request_sha256, status, epoch) VALUES (%s, %s, 1, 'a.b.c', 1, %s, 'llm', 'chat.answer', 'L0', %s, %s, 1)")
+JOURNAL_COLUMNS = "call_key, run_id, revision, step_id, attempt, call_seq, kind, name, side_effect, request_sha256, status, epoch"
+JOURNAL_VALUES = "%s, %s, 1, 'a.b.c', 1, %s, 'llm', 'chat.answer', 'L0', %s, %s, 1"
+JOURNAL = f"INSERT INTO core.journal ({JOURNAL_COLUMNS}) VALUES ({JOURNAL_VALUES})"
+JOURNAL_FINISHED = f"INSERT INTO core.journal ({JOURNAL_COLUMNS}, finished_at) VALUES ({JOURNAL_VALUES}, now())"
 
 
 def test_journal_statuses_and_their_required_columns(seeded):
     """'journal rejects TRD's old status started', 'journal ok needs a response and finished_at', 'journal issued -> ok',
-    'journal retryable needs an error', 'journal retryable -> issued (re-issue, issue_count 2)'."""
+    'journal retryable needs an error', 'journal retryable -> issued (re-issue, issue_count 2)'.
+
+    PostgreSQL evaluates a table's CHECKs in name order and reports the first that fails, so each rejected statement satisfies
+    every other CHECK and only the named one can answer: 'started' arrives with finished_at set (without it
+    journal_issued_unfinished answers first), and so does the 'ok' that lacks only its response."""
     ok_key, retry_key = "d" * 64, "9" * 64
     with connect(seeded) as conn:
         add_attempt(conn)
-        with pytest.raises(errors.CheckViolation):
-            conn.execute(JOURNAL, ("d" * 64, RUN, 1, "e" * 64, "started"))
+        check_violation(conn, JOURNAL_FINISHED, "journal_status_check", ("d" * 64, RUN, 1, "e" * 64, "started"))
         conn.execute(JOURNAL, (ok_key, RUN, 1, "e" * 64, "issued"))
-        with pytest.raises(errors.CheckViolation):
-            conn.execute("UPDATE core.journal SET status = 'ok' WHERE call_key = %s", (ok_key,))
+        check_violation(conn, "UPDATE core.journal SET status = 'ok' WHERE call_key = %s",
+                        "journal_issued_unfinished", (ok_key,))                                   # 'ok' but not finished
+        check_violation(conn, "UPDATE core.journal SET status = 'ok', finished_at = now() WHERE call_key = %s",
+                        "journal_ok_has_response", (ok_key,))                                     # finished, but no response
         conn.execute("UPDATE core.journal SET status = 'ok', response_sha256 = %s, finished_at = now() WHERE call_key = %s",
                      ("f" * 64, ok_key))
         assert conn.execute("SELECT status FROM core.journal WHERE call_key = %s", (ok_key,)).fetchone()[0] == "ok"
 
         conn.execute(JOURNAL, (retry_key, RUN, 2, "e" * 64, "issued"))
-        with pytest.raises(errors.CheckViolation):
-            conn.execute("UPDATE core.journal SET status = 'retryable', finished_at = now() WHERE call_key = %s", (retry_key,))
+        check_violation(conn, "UPDATE core.journal SET status = 'retryable', finished_at = now() WHERE call_key = %s",
+                        "journal_failure_has_error", (retry_key,))
         conn.execute("UPDATE core.journal SET status = 'retryable', finished_at = now(), error = %s WHERE call_key = %s",
                      (Jsonb({"type": "QuotaExhausted", "message": "m"}), retry_key))
         conn.execute("UPDATE core.journal SET status = 'issued', finished_at = NULL, error = NULL, "
@@ -238,6 +245,10 @@ RUN_ALIAS = f"art://demo/{RUN}/_run/data"
     (RUN_ALIAS, RUN, 1, 1, "artifacts_run_input_binding"),              # a _run alias is bound at (0, 0)
     (STEP_ALIAS, RUN, 0, 0, "artifacts_run_input_binding"),             # a step alias never is
     (STEP_ALIAS, RUN, 1, 0, "artifacts_step_binding"),
+    pytest.param(STEP_ALIAS, RUN, 0, 1, "artifacts_step_binding", marks=pytest.mark.xfail(
+        raises=pytest.fail.Exception, strict=True,
+        reason="open blocker: the frozen 0001 accepts a step alias at (0, 1), §5.3 says revision >= 1 and attempt >= 1; "
+               "the lead amends §5.3 or adds migration 0006, then this case loses its mark")),
 ])
 def test_artifact_alias_rules(seeded, alias, run, revision, attempt, constraint):
     """'artifact alias project must equal project_id', 'artifact alias run must equal run_id', 'artifact _run alias must have

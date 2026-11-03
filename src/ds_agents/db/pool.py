@@ -19,6 +19,8 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 _CONNECTION_DEFAULTS = {
     "connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3}
 
+INVALID_CONNINFO = "<invalid conninfo>"       # what describe() says of a conninfo it will not echo
+
 
 class DbConfigError(RuntimeError):
     """No database is configured: neither the URL variable nor the libpq environment."""
@@ -36,13 +38,25 @@ def conninfo_from_env(var: str = "DSA_DB_ADMIN_URL", env: Mapping[str, str] | No
                         "or set PGHOST (with PGPORT, PGUSER, PGPASSWORD and PGDATABASE) for libpq")
 
 
+def _splits_a_password(conninfo: str) -> bool:
+    """A ``postgres(ql)://`` URL whose userinfo, the text before the last '@' (the doctor's rule), holds a '/' or an '@'. libpq
+    ends the userinfo at the first of them and reads the rest of the password as host, port and database name."""
+    scheme, separator, rest = conninfo.partition("://")
+    userinfo = rest.rpartition("@")[0]
+    return bool(separator) and scheme in ("postgres", "postgresql") and ("/" in userinfo or "@" in userinfo)
+
+
 def describe(conninfo: str) -> str:
     """``user@host:port/dbname`` for messages and logs, never the password; what the conninfo leaves out comes from PG* as it does
-    for libpq ("?" when nowhere). A conninfo libpq cannot parse is not echoed (its error message would repeat the string)."""
+    for libpq ("?" when nowhere). A conninfo libpq cannot parse is not echoed (its error message would repeat the string), nor is
+    a URL whose password holds an unescaped '/' or '@' (libpq would read the rest of it as host, port and database name): both
+    give ``INVALID_CONNINFO``, and a caller that gets it must not connect (the password has to be percent-encoded)."""
+    if _splits_a_password(conninfo):
+        return INVALID_CONNINFO
     try:
         given = conninfo_to_dict(conninfo)
     except psycopg.ProgrammingError:
-        return "<invalid conninfo>"
+        return INVALID_CONNINFO
 
     def part(key: str, variable: str) -> str:
         return str(given.get(key) or os.environ.get(variable) or "?")

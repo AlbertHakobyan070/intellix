@@ -32,7 +32,7 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from ds_agents.db.pool import describe
+from ds_agents.db.pool import INVALID_CONNINFO, describe
 
 CONTAINER = "dsa-test-pg"
 IMAGE = "pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8"
@@ -85,11 +85,13 @@ def write_passfile(directory: Path, host: str, port: str, user: str, password: s
 
 
 def server_from_url(url: str, passdir: Path) -> str:
-    """The admin conninfo for ``DSA_TEST_PG_URL``; a password in it is moved into a passfile."""
-    try:
-        params: dict[str, Any] = conninfo_to_dict(url)
-    except psycopg.ProgrammingError:
-        pytest.fail("DSA_TEST_PG_URL is not a valid PostgreSQL conninfo (not echoed: it may hold a password)", pytrace=False)
+    """The admin conninfo for ``DSA_TEST_PG_URL``; a password in it is moved into a passfile. A URL libpq cannot parse, or whose
+    password holds an unescaped '/' or '@' (libpq would read the rest as host, port and database name, and no passfile would be
+    written), fails the session without being echoed."""
+    if describe(url) == INVALID_CONNINFO:
+        pytest.fail("DSA_TEST_PG_URL is not a valid PostgreSQL conninfo (not echoed: it may hold a password; "
+                    "percent-encode / ? # @ in the password)", pytrace=False)
+    params: dict[str, Any] = conninfo_to_dict(url)
     password = params.pop("password", None)
     if password:
         params["passfile"] = str(write_passfile(

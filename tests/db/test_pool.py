@@ -85,15 +85,38 @@ def test_describe_says_so_for_what_is_unknown():
     assert describe("") == "?@?:?/?"
 
 
+# tests/test_cli_doctor.py's passwords (M0 review #25), unescaped in a URL: libpq ends the userinfo at the first '/' or '@' and
+# reads the rest of the password as host, port and database name ('4321/Xy' and 'ab/cd' as "port/dbname", 'p@ss' as "ss@host")
+SPLIT_PASSWORDS = ("4321/Xy", "ab/cd", "p@ss", "S3cr/et")
+
+
 @pytest.mark.parametrize("conninfo", [
     f"postgresql://u:{PASSWORD}@[::1/db",           # libpq's own error message echoes the whole URI
     f"u:{PASSWORD}@h",
     f"postgresql://u:{PASSWORD}@h/db?bogus",
     f"postgresql://u:{PASSWORD}@h/db?a=%zz",
+    *(f"postgresql://dsa_admin:{pw}@dbhost:5433/postgres" for pw in SPLIT_PASSWORDS),
+    *(f"postgres://dsa_admin:{pw}@dbhost:5433/postgres?sslmode=require" for pw in SPLIT_PASSWORDS),
 ])
 def test_describe_never_raises_and_never_echoes_a_malformed_conninfo(conninfo):
-    text = describe(conninfo)
-    assert PASSWORD not in text and "[::1" not in text and "bogus" not in text
+    assert describe(conninfo) == "<invalid conninfo>"
+
+
+NAMED = "dsa_admin@dbhost:5433/postgres"
+
+
+@pytest.mark.parametrize("conninfo, expected", [
+    ("postgresql://dsa_admin:a?b#c@dbhost:5433/postgres", NAMED),              # libpq takes '?' and '#' as they are
+    ("postgresql://dsa_admin:9999@dbhost:5433/postgres", NAMED),
+    ("postgresql://dsa_admin:p:ss@dbhost:5433/postgres", NAMED),
+    ("postgresql://dsa_admin:ab%2Fcd@dbhost:5433/postgres", NAMED),            # percent-encoded, as the message asks
+    ("postgresql://dsa_admin:p%40ss@dbhost:5433/postgres", NAMED),
+    ("postgresql://dbhost:5433/postgres", "?@dbhost:5433/postgres"),           # no userinfo at all
+    ("host=dbhost port=5433 user=dsa_admin password=ab/cd dbname=postgres", NAMED),
+    ("host=dbhost port=5433 user=dsa_admin password='p@ss w/rd' dbname=postgres", NAMED),
+])
+def test_describe_still_names_what_libpq_reads_correctly(conninfo, expected):
+    assert describe(conninfo) == expected
 
 
 # --- make_pool (no server needed) ---------------------------------------------------------------------------------------

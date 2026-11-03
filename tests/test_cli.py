@@ -13,6 +13,7 @@ import ds_agents
 from ds_agents import cli
 from ds_agents.db import migrate as runner
 from ds_agents.db.migrate import Migration, discover
+from ds_agents.db.pool import describe
 
 PASSWORD = "s3cr3tpw"
 UNREACHABLE = f"postgresql://dsa_admin:{PASSWORD}@127.0.0.1:1/dsa?connect_timeout=2"     # a refused connection takes the timeout
@@ -194,13 +195,37 @@ def test_a_connection_error_through_the_libpq_environment_shows_no_password(monk
     assert code == 1 and out == "" and "dsa_admin@127.0.0.1:1/dsa" in err and PASSWORD not in out + err
 
 
+# tests/test_cli_doctor.py's passwords (M0 review #25), unescaped in a URL: libpq ends the userinfo at the first '/' or '@' and
+# reads the rest of the password as host, port and database name, which its connection error then names
+SPLIT_PASSWORDS = ("4321/Xy", "ab/cd", "p@ss", "S3cr/et")
+NOT_A_URL = "dsa db migrate: DSA_DB_ADMIN_URL is not a valid PostgreSQL URL (percent-encode / ? # @ in the password)\n"
+
+
 @pytest.mark.parametrize("url", [
     f"postgresql://u:{PASSWORD}@[::1/db",             # libpq's own error message echoes the whole URI
     f"postgresql://u:{PASSWORD}@h/db?bogus=1",
     f"u:{PASSWORD}@h",
+    *(f"postgresql://dsa_admin:{pw}@127.0.0.1:1/dsa" for pw in SPLIT_PASSWORDS),
+    *(f"postgres://dsa_admin:{pw}@db.example:5433/postgres?sslmode=require" for pw in SPLIT_PASSWORDS),
 ])
 def test_a_malformed_url_exits_1_without_echoing_any_part_of_it(url, monkeypatch, capsys):
+    """Refused with a fixed message before anything connects: whatever libpq made of the URL would reach its error message."""
+    def connected(*args, **kwargs):
+        pytest.fail("a malformed URL must not be handed to libpq")
+
+    monkeypatch.setattr(runner, "migrate", connected)
     monkeypatch.setenv("DSA_DB_ADMIN_URL", url)
+    assert run(["db", "migrate"], capsys) == (1, "", NOT_A_URL)
+
+
+def test_a_server_error_that_is_no_migration_failure_exits_1_with_its_class_and_text_and_no_conninfo(
+        pg_empty_dsn, monkeypatch, capsys):
+    def divide_by_zero(conninfo, migrations=None):
+        with psycopg.connect(conninfo) as conn:
+            conn.execute("SELECT 1/0")
+
+    monkeypatch.setattr(runner, "migrate", divide_by_zero)
+    monkeypatch.setenv("DSA_DB_ADMIN_URL", pg_empty_dsn)
     code, out, err = run(["db", "migrate"], capsys)
-    assert code == 1 and out == "" and err
-    assert PASSWORD not in out + err and "bogus" not in err and "[::1" not in err
+    assert code == 1 and out == "" and err.endswith(": DivisionByZero (22012): division by zero\n")
+    assert f"database error on {describe(pg_empty_dsn)}: " in err and conninfo_to_dict(pg_empty_dsn)["passfile"] not in err

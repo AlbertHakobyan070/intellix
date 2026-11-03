@@ -125,6 +125,18 @@ def test_a_malformed_url_fails_without_echoing_it(tmp_path):
     assert "DSA_TEST_PG_URL" in str(err.value) and "s3cr3tpw" not in str(err.value)
 
 
+@pytest.mark.parametrize("password", ["4321/Xy", "ab/cd", "p@ss", "S3cr/et"])      # the doctor's review #25 passwords, unescaped
+def test_a_password_that_libpq_would_split_into_host_port_and_dbname_fails_instead_of_leaking(tmp_path, password):
+    # libpq ends the userinfo at the first '/' or '@': the pieces would go into the conninfo (which pytest prints in
+    # tracebacks) and no passfile would be written
+    with pytest.raises(pytest.fail.Exception) as err:
+        pg_support.server_from_url(f"postgresql://svc:{password}@db.example:5555/admin", tmp_path)
+    message = str(err.value)
+    assert err.value.pytrace is False and "DSA_TEST_PG_URL" in message and "percent-encode" in message
+    assert password not in message and "db.example" not in message and "svc" not in message
+    assert list(tmp_path.iterdir()) == []
+
+
 # --- the container, with a fake docker ----------------------------------------------------------------------------------------
 
 
