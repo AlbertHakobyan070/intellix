@@ -680,9 +680,10 @@ class PlanRevision(Frozen):
 
 **Keys.**
 
-- `step_key = sha256(JCS({plan digest, step id, input sha256s, skill and table digests, engines snapshot digest, image digest, seed}))`.
-- The step seed is `int.from_bytes(sha256(f"{seed_root}:{step_id}")[:8])`, passed to numpy, torch and scikit-learn.
-- `call_key = sha256(step_key ‖ attempt ‖ call_seq)`.
+- `step_key = sha256(JCS({step definition, its method choices, pre-registration if confirmatory, data policy, pins, seed, input sha256s, image digest}))`: what the step's outputs depend on, not the plan digest, so carry-over and fork reuse can fire (M1-D25).
+- The step seed is `int.from_bytes(sha256(f"{seed_root}:{step_id}")[:4])` (32-bit, scikit-learn's `random_state` range), passed to numpy, torch and scikit-learn.
+- `call_key = sha256(run_id ‖ step_key ‖ attempt ‖ call_seq)`: the run id keeps two runs of one plan from sharing journal rows (ADR-0011).
+- Exact byte encodings: `docs/contracts/M1.md` §2.5.
 
 ## Compiler and validator
 

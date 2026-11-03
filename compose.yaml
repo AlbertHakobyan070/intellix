@@ -9,9 +9,35 @@ services:
       POSTGRES_USER: dsa_admin
       POSTGRES_PASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
     volumes: [dsa_pg:/var/lib/postgresql/data]
-    ports: ["127.0.0.1:55432:5432"]
-    healthcheck: {test: ["CMD-SHELL", "pg_isready -U dsa_admin -d dsa"], interval: 10s, retries: 30}
+    # DSA_PG_PORT lets an isolated check project use another port (docs/contracts/M1.md §12)
+    ports: ["127.0.0.1:${DSA_PG_PORT:-55432}:5432"]
+    # over TCP, not the socket: the image's temporary first-start server answers only the local socket, so a socket check can
+    # pass before the real server listens and `migrate` then fails to connect
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U dsa_admin -d dsa"], interval: 10s, retries: 30}
     networks: [dsa_core]
+  # Run with `docker compose run --rm migrate`, which returns the container's exit code; `up` returns 0 even when it fails.
+  # Reaches postgres by its service name: the host-side DSA_DB_ADMIN_URL does not (docs/contracts/M1.md §10.3, M1-D18).
+  # The tag dsa/core:dev is the owner's; a session's checks set DSA_VERSION=m1-check (M1-D31).
+  migrate:
+    image: dsa/core:${DSA_VERSION:-dev}
+    build: {context: ., dockerfile: images/core/Dockerfile}
+    command: ["dsa", "db", "migrate"]
+    restart: "no"
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: dsa_admin
+      PGDATABASE: dsa
+      PGPASSWORD: "${DSA_PG_ADMIN_PASSWORD:?}"
+      PGAPPNAME: dsa-migrate
+    depends_on: {postgres: {condition: service_healthy}}
+    networks: [dsa_core]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   dsa_pg:
 networks:

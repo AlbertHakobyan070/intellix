@@ -1,0 +1,52 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "number",
+        "fact",
+        "method",
+        "interpretation"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "sources": {
+      "default": [],
+      "items": {
+        "pattern": "^(?:art://[a-z0-9][a-z0-9-]{1,39}/(?:run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*|sha256/[0-9a-f]{64})(?:#.*)?|evidence:[0-9a-f]{64}:.+)$",
+        "type": "string"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Value"
+    }
+  },
+  "required": [
+    "id",
+    "text",
+    "kind"
+  ],
+  "title": "Claim",
+  "type": "object"
+}
