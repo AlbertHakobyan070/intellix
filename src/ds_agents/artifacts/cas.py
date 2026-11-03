@@ -5,14 +5,19 @@ Contract:
   never deleted in M1; the same bytes under any number of aliases are one blob.
 - A write goes to a temporary file in the blob's own directory (``<hex>.tmp-<random>``), is flushed and ``fsync``-ed, then
   ``os.link``-ed to the final name: a ``FileExistsError`` means the same bytes are already stored. The temporary file is then
-  removed, the final file made read-only (by the writer whose link won: on NTFS the attribute belongs to the file, so a loser
-  would make the winner's temporary name undeletable) and, where a directory can be opened, the directory ``fsync``-ed, so a
-  committed journal row never outlives its blob after a power loss. Not ``os.replace``: on NTFS it fails over a read-only final
-  file, on ext4 it would silently replace a stored blob. A crash leaves at most a temporary file, never a partial blob.
+  removed, the final file made read-only and, where a directory can be opened, the directory ``fsync``-ed, so a committed
+  journal row never outlives its blob after a power loss. The chmod belongs to the writer whose link won; on POSIX every writer
+  that finds the blob stored also does it when the blob is still writable, so a writer that died between its link and its chmod
+  (or a chmod lost with the power) leaves nothing writable for good. On NTFS the attribute belongs to the file, so a loser's
+  chmod would make the winner's temporary name undeletable. Not ``os.replace``: on NTFS it fails over a read-only final file, on
+  ext4 it would silently replace a stored blob. A crash leaves at most a temporary file, never a partial blob.
 - ``put_file`` copies (never moves) and only from regular files: a source that is a link, lies under one or is not a regular file
   is an ``UnsafeSource`` (a link to ``/proc/self/environ`` would copy the orchestrator's environment into the CAS). The file is
   opened with ``O_NOFOLLOW`` where the platform has it, hashed, then copied from the same open file while hashing again, so a
-  source that changes in between is refused instead of stored under the wrong name.
+  source that changes in between is refused instead of stored under the wrong name. ``O_NOFOLLOW`` covers only the last path
+  component, and the realpath check runs before the open, so on Linux the open file's own path (``/proc/self/fd/<fd>``) must also
+  be the checked path: a directory above the file swapped for a link in between is refused, and so is a ``/proc`` that cannot be
+  read. (Windows has no such query; the CAS and the lake only run in the Linux container, section 4.)
 - File I/O runs through ``asyncio.to_thread``. A sha256 that is not 64 lower-case hex digits is a ``ValueError`` before it can
   become a path. ``LocalCas`` refuses a root inside a synced folder.
 
@@ -27,6 +32,7 @@ import os
 import re
 import secrets
 import stat
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -110,7 +116,8 @@ def open_source(src: Path | str) -> BinaryIO:
     """``src`` opened for reading, if it is a regular file that is neither a link nor under one; else ``UnsafeSource``.
 
     A missing file is a ``FileNotFoundError``. ``O_NONBLOCK`` keeps a FIFO swapped in after the checks from blocking the open;
-    the final ``fstat`` then refuses it."""
+    the final ``fstat`` then refuses it. On Linux the open file must also live at the checked path: ``O_NOFOLLOW`` does not stop
+    a directory above the file from being swapped for a link after the realpath check."""
     path = os.fspath(src)
     if os.path.normcase(os.path.realpath(path)) != os.path.normcase(os.path.abspath(path)):
         raise UnsafeSource(path, "it is a link or lies under one")
@@ -125,6 +132,13 @@ def open_source(src: Path | str) -> BinaryIO:
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise UnsafeSource(path, "it is not a regular file")
+        if sys.platform.startswith("linux"):
+            try:
+                opened = os.readlink(f"/proc/self/fd/{fd}")
+            except OSError as error:                                  # no /proc: refuse, do not trust the earlier checks
+                raise UnsafeSource(path, f"cannot tell where the open file lives ({error})") from error
+            if opened != os.path.abspath(path):
+                raise UnsafeSource(path, "it is a link or lies under one")
         return os.fdopen(fd, "rb")
     except BaseException:
         os.close(fd)
@@ -203,12 +217,14 @@ class LocalCas:
         return data
 
     def _store(self, digest: str, write: Callable[[BinaryIO], object]) -> None:
-        """Make the blob ``digest`` exist, durably, filling a temporary file with ``write``; touch nothing already stored."""
+        """Make the blob ``digest`` exist, durably and read-only, filling a temporary file with ``write``.
+
+        A stored blob is never rewritten; at most it is made read-only."""
         final = self.path(digest)
+        linked = False
         if not final.is_file():
             final.parent.mkdir(parents=True, exist_ok=True)
             tmp = final.with_name(f"{digest}.tmp-{secrets.token_hex(8)}")
-            linked = False
             try:
                 with open(tmp, "xb") as out:
                     write(out)
@@ -221,6 +237,9 @@ class LocalCas:
                     pass                      # a concurrent writer stored the same bytes first
             finally:
                 tmp.unlink(missing_ok=True)
-            if linked:                        # only the writer that linked: on NTFS the read-only attribute belongs to the file,
-                os.chmod(final, 0o444)        # so a loser's chmod would make the winner's temporary name undeletable
+        # The writer that linked makes it read-only. On POSIX so does any writer that finds it writable (the one that linked
+        # may have died first); on NTFS the attribute belongs to the file, so a loser's chmod would make the winner's temporary
+        # name undeletable.
+        if linked or (os.name == "posix" and final.stat().st_mode & 0o222):
+            os.chmod(final, 0o444)
         _fsync_dir(final.parent)

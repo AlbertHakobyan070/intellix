@@ -58,6 +58,24 @@ def lake_args(run: str, location: str, *, name: str = "events", **override) -> d
     return arguments
 
 
+def swap_for_link_during_lstat(monkeypatch, src: Path, directory: Path, target: Path) -> list[bool]:
+    """When `os.lstat` first looks at `src`, replace `directory` (a parent of `src`) by a link to `target`: where a rename loop in
+    a step's sandbox lands, after the parents were found to be real directories and before `open_source` opens the file
+    (docs/contracts/M1.md §6.2). The returned list is empty until the swap has happened."""
+    real_lstat = os.lstat
+    swapped: list[bool] = []
+
+    def lstat(path, *args, **kwargs):
+        if os.fspath(path) == str(src) and not swapped:
+            swapped.append(True)
+            directory.rename(directory.with_name(directory.name + ".moved"))
+            os.symlink(target, directory, target_is_directory=True)
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    return swapped
+
+
 def make_link(link: Path, target: Path) -> None:
     """A symbolic link at `link` to `target`. On Windows without the privilege a directory gets a junction (which `realpath`
     resolves like a link) and a file skips the test: the Linux runs (CI, the image) cover file links."""

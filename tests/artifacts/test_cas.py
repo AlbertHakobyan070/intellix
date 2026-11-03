@@ -17,7 +17,7 @@ import pytest
 
 from ds_agents.artifacts import cas as cas_module
 from ds_agents.artifacts.cas import BlobCorrupt, BlobNotFound, BlobStore, LocalCas, SyncedFolderError, UnsafeSource
-from tests.artifacts.support import make_link, sha
+from tests.artifacts.support import make_link, sha, swap_for_link_during_lstat
 
 
 def stored_files(cas: LocalCas) -> list[Path]:
@@ -165,6 +165,43 @@ async def test_a_crash_leaves_at_most_a_temporary_file_never_a_partial_blob(cas,
     assert await cas.get_bytes(digest) == data
 
 
+POSIX_CHMOD = pytest.mark.skipif(os.name != "posix", reason="on NTFS only the writer that linked may chmod")
+
+
+@POSIX_CHMOD
+async def test_a_blob_left_writable_by_a_crash_between_link_and_chmod_is_made_read_only_by_the_next_put(cas, monkeypatch):
+    data = b"write-once bytes"
+    digest = sha(data)
+
+    def killed(*args, **kwargs):
+        raise OSError("killed between os.link and os.chmod")
+
+    with monkeypatch.context() as crash:
+        crash.setattr(os, "chmod", killed)
+        with pytest.raises(OSError, match="killed"):
+            await cas.put_bytes(data)
+    assert cas.path(digest).stat().st_mode & 0o222              # the blob is stored, and writable: the retry will not rewrite it
+    assert await cas.put_bytes(data) == digest                  # but the retry finds it and finishes the job
+    assert not cas.path(digest).stat().st_mode & 0o222
+    assert stored_files(cas) == [cas.path(digest)]
+
+
+@POSIX_CHMOD
+async def test_a_writer_that_loses_the_link_to_a_writer_that_died_makes_the_blob_read_only(cas, monkeypatch):
+    data = b"x" * 300
+    digest = sha(data)
+    real_link = os.link
+
+    def rival_got_there_first(src, dst):
+        Path(dst).write_bytes(data)                             # the rival linked the same bytes and died before its chmod
+        return real_link(src, dst)                              # FileExistsError for this writer
+
+    monkeypatch.setattr(os, "link", rival_got_there_first)
+    assert await cas.put_bytes(data) == digest
+    assert not cas.path(digest).stat().st_mode & 0o222          # nobody else will come back for it
+    assert stored_files(cas) == [cas.path(digest)]              # and this writer's temporary file is gone
+
+
 async def test_the_same_bytes_from_two_threads_make_one_blob(cas, monkeypatch):
     barrier = threading.Barrier(2, timeout=30)
     real_link = os.link
@@ -268,6 +305,39 @@ async def test_the_open_does_not_block_on_a_fifo_swapped_in_after_the_checks(cas
     monkeypatch.setattr(os, "lstat", lambda p, **kw: real_lstat(plain) if os.fspath(p) == str(fifo) else real_lstat(p, **kw))
     with pytest.raises(UnsafeSource, match="regular"):                           # the final fstat catches what lstat missed
         await asyncio.wait_for(cas.put_file(fifo), timeout=20)
+    assert stored_files(cas) == []
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc/self/fd")
+async def test_a_parent_directory_swapped_for_a_link_after_the_checks_is_refused(cas, tmp_path, monkeypatch):
+    """O_NOFOLLOW covers only the last component: a step's sandbox that swaps a directory above the file for a link between the
+    checks and the open would otherwise get the orchestrator to copy a file of its choosing (/proc/self/environ) into the CAS."""
+    step = tmp_path / "work" / "s1"
+    step.mkdir(parents=True)
+    src = step / "environ"                                                       # an output named like /proc/self/environ
+    src.write_bytes(b"what the step wrote")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "environ").write_bytes(b"PROVIDER_KEY=sk-not-a-real-key")
+    swapped = swap_for_link_during_lstat(monkeypatch, src, step, elsewhere)
+    with pytest.raises(UnsafeSource, match="link"):
+        await cas.put_file(src)
+    assert swapped and step.is_symlink()                                         # the race did happen
+    assert stored_files(cas) == []                                               # and nothing from behind the link was stored
+    assert not await cas.has(sha(b"PROVIDER_KEY=sk-not-a-real-key"))
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc/self/fd")
+async def test_an_unreadable_proc_refuses_the_source_instead_of_trusting_the_checks(cas, tmp_path, monkeypatch):
+    src = tmp_path / "out.bin"
+    src.write_bytes(b"data")
+
+    def no_proc(path, *args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", path)
+
+    monkeypatch.setattr(os, "readlink", no_proc)
+    with pytest.raises(UnsafeSource, match="cannot tell"):                       # not a FileNotFoundError (a missing source)
+        await cas.put_file(src)
     assert stored_files(cas) == []
 
 

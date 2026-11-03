@@ -14,7 +14,10 @@ Contract:
   the sha256, the ``ArtifactKind``, the storage, the size, and the binding (``(0, 0)`` for ``_run``, both at least 1 otherwise;
   the table's CHECKs alone let a step output through at revision 0).
 - Every function takes the caller's connection and runs inside the caller's (fenced) transaction. Nothing here commits.
-  The upsert leaves ``checks_passed`` and ``published_path`` as the previous binding had them; their writers overwrite them.
+  OPEN (raised to the architect): the contract's upsert leaves ``checks_passed`` and ``published_path`` as the replaced bytes
+  had them, so an alias moved to new bytes keeps their check results and published path until their writers (M3, M4) overwrite
+  them. Section 6.3 needs ``checks_passed = '{}', published_path = NULL`` in its DO UPDATE SET; the strict-xfail test
+  ``test_a_forward_rebind_does_not_inherit_...`` in tests/artifacts/test_registry.py states the intended behaviour.
 """
 from __future__ import annotations
 
