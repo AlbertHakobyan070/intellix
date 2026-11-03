@@ -20,6 +20,13 @@ Contract:
     (``registry.price_for`` is None: the attempt counts whether it failed or not), the committed ``llm_usd`` is
     ``max(sum, reserved llm_usd)`` and ``estimated`` is True (TRD Budgets: an unknown price commits an estimate, flagged).
     A call with no record commits zero USD and no usage.
+  - What a record holds can never stop the ledger commit: a hook that raises rolls its phase back, which leaves the completed,
+    paid call ``issued`` for the next invocation to re-issue and pay for again. A large record, and one with a NUL character
+    (RFC 8785 accepts U+0000, PostgreSQL refuses it), is offloaded by ``append_event``. A record with no canonical JSON form
+    (an integer beyond 2**53 - 1, a lone surrogate, NaN, a non-JSON type: a driver copies the provider's data unchecked) is
+    appended with each top-level value at fault replaced by a marker that says why (``{"unstorable": why}`` for ``extra``, the
+    text ``unstorable: why`` for a plain field) and the rest kept: the event is the declaration of the loss. The served model
+    name, which the summary and the ledger row hold as text, has a NUL or a lone surrogate replaced by ``?``.
 """
 from __future__ import annotations
 
@@ -27,10 +34,12 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ds_agents.engines import registry
 from ds_agents.events.append import SUMMARY_LIMIT, append_event
+from ds_agents.plan.canonical import CanonicalizationError, jcs
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -89,9 +98,13 @@ class LedgerEventHooks:
     async def _settle(self, conn: AsyncConnection | None, spec: CallSpec, issue: int) -> None:
         records = self.collector.drain()
         for rec in records:
+            append = partial(append_event, conn, spec.run_id, "llm.call", actor="system", step_id=spec.step_id,
+                             attempt=spec.attempt, call_seq=spec.call_seq, summary=_summary(rec), blobs=self.blobs)
             data = {**rec.model_dump(), "call_key": spec.call_key, "issue": issue}
-            await append_event(conn, spec.run_id, "llm.call", actor="system", data=data, step_id=spec.step_id,
-                               attempt=spec.attempt, call_seq=spec.call_seq, summary=_summary(rec), blobs=self.blobs)
+            try:
+                await append(data=data)
+            except CanonicalizationError:               # raised before any SQL, so the transaction is intact
+                await append(data=_storable(data))
         spent = sum((Decimal(str(rec.usd)) for rec in records), Decimal(0))
         unpriced = any(registry.price_for(rec.provider, _model(rec)) is None for rec in records)
         actual = {"llm_usd": max(spent, Decimal(str(self.estimate.get("llm_usd", 0)))) if unpriced else spent}
@@ -105,8 +118,24 @@ class LedgerEventHooks:
 
 
 def _model(rec: CallRecord) -> str:
-    """The model the attempt was priced by (``ds_agents.llm`` prices the served model, else the requested one)."""
-    return rec.served_model or rec.requested_model
+    """The model the attempt was priced by (``ds_agents.llm`` prices the served model, else the requested one), fit for a
+    ``text`` value: the served name is the provider's, and PostgreSQL text holds no NUL and UTF-8 no lone surrogate (each
+    becomes ``?``)."""
+    return (rec.served_model or rec.requested_model).encode("utf-8", "replace").decode("utf-8").replace("\x00", "?")
+
+
+def _storable(data: dict[str, Json]) -> dict[str, Json]:
+    """``data`` with each top-level value that has no canonical JSON form replaced by a marker that says why; the rest is kept.
+    ponytail: the whole value goes, not only the part at fault; replace per entry if drivers return such values routinely."""
+    out: dict[str, Json] = {}
+    for name, value in data.items():
+        try:
+            jcs(value)
+        except CanonicalizationError as error:
+            why = str(error)[:200]
+            value = {"unstorable": why} if isinstance(value, dict) else f"unstorable: {why}"
+        out[name] = value
+    return out
 
 
 def _summary(rec: CallRecord) -> str:

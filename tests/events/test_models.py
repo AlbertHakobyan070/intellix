@@ -2,8 +2,9 @@
 Schemas (§3.4).
 
 Each file `contracts/schemas/event_<kind with "." as "_">.v1.json` is the model's own schema serialised as in §2.7:
-`json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=True) + "\\n"`. This test regenerates them and compares bytes;
-`DSA_WRITE_SCHEMAS=1` rewrites the files instead."""
+`json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=True) + "\\n"`. `EventRow` (§8.4, the frozen model of the
+`core.events` columns that `follow` and the JSONL mirror expose) has `event_row.v1.json` by the same rule. This test
+regenerates them and compares bytes; `DSA_WRITE_SCHEMAS=1` rewrites the files instead."""
 import dataclasses
 import json
 import os
@@ -13,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from ds_agents.events.kinds import load_event_kinds
+from ds_agents.events.listen import EventRow
 from ds_agents.events.models import (
     EVENT_MODELS,
     ArtifactRegistered,
@@ -47,6 +49,10 @@ KINDS = list(VALID)
 
 def schema_file(kind: str) -> Path:
     return SCHEMAS / f"event_{kind.replace('.', '_')}.v1.json"
+
+
+# every model with a schema file here: the data of each kind, and the row of the event stream
+SCHEMA_MODELS = {**{schema_file(kind): EVENT_MODELS[kind] for kind in KINDS}, SCHEMAS / "event_row.v1.json": EventRow}
 
 
 def serialise(schema: dict) -> bytes:
@@ -143,9 +149,9 @@ def test_a_model_is_frozen():
 # --- the JSON Schemas -----------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_schema_file_is_the_generated_one(kind):
-    path, expected = schema_file(kind), serialise(EVENT_MODELS[kind].model_json_schema())
+@pytest.mark.parametrize("path", SCHEMA_MODELS, ids=lambda path: path.name)
+def test_schema_file_is_the_generated_one(path):
+    expected = serialise(SCHEMA_MODELS[path].model_json_schema())
     if os.environ.get("DSA_WRITE_SCHEMAS") == "1":
         path.write_bytes(expected)
     assert path.is_file(), f"{path} is missing; run with DSA_WRITE_SCHEMAS=1"
@@ -154,12 +160,19 @@ def test_schema_file_is_the_generated_one(kind):
 
 
 def test_no_other_event_schema_file_exists():
-    assert {p.name for p in SCHEMAS.glob("event_*.v1.json")} == {schema_file(kind).name for kind in KINDS}
+    assert {p.name for p in SCHEMAS.glob("event_*.v1.json")} == {path.name for path in SCHEMA_MODELS}
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_the_schemas_forbid_extra_properties_hold_no_non_ascii_text_and_end_with_one_newline(kind):
-    schema = EVENT_MODELS[kind].model_json_schema()
+def test_the_event_row_schema_describes_every_column_of_the_stream():
+    schema = EventRow.model_json_schema()
+    assert set(schema["required"]) == set(schema["properties"]) == set(EventRow.model_fields)
+    assert schema["properties"]["ts"]["format"] == "date-time"
+    assert schema["properties"]["level"]["enum"] == ["debug", "info", "warn", "error"]
+
+
+@pytest.mark.parametrize("path", SCHEMA_MODELS, ids=lambda path: path.name)
+def test_the_schemas_forbid_extra_properties_hold_no_non_ascii_text_and_end_with_one_newline(path):
+    schema = SCHEMA_MODELS[path].model_json_schema()
     assert schema["additionalProperties"] is False and set(schema["required"]) <= set(schema["properties"])
     data = serialise(schema)
     assert data.endswith(b"}\n") and not data.endswith(b"\n\n") and b"\r" not in data

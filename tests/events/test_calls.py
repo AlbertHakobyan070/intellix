@@ -1,6 +1,7 @@
 """`CallCollector` and `LedgerEventHooks` (docs/contracts/M1.md §8.5): the observer is thread-safe and never raises; the hooks
 reserve at issue, release a lost issue at re-issue, and at commit or error append one `llm.call` event per record and commit
 the ledger."""
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -10,6 +11,7 @@ import pytest
 from ds_agents.budget import CapExceeded, PgLedger
 from ds_agents.engines import registry
 from ds_agents.events.calls import CallCollector, LedgerEventHooks
+from ds_agents.events.models import LlmCall
 from ds_agents.plan.canonical import jcs
 from tests.events.support import STEP, event_rows, ledger_rows, open_reservations, record, seed_run, spec
 
@@ -275,6 +277,79 @@ async def test_a_summary_is_never_longer_than_the_event_allows(pg_conn, run, blo
     await settled(pg_conn, hooks_with(blobs, rec), s)
     [event] = await event_rows(pg_conn, run, "llm.call")
     assert len(event.summary) <= 140
+
+
+# --- a record the database or canonical JSON cannot store must not stop the ledger commit -------------------------------------
+# Phase (c) and (c') roll back when a hook raises, which leaves the completed, paid call `issued` to be re-issued and paid again.
+
+NUL_IN = {
+    "extra": {"extra": {"sources": [{"label": "scan\x00.pdf"}]}},
+    "extra key": {"extra": {"sources": {"la\x00bel": 1}}},
+    "error": {"ok": False, "error": "the reply held\x00a NUL", "usd": 0.0},
+    "routed_via": {"routed_via": "gate\x00way"},
+    "item": {"item": "doc\x00.pdf"},
+    "served_model": {"served_model": "m\x00x"},
+}
+
+
+@pytest.mark.parametrize("fields", NUL_IN.values(), ids=NUL_IN)
+@pytest.mark.parametrize("phase", ["commit", "error"])
+async def test_a_record_with_a_nul_character_is_offloaded_so_the_call_still_commits(pg_conn, run, blobs, fields, phase):
+    """jsonb refuses U+0000 (22P05) inside the fenced transaction; so does `text`, where a summary and the ledger's model go."""
+    s, rec = spec(run), record(**fields)
+    await settled(pg_conn, hooks_with(blobs, rec), s, phase=phase)
+    [event] = await event_rows(pg_conn, run, "llm.call")
+    assert set(event.data) == {"$blob", "bytes", "keys"} and "\x00" not in event.summary
+    assert json.loads(await blobs.get_bytes(event.data["$blob"].removeprefix("sha256:"))) == {
+        **rec.model_dump(), "call_key": s.call_key, "issue": 1}                              # the whole record, NUL included
+    rows = await ledger_rows(pg_conn, s.call_key)
+    assert commits(rows)["llm_calls"].qty == D(1) and await open_reservations(pg_conn) == []
+    assert all("\x00" not in row.model for row in rows if row.model is not None)
+
+
+UNSTORABLE_EXTRA = {
+    "an integer beyond 2**53 - 1": {"retrieval": {"index_id": 2**63 - 1}},
+    "a lone surrogate": {"sources": [{"label": "broken\ud800"}]},
+    "NaN": {"score": float("nan")},
+    "a non-JSON type": {"raw": b"bytes"},
+    "a non-str key": {1: "one"},
+}
+
+
+@pytest.mark.parametrize("extra", UNSTORABLE_EXTRA.values(), ids=UNSTORABLE_EXTRA)
+@pytest.mark.parametrize("phase", ["commit", "error"])
+async def test_a_record_with_no_canonical_json_form_is_stored_with_a_marker_so_the_call_still_commits(
+        pg_conn, run, blobs, extra, phase):
+    """`extra` is what a driver copies from a provider, unchecked: its unstorable part is replaced and the event says so."""
+    s, rec = spec(run), record(extra=extra)
+    await settled(pg_conn, hooks_with(blobs, rec), s, phase=phase)
+    [event] = await event_rows(pg_conn, run, "llm.call")
+    assert set(event.data["extra"]) == {"unstorable"} and event.data["extra"]["unstorable"]
+    assert {k: v for k, v in event.data.items() if k != "extra"} == {
+        k: v for k, v in {**rec.model_dump(), "call_key": s.call_key, "issue": 1}.items() if k != "extra"}
+    LlmCall.model_validate(event.data)                                                       # still a well-formed llm.call
+    done = commits(await ledger_rows(pg_conn, s.call_key))
+    assert (done["llm_usd"].qty, done["llm_calls"].qty) == (D("0.003"), D(1)) and await open_reservations(pg_conn) == []
+
+
+@pytest.mark.parametrize("fields", [{"ok": False, "error": "the reply broke\ud800", "usd": 0.0}, {"routed_via": "gate\ud800way"},
+                                    {"served_model": "m\ud800x"}], ids=["error", "routed_via", "served_model"])
+async def test_a_plain_field_with_no_canonical_json_form_is_marked_and_the_rest_is_kept(pg_conn, run, blobs, fields):
+    s, rec = spec(run), record(extra={"sources": [{"label": "kept"}]}, **fields)
+    await settled(pg_conn, hooks_with(blobs, rec), s)
+    [event] = await event_rows(pg_conn, run, "llm.call")
+    [name] = fields.keys() & {"error", "routed_via", "served_model"}
+    assert event.data[name].startswith("unstorable") and "\ud800" not in event.data[name]
+    assert event.data["extra"] == {"sources": [{"label": "kept"}]} and event.data["role"] == rec.role
+    assert "\ud800" not in event.summary
+    rows = await ledger_rows(pg_conn, s.call_key)
+    assert commits(rows)["llm_calls"].qty == D(1) and all("\ud800" not in row.model for row in rows if row.model is not None)
+
+
+async def test_the_marker_names_what_could_not_be_stored(pg_conn, run, blobs):
+    await settled(pg_conn, hooks_with(blobs, record(extra={"retrieval": {"index_id": 2**63 - 1}})), spec(run))
+    [event] = await event_rows(pg_conn, run, "llm.call")
+    assert "9223372036854775807" in event.data["extra"]["unstorable"]
 
 
 # --- on_reissue -----------------------------------------------------------------------------------------------------------------

@@ -11,7 +11,8 @@ Contract:
   before the transaction holding N commits or rolls back (a rollback gives N out again). Whatever is visible is a prefix of
   the sequence.
 - ``EventRow`` is a frozen model of the ``core.events`` columns; ``read_events`` is the one query that ``follow`` and the JSONL
-  mirror both read the table with.
+  mirror both read the table with. Its JSON Schema is ``contracts/schemas/event_row.v1.json`` (ADR-0007: the row is what leaves
+  the process; ``tests/events/test_models.py`` regenerates it and compares bytes).
 """
 from __future__ import annotations
 

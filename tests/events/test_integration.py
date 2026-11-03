@@ -4,6 +4,7 @@ call in a worker thread feeds the collector, the blob store is the real `LocalCa
 Phase (a) reserves, phase (c) appends `llm.call` and commits the ledger, and a second invocation adds neither a ledger row nor
 an event. A lost issue is released when the call is re-issued; a refused reservation leaves no journal row."""
 import asyncio
+from contextlib import nullcontext
 from decimal import Decimal
 
 import pytest
@@ -12,7 +13,7 @@ from ds_agents import llm
 from ds_agents.artifacts.cas import LocalCas
 from ds_agents.budget import CapExceeded, PgLedger
 from ds_agents.engine.substrate import RecordedCallError
-from ds_agents.engines.drivers.base import DriverError
+from ds_agents.engines.drivers.base import DriverError, DriverResponse, usage
 from ds_agents.events.calls import CallCollector, LedgerEventHooks
 from ds_agents.events.models import EVENT_MODELS
 from tests.events.support import STEP, ScriptedDriver, spec
@@ -192,13 +193,15 @@ async def test_a_refused_reservation_leaves_no_journal_row_and_never_runs_the_th
     assert [kind for kind, _, _ in await cluster.events(run)] == ["step.started"]
 
 
-async def test_a_large_call_record_is_offloaded_to_the_cas_and_the_call_still_commits(cluster, blob_store, snapshot, driver):
-    from ds_agents.engines.drivers.base import DriverResponse, usage
+def grounded(**extra) -> DriverResponse:
+    """A reply whose `extra` the driver copied from the provider unchanged (the Noetrix driver does so for its sources)."""
+    return DriverResponse(text="grounded", served_model="m1", routed_via="", finish_reason="stop",
+                          usage=usage(prompt=1000, completion=100), headers={}, raw=None, extra=extra)
 
+
+async def test_a_large_call_record_is_offloaded_to_the_cas_and_the_call_still_commits(cluster, blob_store, snapshot, driver):
     sources = [{"title": "t" * 100, "url": "https://example.invalid/" + "u" * 100} for _ in range(60)]
-    driver({("p1", "m1"): [DriverResponse(text="grounded", served_model="m1", routed_via="", finish_reason="stop",
-                                          usage=usage(prompt=1000, completion=100), headers={}, raw=None,
-                                          extra={"sources": sources})]})
+    driver({("p1", "m1"): [grounded(sources=sources)]})
     run, sub = await cluster.started_run()
     s, collector = spec(run), CallCollector()
     assert await sub.durable_call(s, FacadeThunk(snapshot, collector, run), hooks=hooks_for(blob_store, collector)) == {
@@ -208,3 +211,34 @@ async def test_a_large_call_record_is_offloaded_to_the_cas_and_the_call_still_co
     stored = await blob_store.get_bytes(stub["$blob"].removeprefix("sha256:"))
     assert len(stored) == stub["bytes"] > 8192 and b"example.invalid" in stored
     assert await cluster.sql("SELECT status FROM core.journal WHERE call_key = %s", (s.call_key,)) == [("ok",)]
+
+
+@pytest.mark.parametrize("extra", [{"sources": [{"label": "scan\x00.pdf"}]}, {"retrieval": {"index_id": 2**63 - 1}},
+                                   {"sources": [{"label": "broken\ud800"}]}],
+                         ids=["a NUL character", "an integer beyond 2**53 - 1", "a lone surrogate"])
+@pytest.mark.parametrize("after", [None, RuntimeError("the step broke")], ids=["thunk returns", "thunk raises"])
+async def test_a_record_the_event_log_cannot_store_as_it_is_never_leaves_a_paid_call_issued(
+        cluster, blob_store, snapshot, driver, extra, after):
+    """Phase (c) and (c') roll back when a hook raises: the call would stay `issued`, be re-issued by every later invocation, and
+    be paid for again each time while the ledger commits nothing."""
+    scripted = driver({("p1", "m1"): [grounded(**extra)]})
+    run, sub = await cluster.started_run()
+    s, collector = spec(run), CallCollector()
+    thunk = FacadeThunk(snapshot, collector, run, after=after)
+    with nullcontext() if after is None else pytest.raises(RuntimeError, match="the step broke"):
+        await sub.durable_call(s, thunk, hooks=hooks_for(blob_store, collector))
+
+    journal = await cluster.sql("SELECT status, issue_count FROM core.journal WHERE call_key = %s", (s.call_key,))
+    assert journal == [("ok" if after is None else "error", 1)]
+    commit = {kind: qty for _, kind, phase, qty, *_ in await cluster.sql(LEDGER, (s.call_key,)) if phase == "commit"}
+    assert commit == {"llm_usd": D("0.003"), "llm_calls": D(1)}
+    assert await cluster.sql("SELECT count(*) FROM core.ledger_open") == [(0,)]
+    assert len(await cluster.events(run, "llm.call")) == 1
+    assert "call.reissued_uncommitted" not in [kind for kind, _, _ in await cluster.events(run)]
+
+    # asked again: the recorded outcome, no thunk, no provider call, no ledger row, no event
+    before = await counts(cluster)
+    again = FacadeThunk(snapshot, CallCollector(), run)
+    with nullcontext() if after is None else pytest.raises(RecordedCallError):
+        await sub.durable_call(s, again, hooks=hooks_for(blob_store, CallCollector()))
+    assert again.n == 0 and thunk.n == 1 and scripted.calls == [("p1", "m1")] and await counts(cluster) == before

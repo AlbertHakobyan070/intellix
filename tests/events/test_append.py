@@ -1,12 +1,14 @@
 """`append_event` (docs/contracts/M1.md §8.2): refusals come before any SQL, a summary is never truncated, data over 8192
 canonical bytes is offloaded to the blob store (or refused without one), and the event is appended in the caller's
 transaction."""
+import itertools
 import json
 
 import psycopg
 import pytest
 
 from ds_agents.events.append import (
+    _NUL,
     EventError,
     EventSummaryTooLong,
     EventTooLarge,
@@ -75,6 +77,40 @@ async def test_data_that_has_no_canonical_form_raises_before_any_sql():
     with pytest.raises(CanonicalizationError):
         await append_event(conn, RUN, "step.progress", actor="system", data={"x": float("nan")})
     assert conn.sent == []
+
+
+@pytest.mark.parametrize(
+    "cost", [{"usd": float("nan")}, {"usd": float("inf")}, {"n": 2**60}, {"t": "\ud800"}, {1: 2}, {"b": b"x"}],
+    ids=["NaN", "infinity", "int beyond 2**53", "lone surrogate", "non-str key", "non-JSON type"])
+async def test_a_cost_that_has_no_canonical_form_raises_before_any_sql(cost):
+    """The database refuses NaN in a jsonb column and aborts the caller's transaction: the cost is checked like the data."""
+    conn = NoSql()
+    with pytest.raises(CanonicalizationError):
+        await append_event(conn, RUN, "step.progress", actor="system", cost=cost)
+    assert conn.sent == []
+
+
+async def test_a_cost_with_a_nul_character_raises_before_any_sql():
+    conn = NoSql()
+    with pytest.raises(EventError, match="NUL"):
+        await append_event(conn, RUN, "step.progress", actor="system", cost={"note": "a\x00b"})
+    assert conn.sent == []
+
+
+async def test_data_with_a_nul_character_and_no_blob_store_raises_before_any_sql():
+    """PostgreSQL's jsonb refuses U+0000 (22P05) and the failed statement would abort the caller's transaction."""
+    conn = NoSql()
+    with pytest.raises(EventError, match="NUL") as refused:
+        await append_event(conn, RUN, "step.progress", actor="system", data={"note": "scan\x00.pdf"})
+    assert not isinstance(refused.value, EventTooLarge) and conn.sent == []
+
+
+async def test_a_nul_character_in_a_top_level_key_raises_before_any_sql_even_with_a_blob_store(blobs):
+    """The stub of an offloaded event lists the top-level keys, so a NUL there would reach the database after all."""
+    conn = NoSql()
+    with pytest.raises(EventError, match="key"):
+        await append_event(conn, RUN, "step.progress", actor="system", data={"a\x00": 1}, blobs=blobs)
+    assert conn.sent == [] and blobs.puts == 0
 
 
 # --- appending ------------------------------------------------------------------------------------------------------------------
@@ -175,3 +211,48 @@ async def test_the_stub_is_small_and_names_every_top_level_key(pg_conn, run, blo
     await append_event(pg_conn, run, "step.progress", actor="system", data=data, blobs=blobs)
     stub = (await event_rows(pg_conn, run))[0].data
     assert set(stub) == {"$blob", "bytes", "keys"} and len(jcs(stub)) < 400 and stub["keys"] == sorted(data)
+
+
+# --- what PostgreSQL cannot hold: offloaded, never sent ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "data", [{"note": "scan\x00.pdf", "other": 1}, {"a": [1, {"b": ["x", "y\x00"]}]}, {"k": {"n\x00ame": 1}}, {"p": "\\\x00"},
+             {"p": "\x00"}],
+    ids=["a value", "nested in lists", "a nested key", "after a backslash", "alone"])
+async def test_data_with_a_nul_character_is_offloaded_like_oversized_data_and_the_transaction_stays_usable(
+        pg_conn, run, blobs, data):
+    """jcs accepts U+0000 and the database does not: the row holds the stub, the blob holds the data whole."""
+    assert b"\\u0000" in jcs(data) and len(jcs(data)) < 8192
+    await append_event(pg_conn, run, "step.progress", actor="system", data=data, blobs=blobs)
+    [row] = await event_rows(pg_conn, run)
+    digest = next(iter(blobs.blobs))
+    assert row.data == {"$blob": f"sha256:{digest}", "bytes": len(jcs(data)), "keys": sorted(data)}
+    assert blobs.blobs[digest] == jcs(data) and json.loads(blobs.blobs[digest]) == data
+    assert await append_event(pg_conn, run, "step.progress", actor="system", data={"i": 2}) == 2     # not an aborted transaction
+
+
+def test_the_nul_check_agrees_with_the_text_for_every_short_string_of_the_awkward_characters():
+    """The check reads canonical bytes, where U+0000 is `\\u0000` and the text `\\u0000` is `\\\\u0000`: compare it with the plain
+    `"\\x00" in text` over every string of up to 7 backslashes, NULs, `u`s and zeros (the false positives included)."""
+    for length in range(8):
+        for chars in itertools.product("\\\x00u0", repeat=length):
+            text = "".join(chars)
+            assert (_NUL.search(jcs({"k": text})) is not None) == ("\x00" in text), repr(text)
+
+
+async def test_the_text_backslash_u0000_is_not_a_nul_character_and_stays_in_the_row(pg_conn, run, blobs):
+    """Its canonical form holds the bytes `\\u0000` too, behind an escaped backslash; only an unescaped one is a NUL."""
+    data = {"p": "C:\\u0000", "q": "\\\\u0000"}
+    assert b"\\u0000" in jcs(data) and all("\x00" not in text for text in data.values())
+    await append_event(pg_conn, run, "step.progress", actor="system", data=data, blobs=blobs)
+    assert (await event_rows(pg_conn, run))[0].data == data and blobs.puts == 0
+
+
+async def test_a_refused_append_leaves_the_callers_transaction_usable(pg_conn, run):
+    await append_event(pg_conn, run, "step.progress", actor="system", data={"i": 1})            # the caller's state change
+    with pytest.raises(CanonicalizationError):
+        await append_event(pg_conn, run, "step.progress", actor="system", cost={"usd": float("nan")})
+    with pytest.raises(EventError, match="NUL"):
+        await append_event(pg_conn, run, "step.progress", actor="system", data={"note": "scan\x00.pdf"})
+    assert await append_event(pg_conn, run, "step.progress", actor="system", data={"i": 2}) == 2

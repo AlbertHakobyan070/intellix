@@ -6,10 +6,15 @@ Contract:
 - Every refusal comes before any SQL, because a failed statement would abort the caller's transaction: an unknown kind
   (``UnknownEventKind``), an actor that is not ``system``, ``owner:<id>``, ``agent:<id>`` or ``service:<name>`` and a level
   outside debug, info, warn and error (``EventError``), a summary of more than 140 characters (``EventSummaryTooLong``, never
-  truncated silently), and data with no canonical JSON form (``CanonicalizationError``).
+  truncated silently), data or a cost with no canonical JSON form (``CanonicalizationError``: NaN, infinity, an integer beyond
+  2**53 - 1, a lone surrogate, a non-str key or a non-JSON type), and a NUL character (below).
 - ``data`` whose RFC 8785 form is longer than 8192 bytes is written to ``blobs`` and the row holds the stub
   ``{"$blob": "sha256:<hex>", "bytes": n, "keys": [sorted top-level keys]}`` instead; without ``blobs`` the call raises
   ``EventTooLarge``. (The table's 64 KB CHECK is only the backstop.) The blob is the canonical form of the whole ``data``.
+- ``data`` that holds a NUL character (``\\u0000`` in a string or a key) is offloaded the same way, because RFC 8785 accepts
+  U+0000 and PostgreSQL's jsonb refuses it (22P05) from inside the caller's transaction; without ``blobs`` the call raises
+  ``EventError``. A NUL in a top-level key (the stub would carry it) or in ``cost`` (a column of its own, so nothing to offload
+  to) raises ``EventError`` in any case.
 - The data of a kind is checked by the consumer against ``events.models``, not here.
 """
 from __future__ import annotations
@@ -36,6 +41,9 @@ INLINE_LIMIT = 8192          # bytes of jcs(data) that stay in the row
 SUMMARY_LIMIT = 140          # core.events.summary CHECK, in characters
 _LEVELS = ("debug", "info", "warn", "error")
 _ACTOR = re.compile(r"system|(?:owner|agent|service):\S+")
+# an escaped U+0000 in canonical JSON: a backslash that starts an escape (an even number of backslashes before it) then u0000;
+# the text "\u0000" is written `\\u0000`, which holds the same bytes behind an escaped backslash and is no NUL
+_NUL = re.compile(rb"(?<!\\)(?:\\\\)*\\u0000")
 _APPEND = ("SELECT core.append_event(p_run => %s, p_kind => %s, p_actor => %s, p_data => %s, p_step => %s, p_attempt => %s, "
            "p_call_seq => %s, p_level => %s, p_summary => %s, p_cost => %s)")
 
@@ -75,13 +83,23 @@ async def append_event(conn: AsyncConnection, run_id: str, kind: str, *, actor: 
     if len(summary) > SUMMARY_LIMIT:
         raise EventSummaryTooLong(
             f"summary of {kind} is {len(summary)} characters; at most {SUMMARY_LIMIT}, and it is never truncated")
+    costs = dict(cost) if cost is not None else None
+    if costs is not None and _NUL.search(jcs(costs)):          # jcs first: it refuses NaN and the rest, as the database would
+        raise EventError(f"cost of {kind} holds a NUL character, which PostgreSQL's jsonb refuses")
     payload = dict(data) if data is not None else {}
     body = jcs(payload)
-    if len(body) > INLINE_LIMIT:
+    holds_nul = _NUL.search(body) is not None
+    if holds_nul or len(body) > INLINE_LIMIT:
         if blobs is None:
+            if holds_nul:
+                raise EventError(f"data of {kind} holds a NUL character, which PostgreSQL's jsonb refuses; "
+                                 "give a blob store to offload it to")
             raise EventTooLarge(
                 f"data of {kind} is {len(body)} bytes; at most {INLINE_LIMIT} without a blob store to offload it to")
-        payload = {"$blob": f"sha256:{await blobs.put_bytes(body)}", "bytes": len(body), "keys": sorted(payload)}
+        keys = sorted(payload)
+        if any("\x00" in key for key in keys):
+            raise EventError(f"data of {kind} has a top-level key with a NUL character, which the stub would carry into the row")
+        payload = {"$blob": f"sha256:{await blobs.put_bytes(body)}", "bytes": len(body), "keys": keys}
     cur = await conn.execute(_APPEND, (run_id, kind, actor, Jsonb(payload), step_id, attempt, call_seq, level, summary,
-                                       Jsonb(dict(cost)) if cost is not None else None))
+                                       Jsonb(costs) if costs is not None else None))
     return (await cur.fetchone())[0]
