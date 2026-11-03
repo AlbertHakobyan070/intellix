@@ -174,19 +174,23 @@ def test_a_late_listen_start_cannot_wake_a_deposed_driver_before_its_commit_is_f
     that could be woken after a takeover: its driver re-loads, stops at `load`, and its commit never meets the fence. A
     worker claims only once LISTEN is up, so the deposed driver's next act is still its commit, fenced."""
     monkeypatch.setenv("RECONCILER_PROBE_S", "3600")
-    listen = world.store.listen_as
+    listen, record_call = world.store.listen_as, world.rec.record_call
 
     async def slow_listen(sess, on_notify):   # store.PgStore.listen: connect and LISTEN, only then '*'
         await asyncio.sleep(0.3)
         await listen(sess, on_notify)
 
+    def taken_over(run_id, key, step_id, seq, ident):   # a successor's claim as the call goes out, on the worker's
+        record_call(run_id, key, step_id, seq, ident)    # thread: no stall of the test thread can let the commit go first
+        with world.store.lock:
+            world.store.runs[run_id]["epoch"] += 1
+        world.store.terminate_lease(ident.split("@", 1)[0])
+
     monkeypatch.setattr(world.store, "listen_as", slow_listen)
-    world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call("llm", 0.6)])))
+    monkeypatch.setattr(world.rec, "record_call", taken_over)
+    # the call outlasts the late LISTEN by 1.2 s, so a wake by its '*' cannot hide behind a shorter worker stall
+    world.adapter.submit("r", _plan(StepSpec(id="a", name="a", needs=[], calls=[_call("llm", 1.5)])))
     w = world.spawn()
-    _until(lambda: world.rec.snapshot("r").calls, "the call to be issued")
-    with world.store.lock:   # a successor's claim, as above
-        world.store.runs["r"]["epoch"] += 1
-    world.store.end_session(w.lease, listener=False)
     _until(lambda: w.poll() is not None, "the deposed worker to exit")
     assert w.rc == 70 and [e["detail"]["op"] for e in _kinds(world, "r", "run.fenced")] == ["call_commit"]
 

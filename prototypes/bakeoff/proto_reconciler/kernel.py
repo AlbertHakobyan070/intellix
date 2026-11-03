@@ -115,7 +115,8 @@ class Actions:
 
 
 class Store(Protocol):
-    """Worker side of the durable state. Every method that writes is one transaction beginning with the fence."""
+    """Worker side of the durable state. Every method that writes is one transaction beginning with the fence. `listen`
+    calls on_notify('*') as soon as LISTEN is up: a Worker claims nothing before its first notification."""
 
     def now(self) -> datetime: ...
     def running_runs(self) -> list[str]: ...
