@@ -5,9 +5,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v10
+      # v10.3.0, pinned by commit: setup-uv publishes no floating major tags after v7, so `@v10` does not resolve
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
           python-version: "3.12"
       - run: uv sync --extra dev
-      - run: uv run ruff check src tests
+      - run: uv run ruff check src tests prototypes scripts
       - run: uv run pytest -q
