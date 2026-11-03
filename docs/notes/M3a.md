@@ -1,0 +1,803 @@
+# M3a — the compiler half of M3: notes
+
+Branch `claude/milestone-m3a-e855a0`. Track M3a of `docs/blueprints/SCHEDULE.md` (amendment A1): work packages M3-1,
+M3-3, M3-8, then M3-2 of `docs/IMPLEMENTATION_PLAN.md` §M3. Contract: `docs/contracts/M3a.md`.
+
+Base: `milestone/M0` at `94b18f3` (fast-forward), then M1's reviewed contract (`claude/milestone-m1-7bda7d` at
+`ff86b4c`, which contains `d36bc64`) merged as `be5a877`. `be5a877` is the base for `review-milestone`.
+
+Status: contract frozen after a pre-build review. The build waits for M1's build commit: M1-3, M1-5 and M1-7 were still
+open at `30d7786` on 2026-11-03T17:57Z.
+
+## Working rules from the lead (2026-11-03)
+
+- Never run `docker compose` without `-p <own project>`: `compose.yaml` is `name: dsagents`, the owner's live stack, and
+  after the M1 merge a bare command recreates `dsagents-postgres-1` and kills the reconciler's live run (until about
+  2026-11-04T14:15Z). M3a is pure code: its agents run no `docker compose` and build no image. A containerised check,
+  if one is ever needed, follows M1 §10.3/§12: tag `dsa/core:m3a-check`, `-p dsa-m3a-check` on every command, one
+  invocation with a trap teardown.
+- At most four agents at a time. Do not touch `dsa-reconciler-run`, `dsagents-postgres-1`, the role
+  `dsa_bakeoff_runner` or `prototypes/`. No Docker Desktop restart, no `wsl --shutdown`. Migrations only in 0030-0034.
+
+## Decisions taken without the owner, and why
+
+The owner delegated decisions on 2026-11-03 (via the lead session, `docs/notes/DECISIONS.md`). Each entry gives when
+it was taken (UTC), the decision, the alternatives, why with evidence, how to reverse it, and the owner's review.
+
+### M3a-D1 — The branch starts from `milestone/M0`, not from `main`
+
+- **When:** 2026-11-03T12:55Z.
+- **Decision:** fast-forward the worktree branch from `main` (`6e428d2`) to `milestone/M0` (`94b18f3`), then merge
+  `claude/milestone-m1-7bda7d` as the brief asked.
+- **Alternatives:** merge only the M1 branch.
+- **Why:** the brief says the worktree is cut from `milestone/M0`, but the app cut it from `main`. The M1 branch was cut
+  at `39dc3e2`, before `SCHEDULE.md`, ADR-0010 and `DECISIONS.md` landed on `milestone/M0`, and the brief names all
+  three. `main` is an ancestor of `milestone/M0`, so the fast-forward rewrites nothing. `uv lock --check` passes after
+  both merges.
+- **Reverse:** nothing to undo; the merged commits are already upstream of every track.
+- **Owner review:** open.
+
+Decisions D2-D34 were taken while freezing `docs/contracts/M3a.md`, all at **2026-11-03T14:40Z** unless an entry says
+otherwise. Each points to its contract section. A pre-build review then amended D7, D9, D11, D13, D16, D17, D19, D21,
+D26, D27, D29, D30, D31 and D34, and added D35-D40, at **2026-11-03T18:00Z**. The original entries stand as written,
+and "Amendments after the pre-build review", at the end, records each change. A second re-check amended D12, D16,
+D29, D31 and D39 again and added D41-D43, at **2026-11-03T18:45Z** ("Second re-check after the amendments").
+
+### M3a-D2 — The workflows run as limited copies, with one commit per work package (§10)
+
+- **Decision:** run copies of `build-milestone` and `review-milestone` that start at most four agents at once.
+  - The copy's Scope phase transcribes the frozen §10 instead of re-deriving the contract.
+  - Every work package is committed on its own when its review loop ends.
+  - The Close phase keeps this decisions section.
+- **Alternatives:** the saved scripts as they are. Those start six review dimensions in parallel and make one commit at
+  close.
+- **Why:** the brief caps agents at four and asks for a commit at every WP boundary.
+- **Reverse:** run the saved scripts.
+- **Owner review:** open.
+
+### M3a-D3 — Content is normalised before any digest (§2.1)
+
+- **Decision:**
+  - strict UTF-8, with a BOM refused;
+  - CRLF becomes LF, and a lone CR is refused;
+  - cookbooks must be NFC;
+  - the same rule applies to every text file in a pack, chosen by suffix.
+- **Alternatives:**
+  - hash raw bytes, as `decision_table.py` does;
+  - add a repo-wide `.gitattributes` with `eol=lf`.
+- **Why:** the repo has no `.gitattributes`, the PC has `core.autocrlf=true`, and the working tree is CRLF while the
+  index is LF. `test_selector.csv` hashes to `b1d1108f…` here and `2f0fb888…` in git, so raw-byte digests differ
+  between this PC and CI and break plan determinism. A `.gitattributes` is a repo-wide file outside M3a's ownership,
+  and it would not protect a checkout made some other way.
+- **Reverse:** hash raw bytes and add `.gitattributes`. Every pinned digest changes.
+- **Owner review:** open.
+- **Follow-up:** the content track updates `skills/_shared/decision_table.py` to the same rule.
+
+### M3a-D4 — A strict YAML subset, and `pyyaml` becomes a runtime dependency (§2.2, §9)
+
+- **Decision:**
+  - YAML 1.2 core scalars, with no timestamps;
+  - `yes`, `no`, `on` and `off` stay strings;
+  - anchors, aliases and explicit tags are refused;
+  - duplicate keys and non-string keys are errors;
+  - line numbers are file lines;
+  - `pyyaml>=6,<7` moves from the dev extra to `dependencies`.
+- **Alternatives:**
+  - plain `yaml.safe_load`;
+  - `ruamel.yaml`, which is not in `uv.lock`.
+- **Why:** `safe_load` on the shipped cookbooks gives `True` keys for `on:` and `datetime.date` values, and M1's `jcs`
+  rejects both (checked with PyYAML 6.0.3). It also silently keeps the last of two duplicate keys. The compiler runs in
+  the image, which installs no extras.
+- **Reverse:** loosen the resolvers. Changing the dependency line touches only `pyproject.toml` and the lock.
+- **Owner review:** open.
+
+### M3a-D5 — Exact digest formulas, and the table key is the basename (§2.8)
+
+- **Decision:**
+  - a cookbook digests as `digest({front_matter, body})`;
+  - a pack digests as `digest({"files": [[path, sha256], …]})`, skipping caches;
+  - a table digests as the sha256 of its normalised bytes;
+  - a table key is the file basename, which must be unique across loaded packs (L013).
+- **Alternatives:**
+  - concatenate the front matter and the body bytes;
+  - a pairwise Merkle tree;
+  - key tables by `<pack>/<file>.csv`.
+- **Why:** COOKBOOKS §7 leaves the exact bytes open. The reference evaluator keys by basename and writes
+  `rule_or_rationale = table:<basename>@…` (decision_table.py:205, :314), and M1-D4 keeps its record unchanged.
+- **Reverse:** a new formula changes every pin. Pack-qualified keys need the reference changed too.
+- **Owner review:** open.
+
+### M3a-D6 — Schemas live in `contracts/schemas/` (§9)
+
+- **Decision:** `cookbook.v1.json` and every other M3a model schema go under `contracts/schemas/`, following M1 §2.7.
+- **Alternatives:** `contracts/cookbook.v1.json`, as TRD stage 2 and IMPLEMENTATION_PLAN say.
+- **Why:** this is M1's frozen rule for every later frozen model. `contracts/<schema_id>.json` is reserved for artifact
+  schemas (M1 §2.1).
+- **Reverse:** move the file. The docs keeper syncs the TRD and the plan text.
+- **Owner review:** open.
+
+### M3a-D7 — The `$` grammar: interpolation, arithmetic, unknown roots (§2.3)
+
+- **Decision:**
+  - a reference is a whole string;
+  - `$params.<name>` inside a longer string is interpolated, as JCS text for non-strings;
+  - compile-time arithmetic over `$params` is allowed in budgets and also in tool and check `args`;
+  - `$diagnostics` and any other unknown root is L007.
+- **Alternatives:**
+  - forbid interpolation, which breaks ab_test's hypothesis `claim`;
+  - allow arithmetic in budgets only, as COOKBOOKS §2.2 does, which breaks `3 * $params.horizon` in the ts cookbook;
+  - accept `$diagnostics` as an alias.
+- **Why:** the shipped cookbooks use the first two. Both are resolved at compile time from params, so they stay data,
+  not code. `$diagnostics` has no definition anywhere, and guessing what it means would put an undefined binding into
+  plans.
+- **Reverse:** tighten the grammar. The content then needs fixes.
+- **Owner review:** open.
+- **Follow-up:** COOKBOOKS §2.2 is synced at close.
+
+### M3a-D8 — `PlanRevision.params` is namespaced by cookbook id (§4.4)
+
+- **Decision:** `params = {<cookbook id>: {<param>: value}}`, defaults and nulls included.
+- **Alternatives:** a flat map, which collides: `metric` exists in three cookbooks; prefixed keys.
+- **Why:** M1 types the field as `dict[str, Json]` and leaves the shape to M3. Nesting needs no new rule for names.
+- **Reverse:** flatten with a prefix. Digests change.
+- **Owner review:** open.
+
+### M3a-D9 — A parameter question is a compile-time question, not a plan step (§4.3)
+
+- **Decision:** a `gate` step of kind `question` whose fields are all params of its cookbook asks those params through
+  `NeedsAnswers`, and is dropped once they are answered.
+- **Alternatives:**
+  - a run-time gate step, then a recompile into a new revision. That can loop, and it races the steps downstream;
+  - rewrite the `$params` references downstream into late `$steps` references.
+- **Why:** `db.select_engine`'s `elicit` fills params that `select` reads at compile time (`$params.*`). COOKBOOKS §9.2
+  already has missing params "become question cards; compilation waits for the answers". M1's `OwnerAsk.fields` reads
+  "the param NAMEs the answer fills". One mechanism covers both.
+- **Reverse:** keep such steps in the plan and add a recompile rule in the scheduler.
+- **Owner review:** open.
+
+### M3a-D10 — The T1 path is the whole cookbook, under `run.tier`, checked by V012 (§3, §5)
+
+- **Decision:** at T1 the selected cookbook compiles with `run.tier == "T1"` in the condition context. A cookbook offers
+  a T1 path by guarding its other executor steps, and V012 enforces exactly one executor. `t1_selection` picks the
+  top stable T1 candidate deterministically.
+- **Alternatives:** a new front-matter key naming the single T1 step.
+- **Why:** D8 says T1 is "one cookbook step" and TRD says "single-step entry", but no key exists. `run` is already a
+  condition root (M1 ROOTS). The three exemplars that claim T1 have 2-5 executor steps, so they fail V012 until the
+  content guards them (M4b owns the T1 cookbooks).
+- **Reverse:** add the front-matter key additively.
+- **Owner review:** open.
+
+### M3a-D11 — Implicit bindings from references; no inserted profile step (§4.4)
+
+- **Decision:**
+  - every `$inputs`, `$steps` and `$profile` reference in `args`, check `args` or a late `when` adds an input binding
+    and a dependency;
+  - `$profile` needs the cookbook's own `profiler.profile` step;
+  - the compiler inserts no profile step.
+- **Alternatives:**
+  - leave references unbound. Then `step_key` would not cover what a step reads, and the memo could reuse a stale
+    result. 7 shipped tool steps read artifacts only through references;
+  - insert a profiler step when one is missing, as TRD stage 3 and COOKBOOKS §9.4 suggest.
+- **Why:** M1's `step_key` hashes only the bound inputs (M1 §2.5). Inserting a profile step needs `DataProfile` caching,
+  which belongs to M4b, and every shipped cookbook that profiles has its own step.
+- **Reverse:** M4b may add insertion, additively.
+- **Owner review:** open.
+
+### M3a-D12 — Compile-time tables are recorded; ties stay with the cookbook (§4.3)
+
+- **Decision:**
+  - a `tables.evaluate` step whose inputs are all known at compile time is evaluated then;
+  - the result goes into `PlanRevision.choices`, and the step carries `choice_id`;
+  - a recorded owner or LLM choice replaces the table's record when it passes validation;
+  - M3a makes no compile-time `method.select` call.
+- **Alternatives:**
+  - leave every table to run time, so the plan gate shows no choice;
+  - resolve ties in the compiler, which would resolve `db.select_engine`'s tie twice, since its `resolve_tie` step
+    does the same.
+- **Why:** TRD stage 4 records compile-time choices so the plan gate shows them, and M1-D25's step key covers a step's
+  choices. Only `db.select_engine`'s `select` qualifies today.
+- **Reverse:** M5-3 adds `NeedsChoice`.
+- **Owner review:** open.
+
+### M3a-D13 — Where the critic runs (§4.5, §6.3)
+
+- **Decision:**
+  - `critic.plan` runs in the plan lifecycle before the plan gate, and is not a step;
+  - `critic.results` is each step's in-step `CriticSpec`;
+  - `critic.grounding` is a step inserted at T2+ that depends on every deliverable producer;
+  - the scheduler opens the report gate after it. The default is approve after 24 h if the critic passed; otherwise the
+    gate never expires.
+- **Alternatives:** three inserted steps (TRD stage 6 reads that way); a report gate at T1.
+- **Why:** SPEC §5's lifecycle runs the critic plan pass before approval, while `schedule()` receives an already
+  approved plan. The results pass is part of TRD's step runtime (item 4). The report-gate defaults come from the TRD
+  Gates table.
+- **Reverse:** insert `critic.plan` or `critic.results` steps additively.
+- **Owner review:** open.
+
+### M3a-D14 — Which gates policy adds (§4.5)
+
+- **Decision:**
+  - one `approve_l3` before-gate per step with an L3 tool;
+  - a free step gets a `review` after-gate and may use L2 at most;
+  - L2 is listed at the plan gate;
+  - L4 gets a `confirm_l4` per action at run time.
+- **Alternatives:** `approve_l3` grouped across steps; free steps allowed at L3.
+- **Why:** `Step.gate` holds one `GateSpec` (M1 §2.3). TRD says L4 gates are "runtime, per destructive action". A step
+  the planner wrote with external writes would need two gates on one step.
+- **Reverse:** widen `Step.gate` (M1, through an ADR) or relax V013.
+- **Owner review:** open.
+
+### M3a-D15 — Resource classes by rule (§4.5)
+
+- **Decision:** the first rule that holds decides:
+  1. a gate step gets `interactive`, and holds no capacity;
+  2. an `argus.*` grant gets `argus`;
+  3. T1 gets `interactive`;
+  4. everything else is `batch`.
+
+  The compiler never assigns `gpu`.
+- **Alternatives:** an authored resource field.
+- **Why:** TRD says only that classes "are assigned". The hints are: "interactive reserved for T0/T1", "research steps
+  run on the argus queue", and the prototype's "gates hold no slot". No content needs gpu yet.
+- **Reverse:** change the rule. Step keys are unaffected (`resource` is excluded from them).
+- **Owner review:** open.
+
+### M3a-D16 — The lock point, `confirmatory`, and the lock revision (§4.5, §6)
+
+- **Decision:**
+  - the lock step is the `requires_lock` step; otherwise the first `agent_task` that depends on every step a `$steps`
+    value of the pre-registration names; otherwise the first analyst `agent_task`;
+  - that step and its descendants are confirmatory;
+  - at the lock step, `schedule()` emits `LockPreregistration`. The applier builds `lock_revision()`, which replaces
+    the `$steps` strings with fact values, and applies it as the next revision with no new plan gate;
+  - at most one confirmatory cookbook per plan.
+- **Alternatives:**
+  - COOKBOOKS §1.2's default, "first analysis-desk agent_task after every decision step", which picks the wrong step
+    in all three confirmatory exemplars;
+  - resolve the values in place without a revision;
+  - gate the lock revision.
+- **Why:**
+  - the plan gate already showed which fields are locked and where each value comes from. The lock only fills them in
+    mechanically, which is not a deviation;
+  - a new revision makes confirmatory step keys cover the resolved values;
+  - the plan has one `Preregistration` (M1).
+- **Reverse:** gate the lock revision in M3-6.
+- **Owner review:** open. It touches CLAUDE.md's "pre-registration is locked at the plan gate": the fields and their
+  sources are locked there, and the values derived from upstream steps are filled in at the lock point.
+
+### M3a-D17 — Budget rules (§4.6)
+
+- **Decision:**
+  - **Required fields.** Agent-run steps author `usd`, `tokens` and `wall_s`.
+  - **Defaults.** A tool step defaults to `usd 0`, `tokens 0`, `wall_s 120`, `tool_calls 1`. A gate step is zeros.
+  - **Run caps:**
+    - `usd` = min(the sum of the cookbooks' tier usd, the tier cap);
+    - `wall_s` = min(the sum of the cookbooks' tier wall_s, D8's wall cap);
+    - `tool_calls` and `sandbox_cpu_s` = the tier caps;
+    - `tokens` = the sum over steps.
+  - **V011.** Sums, or the critical path for wall time, must be ≤ 0.85 × cap.
+  - **Data-size factor.** 1.
+- **Alternatives:**
+  - take the cookbook's budget as the cap, even above the tier cap;
+  - sum wall time across steps instead of taking the critical path.
+- **Why:**
+  - content must never raise a CONSENSUS D8 cap;
+  - parallel steps overlap in time;
+  - TRD's "data-size factor" is defined nowhere;
+  - M1 makes tool steps' `tool_calls` default to 30, which alone would exceed 0.85 × T1's cap of 30.
+- **Reverse:** change the formulas. V011 results change.
+- **Owner review:** open. ab_test and ts at T1 exceed the T1 caps as written.
+
+### M3a-D18 — The p90 → p80 conversion (§4.6)
+
+- **Decision:**
+  - `p80 = p50 · (p90/p50)^(z.80/z.90)`, computed in `decimal`;
+  - the constants are pinned as `0.8416212335729143` and `1.2815515655446004`;
+  - the result passes through `round_computed`;
+  - `p50 = 0` requires `p90 = 0`.
+- **Alternatives:** linear interpolation; `statistics.NormalDist` at run time.
+- **Why:** D12's prior is lognormal. `NormalDist` gives last digits that differ from the tabulated values, so the
+  constants are pinned for determinism. M1 assigns the conversion to M3.
+- **Reverse:** a new formula changes ETA priors and digests.
+- **Owner review:** open.
+
+### M3a-D19 — Pins, `seed_root`, the engines pin (§4.7)
+
+- **Decision:**
+  - pins cover only what the plan uses;
+  - `seed_root` is the first 52 bits of `digest({params, inputs})`;
+  - the engines pin is `digest(snapshot without resolved_at)`.
+- **Alternatives:**
+  - pin every loaded pack;
+  - a random seed;
+  - a seed from the plan digest, which would be circular;
+  - hash the whole snapshot.
+- **Why:**
+  - an unrelated pack's edit must not change a plan;
+  - the seed is defined nowhere, and it must be equal across runs of the same request (the determinism gate);
+  - `resolved_at` is the wall clock (registry.py:345), so every resolution would pin differently.
+- **Reverse:** change the formula. Digests change.
+- **Owner review:** open.
+
+### M3a-D20 — Agent profiles and tool levels come from TRD §Security (§4.2)
+
+- **Decision:** `policy.v1.json` transcribes TRD's agent profiles and level table verbatim. Five tools in the profiles
+  have no listed level and are levelled by D17's definitions: `memory.search`, `ask_owner`, `knowledge.ask` and
+  `evidence.lookup` are L0 ("read and compute"), and `evidence.write` is L1 ("write the project workspace").
+  `sandbox.exec.*` is L1, the conservative choice.
+- **Alternatives:**
+  - leave those tools unlevelled. V006 would then fail every agent step that uses them, including the inserted
+    `critic.grounding`;
+  - wait for M3-4's registry or M5-1's profiles.
+- **Why:** V005 and V006 need data before M3b and M5 exist. The levels follow from D17's own definitions, not from
+  guesses about the tools' internals.
+- **Reverse:** M3-4 or M5-1 supply replacements through `PolicyContext`.
+- **Owner review:** open.
+
+### M3a-D21 — V015 and V016 (§5)
+
+- **Decision:**
+  - **The roles table.** A step's roles come from a step-to-roles table (CONSENSUS §3 "Used by").
+  - **Grounding.** A binding's grounding provider counts for locality.
+  - **Cloud models.** Model ids ending in `:cloud` or `-cloud` count as cloud, whatever their provider's locality.
+  - **Retention.** V016 matches `claude-fable-*` and `claude-mythos-*`.
+- **Alternatives:**
+  - primaries only;
+  - ignore grounding;
+  - match Fable 5.1 only, as TRD says.
+- **Why:**
+  - the facade grounds before it checks data policy (llm.py:243-252), so grounding is a leak path;
+  - F-01 (DECISIONS) records that `:cloud` Ollama models report `local`;
+  - Anthropic's retention-required "Covered" set is Fable 5, Fable 5.1, Mythos 5 and Mythos 5.1.
+- **Reverse:** narrow the rules.
+- **Owner review:** open.
+
+### M3a-D22 — Validator names and codes (§4.8, §5)
+
+- **Decision:**
+  - the error type is `PlanViolation{code, step, message}`;
+  - `C0xx` codes are for compile issues and `W001` for the deprecated banner;
+  - three new codes: V017 outcome-blind profiling, V018 late references, V019 sandbox images;
+  - V004 is checked at link time.
+- **Alternatives:**
+  - TRD's `ValidationError`, which collides with pydantic's;
+  - fold the new rules into existing codes.
+- **Why:**
+  - COOKBOOKS §1.2 and EVALUATION trap 16 require the outcome-blind rule, and late references need checking;
+  - a sandbox step needs a pinned image for its step key;
+  - `InputBinding` carries no kind, so V004 cannot run on the plan alone.
+- **Reverse:** rename. The codes are additive.
+- **Owner review:** open.
+
+### M3a-D23 — Two rules are not enforced (§5)
+
+- **Decision:** COOKBOOKS §9.6's "every output consumed or a deliverable" is not enforced, and `column_ref` existence is
+  checked at run time.
+- **Alternatives:** enforce both.
+- **Why:**
+  - 7 shipped outputs, mostly figures, are by-products;
+  - the plan carries no column names before the profile exists.
+- **Reverse:** add V-codes later.
+- **Owner review:** open.
+
+### M3a-D24 — Compile results; fields left out of `PlannerSelection` (§3, §4.1)
+
+- **Decision:** `CompileResult` is `Compiled | NeedsAnswers | Invalid`. `PlannerSelection` has no `include_optional`
+  and no `preregistration_draft`.
+- **Alternatives:** TRD's full sketch, including `NeedsChoice`.
+- **Why:**
+  - no document gives `include_optional` or `preregistration_draft` any meaning;
+  - a field without semantics would be ignored silently;
+  - M3a makes no compile-time `method.select` call (D12).
+- **Reverse:** M5 adds them with defaults.
+- **Owner review:** open.
+
+### M3a-D25 — The shape of `RunState` (§6.1)
+
+- **Decision:**
+  - per-step attempts across revisions;
+  - `facts`: artifact JSON for late conditions;
+  - a memo limited to the run and its fork ancestors;
+  - `attached` refs, to resume orphaned attempts;
+  - questions, `replan_pending` and no `running_by_resource`.
+- **Alternatives:** TRD's sketch, with one `StepState` per step and no revision or key.
+- **Why:**
+  - rule 8 and capacity need the revision, key and resource of each attempt;
+  - a late `when` needs values while `schedule()` stays pure;
+  - the global `step_memo` index would reuse results from unrelated runs;
+  - the prototype resumes attempts that have no local task (kernel.py:177-197).
+- **Reverse:** reshape the model. It is frozen for M3b.
+- **Owner review:** open.
+
+### M3a-D26 — Attempt numbers and the failure vocabulary (§6.1)
+
+- **Decision:**
+  - attempt numbers are unique per `(run, step)` across revisions, as ADR-0011 records;
+  - `max_attempts` counts failed attempts within the current revision;
+  - one `Failure` vocabulary, which also fixes the shape of `step_attempts.error`.
+- **Alternatives:** restart attempt numbers per revision, as the prototype does.
+- **Why:**
+  - restarting would collide with journal rows from an earlier revision;
+  - `RetryPolicy.on` needs failure classes.
+- **Reverse:** none without an ADR, since ADR-0011 depends on it.
+- **Owner review:** open.
+
+### M3a-D27 — Deterministic gate and question ids (§6.4)
+
+- **Decision:** scheduler gates and `AskOwner` questions get ids of the form `gate_`/`q_` plus 26 Crockford symbols
+  taken from the sha256 of `run|slot`. These are ULID-shaped (the first symbol is 0-7) but carry no time.
+- **Alternatives:**
+  - a slot column plus a unique index, which needs a migration in M3b's range;
+  - a slot kept inside the payload.
+- **Why:** `schedule()` cannot mint ULIDs, and `core.gates` has no natural key. Hashed ids make the insert idempotent
+  with no DDL change.
+- **Reverse:** add a slot column in 0035-0039.
+- **Owner review:** open.
+
+### M3a-D28 — The new actions (§6.2)
+
+- **Decision:**
+  - new actions: `ExpireGate`, `LockPreregistration` and `ReadyStep`;
+  - `AskOwner` asks a `core.questions` question with `retry | skip | abort`, defaulting to `abort`.
+- **Alternatives:**
+  - expire gates inside the driver's wait loop only;
+  - add no `step.ready` source;
+  - ask owners through a gate.
+- **Why:**
+  - `RunState.now` exists so that expiry can be decided purely;
+  - AGENT_STUDIO needs `step.ready`, which means ready but not started;
+  - a question is the type that carries options and a default;
+  - abort keeps state and lets nothing proceed without the owner.
+- **Reverse:** drop the actions. The applier changes.
+- **Owner review:** open.
+
+### M3a-D29 — Drain (§6.3)
+
+- **Decision:**
+  - drain starts nothing;
+  - `waiting_gate` attempts are cancelled with failure `drained`;
+  - running attempts finish;
+  - drained attempts never count against `max_attempts`.
+- **Alternatives:** cancel every live attempt (TRD's "plus cancels"); keep `waiting_gate` attempts alive.
+- **Why:**
+  - SPEC and PRD FR-64 say "the current step finishes, state is kept";
+  - an owner wait can last 24 h, which would stall the drain for that long.
+- **Reverse:** change the rule.
+- **Owner review:** open.
+
+### M3a-D30 — Terminal rules (§6.3)
+
+- **Decision:**
+  - **Completed:** nothing is live, every step is done or skipped, and the report gate, if the plan has one, is
+    approved.
+  - **Cancelled, not resumable:** a rejection blocks the rest. This is bake-off c7, which asserts `cancelled`.
+  - **Failed, with a named reason:** a stall, `no_capacity`, `missing_output`, or `on_exhausted: abort`.
+- **Alternatives:** TRD rule 7, "every deliverable-producing step terminal and the report gate decided".
+- **Why:**
+  - completing while branches still run would cancel them silently;
+  - c7 is M3-7's permanent regression test.
+- **Reverse:** relax the rule to deliverable steps only.
+- **Owner review:** open.
+
+### M3a-D31 — What holds capacity (§6.3)
+
+- **Decision:** capacity counts only `running` attempts of non-gate steps.
+- **Alternatives:** count every live attempt.
+- **Why:** with every live attempt counted, three gate waits would block unrelated branches, which breaks the
+  invariant "a gate on A never delays B". The prototype also gives gates no slot (kernel.py:142-146).
+- **Reverse:** none. The invariant depends on it.
+- **Owner review:** open.
+
+### M3a-D32 — M3-8's scope, and the facade handoff (§7)
+
+- **Decision:**
+  - M3-8 adds `DriverResponse.content` and owns that one field in `base.py`;
+  - it fills the field with `to_dict(mode="json")` blocks and applies the fallback echo rule;
+  - it surfaces `input_transformations`;
+  - the input side goes to M3-4: `normalize_messages`, `LLMResult.content`, the text projection and the scrubber
+    exemption.
+- **Alternatives:**
+  - put the blocks in `extra`. That would write signatures into every `llm.call` event;
+  - widen M3-8 to `llm.py`.
+- **Why:**
+  - the plan gives M3-8 only `anthropic_native.py` and its test;
+  - `llm.py` has no owner in M3a;
+  - M3-4 is the only consumer;
+  - `to_dict` reproduces the API JSON, while `model_dump` adds `None` fields and writes `from_`.
+- **Reverse:** move the field.
+- **Owner review:** open.
+
+### M3a-D33 — Map and reduce run as one attempt (§6.3)
+
+- **Decision:** a `map` or `reduce` step is one attempt, and the runtime loops over the items.
+- **Alternatives:** the scheduler fans out child steps.
+- **Why:** nothing specifies fan-out ids or a join, and no content uses map yet.
+- **Reverse:** add fan-out additively, with new actions.
+- **Owner review:** open.
+
+### M3a-D34 — `on_fail: degrade:<name>` is refused for now (§2.5)
+
+- **Decision:** an acceptance `on_fail: degrade:<name>` is L004.
+- **Alternatives:** map it to `degrade` and drop the name.
+- **Why:** M1's `OnFail` cannot carry the name, and dropping it would degrade silently. No shipped cookbook uses it.
+- **Reverse:** M1, through an ADR, or M5 adds a field for the name.
+- **Owner review:** open.
+
+## Amendments after the pre-build review
+
+**When:** 2026-11-03T18:00Z. A read-only workflow reviewed the frozen candidate through four lenses: M1 consistency,
+the scheduler, the compiler and content, and completeness. It returned 96 findings with evidence: 6 blockers, 48
+major and 42 minor, about 60 once duplicates are merged. Every finding was triaged against the contract and the cited
+files, and every one was acted on. The review's working copy is in the session scratchpad
+(`review-findings.md`), outside the repo. A second, read-only re-check of the amended text against M1-2 as built
+follows before the freeze commit. Finding ids below (F1-F96) refer to that list. Owner review is open for every entry.
+
+### Amended decisions
+
+- **M3a-D7 (the `$` grammar).** Strings are classified in a fixed order: a whole reference, then arithmetic, then
+  interpolation, then a literal. Arithmetic now needs at least one `$params` operand and a binary operator, so
+  `2026-12-15` stays a string. Every other `$` followed by `[a-z_]` is L007, `$diagnostics.n_points` included, and
+  conditions are read only by `conditions.parse`. **Why:** F40 and F41: whole strings with an unknown root slipped
+  through, dates evaluated as arithmetic, and `3 * $params.h` was both interpolated and arithmetic. **Alternatives:**
+  an escape syntax for a literal `$` (not needed by any shipped content). **Reverse:** relax the stray-`$` rule.
+- **M3a-D9 (parameter questions).** A question now asks only the fields that neither the selection nor the answers
+  supply, with per-field defaults: `gate.default[field]`, else the ParamSpec default. A timeout answers each field
+  with its default, or null. Stage 2 reports its first C003 or C004 before any question, checking cookbooks in
+  selection order and params in name order. **Why:** F5, F43, F50 and F85: re-asking extracted values, overwriting them
+  with null on a timeout, undefined defaults, and an Invalid/NeedsAnswers result that depended on dict order.
+  **Alternatives:** questions win over violations (the owner then answers questions on a request that fails anyway).
+  **Reverse:** swap the precedence in stage 2.
+- **M3a-D11 (implicit inputs).** An implicit input whose source is already bound, under any name, adds nothing. C006
+  is one name with two different sources, and a reference resolves through the input bound to its source. **Why:**
+  F2, F38 and F75: `db.select_engine`'s `adr` step failed C006 at every tier although `select.db_choice` was bound as
+  `db_choice_table`. **Alternatives:** require authors to name inputs after outputs (breaks the shipped cookbook).
+  **Reverse:** restore name-based implicit inputs.
+- **M3a-D13 (the report gate).** The report gate opens once, has no timeout in M3a, and so never auto-approves. M5
+  adds `("critic.grounding", "grounding")` to `late_bound_reads` and the timeout when the verdict passes. **Why:** F26
+  and F68: `critic.grounding` has no checks, so "succeeded" did not mean "passed", and a report with unjudged claims
+  would have been approved after 24 h (TRD Gates; CONSENSUS §3 "never passed"; IMPLEMENTATION_PLAN M5-4).
+  **Alternatives:** make `critic.grounding` fail on a non-passing verdict now (needs M5's verdict schema).
+  **Reverse:** restore `REPORT_GATE_TIMEOUT_S` when `critic.grounding` succeeded.
+- **M3a-D16 (the lock).** The lock-step rules look only at the confirmatory cookbook, and `requires_lock` elsewhere is
+  C009 (F74). `schedule()` calls the pure `lock_revision` itself: a `KeyError` or `ValidationError` is the named run
+  failure `lock_failed:<S>:<detail>` (F23; the shipped ml cookbook hits it through `holdout_fingerprint`). The first
+  locked block is kept as `RunState.locked`. A later re-lock that yields other values, or a plan whose literal
+  pre-registration differs from it, is the run failure `lock_deviation`, until M3-6 adds a deviation gate (F34).
+  Unauthored pre-registration fields take M1's defaults (F9). **Alternatives:** a deviation gate now (M3-6's surface,
+  not M3a's). **Reverse:** drop `RunState.locked` and the deviation check.
+- **M3a-D17 (budgets).** Agent-run steps must author `tool_calls`, and a step granted `sandbox.exec*` must author
+  `sandbox_cpu_s > 0` (C008). V011 sums in `Decimal`. **Why:** F11 and F78: M1's default of 30 tool calls always
+  failed V011 at T1, and a default of 0 sandbox seconds becomes a step cap that refuses every sandbox reservation (M1
+  §7.2). F56: a float sum flipped the verdict at the 85 % boundary. **Alternatives:** derive defaults from the tier cap
+  divided by the step count (arbitrary, and it hides the author's estimate). **Reverse:** restore the defaults.
+- **M3a-D19 (pins).** Kept: `seed_root` hashes every param, so a fork or a replan that edits any param changes every
+  step key and reuses nothing. The engines pin now also excludes defaults (F8), forks and replans reuse their parent's
+  stored snapshot (F95), and pins list only what the catalogue holds (F46). **Why (F35):** a step can read values its
+  key does not list (a `$prereg` string kept in its args), so a key that ignored params would allow wrong reuse.
+  **Alternatives:** seed from cookbooks and inputs only, and add each step's cookbook params and the pre-registration
+  to M1's step-key payload. That needs an M1 §2.5 change through an ADR, which the lead can raise. **Reverse:** that
+  ADR. **Owner review:** open, and the cost of the current choice is re-runs and re-charges on a forked param edit.
+- **M3a-D21 (V015).** `step_roles` also adds the roles behind every granted tool, starting with `knowledge.ask` →
+  `knowledge.route knowledge.digest knowledge.synthesize util.digest_output`. **Why:** F72: under `local_only`,
+  `knowledge.ask` reaches `knowledge.synthesize`, which may bind noetrix grounding. Tools whose own provider is cloud
+  (`noetrix.*`, `argus.research`) are not roles, so they go to the lead as an open question. **Reverse:** drop the
+  grant clause.
+- **M3a-D26 (failures).** A new failure, `rejected`, for a gate-kind step whose own ask is rejected or expires with
+  reject. Such an attempt ends `cancelled`, never counts, and makes the step rejected. **Why:** F25: there was no way to
+  record it, so bake-off c7 with a gate step could not end `cancelled`. **Reverse:** remove the member.
+- **M3a-D27 (gate ids).** Step gate slots are keyed by step key: `f"{S}:{key}:before:{kind}"` and
+  `f"{S}:{step_key}:after:{kind}"`. A decision carries over to a new revision exactly when the step key does, and a
+  memo hit passes the before-gate. **Why:** F29: revision-keyed slots re-asked every approval and review after the
+  automatic lock revision, and could reject an L3 step whose write had already happened. **Alternatives:** keep the
+  revision in the slot and copy decisions across revisions (needs an action and a migration). **Reverse:** put `R`
+  back in the slots.
+- **M3a-D29 (drain).** A gate-kind step's attempt is `waiting_gate` while its ask is open, so drain cancels it.
+  **Why:** F25: otherwise a drain waited for the owner. **Reverse:** keep gate-kind attempts `running`.
+- **M3a-D30 (terminal rules).** Every run failure (`missing_output`, an `abort`, the owner's abort, `lock_failed`,
+  `lock_deviation`) cancels the live attempts and is its call's only outcome. The report gate counts as approved when
+  it expired with approve. **Why:** F24, F18 and F67: otherwise attempts kept calling providers after `run.failed`, and
+  an auto-approved report ended `stalled`. **Reverse:** per-cause handling.
+- **M3a-D31 (capacity).** The scheduler rule is unchanged. The substrate must also release a slot while an attempt
+  waits (`waiting_gate`) and re-acquire it on resume. That amends ADR-0001 item 9 ("held for the step's lifetime"),
+  so it goes to the lead. **Why:** F31 and F69: otherwise a run-time gate on branch A still blocks B in the substrate,
+  and capacity is exceeded when it resumes. The gate-isolation invariant is restated as "B's actions equal those with
+  A and its descendants removed" (F20, F65), because the old wording failed under the frozen capacity rule.
+  **Reverse:** the lead declines the ADR-0001 amendment, and D31's isolation then holds only at the scheduler.
+- **M3a-D34 (`on_fail: degrade`).** Bare `degrade` is L004 too, for the same reason as `degrade:<name>`: it names no
+  degradation. **Why:** F90: CONSENSUS D7 and M1's `OnFail` list it, and its removal was not recorded. **Reverse:** as
+  D34.
+
+### M3a-D35 — A live attempt of an earlier revision keeps its step live (§6.3)
+
+- **When:** 2026-11-03T18:00Z.
+- **Decision:** a step with a live attempt of any revision is live, and gets no per-step rule in the new revision. The
+  old attempt is kept and resumed until its key in the new revision is known. It is then kept if the key is equal, and
+  cancelled (superseded) if it differs, or as soon as its branch is rejected or cascade-skipped. A kept attempt that
+  succeeds reaches the new revision through the memo.
+- **Alternatives:** cancel every older attempt whose upstream will re-run (frees capacity sooner, but throws away
+  work the memo might reuse).
+- **Why:** F1, F17 and F64 (blockers): `schedule()` started a second live attempt of a kept step after every replan
+  or lock revision, which `step_one_live` refuses. F21: an undecided attempt was neither resumed nor cancelled, so after
+  a restart it held capacity forever.
+- **Reverse:** count only the current revision's attempts, and cancel older ones eagerly.
+- **Owner review:** open.
+
+### M3a-D36 — Scheduler gates take approve or reject only (§6.3)
+
+- **When:** 2026-11-03T18:00Z.
+- **Decision:** before-, after- and report gates accept approve or reject. M3-6 answers an edit with a conflict, and
+  `schedule()` raises `ValueError` on an `edited` scheduler gate.
+- **Alternatives:** turn an edit into a new plan revision (the TRD covers plan edits, not action gates); treat an edit
+  as a rejection (a silent fallback).
+- **Why:** F32 and F82: an edited scheduler gate waited forever. The UI offers edit on every gate, and the DDL allows
+  `edited` for every kind but `confirm_l4`.
+- **Reverse:** define what an edit means for each gate kind and handle it.
+- **Owner review:** open.
+
+### M3a-D37 — Pack exclusion and the content root (§2.9)
+
+- **When:** 2026-11-03T18:00Z.
+- **Decision:** a pack with any issue is left out whole. A duplicate table basename or check id puts both packs out.
+  The catalogue is visited in sorted order. A cookbook's table path resolves only inside the pack it names. A content
+  root without `cookbooks/`, `skills/` or `contracts/` raises L005.
+- **Alternatives:** leave out only the bad file (the pack's remaining content then depends on which file failed).
+- **Why:** F16, F54 and F89: which pack survived depended on NTFS against ext4 directory order. F80: the container has
+  no `contracts/`, and every `schema_id` would have failed V010 without a word.
+- **Reverse:** per-file exclusion, with the pack-by-pack order fixed.
+- **Owner review:** open. The `stat.two_sample.*` ids now put the whole `stats.test_selection` pack out until the
+  content track renames them.
+
+### M3a-D38 — L4 grants and tool-step services (§4.4, §5)
+
+- **When:** 2026-11-03T18:00Z.
+- **Decision:** V005 admits an L4 grant only when the agent is in `l4_agents`; a pattern match is not enough. A tool
+  step's own service is levelled like a grant, counting for V006, V007, `side_effect_max` and the `approve_l3` gate,
+  and `profiler.profile` and `tables.evaluate` are L1.
+- **Alternatives:** list L4 tools in the profiles explicitly (TRD gives them only to data_engineer, behind confirm
+  gates).
+- **Why:** F71: `artifact.*` matched `artifact.delete`, so the analyst could hold an L4 tool. F6: `kind: tool, tool:
+  git.push` compiled with no gate.
+- **Reverse:** restore the "or" in V005, and grants-only levelling.
+- **Owner review:** open.
+
+### M3a-D39 — Recorded method choices are rebuilt from the table (§4.3 stage 4)
+
+- **When:** 2026-11-03T18:00Z.
+- **Decision:** the compiler builds the table's record and takes from a recorded choice only `decided_by`,
+  `rule_or_rationale`, and either `chosen` (among the record's tie options) or an override `rule_id` (one of its
+  alternatives, whose row then supplies `selected`, `why_not` and `source`). Any other difference is C007.
+- **Alternatives:** compare a list of fields (easier to get wrong, and it misses new fields).
+- **Why:** F45 and F73: a recorded choice could carry `selected: mongodb` under the winner's `rule_id`. That breaks
+  "method choices come from decision tables" (CLAUDE.md; COOKBOOKS.md §4).
+- **Reverse:** accept the recorded record as is.
+- **Owner review:** open.
+
+### M3a-D40 — An absent `$project` field is null (§4.3 stage 2)
+
+- **When:** 2026-11-03T18:00Z.
+- **Decision:** a `$project.<field>` default whose field is absent behaves as `default: null`. C004 is only a present
+  field of the wrong type.
+- **Alternatives:** keep C004 for an absent field (every request routed to `db.select_engine` in the default `chat`
+  project, whose settings are `{}`, would be Invalid).
+- **Why:** F77: the elicit question does not ask `deploy_target`, so C004 would fail every request in the default
+  `chat` project, and the table handles a missing `deploy.target` through its wildcard rows.
+- **Reverse:** restore C004 for absent fields.
+- **Owner review:** open.
+
+### Review findings handled by choosing among options
+
+- F3: replayed blocks are the scrubbed ones. A block the scrubber altered becomes M3-4's named degradation, and no
+  unscrubbed copy is ever stored. (The finding proposed a fixed "text projection". Whether the API accepts a tool-use
+  continuation without its thinking block depends on the model and the thinking mode, and that was not verified here,
+  so M3-4 verifies it and designs the recovery.)
+- F44: every null is left out of a table's evaluation inputs, at compile time and at run time. The step's `args` keep
+  them. A null-valued key counts as missing, which a run-time evaluator can apply without knowing where a null came
+  from.
+- F54: a table resolves by pack and key, so a path naming the wrong pack is V010. No new C-code is needed.
+- F60: `OutputSpec` has no `deliverable` field, so authoring one is L004. No exemplar sets it on a step output.
+- F65: the isolation invariant takes F20's wording (A removed from the plan), not "B is never later".
+
+## Second re-check after the amendments
+
+**When:** 2026-11-03T18:45Z. A second read-only workflow ran three reviewers over the amended text: the rewritten
+scheduler, the compiler and content fixes, and conformance with M1-2 as built on `claude/milestone-m1-7bda7d`
+(`30d7786`). It returned 42 findings (1 blocker, 13 major, 28 minor), ids R1-R42 in the session's
+`recheck-findings.md`. It also listed five first-round findings as only partly resolved: F6, F20, F22, F49 and F65.
+
+Every finding was acted on. Before each fix, the claim behind it was checked against the files:
+- `git archive` writes CRLF on this PC, because the system gitconfig sets `core.autocrlf=true`;
+- M1's `Pins` validator requires its lists sorted;
+- `OwnerAsk` has rules for its defaults;
+- `EtaPrior` checks its order;
+- `load_ledger_kinds` returns `LedgerKind` objects.
+
+Owner review is open for every entry.
+
+### Amended decisions (second round)
+
+- **M3a-D12 and D39 (recorded choices).** An override to an alternative also takes that row's `tie` and `options`,
+  derived as the reference evaluator derives them. An override to a tie row takes `chosen` from among those options.
+  **Why:** R18: the override kept the winner's `tie`, so overriding db's choice to its default row gave an engine called
+  "tie". **Reverse:** compare the recorded record as given.
+- **The F44 choice is reversed (null table inputs).** Only nulls in the compiled `args.inputs` are left out. A value
+  that M3-4 resolves at run time is passed as it is, null included. **Why:** R23: leaving every null out made
+  COOKBOOKS §4.2's `null` cell unmatchable, and it changed the `missing_inputs` of the shipped `cv_scheme.golden.json`
+  case. **Reverse:** leave every null out again, and amend COOKBOOKS §4.2 and the golden.
+- **M3a-D16 (the lock).**
+  - Confirmatory step keys are unknown while the pre-registration holds a `$steps.` string. So no confirmatory step
+    starts before the lock, and no old confirmatory attempt is cancelled before it (R7).
+  - A skipped lock step skips its dependents (R8).
+  - The lock waits while a replan is pending, or is requested in the same call, so revisions are made one at a time
+    (R2).
+  - It waits only for facts that can exist. A skipped producer, or a done one without the output, is `lock_failed`
+    (R6).
+  - `RunState.locked` comes only from a locked revision with no `$steps.` string (R3). Before this, every lock with a
+    late value became a deviation.
+
+  **Reverse:** each clause on its own.
+- **M3a-D29 (drain).** A drain's `CompleteRun(resumable=True)` leaves the run's gates and questions open. **Why:** R4:
+  a cancelled gate counts as rejected, so `/continue` turned a drain into a rejection. **Reverse:** cancel them, and
+  count a cancelled gate as open.
+- **M3a-D31 (gate isolation).** The invariant now compares against the same state with A rejected, not with A
+  removed. B is every step that is neither A nor a descendant of A. A budget left-out ignores resume `StartStep`s.
+  **Why:** R1 (a blocker): removing A's descendants changes critical paths, and a resume of A's attempt held back B's
+  budget left-out, so no correct scheduler could pass the frozen test. **Reverse:** a weaker property ("B is never
+  later").
+
+### M3a-D41 — A lock revision continues its parent (§6.3)
+
+- **When:** 2026-11-03T18:45Z.
+- **Decision:** for a revision whose reason is "preregistration locked", `base` is its parent. Every non-confirmatory
+  step keeps its attempts of `base` (`cur(S)` includes them). Its owner questions and the report slot carry over too,
+  because those slots use `{base}`. Only confirmatory steps start fresh, because only their keys change.
+- **Alternatives:**
+  - carry results over only through the memo, as the first-round text did. That re-ran exhausted, skipped and degraded
+    steps, charged them again, and asked the owner's questions again;
+  - make the lock an in-place update of one revision. That breaks revision immutability and the plan digest.
+- **Why:** R2: the lock revision is a mechanical continuation. M1's `step_key` covers the pre-registration only for
+  confirmatory steps, so every other key is unchanged (checked with M1's built `step_key`).
+- **Reverse:** drop `base`.
+- **Owner review:** open.
+
+### M3a-D42 — A rejected or failed replan ends the run (§6.5)
+
+- **When:** 2026-11-03T18:45Z.
+- **Decision:** when the owner rejects a replan proposal, the run ends `cancelled` (`replan_rejected:<step>`). When the
+  repair fails, it ends `failed` (`replan_failed:<step>`). Either way the open gates and questions are cancelled.
+- **Alternatives:**
+  - clear `replan_pending` and treat the failed step as skipped (a silent fallback);
+  - ask the owner retry, skip or abort (a second question about what the owner just answered).
+- **Why:** R10: `replan_pending` never ended, so the run waited with nothing for the owner to act on.
+- **Reverse:** one of the alternatives, in M3-5 or M3-6.
+- **Owner review:** open.
+
+### M3a-D43 — Load-time checks mirror M1's IR rules (§2.4)
+
+- **When:** 2026-11-03T18:45Z.
+- **Decision:** the loader checks M1's IR constraints, and a violation is L004:
+  - a plan id is at most 128 characters;
+  - the NAME and SCHEMA_ID fields;
+  - DESK;
+  - `max_attempts >= 1` and `0 <= min_score <= 1`;
+  - `OwnerAsk`'s default rules, with `timeout_s >= 1`.
+
+  Free-step ids are at most 123 characters (C011), and `usd >= 0` (C008). `CompileRequest` validates its revisions
+  and input names.
+- **Alternatives:** let `compile_plan` raise M1's pydantic errors, which §4.1 calls compiler bugs.
+- **Why:** R32, R36, R38 and R41: content that loaded could crash `compile_plan` on M1's validators. This was
+  reproduced on M1-2's code.
+- **Reverse:** drop the checks.
+- **Owner review:** open.
+
+### Other second-round fixes (no new decision)
+
+- `Pins` lists are sorted by their first element (R35).
+- p80 is clamped into `[p50, p90]` (R37).
+- `load_tier_caps` takes M1's `load_ledger_kinds()` (R39).
+- Tables must be NFC (R40).
+- Live check 2 makes its LF copy with `git -c core.autocrlf=false archive` (R19).
+- The content track drops ml's `mlflow.log` and adds T3 budget entries (R20, R25).
+- A tool step's service counts as a grant wherever a grant is read (F6).
+- `depends_on` is sorted once plan order exists (F49).
+- The lock waits for facts that can exist (F22).
+- The rest are wording fixes: R5, R9, R11-R17, R21, R22, R24, R26-R31, R33, R34 and R42.
