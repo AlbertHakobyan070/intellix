@@ -12,6 +12,7 @@ import time
 import pytest
 from harness.criteria import SHARED
 from proto_reconciler import criteria
+from proto_reconciler.kernel import Fenced
 from proto_reconciler.tests.rc_fakes import MemWorld
 
 FAST = {"gate_call": 0.02, "dead_approve": 0.2, "dead_timeout": 0.3, "fork_call": 0.02, "recovery_call": 0.05,
@@ -33,11 +34,13 @@ def test_shared_criterion_passes(world, cid):
     assert (r.id, r.status) == (cid, "pass"), r.evidence
 
 
-def test_c6_shared_plus_both_lease_kill_legs_pass(world):
+def test_c6_shared_plus_both_lease_kill_legs_pass(world, monkeypatch):
+    deposed = _deposed_commits(world, monkeypatch)
     r = criteria.EXTRA[6](world.ctx("run6"))
     assert (r.id, r.status) == (6, "pass"), r.evidence
     assert "shared c6 pass" in r.evidence and "lease-kill fence" in r.evidence and "lease-kill probe" in r.evidence
     assert r.measurements["fence_overlaps"] == 0 and r.measurements["probe_overlaps"] == 0
+    assert deposed and set(deposed) == {"fenced"}, deposed   # the control for the no_fence test below
 
 
 def _warp(world, stop):
@@ -89,17 +92,56 @@ def test_all_criteria_pass_in_sequence_on_one_store(world):
 
 
 # each seeded fault must fail its criterion for its own reason, never by a timeout (review M0 #17): every pattern
-# matches only when the fault shows (a non-empty list, a failed leg), not the label every evidence carries
+# matches only when the fault shows (a non-empty list), not the label every evidence carries
 CAUSES = [
     (3, "redo", r"double charges \['"),             # a committed call is issued and charged again after the restart
     (4, "small_steps", r"missing from revision 2 \['"),   # the replan under-reports its changed steps
-    (6, "no_fence", r"lease-kill fence: run failed;[^|]*run\.fenced by it \[\] \(want one\)"),   # the deposed write commits
 ]
 
 
 @pytest.mark.parametrize("cid, flaw, cause", CAUSES)
 def test_each_seeded_fault_fails_its_criterion(world, cid, flaw, cause):
     world.store.flaws.add(flaw)
-    r = (SHARED.get(cid) if cid != 6 else criteria.EXTRA[6])(world.ctx(f"flaw{cid}"))
+    r = SHARED[cid](world.ctx(f"flaw{cid}"))
     assert (r.id, r.status) == (cid, "fail"), r.evidence
     assert re.search(cause, r.evidence) and "timed out" not in r.evidence, r.evidence
+
+
+# no_fence: the fence leg's deposed driver is never fenced at a write. Its call_commit gets past the missing fence and
+# hits the journal's epoch guard; its unfenced step_fail then fails the run (or, if the driver stalled until the
+# successor finished k1, is refused, and the run succeeds). The step's end wakes Driver.run, which re-loads, sees the new
+# epoch and records run.fenced at `load`, unless Worker.run's poll timer fires after the call's timer, in the same loop
+# iteration or the next (common on Windows' coarse loop clock, rare on Linux): Worker.run then resumes first (the lost
+# lease's own kick reaches it a hop after Driver.run), finds the lease lost, and _recover cancels the drive. So the fence
+# leg shows [] or ['load'], never a fenced write, and the spy shows that the deposed call_commit was not fenced.
+NO_FENCE = r"lease-kill fence: run (?:failed|succeeded);[^|]*run\.fenced by it \[(?:'load')?\] \(want one\)"
+
+
+def _deposed_commits(world, monkeypatch) -> list[str]:
+    """Spy: for each call_commit by a driver whose epoch is behind the run's, "fenced" or "passed" (the fence let it
+    through; only the journal's epoch guard can still stop it)."""
+    real, seen = world.store.call_commit, []
+
+    def call_commit(d, *a):
+        with world.store.lock:   # the store's own re-entrant lock: the epoch read and the commit are one step
+            deposed, outcome = d.epoch != world.store.runs[d.run_id]["epoch"], "passed"
+            try:
+                return real(d, *a)
+            except Fenced:
+                outcome = "fenced"
+                raise
+            finally:
+                if deposed:
+                    seen.append(outcome)
+
+    monkeypatch.setattr(world.store, "call_commit", call_commit)
+    return seen
+
+
+def test_no_fence_fails_c6_and_its_deposed_call_commit_is_not_fenced(world, monkeypatch):
+    world.store.flaws.add("no_fence")
+    deposed = _deposed_commits(world, monkeypatch)
+    r = criteria.EXTRA[6](world.ctx("flaw6"))
+    assert (r.id, r.status) == (6, "fail") and "timed out" not in r.evidence, r.evidence
+    assert re.search(NO_FENCE, r.evidence), r.evidence
+    assert deposed and set(deposed) == {"passed"}, deposed   # with the fence: ["fenced"] (test_c6_..._pass)
