@@ -7,7 +7,8 @@ Contract:
 - `plan_payload(plan)` is the part of a `PlanRevision` that the digest covers (`DIGEST_FIELDS`, defaults left out so a field a
   later milestone adds with a default does not change a stored digest); `plan_digest` hashes it.
 - `step_seed`, `step_key`, `call_key` and `substrate_ref` are the keys of section 2.5: a step key follows what the step's outputs
-  depend on, so a revision that touches one step leaves the other steps' keys (and so their memo entries) alone.
+  depend on, so a revision that touches one step leaves the other steps' keys (and so their memo entries) alone; a call key
+  adds the run id (ADR-0011), so two runs of one plan never share a journal row.
 - `round_computed` is the one rounding rule for a float a producer computes.
 
 Pure: no I/O, no clock, no randomness."""
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import unicodedata
 from collections.abc import Mapping
 from decimal import Decimal
@@ -201,11 +203,17 @@ def step_key(*, plan: PlanRevision, step_id: str, inputs: Mapping[str, str], ima
     })
 
 
-def call_key(step_key: str, attempt: int, call_seq: int) -> str:
-    """The key of one external call: `step_key` is 64 hex characters, so the `:` separators make the triple unambiguous."""
+def call_key(*, run_id: str, step_key: str, attempt: int, call_seq: int) -> str:
+    """The key of one external call (ADR-0011): the run id keeps two runs of one plan from sharing journal rows. A run id
+    holds no `:` and `step_key` is 64 hex characters, so the `:` separators make the quadruple unambiguous."""
+    from .ir import RUN_ID, SHA256  # ir imports this module, so its patterns are read when the key is made
+    if not re.fullmatch(RUN_ID, run_id):
+        raise ValueError(f"run_id is not a run id: {run_id!r}")
+    if not re.fullmatch(SHA256, step_key):
+        raise ValueError(f"step_key is not a sha256: {step_key!r}")
     if attempt < 1 or call_seq < 1:
         raise ValueError(f"attempt and call_seq start at 1, got {attempt} and {call_seq}")
-    return hashlib.sha256(f"{step_key}:{attempt}:{call_seq}".encode("ascii")).hexdigest()
+    return hashlib.sha256(f"{run_id}:{step_key}:{attempt}:{call_seq}".encode("ascii")).hexdigest()
 
 
 def substrate_ref(run_id: str, revision: int, step_id: str, attempt: int) -> str:

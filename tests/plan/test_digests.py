@@ -230,20 +230,69 @@ def test_step_key_ignores_the_preregistration_unless_the_step_is_confirmatory():
 
 # --- call_key and substrate_ref ---------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("case", G["call_key"], ids=lambda c: f"{c['step_key'][:6]}:{c['attempt']}:{c['call_seq']}")
+RUN = G["call_key"][0]["run_id"]
+OTHER_RUN = G["call_key"][-1]["run_id"]
+STEP = "a" * 64
+
+
+def ck(*, run_id: str = RUN, step_key: str = STEP, attempt: int = 1, call_seq: int = 1) -> str:
+    return call_key(run_id=run_id, step_key=step_key, attempt=attempt, call_seq=call_seq)
+
+
+def case_id(c: dict) -> str:
+    return f"{c['run_id'][-6:]}:{c['step_key'][:6]}:{c['attempt']}:{c['call_seq']}"
+
+
+@pytest.mark.parametrize("case", G["call_key"], ids=case_id)
 def test_call_key_vectors(case):
-    assert call_key(case["step_key"], case["attempt"], case["call_seq"]) == case["call_key"]
+    assert ck(**{k: case[k] for k in ("run_id", "step_key", "attempt", "call_seq")}) == case["call_key"]
+
+
+def test_call_key_is_sha256_of_the_colon_joined_quadruple():
+    assert ck() == hashlib.sha256(f"{RUN}:{STEP}:1:1".encode("ascii")).hexdigest()
+
+
+def test_two_runs_of_one_plan_get_different_call_keys_and_one_run_always_the_same():
+    """ADR-0011 / acceptance 15: the same step key, attempt and call_seq under two run ids never share a journal row."""
+    pairs = [c for c in G["call_key"] if (c["step_key"], c["attempt"], c["call_seq"]) == (G["call_key"][0]["step_key"], 1, 1)]
+    assert {c["run_id"] for c in pairs} == {RUN, OTHER_RUN}
+    assert len({c["call_key"] for c in pairs}) == 2
+    assert ck(run_id=RUN) != ck(run_id=OTHER_RUN)
+    assert ck(run_id=RUN) == ck(run_id=RUN)
 
 
 def test_call_key_separators_make_attempt_and_sequence_unambiguous():
-    k = "a" * 64
-    assert call_key(k, 11, 1) != call_key(k, 1, 11) and call_key(k, 1, 1) != call_key(k, 1, 2)
+    assert ck(attempt=11, call_seq=1) != ck(attempt=1, call_seq=11)
+    assert ck(call_seq=1) != ck(call_seq=2) and ck(attempt=1) != ck(attempt=2)
+
+
+def test_call_key_arguments_are_keyword_only():
+    with pytest.raises(TypeError):
+        call_key(RUN, STEP, 1, 1)
+
+
+@pytest.mark.parametrize("run_id", [
+    "", "run_", RUN[:-1], RUN + "0", RUN.lower(), "RUN_" + RUN[4:], "x" + RUN, RUN + "\n",
+    "run_" + "I" * 26, "run_" + "L" * 26, "run_" + "O" * 26, "run_" + "U" * 26, RUN[:-1] + ":", RUN[:-1] + "\u0663",
+    RUN.replace("run_", "run:"),
+])
+def test_call_key_refuses_a_run_id_that_is_not_a_run_id(run_id):
+    with pytest.raises(ValueError, match="run_id"):
+        ck(run_id=run_id)
+
+
+@pytest.mark.parametrize("step_key", [
+    "", "a" * 63, "a" * 65, "A" * 64, "a" * 63 + "g", "a" * 64 + "\n", "sha256:" + "a" * 64, "a" * 63 + "\u0663",
+])
+def test_call_key_refuses_a_step_key_that_is_not_a_sha256(step_key):
+    with pytest.raises(ValueError, match="step_key"):
+        ck(step_key=step_key)
 
 
 @pytest.mark.parametrize("attempt, call_seq", [(0, 1), (1, 0), (-1, 1), (1, -3)])
 def test_call_key_needs_positive_counters(attempt, call_seq):
-    with pytest.raises(ValueError):
-        call_key("a" * 64, attempt, call_seq)
+    with pytest.raises(ValueError, match="attempt and call_seq"):
+        ck(attempt=attempt, call_seq=call_seq)
 
 
 @pytest.mark.parametrize("case", G["substrate_ref"], ids=lambda c: c["ref"])
