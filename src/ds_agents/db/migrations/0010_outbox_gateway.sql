@@ -53,7 +53,7 @@ BEGIN
                                  ELSE now() + make_interval(secs => p_delay_s) END,
            lease_until = NULL,
            result = p_result,
-           done_at = CASE WHEN p_outcome = 'done' THEN now() ELSE done_at END
+           done_at = CASE WHEN p_outcome IN ('done', 'dead') THEN now() ELSE done_at END
      WHERE id = p_id AND consumer = 'gateway' AND side_effect = 'L1' AND status = 'in_flight';
     RETURN FOUND;
 END $$;
@@ -72,7 +72,21 @@ BEGIN
     RETURN v_n;
 END $$;
 
+-- dead chat rows settled in the last 24 h, for /status (M2a-D28): dead rows are never taken again, so a count kept in
+-- the gateway's memory would vanish at its next restart
+CREATE FUNCTION core.outbox_dead_count(p_consumer text)
+RETURNS bigint
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF p_consumer IS DISTINCT FROM 'gateway' THEN
+        RAISE EXCEPTION 'outbox_dead_count: consumer % is not served by this function', p_consumer USING ERRCODE = '22023';
+    END IF;
+    RETURN (SELECT count(*) FROM core.outbox
+             WHERE consumer = 'gateway' AND side_effect = 'L1' AND status = 'failed'
+               AND next_attempt_at = 'infinity'::timestamptz AND done_at > now() - interval '24 hours');
+END $$;
+
 REVOKE EXECUTE ON FUNCTION core.outbox_take(text, integer, integer), core.outbox_settle(bigint, text, integer, jsonb),
-    core.outbox_recover(text) FROM PUBLIC;
+    core.outbox_recover(text), core.outbox_dead_count(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION core.outbox_take(text, integer, integer), core.outbox_settle(bigint, text, integer, jsonb),
-    core.outbox_recover(text) TO dsa_gateway;
+    core.outbox_recover(text), core.outbox_dead_count(text) TO dsa_gateway;

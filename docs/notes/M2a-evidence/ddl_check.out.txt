@@ -2,7 +2,7 @@ PASS 0001-0012 apply in order on an empty database  [[1, 2, 3, 4, 5, 10, 11, 12]
 PASS 0012: project chat with data policy redacted  [('Chat', 'redacted')]
 PASS 0012: setting projects.default = "chat"  [('chat',)]
 PASS 0012 re-run keeps an owner's edit (ON CONFLICT DO NOTHING)  [cloud_ok]
-PASS 0010: three outbox functions, SECURITY DEFINER, search_path pinned  [[('outbox_recover', True, ['search_path=pg_catalog, pg_temp']), ('outbox_settle', True, ['search_path=pg_catalog, pg_temp']), ('outbox_take', True, ['search_path=pg_catalog, pg_temp'])]]
+PASS 0010: four outbox functions, SECURITY DEFINER, search_path pinned  [[('outbox_dead_count', True, ['search_path=pg_catalog, pg_temp']), ('outbox_recover', True, ['search_path=pg_catalog, pg_temp']), ('outbox_settle', True, ['search_path=pg_catalog, pg_temp']), ('outbox_take', True, ['search_path=pg_catalog, pg_temp'])]]
 PASS 0010: PUBLIC cannot execute them  [False]
 PASS 0010: dsa_orchestrator can execute them (default privileges)  [True]
 PASS gateway cannot SELECT core.outbox
@@ -31,11 +31,14 @@ PASS defer: status pending, due in ~7 s, attempt not counted  [('pending', 0, Fa
 PASS orchestrator row untouched  [('pending', 0, False, False, False, True, None)]
 PASS failed and pending rows are taken again once due  [[2, 3]]
 PASS outbox_recover moves in_flight rows back to pending (count)  [n=1]
-PASS dead: status failed, next_attempt_at infinity  [('failed', True)]
+PASS dead: status failed, next_attempt_at infinity, done_at set  [('failed', True, True)]
 PASS recovered row is pending without a lease  [('pending', True)]
 PASS a dead row is never taken again  [[3]]
 PASS concurrent takes are disjoint and cover the due rows (SKIP LOCKED, LIMIT applied once)  [a=[8, 9, 10] b=[11, 12, 13]]
 PASS a retry settle notifies outbox with consumer:id  [['gateway:8']]
+PASS outbox_dead_count counts the dead row, not the retry, pending or done ones  [count=1]
+PASS outbox_dead_count('orchestrator') refused (22023)
+PASS outbox_dead_count ignores dead rows older than 24 h  [count=0]
 PASS gateway: targeted command insert dedupes by row count (SELECT on dedupe_key only)  [1,0]
 PASS gateway cannot read core.commands.payload
 PASS gateway cannot read core.commands.id
@@ -44,8 +47,9 @@ PASS gateway cannot read core.commands.*
 PASS gateway: heartbeat upsert  [{'pid': 2}]
 PASS gateway: reads runs
 PASS gateway: reads events and heartbeats
-PASS orchestrator: the pump's take statement  [(1, 'cancel')]
+PASS orchestrator: the pump's apply statement  [(1, 'cancel', None, {'mode': 'drain'}, 'telegram:1', 'tg:1:100', 1793718216432)]
 PASS orchestrator: the lifecycle's row lock
+PASS orchestrator: the command settles done in the same transaction, never taken  [('done', True, True)]
 PASS run_spend sums committed llm_usd only, per run  [[('run_01JC000000000000000000000A', Decimal('0.25001234'))]]
 PASS api: reads run_spend (default privileges)
 PASS one progress card per (chat, run)
@@ -53,4 +57,4 @@ PASS another run or chat may have its own card
 PASS a progress card needs a run
 PASS gateway: tg_messages gone_at and created_at  [(True, True)]
 PASS a row taken in an open transaction is skipped by another taker  [[14] []]
-55/55 passed
+59/59 passed

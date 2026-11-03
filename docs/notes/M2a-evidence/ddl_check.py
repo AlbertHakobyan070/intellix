@@ -75,8 +75,8 @@ with psycopg.connect(DSN, autocommit=True) as c:
     # SECURITY DEFINER with a fixed search_path; not executable by PUBLIC
     procs = c.execute("SELECT proname, prosecdef, proconfig FROM pg_proc WHERE pronamespace = 'core'::regnamespace "
                       "AND proname LIKE 'outbox_%' ORDER BY proname").fetchall()
-    check("0010: three outbox functions, SECURITY DEFINER, search_path pinned",
-          [p[0] for p in procs] == ["outbox_recover", "outbox_settle", "outbox_take"]
+    check("0010: four outbox functions, SECURITY DEFINER, search_path pinned",
+          [p[0] for p in procs] == ["outbox_dead_count", "outbox_recover", "outbox_settle", "outbox_take"]
           and all(p[1] and p[2] == ["search_path=pg_catalog, pg_temp"] for p in procs), str(procs))
     pub = c.execute("SELECT bool_or(has_function_privilege('public', p.oid, 'EXECUTE')) FROM pg_proc p "
                     "WHERE pronamespace = 'core'::regnamespace AND proname LIKE 'outbox_%'").fetchone()[0]
@@ -156,9 +156,9 @@ with as_gateway() as g:
     check("outbox_recover moves in_flight rows back to pending (count)", n == 1, f"n={n}")
 
 with psycopg.connect(DSN, autocommit=True) as c:
-    dead = c.execute("SELECT status, next_attempt_at = 'infinity'::timestamptz FROM core.outbox WHERE id = %s",
-                     (g2,)).fetchone()
-    check("dead: status failed, next_attempt_at infinity", dead == ("failed", True), str(dead))
+    dead = c.execute("SELECT status, next_attempt_at = 'infinity'::timestamptz, done_at IS NOT NULL FROM core.outbox "
+                     "WHERE id = %s", (g2,)).fetchone()
+    check("dead: status failed, next_attempt_at infinity, done_at set", dead == ("failed", True, True), str(dead))
     rec = c.execute("SELECT status, lease_until IS NULL FROM core.outbox WHERE id = %s", (g3,)).fetchone()
     check("recovered row is pending without a lease", rec == ("pending", True), str(rec))
 
@@ -190,6 +190,18 @@ with psycopg.connect(DSN, autocommit=True) as listener:
     got = [n.payload for n in listener.notifies(timeout=2.0, stop_after=1)]
     check("a retry settle notifies outbox with consumer:id", got == [f"gateway:{batch[0]}"], str(got))
 
+# outbox_dead_count: dead rows of the last 24 h only (retry, pending, done and older dead rows are not counted)
+with as_gateway() as g:
+    dc = g.execute("SELECT core.outbox_dead_count('gateway')").fetchone()[0]
+    check("outbox_dead_count counts the dead row, not the retry, pending or done ones", dc == 1, f"count={dc}")
+    expect("outbox_dead_count('orchestrator') refused (22023)", errors.InvalidParameterValue,
+           lambda: g.execute("SELECT core.outbox_dead_count('orchestrator')"))
+with psycopg.connect(DSN, autocommit=True) as c:
+    c.execute("UPDATE core.outbox SET done_at = now() - interval '25 hours' WHERE id = %s", (g2,))
+with as_gateway() as g:
+    dc = g.execute("SELECT core.outbox_dead_count('gateway')").fetchone()[0]
+    check("outbox_dead_count ignores dead rows older than 24 h", dc == 0, f"count={dc}")
+
 # commands: INSERT ... ON CONFLICT DO NOTHING without SELECT; heartbeats; reads
 with as_gateway() as g:
     sql = ("INSERT INTO core.commands (kind, run_id, payload, actor, dedupe_key) "
@@ -213,14 +225,22 @@ with as_gateway() as g:
     g.execute("SELECT service, instance, beat_at, detail, now() - beat_at FROM core.heartbeats")
     check("gateway: reads events and heartbeats", True)
 
-with psycopg.connect(DSN, autocommit=True) as c:
+with psycopg.connect(DSN) as c:  # one transaction per command (§4.4 step 2)
     c.execute("SET ROLE dsa_orchestrator")
-    took = c.execute("UPDATE core.commands SET status = 'taken', taken_at = now() WHERE id = (SELECT id FROM core.commands "
-                     "WHERE status = 'new' AND kind = ANY(%s) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, kind",
+    took = c.execute("SELECT id, kind, run_id, payload, actor, dedupe_key, "
+                     "floor(extract(epoch FROM created_at) * 1000)::bigint FROM core.commands "
+                     "WHERE status = 'new' AND kind = ANY(%s) ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED",
                      (["start_run", "cancel", "continue"],)).fetchone()
-    check("orchestrator: the pump's take statement", took is not None and took[1] == "cancel", str(took))
+    check("orchestrator: the pump's apply statement", took is not None and took[1] == "cancel", str(took))
     c.execute("SELECT driver_epoch FROM core.runs WHERE id = %s FOR NO KEY UPDATE", (RUN,))
     check("orchestrator: the lifecycle's row lock", True)
+    c.execute("UPDATE core.commands SET status = 'done', result = %s, done_at = now() WHERE id = %s",
+              ('{"ok": true, "code": "applied", "message": ""}', took[0]))
+    c.commit()
+with psycopg.connect(DSN, autocommit=True) as c:
+    st = c.execute("SELECT status, done_at IS NOT NULL, taken_at IS NULL FROM core.commands WHERE id = %s",
+                   (took[0],)).fetchone()
+    check("orchestrator: the command settles done in the same transaction, never taken", st == ("done", True, True), str(st))
 
 # run_spend: committed llm_usd only, per run; readable by the gateway and the api
 with psycopg.connect(DSN, autocommit=True) as c:
