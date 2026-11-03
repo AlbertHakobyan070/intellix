@@ -113,8 +113,8 @@ def test_each_seeded_fault_fails_its_criterion(world, cid, flaw, cause):
 # epoch and records run.fenced at `load`, unless Worker.run's poll timer fires after the call's timer, in the same loop
 # iteration or the next (common on Windows' coarse loop clock, rare on Linux): Worker.run then resumes first (the lost
 # lease's own kick reaches it a hop after Driver.run), finds the lease lost, and _recover cancels the drive. So the fence
-# leg shows [] or ['load'], never a fenced write, and the spy shows that the deposed call_commit was not fenced.
-NO_FENCE = r"lease-kill fence: run (?:failed|succeeded);[^|]*run\.fenced by it \[(?:'load')?\] \(want one\)"
+# leg shows [] or ['load'] where it wants call_commit fenced first, and the spy shows that call_commit was not fenced.
+NO_FENCE = r"lease-kill fence: run (?:failed|succeeded);[^|]*run\.fenced by it \[(?:'load')?\] \(want call_commit first\)"
 
 
 def _deposed_commits(world, monkeypatch) -> list[str]:
@@ -145,3 +145,15 @@ def test_no_fence_fails_c6_and_its_deposed_call_commit_is_not_fenced(world, monk
     assert (r.id, r.status) == (6, "fail") and "timed out" not in r.evidence, r.evidence
     assert re.search(NO_FENCE, r.evidence), r.evidence
     assert deposed and set(deposed) == {"passed"}, deposed   # with the fence: ["fenced"] (test_c6_..._pass)
+
+
+def test_c6_fails_on_its_fence_leg_when_only_call_commit_is_unfenced(world, monkeypatch):
+    """no_commit_fence drops only call_commit's fence: the deposed step_fail is still fenced and the run succeeds, so
+    only the fence leg's own check (call_commit fenced first) can fail c6."""
+    world.store.flaws.add("no_commit_fence")
+    deposed = _deposed_commits(world, monkeypatch)
+    r = criteria.EXTRA[6](world.ctx("flaw6c"))
+    assert (r.id, r.status) == (6, "fail") and "timed out" not in r.evidence, r.evidence
+    assert re.search(r"lease-kill fence: run succeeded;[^|]*run\.fenced by it \['step_fail'\] \(want call_commit first\)",
+                     r.evidence), r.evidence
+    assert deposed and set(deposed) == {"passed"}, deposed

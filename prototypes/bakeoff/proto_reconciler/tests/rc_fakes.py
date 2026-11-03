@@ -183,7 +183,8 @@ class MemStore:
 
     def call_commit(self, d: DriveId, step_id: str, revision: int, key: str, digest: str, response: dict, usd) -> None:
         with self.lock:
-            self._fence(d, "call_commit", cancel=False)
+            if "no_commit_fence" not in self.flaws:   # that seeded fault drops this one write's fence
+                self._fence(d, "call_commit", cancel=False)
             row = self.journal.get((key, digest))
             if row is None or row["state"] != "issued" or row["epoch"] != d.epoch:
                 raise RuntimeError(f"journal {key} is not issued by epoch {d.epoch}")
