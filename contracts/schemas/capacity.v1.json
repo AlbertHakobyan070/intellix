@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "max_parallel_steps": {
+      "default": 3,
+      "minimum": 1,
+      "title": "Max Parallel Steps",
+      "type": "integer"
+    },
+    "per_class": {
+      "additionalProperties": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "propertyNames": {
+        "enum": [
+          "interactive",
+          "batch",
+          "gpu",
+          "argus"
+        ]
+      },
+      "title": "Per Class",
+      "type": "object"
+    }
+  },
+  "required": [
+    "per_class"
+  ],
+  "title": "Capacity",
+  "type": "object"
+}

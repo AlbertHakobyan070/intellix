@@ -1,0 +1,14 @@
+# Build context filter for images/core/Dockerfile (docs/contracts/M1.md §10.2): no secret, no repository state, nothing the
+# image does not use. The Dockerfile copies pyproject.toml, uv.lock, README.md and src/ only.
+**/.env
+**/.env.*
+.git
+.venv
+.claude
+var
+docs
+tests
+prototypes
+cookbooks
+skills
+**/__pycache__

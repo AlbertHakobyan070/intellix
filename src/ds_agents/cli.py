@@ -1,20 +1,30 @@
-"""``dsa`` CLI (M0 stub): ``dsa doctor [--json] [--only NAME ...]``.
+"""``dsa`` CLI: ``dsa --version``, ``dsa doctor [--json] [--only NAME ...]``, and the commands of the ``ds_agents.cli_*`` modules.
 
-Exit 0 if no check is "fail", 1 otherwise, 2 on bad arguments. Details never contain secret values
+``main`` builds the parser, then imports every module ``ds_agents.cli_*`` (``pkgutil.iter_modules`` over the ``ds_agents``
+package, in name order) and calls its ``register(subparsers) -> None``; a command sets ``set_defaults(func=handler)`` with
+``handler(args) -> int`` as the exit code. A failing import propagates: no command is skipped silently
+(docs/contracts/M1.md §10.1).
+
+``dsa doctor`` (M0 stub): exit 0 if no check is "fail", 1 otherwise, 2 on bad arguments. Details never contain secret values
 (provider key *names* only). Moves to ``health/doctor.py`` in M2-6.
 """
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
+import pkgutil
 import socket
 import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from importlib import metadata
 from typing import Literal
 from urllib.parse import urlsplit
+
+import ds_agents
 
 CheckStatus = Literal["ok", "warn", "fail", "skip"]
 CHECK_NAMES = ("python", "home", "engines", "docker", "postgres")
@@ -102,16 +112,7 @@ def run_checks(only: Sequence[str] | None = None) -> list[DoctorCheck]:
     return [_CHECKS[n]() for n in CHECK_NAMES if not only or n in only]
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="dsa")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    d = sub.add_parser("doctor", help="check the local setup")
-    d.add_argument("--json", action="store_true")
-    d.add_argument("--only", nargs="+", choices=CHECK_NAMES, metavar="NAME")
-    try:
-        args = ap.parse_args(argv)
-    except SystemExit as e:
-        return int(e.code or 0)
+def _doctor(args: argparse.Namespace) -> int:
     checks = run_checks(args.only)
     if args.json:
         print(json.dumps([asdict(c) for c in checks]))
@@ -119,6 +120,29 @@ def main(argv: list[str] | None = None) -> int:
         for c in checks:
             print(f"{c.name:<9}{c.status:<6}{c.detail}")
     return 1 if any(c.status == "fail" for c in checks) else 0
+
+
+def _load_commands(subparsers: argparse._SubParsersAction) -> None:
+    """Import every ``ds_agents.cli_*`` module, in name order, and let it register its commands."""
+    for module in sorted(pkgutil.iter_modules(ds_agents.__path__), key=lambda info: info.name):
+        if module.name.startswith("cli_"):
+            importlib.import_module(f"ds_agents.{module.name}").register(subparsers)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="dsa")
+    ap.add_argument("--version", action="version", version=f"dsa {metadata.version('ds-agents')}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("doctor", help="check the local setup")
+    d.add_argument("--json", action="store_true")
+    d.add_argument("--only", nargs="+", choices=CHECK_NAMES, metavar="NAME")
+    d.set_defaults(func=_doctor)
+    _load_commands(sub)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return int(e.code or 0)
+    return args.func(args)
 
 
 if __name__ == "__main__":

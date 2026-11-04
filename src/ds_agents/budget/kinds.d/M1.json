@@ -1,0 +1,96 @@
+{
+  "piece": "M1",
+  "migration": "0005_kinds_v1.sql",
+  "kinds": {
+    "llm_usd": {
+      "unit": "usd",
+      "caps": {
+        "T0": 0.03,
+        "T1": 0.25,
+        "T2": 3.0,
+        "T3": 10.0
+      }
+    },
+    "llm_calls": {
+      "unit": "count",
+      "caps": {
+        "T0": 3,
+        "T1": 30,
+        "T2": 300,
+        "T3": 1000
+      }
+    },
+    "sandbox_seconds": {
+      "unit": "cpu_s",
+      "caps": {
+        "T0": 0,
+        "T1": 600,
+        "T2": 3600,
+        "T3": 14400
+      }
+    },
+    "web_searches": {
+      "unit": "count",
+      "caps": {
+        "T0": 0,
+        "T1": 5,
+        "T2": 40,
+        "T3": 120
+      }
+    },
+    "web_fetches": {
+      "unit": "count",
+      "caps": {
+        "T0": 0,
+        "T1": 5,
+        "T2": 40,
+        "T3": 120
+      }
+    },
+    "noetrix_queries": {
+      "unit": "count",
+      "caps": {
+        "T0": 6,
+        "T1": 20,
+        "T2": 120,
+        "T3": 300
+      }
+    },
+    "argus_runs": {
+      "unit": "count",
+      "caps": {
+        "T0": 0,
+        "T1": 0,
+        "T2": 1,
+        "T3": 2
+      }
+    },
+    "plan_repairs": {
+      "unit": "count",
+      "caps": {
+        "T0": 0,
+        "T1": 1,
+        "T2": 3,
+        "T3": 5
+      }
+    },
+    "tool_calls": {
+      "unit": "count",
+      "caps": {
+        "T0": 0,
+        "T1": 30,
+        "T2": 300,
+        "T3": 1000
+      }
+    },
+    "egress_bytes": {
+      "unit": "bytes",
+      "caps": {
+        "T0": 0,
+        "T1": 0,
+        "T2": 500000000,
+        "T3": 5000000000
+      }
+    }
+  }
+}

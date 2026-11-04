@@ -1,0 +1,195 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "cache_read_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Cache Read Tokens",
+      "type": "integer"
+    },
+    "cache_write_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Cache Write Tokens",
+      "type": "integer"
+    },
+    "call_key": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Call Key",
+      "type": "string"
+    },
+    "completion_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Completion Tokens",
+      "type": "integer"
+    },
+    "error": {
+      "default": "",
+      "title": "Error",
+      "type": "string"
+    },
+    "extra": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "title": "Extra",
+      "type": "object"
+    },
+    "fallback_rank": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Fallback Rank",
+      "type": "integer"
+    },
+    "finish_reason": {
+      "default": "",
+      "title": "Finish Reason",
+      "type": "string"
+    },
+    "issue": {
+      "minimum": 1,
+      "title": "Issue",
+      "type": "integer"
+    },
+    "item": {
+      "default": "",
+      "title": "Item",
+      "type": "string"
+    },
+    "json_mode": {
+      "default": false,
+      "title": "Json Mode",
+      "type": "boolean"
+    },
+    "latency_ms": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Latency Ms",
+      "type": "integer"
+    },
+    "ok": {
+      "default": true,
+      "title": "Ok",
+      "type": "boolean"
+    },
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    },
+    "prompt_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Prompt Tokens",
+      "type": "integer"
+    },
+    "provider": {
+      "title": "Provider",
+      "type": "string"
+    },
+    "reasoning_tokens": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Reasoning Tokens",
+      "type": "integer"
+    },
+    "requested_model": {
+      "title": "Requested Model",
+      "type": "string"
+    },
+    "retry_reason": {
+      "default": "",
+      "title": "Retry Reason",
+      "type": "string"
+    },
+    "role": {
+      "title": "Role",
+      "type": "string"
+    },
+    "routed_via": {
+      "title": "Routed Via",
+      "type": "string"
+    },
+    "run_id": {
+      "default": "",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "served_model": {
+      "title": "Served Model",
+      "type": "string"
+    },
+    "started_at": {
+      "default": "",
+      "title": "Started At",
+      "type": "string"
+    },
+    "step_id": {
+      "default": "",
+      "title": "Step Id",
+      "type": "string"
+    },
+    "tier": {
+      "title": "Tier",
+      "type": "string"
+    },
+    "usd": {
+      "default": 0.0,
+      "minimum": 0,
+      "title": "Usd",
+      "type": "number"
+    }
+  },
+  "required": [
+    "role",
+    "tier",
+    "profile",
+    "provider",
+    "requested_model",
+    "served_model",
+    "routed_via",
+    "call_key",
+    "issue"
+  ],
+  "title": "LlmCall",
+  "type": "object"
+}
