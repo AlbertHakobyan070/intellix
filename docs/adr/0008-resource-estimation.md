@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Section 1 (§1.1 to §1.5, and the §8 rows for section 1) accepted by the owner on 2026-11-04, in chat; the accepted text is e04222e. Sections 2 to 7 and the five questions stay Proposed. |
+| Status | Section 1 (§1.1 to §1.5, and the §8 rows for section 1) accepted by the owner on 2026-11-04, in chat; the accepted text is e04222e. Sections 2 to 7 and the owner readings listed in the Decides row stay Proposed. |
 | Date | 2026-11-03 (revised 2026-11-04) |
 | Decides | The owner's request of 2026-11-02 (`docs/notes/M0.md`, lead state item 1). It refines D3, D5, D8, D12, D17, D19 and D22 at the level of the TRD and changes no CONSENSUS decision. Readings that go to the owner: that "VM" in the request means this PC's WSL2 VM, a rented cloud VM being covered as an offload target (Context; §3 rule 3, §4); whether creating a rented machine is L3 rather than one of D17's L2 "paid calls", and whether releasing it counts as L4 under D17 and SPEC §10 (§6.1, §6.3); what the TRD's "1 MB" and "input bytes" in the size bucket mean (§2); whether a T1 run with a blocking verdict opens a plan gate (§2); whether `cloud_ok`, the default for new projects, lets an approved gate copy every row of a project's inputs, unmasked, to an AWS, Azure or Hetzner machine (§5); and whether vast.ai Secure Cloud, whose machines a vast.ai datacenter partner runs, is admitted with its gate's operator line alone or only in projects the owner marks (§5) |
 
