@@ -60,6 +60,25 @@ and the owner's review. Money, security exposure, the owner's own apps and Windo
 | M2a-D32 | 02:52 | §5.5: scheduler gates and AskOwner questions use M3a's slot-hashed ids (ULID-shaped, no time, `ON CONFLICT (id) DO NOTHING`); every other `gate_` or `q_` id follows the contract of the milestone that opens it; nothing reads a time from them | "M3 uses `new_ulid` for `gate_` and `q_` ids" | the lead's DECISIONS L-37: M3a derives those ids from slots, so a re-drive never opens a second gate or card; §6.1 dedupes a gate card on `<run_id>:gate:<seq>`; M3b's contract holds the same rule for the ids it opens | restore the old sentence in §5.5 | open |
 | M2a-D33 | 02:52 | §8.3's golden failed run uses a `Bearer` token of at least 16 `b64token` characters; the `https://u:pw@host` case is unchanged | a short token such as `Bearer abc…` | the lead's DECISIONS L-40: M1's 061526a (M1-D34) leaves a shorter Bearer token in clear (M1 §9.6); the URL-password pattern has no length floor; written before M2-2 writes `progress_card.v1.json`; M1-D32 and M1-D33 are unchanged | restore the short token (the golden then shows it in clear) | open |
 
+### Build (implementer run, Sonnet 5.5)
+
+| # | When (UTC) | Decision | Alternatives | Why | Reverse by | Owner review |
+|---|---|---|---|---|---|---|
+| B-1 | 2026-11-04 | `tests/test_payloads.py` and the 16 `contracts/schemas/*.v1.json` files are in W0's commit, not M2-3's | tests with M2-3 | the tests are the transcription's check; one agent builds both, so no ownership conflict | move the files to M2-3's commit | open |
+| B-2 | 2026-11-04 | `TgTarget` is a strict xor: the kind form carries no `chat_id` or `message_id`; the message form carries no kind | allow both | §11: "(chat_id and message_id) xor (kind and its id)" | relax the validator | open |
+| B-3 | 2026-11-04 | `RunRequest.actor` is validated against `^(telegram:[0-9]+\|console:[0-9]+\|cli\|system)$` | a free string | the field comment lists exactly those forms; `lifecycle.event_actor` accepts the same set | drop the pattern | open |
+| B-4 | 2026-11-04 | `StartRun.text` is validated for 1..4096 characters after strip but stored unchanged | store the stripped text | §11 says "after strip" about the check, not the value | strip in a validator | open |
+| B-5 | 2026-11-04 | An empty `DSA_LOG_FORMAT` counts as unset (text) | refuse an empty value | compose passes empty values for unset variables | refuse it in `setup_logging` | open |
+| B-6 | 2026-11-04 | `fmt_bytes`: `n B`, then `x.y KB`, then `x.y MB` (1024-based) | SI units | ARGUS's `_fmt_bytes` was not available to read; 25 MiB shows as `25.0 MB` | change `fmt_bytes` | open |
+| B-7 | 2026-11-04 | `tg_cut` drops a surrogate pair cut in half; for a limit of 7 or less the marker `
+…(cut)` does not fit and the head is cut alone | always add the marker | §8.1: marker "when there is room for it" | change `tg_cut` | open |
+| B-8 | 2026-11-04 | A button press is answered inside the handler; the "Queued" warning, if due, follows as a chat message (a failed send is logged) | put the warning in the answer | §9.5 asks for both; the answer has a 200-character limit and must always happen | move it into the answer text | open |
+| B-9 | 2026-11-04 | `/runs` text passes `scrub_text(…, secrets={})` like the cards | send it as is | titles come from message text; §8.2's principle | drop the call | open |
+| B-10 | 2026-11-04 | `FakeBotApi.fail` also accepts the kind `unauthorized` (401, `InvalidToken`) | only §12's list | M2-2's exit-2 test needs it; a superset of §12's list | remove the kind | open |
+| B-11 | 2026-11-04 | `handlers.CallbackHandler = Callable[[Deps, CallbackQuery, str, str], Awaitable[str \| None]]`: it acts and returns the answer text, `None` = "no longer valid" | the handler answers itself | §9.5 names `CALLBACKS` but not the signature; one place answers every press | change the signature before M3-6 registers `gate` | open |
+| B-12 | 2026-11-04 | `safe_name` keeps characters of Unicode category L* or Nd; combining marks become `_` | also keep marks | §9.6 says "letter or digit"; the strict reading is the safe one | extend `_keep` | open |
+| B-13 | 2026-11-04 | `GatewayConfig` strips whitespace around the token, owner id and URL; an empty `DS_WEBAPP_PUBLIC_URL` is unset | refuse whitespace | .env files carry stray spaces and compose passes empty strings | remove the `.strip()` calls | open |
+
 ## Evidence
 
 - `docs/notes/M2a-evidence/ddl_check.py` and its output `ddl_check.out.txt`: migrations 0001-0012 on
@@ -122,6 +141,39 @@ and the rest kept (10 major). Fixed in the contract, the SQL and the evidence sc
 Not for M2a, sent to the lead: M1's `SECRET_NAME` ends in `PWD`, so the scrubber also treats the shell's `PWD` and
 `OLDPWD` (paths, often 8 characters or more) as secrets and redacts the working directory from logs (M1-7's
 `redact.py`).
+
+## Build log
+
+Implementer run on 2026-11-04 (Sonnet 5.5), hermetic only: no Docker command, one pytest process at a time, no subagents. M1's
+Close is merged (e72bf41).
+
+### Baseline (before any M2a code)
+
+`uv run pytest -q -p no:cacheprovider` on e72bf41: **4 failed, 2806 passed, 21 skipped, 9 deselected, 8 xfailed** in 244 s.
+
+- **The baseline run called the Docker CLI.** The suite's `-m 'not live'` does not deselect `pg` tests, and the `pg_server`
+  fixture (`tests/db/pg_support.py`) runs `docker inspect` and `docker port` on the throwaway container `dsa-test-pg` (and
+  `docker start` / `docker run` when it is down). The run therefore touched that container: it created and dropped its own
+  scratch databases there. It did not touch the owner's compose project. The brief said Postgres and Docker tests stay skipped; the
+  brief's own command does not skip them. Every pytest run after it used `-m "not pg and not live"`.
+- 3 failures are **M1's tests broken by migration 0012** (the seeds of this contract), in files M2a does not own:
+  `tests/db/test_ddl_behaviour.py::test_the_account_budget_settings_are_seeded` (expects exactly the two budget settings; 0012 adds
+  `projects.default`) and `tests/db/test_pg_fixtures.py::test_clones_do_not_share_data` / `..._second` (expect `core.projects` to
+  be empty in a fresh clone; 0012 seeds `chat`). One-line fixes each; handed to the lead.
+- 1 failure is in the M0 prototype: `prototypes/bakeoff/proto_reconciler/tests/test_reconciler_criteria_hermetic.py::
+  test_each_seeded_fault_fails_its_criterion[6-no_fence-...]` (`run.fenced by it ['load']` where `[]` is wanted, a lease-kill
+  timing case). Not investigated; not M2a's.
+
+### Packages
+
+| Package | Commit | Hermetic tests | Not run |
+|---|---|---|---|
+| W0 `payloads.py` + 16 schemas | d67a23e | `tests/test_payloads.py`: 53 | — |
+| M2-1 gateway handlers, config, callbacks, inbox, store; `logs.py` | 479c60a | `test_logs` 15, `test_callbacks` 35, `test_inbox` 48, `test_handlers` 72 (over `fakebot.py`) | `test_gateway_sql.py` (9, `pg`) |
+
+### Decisions taken during the build
+
+Taken while building; the table of them is under "Decisions taken without the owner, and why" (subsection "Build").
 
 ## Live acceptance
 
