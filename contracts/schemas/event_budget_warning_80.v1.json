@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cap": {
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "title": "Cap",
+      "type": "string"
+    },
+    "kind": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Kind",
+      "type": "string"
+    },
+    "scope": {
+      "enum": [
+        "step",
+        "run",
+        "day",
+        "month"
+      ],
+      "title": "Scope",
+      "type": "string"
+    },
+    "used": {
+      "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+      "title": "Used",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "scope",
+    "used",
+    "cap"
+  ],
+  "title": "BudgetWarning80",
+  "type": "object"
+}

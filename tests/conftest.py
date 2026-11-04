@@ -76,3 +76,98 @@ def test_config(tmp_path, monkeypatch):
 @pytest.fixture
 async def snapshot(test_config):
     return await registry.resolve_snapshot(test_config, "test")
+
+
+# --- M1-1 (docs/contracts/M1.md §3.2, §3.3): async on Windows, the PostgreSQL fixtures, the `pg` marker -------------------
+# Appended below the M0 fixtures, which stay as they were. The code behind the fixtures is tests/db/pg_support.py (imported
+# lazily, so a test that does not ask for PostgreSQL never imports it).
+import asyncio  # noqa: E402
+import os  # noqa: E402
+import sys  # noqa: E402
+from collections.abc import AsyncIterator, Iterator  # noqa: E402
+
+import psycopg  # noqa: E402
+
+if sys.platform == "win32":
+    def pytest_asyncio_loop_factories(config, item):
+        """psycopg's async mode cannot run on the Windows Proactor event loop (§3.2). Defined only on win32: a hook that
+        returns None raises UsageError in pytest-asyncio 1.4."""
+        return {"selector": asyncio.SelectorEventLoop}
+
+_PG_FIXTURES = frozenset({"pg_server", "pg_template", "pg_empty_dsn", "pg_dsn", "pg_conn"})
+
+
+@pytest.hookimpl(tryfirst=True)      # before the `mark` plugin deselects, so that -m "not live and not pg" skips them
+def pytest_collection_modifyitems(config, items):
+    """Mark every test that requests (directly or through another fixture) one of the PostgreSQL fixtures with `pg`."""
+    for item in items:
+        if _PG_FIXTURES.intersection(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.pg)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_db_env(monkeypatch):
+    """No test reaches a live database through the environment: config.py loads the repository's .env at import (the main
+    checkout's holds DSA_DB_ADMIN_URL), and the shell may export PG*. A test that needs a URL sets it from pg_dsn itself."""
+    for name in [n for n in os.environ if n.startswith(("DSA_DB_", "DSA_PG_", "PG"))]:
+        monkeypatch.delenv(name)
+
+
+@pytest.fixture(scope="session")
+def pg_server(request, tmp_path_factory) -> str:
+    """Admin conninfo of the throwaway server: DSA_TEST_PG_URL, else the container dsa-test-pg. No password in it (passfile=)."""
+    from tests.db import pg_support
+
+    return pg_support.open_server(tmp_path_factory.mktemp("pgpass"), lambda message: pg_support.announce(request.config, message))
+
+
+@pytest.fixture(scope="session")
+def pg_template(pg_server) -> Iterator[str]:
+    """Name of this session's template database, migrated by ds_agents.db.migrate under the server-wide lock."""
+    from tests.db import pg_support
+
+    with pg_support.clean_env():
+        name = pg_support.build_template(pg_server)
+    try:
+        yield name
+    finally:
+        with pg_support.clean_env():
+            pg_support.drop_database(pg_server, name)
+
+
+@pytest.fixture
+def pg_empty_dsn(pg_server) -> Iterator[str]:
+    """A new empty database (runner tests); dropped WITH (FORCE) at teardown."""
+    from tests.db import pg_support
+
+    name = pg_support.new_name()
+    dsn = pg_support.create_database(pg_server, name)
+    try:
+        yield dsn
+    finally:
+        pg_support.drop_database(pg_server, name)
+
+
+@pytest.fixture
+def pg_dsn(pg_server, pg_template) -> Iterator[str]:
+    """A new database cloned from the migrated template (CREATE DATABASE ... TEMPLATE); dropped WITH (FORCE) at teardown."""
+    from tests.db import pg_support
+
+    name = pg_support.new_name()
+    dsn = pg_support.create_database(pg_server, name, template=pg_template)
+    try:
+        yield dsn
+    finally:
+        pg_support.drop_database(pg_server, name)
+
+
+@pytest.fixture
+async def pg_conn(pg_dsn) -> AsyncIterator[psycopg.AsyncConnection]:
+    """An async connection to pg_dsn as production code gets one (pool.connect, autocommit off); closed at teardown."""
+    from ds_agents.db.pool import connect
+
+    conn = await connect(pg_dsn)
+    try:
+        yield conn
+    finally:
+        await conn.close()
