@@ -60,6 +60,7 @@ def test_migrate_service_matches_section_10_3():
     assert MIGRATE == {
         "image": "dsa/core:${DSA_VERSION:-dev}",
         "build": {"context": ".", "dockerfile": "images/core/Dockerfile"},
+        "pull_policy": "build",                    # M1-D42: docker.io/dsa/core is someone else's
         "command": ["dsa", "db", "migrate"],
         "restart": "no",
         "environment": {
