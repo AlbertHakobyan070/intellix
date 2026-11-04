@@ -1,0 +1,57 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "candidates": {
+      "default": [],
+      "items": {
+        "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Candidates",
+      "type": "array"
+    },
+    "code": {
+      "enum": [
+        "applied",
+        "already",
+        "not_found",
+        "ambiguous",
+        "invalid_state",
+        "invalid_payload",
+        "internal_error"
+      ],
+      "title": "Code",
+      "type": "string"
+    },
+    "message": {
+      "maxLength": 500,
+      "title": "Message",
+      "type": "string"
+    },
+    "ok": {
+      "title": "Ok",
+      "type": "boolean"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
+    }
+  },
+  "required": [
+    "ok",
+    "code",
+    "message"
+  ],
+  "title": "CommandResult",
+  "type": "object"
+}
