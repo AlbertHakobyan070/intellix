@@ -161,6 +161,13 @@ def test_a_range_bound_is_a_number_or_inf(text, position):
     assert raised.value.position == position
 
 
+@pytest.mark.parametrize("text, position", [("a == '\ud800'", 6), ("\udfff exists", 0)])
+def test_a_lone_surrogate_is_a_syntax_error_at_its_offset(text, position):
+    with pytest.raises(ConditionSyntaxError) as raised:
+        parse(text)
+    assert raised.value.position == position
+
+
 def test_a_dollar_prefix_is_dropped_from_the_path():
     assert parse("$a.b == 1") == parse("a.b == 1")
     assert paths(parse("$a == 1 and $a.b exists")) == ("a", "a.b")
