@@ -1,4 +1,4 @@
-"""RFC 8785 canonical JSON, NFC, digests and round_computed (docs/contracts/M1.md section 2.4).
+"""RFC 8785 canonical JSON, NFC, digests and round_computed (docs/contracts/M1.md section 2.4), and the pins in a step key (2.5).
 
 The vectors of contracts/golden/jcs_rfc8785.v1.json are copied from the RFC; the rest are written by hand."""
 from __future__ import annotations
@@ -14,7 +14,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from ds_agents.plan.canonical import CanonicalizationError, digest, jcs, nfc, round_computed
+from ds_agents.plan.canonical import CanonicalizationError, digest, jcs, nfc, round_computed, step_key
+from ds_agents.plan.ir import Pins, PlanRevision
 
 from .golden import load
 
@@ -216,3 +217,44 @@ def test_round_computed_is_idempotent_and_relative_error_is_small(x):
     r = round_computed(x)
     assert round_computed(r) == r
     assert abs(r - x) <= abs(x) * 5.1e-12
+
+
+# --- step_key dumps the pins without their defaults (M1-D38) ----------------------------------------------------------------
+
+PLAN = load("digests.v1.json")["plan"]
+EMPTY_PINS = {"engines_snapshot": "0" * 64, "cookbooks": [], "skills": [], "tables": [], "images": [], "seed_root": 0}
+
+
+@pytest.mark.parametrize("pins", [EMPTY_PINS, PLAN["pins"]], ids=["empty_tuples", "filled_tuples"])
+def test_a_full_pins_dumps_the_same_with_or_without_defaults(pins):
+    """Every Pins field is required today, so `exclude_defaults` drops none of them and no stored step key changes."""
+    model = Pins.model_validate(pins)
+    assert model.model_dump(mode="json", exclude={"seed_root"}, exclude_defaults=True) == model.model_dump(
+        mode="json", exclude={"seed_root"})
+
+
+class _FuturePins(Pins):
+    """Pins as a later milestone might extend them: a new field with a default."""
+
+    future_pin: str = "none"
+
+
+def _plan_with(pins: Pins) -> PlanRevision:
+    return PlanRevision.model_validate({**PLAN, "pins": pins})
+
+
+def _keys(plan: PlanRevision) -> list[str]:
+    return [step_key(plan=plan, step_id=s.id, inputs={}, image=None) for s in plan.steps]
+
+
+def test_a_pin_added_later_with_its_default_re_keys_nothing():
+    old, new = _plan_with(Pins.model_validate(PLAN["pins"])), _plan_with(_FuturePins.model_validate(PLAN["pins"]))
+    assert type(new.pins) is _FuturePins and new.pins.future_pin == "none"       # pydantic keeps the subclass instance
+    assert _keys(new) == _keys(old)
+
+
+def test_a_pin_added_later_re_keys_every_step_once_a_plan_sets_it():
+    old = _plan_with(Pins.model_validate(PLAN["pins"]))
+    used = _plan_with(_FuturePins.model_validate({**PLAN["pins"], "future_pin": "gpu"}))
+    assert type(used.pins) is _FuturePins and used.pins.future_pin == "gpu"
+    assert not set(_keys(used)) & set(_keys(old))
