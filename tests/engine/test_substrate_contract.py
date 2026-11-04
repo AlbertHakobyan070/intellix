@@ -1,12 +1,14 @@
-"""The RunSubstrate contract suite (docs/contracts/M1.md §9.5), cases 1-17.
+"""The RunSubstrate contract suite (docs/contracts/M1.md §9.5), cases 1-18.
 
 Each case runs against FakeSubstrate and against the reconciler skeleton (`pg`, on a database cloned from the migrated template).
 A case the skeleton cannot pass yet is xfail(strict=True, raises=NotImplementedError), so it fails loudly once M2-4 or M3-7
-implements it and the marker must go. Case 8 (the fence) and the fenced part of case 17 exist only on the reconciler; case 12 is
-about the CallSpec type and needs no substrate. Unless a case says otherwise, the runs are `running`."""
+implements it and the marker must go. Case 8 (the fence) and the fenced parts of cases 17 and 18 exist only on the reconciler;
+case 12 is about the CallSpec type and needs no substrate. Case 18 reads a new attempt's stored status on the reconciler; the fake
+shows it only through StepAlreadyLive (M1-D35). Unless a case says otherwise, the runs are `running`."""
 import asyncio
 import hashlib
 import json
+import re
 
 import pytest
 from psycopg import AsyncConnection
@@ -419,10 +421,11 @@ async def test_16_a_fork_re_runs_a_step_its_parent_failed(h):
 
 # --- 17. a run that cannot start ------------------------------------------------------------------------------------------------
 
+NOT_STARTABLE = [("cancelled", True), ("draining", False), ("paused", False), ("created", False), ("running", True)]
+
 
 @BOTH
-@pytest.mark.parametrize(("status", "drain"), [
-    ("cancelled", True), ("draining", False), ("paused", False), ("created", False), ("running", True)])
+@pytest.mark.parametrize(("status", "drain"), NOT_STARTABLE)
 async def test_17_a_run_that_cannot_start_refuses_a_new_attempt(h, status, drain):
     run = await h.new_run()
     await h.set_run(run, status, drain)
@@ -450,6 +453,79 @@ async def test_17_a_fenced_instance_gets_fenced_not_run_not_startable(rh):
     assert await rh.kinds(run, "run.fenced") == [
         {"epoch": 1, "current_epoch": 2, "worker": "worker-a", "at": "start_step", "call_key": None}]
     assert await rh.attempts(run) == []
+
+
+# --- 18. a new attempt's status (M1-D35) ----------------------------------------------------------------------------------------
+
+
+async def stored_statuses(rh, run: str) -> list[str]:
+    """The run's attempt statuses as core.step_attempts holds them, in attempt order (the reconciler's harness only)."""
+    return [s for (s,) in await rh.sql("SELECT status FROM core.step_attempts WHERE run_id = %s ORDER BY attempt", (run,))]
+
+
+@BOTH
+@pytest.mark.parametrize("first", ["waiting_gate", "running"])
+async def test_18_a_new_attempt_takes_the_status_and_a_repeat_with_either_status_writes_nothing(h, first):
+    run = await h.new_run()
+    started = await h.sub.start_step(run, 1, STEP, 1, "batch", STEP_KEY, status=first)
+    assert started == ref(run)
+    for again in ("running", "waiting_gate"):
+        assert await h.sub.start_step(run, 1, STEP, 1, "batch", STEP_KEY, status=again) == started
+    assert await h.attempts(run) == [started]
+    assert await h.kinds(run, "step.started") == [{"revision": 1, "attempt": 1, "resource": "batch"}]
+    if h.kind == "reconciler":                    # the row keeps its own status
+        assert await stored_statuses(h, run) == [first]
+
+
+@BOTH
+@pytest.mark.parametrize(("first", "second"), [
+    ("waiting_gate", "running"), ("running", "waiting_gate"), ("waiting_gate", "waiting_gate")])
+async def test_18_a_second_live_attempt_raises_step_already_live_with_either_status(h, first, second):
+    run = await h.new_run()
+    await h.sub.start_step(run, 1, STEP, 1, "batch", STEP_KEY, status=first)
+    with pytest.raises(StepAlreadyLive) as err:
+        await h.sub.start_step(run, 1, STEP, 2, "batch", STEP_KEY, status=second)
+    assert (err.value.run_id, err.value.step_id) == (run, STEP)
+    assert await h.attempts(run) == [ref(run)]
+    assert len(await h.kinds(run, "step.started")) == 1
+    if h.kind == "reconciler":
+        assert await stored_statuses(h, run) == [first]
+
+
+@BOTH
+@pytest.mark.parametrize(("run_status", "drain"), NOT_STARTABLE)
+async def test_18_a_run_that_cannot_start_refuses_a_waiting_gate_attempt(h, run_status, drain):
+    run = await h.new_run()
+    await h.set_run(run, run_status, drain)
+    with pytest.raises(RunNotStartable) as err:
+        await h.sub.start_step(run, 1, STEP, 1, "batch", STEP_KEY, status="waiting_gate")
+    assert (err.value.run_id, err.value.status) == (run, run_status)
+    assert await h.attempts(run) == []
+    assert await h.kinds(run, "step.started") == []
+
+
+async def test_18_a_fenced_instance_gets_fenced_for_a_waiting_gate_attempt(rh):
+    run = await rh.new_run()
+    await rh.set_run(run, "cancelled", True)
+    await rh.sql("UPDATE core.runs SET driver_epoch = driver_epoch + 1 WHERE id = %s", (run,))     # another claimant
+    with pytest.raises(Fenced):
+        await rh.sub.start_step(run, 1, STEP, 1, "batch", STEP_KEY, status="waiting_gate")
+    assert await rh.kinds(run, "run.fenced") == [
+        {"epoch": 1, "current_epoch": 2, "worker": "worker-a", "at": "start_step", "call_key": None}]
+    assert await rh.attempts(run) == []
+
+
+@BOTH
+@pytest.mark.parametrize("status", ["succeeded", "ready", ""])
+async def test_18_a_status_outside_the_two_raises_value_error_before_anything_is_read(h, status):
+    run = await h.started_run()                   # attempt 1 exists
+    if h.kind == "reconciler":                    # and the instance is fenced: a check inside the transaction appends run.fenced
+        await h.sql("UPDATE core.runs SET driver_epoch = driver_epoch + 1 WHERE id = %s", (run,))
+    for attempt in (1, 2):                        # the attempt that exists (its ref is not returned) and a new one
+        with pytest.raises(ValueError, match=re.escape(f"{status!r} is not one of ('running', 'waiting_gate')")):
+            await h.sub.start_step(run, 1, STEP, attempt, "batch", STEP_KEY, status=status)
+    assert await h.attempts(run) == [ref(run)]    # no row
+    assert [kind for kind, _ in await h.events(run)] == ["step.started"]   # no event: no step.started, no run.fenced
 
 
 # --- §9.2: one issue at a time --------------------------------------------------------------------------------------------------

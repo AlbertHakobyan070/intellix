@@ -1,4 +1,4 @@
-"""The run substrate's protocol and types (docs/contracts/M1.md §9.1; M1-D17, M1-D27, M1-D32).
+"""The run substrate's protocol and types (docs/contracts/M1.md §9.1; M1-D17, M1-D27, M1-D32, M1-D35).
 
 Contract:
 - `CallSpec` is one durable call: who makes it (run, revision, step, attempt, the step's own deterministic `call_seq`, the step
@@ -7,7 +7,9 @@ Contract:
   (ADR-0011: the run id is part of it); a spec whose key cannot be made does not validate either.
 - `RunSubstrate` is what the scheduler and the step runtime drive; every method is async. `durable_call` runs the phases of §9.2
   around an async thunk; `start_step` takes the step key the scheduler computed and inserts a new attempt only while the run's
-  status is in `STARTABLE` and no drain is requested.
+  status is in `STARTABLE` and no drain is requested. Its keyword-only `status` (`running` or `waiting_gate`, default `running`)
+  is the new attempt's, so a gate-kind step's attempt is inserted `waiting_gate` in one transaction (M1-D35). An existing attempt
+  is returned unchanged whatever `status` says; any other value raises `ValueError` before anything is read.
 - `CallHooks` run inside `durable_call`'s phase transactions, on the phase's connection (None in the fake); a hook that raises
   rolls its phase back and its error propagates.
 - Every failure is a typed `SubstrateError` that carries the fields its docstring names.
@@ -146,7 +148,8 @@ class CallHooks(Protocol):                     # each runs inside the phase's fe
 class RunSubstrate(Protocol):
     async def launch(self) -> None: ...
     async def start_step(self, run_id: str, revision: int, step_id: str, attempt: int, resource: ResourceClass,
-                         step_key: str) -> str: ...                                  # -> substrate_ref (§2.5)
+                         step_key: str, *, status: Literal["running", "waiting_gate"] = "running") -> str: ...
+                                                     # -> substrate_ref (§2.5); status: a new attempt's (M1-D35)
     async def cancel_step(self, substrate_ref: str, reason: str) -> None: ...
     async def wait_gate(self, gate_id: str, timeout_s: int) -> GateDecision: ...
     async def signal_gate(self, gate_id: str, decision: GateDecision) -> None: ...
