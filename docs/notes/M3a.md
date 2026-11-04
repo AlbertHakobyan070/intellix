@@ -83,7 +83,9 @@ narrow check amended D9, D16, D27, D29, D31, D38, D41, D42 and D43 and added D44
 check before the build"). A fourth check amended D9, D16, D31, D38 and D43 and added D45, at **2026-11-03T21:35Z**
 ("Fourth check before the build"). The lead's decisions L-30 to L-41 amended D19, D21, D22, D25, D31 and D38 and added
 D46-D48, at **2026-11-04T00:35Z** ("The lead's decisions L-30 to L-41"). A fifth check of `17bc924` and `e0ea60b`
-amended D19, D22, D25, D31, D36, D47 and D48, at **2026-11-04T01:50Z** ("Fifth check before Wave 2").
+amended D19, D22, D25, D31, D36, D47 and D48, at **2026-11-04T01:50Z** ("Fifth check before Wave 2"). M3-3's second
+code review led to clarifications of D16, D29 and D30, at **2026-11-04T01:55Z** ("Clarifications from M3-3's second
+review").
 
 ### M3a-D2 — The workflows run as limited copies, with one commit per work package (§10)
 
@@ -1217,3 +1219,24 @@ began while it ran: the check ran no pytest, and one Python process at a time. O
   (C2). The Lead / M1 row names SCHEDULE's `content-m3a` row.
 - The docs keeper also syncs TRD's fork bullet with §4.7 and §6.1 (C3).
 - §12's M3-4 row resolves `$prereg` from the pre-registration, not through an input (C1).
+
+## Clarifications from M3-3's second review
+
+**When:** 2026-11-04T01:55Z. M3-3's second code review reported three places where the contract text allowed two
+outputs for one input. Each was checked against §6.3 and settled by the reading that M3-3's code already took, except
+the retry rule, which needs a code change. M3-3's next review checks this text with the code. Owner review is open for
+every entry.
+
+- **M3a-D30 (`missing_output`).** §6.3's Inputs now say where the run failure is found: only by item 3 and by item 5's
+  memo rule, when the reading step's turn reaches it. Until then the state table treats that step's key as unknown.
+  Before this, the before-gate and the older-attempt `rejected` clauses also needed `key(S)`, and two literal
+  readings gave different outputs. **Reverse:** find it in the state table, ahead of every rule.
+- **M3a-D16 (`lock_deviation`).** The deviation of a literal pre-registration is the call's only failure, decided
+  after item 1 and before items 2-8. The text had also listed it among the failures ordered by plan order, so an abort
+  found earlier in plan order could have won. **Reverse:** order it at its `requires_lock` step like the other run
+  failures.
+- **M3a-D29 (a retry).** A start is a retry when the newest attempt in `cur(S)` that is not `cancelled` with failure
+  `drained` is `failed`, and that failure decides the `oom` profile rule. §6.5's `step.retry` event follows it.
+  Before this, "a retry" was undefined. The code read `latest(S)`, so an `oom` retry drained while it waited on an
+  in-step gate restarted after `/continue` on the default profile, although drained attempts do not count.
+  **Reverse:** read `latest(S)`.

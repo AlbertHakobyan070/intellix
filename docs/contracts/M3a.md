@@ -1331,7 +1331,9 @@ transitively: every such `S` is confirmatory (§4.5), and without the lock its `
 - `run.<n>` takes `plan.inputs[n].sha256`.
 - `"<D>.<o>"` takes `D`'s output `o`.
 - An optional input whose source is skipped or lacks the output is left out.
-- A done source that lacks a non-optional output is the run failure `missing_output:<D>.<o>`.
+- A done source that lacks a non-optional output is the run failure `missing_output:<D>.<o>`. It is found only by
+  item 3 and by item 5's memo rule, when the reading step's turn reaches it. Until then the state table treats that
+  step's key as unknown.
 
 **Retry.** A failed `latest(S)` is retryable when all of these hold:
 - its failure is in `S.retry.on`;
@@ -1361,7 +1363,8 @@ with failure `rejected`, so `S` is rejected.
 `abort`, `lock_failed` or `lock_deviation`), the call emits only `CancelAttempt(reason="run_failed")` for every live
 attempt and then one `FailRun` for the first such failure in plan order, with `step_id` set to its step. Only draining
 (item 1) comes before it. A plan whose `preregistration` holds no `$steps.` string, while `state.locked` is set and
-differs from it, is the run failure `lock_deviation:<its requires_lock step, or "plan" when it has none>` at once.
+differs from it, is the run failure `lock_deviation:<its requires_lock step, or "plan" when it has none>` at once:
+after item 1 and before items 2-8, as the call's only failure.
 
 **Order of evaluation.** One call evaluates, without mutating anything:
 
@@ -1409,8 +1412,10 @@ differs from it, is the run failure `lock_deviation:<its requires_lock step, or 
      `budget_left` is below 0. A candidate whose budget question has the option `retry` is exempt from this
      condition; its estimate still counts in the cumulative estimate of the candidates taken after it.
 
-   Each taken candidate gets `StartStep(attempt=next(S), …)`. A retry also gets `fresh_context=S.retry.fresh_context`,
-   and an `oom` retry gets `larger_profile=S.retry.larger_profile_on_oom`. Capacity counts only `running` attempts of
+   Each taken candidate gets `StartStep(attempt=next(S), …)`. A start is a **retry** when the newest attempt in
+   `cur(S)` that is not `cancelled` with failure `drained` is `failed`, so a drain between two attempts changes
+   nothing (M3a-D29). A retry also gets `fresh_context=S.retry.fresh_context`, and a retry whose failure is `oom` gets
+   `larger_profile=S.retry.larger_profile_on_oom`. Capacity counts only `running` attempts of
    non-gate steps; gate steps and `waiting_gate` attempts hold none (M3a-D31).
 
    A candidate left out by capacity or budget gets `ReadyStep(attempt=next(S))`. When no `running` attempt of a
@@ -1588,7 +1593,7 @@ fixes (M3a-D48), and `schedule()` ignores any gate id it did not derive. M2a §5
 
 | Action | Applier (M3-7, with M3-6 for gates and questions) | Event | Idempotent on |
 |---|---|---|---|
-| `StartStep` | `start_step(run_id, revision, step_id, attempt, resource, step_key)`, then launch the task with its inputs, image and profile. For a gate-kind step's attempt the applier passes `status="waiting_gate"` (M1-D35), and the attempt takes no substrate slot. An attempt holds its resource-class slot only while it is `running`: it releases the slot on entering `waiting_gate` and re-acquires it when it resumes (ADR-0001 item 9, amended in `0fd87d6`). Every slot acquisition, a resume and a return from `waiting_gate` included, also waits until the run's slot holders of that class are fewer than `Capacity.per_class` of it, and all its slot holders fewer than `max_parallel_steps`. The run's single driver counts them in memory, with no await between the check and the increment, and the wait emits `step.queued` (M3a-D31). `start_step` raises `RunNotStartable` and inserts nothing when the run's status is outside `STARTABLE` or a drain is requested (M1 §9.4 step 3). M3-7 then drops the action and re-reads the run. A draining run is rescheduled at once: draining comes from `drain_requested`, `schedule()` then emits only drain actions, and a resume never raises (M1 §9.4 step 2). For any other status, M3-7 applies no `StartStep` until a wake (a NOTIFY for the run, or one of its tasks ending), because `schedule()` cannot see the run status (M3a-D47). `resume=True` re-launches the task with the image `step_image` gives for the attempt's own revision (its `plan_revisions` row) and with its inputs rebuilt as §6.3 builds them for that revision: each `run.<n>` from that row's `inputs`, each `"<D>.<o>"` from D's outputs. M3-7 checks that `step_key` over them equals the attempt's `step_key`; a mismatch raises | `step.started`, plus `step.retry` when the previous attempt failed | the attempt's primary key |
+| `StartStep` | `start_step(run_id, revision, step_id, attempt, resource, step_key)`, then launch the task with its inputs, image and profile. For a gate-kind step's attempt the applier passes `status="waiting_gate"` (M1-D35), and the attempt takes no substrate slot. An attempt holds its resource-class slot only while it is `running`: it releases the slot on entering `waiting_gate` and re-acquires it when it resumes (ADR-0001 item 9, amended in `0fd87d6`). Every slot acquisition, a resume and a return from `waiting_gate` included, also waits until the run's slot holders of that class are fewer than `Capacity.per_class` of it, and all its slot holders fewer than `max_parallel_steps`. The run's single driver counts them in memory, with no await between the check and the increment, and the wait emits `step.queued` (M3a-D31). `start_step` raises `RunNotStartable` and inserts nothing when the run's status is outside `STARTABLE` or a drain is requested (M1 §9.4 step 3). M3-7 then drops the action and re-reads the run. A draining run is rescheduled at once: draining comes from `drain_requested`, `schedule()` then emits only drain actions, and a resume never raises (M1 §9.4 step 2). For any other status, M3-7 applies no `StartStep` until a wake (a NOTIFY for the run, or one of its tasks ending), because `schedule()` cannot see the run status (M3a-D47). `resume=True` re-launches the task with the image `step_image` gives for the attempt's own revision (its `plan_revisions` row) and with its inputs rebuilt as §6.3 builds them for that revision: each `run.<n>` from that row's `inputs`, each `"<D>.<o>"` from D's outputs. M3-7 checks that `step_key` over them equals the attempt's `step_key`; a mismatch raises | `step.started`, plus `step.retry` when the start is a retry (§6.3 item 6) | the attempt's primary key |
 | `CancelAttempt` | `cancel_step(ref, reason)`, at the next call boundary. The attempt's own open gates (its in-step gates, and a gate-kind step's ask), whose ids `schedule()` does not derive and M3b's contract fixes (M3a-D48), are cancelled with it. Scheduler gates and `AskOwner` questions are not touched (M3a-D29) | `step.cancelled` | attempt status |
 | `OpenGate` | `INSERT core.gates (id = gate_id, run_id, kind, revision, step_id, payload, payload_sha256 = digest(payload), default_action, deadline_at = now() + timeout_s or NULL) ON CONFLICT (id) DO NOTHING`, plus the card | `gate.opened` | gate id |
 | `ExpireGate` | under the row lock, if the gate is still open and `deadline_at <= now()`: the default decision with `decided_by="timeout"` | `gate.expired`, `gate.decided` | gate status |
