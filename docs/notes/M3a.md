@@ -12,6 +12,14 @@ Status: contract frozen after a pre-build review, amended after a third and a fo
 L-30 to L-41. Wave 1 is being built on the side branch `claude/m3a-wave1`, with M1 merged at `d08abe8` (L-29). Until
 that branch merges, its tip holds M3a's contract of record (L-40). Wave 2 waits for M1's build commit.
 
+Open item: the Wave 1 mutation passes that the lead's memory hold stopped at 2026-11-04T01:32Z (working rules below):
+- M3-1's `mutate.py`, which mutates mirror copies of `src/ds_agents/plan/*.py` and runs `tests/plan/test_*.py`;
+- M3-3's `run_mutants.py`, which loads mutated copies of the engine modules through the `m33inject` pytest plugin and
+  runs `tests/engine/test_schedule_props.py`.
+
+Both live in the session scratchpad and never write to the worktree. They run again, one at a time, after the PC
+restarts.
+
 ## Working rules from the lead (2026-11-03)
 
 - Never run `docker compose` without `-p <own project>`: `compose.yaml` is `name: dsagents`, the owner's live stack, and
@@ -38,6 +46,15 @@ that branch merges, its tip holds M3a's contract of record (L-40). Wave 2 waits 
   Verify phase's `test_compile_schedule.py` are M3a's. Contract amendments are committed on `claude/m3a-wave1`, on its
   tip, never on `claude/milestone-m3a-e855a0`, and each gets a narrow read-only check before Wave 2. Until the side
   branch merges, its tip is M3a's contract of record, which the lead's M2b and M3b relays cite.
+- **Memory hold (the lead, 2026-11-04T01:31Z).** It lasts until the lead lifts it, after the reconciler's run ends
+  (about 14:15Z) and the PC restarts. The PC was out of RAM, and an NTFS nonpaged-pool leak grows with file churn.
+  - No mutation testing.
+  - At most one pytest process at a time, on targeted test files, with no `-n` or xdist.
+  - No new Workflow or parallel agents that run tests.
+  - No `uv venv` and no pip installs.
+
+  Code and doc work and single targeted test runs continue. The Wave 1 workflow (`whnu35jnq`) was stopped at 01:32Z,
+  and Wave 1 continues with one agent at a time.
 
 ## Decisions taken without the owner, and why
 
@@ -65,7 +82,8 @@ D29, D31 and D39 again and added D41-D43, at **2026-11-03T18:45Z** ("Second re-c
 narrow check amended D9, D16, D27, D29, D31, D38, D41, D42 and D43 and added D44, at **2026-11-03T20:35Z** ("Third
 check before the build"). A fourth check amended D9, D16, D31, D38 and D43 and added D45, at **2026-11-03T21:35Z**
 ("Fourth check before the build"). The lead's decisions L-30 to L-41 amended D19, D21, D22, D25, D31 and D38 and added
-D46-D48, at **2026-11-04T00:35Z** ("The lead's decisions L-30 to L-41").
+D46-D48, at **2026-11-04T00:35Z** ("The lead's decisions L-30 to L-41"). A fifth check of `17bc924` and `e0ea60b`
+amended D19, D22, D25, D31, D36, D47 and D48, at **2026-11-04T01:50Z** ("Fifth check before Wave 2").
 
 ### M3a-D2 — The workflows run as limited copies, with one commit per work package (§10)
 
@@ -1006,9 +1024,9 @@ Every finding was checked against the text before the fix. Owner review is open 
 
 **When:** 2026-11-04T00:35Z. The lead decided the items that M3a's freeze left to other tracks
 (`docs/notes/DECISIONS.md` L-30 to L-41, `bf904c4` on `milestone/M0`, 2026-11-03T23:25Z), after two read-only checks
-of its own: a critic, then seven refuters and a reconciler. The M3a part came as one amendment, committed on the Wave 1 side branch on its tip
-after `17bc924` (L-40). M3-1 and M3-3 were still being built, and their reviews check the code against this text. A
-narrow read-only check of this commit and `17bc924` runs before Wave 2.
+of its own: a critic, then seven refuters and a reconciler. The M3a part came as one amendment, committed on the Wave 1
+side branch on its tip after `17bc924` (L-40). M3-1 and M3-3 were still being built, and their reviews check the code
+against this text. A narrow read-only check of this commit and `17bc924` runs before Wave 2.
 
 Each claim the new text rests on was checked first:
 - M1's `plan_payload` leaves `goal` and `success_criteria` out of the plan digest, and `step_key` covers the
@@ -1140,3 +1158,62 @@ The lead registered every decision for the owner's review, so owner review is op
   - the M3-4, M3-5, M3-6, M3-7, M2b, content-track (now `content-m3a`), M4b, M5, M7 and docs-keeper rows carry the
     lead's relays (L-33 to L-41);
   - the report gate has no deadline until M5 (L-36).
+
+## Fifth check before Wave 2
+
+**When:** 2026-11-04T01:50Z. A narrow read-only check ran two reviewers over `17bc924` and `e0ea60b` together, each with
+a literal model:
+- the scheduler: 2000 random runs, with 6004 gate-isolation checks and 0 failures in the base configuration;
+- the compiler and validator: M1's canonical functions on hand-built plans, and V020 and V021 traced over the shipped
+  content.
+
+It confirmed every fourth-round fix (F4S1-F4S5, F4C1-F4C5) on its own inputs. It found that the lead's rows are
+transcribed faithfully, and that no shipped plan fails V020 or V021. It returned 10 minor findings, ids S0-S5 and C0-C3
+in the session's `fifth-check-findings.md`. Each was checked against the text before the fix. The lead's memory hold
+began while it ran: the check ran no pytest, and one Python process at a time. Owner review is open for every entry.
+
+### Amended decisions (fifth round)
+
+- **M3a-D19 (`seed_root`).** A param edit re-keys the steps whose key-covered fields it changes, as M1 §2.5's key
+  defines them (C0):
+  - the step's own IR fields, other than `title`;
+  - its method choices;
+  - the pre-registration, for a confirmatory step;
+  - every pin.
+
+  A `SkillRef` `when` over a param re-keys every step through `Pins.skills`. An ml `metric` edit re-keys every
+  confirmatory step. A compile-time `when` that drops a step changes its dependents' `depends_on`. The text had said
+  "re-keys only the steps that use it", so §10's seed_root test would have failed on a correct compiler for such a
+  param. No param changes an output without changing its key. **Reverse:** restore the shorter sentence.
+- **M3a-D22 (V021).** V021 also checks the first segment after `$prereg.`: it names a field of M1's `Preregistration`
+  or a key of its `locked`. M3-4 reads that field, else `locked[<k>]` (C1). Before this, a misspelt `$prereg` name
+  compiled and failed only inside a confirmatory step after the lock, once the steps before it had run and been
+  charged. **Reverse:** drop the name check.
+- **M3a-D25 (the memo).** When the revision being scheduled has no step `fork_of.at_step`, no ancestor attempt is
+  excluded, and M3-7 recomputes the excluded set for every revision (S4). The lead's "in the revision being scheduled"
+  stays. **Alternative:** fix the set in the parent's revision `fork_of.revision`. Then it never shifts, but it no
+  longer follows the DAG that actually runs. **Reverse:** that alternative.
+- **M3a-D31 (gate isolation).** For a step that is not of kind gate, §6.6's property takes only a waiting attempt in
+  `cur(A)` (S1). An older attempt whose key changed is superseded anyway, and at run time only a gate-kind step's
+  attempt can end `rejected`, so the "rejected instead" state could not occur. The model found 2 failures of this kind
+  in 6873 checks, and none with the restatement. **Reverse:** drop in-step gates of non-gate steps from the property
+  altogether.
+- **M3a-D36 and D48 (gates).** `RunState.gates` holds every gate row of the run, and `schedule()` reads only the ids
+  it derives. It raises `ValueError` only when a gate it derives is `edited` (S2). L-37's default derives M3b's ids
+  from slots too, so "rows with scheduler ids" no longer told M3-7 which rows to load. An owner's edited plan gate
+  would then have made every `schedule()` call raise. **Reverse:** a filter that M3b's id scheme provides.
+- **M3a-D47 (run status).** No *open* gate, question or replan proposal sets the run's status. Their decisions end a
+  run only through `CompleteRun`, `FailRun` and the `RequestReplan` applier (S5). The line had contradicted the
+  replan applier, which ends a run whose proposal the owner rejects. **Reverse:** none needed; L-30 meant the waiting
+  status.
+
+### Other fifth-round fixes (no new decision)
+
+- `apply_action`'s degraded row replaces any fact of that (step, output), as `finish_attempt` does (S0). Before this,
+  a degraded step that had succeeded in an earlier revision got a second fact, which `RunState` refuses.
+- `finish_attempt`'s comment says that `MarkSucceeded` adds no fact. So a test that brings an attempt back through the
+  memo, after a later attempt replaced its fact, sets that fact again (S3; M3-7 reads facts from the bytes).
+- §12's content-m3a row also carries L-33's bare 64-hex `split_spec.v1` digests and COOKBOOKS §4.4 and §7's formulas
+  (C2). The Lead / M1 row names SCHEDULE's `content-m3a` row.
+- The docs keeper also syncs TRD's fork bullet with §4.7 and §6.1 (C3).
+- §12's M3-4 row resolves `$prereg` from the pre-registration, not through an input (C1).
