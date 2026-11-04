@@ -110,10 +110,6 @@ async def test_a_later_attempt_rebinds_and_so_does_a_new_revision(pg_conn, run):
     assert [(e.data["revision"], e.data["attempt"]) for e in events] == [(1, 1), (1, 2), (2, 1)]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "BLOCKER for the architect (docs/contracts/M1.md §6.3): the frozen upsert's DO UPDATE SET leaves checks_passed and "
-    "published_path as the replaced bytes had them. Amend the contract with `checks_passed = '{}', published_path = NULL`, "
-    "change _UPSERT the same way, then delete this marker (strict, so it fails by itself once the SQL is fixed)."))
 async def test_a_forward_rebind_does_not_inherit_the_checks_and_the_publication_of_the_bytes_it_replaces(pg_conn, run):
     alias = step_alias(run)
     await bind(pg_conn, alias, data=b"attempt 1, checked and published", attempt=1)
@@ -154,6 +150,17 @@ async def test_registering_the_same_binding_again_is_idempotent(pg_conn, run):
     await pg_conn.commit()
     assert again == first                                                      # the stored row, bound_at included
     assert len(await event_rows(pg_conn, run, "artifact.registered")) == 1    # and no second event
+
+
+async def test_an_idempotent_re_registration_keeps_the_checks_and_the_publication(pg_conn, run):
+    alias = step_alias(run)
+    first = await bind(pg_conn, alias, data=b"checked and published")
+    await pg_conn.execute("UPDATE core.artifacts SET checks_passed = '{stat.srm}', "
+                          "published_path = 'projects/demo/runs/r/result.json' WHERE alias = %s", (alias,))
+    await pg_conn.commit()
+    again = await bind(pg_conn, alias, data=b"checked and published")          # the same bytes at the same binding
+    assert (again.checks_passed, again.published_path) == (("stat.srm",), "projects/demo/runs/r/result.json")
+    assert again.bound_at == first.bound_at                                    # nothing was rebound, so nothing was reset
 
 
 async def test_the_same_bytes_at_an_older_binding_return_the_bound_row(pg_conn, run):

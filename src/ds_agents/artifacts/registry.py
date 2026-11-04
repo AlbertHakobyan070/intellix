@@ -10,14 +10,12 @@ Contract:
   with ``previous_sha256``) is appended through ``core.append_event`` in the same transaction. No row returned means the alias is
   bound at the same or a later binding: the bound row is returned when its sha256 equals the new one (idempotent, no event),
   otherwise ``AliasConflict``. The previous sha256 is read first with ``FOR UPDATE``, so the event names the binding it replaced.
+- A rebind resets ``checks_passed`` and ``published_path`` (the upsert sets ``'{}'`` and NULL; M1-D39): the new bytes were
+  neither checked nor published.
 - Arguments are checked before any SQL (a refused call sends nothing, so it cannot abort the caller's transaction): the alias,
   the sha256, the ``ArtifactKind``, the storage, the size, and the binding (``(0, 0)`` for ``_run``, both at least 1 otherwise;
   the table's CHECKs alone let a step output through at revision 0).
 - Every function takes the caller's connection and runs inside the caller's (fenced) transaction. Nothing here commits.
-  OPEN (raised to the architect): the contract's upsert leaves ``checks_passed`` and ``published_path`` as the replaced bytes
-  had them, so an alias moved to new bytes keeps their check results and published path until their writers (M3, M4) overwrite
-  them. Section 6.3 needs ``checks_passed = '{}', published_path = NULL`` in its DO UPDATE SET; the strict-xfail test
-  ``test_a_forward_rebind_does_not_inherit_...`` in tests/artifacts/test_registry.py states the intended behaviour.
 """
 from __future__ import annotations
 
@@ -47,7 +45,8 @@ VALUES (%(alias)s, %(sha256)s, %(project_id)s, %(run_id)s, %(revision)s, %(attem
 ON CONFLICT (alias) DO UPDATE SET sha256 = EXCLUDED.sha256, revision = EXCLUDED.revision,
     attempt = EXCLUDED.attempt, kind = EXCLUDED.kind, media_type = EXCLUDED.media_type,
     size_bytes = EXCLUDED.size_bytes, storage = EXCLUDED.storage, location = EXCLUDED.location,
-    contract = EXCLUDED.contract, meta = EXCLUDED.meta, lineage = EXCLUDED.lineage, bound_at = now()
+    contract = EXCLUDED.contract, meta = EXCLUDED.meta, lineage = EXCLUDED.lineage, checks_passed = '{}',
+    published_path = NULL, bound_at = now()
 WHERE (core.artifacts.revision, core.artifacts.attempt) < (EXCLUDED.revision, EXCLUDED.attempt)
 RETURNING *"""
 _EVENT = ("SELECT core.append_event(p_run => %s, p_kind => 'artifact.registered', p_actor => %s, p_data => %s, p_step => %s, "
