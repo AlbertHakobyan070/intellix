@@ -15,11 +15,13 @@ Contract:
     before "/", '"' or whitespace. A password that is one placeholder stays;
   - "Bearer <token>" in any case, the token a b64token of at least 16 characters before its "=" padding;
   - a URL query parameter named key, api_key, apikey, token, access_token, password, secret, sig or signature, unless its value
-    is one placeholder; the value stops at "&", "#", whitespace, a quote, "<", ">", "`", ")" or "]";
+    is one placeholder; the value stops at "&", "#", whitespace, a quote, "<", ">", "`", ")", "[" or "]";
   - an "sk-" key with at least 32 characters after "sk-" that starts a word (no letter or digit before it) or follows an escape
     (\n, \r, \t, \uXXXX, \xXX) or a percent-encoding (%XX), where the decoded text would start a word.
   The marker names the variable, not its value, so a rotated key leaves every hash unchanged. Deterministic: equal input, equal
-  output (secrets of equal length are taken in name order, so the order of the mapping does not matter).
+  output (secrets of equal length are taken in name order, so the order of the mapping does not matter). Idempotent: no pattern
+  matches what a pattern wrote, so scrubbing scrubbed text changes nothing (a text passes through calls, logs and cards more
+  than once; with "]" alone ending a query value, "key=[redacted]" grew a "]" on each pass).
 - `scrub(value, secrets)` is a copy of a Json value with `scrub_text` applied to every string value; object keys are unchanged.
 
 Why the patterns are bounded (M1-D34, M1-D40): `durable_call` returns `json.loads(jcs(scrub(result)))` (§9.2), so that the first
@@ -32,8 +34,8 @@ receives, code an LLM wrote included:
 - A Bearer token needs 16 characters: "the API uses Bearer tokens" became "Bearer [redacted]".
 - A password or a query value that is one placeholder stays, so code that builds a URL (`f"postgresql://{user}:{password}@{host}"`,
   `"%s:%s@%s"`, `${POSTGRES_PASSWORD}`, `<password>`, `***`) reaches the step as written, not with "[redacted]" for its password.
-  The URL runs stop at '"', so minified JSON keeps its fields; a query value stops at a backtick, ")" and "]", so Markdown links
-  and code spans survive.
+  The URL runs stop at '"', so minified JSON keeps its fields; a query value stops at a backtick, ")", "[" and "]", so Markdown
+  links and code spans survive and a marker is never redacted again (RFC 3986 allows neither bracket raw in a query).
 
 Accepted costs (§9.6). Text can still match: "Bearer" followed by one word of 16 or more b64token characters (on the same line
 or the next), and, in text without whitespace such as a CSV row, a URL with a host and port but no path followed later by an "@".
@@ -77,7 +79,7 @@ _PATTERNS = (
     (re.compile(r'(://[^\s:/?#"]*+:)(?!' + _PH + r'@)(?:[^\s/?#"]*@|[^\s/@"]*+@)'), r"\1[redacted]@"),
     (re.compile(r"(?i)\b(bearer\s++)[A-Za-z0-9\-._~+/]{16,}+=*+"), r"\1[redacted]"),       # RFC 6750 b64token, 16 or more
     (re.compile(r"(?i)([?&](?:key|api_key|apikey|token|access_token|password|secret|sig|signature)=)(?!" + _PH
-                + r'''(?:[&#\s'"<>`)\]]|$))[^&#\s'"<>`)\]]++'''), r"\1[redacted]"),
+                + r'''(?:[&#\s'"<>`)\[\]]|$))[^&#\s'"<>`)\[\]]++'''), r"\1[redacted]"),
     (re.compile(r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt])|(?<=\\u[0-9A-Fa-f]{4})|(?<=\\x[0-9A-Fa-f]{2})|(?<=%[0-9A-Fa-f]{2}))"
                 r"sk-[A-Za-z0-9_-]{32,}"), "[redacted:sk]"),                  # an sk- key: at a word start or after an escape
 )

@@ -192,7 +192,7 @@ def test_a_url_password_that_is_one_placeholder_stays(placeholder):
 
 @pytest.mark.parametrize("placeholder", PLACEHOLDERS)
 def test_a_query_value_that_is_one_placeholder_stays(placeholder):
-    for after in ("", "&page=2", "#top", " next", '"', "'", "<", ">", "`", ")", "]"):         # where a query value ends
+    for after in ("", "&page=2", "#top", " next", '"', "'", "<", ">", "`", ")", "[", "]"):    # where a query value ends
         text = f"https://api.example.org/v1?q=cats&key={placeholder}{after}"
         assert scrub_text(text, {}) == text
 
@@ -250,6 +250,8 @@ def test_a_double_quote_ends_the_url_runs_so_minified_json_keeps_its_fields(text
     ("pass `?token=` or `&api_key=`", "pass `?token=` or `&api_key=`"),
     ("https://x.example/cb?code=1&access_token=eyJhbGciOiJIUzI1NiJ9.e30.abc&state=z",
      "https://x.example/cb?code=1&access_token=[redacted]&state=z"),
+    ("https://h/p?key=abc123[0]", "https://h/p?key=[redacted][0]"),                         # "[" ends the value too
+    ("https://h/p?key=[redacted]&q=1", "https://h/p?key=[redacted]&q=1"),                   # so a marker is not redacted again
 ])
 def test_a_query_value_stops_at_a_backtick_a_parenthesis_and_a_bracket(text, expected):
     assert scrub_text(text, {}) == expected
@@ -283,6 +285,21 @@ SKLEARN_REPR = (      # what scikit-learn's estimator HTML repr carries in a not
 def test_ordinary_text_is_left_alone(text):
     """durable_call returns the scrubbed result (§9.2): a pattern that matches prose, code or markup rewrites what a step gets."""
     assert scrub_text(text, {}) == text
+
+
+@pytest.mark.parametrize("text", [
+    "https://api.example.org/v1?key=abc123", "https://h/p?key=$ecret99&q=1", "see [https://x.example/v1?token=abc123] now",
+    "[Geocoding API](https://maps.googleapis.com/maps/api/geocode/json?address=Paris&key=YOUR_API_KEY) for details.",
+    "https://x.example/cb?code=1&access_token=eyJhbGciOiJIUzI1NiJ9.e30.abc&state=z",
+    "postgresql://dsa_admin:S3cr?t-pw@localhost:5432/dsa", "https://u:p@ss@host/path", f"use {KEY} now",
+    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl", "dataset:" + BS + "n" + KEY,
+])
+def test_scrubbing_scrubbed_text_changes_nothing(text):
+    """§9.6: the patterns are idempotent. A text passes through calls, logs and cards more than once, and a pattern that matched
+    a marker would grow it on each pass ("key=[redacted]" became "key=[redacted]]" before "[" ended a query value)."""
+    once = scrub_text(text, {})
+    assert once != text                                                  # each case has something to redact
+    assert scrub_text(once, {}) == once
 
 
 @pytest.mark.parametrize("name", QUERY_NAMES)
