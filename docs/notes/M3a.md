@@ -8,8 +8,9 @@ Base: `milestone/M0` at `94b18f3` (fast-forward), then M1's reviewed contract (`
 build into `claude/milestone-m3a-e855a0`, so that the review sees only M3a's changes (the lead's L-28,
 2026-11-03T20:45Z).
 
-Status: contract frozen after a pre-build review, then amended after a third check. Wave 1 is being built on the
-side branch `claude/m3a-wave1`, with M1 merged at `d08abe8` (L-29). Wave 2 waits for M1's build commit.
+Status: contract frozen after a pre-build review, amended after a third and a fourth check, then amended for the lead's
+L-30 to L-41. Wave 1 is being built on the side branch `claude/m3a-wave1`, with M1 merged at `d08abe8` (L-29). Until
+that branch merges, its tip holds M3a's contract of record (L-40). Wave 2 waits for M1's build commit.
 
 ## Working rules from the lead (2026-11-03)
 
@@ -32,6 +33,11 @@ side branch `claude/m3a-wave1`, with M1 merged at `d08abe8` (L-29). Wave 2 waits
   container that M1's own runs share. No Docker command of any kind runs in this worktree, and `docker compose` least
   of all: the worktree now carries M1's `compose.yaml`, and the reconciler's live run needs `dsagents-postgres-1`
   until about 2026-11-04T14:15Z (L-20). Every build agent's prompt carries both rules.
+- **Ownership and amendments (the lead's L-38 and L-40, 2026-11-03T23:25Z).** M1 narrows its `tests/engine/**` and
+  `tests/plan/**` globs to its own files (M1-D36), so `tests/engine/test_schedule.py`, `test_schedule_props.py` and the
+  Verify phase's `test_compile_schedule.py` are M3a's. Contract amendments are committed on `claude/m3a-wave1`, on its
+  tip, never on `claude/milestone-m3a-e855a0`, and each gets a narrow read-only check before Wave 2. Until the side
+  branch merges, its tip is M3a's contract of record, which the lead's M2b and M3b relays cite.
 
 ## Decisions taken without the owner, and why
 
@@ -58,7 +64,8 @@ and "Amendments after the pre-build review", at the end, records each change. A 
 D29, D31 and D39 again and added D41-D43, at **2026-11-03T18:45Z** ("Second re-check after the amendments"). A third,
 narrow check amended D9, D16, D27, D29, D31, D38, D41, D42 and D43 and added D44, at **2026-11-03T20:35Z** ("Third
 check before the build"). A fourth check amended D9, D16, D31, D38 and D43 and added D45, at **2026-11-03T21:35Z**
-("Fourth check before the build").
+("Fourth check before the build"). The lead's decisions L-30 to L-41 amended D19, D21, D22, D25, D31 and D38 and added
+D46-D48, at **2026-11-04T00:35Z** ("The lead's decisions L-30 to L-41").
 
 ### M3a-D2 — The workflows run as limited copies, with one commit per work package (§10)
 
@@ -994,3 +1001,142 @@ Every finding was checked against the text before the fix. Owner review is open 
 - `apply_action`'s degraded row also gets a fact for each output that the plan's late reads list, with a value whose
   digest is the row's synthetic `sha256` (F4S5). Before this, a simulation waited forever on a fact hold over a
   degraded producer.
+
+## The lead's decisions L-30 to L-41
+
+**When:** 2026-11-04T00:35Z. The lead decided the items that M3a's freeze left to other tracks
+(`docs/notes/DECISIONS.md` L-30 to L-41, `bf904c4` on `milestone/M0`, 2026-11-03T23:25Z), after two read-only checks
+of its own: a critic, then seven refuters and a reconciler. The M3a part came as one amendment, committed on the Wave 1 side branch on its tip
+after `17bc924` (L-40). M3-1 and M3-3 were still being built, and their reviews check the code against this text. A
+narrow read-only check of this commit and `17bc924` runs before Wave 2.
+
+Each claim the new text rests on was checked first:
+- M1's `plan_payload` leaves `goal` and `success_criteria` out of the plan digest, and `step_key` covers the
+  pre-registration only for a confirmatory step (`canonical.py`);
+- `ds_agents_engines.json` declares the `noetrix` provider `cloud`;
+- the only `$prereg` string in shipped content is the `holdout_fingerprint_match` check of ml's `evaluate`, which
+  depends on the lock step;
+- no agent profile in `policy.v1.json` (§4.2) grants `vault.ingest`;
+- M1's `start_step` raises `RunNotStartable` outside `STARTABLE` or under a drain (`substrate.py`; `8338b57`, already
+  on this branch).
+
+The lead registered every decision for the owner's review, so owner review is open for every entry.
+
+### Amended decisions (the lead's round)
+
+- **M3a-D19 (`seed_root`), L-35.** The seed is the digest of the goal, the inputs and the success criteria, and params
+  leave it.
+  - A param reaches a step only through the step's own IR fields, which its key covers (M1 §2.5).
+  - V021 covers `$prereg`, the one value a step reads beyond its own fields.
+  - The goal goes in because every step contract shows it and no key covers it.
+  - The success criteria go in so that a later prompt can show them without changing the formula.
+
+  **Why:** with params in the seed, a fork that edits one param reused nothing (the cost this entry's first amendment
+  recorded), against the bake-off's c9 rule. **Cost:** the goal and the success criteria reach the plan digest through
+  `pins.seed_root`, although M1's `plan_payload` leaves the fields out. One request still gives one digest, and a fork
+  or a replan keeps its parent revision's goal and success criteria. **Alternatives:** keep params in the seed; key
+  each step by its own params, which needs an ADR on M1 §2.5. **Reverse:** restore the params formula and the
+  memo rows.
+- **M3a-D21 (V015), L-34.** Its open question, tools whose own provider is cloud (`noetrix.*`, `argus.research`), is
+  closed by M3a-D46. V015 itself is unchanged.
+- **M3a-D22 (validator codes), L-34 and L-35.** The new codes are V017-V021. V020 is tool reach under `local_only`
+  (M3a-D46). V021 refuses a `$prereg.` string, at any depth of a step's `args` or check `args`, outside a confirmatory
+  step. **Why (V021):** a `$prereg` value comes from the pre-registration, which only a confirmatory step's key covers,
+  so in any other step it is a value the key does not list. It refuses no shipped content. **Reverse:** drop V021, and
+  restore D19's params seed with it.
+- **M3a-D25 (the memo), L-35.** The memo holds every succeeded attempt of this run, of any revision. It also holds the
+  succeeded attempts of the run's `fork_of` ancestors, except their attempts of `fork_of.at_step` and its descendants
+  in the revision being scheduled. The nearest run wins a shared step key, and within a run the first succeeded
+  attempt wins. This run's own attempts are never excluded, so a replan inside a fork still carries over.
+  - **Why:** without params in the seed, a fork's steps keep their keys unless their definitions use an edited param,
+    and a fork with no edit keeps every key. Without the exclusion, a fork would reuse the results it exists to
+    recompute. This is the bake-off's c9 rule.
+  - **Alternative:** reuse only the steps strictly upstream of `at_step`.
+  - Wave 1's `state.py` needs no change, because `schedule()` reads the memo it is given.
+  - **Reverse:** restore the memo rows.
+- **M3a-D31 (capacity), L-31 and L-32.** ADR-0001 item 9 now says what D31 needed (`0fd87d6`): a slot is held only
+  while its attempt is `running`. The `StartStep` applier passes `status="waiting_gate"` for a gate-kind step's attempt
+  (M1-D35). Every slot acquisition, a resume and a return from `waiting_gate` included, also waits until the run's slot
+  holders of that class are fewer than `Capacity.per_class`, and all its holders fewer than `max_parallel_steps`. The
+  run's single driver counts them in memory, with no await between the check and the increment, and the wait emits
+  `step.queued`. **Why:** the substrate's slots are global, while `schedule()` counts per run, and a resume or a
+  return from a gate takes a slot without passing `schedule()`'s capacity check. Without the per-run count, the run's
+  own `Capacity` could be exceeded. **Reverse:** `git revert 0fd87d6` on `milestone/M0`, and restore the row.
+- **M3a-D38 (a tool step's service), L-34.** The closed list of rules in which a tool step's own `tool` counts as a
+  grant has seven entries: V020 joins it, so a tool step whose `tool` reaches beyond the PC fails under `local_only`.
+  **Reverse:** drop V020 from the list.
+
+### M3a-D46 — Tool reach under `local_only`: V020 (§4.2, §4.4, §5)
+
+- **When:** 2026-11-04T00:35Z, from the lead's L-34.
+- **Decision:**
+  - `PolicyContext.tool_forwards_to` maps tool patterns to a reach (`cloud`, `shared_vault` or `provider:<name>`),
+    and the first match wins.
+  - Under `local_only`, V020 fails a grant, or a tool step's own `tool`, whose reach is `cloud`, `shared_vault`, or a
+    provider whose locality is not `local`. A provider that is not configured counts as cloud.
+  - `policy.v1.json` gives `argus.*` `cloud`, `noetrix.*` `provider:noetrix` and `vault.ingest` `shared_vault`.
+    `knowledge.ask` has no row.
+  - A tool with no row passes: V020 fails open until M3-4's registry makes `forwards_to` required.
+  - V020 only validates, and changes no IR field, pin or digest.
+  - M3a added one thing: a model validator refuses any other reach value, so a typo fails loudly instead of
+    passing.
+- **Alternatives:** extend the frozen V015; refuse from the live registry; keep the `cloud_ok` default.
+- **Why:**
+  - V015 covers engine roles only, and these tools are not roles. ARGUS runs its own engine registry, which DS can
+    neither pin nor check; `ds_agents_engines.json` declares `noetrix` cloud; the vault feeds every project's
+    grounding.
+  - D17 and NFR-5 say local models only, so this adds refusals and needs no ADR.
+  - A refusal read from the live registry would raise `JournalDivergence` after a locality change (M1 §9.2).
+- **For owner review:** until M3-4, the table is a deny list: a new tool that reaches the cloud passes V020 unless it
+  has a row. No shipped surface makes a project `local_only` before M7-5c, and the owner is asked not to set it by hand
+  before M3-4 (L-34).
+- **Reverse:** drop V020 and `tool_forwards_to`.
+- **Owner review:** open.
+
+### M3a-D47 — Run status and attempt errors for M3-7 (§6.5)
+
+- **When:** 2026-11-04T00:35Z, from the lead's L-30, L-31 and L-40.
+- **Decision:**
+  - No gate, question or replan proposal sets the run's status. `awaiting_gate` belongs to the plan lifecycle before
+    the first approved revision (M3b).
+  - `start_step` raises `RunNotStartable` and inserts nothing when the run's status is outside `STARTABLE` or a drain
+    is requested. M3-7 then drops the action and re-reads the run.
+  - A draining run is rescheduled at once: `schedule()` then emits only drain actions, and a resume never raises. For
+    any other status, M3-7 applies no `StartStep` until a wake (a NOTIFY for the run, or one of its tasks ending).
+  - M3-7 writes `error = {failure, message}` for every failure that is not a cancellation. M2-4's `cancel_step` writes
+    it for a cancellation, from the reason its caller passes.
+- **Alternatives:** add `awaiting_gate` to `STARTABLE`, and set it for every gate.
+- **Why:**
+  - A gate must block only its own branch (SPEC §6; bake-off c2). `STARTABLE` excludes `awaiting_gate`
+    (`substrate.py:31`), so a run-level gate status would stop unrelated branches.
+  - `schedule()` cannot see the run status, so the applier handles the refusal, and it needs a wake to try again.
+- **Reverse:** re-add M2a's `running → awaiting_gate`, and reopen M1-D32's question.
+- **Owner review:** open.
+
+### M3a-D48 — Ids that `schedule()` does not derive (§6.3, §6.4, §6.5, §12)
+
+- **When:** 2026-11-04T00:35Z, from the lead's L-37.
+- **Decision:**
+  - The ids of the gates that `schedule()` does not derive, in-step gates and a gate-kind step's ask, are fixed by
+    M3b's contract, which opens them. Four phrases that gave them ULIDs or M2a §5.5's `new_ulid` now say so.
+  - M2a amends its §5.5 to match (M2a-D32).
+  - M3b's rule: a re-drive after a crash never opens a second gate or question for the same decision. By default the
+    ids derive from a slot, and a random ULID must say where it is recorded and read back.
+- **Alternatives:** `new_ulid` for every in-step gate, with M3-6 looking up an existing ask after a crash.
+- **Why:** `core.gates` and `core.questions` have no attempt column (migration 0001), so a re-drive cannot find a random
+  id, and a second `gate.opened` would enqueue a second card (M2a §6.1). Nothing orders by an id's time.
+- **Reverse:** restore the ULID phrases and M2a §5.5's sentence.
+- **Owner review:** open.
+
+### Other changes in this round (no new decision)
+
+- §2.7 and §10's M3-1 row: no test asserts how the reference `DecisionTable.load` hashes, or that its record's digest
+  differs from `load_table`'s on a CRLF checkout. content-m3a moves `load()` to the normalised bytes (L-33), and such a
+  test would then fail.
+- §10's M3-2 row: tests for V020, V021 and the param-free `seed_root`. No test pins the shipped packs' load issues as
+  an exact set, because content-m3a removes `stats.test_selection`'s L014.
+- §12:
+  - the Lead / M1 row now points to L-30 to L-41;
+  - the M3-4, M3-5, M3-6, M3-7, M2b, content-track (now `content-m3a`), M4b, M5, M7 and docs-keeper rows carry the
+    lead's relays (L-33 to L-41);
+  - the report gate has no deadline until M5 (L-36).
