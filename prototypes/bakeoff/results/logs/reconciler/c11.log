@@ -1,0 +1,13 @@
+
+== result ==
+{
+  "id": 11,
+  "name": "recovery_by_another_worker",
+  "status": "pass",
+  "evidence": "c11-w1 killed at call.committed:2 with steps ['s2', 's3'] in flight; c11-w2 (another worker id) completed ['s2', 's3']; double charges []; re-issued ['reconciler-c11-dc6ce2ee:s3:1'], each flagged call.reissued_uncommitted ['reconciler-c11-dc6ce2ee:s3:1']",
+  "measurements": {
+    "inflight": 2,
+    "recovered": 2
+  },
+  "log": null
+}

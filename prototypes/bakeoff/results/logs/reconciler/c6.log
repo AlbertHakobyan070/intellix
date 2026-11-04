@@ -1,0 +1,28 @@
+c6-w4@46cfdd4f15d6:88: lease connection failed (slot release: AdminShutdown: terminating connection due to administrator command)
+c6-w4@46cfdd4f15d6:88: fenced: reconciler-c6-57f6abc7-fence: driver_epoch 2 != ours 1 (call_commit)
+c6-w4@46cfdd4f15d6:88: probe retry 1 failed (OperationalError: the connection is closed)
+c6-w4@46cfdd4f15d6:88: probe retry 2 failed (OperationalError: the connection is closed)
+c6-w4@46cfdd4f15d6:88: lease lost, exiting 70
+c6-w6@46cfdd4f15d6:92: lease connection failed (probe: AdminShutdown: terminating connection due to administrator command)
+c6-w6@46cfdd4f15d6:92: probe retry 1 failed (OperationalError: the connection is closed)
+c6-w6@46cfdd4f15d6:92: probe retry 2 failed (OperationalError: the connection is closed)
+c6-w6@46cfdd4f15d6:92: lease lost, exiting 70
+
+== result ==
+{
+  "id": 6,
+  "name": "single_driver",
+  "status": "pass",
+  "evidence": "shared c6 pass: overlapping driver pairs 0; duplicate effects []; effects applied 1 (want 1) | lease-kill fence: run succeeded; terminated 1 lease connection of c6-w4@46cfdd4f15d6:88:1; it exited 70 21.7s later (want 70); its writes after the cut none; run.fenced by it ['call_commit'] (want one); taken over by ['c6-w3@46cfdd4f15d6:87:2']; re-issued ['reconciler-c6-57f6abc7-fence:k1:1'], flagged call.reissued_uncommitted ['reconciler-c6-57f6abc7-fence:k1:1'] (want [reconciler-c6-57f6abc7-fence:k1:1]); double charges []; duplicate effects []; effects 1; overlapping drive pairs 0 | lease-kill probe: run succeeded; terminated 1 lease connection of c6-w6@46cfdd4f15d6:92:1; it exited 70 6.7s later (want 70); its writes after the cut none; run.fenced by it [] (want none); taken over by ['c6-w5@46cfdd4f15d6:91:2']; re-issued ['reconciler-c6-57f6abc7-probe:k1:1'], flagged call.reissued_uncommitted ['reconciler-c6-57f6abc7-probe:k1:1'] (want [reconciler-c6-57f6abc7-probe:k1:1]); double charges []; duplicate effects []; effects 1; overlapping drive pairs 0",
+  "measurements": {
+    "overlaps": 0,
+    "effects": 1,
+    "fence_exit_s": 21.66,
+    "fence_overlaps": 0,
+    "fence_reissued": 1,
+    "probe_exit_s": 6.74,
+    "probe_overlaps": 0,
+    "probe_reissued": 1
+  },
+  "log": null
+}

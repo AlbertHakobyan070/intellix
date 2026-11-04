@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Owner-accepted 2026-11-02; Accepted in full when the confirming re-run below passes** (`results/reconciler.json`, pending). If it fails, this ADR re-opens (Follow-up 2). Items 2 and 9 were amended 2026-11-03 without the owner (see the note after item 10); the owner's sign-off covers the text as amended |
+| Status | **Accepted 2026-11-04.** Owner-accepted 2026-11-02; the confirming re-run passed (`results/reconciler.json`: `decide_reconciler` accepted, c1-c9 and c11 pass at time scale 1.0), so it is accepted in full on the owner's behalf under the owner's delegation (DECISIONS L-42, L-47). Items 2 and 9 were amended 2026-11-03 without the owner (see the note after item 10); the owner's sign-off covers the text as amended |
 | Date | 2026-11-02 |
 | Decides | CONSENSUS D1 (run substrate), after the M0 bake-off returned `decide() = undecided` |
 | Amends | D1's selection rule: the reconciler is chosen although its trigger ("neither passes 3 and 6") did not fire |
@@ -228,7 +228,9 @@ Panel scores (3 judges, mean of totals):
    12:23Z (DECISIONS L-15; c1-c6 logs in `var/bakeoff-results-killed-2026-11-03T1223Z/logs/reconciler/`, not
    committed; the c8, c9 and c11 logs there are the container pre-flight's, at time scale 0.05). The harness
    cannot resume and `decide_reconciler` reads one complete result, so the run was restarted from the start at
-   12:31Z (L-16). Its result is pending.
+   12:31Z (L-16). Done 2026-11-04: that run ended 14:07Z and passed (c1-c9 and c11; c7's real leg timed out
+   after 86400.1 s; c6's fence leg fenced `call_commit`, its probe leg nothing, as L-22 requires). The result and
+   logs are committed as `results/reconciler.json` and `results/logs/reconciler/` (DECISIONS L-47).
 3. Done 2026-11-02: the owner accepted the reconciler; CONSENSUS D1 annotated. Status becomes Accepted when 2 passes.
 4. TRD updated (Overview, Run substrate, Database schema, Pinned versions, Open items) as owner-accepted 2026-11-02, and
    the remaining DBOS-as-plan-A wording synced across the docs the same day; Accepted in full after 2.

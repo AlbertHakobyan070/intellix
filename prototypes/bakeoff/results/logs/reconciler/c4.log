@@ -1,0 +1,13 @@
+
+== result ==
+{
+  "id": 4,
+  "name": "replan_no_stale",
+  "status": "pass",
+  "evidence": "replan returned revision 2 (want 2); stale writes []; revision-2 writes 2; changed steps missing from revision 2 []",
+  "measurements": {
+    "stale_writes": 0,
+    "revision_2_writes": 2
+  },
+  "log": null
+}
