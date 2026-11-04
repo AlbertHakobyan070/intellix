@@ -236,7 +236,7 @@ Panel scores (3 judges, mean of totals):
    the remaining DBOS-as-plan-A wording synced across the docs the same day; Accepted in full after 2.
 5. M2 contract (`docs/contracts/M2.md`): `core.runs.driver_epoch`, `Fenced`, journal `issued|ok` states, events
    `run.fenced`, `call.reissued_uncommitted`, `step.queued`.
-6. Delete `proto_langgraph` after acceptance (TRD rule), but only once `proto_reconciler` passes 2.
+6. ~~Delete `proto_langgraph` after acceptance (TRD rule), but only once `proto_reconciler` passes 2.~~ Done 2026-11-05: deleted after the restart (DECISIONS L-48); its result stays in `results/langgraph.json`.
 
 ## Verified
 
