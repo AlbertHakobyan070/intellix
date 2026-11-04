@@ -115,7 +115,8 @@ class Actions:
 
 
 class Store(Protocol):
-    """Worker side of the durable state. Every method that writes is one transaction beginning with the fence."""
+    """Worker side of the durable state. Every method that writes is one transaction beginning with the fence. `listen`
+    calls on_notify('*') as soon as LISTEN is up: a Worker claims nothing before its first notification."""
 
     def now(self) -> datetime: ...
     def running_runs(self) -> list[str]: ...
@@ -405,7 +406,8 @@ class Slots:
 
 
 class Worker:
-    """One worker process: claims running runs (lease + epoch), drives each with a `Driver`, probes the lease."""
+    """One worker process: once its LISTEN is up, claims running runs (lease + epoch), drives each with a `Driver`,
+    probes the lease."""
 
     def __init__(self, store: Store, lease: Any, rec: Any, worker_id: str, *, scale: float,
                  point: Callable[[str], None] = kill.point, die: Callable[[int], Any] = os._exit,
@@ -432,13 +434,14 @@ class Worker:
     def _notified(self, payload: str) -> None:
         """NOTIFY on the reconciler channel: a run id, or '*' for every run (the listener (re)started, so notifications
         may have been missed; the hermetic fake also sends it when a test jumps the clock)."""
+        self._listening = True   # any notification means LISTEN is up: from now on _claim may claim
         for run_id, drv in list(self.drivers.items()):
             if payload in ("*", run_id):
                 drv.poke()
         self._kick.set()
 
     async def run(self) -> None:
-        self._lost, self._kick = asyncio.Event(), asyncio.Event()
+        self._lost, self._kick, self._listening = asyncio.Event(), asyncio.Event(), False
         helpers = [asyncio.create_task(self.store.listen(self._notified), name="listener"),
                    asyncio.create_task(self._probe(), name="probe")]
         while True:
@@ -492,6 +495,8 @@ class Worker:
                 t.result()   # _drive handles Fenced and LeaseLost; anything else is a bug and ends the process loudly
 
     def _claim(self) -> None:
+        if not self._listening:   # LISTEN's first '*' pokes every driver: it must never wake a drive a successor took over
+            return
         try:
             for run_id in self.store.running_runs():
                 if run_id in self.tasks:
