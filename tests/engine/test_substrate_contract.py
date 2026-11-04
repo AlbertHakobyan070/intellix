@@ -132,6 +132,18 @@ async def test_4_a_recorded_error_message_is_cut_to_500_characters(h):
     assert (await h.journal(spec(run).call_key))["error"] == {"type": "RuntimeError", "message": "x" * 500}
 
 
+@BOTH
+async def test_4_a_nul_and_a_lone_surrogate_are_recorded_as_replacement_characters(h):          # M1-D41: jsonb refuses both
+    run = await h.started_run()
+    with pytest.raises(ValueError):
+        await h.sub.durable_call(spec(run), Thunk(error=ValueError("a\x00b\ud800c")))
+    expected = {"type": "ValueError", "message": "a�b�c"}
+    assert (await h.journal(spec(run).call_key))["error"] == expected
+    with pytest.raises(RecordedCallError) as err:
+        await h.sub.durable_call(spec(run), Thunk("never"))
+    assert err.value.error == expected
+
+
 # --- 5. a retryable failure is issued again, silently ---------------------------------------------------------------------------
 
 

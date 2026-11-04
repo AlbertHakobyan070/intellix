@@ -17,11 +17,13 @@ Contract:
 Implementations: `substrate_fake.FakeSubstrate` (in memory) and `substrate_reconciler.ReconcilerSubstrate` (PostgreSQL)."""
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, get_args
 
 from ds_agents.plan.canonical import call_key as _call_key
+from ds_agents.redact import scrub_text
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -31,6 +33,13 @@ if TYPE_CHECKING:
 CallKind = Literal["llm", "tool", "sandbox", "knowledge"]
 
 STARTABLE = frozenset({"planning", "running"})  # run statuses in which start_step inserts a new attempt (M2a §5.3)
+
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")  # jsonb refuses U+0000 and lone surrogates (M1-D41)
+
+
+def _failure(exc: BaseException) -> dict[str, str]:
+    """The failure (c') records: the type and the scrubbed message, each unstorable character as U+FFFD, cut to 500 (§9.2)."""
+    return {"type": type(exc).__name__, "message": _UNSTORABLE.sub("�", scrub_text(str(exc)))[:500]}
 
 
 @dataclass(frozen=True)

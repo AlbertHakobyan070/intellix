@@ -43,10 +43,11 @@ from ds_agents.engine.substrate import (
     StepAlreadyLive,
     StepCancelled,
     SubstrateError,
+    _failure,
 )
 from ds_agents.plan.canonical import jcs, substrate_ref
 from ds_agents.plan.ir import GateDecision
-from ds_agents.redact import scrub, scrub_text
+from ds_agents.redact import scrub
 
 if TYPE_CHECKING:
     from ds_agents.plan.ir import GateKind, Json, ResourceClass
@@ -241,7 +242,7 @@ class FakeSubstrate:
             result = await thunk()
         except Exception as exc:
             # (c') record the failure
-            error = {"type": type(exc).__name__, "message": scrub_text(str(exc))[:500]}
+            error = _failure(exc)
             self._live(epoch)
             if hooks is not None:
                 await hooks.on_error(None, spec, issue, exc)

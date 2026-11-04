@@ -52,9 +52,10 @@ from ds_agents.engine.substrate import (
     StepAlreadyLive,
     StepCancelled,
     SubstrateError,
+    _failure,
 )
 from ds_agents.plan.canonical import jcs, substrate_ref
-from ds_agents.redact import scrub, scrub_text
+from ds_agents.redact import scrub
 
 if TYPE_CHECKING:
     from ds_agents.artifacts.cas import BlobStore
@@ -266,7 +267,7 @@ class ReconcilerSubstrate:
             result = await thunk()
         except Exception as exc:
             # (c') record the failure, then re-raise it
-            failure = {"type": type(exc).__name__, "message": scrub_text(str(exc))[:500]}
+            failure = _failure(exc)
             outcome = "retryable" if isinstance(exc, spec.retryable) else "error"
             async with self._fenced(spec.run_id, epoch, at="error", **where) as (conn, _):
                 await conn.execute(_JOURNAL_FAILED, (outcome, Jsonb(failure), key))
