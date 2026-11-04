@@ -54,6 +54,9 @@ Each is recorded in full in `docs/notes/M2a.md`.
 | M2a-D28 | A dead outbox row gets `done_at`; `/status` shows the dead chat messages of the last 24 h, read through a fourth `SECURITY DEFINER` function, so a gateway restart does not hide them | §3.1, §10.3 |
 | M2a-D29 | `/runs` shows status and spend but no ETA (PRD §6 lists it): no M2 piece emits `eta.updated`; the line gains the ETA with its producer | §9.4 |
 | M2a-D30 | The gateway tells the owner directly when it loses its database (before exit 70) and when it comes back after its previous instance went stale, because the outbox lives in that database | §9.2 |
+| M2a-D31 | A run is `awaiting_gate` only while none of its steps can start (today: the plan gate before the first approved revision); every other gate, question and replan proposal leaves the run's status as it is, so `running` loses `awaiting_gate` | §5.1 |
+| M2a-D32 | Scheduler gates and AskOwner questions use M3a's slot-hashed ids; every other `gate_` or `q_` id follows the contract of the milestone that opens it; nothing reads a time from them | §5.5 |
+| M2a-D33 | The golden failed run whose reason holds `Bearer abc…` uses a token of at least 16 `b64token` characters, because M1's scrubber leaves a shorter one in clear (M1 §9.6) | §8.3 |
 
 ## 1. What M2a consumes (M1's build)
 
@@ -338,11 +341,19 @@ transaction of the run):
 | `created` | `planning`, `running`, `awaiting_gate`, `draining`, `completed`, `failed`, `cancelled` |
 | `planning` | `awaiting_gate`, `running`, `draining`, `paused_quota`, `failed`, `cancelled` |
 | `awaiting_gate` | `planning`, `running`, `draining`, `failed`, `cancelled` |
-| `running` | `awaiting_gate`, `draining`, `paused`, `paused_quota`, `completed`, `failed`, `cancelled` |
+| `running` | `draining`, `paused`, `paused_quota`, `completed`, `failed`, `cancelled` |
 | `draining` | `cancelled`, `completed`, `failed` |
 | `paused`, `paused_quota` | `running`, `draining`, `cancelled` |
 | `cancelled` | `created` (continue only, §5.4; M2a-D26) |
 | `completed`, `failed` | — (terminal) |
+
+**`awaiting_gate`** (M2a-D31). A run is `awaiting_gate` only while none of its steps can start: today the plan gate
+before the first approved revision (M3b's M3-6). Every other gate, question and replan proposal leaves the run's status as
+it is, because a gate blocks only its own branch (SPEC §6) and M1's `STARTABLE` excludes `awaiting_gate`. `created` →
+`awaiting_gate` stays, for a run resumed before its first approval; M2b's worker loop takes a resumed `created` run that
+already has an approved revision to `running`. M2-3's "every `ALLOWED` row" tests follow the table. M9 may re-add the
+`running` row for a T3 phase gate, under the same condition. §8.3's fold needs no change: a report gate (`step_id` None)
+shows on its own gate card while the progress card reads `running`.
 
 **Event actor** (M2a-D27). Lifecycle events carry `event_actor(command_actor)`: `telegram:<id>` and `console:<id>` →
 `owner:<id>`, `cli` → `owner:cli`, `system` → `system` (M1 §8.2's set); anything else raises `ValueError`. The pump
@@ -433,7 +444,11 @@ def run_id_for_command(command_id: int, created_ms: int) -> str: ...   # §4.4
 ```
 
 `ms` always comes from the database clock (a row's timestamp or `clock_timestamp()`, floored to the millisecond in
-SQL), never from Python. M3 uses `new_ulid` for `gate_` and `q_` ids. `ids.py` re-exports `short_ref` from
+SQL), never from Python. Scheduler gates and AskOwner questions use M3a's slot-hashed `gate_id` and `question_id` (M3a
+§6.3-§6.4): ULID-shaped, no time, inserted with `ON CONFLICT (id) DO NOTHING`. Every other `gate_` or `q_` id follows the
+contract of the milestone that opens it, M3b first: gates opened inside a step, a gate-kind step's ask, the plan gate,
+parameter questions, and later `argus_plan` and phase gates. Nothing reads a time from a `gate_` or `q_` id; order by
+`created_at` (M2a-D32). `ids.py` re-exports `short_ref` from
 `payloads.py` (§11).
 
 ## 6. Outbox for chat (Frozen; M2a-D3-D7)
@@ -602,7 +617,8 @@ Buttons (one row, in this order): `⏹ Cancel` → `run:cancel:<id>` while the s
 
 `contracts/golden/progress_card.v1.json` (written by M2-2's test from this section, never edited to make a test pass)
 holds at least: a T0 run created and answered; a three-step run with a retry, a degradation, a gate wait and ETA; a
-draining run; a failed run whose reason holds `Bearer abc…` and `https://u:pw@host` (scrubbed); a run with 25 steps;
+draining run; a failed run whose reason holds `Bearer abc…` (a token of at least 16 `b64token` characters; a shorter one stays in
+clear, M1 §9.6; M2a-D33) and `https://u:pw@host` (scrubbed); a run with 25 steps;
 a spend of `0.004`, `0.005` and `0.165` and durations of 59.5 s, 150 s, 3570 s and 7170 s; a run whose title holds
 emoji, Armenian text and `_*[`; each as
 `{"run": …, "events": […], "spend_usd": "…" | null, "console_url": … | null, "text": …, "buttons": …, "sha256": …}`.

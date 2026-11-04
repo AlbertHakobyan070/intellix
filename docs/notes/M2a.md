@@ -6,6 +6,8 @@ Branch `claude/milestone-m2a-98aee9`. Contract: `docs/contracts/M2a.md`. Work pa
 Status: contract frozen (981e3db) and fixed after its pre-build review (this commit); the build waits for M1's build
 commit; review and live acceptance follow, and are recorded below as they land.
 
+M1 closed at 2b58a7a (branch `claude/milestone-m1-7bda7d`); M2a's code work starts when the lead says go.
+
 ## Decisions taken without the owner, and why
 
 The owner delegated decisions on 2026-11-03 (via the lead session, `docs/notes/DECISIONS.md`). Each entry gives when
@@ -54,6 +56,9 @@ and the owner's review. Money, security exposure, the owner's own apps and Windo
 | M2a-D28 | 15:05 | Dead chat rows get `done_at`; `/status` shows the dead rows of the last 24 h through `core.outbox_dead_count` | the gateway's in-memory counter (the first freeze); count every dead row ever | a restart zeroed the counter and hid an undelivered message (nothing degrades silently); dead rows never leave the table, so an unbounded count would warn forever | drop the function, keep the counter | open |
 | M2a-D29 | 15:05 | `/runs` shows status and spend, no ETA | add the ETA now from `eta.updated` | PRD §6 lists ETA, but no M2 piece emits `eta.updated`; the line gains it with its producer | add the ETA part to §9.4 | open |
 | M2a-D30 | 15:05 | The gateway messages the owner directly when it loses its database (before exit 70, once per outage) and when it starts after a stale previous heartbeat | stay silent | SPEC §12 asks for one message when a component goes down and one when it is back; the outbox lives in the lost database, so only a direct send can say so; TELEGRAM_PC_LINK posts "back online" | remove both sends | open |
+| M2a-D31 | 02:52 | `running` loses `awaiting_gate` in §5.1's `ALLOWED`; a run is `awaiting_gate` only while none of its steps can start (today the plan gate before the first approved revision); `created` → `awaiting_gate` stays | keep `running` → `awaiting_gate` for every gate | the lead's DECISIONS L-30: a gate must block only its own branch (SPEC §6) and M1's `STARTABLE` excludes `awaiting_gate`, so a run-level status for a branch gate would stop steps that can start; M9 may re-add the row for a T3 phase gate under the same condition | re-add the row in §5.1 | open |
+| M2a-D32 | 02:52 | §5.5: scheduler gates and AskOwner questions use M3a's slot-hashed ids (ULID-shaped, no time, `ON CONFLICT (id) DO NOTHING`); every other `gate_` or `q_` id follows the contract of the milestone that opens it; nothing reads a time from them | "M3 uses `new_ulid` for `gate_` and `q_` ids" | the lead's DECISIONS L-37: M3a derives those ids from slots, so a re-drive never opens a second gate or card; §6.1 dedupes a gate card on `<run_id>:gate:<seq>`; M3b's contract holds the same rule for the ids it opens | restore the old sentence in §5.5 | open |
+| M2a-D33 | 02:52 | §8.3's golden failed run uses a `Bearer` token of at least 16 `b64token` characters; the `https://u:pw@host` case is unchanged | a short token such as `Bearer abc…` | the lead's DECISIONS L-40: M1's 061526a (M1-D34) leaves a shorter Bearer token in clear (M1 §9.6); the URL-password pattern has no length floor; written before M2-2 writes `progress_card.v1.json`; M1-D32 and M1-D33 are unchanged | restore the short token (the golden then shows it in clear) | open |
 
 ## Evidence
 
