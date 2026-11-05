@@ -9,16 +9,17 @@ build into `claude/milestone-m3a-e855a0`, so that the review sees only M3a's cha
 2026-11-03T20:45Z).
 
 Status: contract frozen after a pre-build review, amended after a third and a fourth check, then amended for the lead's
-L-30 to L-41. Wave 1 is being built on the side branch `claude/m3a-wave1`, with M1 merged at `d08abe8` (L-29). Until
-that branch merges, its tip holds M3a's contract of record (L-40). Wave 2 waits for M1's build commit.
+L-30 to L-41. Wave 1 (M3-1, M3-3 and M3-8) is complete on the side branch `claude/m3a-wave1` at `75fb78d`, with
+`milestone/M0` at `857eee5` merged as `3364d8a`. Each package was reviewed and fixed, and the decisions this took are
+below (up to M3a-D50). Until that branch merges, its tip holds M3a's contract of record (L-40). Wave 2 waits for the
+lead's review.
 
-Open item: the Wave 1 mutation passes that the lead's memory hold stopped at 2026-11-04T01:32Z (working rules below):
-- M3-1's `mutate.py`, which mutates mirror copies of `src/ds_agents/plan/*.py` and runs `tests/plan/test_*.py`;
-- M3-3's `run_mutants.py`, which loads mutated copies of the engine modules through the `m33inject` pytest plugin and
-  runs `tests/engine/test_schedule_props.py`.
-
-Both live in the session scratchpad and never write to the worktree. They run again, one at a time, after the PC
-restarts.
+Mutation passes, 2026-11-05, run one at a time. Both harnesses live in the session scratchpad and never write to the
+worktree.
+- M3-3's `run_mutants.py` catches 44 of its 45 real mutants. The survivor, `late-reads-first-only`, is equivalent
+  under V002.
+- M3-1's `mutate.py` caught 122 of 125 on `4438e3d`. The three survivors then got tests, and 17 mutations were added
+  for the fixed code. On `d4491c2` it catches 142 of 142.
 
 ## Working rules from the lead (2026-11-03)
 
