@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "proto": "reconciler",
+  "versions": {
+    "python": "3.12.16",
+    "psycopg": "3.3.6",
+    "postgres_image_digest": "pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8",
+    "runner_image_digest": "python@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159"
+  },
+  "host": "46cfdd4f15d6",
+  "time_scale": 1.0,
+  "started_at": "2026-11-03T12:31:55.112991Z",
+  "finished_at": "2026-11-04T14:07:20.308809Z",
+  "loc": {
+    "path": "prototypes/bakeoff/proto_reconciler",
+    "files": 5,
+    "loc": 957
+  },
+  "criteria": [
+    {
+      "id": 1,
+      "name": "dependent_starts",
+      "status": "pass",
+      "evidence": "s3 started 0.015s after s1 finished (limit 5s); s2 was still running at that moment",
+      "measurements": {
+        "lag_s": 0.015154
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c1.log"
+    },
+    {
+      "id": 2,
+      "name": "branch_independent",
+      "status": "pass",
+      "evidence": "s5 finished while the s4 gate waited; started counts after approve {'s1': 1, 's3': 1, 's5': 1} (want 1 each)",
+      "measurements": {
+        "s1_starts": 1,
+        "s3_starts": 1,
+        "s5_starts": 1
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c2.log"
+    },
+    {
+      "id": 3,
+      "name": "kill_after_call_3",
+      "status": "pass",
+      "evidence": "issue counts per s5 call after kill+restart {1: 1, 2: 1, 3: 1, 4: 1, 5: 1} (want 1 each); double charges []; reissued []",
+      "measurements": {
+        "double_charges": 0,
+        "reissued": 0
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c3.log"
+    },
+    {
+      "id": 4,
+      "name": "replan_no_stale",
+      "status": "pass",
+      "evidence": "replan returned revision 2 (want 2); stale writes []; revision-2 writes 2; changed steps missing from revision 2 []",
+      "measurements": {
+        "stale_writes": 0,
+        "revision_2_writes": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c4.log"
+    },
+    {
+      "id": 5,
+      "name": "offline_replay",
+      "status": "pass",
+      "evidence": "5 artifacts; only in run [], only in replay [], differing []",
+      "measurements": {
+        "artifacts": 5
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c5.log"
+    },
+    {
+      "id": 6,
+      "name": "single_driver",
+      "status": "pass",
+      "evidence": "shared c6 pass: overlapping driver pairs 0; duplicate effects []; effects applied 1 (want 1) | lease-kill fence: run succeeded; terminated 1 lease connection of c6-w4@46cfdd4f15d6:88:1; it exited 70 21.7s later (want 70); its writes after the cut none; run.fenced by it ['call_commit'] (want one); taken over by ['c6-w3@46cfdd4f15d6:87:2']; re-issued ['reconciler-c6-57f6abc7-fence:k1:1'], flagged call.reissued_uncommitted ['reconciler-c6-57f6abc7-fence:k1:1'] (want [reconciler-c6-57f6abc7-fence:k1:1]); double charges []; duplicate effects []; effects 1; overlapping drive pairs 0 | lease-kill probe: run succeeded; terminated 1 lease connection of c6-w6@46cfdd4f15d6:92:1; it exited 70 6.7s later (want 70); its writes after the cut none; run.fenced by it [] (want none); taken over by ['c6-w5@46cfdd4f15d6:91:2']; re-issued ['reconciler-c6-57f6abc7-probe:k1:1'], flagged call.reissued_uncommitted ['reconciler-c6-57f6abc7-probe:k1:1'] (want [reconciler-c6-57f6abc7-probe:k1:1]); double charges []; duplicate effects []; effects 1; overlapping drive pairs 0",
+      "measurements": {
+        "overlaps": 0,
+        "effects": 1,
+        "fence_exit_s": 21.66,
+        "fence_overlaps": 0,
+        "fence_reissued": 1,
+        "probe_exit_s": 6.74,
+        "probe_overlaps": 0,
+        "probe_reissued": 1
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c6.log"
+    },
+    {
+      "id": 7,
+      "name": "gate_survives_kill_and_24h_timeout",
+      "status": "pass",
+      "evidence": "approve: gate survived SIGKILL, re-driven by c7-w2, approve applied, effects 1 | short: gate resolved 30.0s after it began waiting (timer 30s, no live worker for 13.0s of it); outcome ('reject', 'timeout') (want ('reject', 'timeout')); run cancelled; s6 started 0 | real: gate resolved 86400.1s after it began waiting (timer 86400s, no live worker for 11.4s of it); outcome ('reject', 'timeout') (want ('reject', 'timeout')); run cancelled; s6 started 0",
+      "measurements": {
+        "approve_effects": 1,
+        "short_elapsed_s": 30.01,
+        "short_dead_s": 12.96,
+        "short_decision": "('reject', 'timeout')",
+        "real_elapsed_s": 86400.07,
+        "real_dead_s": 11.41,
+        "real_decision": "('reject', 'timeout')",
+        "timer_shortened": "shortened 86400\u219230",
+        "timer": "real 86400"
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c7.log"
+    },
+    {
+      "id": 8,
+      "name": "dynamic_dag_replays_after_kill",
+      "status": "pass",
+      "evidence": "completion order without a crash ['b', 'after_b', 'a', 'after_a']; after kill -9 at call.committed:3 and recovery ['b', 'after_b', 'a', 'after_a'] (want ['b', 'after_b', 'a', 'after_a']), completed by ['c8-w2', 'c8-w3']; artifacts equal (base, killed, replay of killed): True (4 files)",
+      "measurements": {
+        "workers": 2,
+        "artifacts": 4
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c8.log"
+    },
+    {
+      "id": 9,
+      "name": "fork_reuses_by_hash",
+      "status": "pass",
+      "evidence": "fork from s5 reused ['s1', 's2', 's3', 's4'] by sha256 (calls rows for them: [], writes: []); re-ran ['s5', 's6']; artifact trees identical: True",
+      "measurements": {
+        "reused_steps": 4,
+        "rerun_steps": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c9.log"
+    },
+    {
+      "id": 10,
+      "name": "dbos_system_db_only",
+      "status": "n/a",
+      "evidence": "DBOS system-database coexistence; the reconciler has no system database (ADR-0001)",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 11,
+      "name": "recovery_by_another_worker",
+      "status": "pass",
+      "evidence": "c11-w1 killed at call.committed:2 with steps ['s2', 's3'] in flight; c11-w2 (another worker id) completed ['s2', 's3']; double charges []; re-issued ['reconciler-c11-dc6ce2ee:s3:1'], each flagged call.reissued_uncommitted ['reconciler-c11-dc6ce2ee:s3:1']",
+      "measurements": {
+        "inflight": 2,
+        "recovered": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/reconciler/c11.log"
+    }
+  ]
+}

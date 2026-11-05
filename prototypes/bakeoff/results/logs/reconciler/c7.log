@@ -1,0 +1,20 @@
+
+== result ==
+{
+  "id": 7,
+  "name": "gate_survives_kill_and_24h_timeout",
+  "status": "pass",
+  "evidence": "approve: gate survived SIGKILL, re-driven by c7-w2, approve applied, effects 1 | short: gate resolved 30.0s after it began waiting (timer 30s, no live worker for 13.0s of it); outcome ('reject', 'timeout') (want ('reject', 'timeout')); run cancelled; s6 started 0 | real: gate resolved 86400.1s after it began waiting (timer 86400s, no live worker for 11.4s of it); outcome ('reject', 'timeout') (want ('reject', 'timeout')); run cancelled; s6 started 0",
+  "measurements": {
+    "approve_effects": 1,
+    "short_elapsed_s": 30.01,
+    "short_dead_s": 12.96,
+    "short_decision": "('reject', 'timeout')",
+    "real_elapsed_s": 86400.07,
+    "real_dead_s": 11.41,
+    "real_decision": "('reject', 'timeout')",
+    "timer_shortened": "shortened 86400→30",
+    "timer": "real 86400"
+  },
+  "log": null
+}

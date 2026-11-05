@@ -10,7 +10,8 @@
 Spike: `docs/notes/M0-spikes/0005-sse-tunnel.md`; prototype `prototypes/sse_tunnel/`. The hermetic suite
 (`prototypes/sse_tunnel/tests`) exists. The live run needs the owner (Cloudflare login, tunnel token, three clients). On
 2026-11-03 the Android part ran (the owner's Samsung S25 Ultra, Telegram Android); its data is
-`prototypes/sse_tunnel/results/reports.jsonl`. iOS and Desktop are not run, so the question is not settled.
+`prototypes/sse_tunnel/results/reports.jsonl`. The same day the lead ran Telegram Desktop (Windows 11) on the PC. iOS is
+not run, so the question is not settled.
 
 The server now treats a `/stream` with no `Last-Event-ID` as id 0 (contract section 10): it replays from n=1 if the latest
 tick is within the replay window (3600 ticks), otherwise it sends `event: reset` and goes live. An earlier version started a
@@ -23,7 +24,8 @@ reconnect), treats 401 as terminal, and counts a `reset` event as a gap. The ser
 `initData` check; the spike is owner-only and the token is rotated afterwards.
 
 ## Decision
-Undecided: Android is in and passes; iOS and Desktop are still to run. Decision rule to apply to `reports.jsonl`:
+Undecided. Android passes. Desktop passes rules 1 and 3, with rule 2 read at the switch-away point (see its evidence). iOS
+is still to run. Decision rule to apply to `reports.jsonl`:
 
 The transport is accepted when, on iOS, Android and Desktop:
 1. `gaps` is 0 in the last report taken before the server restart, including after the background/foreground cycle. This holds
@@ -52,12 +54,31 @@ Limits of this evidence:
 - The file holds three page instances (`duration_s` restarts twice). After each switch-away the page came back as a new
   instance, 14.2 s and 2.4 s later, and replayed from n=1 with no `reset`. So rule 1's `gaps` 0 after the background cycle
   shows a reopened page catching up inside the replay window, not one page instance resuming its stream. The in-window
-  `Last-Event-ID` resume was not exercised live (hermetic tests only).
-- Android only: iOS and Desktop WebViews may behave differently.
+  `Last-Event-ID` resume was not exercised live on Android (hermetic tests only). The Desktop run exercised it live.
+
+### Evidence: Desktop (2026-11-03)
+Telegram Desktop on Windows 11, driven by the lead session in the bot's chat only, through the same named tunnel. Data: the
+`desktop` lines of `reports.jsonl` (lines 43-114, one page instance). The method and the full reading are in the spike report.
+
+| Rule | Reading | Result |
+|---|---|---|
+| 1 | last report before the restart (15:58:53Z): gaps 0, received 5768, after 26 reconnects in that one page instance | pass |
+| 2 | no hidden-switch report exists on Desktop. Read at the last report before the switch-away was tried (15:03:53Z, 899.994 s in the foreground, 0 reconnects): max_gap_s 1.113 | pass, with the limits below |
+| 3 | report after the restart (16:00:53Z): gaps 0 -> 1, reconnects 26 -> 31; ticks then arrive at 60 a minute with no further reconnects (5924, 5984, 6044) | pass |
+
+Limits of this evidence:
+- Desktop's Mini App window cannot be hidden: it has no minimise control and ignores Win+Down, and it stays on screen when
+  the main window is minimised. It never fires `visibilitychange`, so the client cannot rely on that event there.
+- From 15:11:53Z, with the page still visible, stalls of up to 38.122 s and 26 reconnects occurred while the PC was at its
+  commit limit (`docs/notes/DECISIONS.md` L-15 has the earlier incident; commit was 41-42 of 48 GB, and the supervising
+  session stalled). The cause is not proven. `gaps` stayed 0, so every one of these was a live `Last-Event-ID` resume
+  without loss, but rule 2's 20 s would not hold under that load.
+- iOS is not measured.
 
 ## Consequences
-The Mini App live feed (M7) keeps SSE with Last-Event-ID resume as designed; the transport is confirmed on Android only
-(2026-11-03) and unconfirmed on iOS and Desktop until measured.
+The Mini App live feed (M7) keeps SSE with Last-Event-ID resume as designed. The transport is confirmed on Android and,
+with the limits above, on Desktop (2026-11-03); it is unconfirmed on iOS until measured. M7a must not depend on
+`visibilitychange` on Desktop. The stall timer and resume carry the feed there, as the Desktop run shows.
 
 ## Alternatives considered
 | Option | Result |
@@ -71,9 +92,10 @@ The Mini App live feed (M7) keeps SSE with Last-Event-ID resume as designed; the
 file.
 
 Done for Android on 2026-11-03: the tunnel, server, owner-only menu button, the restart and the token rotation (steps 1-3
-and the rotation in step 5) by the supervising Claude session; step 4 on the owner's phone. Still to run, with steps 2-5
-again (the tunnel exists; use a new token): Telegram Desktop (about 15 min), and iOS if a device exists. If no iOS device
-is available, the owner decides whether to accept the transport with iOS on the declared polling fallback.
+and the rotation in step 5) by the supervising Claude session; step 4 on the owner's phone. Done for Telegram Desktop on
+2026-11-03 by the lead session, with a new token, about 75 min. Still to run, with steps 2-5 again: iOS, if a device
+exists. If no iOS device is available, the owner decides whether to accept the transport with iOS on the declared polling
+fallback.
 
 Owner steps (full commands in the spike report):
 1. Create a named Cloudflare tunnel; set `DSA_CF_TUNNEL_TOKEN`; route its hostname to `http://localhost:8795`.

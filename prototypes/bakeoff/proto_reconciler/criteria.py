@@ -123,17 +123,19 @@ def _lease_kill(ctx: Ctx, tag: str) -> _Outcome:
     late = sorted({type(r).__name__ for r in (*rows.calls, *rows.ledger, *rows.writes, *rows.effects)
                    if _worker_of(r.worker_id) == old.worker_id and r.at > cut_at})
     fenced = [e for e in evs if e["kind"] == "run.fenced" and e["actor"] == ident]
+    ops = [e["detail"].get("op") for e in fenced]
     reissued = reissued_calls(rows.calls)
     flagged = sorted({e["detail"]["call_key"] for e in evs if e["kind"] == "call.reissued_uncommitted"})
     dc, dup, overlaps = double_charges(rows.ledger), duplicate_effects(rows.effects), overlapping_drivers(rows.drives)
     took = sorted({d.worker_id for d in rows.drives if _worker_of(d.worker_id) == other.worker_id})
-    write_was_fenced = bool(fenced) if tag == "fence" else not fenced
+    # fence leg, ADR-0001: its next write, k1's call_commit, is Fenced; a "load" fence is Driver.run's re-read, not a write
+    write_was_fenced = ops[:1] == ["call_commit"] if tag == "fence" else not fenced
     ok = (killed == 1 and rc == LEASE_LOST and status == "succeeded" and not late and reissued == flagged == [k1]
           and write_was_fenced and not dc and not dup and len(rows.effects) == 1 and not overlaps and bool(took))
     text = (f"lease-kill {tag}: run {status}; terminated {killed} lease connection of {ident}; it exited {rc!r} "
             f"{exit_s:.1f}s later "
             f"(want {LEASE_LOST}); its writes after the cut {late or 'none'}; run.fenced by it "
-            f"{[e['detail'].get('op') for e in fenced]} (want {'one' if tag == 'fence' else 'none'}); taken over by {took}; "
+            f"{ops} (want {'call_commit first' if tag == 'fence' else 'none'}); taken over by {took}; "
             f"re-issued {reissued}, flagged call.reissued_uncommitted {flagged} (want [{k1}]); double charges {dc}; "
             f"duplicate effects {dup}; effects {len(rows.effects)}; overlapping drive pairs {len(overlaps)}")
     return ok, text, {f"{tag}_exit_s": round(exit_s, 2), f"{tag}_overlaps": len(overlaps), f"{tag}_reissued": len(reissued)}
