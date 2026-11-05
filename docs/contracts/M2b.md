@@ -55,6 +55,8 @@ parameter with a default, an enum member, a kind) but never change it without an
 | M2b-D22 | `cancel_step` reasons map to M3a failures: `owner`, `system` and `run_failed` → `cancelled`; `superseded`, `drained` and `rejected` → themselves. Any other reason raises `ValueError` before any I/O. Contract case 9's reason becomes `owner` | §6.4 |
 | M2b-D23 | T0 reserves fixed estimates, `llm_usd` 0.01 for classify and 0.02 for the answer, both under T0's 0.03 cap. Each is a `ponytail:` constant that M3-4's estimator replaces | §8.3 |
 | M2b-D24 | **Amendment (lead, during M2-5).** The intake step id is `intake.t0` wherever §8 names the step: `INTAKE_STEP`, the `CallSpec` `step_id`, the `FailRun` reason `abort:intake.t0:<failure>` and the aliases `art://<project>/<run>/intake.t0/<name>`. The agent stays `intake`. Reason: M1's frozen `STEP_ID` and `ALIAS` patterns need a dot, so `intake` does not validate | §8.1, §8.2, §8.3 |
+| M2b-D25 | **Amendment (lead, at the M2-4 review; B-13).** §11's probe leg passes when A attempts no fenced write: its only `run.fenced`, if any, has `at = "load"`. The fence leg's "next write is Fenced at commit" takes the same `load` exemption. Reason: B's `run.claimed` NOTIFY can wake A's driver before the 5 s probe, and §6.7 step 2 (D10) then has it append `run.fenced` at `load`, which is a re-read, not a write | §11 |
+| M2b-D26 | **Amendment (lead, at the M2-4 review; B-4 and review finding 1).** In `paused`, `paused_quota`, `awaiting_gate`, and in `draining` with mode `drain`, the driver re-attaches a live attempt through the program's `StartStep(resume=True)` actions only, and starts nothing new. It releases the run only by D8's rule (not claimable, no step task left), so a run with a live attempt but no task is held, not released into a re-claim loop. Reason: with "apply nothing", a restarted orchestrator left a drained run `draining` forever, and a paused run was released and re-claimed every scan | §6.7 |
 
 ## 1. What M2b consumes (Frozen)
 
@@ -358,9 +360,9 @@ Each tick runs these steps, then waits:
    |---|---|
    | terminal | return once no task is left |
    | `created` | no approved revision: `await program.bootstrap(snapshot, blobs)` outside any transaction, then one fenced transaction (`run_status`): insert `core.plan_revisions` (revision 1, `parent_revision` NULL, `digest = plan_digest(rev)`, `ir = rev.model_dump(mode="json")`, `reason = rev.reason`, `status = 'approved'`, `approved_by = 'auto:intake'`) `ON CONFLICT (run_id, revision) DO NOTHING`; set `core.runs.engines_snapshot` and `current_revision = 1`; append `run.planned`; `set_status(created → running)` with `run.started` reason `intake`. With an approved revision (a resumed run): `set_status(created → running)`, reason `resumed` (D12) |
-   | `draining` | if the latest `run.draining` has mode `now`: `cancel_step(ref, "owner")` for every live attempt, through the holder path (the driver's own sweep). If no attempt is live: `settle_drain` (fenced, `run_status`) |
+   | `draining` | if the latest `run.draining` has mode `now`: `cancel_step(ref, "owner")` for every live attempt, through the holder path (the driver's own sweep). Otherwise (mode `drain`): apply only the program's `StartStep(resume=True)` actions, so a live attempt with no task is re-attached and finishes; a re-driven attempt waits on for its slot (§6.3) (M2b-D26). If no attempt is live: `settle_drain` (fenced, `run_status`) |
    | `planning`, `running` with `drain_requested` false | `actions = program.schedule(snapshot)`, applied in order (below) |
-   | `paused`, `paused_quota`, `awaiting_gate` | apply nothing. Return when no task is left (released, §6.6 step 3) |
+   | `paused`, `paused_quota`, `awaiting_gate` | apply only the program's `StartStep(resume=True)` actions (re-attach a live attempt; nothing new starts). Return only by D8's rule: no task is left and no attempt is live, so the run is not claimable (released, §6.6 step 3) (M2b-D26) |
 
 4. **Wait** for a kick with a newer seq, a task ending, `reconcile`, or `drive_poll_s`.
 
@@ -689,8 +691,9 @@ at most `STALE_AFTER_S`, and 1 otherwise or on any error. It prints one line wit
   - Kill points: `os._exit(137)` after call *n* returns and before its commit.
 - **Lease-kill** (ADR-0001's two legs, ported from `proto_reconciler/criteria.py` `_lease_kill`): a 20 s call, then
   `pg_terminate_backend` on the sessions named `dsa-lease:<A's worker>`.
-  - Fence leg: A's `probe_s` is 3600, so A's next write is `Fenced` with `run.fenced at = "commit"`.
-  - Probe leg: `probe_s` 5, so A writes nothing and has no `run.fenced`.
+  - Fence leg: A's `probe_s` is 3600, so A's next write is `Fenced` with `run.fenced at = "commit"`. A `run.fenced` with
+    `at = "load"` (its driver's re-read) is exempt (M2b-D25).
+  - Probe leg: `probe_s` 5, so A attempts no fenced write: its only `run.fenced`, if any, has `at = "load"` (M2b-D25).
   - Each leg passes only if all of these hold:
     - A exits 70;
     - A records no call, ledger row, artifact or effect after the cut;

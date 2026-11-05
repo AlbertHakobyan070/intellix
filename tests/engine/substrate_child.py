@@ -3,10 +3,11 @@
 `TestProgram` is one `batch` step (`test.work`) of `calls` durable calls (kind `tool`, L0), each `call_s` long, that ends with one
 L1 outbox enqueue in its finish transaction: the "effect", deduplicated by the key `<run>:effect`. Its `schedule` follows
 M2b §8.2's table (start, resume, complete, fail, next attempt after a cancel). With `kill_after = n` the process dies with
-`os._exit(137)` after call n returns and before its commit.
+`os._exit(137)` after call n returns and before its commit. With `hold = PATH` a call returns only once that file exists (after
+its `call_s`): the lease-kill legs open it when they choose, so no timing on a loaded PC decides which leg ran (B-14).
 
     python -m tests.engine.substrate_child <conninfo> <worker> [--call-s S] [--calls N] [--kill-after N] [--probe-s S]
-        [--resource CLASS] [--blobs DIR]
+        [--resource CLASS] [--blobs DIR] [--hold FILE]
 
 `--blobs DIR` stores the journal's bodies in a `LocalCas` at DIR, so a restarted child replays the `ok` calls of a killed one;
 without it they live in memory, for the process only.
@@ -58,8 +59,9 @@ class TestProgram:
     __test__ = False                                    # not a pytest class
 
     def __init__(self, *, calls: int = 5, call_s: float = 0.0, kill_after: int | None = None, resource: str = "batch",
-                 on_call=None) -> None:
+                 on_call=None, hold: Path | None = None) -> None:
         self.calls, self.call_s, self.kill_after, self.resource, self.on_call = calls, call_s, kill_after, resource, on_call
+        self.hold = hold
 
     def plan(self, run: RunSnapshot) -> PlanRevision:
         step = Step(id=STEP_ID, title="Test work", kind="free", resource=self.resource,
@@ -107,6 +109,8 @@ class TestProgram:
                 if self.on_call is not None:
                     await self.on_call(i)
                 await asyncio.sleep(self.call_s)
+                while self.hold is not None and not self.hold.exists():    # held until the parent opens it
+                    await asyncio.sleep(0.1)
                 if self.kill_after == i:
                     os._exit(137)                       # after call i returns, before its commit
                 return {"i": i}
@@ -130,12 +134,14 @@ async def main(argv: list[str]) -> None:
     parser.add_argument("--probe-s", type=float, default=5.0)
     parser.add_argument("--resource", default="batch")
     parser.add_argument("--blobs", default=None)
+    parser.add_argument("--hold", default=None)
     args = parser.parse_args(argv)
     blobs = LocalCas(Path(args.blobs)) if args.blobs else Blobs()
     sub = ReconcilerSubstrate(args.conninfo, blobs=blobs, worker=args.worker)
     await sub.launch()
-    worker = Worker(sub, TestProgram(calls=args.calls, call_s=args.call_s, kill_after=args.kill_after, resource=args.resource),
-                    ledger=PgLedger(), probe_s=args.probe_s, claim_poll_s=0.2, drive_poll_s=1.0)
+    program = TestProgram(calls=args.calls, call_s=args.call_s, kill_after=args.kill_after, resource=args.resource,
+                          hold=Path(args.hold) if args.hold else None)
+    worker = Worker(sub, program, ledger=PgLedger(), probe_s=args.probe_s, claim_poll_s=0.2, drive_poll_s=1.0)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):

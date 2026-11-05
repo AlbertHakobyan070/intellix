@@ -48,10 +48,11 @@ class Died(Exception):
 
 
 class W:
-    """A started worker: its substrate, the Worker, the task running it and the exit codes `die` saw."""
+    """A started worker: its substrate, the Worker, the task running it and the exit codes `die` saw (`dead` is set by `die`,
+    so a test waits on it rather than on a deadline tuned to this PC)."""
 
-    def __init__(self, sub: ReconcilerSubstrate, worker: Worker, died: list[int]) -> None:
-        self.sub, self.worker, self.died = sub, worker, died
+    def __init__(self, sub: ReconcilerSubstrate, worker: Worker, died: list[int], dead: asyncio.Event) -> None:
+        self.sub, self.worker, self.died, self.dead = sub, worker, died, dead
         self.task: asyncio.Task | None = None
 
 
@@ -66,14 +67,16 @@ class Env(ReconcilerHarness):
                      retry_s: float = 0.1, start: bool = True) -> W:
         sub = await self.instance(name)
         died: list[int] = []
+        dead = asyncio.Event()
 
         def die(code: int):
             died.append(code)
+            dead.set()
             raise Died(code)
 
         worker = Worker(sub, program, ledger=PgLedger(), claim_poll_s=claim_poll_s, drive_poll_s=drive_poll_s, probe_s=probe_s,
                         retry_s=retry_s, die=die)
-        w = W(sub, worker, died)
+        w = W(sub, worker, died, dead)
         self.workers.append(w)
         if start:
             await self.begin(w)
@@ -333,9 +336,9 @@ async def test_a_claim_behind_a_fenced_transaction_is_cancelled_after_5s_and_a_l
         async with holder.transaction():
             await holder.execute("SELECT 1 FROM core.runs WHERE id = %s FOR UPDATE", (run,))
             started = time.monotonic()
-            with pytest.raises(psycopg.errors.QueryCanceled):
-                await rh.sub.claim(run)
-            assert 4.5 < time.monotonic() - started < 9
+            with pytest.raises(psycopg.errors.QueryCanceled, match="statement timeout"):      # the cause, not a time window
+                await asyncio.wait_for(rh.sub.claim(run), 60)                                # a missing timeout fails, not hangs
+            assert time.monotonic() - started > 4.5                                          # the server's 5 s, not sooner
             assert run not in rh.sub._leases and run not in rh.sub._epochs
             for _ in range(60):                                                  # the backend exits a moment after the close
                 if not await rh.advisory():
@@ -357,7 +360,10 @@ async def test_the_worker_retries_a_claim_cancelled_behind_a_fenced_transaction(
         async with holder.transaction():
             await holder.execute("SELECT 1 FROM core.runs WHERE id = %s FOR UPDATE", (run,))
             w = await env.worker("w-a", TestProgram(calls=1), claim_poll_s=0.3)
-            await asyncio.sleep(5.6)                                            # the first claim has been cancelled by now
+            deadline = time.monotonic() + 60                                    # wait for the cancel itself, not 5.6 s
+            while not any("timed out behind a fenced transaction" in r.getMessage() for r in caplog.records):
+                assert time.monotonic() < deadline, "no claim was cancelled behind the fenced transaction in 60 s"
+                await asyncio.sleep(0.05)
             assert w.worker.held == frozenset()
             assert await env.count(run, "run.claimed") == 0
             assert any("timed out behind a fenced transaction" in r.getMessage() for r in caplog.records)
@@ -453,9 +459,7 @@ async def test_a_probe_that_recovers_reclaims_under_a_new_epoch_and_redrives_the
 async def test_a_lost_listener_dies_70(env):
     w = await env.worker("w-a", TestProgram(calls=1), claim_poll_s=0.2)
     assert await env.terminate("dsa-listen:w-a") == 1
-    deadline = time.monotonic() + 10
-    while not w.died and time.monotonic() < deadline:
-        await asyncio.sleep(0.05)
+    await asyncio.wait_for(w.dead.wait(), 60)                                   # B-14: wait on die itself, with a wide bound
     assert w.died == [70]
 
 
@@ -850,6 +854,109 @@ async def test_a_draining_run_with_no_live_attempt_is_settled_to_cancelled(env):
     assert await env.kinds(run, "run.cancelled") == [{"status": "cancelled", "reason": "drained", "resumable": True}]
 
 
+_RUN_ATTEMPT_OK = ("SELECT r.status, a.status, (SELECT count(*) FROM core.journal j WHERE j.run_id = r.id AND j.status = 'ok') "
+                   "FROM core.runs r JOIN core.step_attempts a ON a.run_id = r.id WHERE r.id = %s")
+
+
+async def test_a_drain_after_a_restart_reattaches_the_live_attempt_which_finishes_and_the_run_settles_cancelled(env):
+    """Lead review finding 1 (M2b-D26): a draining run (mode drain) whose live attempt has no task is re-attached by the next
+    driver, so the attempt finishes and the drain settles; it used to stay draining forever."""
+    hold = asyncio.Event()
+
+    async def block(i):
+        await hold.wait()                                                   # never set: the restart cuts the call
+
+    run = await env.run(1)
+    a = await env.worker("w-a", TestProgram(calls=2, on_call=block))
+    await env.until("SELECT status FROM core.journal WHERE run_id = %s", (run,), lambda r: r == [("issued",)], 30,
+                    "call 1 issued")
+    async with await connect(env.dsn, autocommit=True) as conn, conn.transaction():
+        await lifecycle.cancel(conn, run, mode="drain", actor="owner:5", reason="owner")
+    await a.worker.stop(0.2)                                                # an orchestrator restart: the task is cut
+    await asyncio.wait_for(a.task, 30)
+    assert await env.sql(_RUN_ATTEMPT_OK, (run,)) == [("draining", "running", 0)]
+    b = await env.worker("w-b", TestProgram(calls=2))
+    await env.until(_RUN_ATTEMPT_OK, (run,), lambda r: r == [("cancelled", "succeeded", 2)], 30, "the drain to settle")
+    assert await env.count(run, "call.reissued_uncommitted") == 1                # only call 1, which the restart cut
+    assert await env.kinds(run, "run.cancelled") == [{"status": "cancelled", "reason": "drained", "resumable": True}]
+    assert await env.sql("SELECT count(*) FROM core.outbox WHERE dedupe_key = %s", (run + ":effect",)) == [(1,)]
+    await env.until("SELECT 1", (), lambda _: b.worker.held == frozenset(), 10, "the settled run to be released")
+    assert a.died == [] and b.died == []
+
+
+async def test_an_exception_from_an_attempts_finish_fails_the_run_once_with_internal_error_logged_critical(env, caplog):
+    """Lead review finding 2: an attempt task's exception other than Fenced or LeaseLost goes to D16 (critical log, the run
+    fails); it used to be dropped unlogged and the step re-driven in a hot loop."""
+    caplog.set_level(logging.CRITICAL, logger="ds_agents.engine")
+
+    class BadFinish(TestProgram):
+        steps = 0
+
+        async def run_step(self, ctx):
+            type(self).steps += 1
+
+            async def finish(conn, seq):
+                raise RuntimeError("finish broke Bearer abcdefghijklmnopqrstuvwxyz0123456789")
+
+            return StepResult("succeeded", finish=finish)
+
+    run = await env.run(1)
+    w = await env.worker("w-a", BadFinish())
+    await env.status_is(run, "failed", timeout=30)
+    (failed,) = await env.kinds(run, "run.failed")
+    assert failed["reason"] == "internal_error:RuntimeError: finish broke Bearer [redacted]"
+    assert "abcdefghijklmnopqrstuvwxyz" not in json.dumps(await env.events(run))
+    await env.until("SELECT 1", (), lambda _: w.worker.held == frozenset(), 10, "the failed run to be released")
+    assert BadFinish.steps == 1 and await env.count(run, "step.started") == 1      # run once, never re-driven
+    assert await env.count(run, "step.completed") == 0                             # the finish rolled back
+    assert any(r.levelno == logging.CRITICAL and run in r.getMessage() and "RuntimeError" in r.getMessage()
+               for r in caplog.records)
+    assert w.died == []
+
+
+async def test_a_paused_run_with_a_live_attempt_and_no_task_is_held_not_reclaimed_and_released_once_it_is_not_live(env):
+    """Lead review finding 3 (D8, M2b-D26): a paused run whose live attempt gets no task is claimable, so its driver holds it
+    instead of releasing it into a re-claim loop; once no attempt is live it is released and not claimed again."""
+    class Idle(TestProgram):
+        def schedule(self, run):
+            return ()                                                       # re-attaches nothing: the attempt gets no task
+
+    run = await env.run(1, "running", notify=False)
+    plan = plan_for(run)
+    await env.sql("INSERT INTO core.plan_revisions (run_id, revision, digest, ir, reason, status) VALUES (%s, 1, %s, %s, %s, "
+                  "'approved')", (run, plan_digest(plan), Jsonb(plan.model_dump(mode="json")), plan.reason))
+    await env.sql("UPDATE core.runs SET current_revision = 1 WHERE id = %s", (run,))
+    seed = await env.instance("w-seed")                                     # a live attempt, its claim given up
+    await seed.claim(run)
+    await seed.start_step(run, 1, STEP_ID, 1, "batch", STEP_KEY)
+    await seed.release(run)
+    await env.set_run(run, "paused")
+    w = await env.worker("w-a", Idle(), claim_poll_s=0.05, drive_poll_s=0.1, start=False)
+    scans = {"n": 0}
+    original = w.worker._claim_scan
+
+    async def counted():
+        scans["n"] += 1
+        await original()
+
+    w.worker._claim_scan = counted
+
+    async def scans_pass(n: int) -> None:                                   # counted scans, not seconds: load-proof
+        target = scans["n"] + n
+        await env.until("SELECT 1", (), lambda _: scans["n"] >= target, 60, f"{n} more claim scans")
+
+    await env.begin(w)
+    await env.until("SELECT 1", (), lambda _: w.worker.held == {run}, 30, "the claim")
+    await scans_pass(20)
+    assert [c["epoch"] for c in await env.kinds(run, "run.claimed")] == [1, 2]     # the seed's, then one claim by w-a
+    assert w.worker.held == {run}
+    await env.sql("UPDATE core.step_attempts SET status = 'cancelled', finished_at = now() WHERE run_id = %s", (run,))
+    await env.until("SELECT 1", (), lambda _: w.worker.held == frozenset(), 30, "the release once nothing is live")
+    await scans_pass(10)
+    assert [c["epoch"] for c in await env.kinds(run, "run.claimed")] == [1, 2]     # paused, nothing live: not claimable
+    assert w.died == []
+
+
 async def test_an_action_kind_the_driver_does_not_know_fails_the_run_with_internal_error(env):
     class Odd(TestProgram):
         def schedule(self, run):
@@ -961,3 +1068,27 @@ async def test_a_new_start_waiting_for_a_slot_gets_worker_stopping_on_stop(env):
     assert w.sub.slots_held() == 0 and await no_locks(env)
     assert await env.sql("SELECT count(*) FROM core.step_attempts WHERE status = 'running'") == [(4,)]  # rows stay
     assert await env.sql("SELECT count(*) FROM core.events WHERE kind = 'step.slot_acquired'") == [(0,)]
+
+
+async def test_a_lease_lost_during_stops_grace_dies_70(env):
+    """Lead review finding 4 (§6.2): stop() waits up to its grace for the step tasks, and a lease lost meanwhile still calls
+    die(70); it used to wait out the grace and exit 0."""
+    started, hold = asyncio.Event(), asyncio.Event()
+
+    async def block(i):
+        started.set()
+        await hold.wait()
+
+    run = await env.run(1)
+    w = await env.worker("w-a", TestProgram(calls=1, on_call=block), probe_s=0.2)
+    await asyncio.wait_for(started.wait(), 30)
+    stopper = asyncio.create_task(w.worker.stop(120.0))                         # the grace outlasts the test
+    while not w.worker.stopping:
+        await asyncio.sleep(0)
+    assert await env.terminate("dsa-lease:w-a") == 1
+    await asyncio.wait_for(w.dead.wait(), 60)
+    assert w.died == [70]
+    assert not stopper.done()                                                   # it was the lost lease, not the grace's end
+    hold.set()                                                                  # let the call end so stop() can finish
+    await asyncio.wait_for(stopper, 60)
+    assert await env.count(run, "run.completed") == 0

@@ -214,9 +214,14 @@ def test_two_workers_three_runs_each_run_is_claimed_by_exactly_one_and_all_compl
 # --- lease-kill -----------------------------------------------------------------------------------------------------------------
 
 def lease_kill(db: psycopg.Connection, children: Children, leg: str) -> list[tuple[str, str]]:
-    """Both legs' pass conditions (M2b §11); returns A's run.fenced events as (at, worker) for the leg's own assertion."""
+    """Both legs' pass conditions (M2b §11); returns A's run.fenced events as (at, worker) for the leg's own assertion.
+
+    A's 20 s call is also held on a file (B-14), so B's start-up on a loaded PC can never let it end before the cut. The probe
+    leg never opens it, so only the probe can end A; the fence leg opens it once B has finished the run, so A's commit comes
+    after B's claim and is fenced."""
     probe_s = {"fence": "3600", "probe": "5"}[leg]
-    a = children.spawn("w-a", "--calls", "1", "--call-s", "20", "--probe-s", probe_s)
+    hold = children.blobs.parent / "open-a"
+    a = children.spawn("w-a", "--calls", "1", "--call-s", "20", "--probe-s", probe_s, "--hold", str(hold))
     a.wait_ready()
     run = make_run(db, 1)
     until(db, "SELECT status FROM core.journal WHERE run_id = %s", (run,), lambda r: r == [("issued",)], 60,
@@ -232,9 +237,11 @@ def lease_kill(db: psycopg.Connection, children: Children, leg: str) -> list[tup
     assert killed == 1
 
     completed(db, run, timeout=60)
+    if leg == "fence":
+        hold.touch()                                                                    # A's call returns only now
     assert a.wait(90) == 70, a.stderr()                                                # A exits 70
     if leg == "probe":
-        assert time.monotonic() - cut < 30                                          # the probe, not the 20 s call, ended it
+        assert not hold.exists() and time.monotonic() - cut < 60                       # the probe, not the call, ended A
     # B claims, with A's epoch as the previous one, and re-issues only the issued call
     assert claims(db, run) == [(1, "w-a", 0), (2, "w-b", 1)]
     (key,) = db.execute("SELECT call_key FROM core.journal WHERE run_id = %s", (run,)).fetchone()
@@ -265,10 +272,5 @@ def test_lease_kill_fence_leg_the_deposed_writes_commit_is_fenced(db, children):
 
 def test_lease_kill_probe_leg_the_deposed_attempts_no_write(db, children):
     fenced = lease_kill(db, children, "probe")
-    assert [at for at, _ in fenced if at != "load"] == [], fenced                      # no write was even tried
-
-
-@pytest.mark.xfail(strict=True, reason="M2b 11 says the probe leg has no run.fenced at all, but B's run.claimed NOTIFY wakes "
-                                       "A's driver within the 5 s probe, and 6.7 step 2 has it append run.fenced at='load'")
-def test_lease_kill_probe_leg_has_no_run_fenced_at_all(db, children):
-    assert lease_kill(db, children, "probe") == []
+    # M2b-D25: A attempts no fenced write; its only run.fenced, if any, is its driver's re-read (at = "load")
+    assert [at for at, _ in fenced] in ([], ["load"]), fenced

@@ -17,6 +17,7 @@ import random
 from dataclasses import replace
 from datetime import UTC, datetime
 
+import psycopg
 import pytest
 
 from ds_agents import llm
@@ -632,7 +633,9 @@ async def test_a_drain_during_the_pause_ends_the_attempt_cancelled_with_failure_
 
 
 class FlakyFinish(IntakeProgram):
-    """The first `finish` writes everything and then raises: the transaction rolls back and the attempt is re-driven."""
+    """The first `finish` writes everything and then the database connection is lost (`OperationalError`, a lease loss): the
+    transaction rolls back, the worker recovers and the attempt is re-driven. A crash, not a bug: an ordinary exception in
+    `finish` fails the run instead (D16, lead review finding 2)."""
 
     def __init__(self, **kw) -> None:
         super().__init__(**kw)
@@ -646,7 +649,7 @@ class FlakyFinish(IntakeProgram):
             await real(conn, seq)
             if self.crashes == 0:
                 self.crashes += 1
-                raise RuntimeError("crash in finish")
+                raise psycopg.OperationalError("crash in finish: the connection was lost")
 
         return replace(result, finish=finish)
 

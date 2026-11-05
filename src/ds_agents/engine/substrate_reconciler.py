@@ -656,20 +656,29 @@ class _Driver:
             log.info("drive ended", extra={"run_id": self.run_id, "drive": self.drive})
 
     def _reap(self) -> None:
+        """§6.7 step 1. A task's `Fenced` or `LeaseLost` ends the drive; any other exception goes to D16 (the run fails), so
+        an attempt whose finish keeps raising is never re-driven in a loop."""
         for ref, task in list(self.tasks.items()):
             if task.done():
                 del self.tasks[ref]
-                if not task.cancelled() and isinstance(task.exception(), Fenced | LeaseLost):
+                if not task.cancelled() and task.exception() is not None:
                     raise task.exception()
 
     async def _drain_tasks(self) -> None:
+        """Wait for every step task once the drive is deposed (D10) or has failed the run (D16). `LeaseLost` is re-raised (D6);
+        `Fenced` is what D10 expects of a deposed task; any other exception is logged at critical, since the drive can no
+        longer act on it, but it is never dropped unseen."""
         while self.tasks:
             await asyncio.wait(list(self.tasks.values()))
             for ref, task in list(self.tasks.items()):
                 if task.done():
                     del self.tasks[ref]
-                    if not task.cancelled() and isinstance(task.exception(), LeaseLost):
-                        raise task.exception()
+                    error = None if task.cancelled() else task.exception()
+                    if isinstance(error, LeaseLost):
+                        raise error
+                    if error is not None and not isinstance(error, Fenced):
+                        log.critical("attempt %s of %s failed: %s", ref, self.run_id, type(error).__name__,
+                                     extra={"run_id": self.run_id, "drive": self.drive}, exc_info=error)
 
     async def _wait(self) -> None:
         waiter = asyncio.ensure_future(self.wake.wait())
@@ -700,6 +709,8 @@ class _Driver:
             if snap.draining_mode == "now":
                 for attempt in live:
                     await self.sub.cancel_step(attempt.substrate_ref, "owner")
+            else:                                       # M2b-D26: a drain lets a live attempt finish, so re-attach it
+                await self._reattach(snap)
             if not live:
                 async with self.sub._fenced(self.run_id, self.epoch, at="run_status", step_id=None, attempt=None) as (conn, _):
                     await lifecycle.settle_drain(conn, self.run_id, actor=ORCHESTRATOR)
@@ -707,12 +718,17 @@ class _Driver:
             if not snap.drain_requested:
                 for action in self.worker.program.schedule(snap):
                     await self._apply(snap, action)
-        else:                                           # paused, paused_quota, awaiting_gate: B-4, re-attach only
-            for action in self.worker.program.schedule(snap):
-                if isinstance(action, StartStep) and action.resume:
-                    await self._apply(snap, action)
-            return not self.tasks
+        else:                                           # paused, paused_quota, awaiting_gate: M2b-D26, re-attach only
+            await self._reattach(snap)
+            # D8: release only when not claimable with no task left; a live attempt keeps the run claimable (no re-claim loop)
+            return not self.tasks and not any(a.status in lifecycle.LIVE_ATTEMPT for a in snap.attempts)
         return False
+
+    async def _reattach(self, snap: RunSnapshot) -> None:
+        """M2b-D26: apply only the program's `StartStep(resume=True)` actions; nothing new starts."""
+        for action in self.worker.program.schedule(snap):
+            if isinstance(action, StartStep) and action.resume:
+                await self._apply(snap, action)
 
     async def load(self) -> RunSnapshot:
         """One read transaction (repeatable read) builds the snapshot; it also answers wait_status."""
@@ -969,7 +985,16 @@ class Worker:
                 kick = asyncio.ensure_future(self._scan.wait())
                 await asyncio.wait({kick, *helpers}, timeout=self.claim_poll_s, return_when=asyncio.FIRST_COMPLETED)
                 kick.cancel()
-            await self._stopped.wait()
+            while not self._stopped.is_set():           # stop()'s grace: a lost lease still exits 70 (§6.2)
+                self._scan.clear()                      # cleared before the check: _lose sets _lost, then _scan
+                if self._lost is not None:
+                    log.critical("lease lost while stopping; exiting %d", EXIT_LEASE_LOST)
+                    self.die(EXIT_LEASE_LOST)
+                    return
+                stopped, kick = asyncio.ensure_future(self._stopped.wait()), asyncio.ensure_future(self._scan.wait())
+                await asyncio.wait({stopped, kick}, return_when=asyncio.FIRST_COMPLETED)
+                stopped.cancel()
+                kick.cancel()
         finally:
             for helper in helpers:
                 helper.cancel()
