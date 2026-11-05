@@ -218,3 +218,43 @@ Taken while building; the table of them is under "Decisions taken without the ow
 ## Live acceptance
 
 Filled in when the build lands (contract §14).
+
+## Open items, for M2b
+
+M2a is done (W0, M2-1, M2-3, M2-6, M2-2; merged into `milestone/M0` as 88d6727 and 3e50492, DECISIONS L-55, L-56). M2-4
+has no frozen contract: the lead has a dsa-architect freeze `docs/contracts/M2b.md` (2026-11-05). What the M2a track
+knows that is not written elsewhere:
+
+1. **Open questions for the M2b freeze**, as sent to the lead:
+   1. `cancel_step` from the pump's process, which holds no run lease and so cannot pass the fence: an unfenced
+      `UPDATE` of the attempt's status, or the driver's own sweep (M2a §4.4 step 4 re-issues `cancel_step` every
+      `poll_s` for draining runs with mode `now`; `tests/engine/test_commands.py`'s fake `Substrate` marks the attempt
+      cancelled as M1 §9.3 says).
+   2. What `reconcile` does while there is no `schedule()` (M3-3): wake the worker loop for that run, through a
+      NOTIFY.
+   3. Where the worker loop and `dsa serve orchestrator` live: the plan gives M2-4 only `substrate_reconciler.py` and
+      `tests/engine/test_substrate_runs.py`; `cli_serve.py` (M2-2) registers only `gateway`, and its docstring says M2b
+      adds `orchestrator`.
+   4. The advisory-lock keys of the resource-class slots (ADR-0001 item 9) and the lease probe's `os._exit(70)`
+      (item 1).
+2. **Already in place:** the first M2-4 obligation of M2a §15 is met. M1-7's skeleton raises `RunNotStartable` in
+   `start_step` (M1 §9.4 step 3), with contract case 17. Still open: `cancel_step` and `reconcile`, whose contract
+   cases 9 and 11 are strict xfails on the reconciler, and `run.failed.reason` from the journal's scrubbed
+   `error.message`.
+3. **Cancellation through psycopg (B-45):** a task cancelled during a query on a connection whose backend is gone gets
+   `OperationalError`, not `CancelledError`. Every log-and-go-on handler in the orchestrator's loops must call
+   `ds_agents.health.heartbeats.raise_if_cancelling()` first, or a shutdown after an outage hangs, and so does
+   `asyncio.run`'s own final cancel.
+4. **Patterns from the gateway that the orchestrator can reuse:**
+   - `gateway/app.py`'s exits (`ServeExit` 2, 3 and 70; any task's `OperationalError` is a lost database, B-44).
+   - Signals through `signal.signal`: the Windows selector loop has no `add_signal_handler` (B-43).
+   - A database-clock `started_at` in the heartbeat.
+   - Tests that run a whole service as its role by appending `options='-c role=<role>'` to `DSA_DB_URL`
+     (`tests/gateway/test_app.py`).
+   - `health/probes.py` is synchronous: the orchestrator runs it with `asyncio.to_thread`, in a task of its own, and
+     hands the latest results to its heartbeat (§10.5).
+5. **PTB 22.8 warns from its own `RetryAfter` constructor** (`PTBDeprecationWarning`: `retry_after` becomes a
+   `timedelta`). The suite shows these warnings. `PTB_TIMEDELTA=true` in the gateway's environment (M2-7) would opt in
+   early; `outbox_consumer._retry_after_s` already accepts both types.
+6. **Not run by the M2a track:** contract §14's S2 lints `src tests prototypes scripts`, and the track ran `src tests`.
+   The live checks L1-L6 are the lead's, with the owner.
