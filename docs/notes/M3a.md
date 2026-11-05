@@ -1402,4 +1402,28 @@ The lead approved M3a-D50 and the stream-fidelity proposal. The other open items
   - one subagent and one test process at a time, and no workflow;
   - stop at 88% weekly usage, after finishing the current commit, and at once at 90%;
   - hand over before this session's context reaches about 90%.
-- **State:** nothing built yet; step A is next. Each landed step updates this line.
+- **State:** step A is committed (see below); step B is next. Each landed step updates this line.
+
+**Step A's readings** (`policy.py`, `validator.py`). Each takes one reading where §4.2 or §5 reads two ways. The
+review checks them, and owner review is open.
+1. The validator never emits V004, because a built plan keeps no kind on an input; the compiler (step B) builds that
+   violation.
+2. An L4 grant passes V005 when its agent is in `l4_agents`. Other grants must match `agent_tools`, and an agentless
+   step skips V005.
+3. V001 reports a `depends_on` to a missing step as `order:`. A cycle is one plan-level violation, and a
+   self-dependency counts as one.
+4. V006 compares a grant by its own `level`, and a tool step's `tool` by `tool_levels`.
+5. A V010 table step is `tool == "tables.evaluate"` with a string `args.table`: a key, or a pack path whose pack must
+   match. `choices` are not checked.
+6. V011 sums `Decimal(repr(x))`, and its longest path follows `depends_on`.
+7. V015 needs any one local engine: the primary or a fallback. V016 checks the primary and every fallback. Both report
+   once per step and role.
+8. V016 strips up to the first `/`, then `anthropic.`.
+9. V018 resolves a path against the longest step id that is a dot-prefix of it. Pre-registration reads are the
+   plan's, with the lock step as the reader.
+10. V021 checks only `$prereg.` strings.
+11. V019 reads "uses image `ds-py`" from `pins.images`.
+12. `step_roles` for `knowledge` is the researcher's full role list.
+13. `wall_caps` lives in `policy.v1.json` but is not a `PolicyContext` field.
+
+`step_roles` lives in `validator.py`, because §5 names it and §1 gives it no module.

@@ -1,0 +1,314 @@
+{
+  "agent_tools": {
+    "intake": [
+      "catalog.search",
+      "memory.search",
+      "noetrix.search",
+      "ask_owner"
+    ],
+    "planner": [
+      "catalog.search",
+      "memory.search",
+      "noetrix.search",
+      "ask_owner",
+      "method.choose"
+    ],
+    "researcher": [
+      "noetrix.*",
+      "web.search",
+      "web.fetch",
+      "argus.research",
+      "evidence.write",
+      "ask_owner"
+    ],
+    "data_engineer": [
+      "sandbox.exec.*",
+      "artifact.*",
+      "lake.write_table",
+      "data.fetch_url",
+      "data.api_pull",
+      "data.sql_read",
+      "data.sql_write",
+      "image.build",
+      "git.push",
+      "knowledge.ask",
+      "ask_owner"
+    ],
+    "analyst": [
+      "sandbox.exec.*",
+      "artifact.*",
+      "lake.write_table",
+      "math.verify",
+      "method.choose",
+      "knowledge.ask",
+      "ask_owner"
+    ],
+    "reporter": [
+      "artifact.read",
+      "evidence.lookup",
+      "report.render",
+      "sandbox.exec.py"
+    ],
+    "critic": [
+      "artifact.read",
+      "evidence.lookup",
+      "checks.run",
+      "math.verify",
+      "sandbox.exec.ro"
+    ]
+  },
+  "l4_agents": [
+    "data_engineer"
+  ],
+  "tool_levels": [
+    [
+      "artifact.read",
+      "L0"
+    ],
+    [
+      "catalog.search",
+      "L0"
+    ],
+    [
+      "noetrix.search",
+      "L0"
+    ],
+    [
+      "noetrix.evidence_pack",
+      "L0"
+    ],
+    [
+      "noetrix.chunk",
+      "L0"
+    ],
+    [
+      "checks.run",
+      "L0"
+    ],
+    [
+      "math.verify",
+      "L0"
+    ],
+    [
+      "method.choose",
+      "L0"
+    ],
+    [
+      "memory.search",
+      "L0"
+    ],
+    [
+      "ask_owner",
+      "L0"
+    ],
+    [
+      "knowledge.ask",
+      "L0"
+    ],
+    [
+      "evidence.lookup",
+      "L0"
+    ],
+    [
+      "sandbox.exec",
+      "L1"
+    ],
+    [
+      "sandbox.exec.*",
+      "L1"
+    ],
+    [
+      "artifact.write",
+      "L1"
+    ],
+    [
+      "lake.write_table",
+      "L1"
+    ],
+    [
+      "report.render",
+      "L1"
+    ],
+    [
+      "mlflow.mirror",
+      "L1"
+    ],
+    [
+      "evidence.write",
+      "L1"
+    ],
+    [
+      "profiler.profile",
+      "L1"
+    ],
+    [
+      "tables.evaluate",
+      "L1"
+    ],
+    [
+      "web.search",
+      "L2"
+    ],
+    [
+      "web.fetch",
+      "L2"
+    ],
+    [
+      "data.fetch_url",
+      "L2"
+    ],
+    [
+      "data.api_pull",
+      "L2"
+    ],
+    [
+      "data.sql_read",
+      "L2"
+    ],
+    [
+      "argus.research",
+      "L2"
+    ],
+    [
+      "image.build",
+      "L2"
+    ],
+    [
+      "data.sql_write",
+      "L3"
+    ],
+    [
+      "vault.ingest",
+      "L3"
+    ],
+    [
+      "git.push",
+      "L3"
+    ],
+    [
+      "dashboard.publish",
+      "L3"
+    ],
+    [
+      "artifact.delete",
+      "L4"
+    ],
+    [
+      "lake.drop",
+      "L4"
+    ],
+    [
+      "data.sql_ddl_drop",
+      "L4"
+    ]
+  ],
+  "tool_forwards_to": [
+    [
+      "argus.*",
+      "cloud"
+    ],
+    [
+      "noetrix.*",
+      "provider:noetrix"
+    ],
+    [
+      "vault.ingest",
+      "shared_vault"
+    ]
+  ],
+  "step_roles": {
+    "agents": {
+      "analyst": [
+        "specialist.reason",
+        "code.write",
+        "code.repair",
+        "method.select",
+        "util.digest_output",
+        "util.extract",
+        "util.title"
+      ],
+      "data_engineer": [
+        "specialist.reason",
+        "design.schema",
+        "code.write",
+        "code.repair",
+        "util.digest_output",
+        "util.extract",
+        "util.title"
+      ],
+      "researcher": [
+        "knowledge.route",
+        "knowledge.digest",
+        "knowledge.synthesize",
+        "util.digest_output",
+        "util.extract",
+        "util.title"
+      ],
+      "reporter": [
+        "report.section",
+        "report.summary",
+        "util.digest_output",
+        "util.extract",
+        "util.title"
+      ],
+      "planner": [
+        "method.select",
+        "util.digest_output",
+        "util.extract",
+        "util.title"
+      ],
+      "critic": [
+        "review.critique",
+        "util.digest_output",
+        "util.extract",
+        "util.title"
+      ],
+      "intake": [
+        "intake.clarify",
+        "util.extract",
+        "util.title"
+      ]
+    },
+    "tools": {
+      "profiler.profile": [
+        "data.profile_summary"
+      ],
+      "knowledge.ask": [
+        "knowledge.route",
+        "knowledge.digest",
+        "knowledge.synthesize",
+        "util.digest_output"
+      ]
+    },
+    "kinds": {
+      "knowledge": [
+        "knowledge.route",
+        "knowledge.digest",
+        "knowledge.synthesize",
+        "util.digest_output",
+        "util.extract",
+        "util.title"
+      ]
+    },
+    "critic_spec": [
+      "review.critique"
+    ],
+    "critic_grounding": [
+      "review.grounding",
+      "util.digest_output"
+    ]
+  },
+  "tool_wall_s": 120,
+  "grounding_budget": {
+    "usd": 0.2,
+    "tokens": 80000,
+    "wall_s": 300,
+    "tool_calls": 10,
+    "sandbox_cpu_s": 0
+  },
+  "wall_caps": {
+    "T1": 300,
+    "T2": 3600,
+    "T3": null
+  }
+}
