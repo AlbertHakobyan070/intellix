@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed - pending owner |
+| Status | **Accepted 2026-11-05** for Android and Desktop (with Desktop's limits); on iOS the Mini App polls, with a named degradation and a banner. The owner chose this over an iOS test (DECISIONS L-59) |
 | Date | 2026-11-02 |
 | Decides | CONSENSUS §6 open measurement (SSE through the tunnel) |
 
