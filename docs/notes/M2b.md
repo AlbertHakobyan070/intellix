@@ -38,4 +38,37 @@ M2-7. One session, at most one subagent at a time, no multi-agent workflow, no D
 - A stray one-byte file `A:/DS_Rault_placeholder/x` (written by the test subagent by mistake; the safety check blocked my removal):
   the owner may delete it and its folder.
 
+## Hand-over (2026-11-05, context near its limit)
+
+Worktree `A:\DS_Agentspp\.claude\worktrees\intelligent-pike-fe0293`, branch `claude/intelligent-pike-fe0293` (reset onto
+`milestone/M0` d6ee781). A fresh session continues **in this worktree**: the files below marked *uncommitted* exist only here.
+
+| WP | State | Files |
+|---|---|---|
+| W0 | committed d58264d | program.py, models, schemas, 0015, kinds file |
+| M2-4 | committed 23d4bbf, green; the lead reviews it | substrate_reconciler.py, substrate_child.py, test_substrate_{runs,crash,contract,reconciler}.py |
+| M2-5 | code *uncommitted*; tests being written by a dsa-test-engineer (`tests/agents/test_intake.py`) | `agents/__init__.py`, `agents/intake.py`, `agents/charters/intake.md`, `gateway/cards.py` (row), `contracts/golden/progress_card.v1.json` (one case), `tests/gateway/test_cards.py` (one case), `docs/contracts/M2b.md` (amendment M2b-D24) |
+| M2-8 | code *uncommitted*, no tests yet | `engine/orchestrator.py`, `cli_serve.py` |
+| M2-7 | code *uncommitted*, no tests yet | `compose.yaml` (gateway, orchestrator, `dsa_cas`), `cli_secrets.py`, `cli_health.py`; `var/env.example.proposed` (gitignored, local) |
+
+Next steps, in §12's order:
+1. M2-5: take the test engineer's `tests/agents/test_intake.py`, fix what it finds in `agents/intake.py`, run the full suite, commit
+   M2-5 (its files above only).
+2. M2-8: write `tests/engine/test_orchestrator.py` (§12 row: config errors exit 2 naming the variable; `SchemaNotReady` exit 2;
+   pump standby takes over; `PumpLockLost` exit 70; a heartbeat with probes and counters within `interval_s`, a slow probe never
+   delays a beat (`serve(..., probes=slow_fake)`); SIGTERM -> `stop` -> exit 0; end to end on `pg` with a fake facade:
+   `IntakeProgram(acomplete=fake)` through `serve(..., program=..., blobs=MemoryBlobs())`, a text `start_run` command becomes a
+   completed run, a result card and a progress event stream). `serve` takes `program`, `blobs`, `die`, `pump_poll_s`,
+   `interval_s`, `stop_grace_s` and `probes` for tests. Commit M2-8.
+3. M2-7: `tests/test_secrets_split.py`, `tests/test_cli_health.py`, cases added to `tests/infra/test_compose_static.py` (M1's
+   cases unchanged): split writes exactly the allow-listed names, atomically, prints no value, refuses a missing password
+   (exit 2); `logins` sends verifiers (check the statement text holds `SCRAM-SHA-256$`, never the password); static compose
+   checks of §10.1; `healthcheck` exit codes. Commit M2-7.
+4. S1-S3 of §13 and the report to the lead.
+
+Untested assumptions to check while writing those tests: `cli_secrets._split` calls `registry.load_config_sync()` for the
+`api_key_env` names (the default engines path); `cli_health` uses `conninfo_from_env("DSA_DB_URL")`, which is `""` under `PGHOST`.
+
 ## §13 live checks not run by this session
+
+All of L1-L7 (the lead's and the owner's; no Docker in this session). S1-S3 run at each WP commit.
