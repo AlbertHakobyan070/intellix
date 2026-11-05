@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -16,7 +17,8 @@ import pytest
 from pydantic import ValidationError
 
 from ds_agents.plan.catalogue import Catalogue, load_catalogue
-from ds_agents.plan.cookbooks import CookbookSpec, LoadedCookbook, StepSpec
+from ds_agents.plan.cookbooks import FREE_DEPENDENCY, FREE_SOURCE, SOURCE, CookbookSpec, LoadedCookbook, StepSpec
+from ds_agents.plan.ir import NAME
 from ds_agents.plan.selection import Classification, CookbookCandidate, CookbookSelection, PlannerSelection, t1_selection
 from ds_agents.plan.skills import PackSpec
 
@@ -358,3 +360,59 @@ def test_the_schemas_close_their_objects_and_name_the_nested_models():
     assert cls["additionalProperties"] is False and set(cls["required"]) == {"tier", "confidence"}
     assert cls["properties"]["tier"]["enum"] == ["T0", "T1", "T2", "T3"]
     assert cls["properties"]["confidence"]["minimum"] == 0 and cls["properties"]["confidence"]["maximum"] == 1
+
+
+
+# --- the reference patterns, read from the committed cookbook.v1.json only (no model, no jsonschema) --------------------------
+
+
+def step_def() -> dict:
+    return json.loads((SCHEMAS / "cookbook.v1.json").read_bytes().decode("ascii"))["$defs"]["StepSpec"]
+
+
+def schema_refuses(step: dict) -> bool:
+    """Evaluates the if/then/else of StepSpec's def: the branch by `kind == "free"`, then each pattern on each string
+    depends_on item and each string inputs[].from. A pattern missing from the file is an error, never a pass."""
+    definition = step_def()
+    free = step.get("kind") == definition["if"]["properties"]["kind"]["const"]
+    branch = definition["then" if free else "else"]["properties"]
+    dependency = branch["depends_on"]["items"]["pattern"]
+    source = branch["inputs"]["items"]["properties"]["from"]["pattern"]
+    bad = [d for d in step.get("depends_on", []) if isinstance(d, str) and not re.search(dependency, d)]
+    bad += [i["from"] for i in step.get("inputs", []) if isinstance(i.get("from"), str) and not re.search(source, i["from"])]
+    return bool(bad)
+
+
+def test_the_step_def_carries_the_reference_patterns_of_the_module():
+    definition = step_def()
+    assert definition["if"] == {"properties": {"kind": {"const": "free"}}, "required": ["kind"]}
+    for branch, dependency, source in (("then", FREE_DEPENDENCY, FREE_SOURCE), ("else", NAME, SOURCE)):
+        properties = definition[branch]["properties"]
+        assert properties["depends_on"]["items"]["pattern"] == dependency
+        assert properties["inputs"]["items"]["properties"]["from"]["pattern"] == source
+
+
+def test_a_cookbook_step_with_a_dotted_depends_on_is_refused_by_the_schema():
+    assert schema_refuses({"kind": "agent_task", "depends_on": ["a.b"]})
+    assert not schema_refuses({"kind": "agent_task", "depends_on": ["a_b"]})
+
+
+def test_a_cookbook_step_input_from_without_a_dot_is_refused_by_the_schema():
+    assert schema_refuses({"kind": "agent_task", "inputs": [{"name": "x", "from": "step"}]})
+    assert not schema_refuses({"kind": "agent_task", "inputs": [{"name": "x", "from": "step.out"}]})
+
+
+@pytest.mark.parametrize("bad", ["A-b", ".x"])
+def test_a_free_step_with_a_bad_id_in_depends_on_is_refused_by_the_schema(bad):
+    assert schema_refuses({"kind": "free", "depends_on": [bad]})
+
+
+def test_a_free_step_with_dotted_plan_ids_is_accepted_by_the_schema():
+    step = {"kind": "free", "depends_on": ["stats.ab_test.analyze"],
+            "inputs": [{"name": "x", "from": "stats.ab_test.analyze.result"}]}
+    assert not schema_refuses(step)
+
+
+@pytest.mark.parametrize("kind", ["free", "agent_task"])
+def test_an_input_with_a_null_from_is_accepted_by_the_schema(kind):
+    assert not schema_refuses({"kind": kind, "inputs": [{"name": "x", "from": None}]})

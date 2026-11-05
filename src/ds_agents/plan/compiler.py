@@ -976,7 +976,10 @@ def _stage4(run: _Run) -> list[PlanViolation]:
         if d.tool != "tables.evaluate" or not isinstance(d.args.get("table"), str):
             continue
         table = run.catalogue.tables.get(d.args["table"])
-        if table is None or table.pack != d.table_pack:
+        if table is None:
+            continue
+        if table.pack != d.table_pack:
+            found.append(_v("V010", d.id, f"table {table.key} is in pack {table.pack}, not {d.table_pack}"))
             continue
         inputs = d.args.get("inputs", {})
         if _has_reference(inputs):
@@ -1169,7 +1172,10 @@ def _stage6(run: _Run) -> list[PlanViolation]:
     for cb in run.cbs:
         for d in run.drafts:
             if d.requires_lock and d.cb is cb and cb not in confirmatory:
-                found.append(_v("C009", d.id, f"{d.id} requires the lock, but {cb.id} has no confirmatory pre-registration"))
+                if cb.loaded.spec.preregistration is None:
+                    found.append(_v("C009", d.id, f"{d.id} requires the lock, but {cb.id} has no pre-registration block"))
+                else:
+                    d.requires_lock = False   # an informational block: the flag is ignored (M3a lead ruling)
     if len(confirmatory) > 1:
         both = ", ".join(c.id for c in confirmatory)
         found.append(_v("C009", None, f"two cookbooks have a confirmatory pre-registration: {both}"))
@@ -1241,6 +1247,7 @@ def _step_budget(d: _Draft, context: PolicyContext) -> Budget:
         if missing:
             raise _Fail("C008", f"budget lacks {', '.join(missing)}")
         raws["sandbox_cpu_s"] = 0 if raws["sandbox_cpu_s"] is None else raws["sandbox_cpu_s"]
+    sandboxed = spec.kind not in ("tool", "gate") and any(fnmatch.fnmatchcase(g.name, "sandbox.exec*") for g in d.grants)
     out: dict[str, int | float] = {}
     try:
         for name, raw in raws.items():
@@ -1257,6 +1264,8 @@ def _step_budget(d: _Draft, context: PolicyContext) -> Budget:
                 out[name] = int(number)
     except (ArithmeticFailure, SubstitutionError) as error:
         raise _Fail("C008", f"budget: {error}") from None
+    if sandboxed and out["sandbox_cpu_s"] <= 0:
+        raise _Fail("C008", "budget.sandbox_cpu_s is 0, but the step is granted sandbox.exec*")
     return Budget(**out)
 
 

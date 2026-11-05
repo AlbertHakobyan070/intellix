@@ -299,6 +299,15 @@ class StepSpec(Frozen):
     item: NameStr | None = None                         # map: a NAME
     requires_lock: Flag = False
 
+    # the language-neutral form of _the_reference_patterns: a free step names plan ids, every other kind names its own steps
+    model_config = ConfigDict(json_schema_extra={
+        "if": {"properties": {"kind": {"const": "free"}}, "required": ["kind"]},
+        "then": {"properties": {"depends_on": {"items": {"pattern": FREE_DEPENDENCY}},
+                                "inputs": {"items": {"properties": {"from": {"pattern": FREE_SOURCE}}}}}},
+        "else": {"properties": {"depends_on": {"items": {"pattern": NAME}},
+                                "inputs": {"items": {"properties": {"from": {"pattern": SOURCE}}}}}},
+    })
+
     @model_validator(mode="after")
     def _the_reference_patterns(self) -> StepSpec:
         """A cookbook step names steps of its cookbook (NAME, SOURCE); a free step names plan step ids. The error is a field's."""

@@ -746,6 +746,15 @@ def test_a_missing_table_gets_no_choice_and_the_validator_reports_v010():
     assert codes(compile_(db_request(choices=(stray,)), catalogue)) == ["C007"]
 
 
+def test_v010_a_table_key_that_lives_in_another_pack_than_the_authored_one():
+    def edit(d):
+        d["skills"] = ["cmp.core", "cmp.extra"]
+        step_of(d, "select")["args"]["table"] = "skills/cmp.extra/tables/engine.csv"   # engine.csv is in cmp.core
+    result = compile_(db_request(), variant(DB, edit))
+    assert [(v.code, v.step, v.message) for v in result.violations] == [
+        ("V010", f"{DB}.select", "table engine.csv is in pack cmp.core, not cmp.extra")]
+
+
 # --- stage 5: link -----------------------------------------------------------------------------------------------------------
 
 
@@ -929,15 +938,25 @@ def test_an_informational_block_gives_no_preregistration_and_no_confirmatory_ste
         assert plan.preregistration is None and not any(s.confirmatory or s.requires_lock for s in plan.steps)
 
 
-def test_c009_a_requires_lock_step_in_a_cookbook_without_a_confirmatory_block():
-    result = compile_(ml_request(confirm=False))
-    assert codes(result) == ["C009"] and result.violations[0].step == f"{ML}.fit"
+def test_a_requires_lock_step_in_a_cookbook_with_an_informational_block_ignores_the_flag():
+    plan = compiled(ml_request(confirm=False)).plan
+    assert plan.preregistration is None
+    assert not any(s.requires_lock or s.confirmatory for s in plan.steps)
 
     def lock_in_ts(d):
         step_of(d, "forecast")["requires_lock"] = True
     request = make_request(select((ML, {"target": "y"}), (TS, {})), inputs=(run_input(),))
-    result = compile_(request, variant(TS, lock_in_ts))
-    assert codes(result) == ["C009"] and result.violations[0].step == f"{TS}.forecast"
+    plan = compiled(request, catalogue=variant(TS, lock_in_ts)).plan
+    assert [s.id for s in plan.steps if s.requires_lock] == [f"{ML}.fit"]
+    assert plan_step(plan, f"{TS}.forecast").requires_lock is False
+    assert plan.preregistration is not None
+
+
+def test_c009_a_requires_lock_step_in_a_cookbook_with_no_preregistration_block():
+    def lock_in_db(d):
+        step_of(d, "adr")["requires_lock"] = True
+    result = compile_(db_request(), variant(DB, lock_in_db))
+    assert codes(result) == ["C009"] and result.violations[0].step == f"{DB}.adr"
 
 
 def test_c009_two_confirmatory_blocks():
@@ -1020,6 +1039,26 @@ def test_two_cookbooks_sum_their_budgets_under_the_cap():
 def test_c008_budget_errors(name, edit):
     result = compile_(ab_request(), variant(AB, edit))
     assert codes(result) == ["C008"], name
+
+
+def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_an_agent_run_step():
+    def edit(d):
+        adr = step_of(d, "adr")
+        adr["tools"] = ["sandbox.exec.py", "artifact.write"]
+        adr["budget"]["sandbox_cpu_s"] = "$params.rows"
+    result = compile_(db_request(rows=0), variant(DB, edit))
+    assert codes(result) == ["C008"] and "sandbox_cpu_s" in result.violations[0].message
+    assert isinstance(compile_(db_request(rows=5), variant(DB, edit)), Compiled)
+    arithmetic = variant(AB, lambda d: step_of(d, "srm")["budget"].update(sandbox_cpu_s="$params.horizon - 7"))
+    assert codes(compile_(ab_request(), arithmetic)) == ["C008"]
+
+
+def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_a_free_step():
+    budget = {"usd": 0.1, "tokens": 1000, "wall_s": 60, "tool_calls": 2, "sandbox_cpu_s": "$params.rows"}
+    step = free_step(tools=["sandbox.exec.py"], budget=budget)
+    result = compile_(make_request(select((DB, {"rows": 0}), free=(step,))))
+    assert codes(result) == ["C008"] and result.violations[0].step == "free.extra"
+    assert isinstance(compile_(make_request(select((DB, {"rows": 3}), free=(step,)))), Compiled)
 
 
 def test_c008_arithmetic_beyond_i_json_and_a_null_operand():

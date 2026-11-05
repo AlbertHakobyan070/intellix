@@ -55,6 +55,8 @@ def digest_of(request: CompileRequest, catalogue: Catalogue) -> str:
 
 def edit_text(path: Path, old: str, new: str) -> None:
     text = path.read_bytes().decode("utf-8")
+    if "\r\n" in text:   # a CRLF checkout (core.autocrlf)
+        old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
     assert old in text
     path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
 

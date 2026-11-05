@@ -887,6 +887,34 @@
     },
     "StepSpec": {
       "additionalProperties": false,
+      "else": {
+        "properties": {
+          "depends_on": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "from": {
+                  "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "free"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
       "properties": {
         "acceptance": {
           "default": [],
@@ -1145,6 +1173,24 @@
         "id",
         "kind"
       ],
+      "then": {
+        "properties": {
+          "depends_on": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$"
+            }
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "from": {
+                  "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$"
+                }
+              }
+            }
+          }
+        }
+      },
       "title": "StepSpec",
       "type": "object"
     }
