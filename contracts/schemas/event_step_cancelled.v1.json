@@ -1,0 +1,125 @@
+{
+  "$defs": {
+    "AttemptError": {
+      "additionalProperties": false,
+      "properties": {
+        "failure": {
+          "enum": [
+            "transient",
+            "acceptance_failed",
+            "timeout",
+            "oom",
+            "budget",
+            "error",
+            "drained",
+            "superseded",
+            "cancelled",
+            "rejected"
+          ],
+          "title": "Failure",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 500,
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "failure",
+        "message"
+      ],
+      "title": "AttemptError",
+      "type": "object"
+    },
+    "OutputEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*$",
+          "title": "Alias",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "alias",
+        "sha256"
+      ],
+      "title": "OutputEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "duration_ms": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Duration Ms"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AttemptError"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "outputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/OutputEntry"
+      },
+      "title": "Outputs",
+      "type": "array"
+    },
+    "resource": {
+      "enum": [
+        "interactive",
+        "batch",
+        "gpu",
+        "argus"
+      ],
+      "title": "Resource",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "resource",
+    "duration_ms"
+  ],
+  "title": "StepEnded",
+  "type": "object"
+}

@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "reason": {
+      "maxLength": 300,
+      "title": "Reason",
+      "type": "string"
+    },
+    "service": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Service",
+      "type": "string"
+    }
+  },
+  "required": [
+    "service",
+    "reason"
+  ],
+  "title": "ServiceDegraded",
+  "type": "object"
+}
