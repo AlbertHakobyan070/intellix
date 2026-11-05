@@ -1,0 +1,51 @@
+{
+  "$defs": {
+    "TgRef": {
+      "additionalProperties": false,
+      "properties": {
+        "chat_id": {
+          "title": "Chat Id",
+          "type": "integer"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id"
+      ],
+      "title": "TgRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "reply_to": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TgRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "run_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Ref"
+    }
+  },
+  "title": "Continue",
+  "type": "object"
+}

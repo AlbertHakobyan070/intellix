@@ -1,0 +1,640 @@
+{
+  "source": "docs/contracts/M2a.md section 8.3. Each case's `text` and `buttons` were written by hand from the section's rules, not produced by gateway/cards.py; `sha256` is M1's digest({\"text\", \"buttons\"}). Never edit a case to make a test pass.",
+  "cases": [
+    {
+      "name": "t0_created",
+      "run": {
+        "id": "run_01JD0000000000000000000001",
+        "title": "What is a p-value?",
+        "tier": "T0",
+        "status": "created"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "run.created",
+          "data": {
+            "tier": "T0",
+            "origin": "telegram",
+            "project_id": "chat",
+            "title": "What is a p-value?",
+            "actor": "telegram:4242"
+          }
+        }
+      ],
+      "spend_usd": null,
+      "console_url": null,
+      "text": "⏳ What is a p-value?\n…000001 · T0 · queued",
+      "buttons": [
+        [
+          {
+            "text": "⏹ Cancel",
+            "callback_data": "run:cancel:run_01JD0000000000000000000001"
+          }
+        ]
+      ],
+      "sha256": "d9404e8fdec645f79887dd86f202361d77f5be1d92a0739b42afeea90c6bd6b9"
+    },
+    {
+      "name": "t0_answered",
+      "run": {
+        "id": "run_01JD0000000000000000000001",
+        "title": "What is a p-value?",
+        "tier": "T0",
+        "status": "completed"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "run.created",
+          "data": {
+            "tier": "T0",
+            "origin": "telegram",
+            "project_id": "chat",
+            "title": "What is a p-value?",
+            "actor": "telegram:4242"
+          }
+        },
+        {
+          "seq": 2,
+          "kind": "run.started",
+          "data": {
+            "status": "running"
+          }
+        },
+        {
+          "seq": 3,
+          "kind": "step.started",
+          "step_id": "answer",
+          "attempt": 1,
+          "data": {
+            "resource": "batch",
+            "revision": 1
+          }
+        },
+        {
+          "seq": 4,
+          "kind": "step.completed",
+          "step_id": "answer",
+          "attempt": 1
+        },
+        {
+          "seq": 5,
+          "kind": "run.completed",
+          "data": {
+            "status": "completed"
+          }
+        }
+      ],
+      "spend_usd": "0.004",
+      "console_url": null,
+      "text": "✅ What is a p-value?\n…000001 · T0 · done\n✅ answer\nspend <$0.01",
+      "buttons": [],
+      "sha256": "e53e7bb94a2b066c8f00927bbec32e22a523de1126589d54d1ee4e7e44359861"
+    },
+    {
+      "name": "three_steps_retry_degradation_gate_eta",
+      "run": {
+        "id": "run_01JD0000000000000000000002",
+        "title": "Churn model for Q3",
+        "tier": "T2",
+        "status": "running"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "run.created",
+          "data": {
+            "tier": "T2",
+            "origin": "telegram",
+            "project_id": "chat",
+            "title": "Churn model for Q3",
+            "actor": "telegram:4242"
+          }
+        },
+        {
+          "seq": 2,
+          "kind": "run.started",
+          "data": {
+            "status": "running"
+          }
+        },
+        {
+          "seq": 3,
+          "kind": "step.started",
+          "step_id": "profile",
+          "attempt": 1
+        },
+        {
+          "seq": 4,
+          "kind": "step.completed",
+          "step_id": "profile",
+          "attempt": 1
+        },
+        {
+          "seq": 5,
+          "kind": "step.started",
+          "step_id": "fit",
+          "attempt": 1
+        },
+        {
+          "seq": 6,
+          "kind": "step.retry",
+          "step_id": "fit",
+          "attempt": 2,
+          "data": {
+            "reason": "timeout"
+          }
+        },
+        {
+          "seq": 7,
+          "kind": "step.degraded",
+          "step_id": "fit",
+          "attempt": 2,
+          "data": {
+            "degradation": "fallback model gpt-small"
+          }
+        },
+        {
+          "seq": 8,
+          "kind": "step.started",
+          "step_id": "report",
+          "attempt": 1
+        },
+        {
+          "seq": 9,
+          "kind": "gate.opened",
+          "step_id": "report",
+          "data": {
+            "gate_id": "gate_report"
+          }
+        },
+        {
+          "seq": 10,
+          "kind": "eta.updated",
+          "data": {
+            "p50_s": 59.5,
+            "p80_s": 150,
+            "basis": "history",
+            "n": 12
+          }
+        },
+        {
+          "seq": 11,
+          "kind": "step.progress",
+          "step_id": "report",
+          "attempt": 1,
+          "data": {
+            "note": "drafting the summary"
+          }
+        }
+      ],
+      "spend_usd": "0.005",
+      "console_url": "https://console.example.com",
+      "text": "🔄 Churn model for Q3\n…000002 · T2 · running\n✅ profile\n⚠️ fit (attempt 2) — fallback model gpt-small\n⏸ report — waiting for you\nETA 1 min–3 min (from 12 past runs) · spend $0.01\nLast: drafting the summary",
+      "buttons": [
+        [
+          {
+            "text": "⏹ Cancel",
+            "callback_data": "run:cancel:run_01JD0000000000000000000002"
+          },
+          {
+            "text": "Open in console",
+            "web_app_url": "https://console.example.com/#/runs/run_01JD0000000000000000000002"
+          }
+        ]
+      ],
+      "sha256": "02658018cadac0264fdd3806d634fef1ab19e17e745d4c89812ca17c2973fd80"
+    },
+    {
+      "name": "question_and_gate_waits_end_blob_note_prior_eta",
+      "run": {
+        "id": "run_01JD0000000000000000000003",
+        "title": "Data cleaning",
+        "tier": "T1",
+        "status": "running"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "step.started",
+          "step_id": "clean",
+          "attempt": 1
+        },
+        {
+          "seq": 2,
+          "kind": "question.asked",
+          "step_id": "clean",
+          "data": {
+            "batch_id": "b1"
+          }
+        },
+        {
+          "seq": 3,
+          "kind": "question.answered",
+          "step_id": "clean",
+          "data": {
+            "batch_id": "b1"
+          }
+        },
+        {
+          "seq": 4,
+          "kind": "gate.opened",
+          "step_id": "clean"
+        },
+        {
+          "seq": 5,
+          "kind": "gate.decided",
+          "step_id": "clean",
+          "data": {
+            "decision": "approve"
+          }
+        },
+        {
+          "seq": 6,
+          "kind": "step.progress",
+          "step_id": "clean",
+          "data": {
+            "$blob": "art://chat/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        {
+          "seq": 7,
+          "kind": "eta.updated",
+          "data": {
+            "p50_s": 3570,
+            "p80_s": 7170,
+            "basis": "prior"
+          }
+        },
+        {
+          "seq": 8,
+          "kind": "artifact.registered",
+          "step_id": "clean",
+          "attempt": 1,
+          "data": {
+            "alias": "x"
+          }
+        }
+      ],
+      "spend_usd": null,
+      "console_url": null,
+      "text": "🔄 Data cleaning\n…000003 · T1 · running\n🔄 clean\nETA 1 h 0 min–2 h 0 min (prior)",
+      "buttons": [
+        [
+          {
+            "text": "⏹ Cancel",
+            "callback_data": "run:cancel:run_01JD0000000000000000000003"
+          }
+        ]
+      ],
+      "sha256": "211f41e9f8971adfc157b0c1020cac23177a776d08cda230c0cfdbdef001dc3a"
+    },
+    {
+      "name": "draining",
+      "run": {
+        "id": "run_01JD0000000000000000000004",
+        "title": "Forecast demand",
+        "tier": "T2",
+        "status": "draining"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "step.completed",
+          "step_id": "prep",
+          "attempt": 1
+        },
+        {
+          "seq": 2,
+          "kind": "step.started",
+          "step_id": "train",
+          "attempt": 1
+        },
+        {
+          "seq": 3,
+          "kind": "run.draining",
+          "data": {
+            "status": "draining",
+            "reason": "owner",
+            "mode": "drain"
+          }
+        }
+      ],
+      "spend_usd": "0.165",
+      "console_url": null,
+      "text": "⏹ Forecast demand\n…000004 · T2 · cancelling\n✅ prep\n🔄 train\nspend $0.17\n⏹ Cancelling: the running steps finish, then the run stops.",
+      "buttons": [
+        [
+          {
+            "text": "⏹ Stop now",
+            "callback_data": "run:stop:run_01JD0000000000000000000004"
+          }
+        ]
+      ],
+      "sha256": "037f7c2b2d62b90c77e7fb02ca439eb145f54f1033fe531110ab7477e0e37ba3"
+    },
+    {
+      "name": "failed_reason_scrubbed",
+      "run": {
+        "id": "run_01JD0000000000000000000005",
+        "title": "Scrape prices",
+        "tier": "T1",
+        "status": "failed"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "step.started",
+          "step_id": "fetch",
+          "attempt": 1
+        },
+        {
+          "seq": 2,
+          "kind": "step.failed",
+          "step_id": "fetch",
+          "attempt": 1
+        },
+        {
+          "seq": 3,
+          "kind": "run.failed",
+          "data": {
+            "status": "failed",
+            "reason": "fetch failed: 401 with Bearer abcdefghijklmnop0123 (retry with Bearer short123) at https://u:pw@host/api"
+          }
+        }
+      ],
+      "spend_usd": null,
+      "console_url": null,
+      "text": "❌ Scrape prices\n…000005 · T1 · failed\n❌ fetch\n⚠️ fetch failed: 401 with Bearer [redacted] (retry with Bearer short123) at https://u:[redacted]@host/api",
+      "buttons": [],
+      "sha256": "481ac3aa4d1a8f60113a0a18518bf0b76b1b8610115f1ac4e7da85eb04dc00d1"
+    },
+    {
+      "name": "twenty_five_steps",
+      "run": {
+        "id": "run_01JD0000000000000000000006",
+        "title": "Grid search",
+        "tier": "T3",
+        "status": "running"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "step.completed",
+          "step_id": "s01",
+          "attempt": 1
+        },
+        {
+          "seq": 2,
+          "kind": "step.completed",
+          "step_id": "s02",
+          "attempt": 1
+        },
+        {
+          "seq": 3,
+          "kind": "step.completed",
+          "step_id": "s03",
+          "attempt": 1
+        },
+        {
+          "seq": 4,
+          "kind": "step.completed",
+          "step_id": "s04",
+          "attempt": 1
+        },
+        {
+          "seq": 5,
+          "kind": "step.completed",
+          "step_id": "s05",
+          "attempt": 1
+        },
+        {
+          "seq": 6,
+          "kind": "step.completed",
+          "step_id": "s06",
+          "attempt": 1
+        },
+        {
+          "seq": 7,
+          "kind": "step.completed",
+          "step_id": "s07",
+          "attempt": 1
+        },
+        {
+          "seq": 8,
+          "kind": "step.completed",
+          "step_id": "s08",
+          "attempt": 1
+        },
+        {
+          "seq": 9,
+          "kind": "step.completed",
+          "step_id": "s09",
+          "attempt": 1
+        },
+        {
+          "seq": 10,
+          "kind": "step.completed",
+          "step_id": "s10",
+          "attempt": 1
+        },
+        {
+          "seq": 11,
+          "kind": "step.completed",
+          "step_id": "s11",
+          "attempt": 1
+        },
+        {
+          "seq": 12,
+          "kind": "step.completed",
+          "step_id": "s12",
+          "attempt": 1
+        },
+        {
+          "seq": 13,
+          "kind": "step.completed",
+          "step_id": "s13",
+          "attempt": 1
+        },
+        {
+          "seq": 14,
+          "kind": "step.completed",
+          "step_id": "s14",
+          "attempt": 1
+        },
+        {
+          "seq": 15,
+          "kind": "step.completed",
+          "step_id": "s15",
+          "attempt": 1
+        },
+        {
+          "seq": 16,
+          "kind": "step.completed",
+          "step_id": "s16",
+          "attempt": 1
+        },
+        {
+          "seq": 17,
+          "kind": "step.completed",
+          "step_id": "s17",
+          "attempt": 1
+        },
+        {
+          "seq": 18,
+          "kind": "step.completed",
+          "step_id": "s18",
+          "attempt": 1
+        },
+        {
+          "seq": 19,
+          "kind": "step.completed",
+          "step_id": "s19",
+          "attempt": 1
+        },
+        {
+          "seq": 20,
+          "kind": "step.completed",
+          "step_id": "s20",
+          "attempt": 1
+        },
+        {
+          "seq": 21,
+          "kind": "step.completed",
+          "step_id": "s21",
+          "attempt": 1
+        },
+        {
+          "seq": 22,
+          "kind": "step.completed",
+          "step_id": "s22",
+          "attempt": 1
+        },
+        {
+          "seq": 23,
+          "kind": "step.completed",
+          "step_id": "s23",
+          "attempt": 1
+        },
+        {
+          "seq": 24,
+          "kind": "step.completed",
+          "step_id": "s24",
+          "attempt": 1
+        },
+        {
+          "seq": 25,
+          "kind": "step.completed",
+          "step_id": "s25",
+          "attempt": 1
+        }
+      ],
+      "spend_usd": null,
+      "console_url": null,
+      "text": "🔄 Grid search\n…000006 · T3 · running\n✅ s06\n✅ s07\n✅ s08\n✅ s09\n✅ s10\n✅ s11\n✅ s12\n✅ s13\n✅ s14\n✅ s15\n✅ s16\n✅ s17\n✅ s18\n✅ s19\n✅ s20\n✅ s21\n✅ s22\n✅ s23\n✅ s24\n✅ s25\n… and 5 more steps",
+      "buttons": [
+        [
+          {
+            "text": "⏹ Cancel",
+            "callback_data": "run:cancel:run_01JD0000000000000000000006"
+          }
+        ]
+      ],
+      "sha256": "fcc535ec2b56a8294a55bb5f7cadd5551df14950ec9df121d4d141ec3603c0a9"
+    },
+    {
+      "name": "unicode_title_cancelled_resumable",
+      "run": {
+        "id": "run_01JD0000000000000000000007",
+        "title": "📊 Վաճառքի վերլուծություն _*[draft]",
+        "tier": "T1",
+        "status": "cancelled"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "run.created",
+          "data": {
+            "tier": "T1",
+            "origin": "telegram",
+            "project_id": "chat",
+            "title": "📊 Վաճառքի վերլուծություն _*[draft]",
+            "actor": "telegram:4242"
+          }
+        },
+        {
+          "seq": 2,
+          "kind": "run.cancelled",
+          "data": {
+            "status": "cancelled",
+            "reason": "owner",
+            "resumable": true
+          }
+        }
+      ],
+      "spend_usd": null,
+      "console_url": null,
+      "text": "🚫 📊 Վաճառքի վերլուծություն _*[draft]\n…000007 · T1 · cancelled",
+      "buttons": [
+        [
+          {
+            "text": "▶ Continue",
+            "callback_data": "run:continue:run_01JD0000000000000000000007"
+          }
+        ]
+      ],
+      "sha256": "283e3ddfa0ad3fae727dd2834d2779c3a2ab663f865b763c23b6ba5b9081ae86"
+    },
+    {
+      "name": "paused_quota_eta_and_spend",
+      "run": {
+        "id": "run_01JD0000000000000000000008",
+        "title": "Quota test",
+        "tier": "T2",
+        "status": "paused_quota"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "step.started",
+          "step_id": "fit",
+          "attempt": 1
+        },
+        {
+          "seq": 2,
+          "kind": "eta.updated",
+          "data": {
+            "p50_s": 59.5,
+            "p80_s": 150,
+            "basis": "history",
+            "n": 3
+          }
+        },
+        {
+          "seq": 3,
+          "kind": "run.paused_quota",
+          "data": {
+            "status": "paused_quota"
+          }
+        }
+      ],
+      "spend_usd": "0.004",
+      "console_url": null,
+      "text": "⏸ Quota test\n…000008 · T2 · paused: out of quota\n🔄 fit\nETA 1 min–3 min (from 3 past runs) · spend <$0.01",
+      "buttons": [
+        [
+          {
+            "text": "⏹ Cancel",
+            "callback_data": "run:cancel:run_01JD0000000000000000000008"
+          },
+          {
+            "text": "▶ Continue",
+            "callback_data": "run:continue:run_01JD0000000000000000000008"
+          }
+        ]
+      ],
+      "sha256": "6e0eb0bbc048c195fba312039a82a97d6c69b99c10ec3b529e7befc7d11e7193"
+    }
+  ]
+}

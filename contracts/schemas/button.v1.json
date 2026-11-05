@@ -1,0 +1,52 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "callback_data": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Callback Data"
+    },
+    "text": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Url"
+    },
+    "web_app_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Web App Url"
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "title": "Button",
+  "type": "object"
+}

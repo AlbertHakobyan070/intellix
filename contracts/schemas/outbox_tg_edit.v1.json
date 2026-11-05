@@ -1,0 +1,171 @@
+{
+  "$defs": {
+    "Button": {
+      "additionalProperties": false,
+      "properties": {
+        "callback_data": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Callback Data"
+        },
+        "text": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "web_app_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Web App Url"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Button",
+      "type": "object"
+    },
+    "TgTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batch Id"
+        },
+        "chat_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chat Id"
+        },
+        "gate_id": {
+          "anyOf": [
+            {
+              "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gate Id"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "gate",
+                "question",
+                "result",
+                "problem",
+                "notice"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "message_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message Id"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        }
+      },
+      "title": "TgTarget",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "buttons": {
+      "default": [],
+      "items": {
+        "items": {
+          "$ref": "#/$defs/Button"
+        },
+        "type": "array"
+      },
+      "title": "Buttons",
+      "type": "array"
+    },
+    "target": {
+      "$ref": "#/$defs/TgTarget"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "target",
+    "text"
+  ],
+  "title": "TgEdit",
+  "type": "object"
+}

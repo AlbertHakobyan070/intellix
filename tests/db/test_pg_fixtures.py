@@ -298,15 +298,22 @@ def test_a_new_empty_database_is_empty_and_a_clone_has_the_migrated_schema(pg_em
         assert clone.execute("SELECT count(*) FROM core.runs").fetchone()[0] == 0
 
 
+SEEDED_PROJECTS = [("chat", "Chat", "redacted")]      # M2a's 0012: the project chat runs belong to (M2a B-37)
+
+
+def _projects(conn) -> list[tuple]:
+    return conn.execute("SELECT id, title, data_policy FROM core.projects ORDER BY id").fetchall()
+
+
 def test_clones_do_not_share_data(pg_dsn):
     with psycopg.connect(pg_dsn, autocommit=True) as conn:
-        assert conn.execute("SELECT count(*) FROM core.projects").fetchone()[0] == 0
+        assert _projects(conn) == SEEDED_PROJECTS
         conn.execute("INSERT INTO core.projects (id, title) VALUES ('demo', 'Demo')")
 
 
 def test_clones_do_not_share_data_second(pg_dsn):
     with psycopg.connect(pg_dsn, autocommit=True) as conn:
-        assert conn.execute("SELECT count(*) FROM core.projects").fetchone()[0] == 0
+        assert _projects(conn) == SEEDED_PROJECTS
 
 
 def test_a_server_that_has_the_dev_database_is_refused(pg_server, pg_template):

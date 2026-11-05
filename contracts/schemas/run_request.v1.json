@@ -1,0 +1,90 @@
+{
+  "$defs": {
+    "TgRef": {
+      "additionalProperties": false,
+      "properties": {
+        "chat_id": {
+          "title": "Chat Id",
+          "type": "integer"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id"
+      ],
+      "title": "TgRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "pattern": "^(?:telegram:[0-9]+|console:[0-9]+|cli|system)$",
+      "title": "Actor",
+      "type": "string"
+    },
+    "attachments": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Attachments",
+      "type": "array"
+    },
+    "command_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Command Id"
+    },
+    "reply_to": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TgRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "tier_forced": {
+      "anyOf": [
+        {
+          "enum": [
+            "T0",
+            "T1",
+            "T2",
+            "T3"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tier Forced"
+    }
+  },
+  "required": [
+    "text",
+    "actor"
+  ],
+  "title": "RunRequest",
+  "type": "object"
+}

@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "title": "At",
+      "type": "string"
+    },
+    "detail": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Detail",
+      "type": "string"
+    },
+    "ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ms"
+    },
+    "ok": {
+      "title": "Ok",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "at"
+  ],
+  "title": "ProbeResult",
+  "type": "object"
+}
