@@ -1,0 +1,11 @@
+{
+  "table": "pick.csv",
+  "cases": [
+    {"name": "fast on a small table", "given": {"profile": {"n_rows": 12}, "task": {"mode": "fast"}},
+     "expect": {"rule_id": "small", "out.method": "quick_look", "tie": false}},
+    {"name": "careful mode", "given": {"profile": {"n_rows": 500}, "task": {"mode": "careful"}},
+     "expect": {"rule_id": "careful", "out.method": "full_model"}},
+    {"name": "nothing known: the default tie", "given": {},
+     "expect": {"rule_id": "default", "tie": true, "options": ["quick_look", "full_model"], "missing_inputs": ["profile.n_rows", "task.mode"]}}
+  ]
+}

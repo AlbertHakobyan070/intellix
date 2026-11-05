@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:pick_result.v1",
+  "type": "object",
+  "required": ["method"],
+  "properties": {"method": {"type": "string"}}
+}

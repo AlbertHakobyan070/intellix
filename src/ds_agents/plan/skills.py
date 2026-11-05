@@ -1,0 +1,252 @@
+"""Skill packs: the SKILL.md front matter, the load rules and the pack digest (docs/contracts/M3a.md sections 2.5, 2.6, 2.8;
+M3a-D5).
+
+Contract:
+- `PackSpec` is the front matter of SKILL.md, field for field; `PackSpec.model_json_schema()` is
+  contracts/schemas/skill_pack.v1.json.
+- `load_pack(path, *, root)` reads one pack directory `skills/<area>.<name>` and returns a `LoadedPack`, or raises `ContentError`
+  with every issue found anywhere in the pack: SKILL.md (L001 to L006), the tables (L001, L005, L010, L011), checks/checks.yaml
+  (L001 to L003 and L014) and the schema templates (L005), file names and links (L005). An unreadable file raises `OSError`.
+- What the pack covers: SKILL.md and every regular file under `tables/`, `checks/`, `templates/` and `rubrics/`, recursively. Any
+  path with a segment that starts with `.` or equals `__pycache__`, and any file ending in `.pyc` or `.pyo`, is skipped. A
+  covered path outside `[A-Za-z0-9_./-]` and a symbolic link are L005. Every `provides` entry is a pack-relative POSIX path of a
+  covered file. The pack `name` is its directory. `applies_when` is parsed and its roots are checked (L006), never evaluated.
+- The pack digest is `digest({"files": [[<path>, <sha256>], ...]})` sorted by path in code-point order; a file's sha256 is of its
+  normalised UTF-8 text when its lower-case suffix is a text suffix (content.content_sha256), else of its raw bytes.
+- From `checks.yaml` only the ids and the two defaults are read (M5-2 freezes the entry format). The tables of a pack are the
+  `tables/*.csv` files, the rubrics the `rubrics/*.md` files and the schema ids the `$id`s of `templates/*.schema.json`; each
+  directly under its directory, as the cookbook's paths name them.
+
+Reads one pack directory; no other I/O."""
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, ValidationError
+
+from .canonical import digest
+from .conditions import ROOTS, ConditionSyntaxError, parse, validate_roots
+from .content import (
+    ContentError,
+    ContentIssue,
+    content_sha256,
+    issue_at,
+    new_issue,
+    normalise_text,
+    parse_yaml,
+    pydantic_issues,
+)
+from .cookbooks import front_matter_end, refuse_links, relative_path
+from .ir import CHECK_ID, SCHEMA_ID, Frozen, SemverStr, Sha256Str
+from .tables import load_table
+
+__all__ = ["CheckInfo", "LoadedPack", "PackSpec", "Provides", "load_pack"]
+
+PACK_NAME = r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$"
+ON_FAIL_DEFAULTS = ("retry", "gate", "abort", "warn")
+SCHEMA_PREFIX = "art-contract:"
+_PACK_DIRS = ("tables", "checks", "templates", "rubrics")
+_PATH_CHARS = re.compile(r"[A-Za-z0-9_./-]+")
+_PROVIDED = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
+
+
+class Provides(Frozen):
+    tables: tuple[str, ...] = ()       # pack-relative POSIX paths
+    checks: tuple[str, ...] = ()
+    rubrics: tuple[str, ...] = ()
+    templates: tuple[str, ...] = ()
+
+
+class PackSpec(Frozen):                # the SKILL.md front matter; its schema is skill_pack.v1.json
+    name: Annotated[str, Field(pattern=PACK_NAME)]      # equals the directory name
+    version: SemverStr
+    description: str
+    provides: Provides
+    loads_for: tuple[str, ...] = ()
+    desk: str | None = None
+    applies_when: str | None = None    # a condition over ROOTS (parsed, not evaluated in M3a)
+
+
+class CheckInfo(Frozen):
+    id: str                            # CHECK_ID
+    pack: str
+    on_fail_default: Literal["retry", "gate", "abort", "warn"] | None = None
+    blocking_default: bool | None = None
+
+
+class LoadedPack(Frozen):
+    spec: PackSpec
+    digest: Sha256Str
+    path: str                          # "skills/<pack>"
+    checks: tuple[CheckInfo, ...]      # from checks/checks.yaml if present, sorted by id
+    tables: tuple[str, ...]            # table keys (basenames), sorted
+    rubrics: tuple[str, ...]           # "skills/<pack>/rubrics/<file>.md", sorted
+    schema_ids: tuple[str, ...]        # from templates/*.schema.json whose "$id" is "art-contract:<SCHEMA_ID>", sorted
+
+
+# --- reading the files ----------------------------------------------------------------------------------------------------------
+
+
+def _walk(entry: Path, inner: str, rel: str, found: dict[str, bytes], issues: list[ContentIssue]) -> None:
+    """Collect the bytes of `entry` and, for a directory, of everything below it. `inner` is its pack-relative path."""
+    name = entry.name
+    if name.startswith(".") or name == "__pycache__" or name.endswith((".pyc", ".pyo")):
+        return
+    if entry.is_symlink() or entry.is_junction():
+        issues.append(new_issue("L005", f"{rel}/{inner}", f"symbolic links are not allowed: {inner} is a link"))
+    elif entry.is_dir():
+        for child in sorted(entry.iterdir(), key=lambda p: p.name):
+            _walk(child, f"{inner}/{child.name}", rel, found, issues)
+    elif entry.is_file():
+        if _PATH_CHARS.fullmatch(inner):
+            found[inner] = entry.read_bytes()
+        else:
+            issues.append(new_issue("L005", f"{rel}/{inner}", f"a pack path may use only A-Z a-z 0-9 _ . / - (found {inner!r})"))
+
+
+# --- SKILL.md -------------------------------------------------------------------------------------------------------------------
+
+
+def _provided_problem(entry: str, files: Mapping[str, bytes]) -> str | None:
+    if not _PROVIDED.fullmatch(entry) or any(part in ("", ".", "..") for part in entry.split("/")):
+        return "is not a pack-relative POSIX path"
+    if entry not in files:
+        return "is not a file of this pack (SKILL.md and the files under tables/, checks/, templates/ and rubrics/ are)"
+    return None
+
+
+def _skill(data: bytes, rel: str, pack: str, files: Mapping[str, bytes], issues: list[ContentIssue]) -> PackSpec | None:
+    try:
+        lines = normalise_text(data, path=rel, require_nfc=False).split("\n")
+        close = front_matter_end(lines, rel)
+        document, marks = parse_yaml("\n".join(lines[1:close]), path=rel, first_line=2)
+    except ContentError as error:
+        issues.extend(error.issues)
+        return None
+    try:
+        spec = PackSpec.model_validate(document)
+    except ValidationError as error:
+        issues.extend(pydantic_issues(error, path=rel, marks=marks))
+        return None
+    if spec.name != pack:
+        issues.append(issue_at("L005", rel, marks, ("name",), f"the name of a pack is its directory {pack!r}, not {spec.name!r}"))
+    for field in ("tables", "checks", "rubrics", "templates"):
+        for index, entry in enumerate(getattr(spec.provides, field)):
+            problem = _provided_problem(entry, files)
+            if problem is not None:
+                issues.append(issue_at("L005", rel, marks, ("provides", field, index),
+                                       f"`provides.{field}` entry {entry!r} {problem}"))
+    if spec.applies_when is not None:
+        try:
+            outside = validate_roots(parse(spec.applies_when), ROOTS)
+        except ConditionSyntaxError as error:
+            issues.append(issue_at("L006", rel, marks, ("applies_when",), f"`applies_when` is not a condition: {error}"))
+        else:
+            if outside:
+                issues.append(issue_at("L006", rel, marks, ("applies_when",),
+                                       f"`applies_when` reads {', '.join(outside)}, outside the roots {', '.join(ROOTS)}"))
+    return spec
+
+
+# --- checks/checks.yaml, templates ----------------------------------------------------------------------------------------------
+
+
+def _checks(data: bytes, rel: str, pack: str, issues: list[ContentIssue]) -> list[CheckInfo]:
+    try:
+        document, marks = parse_yaml(normalise_text(data, path=rel, require_nfc=False), path=rel, first_line=1)
+    except ContentError as error:                       # a root that is not a mapping is a registry problem, so L014
+        issues.extend(new_issue("L014", i.path, i.message, i.line, i.column) if i.code == "L004" else i for i in error.issues)
+        return []
+    found = []
+    for key, entry in document.items():                  # type: ignore[union-attr]
+        before = len(issues)
+        if not re.fullmatch(CHECK_ID, key):
+            issues.append(issue_at("L014", rel, marks, (key,),
+                                   f"{key!r} is not a check id (area.name, like leak.temporal_split)"))
+        if not isinstance(entry, dict):
+            issues.append(issue_at("L014", rel, marks, (key,), f"check {key}: the entry must be a mapping"))
+            continue
+        if "on_fail_default" in entry and entry["on_fail_default"] not in ON_FAIL_DEFAULTS:
+            issues.append(issue_at("L014", rel, marks, (key, "on_fail_default"),
+                                   f"check {key}: `on_fail_default` must be one of {', '.join(ON_FAIL_DEFAULTS)}, "
+                                   f"not {entry['on_fail_default']!r}"))
+        if "blocking_default" in entry and not isinstance(entry["blocking_default"], bool):
+            issues.append(issue_at("L014", rel, marks, (key, "blocking_default"),
+                                   f"check {key}: `blocking_default` must be a boolean, not {entry['blocking_default']!r}"))
+        if len(issues) == before:
+            found.append(CheckInfo(id=key, pack=pack, on_fail_default=entry.get("on_fail_default"),
+                                   blocking_default=entry.get("blocking_default")))
+    return found
+
+
+def _schema_id(data: bytes, rel: str, issues: list[ContentIssue]) -> str | None:
+    try:
+        document = json.loads(normalise_text(data, path=rel, require_nfc=False))
+    except ContentError as error:
+        issues.extend(error.issues)
+        return None
+    except json.JSONDecodeError as error:
+        issues.append(new_issue("L005", rel, f"the schema template is not valid JSON: {error.msg}", error.lineno, error.colno))
+        return None
+    if not isinstance(document, dict):
+        issues.append(new_issue("L005", rel, "a schema template must be a JSON object"))
+        return None
+    value = document.get("$id")
+    if isinstance(value, str) and value.startswith(SCHEMA_PREFIX) and re.fullmatch(SCHEMA_ID, value[len(SCHEMA_PREFIX):]):
+        return value[len(SCHEMA_PREFIX):]
+    issues.append(new_issue("L005", rel, f"the `$id` of a schema template is art-contract:<schema id>, not {value!r}"))
+    return None
+
+
+# --- the pack -------------------------------------------------------------------------------------------------------------------
+
+
+def load_pack(path: Path, *, root: Path) -> LoadedPack:
+    """Read one pack directory. Raises `ContentError` (L001 to L006, L010, L011, L014); a missing directory or an unreadable file
+    raises `OSError`."""
+    rel = relative_path(path, root)
+    pack = rel.removeprefix("skills/")
+    if not rel.startswith("skills/") or not re.fullmatch(PACK_NAME, pack):
+        message = "a skill pack lives at skills/<area>.<name>, like skills/stats.test_selection"
+        raise ContentError([new_issue("L005", rel, message)])
+    refuse_links(root, rel)
+    issues: list[ContentIssue] = []
+    entries = {entry.name: entry for entry in path.iterdir()}
+    files: dict[str, bytes] = {}
+    for name in ("SKILL.md", *_PACK_DIRS):
+        if name in entries:
+            _walk(entries[name], name, rel, files, issues)
+    sums: dict[str, str] = {}
+    for name, data in files.items():
+        try:
+            sums[name] = content_sha256(data, path=f"{rel}/{name}")
+        except ContentError as error:
+            issues.extend(error.issues)
+    spec = None
+    if "SKILL.md" not in entries:
+        issues.append(new_issue("L005", rel, "a skill pack has a SKILL.md"))
+    elif "SKILL.md" in files:
+        spec = _skill(files["SKILL.md"], f"{rel}/SKILL.md", pack, files, issues)
+    has_checks = "checks/checks.yaml" in files
+    checks = _checks(files["checks/checks.yaml"], f"{rel}/checks/checks.yaml", pack, issues) if has_checks else []
+    keys = sorted(name[len("tables/"):] for name in files if re.fullmatch(r"tables/[^/]+\.csv", name))
+    for key in keys:
+        try:
+            load_table(path / "tables" / key, root=root, pack=pack)
+        except ContentError as error:
+            issues.extend(error.issues)
+    templates = [name for name in sorted(files) if re.fullmatch(r"templates/[^/]+\.schema\.json", name)]
+    found = (_schema_id(files[name], f"{rel}/{name}", issues) for name in templates)
+    schema_ids = sorted({schema_id for schema_id in found if schema_id is not None})
+    if issues:
+        raise ContentError(issues)
+    return LoadedPack(
+        spec=spec, digest=digest({"files": [[name, sums[name]] for name in sorted(sums)]}), path=rel,    # type: ignore[arg-type]
+        checks=tuple(sorted(checks, key=lambda check: check.id)), tables=tuple(keys),
+        rubrics=tuple(sorted(f"{rel}/{name}" for name in files if re.fullmatch(r"rubrics/[^/]+\.md", name))),
+        schema_ids=tuple(schema_ids),
+    )
