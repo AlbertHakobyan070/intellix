@@ -39,7 +39,63 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+  # M2b (docs/contracts/M2b.md §10.1): the two services. Each gets only its own secrets: the gateway its database password and
+  # the Telegram token; the orchestrator its PG* and provider keys from .env.orchestrator (`dsa secrets split`), never the token.
+  gateway:
+    image: dsa/core:${DSA_VERSION:-dev}
+    build: {context: ., dockerfile: images/core/Dockerfile}
+    pull_policy: build
+    command: ["dsa", "serve", "gateway"]
+    restart: unless-stopped
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: dsa
+      PGUSER: dsa_gateway
+      PGPASSWORD: "${DSA_DB_GATEWAY_PASSWORD:?}"
+      PGAPPNAME: dsa-gateway
+      DSA_TELEGRAM_BOT_TOKEN: "${DSA_TELEGRAM_BOT_TOKEN:?}"
+      DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
+    volumes:
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox
+    depends_on: {postgres: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "dsa", "healthcheck", "gateway"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
+    networks: [dsa_core]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  orchestrator:
+    image: dsa/core:${DSA_VERSION:-dev}
+    build: {context: ., dockerfile: images/core/Dockerfile}
+    pull_policy: build
+    command: ["dsa", "serve", "orchestrator"]
+    restart: unless-stopped
+    stop_grace_period: 120s
+    env_file: [.env.orchestrator]
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+      DS_AGENTS_ENGINES_FILE: /srv/dsa/config/ds_agents_engines.json
+      ARGUS_API_URL: http://host.docker.internal:8787
+    volumes:
+      - ./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro
+      - ./cookbooks:/srv/dsa/cookbooks:ro
+      - ./skills:/srv/dsa/skills:ro
+      - ./contracts:/srv/dsa/contracts:ro
+      - dsa_cas:/srv/dsa/cas
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: {postgres: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "dsa", "healthcheck", "orchestrator"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
+    networks: [dsa_core]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   dsa_pg:
+  dsa_cas:
 networks:
   dsa_core:
