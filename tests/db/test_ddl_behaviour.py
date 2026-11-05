@@ -288,10 +288,10 @@ def test_rebinding_an_alias_only_moves_forward(seeded):
 
 
 def test_the_account_budget_settings_are_seeded(pg_dsn):
-    """'budget settings seeded'."""
+    """'budget settings seeded', and M2a's 0012 seeds `projects.default` (M2a B-37); nothing else is."""
     with connect(pg_dsn) as conn:
         assert dict(conn.execute("SELECT key, value FROM core.settings").fetchall()) == {
-            "budget.daily_usd": 10, "budget.monthly_usd": 100}
+            "budget.daily_usd": 10, "budget.monthly_usd": 100, "projects.default": "chat"}
 
 
 def test_every_multi_column_check_carries_its_own_name(pg_dsn):
