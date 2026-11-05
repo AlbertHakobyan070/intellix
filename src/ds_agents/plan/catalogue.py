@@ -79,7 +79,7 @@ def load_catalogue(root: Path) -> Catalogue:
     for directory in directories:
         if (directory / "tables").is_dir():
             for table in _children(directory / "tables"):
-                if table.is_file() and table.name.endswith(".csv"):
+                if table.is_file() and table.name.endswith(".csv") and not table.name.startswith("."):
                     owners.setdefault(table.name, []).append(directory.name)
     for table_name, packs in owners.items():
         for pack in packs if len(packs) > 1 else ():

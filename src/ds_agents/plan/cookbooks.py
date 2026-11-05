@@ -379,11 +379,16 @@ class LoadedCookbook(Frozen):
 
 
 def relative_path(path: Path, root: Path) -> str:
+    """`path` below `root` as a POSIX string. L005 when it is not below `root` or has a `.` or `..` segment (checked before any
+    file is read, since the path is only lexically below the root)."""
     try:
-        return path.relative_to(root).as_posix()
+        rel = path.relative_to(root).as_posix()
     except ValueError:
         message = f"the file is not under the content root {root.as_posix()}"
         raise ContentError([new_issue("L005", path.as_posix(), message)]) from None
+    if any(part in (".", "..") for part in rel.split("/")):
+        raise ContentError([new_issue("L005", rel, "a path with a `.` or `..` segment is not allowed")])
+    return rel
 
 
 def refuse_links(root: Path, rel: str) -> None:
@@ -439,7 +444,7 @@ _EXACT_PLACES = {
 }
 _PREFIX_PLACES = {
     ("preregistration",): "prereg", ("steps", "*", "args"): "args", ("steps", "*", "acceptance", "*", "args"): "args",
-    ("steps", "*", "budget"): "budget", ("budgets",): "budget",
+    ("steps", "*", "budget"): "budget", ("budgets",): "literal",
 }
 _KINDS = {"params": "a `required_if`", "compile": "a compile-time", "step": "a step"}
 _ROOTS_OF = {

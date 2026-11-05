@@ -13,11 +13,14 @@ import json
 import os
 import re
 import shutil
+import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from ds_agents.plan import content as content_module
 from ds_agents.plan.canonical import MAX_SAFE_INT, digest, jcs, round_computed
 from ds_agents.plan.catalogue import Catalogue, load_catalogue
 from ds_agents.plan.conditions import ROOTS
@@ -426,7 +429,7 @@ def test_a_root_that_is_not_a_mapping_is_l004(text):
 def test_yaml_nested_too_deeply_is_an_issue_not_a_crash():
     with pytest.raises(ContentError) as error:
         load_yaml("a: " + "[" * 3000 + "x" + "]" * 3000 + "\n", path=PATH, first_line=2)
-    assert only(error).code == "L002"
+    assert (only(error).code, only(error).line, only(error).column) == ("L003", 2, 35)  # M3a-D49: the 32nd bracket opens depth 33
 
 
 # --- 2.3 the $ grammar ----------------------------------------------------------------------------------------------------
@@ -1313,7 +1316,7 @@ SHAPE_ERRORS = [
     pytest.param(
         "  T1: {usd: 0.5, wall_s: 600}",
         "  T1: {usd: $params.size, wall_s: 600}",
-        [("L004", "T1:", 1, "budgets.T1.usd")],
+        [("L004", "T1:", 1, "budgets.T1.usd"), ("L007", "usd: $params", 1, "not allowed here")],
         id="a-budgets-usd-that-is-a-reference",
     ),
     pytest.param(
@@ -1361,7 +1364,7 @@ SHAPE_ERRORS = [
     pytest.param(
         "  T1: {usd: 0.5, wall_s: 600}",
         "  T1: {usd: 0.5, wall_s: $params.size}",
-        [("L004", "T1:", 1, "budgets.T1.wall_s")],
+        [("L004", "T1:", 1, "budgets.T1.wall_s"), ("L007", "wall_s: $params", 2, "not allowed here")],
         id="a-budgets-wall_s-that-is-a-reference",
     ),
     pytest.param(
@@ -1759,7 +1762,19 @@ L007_CASES = [
         "  T1: {usd: 0.5, wall_s: 600}",
         "  T1: {usd: 0.5, wall_s: 600, tokens: $steps.pick.choice}",
         [("L007", "tokens: $steps", 1, "`$steps` reference is not allowed")],
-        id="the-budgets-of-the-cookbook-follow-the-budget-places",
+        id="the-budgets-of-the-cookbook-take-literals-only",
+    ),
+    pytest.param(
+        "  T1: {usd: 0.5, wall_s: 600}",
+        "  T1: {usd: 0.5, wall_s: 600, tokens: $params.size}",
+        [("L007", "tokens: $params", 1, "`$params` reference is not allowed")],
+        id="a-params-reference-is-not-a-cookbook-budget",
+    ),
+    pytest.param(
+        "  T1: {usd: 0.5, wall_s: 600}",
+        "  T1: {usd: 0.5, wall_s: 600, tokens: $params.size * 2}",
+        [("L007", "tokens: $params", 1, "arithmetic text is not allowed")],
+        id="arithmetic-is-not-a-cookbook-budget",
     ),
     pytest.param(
         'description: "how much care to take"',
@@ -3344,3 +3359,320 @@ def test_the_golden_variants_are_distinct_and_the_changed_ones_really_differ():
     assert all("digest" not in v for v in G_COOKBOOK["same_digest"])
     assert all(SHA256_HEX.fullmatch(d) for d in (G_COOKBOOK["digest"], G_PACK["digest"], G_TABLE["digest"]))
     assert "crlf line ends" in [v["name"] for v in G_COOKBOOK["same_digest"]]
+
+
+# --- M3-1 fix round: M3a-D49 (nesting), the review's findings and the mutation pass --------------------------------------------
+
+
+def at_index(text: str, index: int) -> tuple[int, int]:
+    return text.count("\n", 0, index) + 1, index - (text.rfind("\n", 0, index) + 1) + 1
+
+
+def nested(levels: int) -> str:
+    return "[" * levels + "x" + "]" * levels
+
+
+ACCEPT_ARGS = "args: {min: 10}"
+CHECKS_PATH = f"{PACK_DIR}/checks/checks.yaml"
+TEMPLATE_PATH = f"{PACK_DIR}/templates/pick_result.schema.json"
+
+
+def cookbook_nested(depth: int, text: str = GOOD) -> str:
+    """The good cookbook with a list nested so that the deepest collection is `depth` deep (its args sit at depth 6)."""
+    return edit(ACCEPT_ARGS, f"args: {{min: {nested(depth - 6)}}}", text)
+
+
+def checks_nested(depth: int) -> str:
+    """The good checks.yaml with a list nested so that the deepest collection is `depth` deep (an entry sits at depth 2)."""
+    return edit("  entry: demo:check_one\n", f"  entry: demo:check_one\n  extra: {nested(depth - 2)}\n", CHECKS)
+
+
+def template_nested(depth: int) -> str:
+    return '{"$id": "art-contract:pick_result.v1", "x": ' + "[" * (depth - 1) + "1" + "]" * (depth - 1) + "}"
+
+
+def deeper(frames: int, call):
+    return call() if frames == 0 else deeper(frames - 1, call)
+
+
+def test_front_matter_32_deep_loads_and_33_is_l003_at_the_bracket(tmp_path):
+    assert list(load_catalogue(make_content(tmp_path / "a", {GOOD_PATH: cookbook_nested(32)})).cookbooks) == ["demo.pick_method"]
+    for depth in (33, 98):                                  # 96 to 98 used to crash LoadedCookbook; the cap comes first
+        text = cookbook_nested(depth)
+        catalogue = load_catalogue(make_content(tmp_path / f"d{depth}", {GOOD_PATH: text}))
+        line, column = at_index(text, text.index(nested(depth - 6)) + 26)   # bracket k of the nested list opens depth 6 + k
+        assert catalogue.cookbooks == {} and [(i.code, i.path, i.line, i.column) for i in catalogue.issues] == [
+            ("L003", GOOD_PATH, line, column)
+        ]
+        assert "nested more than 32 deep" in catalogue.issues[0].message
+
+
+def test_checks_yaml_32_deep_loads_and_33_is_l003_at_the_bracket(tmp_path):
+    assert list(load_catalogue(make_content(tmp_path / "a", {CHECKS_PATH: checks_nested(32)})).packs) == [PACK]
+    text = checks_nested(33)
+    catalogue = load_catalogue(make_content(tmp_path / "b", {CHECKS_PATH: text}))
+    line, column = at_index(text, text.index(nested(31)) + 30)
+    assert catalogue.packs == {} and [(i.code, i.path, i.line, i.column) for i in catalogue.issues] == [
+        ("L003", CHECKS_PATH, line, column)
+    ]
+
+
+def test_a_schema_template_32_deep_loads_and_deeper_is_l005_at_the_bracket_without_a_recursion_error(tmp_path):
+    catalogue = load_catalogue(make_content(tmp_path / "a", {TEMPLATE_PATH: template_nested(32)}))
+    assert list(catalogue.packs) == [PACK] and "pick_result.v1" in catalogue.schema_ids
+    for depth in (33, 2000):
+        text = template_nested(depth)
+        catalogue = load_catalogue(make_content(tmp_path / f"d{depth}", {TEMPLATE_PATH: text}))
+        line, column = at_index(text, text.index("[" * (depth - 1)) + 31)   # the 32nd bracket of the list opens depth 33
+        assert catalogue.packs == {} and [(i.code, i.path, i.line, i.column) for i in catalogue.issues] == [
+            ("L005", TEMPLATE_PATH, line, column)
+        ]
+        assert "nested more than 32 deep" in catalogue.issues[0].message
+
+
+def test_brackets_inside_json_strings_do_not_count_for_the_template_depth(tmp_path):
+    text = '{"$id": "art-contract:pick_result.v1", "s": "\\"' + "[" * 100 + '", "t": "' + "{" * 100 + '"}'
+    assert list(load_catalogue(make_content(tmp_path, {TEMPLATE_PATH: text})).packs) == [PACK]
+
+
+def test_a_catalogue_does_not_depend_on_the_depth_of_the_callers_stack(tmp_path):
+    other = another_cookbook("demo", "deep")
+    changes = {
+        GOOD_PATH: cookbook_nested(32),
+        "cookbooks/demo/deep.md": cookbook_nested(33, other["cookbooks/demo/deep.md"]),
+        CHECKS_PATH: checks_nested(32),
+        TEMPLATE_PATH: template_nested(32),
+    }
+    root = make_content(tmp_path, changes)
+    direct = load_catalogue(root)
+    assert list(direct.cookbooks) == ["demo.pick_method"] and list(direct.packs) == [PACK]
+    assert [(i.code, i.path) for i in direct.issues] == [("L003", "cookbooks/demo/deep.md")]
+    assert deeper(150, lambda: load_catalogue(root)) == direct
+
+
+def test_a_recursion_error_is_not_a_content_issue(monkeypatch):
+    def too_deep(*args, **kwargs):
+        raise RecursionError
+
+    monkeypatch.setattr(content_module._Loader, "get_single_node", too_deep)
+    with pytest.raises(RecursionError):
+        load_yaml("a: 1\n", path=PATH, first_line=1)
+
+
+def test_a_template_the_json_parser_cannot_read_is_l005_not_a_crash(tmp_path):
+    text = '{"$id": "art-contract:pick_result.v1", "n": ' + "9" * 5000 + "}"
+    expect_pack(
+        tmp_path,
+        {"templates/pick_result.schema.json": text},
+        [("L005", "templates/pick_result.schema.json", None, "not valid JSON")],
+    )
+
+
+@pytest.mark.parametrize("sign", ["", "-", "+"])
+def test_an_int_with_thousands_of_leading_zeros_is_its_value(sign):
+    data, _ = load_yaml(f"a: {sign}{'0' * 5000}10\nb: [{'0' * 4400}7]\nc: {'0' * 5000}\n", path=PATH, first_line=2)
+    assert data == {"a": -10 if sign == "-" else 10, "b": [7], "c": 0}
+
+
+def test_a_huge_int_is_l003_not_a_crash():
+    with pytest.raises(ContentError) as error:
+        load_yaml("a: 1" + "0" * 5000 + "\n", path=PATH, first_line=2)
+    assert (only(error).code, only(error).line) == ("L003", 2)
+
+
+def test_zero_padded_ints_load_in_a_cookbook_and_in_checks_yaml(tmp_path):
+    padded = "0" * 4400
+    cookbook = edit("size: {type: int, min: 1, default: 10}", f"size: {{type: int, min: 1, default: {padded}10}}")
+    checks = edit("  entry: demo:check_one\n", f"  entry: demo:check_one\n  weight: {padded}1\n", CHECKS)
+    catalogue = load_catalogue(make_content(tmp_path, {GOOD_PATH: cookbook, CHECKS_PATH: checks}))
+    assert catalogue.issues == () and catalogue.cookbooks["demo.pick_method"].spec.params["size"].default == 10
+
+
+@pytest.mark.parametrize("with_file", [True, False])
+def test_a_skill_md_that_is_not_a_regular_file_is_l005(tmp_path, with_file):
+    root = make_root(tmp_path)
+    (root / PACK_DIR / "SKILL.md").unlink()
+    (root / PACK_DIR / "SKILL.md").mkdir()
+    if with_file:
+        put(root / PACK_DIR / "SKILL.md" / "inner.txt", "x")
+    for issues in (pack_issues(root), list(load_catalogue(root).issues)):
+        skill = [i for i in issues if i.path == f"{PACK_DIR}/SKILL.md"]
+        assert [i.code for i in skill] == ["L005"] and "regular file" in skill[0].message
+    assert load_catalogue(root).packs == {}
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u0085", "\u2029"])
+def test_issue_lines_count_newlines_only(separator):
+    text = f"a: 'x{separator}y'\nb: 1\nb: 2\n"
+    with pytest.raises(ContentError) as error:
+        load_yaml(text, path=PATH, first_line=2)
+    issue = only(error)
+    assert (issue.code, issue.line, issue.column) == ("L003", 4, 1) and "first at line 3" in issue.message
+
+
+def test_the_arithmetic_failure_of_a_huge_int_result_is_an_arithmetic_failure():
+    with pytest.raises(ArithmeticFailure):
+        resolve_arithmetic("$params.a + " + "9" * 4400, {"a": 1})
+
+
+def test_arithmetic_rounds_at_28_digits_exactly():
+    one = {"x": 1}
+    assert resolve_arithmetic("$params.x * 1000000000000000000000000001 - 1000000000000000000000000000 * $params.x", one) == 1
+    assert resolve_arithmetic("$params.x * 10000000000000000000000000001 - 10000000000000000000000000000 * $params.x", one) == 0
+
+
+def test_the_nfc_column_is_found_by_halving_not_by_trying_every_prefix(monkeypatch):
+    line = "a" * 4000 + "e\u0301" + "b" * 100
+    calls = []
+    real = unicodedata.is_normalized
+    monkeypatch.setattr(unicodedata, "is_normalized", lambda form, text: calls.append(len(text)) or real(form, text))
+    with pytest.raises(ContentError) as error:
+        normalise_text(f"ok\n{line}\n".encode(), path=PATH, require_nfc=True)
+    assert (only(error).line, only(error).column) == (2, 4002)
+    assert len(calls) < 40, len(calls)
+
+
+@pytest.mark.parametrize("line", ["e\u0301", "ab\u1100\u1161", "o\u0308", "a" * 9 + "\u212b"])
+def test_the_nfc_column_is_the_first_prefix_that_is_not_nfc(line):
+    expected = next(j for j in range(1, len(line) + 1) if not unicodedata.is_normalized("NFC", line[:j]))
+    with pytest.raises(ContentError) as error:
+        normalise_text(f"{line}\n".encode(), path=PATH, require_nfc=True)
+    assert (only(error).line, only(error).column) == (1, expected)
+
+
+def test_a_path_with_a_dot_segment_is_l005_before_any_file_is_read(tmp_path):
+    root = make_content(tmp_path)
+    for load_one, path in (
+        (load_cookbook, root / "cookbooks" / ".." / ".." / "outside.md"),                 # does not exist: never read
+        (load_cookbook, root / "cookbooks" / "demo" / ".." / "demo" / "pick_method.md"),  # exists, but spelled with ..
+        (load_pack, root / "skills" / PACK / ".." / PACK),
+    ):
+        with pytest.raises(ContentError) as error:
+            load_one(path, root=root)
+        assert only(error).code == "L005" and "`.` or `..`" in only(error).message
+    with pytest.raises(ContentError) as error:
+        load_table(root / PACK_DIR / "tables" / ".." / "tables" / "pick.csv", root=root, pack=PACK)
+    assert only(error).code == "L005" and "`.` or `..`" in only(error).message
+
+
+def test_a_dot_file_under_tables_is_not_a_table_for_l013(tmp_path):
+    changes = {
+        **second_pack("demo.other", table="other.csv"),
+        f"{PACK_DIR}/tables/.#notes.csv": "x",
+        "skills/demo.other/tables/.#notes.csv": "x",
+    }
+    catalogue = load_catalogue(make_content(tmp_path, changes))
+    assert catalogue.issues == () and list(catalogue.packs) == ["demo.other", PACK]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows junctions")
+def test_real_junctions_are_l005(tmp_path):
+    import _winapi
+
+    root = make_content(tmp_path / "root")
+    target = tmp_path / "target"
+    put(target / "x.md", another_cookbook("linked", "x")["cookbooks/linked/x.md"])
+    _winapi.CreateJunction(str(target), str(root / "cookbooks" / "linked"))
+    tables = tmp_path / "tables_real"
+    shutil.move(root / PACK_DIR / "tables", tables)
+    _winapi.CreateJunction(str(tables), str(root / PACK_DIR / "tables"))
+    with pytest.raises(ContentError) as error:
+        load_cookbook(root / "cookbooks" / "linked" / "x.md", root=root)
+    assert only(error).code == "L005" and "symbolic links are not allowed" in only(error).message
+    with pytest.raises(ContentError) as error:
+        load_pack(root / PACK_DIR, root=root)
+    assert ("L005", f"{PACK_DIR}/tables") in [(i.code, i.path) for i in error.value.issues]
+    catalogue = load_catalogue(root)
+    found = {(i.code, i.path) for i in catalogue.issues}
+    assert ("L005", "cookbooks/linked/x.md") in found and ("L005", f"{PACK_DIR}/tables") in found
+    assert "demo.pick_method" in catalogue.cookbooks and "linked.x" not in catalogue.cookbooks and catalogue.packs == {}
+
+
+def test_content_error_orders_by_path_then_line_then_column_then_code_then_message():
+    def issue(path, line, column, code, message="m"):
+        return ContentIssue(code=code, path=path, line=line, column=column, message=message)
+
+    shuffled = [
+        issue("b.md", 1, 1, "L001"),
+        issue("a.md", 2, 3, "L005", "a"),
+        issue("a.md", 2, 3, "L001", "z"),
+        issue("a.md", 2, 1, "L009"),
+        issue("a.md", 1, 9, "L009"),
+        issue("a.md", 5, 1, "L001"),
+    ]
+    assert [(i.path, i.line, i.column, i.code, i.message) for i in ContentError(shuffled).issues] == [
+        ("a.md", 1, 9, "L009", "m"),
+        ("a.md", 2, 1, "L009", "m"),
+        ("a.md", 2, 3, "L001", "z"),
+        ("a.md", 2, 3, "L005", "a"),
+        ("a.md", 5, 1, "L001", "m"),
+        ("b.md", 1, 1, "L001", "m"),
+    ]
+
+
+def test_a_cookbooks_issues_come_sorted_by_line_not_by_the_order_the_checks_found_them(tmp_path):
+    text = edit(TITLE_LINE, 'title: "cost $nope"\n')           # L007 on a line above the L005 below, which is found first
+    close = text.index("\n---\n")
+    text = text[:close] + "\ndigest: abc" + text[close:]
+    issues = issues_of(tmp_path, text)
+    assert [(i.code, i.line) for i in issues] == [("L007", where(text, "title:")[0]), ("L005", where(text, "digest:")[0])]
+
+
+def test_a_packs_issues_come_sorted_by_path_not_by_the_order_the_files_were_read(tmp_path):
+    # the template is read first, the checks after it
+    changes = {"templates/bad name.json": b"x", "checks/checks.yaml": edit("demo.check_one:", "Bad:", CHECKS)}
+    issues = pack_issues(make_root(tmp_path, changes))
+    assert [(i.code, i.path) for i in issues] == [("L014", CHECKS_PATH), ("L005", f"{PACK_DIR}/templates/bad name.json")]
+
+
+def test_the_catalogues_issues_come_sorted_by_path_not_by_the_order_the_packs_were_read(tmp_path):
+    # the L005 of demo.zeta is found before the L013 of demo.picking, which sorts first
+    catalogue = load_catalogue(make_content(tmp_path, {"skills/demo.zeta/tables/pick.csv": PICK}))
+    assert [(i.code, i.path) for i in catalogue.issues] == [
+        ("L013", f"{PACK_DIR}/tables/pick.csv"),
+        ("L005", "skills/demo.zeta"),
+        ("L013", "skills/demo.zeta/tables/pick.csv"),
+    ]
+
+
+OTHER_TEMPLATE = '{"$id": "art-contract:other_result.v1"}'
+
+
+def test_the_schema_ids_of_a_pack_that_l013_puts_out_are_not_in_the_catalogue(tmp_path):
+    changes = {**second_pack("demo.other"), "skills/demo.other/templates/pick_result.schema.json": OTHER_TEMPLATE}
+    catalogue = load_catalogue(make_content(tmp_path, changes))
+    assert catalogue.packs == {} and {i.code for i in catalogue.issues} == {"L013"}
+    assert catalogue.schema_ids == frozenset({"tabular.v1", "method_choice.v1"})
+
+
+def test_the_schema_ids_of_a_pack_that_l014_puts_out_are_not_in_the_catalogue(tmp_path):
+    changes = {
+        **second_pack("demo.other", table="other.csv", checks=CHECKS),
+        "skills/demo.other/templates/pick_result.schema.json": OTHER_TEMPLATE,
+    }
+    catalogue = load_catalogue(make_content(tmp_path, changes))
+    assert catalogue.packs == {} and {i.code for i in catalogue.issues} == {"L014"}
+    assert catalogue.schema_ids == frozenset({"tabular.v1", "method_choice.v1"})
+
+
+def test_names_where_an_underscore_meets_a_letter_are_visited_in_code_point_order(tmp_path):
+    # NTFS lists names case-insensitively, so "aa" comes before "a_b" there; code-point order puts "a_b" first.
+    changes = {
+        **another_cookbook("aa", "x"),
+        **another_cookbook("a_b", "x"),
+        **another_cookbook("demo", "aa"),
+        **another_cookbook("demo", "a_b"),
+        **second_pack("demo.aa", table="aa.csv"),
+        **second_pack("demo.a_b", table="a_b.csv"),
+    }
+    catalogue = load_catalogue(make_content(tmp_path, changes))
+    assert catalogue.issues == ()
+    assert list(catalogue.cookbooks) == ["a_b.x", "aa.x", "demo.a_b", "demo.aa", "demo.pick_method"]
+    assert list(catalogue.packs) == ["demo.a_b", "demo.aa", PACK]
+    assert list(catalogue.tables) == ["a_b.csv", "aa.csv", "pick.csv"]
+
+
+def test_the_other_packs_in_an_l013_message_are_listed_in_code_point_order(tmp_path):
+    catalogue = load_catalogue(make_content(tmp_path, {**second_pack("demo.aa"), **second_pack("demo.a_b")}))
+    message = next(i.message for i in catalogue.issues if i.path == f"{PACK_DIR}/tables/pick.csv")
+    assert message == "table pick.csv is also in pack demo.a_b, demo.aa"

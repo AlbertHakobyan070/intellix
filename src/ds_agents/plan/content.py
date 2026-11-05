@@ -113,7 +113,14 @@ def normalise_text(data: bytes, *, path: str, require_nfc: bool) -> str:
     if require_nfc:
         for number, line_text in enumerate(text.split("\n"), start=1):
             if not unicodedata.is_normalized("NFC", line_text):
-                column = next(j for j in range(1, len(line_text) + 1) if not unicodedata.is_normalized("NFC", line_text[:j]))
+                lo, hi = 0, len(line_text)          # line_text[:lo] is NFC, line_text[:hi] is not
+                while hi - lo > 1:
+                    mid = (lo + hi) // 2
+                    if unicodedata.is_normalized("NFC", line_text[:mid]):
+                        lo = mid
+                    else:
+                        hi = mid
+                column = hi
                 issues.append(new_issue("L001", path, "the text is not in Unicode normalisation form NFC", number, column))
                 break
     if issues:
@@ -146,8 +153,25 @@ _NULL, _BOOL, _INT, _FLOAT, _STR = (f"tag:yaml.org,2002:{name}" for name in ("nu
 _MAPPING, _SEQUENCE = "tag:yaml.org,2002:map", "tag:yaml.org,2002:seq"
 
 
+MAX_DEPTH = 32                                          # collections nest at most this deep, the root being depth 1 (M3a-D49)
+
+
+def _to_int(text: str) -> int:
+    """The int of `[-+]?[0-9]+`. Leading zeros are decimal (010 is 10) and dropped first, so CPython's digit cap never bites."""
+    value = int(text.lstrip("+-").lstrip("0") or "0")
+    return -value if text.startswith("-") else value
+
+
+class _TooDeep(Exception):
+    """A collection at depth 33, found while composing; `mark` is where it starts."""
+
+    def __init__(self, mark: yaml.Mark) -> None:
+        super().__init__(mark)
+        self.mark = mark
+
+
 def _construct_int(loader: yaml.SafeLoader, node: yaml.Node) -> int:
-    return int(loader.construct_scalar(node), 10)       # the sign and any leading zeros are decimal: 010 is 10
+    return _to_int(loader.construct_scalar(node))
 
 
 def _construct_float(loader: yaml.SafeLoader, node: yaml.Node) -> float:
@@ -162,6 +186,7 @@ class _Loader(yaml.SafeLoader):
     def __init__(self, text: str) -> None:
         super().__init__(text)
         self.flags: list[tuple[str, yaml.Mark]] = []    # L003 found while composing: (message, where)
+        self.depth = 0
 
     def compose_node(self, parent, index):              # tags, anchors, aliases are refused; composing goes on without them
         event = self.peek_event()
@@ -175,7 +200,15 @@ class _Loader(yaml.SafeLoader):
         if event.tag is not None:
             self.flags.append(("an explicit tag is not allowed", event.start_mark))
             event.tag = None
-        return super().compose_node(parent, index)
+        if not isinstance(event, yaml.CollectionStartEvent):
+            return super().compose_node(parent, index)
+        if self.depth == MAX_DEPTH:
+            raise _TooDeep(event.start_mark)
+        self.depth += 1
+        try:
+            return super().compose_node(parent, index)
+        finally:
+            self.depth -= 1
 
 
 for _tag, _pattern, _first in (
@@ -189,8 +222,11 @@ _Loader.add_constructor(_INT, _construct_int)
 _Loader.add_constructor(_FLOAT, _construct_float)
 
 
-def _mark(mark: yaml.Mark, first_line: int) -> tuple[int, int]:
-    return mark.line + first_line, mark.column + 1
+def _mark(text: str, mark: yaml.Mark, first_line: int) -> tuple[int, int]:
+    """The file (line, column) of a mark. Only a newline ends a line: PyYAML also counts U+0085, U+2028 and U+2029, so its own
+    `line` and `column` are not used, only the character index."""
+    line, column = _position(text, mark.index)
+    return line + first_line - 1, column
 
 
 def _describe_key(node: yaml.Node) -> str:
@@ -208,16 +244,19 @@ def _lone_surrogate(text: str) -> bool:
     return False
 
 
-def _check_nodes(root: yaml.Node, first_line: int) -> tuple[Marks, list[tuple[str, tuple[int, int]]]]:
+def _check_nodes(root: yaml.Node, text: str, first_line: int) -> tuple[Marks, list[tuple[str, tuple[int, int]]]]:
     """The marks of every node by JSON path, and the L003 problems of the composed tree: keys, strings, ints and floats."""
-    marks: Marks = {(): _mark(root.start_mark, first_line)}
+    def at(mark: yaml.Mark) -> tuple[int, int]:
+        return _mark(text, mark, first_line)
+
+    marks: Marks = {(): at(root.start_mark)}
     problems: list[tuple[str, tuple[int, int]]] = []
 
     def visit(node: yaml.Node, path: Key) -> None:
         if isinstance(node, yaml.MappingNode):
             seen: dict[str, int] = {}
             for key_node, value_node in node.value:
-                where = _mark(key_node.start_mark, first_line)
+                where = at(key_node.start_mark)
                 if not (isinstance(key_node, yaml.ScalarNode) and key_node.tag == _STR):
                     problems.append((f"a key must be a string, found {_describe_key(key_node)}", where))
                     visit(value_node, (*path, "<key>"))
@@ -233,17 +272,17 @@ def _check_nodes(root: yaml.Node, first_line: int) -> tuple[Marks, list[tuple[st
                 visit(value_node, (*path, key))
         elif isinstance(node, yaml.SequenceNode):
             for index, item in enumerate(node.value):
-                marks[(*path, index)] = _mark(item.start_mark, first_line)
+                marks[(*path, index)] = at(item.start_mark)
                 visit(item, (*path, index))
         elif node.tag == _INT:
             digits = node.value.lstrip("+-").lstrip("0")
-            if len(digits) > 16 or abs(int(node.value, 10)) > MAX_SAFE_INT:
+            if len(digits) > 16 or abs(_to_int(node.value)) > MAX_SAFE_INT:
                 message = f"the integer {node.value[:40]} is beyond 2**53 - 1 in absolute value"
-                problems.append((message, _mark(node.start_mark, first_line)))
+                problems.append((message, at(node.start_mark)))
         elif node.tag == _FLOAT and not math.isfinite(float(node.value)):
-            problems.append((f"the float {node.value} is not finite", _mark(node.start_mark, first_line)))
+            problems.append((f"the float {node.value} is not finite", at(node.start_mark)))
         elif node.tag == _STR and _lone_surrogate(node.value):
-            problems.append(("a string holds a lone surrogate, which has no UTF-8 form", _mark(node.start_mark, first_line)))
+            problems.append(("a string holds a lone surrogate, which has no UTF-8 form", at(node.start_mark)))
 
     visit(root, ())
     return marks, problems
@@ -264,8 +303,8 @@ def parse_yaml(text: str, *, path: str, first_line: int) -> tuple[Json, Marks]:
         root = loader.get_single_node()
         if root is None:
             raise ContentError([new_issue("L004", path, "the document is empty: a mapping is required", first_line, 1)])
-        marks, problems = _check_nodes(root, first_line)
-        problems = [(message, _mark(mark, first_line)) for message, mark in loader.flags] + problems
+        marks, problems = _check_nodes(root, text, first_line)
+        problems = [(message, _mark(text, mark, first_line)) for message, mark in loader.flags] + problems
         issues = [new_issue("L003", path, message, *where) for message, where in problems]
         if not isinstance(root, yaml.MappingNode):
             issues.append(new_issue("L004", path, "the root must be a mapping", *marks[()]))
@@ -275,12 +314,13 @@ def parse_yaml(text: str, *, path: str, first_line: int) -> tuple[Json, Marks]:
     except yaml.MarkedYAMLError as error:
         mark = error.problem_mark or error.context_mark
         detail = ", ".join(part for part in (error.context, error.problem) if part)
-        where = _mark(mark, first_line) if mark is not None else (None, None)
+        where = _mark(text, mark, first_line) if mark is not None else (None, None)
         raise ContentError([new_issue("L002", path, f"YAML syntax: {detail}", *where)]) from None
     except yaml.YAMLError as error:
         raise ContentError([new_issue("L002", path, f"YAML syntax: {error}", first_line)]) from None
-    except RecursionError:
-        raise ContentError([new_issue("L002", path, "YAML syntax: the document is nested too deeply", first_line)]) from None
+    except _TooDeep as error:
+        message = f"a collection is nested more than {MAX_DEPTH} deep"
+        raise ContentError([new_issue("L003", path, message, *_mark(text, error.mark, first_line))]) from None
     finally:
         loader.dispose()
 
@@ -471,7 +511,7 @@ def resolve_arithmetic(text: str, params: Mapping[str, Json]) -> int | float:
     if all_int:
         result = int(total)
         if abs(result) > MAX_SAFE_INT:
-            raise ArithmeticFailure(f"{text!r} is {result}: an int beyond 2**53 - 1 in absolute value")
+            raise ArithmeticFailure(f"{text!r} is {total}: an int beyond 2**53 - 1 in absolute value")
         return result
     value = float(total)
     if not math.isfinite(value):

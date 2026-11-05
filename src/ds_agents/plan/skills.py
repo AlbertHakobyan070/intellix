@@ -31,6 +31,7 @@ from pydantic import Field, ValidationError
 from .canonical import digest
 from .conditions import ROOTS, ConditionSyntaxError, parse, validate_roots
 from .content import (
+    MAX_DEPTH,
     ContentError,
     ContentIssue,
     content_sha256,
@@ -183,14 +184,40 @@ def _checks(data: bytes, rel: str, pack: str, issues: list[ContentIssue]) -> lis
     return found
 
 
+def _too_deep(text: str) -> tuple[int, int] | None:
+    """The (line, column) of the bracket that opens depth 33 in JSON `text`, else None. Brackets inside strings do not count."""
+    depth, in_string, escaped = 0, False, False
+    for index, char in enumerate(text):
+        if in_string:
+            in_string, escaped = not (char == '"' and not escaped), char == "\\" and not escaped
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_DEPTH:
+                return text.count("\n", 0, index) + 1, index - (text.rfind("\n", 0, index) + 1) + 1
+        elif char in "]}":
+            depth -= 1
+    return None
+
+
 def _schema_id(data: bytes, rel: str, issues: list[ContentIssue]) -> str | None:
     try:
-        document = json.loads(normalise_text(data, path=rel, require_nfc=False))
+        text = normalise_text(data, path=rel, require_nfc=False)
     except ContentError as error:
         issues.extend(error.issues)
         return None
+    deep = _too_deep(text)                                  # before parsing: json.loads recurses (M3a-D49)
+    if deep is not None:
+        issues.append(new_issue("L005", rel, f"the schema template is nested more than {MAX_DEPTH} deep", *deep))
+        return None
+    try:
+        document = json.loads(text)
     except json.JSONDecodeError as error:
         issues.append(new_issue("L005", rel, f"the schema template is not valid JSON: {error.msg}", error.lineno, error.colno))
+        return None
+    except ValueError as error:                              # an int of more than 4300 digits, for one
+        issues.append(new_issue("L005", rel, f"the schema template is not valid JSON: {error}"))
         return None
     if not isinstance(document, dict):
         issues.append(new_issue("L005", rel, "a schema template must be a JSON object"))
@@ -227,10 +254,13 @@ def load_pack(path: Path, *, root: Path) -> LoadedPack:
         except ContentError as error:
             issues.extend(error.issues)
     spec = None
-    if "SKILL.md" not in entries:
+    skill = entries.get("SKILL.md")
+    if skill is None:
         issues.append(new_issue("L005", rel, "a skill pack has a SKILL.md"))
     elif "SKILL.md" in files:
         spec = _skill(files["SKILL.md"], f"{rel}/SKILL.md", pack, files, issues)
+    elif not (skill.is_symlink() or skill.is_junction()):                  # a link is reported by _walk already
+        issues.append(new_issue("L005", f"{rel}/SKILL.md", "SKILL.md must be a regular file"))
     has_checks = "checks/checks.yaml" in files
     checks = _checks(files["checks/checks.yaml"], f"{rel}/checks/checks.yaml", pack, issues) if has_checks else []
     keys = sorted(name[len("tables/"):] for name in files if re.fullmatch(r"tables/[^/]+\.csv", name))
