@@ -1,7 +1,7 @@
 {
   "host": {
     "docker_server": "29.9.2",
-    "measured_at": "2026-11-02T01:00:52+00:00",
+    "measured_at": "2026-11-05T00:24:21+00:00",
     "platform": "Windows-11-10.0.26300-SP0",
     "windows_build": "10.0.26300",
     "wsl_version": "3.0.3.0"
@@ -9,16 +9,16 @@
   "spike": "wsl_memory",
   "states": {
     "idle": {
-      "free_used_mb": 995,
-      "vmmem_mb": 3552.8
+      "free_used_mb": 890,
+      "vmmem_mb": 965.1
     },
     "noetrix": {
-      "free_used_mb": 1227,
-      "vmmem_mb": 2043.0
+      "free_used_mb": 938,
+      "vmmem_mb": 1222.8
     },
     "postgres": {
-      "free_used_mb": 1251,
-      "vmmem_mb": 1548.9
+      "free_used_mb": 860,
+      "vmmem_mb": 1125.5
     }
   }
 }
