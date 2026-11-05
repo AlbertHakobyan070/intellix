@@ -1577,3 +1577,46 @@ regenerates, because it embeds `StepSpec`.
 - **Reverse:** remove `json_schema_extra` and regenerate.
 - **Lead:** ruled 2026-11-05.
 - **Owner review:** open.
+
+### The mutation pass (hand-over step 3)
+
+- **Harness:** M3-1's runner, adapted. It ran on one worker over a `git archive` mirror of `77460b0` and wrote only
+  scratchpad copies. The test map was: compiler → `test_compiler.py` and `test_determinism.py`; validator and policy
+  → `test_validator.py` and `test_compiler.py`; `cli_plan.py` → `test_cli_plan.py`. The 365 hand-written mutations
+  are about 245 compiler, 71 policy and validator, and 30 CLI. None was skipped or broken.
+- **Score:** before new tests, 281 of 354 non-equivalent mutants were caught (79.4%). After 61 new test functions in
+  `test_compiler.py`, `test_validator.py` and `test_cli_plan.py`, all 354 are caught (100%).
+- **The 11 equivalent mutants:**
+  - a self-ancestor check that `reader_ancestors` already covers (validator);
+  - a free-step self-reference that `target is None` already refuses;
+  - two `$profile` branches that L008 makes unreachable for loaded cookbooks;
+  - `critic.grounding`'s `reached`, which nothing reads;
+  - a 1e-16 change to Z that `round_computed` hides;
+  - the two p80 clamps, which act only when `p90 < p50`, a case stage 1 and the loader refuse;
+  - grants that are already built sorted;
+  - choice tables that the steps loop already pins;
+  - `_step_budget`'s kind guard, because `StepSpec` refuses `tools` on a tool step.
+- **Observations, not bugs:**
+  - `_wire`'s `cb.profiler is None` branch is dead. A catalogue built without the loader and holding an ambiguous
+    profiler would leave `$profile.x` as literal text;
+  - four `_free_problems` checks cannot be reached through `StepSpec`: `gate`, two critics, the `depends_on` shape and
+    the `from` shape. The tests reach them with `object.__setattr__`.
+
+**State after the fix round:** M3-2 is reviewed, fixed and mutation-tested. Wave 2 waits for the lead's merge.
+- the fix round: `2957231`;
+- notes: `77460b0`;
+- the mutation tests and these notes: the commit after `77460b0`. Full suite there: 5048 passed, 18 skipped, 9 deselected, 8 xfailed; ruff clean.
+
+**Hand-over** (2026-11-06; supersedes the steps above). The lead stopped the lane at 83% weekly usage.
+- Every Wave 2 step is done: review, fix round, mutation pass, full suite and ruff. Nothing of Wave 2 is left.
+- The next work is the lead's call after the weekly reset (2026-11-08): the merge of `claude/m3a-wave2`, then
+  M3a's next wave.
+- **Open items carried:**
+  - M3a-D52 drops an informational block's `requires_lock` with no warning. A W-code would show it at the plan gate,
+    if the lead wants one;
+  - `_wire`'s dead `cb.profiler is None` branch (above);
+  - `input_transformations` needs a beta that no engine entry sends (engines file);
+  - L-50's `strict`, providers that train on prompts, and the vault PII scan go to M3-4;
+  - the mid-stream SSE error is mapped to a non-transient error.
+- **Worktree note:** this session took `claude/m3a-wave2` into worktree `vigorous-shirley-b1f3c6`, and left
+  `milestone-m3a-e855a0` on a detached HEAD at `cc5e873`, which was clean.

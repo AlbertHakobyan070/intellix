@@ -33,7 +33,7 @@ from ds_agents.plan.compiler import (
 )
 from ds_agents.plan.content import ContentIssue
 from ds_agents.plan.cookbooks import CookbookSpec, StepSpec
-from ds_agents.plan.ir import GatePolicy, MethodChoice, RunInput
+from ds_agents.plan.ir import GatePolicy, GateSpec, MethodChoice, RunInput
 from ds_agents.plan.policy import PolicyContext, load_policy_defaults, load_tier_caps
 from ds_agents.plan.selection import CookbookSelection, PlannerSelection
 
@@ -1336,3 +1336,344 @@ def test_a_free_step_reads_a_plan_steps_output_through_a_reference():
     assert step.checks[0].args == {"src": f"$steps.{DB}.adr.adr"}
     ghost = free_step(inputs=[], acceptance=[{"check": "cmp.plain", "args": {"src": f"$steps.{DB}.adr.nothing"}}])
     assert codes(compile_(make_request(select((DB, {"rows": 10}), free=(ghost,)), inputs=()))) == ["C011"]
+
+
+# --- mutation pass: what the first suite let through (M3-2) -----------------------------------------------------------------
+
+CRITIC = {"check": "critic", "rubric": "skills/cmp.core/rubrics/r.v1.md"}
+
+
+def refusal(**fields) -> str:
+    """The one C011 message of a free step built with `fields` on top of free_step()."""
+    result = compile_(make_request(select((DB, {"rows": 10}), free=(free_step(**fields),))))
+    assert codes(result) == ["C011"]
+    return result.violations[0].message
+
+
+def test_c001_a_quoted_load_issue_carries_its_line():
+    issue = ContentIssue(code="L004", path="cookbooks/zz/broken.md", line=7, message="bad")
+    catalogue = dataclasses.replace(fixture_catalogue(), issues=(issue,))
+    result = compile_(make_request(select(("zz.broken", {}))), catalogue)
+    assert result.violations[0].message.endswith("not in the catalogue: L004 bad (line 7)")
+
+
+def test_a_stage_1_violation_keeps_the_warnings_found_before_it():
+    catalogue = variant(DB, lambda d: d.update(status="deprecated"))
+    result = compile_(make_request(select((DB, {"rows": 1}), ("zz.ghost", {}))), catalogue)
+    assert codes(result) == ["C001"] and [w.code for w in result.warnings] == ["W001"]
+
+
+def test_c011_names_the_first_reason_only():
+    assert refusal(id="x" * 124, agent="planner") == f"free step {'x' * 124}: the id is a NAME of at most 123 characters"
+
+
+@pytest.mark.parametrize("fields, fragment", [
+    ({"tools": ["sandbox.exec.py"], "budget": {"usd": 0.1, "tokens": 1, "wall_s": 6, "tool_calls": 2, "sandbox_cpu_s": 0}},
+     "sandbox_cpu_s above 0"),
+    ({"args": {"x": "$inputs.events"}}, "allow the roots params and steps, not inputs"),
+    ({"args": {"x": "$params.ghost"}}, "`$params.ghost` is not a param of the first selected cookbook"),
+    ({"title": "look at $params.ghost now"}, "`$params.ghost` is not a param of the first selected cookbook"),
+])
+def test_c011_says_which_rule_a_free_step_broke(fields, fragment):
+    assert fragment in refusal(**fields)
+
+
+def test_c011_a_gate_two_critic_entries_and_a_bad_depends_on_have_their_own_reasons():
+    gated = free_step()                             # the model refuses a gate on a free step, so it is put in afterwards
+    selection = select((DB, {"rows": 10}), free=(gated,))
+    object.__setattr__(gated, "gate", GateSpec(when="after", kind="review", prompt="p"))
+    result = compile_(make_request(selection))
+    assert codes(result) == ["C011"] and "a free step has no `gate`" in result.violations[0].message
+    twice = free_step(acceptance=[CRITIC])          # nor does it take two critic entries
+    selection = select((DB, {"rows": 10}), free=(twice,))
+    object.__setattr__(twice, "acceptance", (*twice.acceptance, twice.acceptance[0]))
+    result = compile_(make_request(selection))
+    assert codes(result) == ["C011"] and "at most one `check: critic`" in result.violations[0].message
+    bad = free_step(inputs=[])
+    selection = select((DB, {"rows": 10}), free=(bad,))
+    object.__setattr__(bad, "depends_on", ("Bad Id",))
+    result = compile_(make_request(selection))
+    assert codes(result) == ["C011"] and "'Bad Id' is not a plan step id" in result.violations[0].message
+    shaped = free_step()                            # nor a `from` whose step part is no plan step id
+    selection = select((DB, {"rows": 10}), free=(shaped,))
+    object.__setattr__(shaped.inputs[0], "from_", "Bad Head.out")
+    result = compile_(make_request(selection))
+    assert codes(result) == ["C011"] and "`from` is <plan step id>.<output> or run.<name>" in result.violations[0].message
+
+
+def test_a_free_step_may_name_a_dotted_desk():
+    plan = compiled(make_request(select((DB, {"rows": 10}), free=(free_step(desk="analyst.statistics"),)))).plan
+    assert plan_step(plan, "free.extra").desk == "analyst.statistics"
+
+
+def test_c011_a_free_step_input_from_a_plan_output_that_does_not_exist():
+    step = free_step(inputs=[{"name": "x", "from": f"{DB}.adr.ghost"}])
+    assert codes(compile_(make_request(select((DB, {"rows": 10}), free=(step,)), inputs=()))) == ["C011"]
+
+
+def test_a_free_step_budget_at_the_i_json_maximum_fails_the_sum_and_one_above_fails_the_step():
+    big = 2 ** 53 - 1
+    at = free_step(budget={"usd": 0.1, "tokens": big, "wall_s": 60, "tool_calls": 2})
+    result = compile_(make_request(select((DB, {"rows": 10}), free=(at,))))
+    assert [(v.code, v.step) for v in result.violations] == [("C008", None)]
+    assert "budget.tokens: a number beyond" in refusal(budget={"usd": 0.1, "tokens": big + 1, "wall_s": 60, "tool_calls": 2})
+
+
+def test_c011_a_retry_beyond_i_json_is_refused():
+    assert "retry.max_attempts" in refusal(retry={"max_attempts": 2 ** 53, "on": ["transient"]})
+
+
+def test_c003_a_bool_is_not_a_float():
+    result = compile_(ab_request(params={"alpha": True}))
+    assert codes(result) == ["C003"] and "a number is expected" in result.violations[0].message
+
+
+def test_an_int_given_for_a_float_param_or_a_float_list_is_stored_as_floats():
+    wide = variant(AB, lambda d: d["params"]["alpha"].update(max=5))
+    params = compiled(ab_request("design", params={"alpha": 1, "planned_ratios": [1, 2]}), catalogue=wide).plan.params[AB]
+    assert type(params["alpha"]) is float and [type(x) for x in params["planned_ratios"]] == [float, float]
+
+
+def test_c003_a_range_applies_to_the_items_of_a_float_list():
+    ranged = variant(AB, lambda d: d["params"]["planned_ratios"].update(min=0.0, max=1.0))
+    result = compile_(ab_request("design", params={"planned_ratios": [0.5, 2.0]}), ranged)
+    assert codes(result) == ["C003"] and "above the maximum" in result.violations[0].message
+
+
+def test_questions_of_two_cookbooks_are_sorted_whatever_the_selection_order():
+    result = compile_(make_request(select((AB, {"mode": "analyze"}), (DB, {}))))
+    assert [(q.cookbook, q.param) for q in result.questions] == [(DB, "rows"), (AB, "control_arm"), (AB, "metric")]
+
+
+def test_a_question_for_an_optional_param_is_not_required():
+    def edit(d):
+        step_of(d, "ask")["gate"]["fields"] = ["control_arm", "horizon"]
+    result = compile_(ab_request(params={"control_arm": None}), variant(AB, edit))
+    asked = {q.param: (q.required, q.default) for q in result.questions}
+    assert asked == {"control_arm": (True, "control"), "horizon": (False, 7)}
+
+
+def test_a_gate_asking_for_a_name_that_is_no_param_stays_a_plan_step():
+    def edit(d):
+        step_of(d, "ask")["gate"].update(fields=["ghost"], default={"ghost": "x"})
+    plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
+    assert plan_step(plan, f"{AB}.ask").kind == "gate"
+
+
+def test_a_condition_on_profile_is_late_and_names_the_profiler_output():
+    from ds_agents.plan.conditions import render
+    plan = compiled(ab_request(), catalogue=variant(AB, lambda d: step_of(d, "srm").update(when="profile.arms.n_min > 5"))).plan
+    assert render(plan_step(plan, f"{AB}.srm").when) == f"steps.{AB}.profile.profile.arms.n_min > 5.0"
+
+
+def test_a_critic_without_min_score_or_blocking_gets_the_defaults():
+    def edit(d):
+        for key in ("min_score", "blocking"):
+            step_of(d, "analyze")["acceptance"][3].pop(key)
+    critic = plan_step(compiled(ab_request(), catalogue=variant(AB, edit)).plan, f"{AB}.analyze").critic
+    assert (critic.min_score, critic.blocking) == (0.7, False)
+
+
+def test_c006_an_input_whose_requires_entry_was_dropped_is_an_error_unless_it_is_optional():
+    def needing(optional):
+        return lambda d: step_of(d, "design").update(inputs=[{"name": "events", "optional": optional}])
+    result = compile_(ab_request("design"), variant(AB, needing(False)))
+    assert codes(result) == ["C006"] and "requires entry events" in result.violations[0].message
+    assert isinstance(compile_(ab_request("design"), variant(AB, needing(True))), Compiled)
+
+
+def test_c006_a_profile_reference_whose_profiler_step_was_dropped():
+    def edit(d):
+        step_of(d, "design")["acceptance"][0]["args"] = {"k": "$profile.arms.k"}
+    result = compile_(ab_request("design"), variant(AB, edit))
+    assert codes(result) == ["C006"] and "needs the profiler step" in result.violations[0].message
+
+
+def test_the_cycle_message_lists_the_steps_in_sorted_order():
+    result = compile_(ab_request(), variant(AB, lambda d: step_of(d, "profile").update(depends_on=["memo"])))
+    names = result.violations[0].message.split(": ", 2)[2].split(", ")
+    assert len(names) > 2 and names == sorted(names)
+
+
+def test_c007_a_recorded_rule_that_is_not_an_alternative_says_so():
+    built = db_plan().choices[0]
+    result = compile_(db_request(choices=(recorded(built, decided_by="owner", rule_id="olap"),)))
+    assert codes(result) == ["C007"] and "rule olap is not an alternative" in result.violations[0].message
+
+
+def test_c007_recorded_inputs_must_equal_the_tables_record():
+    built = db_plan().choices[0]
+    other = recorded(built, decided_by="owner", inputs={"task": {"rows": 1, "latency": "low"}})
+    result = compile_(db_request(choices=(other,)))
+    assert codes(result) == ["C007"] and "inputs differs from the table's record" in result.violations[0].message
+
+
+def test_a_tie_cell_is_read_without_regard_to_case_when_a_pick_changes_the_rule():
+    catalogue = fixture_catalogue()
+    table = catalogue.tables["engine.csv"]
+    rows = tuple({**r, "out.tie": "TRUE"} if r["rule_id"] == "default" else r for r in table.rows)
+    loud = dataclasses.replace(catalogue, tables={**catalogue.tables, "engine.csv": table.model_copy(update={"rows": rows})})
+    built = compiled(db_request(rows=2_000_000), catalogue=loud).plan.choices[0]
+    to_tie = recorded(built, decided_by="owner", rule_id="default", chosen="duckdb", rule_or_rationale="x",
+                      selected={"engine": "tie", "tie": "TRUE", "options": "{postgres,duckdb}"},
+                      why_not="the shape is unknown: the owner picks", source="-", tie=True, options=("postgres", "duckdb"))
+    (choice,) = compiled(db_request(rows=2_000_000, choices=(to_tie,)), catalogue=loud).plan.choices
+    assert (choice.tie, choice.chosen) == (True, "duckdb")
+
+
+def test_a_param_value_that_looks_like_a_reference_is_data_and_its_table_is_evaluated():
+    def edit(d):
+        d["params"]["latency"].pop("values")
+        d["params"]["latency"]["type"] = "string"
+    plan = compiled(db_request(params={"latency": "$inputs.x tail"}), catalogue=variant(DB, edit)).plan
+    assert len(plan.choices) == 1
+
+
+def test_a_requires_entry_binds_to_the_last_step_that_outputs_the_name():
+    def edit(d):
+        step_of(d, "baseline")["outputs"].append({"name": "predictions", "kind": "table.parquet"})
+    request = make_request(select((ML, {"target": "y"}), (TS, {})), inputs=(run_input(),))
+    plan = compiled(request, catalogue=variant(ML, edit)).plan
+    assert [(i.name, i.source) for i in plan_step(plan, f"{TS}.profile").inputs] == [("series", f"{ML}.fit.predictions")]
+
+
+def test_an_l4_tool_gets_no_approve_l3_gate():
+    def edit(d):
+        step = step_of(d, "profile")
+        step.update(tool="artifact.delete", side_effect_max="L4")
+        step["args"] = {"outcome_blind": True}
+    assert plan_step(compiled(ab_request(), catalogue=variant(AB, edit)).plan, f"{AB}.profile").gate is None
+
+
+def test_v006_a_grounding_tool_without_a_level_is_reported_on_the_grounding_step():
+    context = make_context(grounding_tools=("artifact.read", "ghost.tool"))
+    result = compile_(ab_request(), context=context)
+    found = [(v.code, v.step, v.message) for v in result.violations]
+    assert found == [("V006", "critic.grounding", "no level for tool ghost.tool")]
+
+
+def test_the_lock_is_the_first_analyst_agent_task_even_when_a_data_engineer_comes_first():
+    def edit(d):
+        d["preregistration"]["hypotheses"][0]["family"] = "binary"
+        step_of(d, "srm")["agent"] = "data_engineer"
+    plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
+    assert [s.id for s in plan.steps if s.requires_lock] == [f"{AB}.analyze"]
+
+
+def test_c009_a_steps_value_that_names_no_step_leaves_no_lock_step():
+    def edit(d):
+        d["preregistration"]["hypotheses"][0]["family"] = "$steps.ghost.method.selected.test"
+    result = compile_(ab_request(), variant(AB, edit))
+    assert codes(result) == ["C009"] and "no step can be the lock step" in result.violations[0].message
+
+
+def test_the_lock_may_depend_on_exactly_the_steps_the_block_names():
+    def edit(d):
+        d["preregistration"]["hypotheses"][0]["family"] = "$steps.profile.profile.arms"
+    plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
+    assert [s.id for s in plan.steps if s.requires_lock] == [f"{AB}.srm"]      # srm needs only the profile
+
+
+@pytest.mark.parametrize("edit, fragment", [
+    (lambda d: d["preregistration"].update(multiplicity="$steps.select.method.selected.test"), "late reference in multiplicity"),
+    (lambda d: d["preregistration"]["hypotheses"][0].update(alpha="$steps.select.method.selected.test"),
+     "late reference in hypotheses"),
+])
+def test_c009_names_the_late_field(edit, fragment):
+    result = compile_(ab_request(), variant(AB, edit))
+    assert codes(result) == ["C009"] and fragment in result.violations[0].message
+
+
+def test_c008_says_what_the_budget_lacks():
+    result = compile_(ab_request(), variant(AB, lambda d: step_of(d, "memo")["budget"].pop("tool_calls")))
+    assert codes(result) == ["C008"] and "budget lacks tool_calls" in result.violations[0].message
+    result = compile_(ab_request(), variant(AB, lambda d: step_of(d, "srm")["budget"].update(sandbox_cpu_s=0)))
+    assert codes(result) == ["C008"] and "budget lacks sandbox_cpu_s (above 0" in result.violations[0].message
+
+
+def test_c008_a_budget_that_is_neither_a_number_nor_an_expression():
+    result = compile_(ab_request(), variant(AB, lambda d: step_of(d, "srm")["budget"].update(tokens="soon")))
+    assert codes(result) == ["C008"] and "'soon' is not a number" in result.violations[0].message
+
+
+def test_a_computed_usd_budget_is_rounded_to_twelve_digits():
+    computed = variant(AB, lambda d: step_of(d, "srm")["budget"].update(usd="$params.alpha * 3"))
+    plan = compiled(ab_request(), catalogue=computed).plan
+    assert plan_step(plan, f"{AB}.srm").budget.usd == 0.15
+
+
+def test_a_step_keeps_its_outputs_sorted_by_name():
+    def edit(d):
+        step_of(d, "analyze")["outputs"].reverse()
+    plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
+    assert [o.name for o in plan_step(plan, f"{AB}.analyze").outputs] == ["analysis", "effect_plot"]
+
+
+def test_only_the_ds_py_image_is_pinned():
+    plan = compiled(ab_request(images={"ds-py": IMAGE, "ds-r": "sha256:" + "c" * 64})).plan
+    assert plan.pins.images == (("ds-py", IMAGE),)
+
+
+def test_a_pack_is_pinned_for_a_rubric_even_when_no_step_lists_it():
+    def edit(d):
+        d["skills"] = ["cmp.core", "cmp.extra"]
+        for step in d["steps"]:
+            if step["kind"] == "agent_task":
+                step["skills"] = ["cmp.core"]
+        step_of(d, "analyze")["acceptance"][3]["rubric"] = "skills/cmp.extra/rubrics/x.v1.md"
+    plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
+    assert [p for p, _ in plan.pins.skills] == ["cmp.core", "cmp.extra"]
+
+
+def test_a_pack_is_pinned_for_a_table_even_when_no_step_lists_it():
+    def edit(d):
+        for step in d["steps"]:
+            if step["kind"] == "agent_task":
+                step["skills"] = ["cmp.core"]
+    plan = compiled(ts_request(), catalogue=variant(TS, edit)).plan
+    assert [p for p, _ in plan.pins.skills] == ["cmp.core", "cmp.extra"]         # cmp.extra holds other.csv
+
+
+def test_a_pack_is_pinned_for_a_check_even_when_no_step_lists_it():
+    catalogue = fixture_catalogue()
+    plain = catalogue.checks["cmp.plain"].model_copy(update={"pack": "cmp.extra"})
+    moved = dataclasses.replace(catalogue, checks={**catalogue.checks, "cmp.plain": plain})
+    plan = compiled(ab_request("design"), catalogue=variant(AB, lambda d: d.update(skills=["cmp.core"]), moved)).plan
+    assert "cmp.extra" in [p for p, _ in plan.pins.skills]                       # cmp.plain now lives in cmp.extra
+
+
+def test_choices_are_sorted_by_choice_id_not_by_plan_order():
+    def edit(d):
+        extra = copy.deepcopy(step_of(d, "select"))
+        extra.update(id="aselect", depends_on=["select"])
+        extra["outputs"][0]["name"] = "db_choice2"
+        d["steps"].insert(1, extra)
+    plan = compiled(db_request(), catalogue=variant(DB, edit)).plan
+    assert ids(plan)[:2] == [f"{DB}.select", f"{DB}.aselect"]
+    assert [c.choice_id for c in plan.choices] == [f"{DB}.aselect:engine.csv", f"{DB}.select:engine.csv"]
+
+
+def test_the_first_stage_with_violations_stops_the_compile_in_stage_order():
+    def other_pack(d):
+        d["skills"] = ["cmp.core", "cmp.extra"]
+        step_of(d, "select")["args"]["table"] = "skills/cmp.extra/tables/engine.csv"      # V010 in stage 4
+    # ML's `events` is unbound: C005, stage 5
+    request = make_request(select((DB, {"rows": 10}), (ML, {"target": "y"})), inputs=())
+    assert codes(compile_(request, variant(DB, other_pack))) == ["V010"]
+
+
+def test_the_violations_of_one_code_are_sorted_by_step_before_message_in_the_compiler_too():
+    def edit(d):
+        step_of(d, "analyze")["budget"]["wall_s"] = -1
+        step_of(d, "srm")["budget"]["usd"] = -1
+    result = compile_(ab_request(), variant(AB, edit))
+    assert [(v.step, v.message) for v in result.violations] == [
+        (f"{AB}.analyze", "budget.wall_s is -1, below 0"), (f"{AB}.srm", "budget.usd is -1.0, below 0")]
+
+
+def test_a_usd_budget_read_from_a_param_passes_through_round_computed():
+    def edit(d):
+        d["params"]["alpha"]["max"] = 1
+        step_of(d, "srm")["budget"]["usd"] = "$params.alpha"
+    plan = compiled(ab_request(params={"alpha": 0.1 + 0.2}), catalogue=variant(AB, edit)).plan
+    assert plan_step(plan, f"{AB}.srm").budget.usd == 0.3

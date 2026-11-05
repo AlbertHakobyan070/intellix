@@ -289,3 +289,69 @@ def test_request_t2_is_the_golden_case_field_for_field():
         assert data[key] == standing[key], key
     assert data["selection"] == given["selection"] and data["inputs"] == given["inputs"]
     assert (path.parent / data["engines_snapshot"]).read_bytes() == (ROOT / standing["engines_snapshot"]).read_bytes()
+
+
+# --- mutation pass: what the first suite let through (M3-2) -----------------------------------------------------------------
+
+
+def test_a_non_ascii_goal_is_printed_unescaped(work, capsys):
+    code, out, err = run(capsys, write_request(work, request_dict(ab_selection(), goal="naïve – ünï")))
+    assert (code, err) == (0, "") and "naïve – ünï" in out and "\\u" not in out
+
+
+def test_the_requests_provider_locality_decides_what_is_local(work, capsys):
+    local = request_dict(ab_selection(), data_policy="local_only")
+    code, out, _ = run(capsys, write_request(work, local))
+    assert code == 0 and json.loads(out)["plan"]["data_policy"] == "local_only"
+    code, out, _ = run(capsys, write_request(work, request_dict(ab_selection(), data_policy="local_only", provider_locality={}),
+                                             "none.yaml"))
+    assert code == 1 and {v["code"] for v in json.loads(out)["violations"]} == {"V015"}
+
+
+def test_no_retention_reaches_the_validator(work, capsys):
+    snapshot = json.loads((work / "engines_snapshot.json").read_text(encoding="utf-8"))
+    snapshot["roles"]["code.write"]["primary"]["model"] = "claude-fable-1"
+    (work / "engines_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
+    code, out, _ = run(capsys, write_request(work, request_dict(ab_selection())))
+    assert code == 0
+    code, out, _ = run(capsys, write_request(work, request_dict(ab_selection(), no_retention=True), "again.yaml"))
+    assert code == 1 and {v["code"] for v in json.loads(out)["violations"]} == {"V016"}
+
+
+def test_the_gate_policy_of_the_request_becomes_the_plans_policy(work, capsys):
+    _, out, _ = run(capsys, write_request(work, request_dict(ab_selection())))
+    assert json.loads(out)["plan"]["policy"]["auto_approve_max_usd"] == 0
+    half = request_dict(ab_selection(), gate_policy={"auto_approve_max_usd": 0.5})
+    _, out, _ = run(capsys, write_request(work, half, "again.yaml"))
+    assert json.loads(out)["plan"]["policy"]["auto_approve_max_usd"] == 0.5
+
+
+def test_the_answers_of_the_request_complete_a_compile(work, capsys):
+    selection = {"schema_v": 1, "tier": "T2", "cookbooks": [{"id": AB, "params": {"mode": "analyze", "metric": "converted"}}]}
+    code, out, _ = run(capsys, write_request(work, request_dict(selection)))
+    assert code == 1 and json.loads(out)["status"] == "needs_answers"
+    answered = request_dict(selection, answers={AB: {"control_arm": "control"}})
+    code, out, _ = run(capsys, write_request(work, answered, "again.yaml"))
+    assert code == 0 and json.loads(out)["status"] == "compiled"
+
+
+def test_allow_draft_reaches_the_compile(work, capsys):
+    tree = work / "tree"
+    shutil.copytree(FIXTURES, tree)
+    book = tree / "cookbooks" / "db" / "select_engine.md"
+    book.write_bytes(book.read_bytes().replace(b"status: stable", b"status: draft"))
+    data = request_dict(db_selection(), inputs=[], engines_snapshot="engines_snapshot.json")
+    code, out, _ = run(capsys, write_request(work, data), root=tree)
+    assert code == 1 and [v["code"] for v in json.loads(out)["violations"]] == ["C001"]
+    code, out, _ = run(capsys, write_request(work, {**data, "allow_draft": True}, "again.yaml"), root=tree)
+    assert code == 0 and json.loads(out)["status"] == "compiled"
+
+
+def test_a_refused_file_is_named_with_its_field_path_and_a_missing_file_with_the_reason(work, capsys):
+    request = write_request(work, request_dict(ab_selection()))
+    selection = work / "selection.json"
+    selection.write_bytes(b'{"tier": "T2", "cookbooks": []}')
+    _, _, err = run(capsys, request, "--selection", str(selection))
+    assert err.strip().endswith("selection.json: cookbooks: Tuple should have at least 1 item after validation, not 0")
+    _, _, err = run(capsys, work / "nope.yaml")
+    assert err.strip().startswith(f"{(work / 'nope.yaml').as_posix()}: cannot be read: ")

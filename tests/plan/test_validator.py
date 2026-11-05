@@ -33,7 +33,7 @@ from ds_agents.plan.ir import (
     Step,
     ToolGrant,
 )
-from ds_agents.plan.policy import PolicyContext, TierCaps, load_policy_defaults, load_tier_caps
+from ds_agents.plan.policy import PolicyContext, StepRoles, TierCaps, load_policy_defaults, load_tier_caps
 from ds_agents.plan.skills import CheckInfo, LoadedPack, PackSpec, Provides
 from ds_agents.plan.tables import DecisionTable
 from ds_agents.plan.validator import PlanViolation, engines_pin, step_roles, validate_plan
@@ -804,3 +804,76 @@ def test_the_policy_context_schema_is_the_generated_one():
     assert path.is_file(), f"{path} is missing; run with DSA_WRITE_SCHEMAS=1"
     assert path.read_bytes().replace(b"\r\n", b"\n") == expected
     assert expected.endswith(b"}\n") and b"\r" not in expected
+
+
+# --- mutation pass: what the first suite let through (M3-2) -----------------------------------------------------------------
+
+
+def test_tool_level_patterns_are_case_sensitive():
+    found = of(world().step("demo.profile", tool="Profiler.Profile"), "V006")
+    assert [(v.step, v.message) for v in found] == [("demo.profile", "no level for tool Profiler.Profile")]
+
+
+def test_the_violations_of_one_code_are_sorted_by_step_before_message():
+    w = world().step("demo.profile", checks=(CheckSpec(id="aa.no"),)).step("demo.analyse", checks=(CheckSpec(id="zz.no"),))
+    assert [(v.step, v.message) for v in of(w, "V009")] == [
+        ("demo.analyse", "check zz.no is not in the catalogue"), ("demo.profile", "check aa.no is not in the catalogue")]
+
+
+def test_v001_a_step_that_depends_on_itself_is_also_out_of_order():
+    found = of(world().step("demo.analyse", depends_on=("demo.profile", "demo.analyse")), "V001")
+    assert any(v.step == "demo.analyse" and v.message.startswith("order: demo.analyse depends on demo.analyse") for v in found)
+
+
+def test_v003_a_step_is_not_its_own_ancestor_even_inside_a_cycle():
+    own = InputBinding(name="x", source="demo.profile.profile")
+    w = world().step("demo.profile", depends_on=("demo.analyse",), inputs=(own,))
+    found = of(w, "V003")
+    assert [(v.step, "not an ancestor" in v.message) for v in found] == [("demo.profile", True)]
+
+
+def test_v003_an_input_may_come_from_any_ancestor_not_only_a_direct_dependency():
+    third = step("demo.third", depends_on=("demo.analyse",), inputs=(InputBinding(name="p", source="demo.profile.profile"),))
+    assert of(world().add(third), "V003") == []
+
+
+def test_v017_every_descendant_of_the_lock_may_see_outcomes_not_only_the_direct_ones():
+    w = locked(world()).add(step("demo.mid", depends_on=("demo.analyse",)),
+                            step("demo.far", kind="tool", tool="profiler.profile", depends_on=("demo.mid",)))
+    assert of(w, "V017") == []
+
+
+def test_step_roles_takes_each_source_once_and_nothing_else():
+    roles = StepRoles(agents={"analyst": ("r.agent",)}, tools={"t.own": ("r.tool",), "g.grant": ("r.grant",)},
+                      kinds={"agent_task": ("r.kind",)}, critic_spec=("r.critic",), critic_grounding=("r.ground",))
+    context = world().context.model_copy(update={"step_roles": roles})
+    grant = ToolGrant(name="g.grant", level="L0")
+    assert step_roles(step("demo.a", agent="analyst", tools=(grant,)), context) == ("r.agent", "r.grant", "r.kind")
+    assert step_roles(step("demo.t", kind="tool", tool="t.own"), context) == ("r.tool",)
+    assert step_roles(step("demo.c", critic=CriticSpec(rubric=RUBRIC)), context) == ("r.critic", "r.kind")
+    assert step_roles(step("critic.grounding"), context) == ("r.ground", "r.kind")
+
+
+def test_v005_an_l3_grant_follows_the_agents_profile_not_the_l4_list():
+    w = world().step("demo.analyse", agent="data_engineer", tools=(ToolGrant(name="data.sql_write", level="L3"),),
+                     side_effect_max="L3", gate=GATE_L3).ctx(l4_agents=())
+    assert of(w, "V005") == []
+
+
+def test_v006_the_highest_level_of_the_grants_and_the_tool_sets_the_floor():
+    grants = (ToolGrant(name="sandbox.exec.py", level="L1"), ToolGrant(name="web.search", level="L2"))
+    found = of(world().step("demo.analyse", tools=grants, side_effect_max="L1"), "V006")
+    assert [(v.step, "is below L2" in v.message) for v in found] == [("demo.analyse", True)]
+
+
+def test_v011_a_longest_path_exactly_at_85_percent_fits():
+    long = budget(usd=1, tokens=1000, wall_s=160, tool_calls=5, sandbox_cpu_s=60)     # 10 + 160 = 170 = 0.85 x 200
+    w = world().step("demo.analyse", budget=long)
+    assert of(with_budget(w, wall_s=200), "V011") == []
+    assert len(of(with_budget(w, wall_s=199), "V011")) == 1
+
+
+def test_v020_shared_vault_is_a_reach_not_a_provider_name():
+    w = world().local_only().step("demo.profile", tool="vault.ingest", side_effect_max="L3", gate=GATE_L3)
+    w = w.ctx(provider_locality={**w.context.provider_locality, "shared_vault": "local"})
+    assert [v.message for v in of(w, "V020")] == ["tool vault.ingest reaches shared_vault"]
