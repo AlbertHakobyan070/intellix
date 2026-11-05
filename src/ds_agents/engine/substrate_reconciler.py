@@ -9,9 +9,11 @@ Contract:
 - The fence (§5.6, M1-D12) opens every transaction here: `SELECT driver_epoch FROM core.runs WHERE id = %s FOR NO KEY UPDATE`.
   An epoch that is not the caller's rolls the transaction back, appends `run.fenced` in a transaction of its own and raises
   `Fenced`. A call's phases use the epoch held when the call began, so a call issued under an earlier claim is fenced too.
-- `start_step`: one transaction whose fence also reads the run's status and drain flag; an existing attempt is returned whatever
-  the run's state; a new one needs a status in `STARTABLE` and no drain (`RunNotStartable`), is inserted `running` under the
-  targeted ON CONFLICT and appends `step.started`; a `step_one_live` violation raises `StepAlreadyLive`.
+- `start_step`: a `status` other than `running` and `waiting_gate` raises `ValueError` before the transaction. Then one
+  transaction whose fence also reads the run's status and drain flag; an existing attempt is returned whatever the run's state
+  and whatever `status` says; a new one needs a run status in `STARTABLE` and no drain (`RunNotStartable`), is inserted with the
+  given `status` (M1-D35) under the targeted ON CONFLICT and appends `step.started`; a `step_one_live` violation raises
+  `StepAlreadyLive`.
 - `durable_call` is §9.2 in full: (a) a fenced transaction checks the attempt, looks the call up in core.journal and issues it;
   (b) the thunk runs with no transaction open and no connection held; (c) or (c') a fenced transaction records the outcome.
   Hooks run inside the phase's transaction on its connection. Bodies go to the blob store as `jcs(scrub(...))` (just before
@@ -30,7 +32,7 @@ import os
 import socket
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from psycopg import AsyncConnection, errors
 from psycopg.types.json import Jsonb
@@ -50,9 +52,10 @@ from ds_agents.engine.substrate import (
     StepAlreadyLive,
     StepCancelled,
     SubstrateError,
+    _failure,
 )
 from ds_agents.plan.canonical import jcs, substrate_ref
-from ds_agents.redact import scrub, scrub_text
+from ds_agents.redact import scrub
 
 if TYPE_CHECKING:
     from ds_agents.artifacts.cas import BlobStore
@@ -71,7 +74,7 @@ _APPEND = ("SELECT core.append_event(p_run => %s, p_kind => %s, p_actor => 'syst
 _ATTEMPT = ("SELECT substrate_ref, status FROM core.step_attempts "
             "WHERE run_id = %s AND revision = %s AND step_id = %s AND attempt = %s")
 _START = ("INSERT INTO core.step_attempts (run_id, revision, step_id, attempt, step_key, status, substrate_ref, resource, "
-          "started_at) VALUES (%s, %s, %s, %s, %s, 'running', %s, %s, now()) "
+          "started_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now()) "
           "ON CONFLICT (run_id, revision, step_id, attempt) DO NOTHING")
 _JOURNAL_ROW = ("SELECT status, request_sha256, response_sha256, issue_count, epoch, error FROM core.journal "
                 "WHERE call_key = %s FOR UPDATE")
@@ -178,17 +181,19 @@ class ReconcilerSubstrate:
     # --- RunSubstrate -----------------------------------------------------------------------------------------------------------
 
     async def start_step(self, run_id: str, revision: int, step_id: str, attempt: int, resource: ResourceClass,
-                         step_key: str) -> str:
+                         step_key: str, *, status: Literal["running", "waiting_gate"] = "running") -> str:
+        if status not in ("running", "waiting_gate"):
+            raise ValueError(f"start_step status {status!r} is not one of ('running', 'waiting_gate')")
         ref = substrate_ref(run_id, revision, step_id, attempt)
         async with self._fenced(run_id, self._epochs.get(run_id), at="start_step", step_id=step_id, attempt=attempt,
-                                fence=_FENCE_START) as (conn, (_, status, drain_requested)):
+                                fence=_FENCE_START) as (conn, (_, run_status, drain_requested)):
             existing = await (await conn.execute(_ATTEMPT, (run_id, revision, step_id, attempt))).fetchone()
             if existing is not None:                    # an attempt started before a cancel or a drain is still live
                 return existing[0]
-            if status not in STARTABLE or drain_requested:
-                raise RunNotStartable(run_id, status)
+            if run_status not in STARTABLE or drain_requested:
+                raise RunNotStartable(run_id, run_status)
             try:
-                inserted = await conn.execute(_START, (run_id, revision, step_id, attempt, step_key, ref, resource))
+                inserted = await conn.execute(_START, (run_id, revision, step_id, attempt, step_key, status, ref, resource))
             except errors.UniqueViolation as error:
                 if error.diag.constraint_name == "step_one_live":
                     raise StepAlreadyLive(run_id, step_id) from error
@@ -262,7 +267,7 @@ class ReconcilerSubstrate:
             result = await thunk()
         except Exception as exc:
             # (c') record the failure, then re-raise it
-            failure = {"type": type(exc).__name__, "message": scrub_text(str(exc))[:500]}
+            failure = _failure(exc)
             outcome = "retryable" if isinstance(exc, spec.retryable) else "error"
             async with self._fenced(spec.run_id, epoch, at="error", **where) as (conn, _):
                 await conn.execute(_JOURNAL_FAILED, (outcome, Jsonb(failure), key))

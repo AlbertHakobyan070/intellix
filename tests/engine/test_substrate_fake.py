@@ -36,10 +36,19 @@ async def test_a_crash_inside_the_thunk_loses_that_issue_and_the_next_issue_is_a
                               {"call_key": s.call_key, "prior_epoch": 1, "prior_issue": 1, "issue": 2})
 
 
-@pytest.mark.parametrize("phase", ["issue", "commit", "error"])
+@pytest.mark.parametrize("phase", ["issue", "reissue", "commit", "error"])
 async def test_a_crash_inside_a_hook_leaves_that_phase_unrecorded(phase):
     sub, run = await started()
     s = spec(run)
+    if phase == "reissue":                         # on_reissue runs only when an earlier issue was lost
+        async def lost():
+            sub.crash()
+            return {"v": 0}
+
+        first = asyncio.create_task(sub.durable_call(s, lost))
+        await asyncio.wait([first])
+        assert first.cancelled()
+        assert sub.journal[s.call_key].issue_count == 1
 
     class Crashing(Recorder):
         async def _hook(self, conn, spec, name, *details):
@@ -48,11 +57,16 @@ async def test_a_crash_inside_a_hook_leaves_that_phase_unrecorded(phase):
                 sub.crash()
 
     thunk = Thunk(error=ValueError("boom")) if phase == "error" else Thunk({"v": 1})
-    task = asyncio.create_task(sub.durable_call(s, thunk, hooks=Crashing()))
+    hooks = Crashing()
+    task = asyncio.create_task(sub.durable_call(s, thunk, hooks=hooks))
     await asyncio.wait([task])
     assert task.cancelled()
+    assert hooks.calls[-1][0] == phase             # no hook runs after the one that crashed
     row = sub.journal.get(s.call_key)
     assert row is None if phase == "issue" else (row.status, row.response, row.error) == ("issued", None, None)
+    if phase == "reissue":                         # the lost issue is as it was: no second issue, no event
+        assert (row.issue_count, row.epoch) == (1, 1)
+        assert all(kind != "call.reissued_uncommitted" for kind, _ in sub.events)
 
 
 async def test_an_issue_lost_in_its_thunk_calls_no_further_hook():

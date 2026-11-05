@@ -7,9 +7,11 @@ Contract:
   replayed, `retryable` is issued again silently and a lost `issued` one with `call.reissued_uncommitted`; hooks get
   `conn=None`. Each phase applies its changes only after its hooks returned, so a raising hook leaves nothing of its phase.
   There is no fence: one fake is one driver.
-- `start_step` is idempotent per substrate ref; a new attempt needs the run (set with `set_run`; a run never set is `running`
-  without a drain) in `STARTABLE` and not draining (`RunNotStartable`), and no other live attempt of the step
-  (`StepAlreadyLive`, as `step_one_live` does); it appends `step.started`. `cancel_step` marks the attempt cancelled.
+- `start_step` checks `status` first (`running` or `waiting_gate`; any other value raises `ValueError` before anything is read)
+  and is idempotent per substrate ref: an existing attempt is returned whatever `status` says. A new attempt takes `status`
+  (M1-D35) and needs the run (set with `set_run`; a run never set is `running` without a drain) in `STARTABLE` and not draining
+  (`RunNotStartable`), and no other live (`running` or `waiting_gate`) attempt of the step (`StepAlreadyLive`, as `step_one_live`
+  counts them); it appends `step.started`. `cancel_step` marks the attempt cancelled.
 - `wait_gate` returns the decision given to `signal_gate`, or after `timeout_s` (the injectable `sleep`) the gate's default as a
   `GateDecision` with `decided_by="timeout"` (`choose_default` is `choose` with the default option); a gate is decided once.
   `reconcile` records the call.
@@ -41,10 +43,11 @@ from ds_agents.engine.substrate import (
     StepAlreadyLive,
     StepCancelled,
     SubstrateError,
+    _failure,
 )
 from ds_agents.plan.canonical import jcs, substrate_ref
 from ds_agents.plan.ir import GateDecision
-from ds_agents.redact import scrub, scrub_text
+from ds_agents.redact import scrub
 
 if TYPE_CHECKING:
     from ds_agents.plan.ir import GateKind, Json, ResourceClass
@@ -63,11 +66,14 @@ class FakeJournalRow:
     error: Mapping[str, str] | None = None     # {type, message} of the latest issue's failure
 
 
+_LIVE = ("running", "waiting_gate")              # the statuses a new attempt may take; step_one_live counts them as live
+
+
 @dataclass
 class _Attempt:
     run_id: str
     step_id: str
-    status: Literal["running", "cancelled"]
+    status: Literal["running", "waiting_gate", "cancelled"]
 
 
 @dataclass
@@ -129,16 +135,18 @@ class FakeSubstrate:
         pass
 
     async def start_step(self, run_id: str, revision: int, step_id: str, attempt: int, resource: ResourceClass,
-                         step_key: str) -> str:
+                         step_key: str, *, status: Literal["running", "waiting_gate"] = "running") -> str:
+        if status not in _LIVE:
+            raise ValueError(f"start_step status {status!r} is not one of {_LIVE}")
         ref = substrate_ref(run_id, revision, step_id, attempt)
         if ref in self._attempts:
             return ref
-        status, drain_requested = self._runs.get(run_id, ("running", False))
-        if status not in STARTABLE or drain_requested:
-            raise RunNotStartable(run_id, status)
-        if any(a.run_id == run_id and a.step_id == step_id and a.status == "running" for a in self._attempts.values()):
+        run_status, drain_requested = self._runs.get(run_id, ("running", False))
+        if run_status not in STARTABLE or drain_requested:
+            raise RunNotStartable(run_id, run_status)
+        if any(a.run_id == run_id and a.step_id == step_id and a.status in _LIVE for a in self._attempts.values()):
             raise StepAlreadyLive(run_id, step_id)
-        self._attempts[ref] = _Attempt(run_id, step_id, "running")
+        self._attempts[ref] = _Attempt(run_id, step_id, status)
         self._events.append(("step.started", {"revision": revision, "attempt": attempt, "resource": resource}))
         return ref
 
@@ -219,6 +227,7 @@ class FakeSubstrate:
             issue, uncommitted = row.issue_count + 1, row.status == "issued"
             if hooks is not None:
                 await hooks.on_reissue(None, spec, row.issue_count, uncommitted)
+            self._live(epoch)                          # a crash() inside on_reissue drops the issue before on_issue(n+1)
             if uncommitted:
                 events.append(("call.reissued_uncommitted",
                                {"call_key": key, "prior_epoch": row.epoch, "prior_issue": row.issue_count, "issue": issue}))
@@ -233,7 +242,7 @@ class FakeSubstrate:
             result = await thunk()
         except Exception as exc:
             # (c') record the failure
-            error = {"type": type(exc).__name__, "message": scrub_text(str(exc))[:500]}
+            error = _failure(exc)
             self._live(epoch)
             if hooks is not None:
                 await hooks.on_error(None, spec, issue, exc)

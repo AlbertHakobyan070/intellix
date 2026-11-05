@@ -391,8 +391,8 @@ def test_preregistration_accepts_unresolved_step_references_until_the_lock_point
     accepts(Preregistration, {"primary_metric": "m", "holdout_fingerprint": SHA})
 
 
-@pytest.mark.parametrize("fingerprint", ["abc", "A" * 64, "a" * 63, "$params.x", "steps.split.x", ""])
-def test_a_resolved_holdout_fingerprint_must_be_sha256(fingerprint):
+@pytest.mark.parametrize("fingerprint", ["abc", "A" * 64, "a" * 63, "sha256:" + "a" * 64, "$params.x", "steps.split.x", ""])
+def test_a_resolved_holdout_fingerprint_must_be_sha256(fingerprint):      # bare hex (section 2.3), not an IMAGE_DIGEST
     rejects(Preregistration, {"primary_metric": "m", "holdout_fingerprint": fingerprint})
 
 

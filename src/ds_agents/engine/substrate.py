@@ -1,4 +1,4 @@
-"""The run substrate's protocol and types (docs/contracts/M1.md §9.1; M1-D17, M1-D27, M1-D32).
+"""The run substrate's protocol and types (docs/contracts/M1.md §9.1; M1-D17, M1-D27, M1-D32, M1-D35).
 
 Contract:
 - `CallSpec` is one durable call: who makes it (run, revision, step, attempt, the step's own deterministic `call_seq`, the step
@@ -7,7 +7,9 @@ Contract:
   (ADR-0011: the run id is part of it); a spec whose key cannot be made does not validate either.
 - `RunSubstrate` is what the scheduler and the step runtime drive; every method is async. `durable_call` runs the phases of §9.2
   around an async thunk; `start_step` takes the step key the scheduler computed and inserts a new attempt only while the run's
-  status is in `STARTABLE` and no drain is requested.
+  status is in `STARTABLE` and no drain is requested. Its keyword-only `status` (`running` or `waiting_gate`, default `running`)
+  is the new attempt's, so a gate-kind step's attempt is inserted `waiting_gate` in one transaction (M1-D35). An existing attempt
+  is returned unchanged whatever `status` says; any other value raises `ValueError` before anything is read.
 - `CallHooks` run inside `durable_call`'s phase transactions, on the phase's connection (None in the fake); a hook that raises
   rolls its phase back and its error propagates.
 - Every failure is a typed `SubstrateError` that carries the fields its docstring names.
@@ -15,11 +17,13 @@ Contract:
 Implementations: `substrate_fake.FakeSubstrate` (in memory) and `substrate_reconciler.ReconcilerSubstrate` (PostgreSQL)."""
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, get_args
 
 from ds_agents.plan.canonical import call_key as _call_key
+from ds_agents.redact import scrub_text
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -29,6 +33,13 @@ if TYPE_CHECKING:
 CallKind = Literal["llm", "tool", "sandbox", "knowledge"]
 
 STARTABLE = frozenset({"planning", "running"})  # run statuses in which start_step inserts a new attempt (M2a §5.3)
+
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")  # jsonb refuses U+0000 and lone surrogates (M1-D41)
+
+
+def _failure(exc: BaseException) -> dict[str, str]:
+    """The failure (c') records: the type and the scrubbed message, each unstorable character as U+FFFD, cut to 500 (§9.2)."""
+    return {"type": type(exc).__name__, "message": _UNSTORABLE.sub("�", scrub_text(str(exc)))[:500]}
 
 
 @dataclass(frozen=True)
@@ -146,7 +157,8 @@ class CallHooks(Protocol):                     # each runs inside the phase's fe
 class RunSubstrate(Protocol):
     async def launch(self) -> None: ...
     async def start_step(self, run_id: str, revision: int, step_id: str, attempt: int, resource: ResourceClass,
-                         step_key: str) -> str: ...                                  # -> substrate_ref (§2.5)
+                         step_key: str, *, status: Literal["running", "waiting_gate"] = "running") -> str: ...
+                                                     # -> substrate_ref (§2.5); status: a new attempt's (M1-D35)
     async def cancel_step(self, substrate_ref: str, reason: str) -> None: ...
     async def wait_gate(self, gate_id: str, timeout_s: int) -> GateDecision: ...
     async def signal_gate(self, gate_id: str, decision: GateDecision) -> None: ...

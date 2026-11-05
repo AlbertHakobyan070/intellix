@@ -11,8 +11,10 @@ Contract:
 - `plan_payload(plan)` is the part of a `PlanRevision` that the digest covers (`DIGEST_FIELDS`, defaults left out so a field a
   later milestone adds with a default does not change a stored digest); `plan_digest` hashes it.
 - `step_seed`, `step_key`, `call_key` and `substrate_ref` are the keys of section 2.5: a step key follows what the step's outputs
-  depend on, so a revision that touches one step leaves the other steps' keys (and so their memo entries) alone; a call key
-  adds the run id (ADR-0011), so two runs of one plan never share a journal row.
+  depend on, so a revision that touches one step leaves the other steps' keys (and so their memo entries) alone; its payload
+  dumps every model in it (the step, its choices, the pre-registration and the pins) without defaults (M1-D38), so a field a
+  later milestone adds with a default re-keys no stored attempt; a call key adds the run id (ADR-0011), so two runs of one plan
+  never share a journal row.
 - `round_computed` is the one rounding rule for a float a producer computes.
 
 Pure: no I/O, no clock, no randomness."""
@@ -208,7 +210,7 @@ def step_key(*, plan: PlanRevision, step_id: str, inputs: Mapping[str, str], ima
         "prereg": plan.preregistration.model_dump(mode="json", exclude_defaults=True)
         if step.confirmatory and plan.preregistration is not None else None,
         "data_policy": plan.data_policy,
-        "pins": plan.pins.model_dump(mode="json", exclude={"seed_root"}),
+        "pins": plan.pins.model_dump(mode="json", exclude={"seed_root"}, exclude_defaults=True),
         "seed": step_seed(plan.pins.seed_root, step_id),
         "inputs": dict(inputs),
         "image": image,

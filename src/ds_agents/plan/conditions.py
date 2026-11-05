@@ -68,6 +68,7 @@ class ConditionSyntaxError(ValueError):
 # --- lexing ----------------------------------------------------------------------------------------------------------------
 
 _SPACE = re.compile(r"\s*", re.ASCII)
+_SURROGATE = re.compile("[\ud800-\udfff]")
 _TOKEN = re.compile(r"""
     (?P<num>-?(?:\d+(?:\.\d+)?|\.\d+)\b)
   | (?P<ninf>-inf\b)
@@ -254,6 +255,8 @@ class _Parser:
 
 def parse(text: str) -> Cond:
     """Text to AST. Raises `ConditionSyntaxError`; never checks roots."""
+    if lone := _SURROGATE.search(text):
+        raise ConditionSyntaxError("a lone surrogate", lone.start())
     return _Parser(text).condition()
 
 

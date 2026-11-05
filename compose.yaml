@@ -21,6 +21,7 @@ services:
   migrate:
     image: dsa/core:${DSA_VERSION:-dev}
     build: {context: ., dockerfile: images/core/Dockerfile}
+    pull_policy: build                 # M1-D42: never pulled; docker.io/dsa/core is not ours
     command: ["dsa", "db", "migrate"]
     restart: "no"
     environment:

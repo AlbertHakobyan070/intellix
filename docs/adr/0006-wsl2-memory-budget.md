@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed - pending owner |
+| Status | **Accepted 2026-11-05.** Steps 1-6 run by the lead on the owner's request (DECISIONS L-53): cap `memory=11GB`, budget `DSA_SANDBOX_MEM_BUDGET_GB=8`; see Result |
 | Date | 2026-11-02 |
 | Decides | CONSENSUS §6 open measurement (WSL2 memory budget with Noetrix running) |
 
@@ -185,6 +185,27 @@ peak in step 3; available memory and `vmmem` in step 4); step 6 stays with the o
 Decision rule applied to the results (GiB): `G` is the largest guest-used reading from step 3, in MiB. `O` is in MiB.
 `raw = 8 + (G + O)/1024 + 1`, `cap = ceil(raw)`, `budget = floor(cap - (G + O)/1024 - 1)` (at least 8).
 Use the rounded `cap` in the check: accept only if `16 - cap - R >= 2`; otherwise take choice 2 or 3 above.
+
+## Result (2026-11-05, one session, after a restart)
+
+Readings (`docs/notes/M0-spikes/0006-wsl_memory.run1-idle.json` to `run7-noetrix.json`; guest used, MiB): idle 890;
+postgres 958, 895, 860; noetrix 857, 906, 938. `G` = 958. Noetrix runs on Windows, so its state barely moves the guest.
+
+`R`: Noetrix (`G:\Personal_Rag`) peak private memory during eight retrieval-only `/search` calls on the active vault
+(`top_k` 50, both lane pools 200, parent and neighbour context): `serve_api` 2678 MB (Win32 PeakPageFileUsage since
+start), plus `manage_api` 44 and two `mcp_server` 58 each, so `R` = 2838 MB = 2.77 GiB. Read by the lead with
+PowerShell, not in Task Manager.
+
+Kernel load (step 4): `U0` = 922, `U1` = 4831 at 10 s with swap 0, so `O` = 4831 - 922 - 4000 = -91, taken as 0.
+From 20 s guest swap held 10 MiB (the guest was at its 6 GB cap), so the 10 s reading is the clean one. Host RAM free
+was 3.5 GB, below step 4's 5 GB; it does not enter the guest reading. Image id
+`sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159`.
+
+Rule: raw = 8 + (958 + 0)/1024 + 1 = 9.94, so cap = 10 by the rule. The lead set **11**: the committed sessions read
+`G` = 1251 (which gives 11) and the overhead of a full 8 GiB allocation is still unmeasured. Check: 16 - 11 - 2.77 =
+2.23 >= 2, passes. Budget: floor(11 - 958/1024 - 1) = 9, kept at **8** (with `G` = 1251 it is 8), one `medium` kernel.
+`.wslconfig` was backed up to `.wslconfig.bak-2026-11-05`, rewritten as in step 6, `wsl --shutdown` run and Docker
+restarted; `free -m` then showed total 10956 MiB.
 
 ## Follow-ups
 - Follow-up ADR or TRD edit for the `large` profile on a 16 GB host.

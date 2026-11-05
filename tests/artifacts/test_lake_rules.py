@@ -6,11 +6,13 @@ reached the database would fail on `None`), and the link cases also run on Linux
 """
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from ds_agents.artifacts.cas import BlobCorrupt, BlobNotFound, UnsafeSource
 from ds_agents.artifacts.store import LocalStore
-from tests.artifacts.support import lake_args, make_link, run_id, sha, step_alias, write_lake
+from tests.artifacts.support import lake_args, make_link, run_id, sha, step_alias, swap_for_link_during_lstat, write_lake
 
 RUN = run_id()
 
@@ -74,6 +76,19 @@ async def test_a_project_directory_that_is_a_link_cannot_register_the_files_it_p
     make_link(lake_root / "demo", lake_root / "other-project")
     with pytest.raises(UnsafeSource):
         await store.register_lake(None, **lake_args(RUN, f"demo/silver/events/{digest}.parquet"))
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc/self/fd")
+async def test_a_lake_directory_swapped_for_a_link_cannot_register_another_projects_file(store, lake_root, monkeypatch):
+    """A lake file is named by its hash, so a kernel that knows another project's hash can aim a swapped link at that file."""
+    theirs, _, digest = write_lake(lake_root, "other-project", b"theirs")
+    mine = lake_root / "demo" / "silver" / "events"
+    mine.mkdir(parents=True)                                                  # the table directory a step's sandbox can write to
+    location = f"demo/silver/events/{digest}.parquet"
+    swapped = swap_for_link_during_lstat(monkeypatch, lake_root / location, mine, theirs.parent)
+    with pytest.raises(UnsafeSource):
+        await store.register_lake(None, **lake_args(RUN, location))
+    assert swapped and mine.is_symlink()                                      # the race did happen
 
 
 async def test_a_lake_file_that_is_a_link_is_refused(store, lake_root):
