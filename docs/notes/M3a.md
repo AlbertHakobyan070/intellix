@@ -1303,3 +1303,41 @@ The contract changes are below. Owner review is open for every entry.
 - `fields: []` makes a run-time question. **Reverse:** make it L004.
 - A value change that canonical JSON does not see leaves the digest unchanged. **Reverse:** none without changing
   M1's `digest()`.
+
+## Decisions after M3-8's review
+
+**When:** 2026-11-05T04:05Z. M3-8's review of 8debf29 returned "fix": three minor findings and five contract
+questions. Findings 1 and 3 are code fixes: a non-object content entry raises `DriverError`, and the module docstring
+states the contract. The contract changes are below. Two items wait for the lead (§12). Owner review is open for
+every entry.
+
+### M3a-D50 — `content` is verbatim, a fallback turn included (§7 rule 2)
+
+- **Decision:** `content` keeps every block in its API position. The echo rule that dropped the declined model's
+  blocks before the last `fallback` block is gone.
+- **Alternatives:**
+  - keep the echo rule;
+  - keep it but cover `mcp_tool_use` and orphaned results, which were the review's questions C2 and C3.
+- **Why:**
+  - anthropic 1.17.0's `BetaFallbackBlockParam` (`types/beta/beta_fallback_block_param.py`) says to echo the turn
+    back verbatim, the fallback block in its original position. The server validates thinking runs against that
+    boundary, and a turn whose blocks were removed or moved is rejected;
+  - CONSENSUS D11 found that Claude 5.5 rejects edited history, which is why history is append-only;
+  - no document gave the echo rule a source;
+  - every Anthropic entry of `ds_agents_engines.json` sends the server-side fallback beta, so the rule would have
+    altered every fallback turn that M3-4 replays;
+  - neither the reviewer nor I could check the API offline. Live check 4 replays no fallback turn, so the first live
+    fallback turn should confirm this decision.
+- **Reverse:** restore the echo rule from 8debf29.
+- **Owner review:** open.
+
+**Rule 5's wording.** The round trip compares the two requests as canonical JSON, not byte for byte. `to_dict` writes
+keys in the SDK's field order, so the values and the block order are the API's, but the key order may not be.
+**Reverse:** compare raw bytes, which needs the API's own key order.
+
+**For the lead (§12):**
+- **Stream fidelity.** The SDK merges stream deltas only into block types it knows, so a block it does not know loses
+  its streamed body in `content`, with no signal. The proposal is `extra["stream_unmerged"]` as a named degradation.
+  The reviewer could not confirm that the API streams deltas for such blocks.
+- **Unreported transformations.** `input_transformations` needs the beta `thinking-binding-controls-2026-08-01`, and
+  no engine entry sends it.
