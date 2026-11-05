@@ -1330,6 +1330,7 @@ every entry.
   - neither the reviewer nor I could check the API offline. Live check 4 replays no fallback turn, so the first live
     fallback turn should confirm this decision.
 - **Reverse:** restore the echo rule from 8debf29.
+- **Lead:** approved 2026-11-05, after checking `BetaFallbackBlockParam`'s docstring in SDK 1.17.0.
 - **Owner review:** open.
 
 **Rule 5's wording.** The round trip compares the two requests as canonical JSON, not byte for byte. `to_dict` writes
@@ -1342,3 +1343,35 @@ keys in the SDK's field order, so the values and the block order are the API's, 
   The reviewer could not confirm that the API streams deltas for such blocks.
 - **Unreported transformations.** `input_transformations` needs the beta `thinking-binding-controls-2026-08-01`, and
   no engine entry sends it.
+
+## The lead's review of Wave 1
+
+**When:** 2026-11-05T06:05Z. The lead reviewed Wave 1 at `d5c9e07` and found it OK to merge after three small
+fixes:
+- the stream path's unmerged deltas (M3a-D51, below);
+- tables parsed from the bytes the pack digest hashed, which M3-1 owns;
+- `_HEADING` requiring a space, done in `ce94b4f`.
+
+The lead approved M3a-D50 and the stream-fidelity proposal. The other open items stay open for Wave 2 or later:
+`input_transformations`, L-50's data policy, and the mid-stream error mapping.
+
+### M3a-D51 — Unmerged stream deltas are named, never shown (§7 rule 6)
+
+- **Decision:**
+  - on the stream path, the driver reads the stream's events. A `content_block_delta` whose pair (block type, delta
+    type) the path's SDK accumulator does not merge marks its block;
+  - `extra["stream_unmerged"]` lists the marked blocks as `{"index": i, "type": t}`, in index order, and holds no
+    block text;
+  - M3-4 does not replay such a turn verbatim.
+- **Alternatives:**
+  - mark every block of a type the SDK does not know, whether or not a delta reached it;
+  - merge unknown deltas in the driver. Their semantics are unknown, so that would be a guess;
+  - fail the call. The text answer is unaffected, so that would lose a good reply.
+- **Why:**
+  - the SDK's accumulators drop the streamed body of a block type they do not know, and `content` then claimed to be
+    the API's JSON when it was not. Nothing may degrade silently;
+  - the lead ruled that the value carries only indexes and types: events are logged and mirrored, and `local_only`
+    text is project data.
+- **Reverse:** drop the key, and say in §7 that stream-path `content` may lose unknown blocks' bodies.
+- **Lead:** approved 2026-11-05.
+- **Owner review:** open.

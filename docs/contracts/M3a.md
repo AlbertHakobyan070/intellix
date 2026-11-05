@@ -87,6 +87,7 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D48 | The ids of gates that `schedule()` does not derive (in-step gates, a gate-kind step's ask) are fixed by M3b's contract | §6.3, §6.4, §6.5 |
 | M3a-D49 | Content nests at most 32 deep: deeper YAML is L003 and a deeper schema template L005, so whether a file loads never depends on the caller's stack | §2.2, §2.6 |
 | M3a-D50 | `content` keeps every block verbatim, a `fallback` block included: the SDK says to echo a fallback turn verbatim, and history is append-only | §7 |
+| M3a-D51 | On the stream path, every block with a delta the SDK did not merge is named in `extra["stream_unmerged"]` as `{index, type}`, never with its text | §7 |
 
 ## 1. Scope, modules, purity (Frozen)
 
@@ -1690,6 +1691,16 @@ content: list[dict] | None = None   # the API's content blocks, JSON-safe and in
    `{"role": "assistant", "content": blocks}` and comparing the two requests as canonical JSON (RFC 8785). `to_dict`
    writes keys in the SDK's field order, so the values and the block order are the API's, but the key order may not
    be.
+6. **Stream fidelity** (M3a-D51). This applies on the stream path, a budget above `STREAM_ABOVE`.
+   - The SDK's accumulator merges a delta only into block types it knows, so a block of another type keeps only its
+     `content_block_start` payload. `connector_text`, for example, ends as `{"text": "", ...}`.
+   - The driver therefore reads the stream's events. A `content_block_delta` counts as not merged when its block's
+     type and its delta's type are not a pair that the accumulator of that path (plain or beta) merges. The driver
+     keeps that table, and a test checks it against the SDK.
+   - When some delta was not merged, `extra["stream_unmerged"]` is a list of `{"index": i, "type": t}`, one per such
+     block, in index order. It holds no block text, because events are logged and mirrored and `local_only` text is
+     project data.
+   - M3-4 never replays such a turn verbatim; it handles the turn under a named degradation.
 
 **Left to M3-4 (M3b),** frozen here as shapes:
 - `normalize_messages` accepts `content: list[dict]` for role `assistant` only, unchanged;
@@ -1816,6 +1827,6 @@ revision continues its parent instead, M3a-D41). It also runs the whole suite, `
 | M7 | `step.ready` means "ready but held back", so the Studio draws a handoff on a consumer attempt's first `step.ready` or `step.started`; only `critic.grounding` is a step, so "reviewing" for `critic.results` and `critic.plan` comes from `critic.verdict` or a `review.critique` call on the reviewed step or the plan phase; the report gate (`step_id` None) belongs to the reporter, and a review gate to its free step's agent. The lead amends AGENT_STUDIO §4, §5 and live check 3 on `milestone/M0` (L-40) |
 | M8 | `EtaPrior` p50/p80; `schedule()` with `apply_action` for the Monte Carlo |
 | Content track (`content-m3a`) | The lead named the piece `content-m3a` (L-39; a SCHEDULE Tracks row). It fixes the exemplars: `$diagnostics` becomes `$steps.diagnostics.diagnostics.<f>`, and ts's `lags: 2 * $diagnostics.season_length` becomes separate args (arithmetic never reads a late value); ab's `.method.test` becomes `.selected.test`; ts's `backtest` produce; tool names (`mlflow.log` dropped from ml's `baselines`, `tune` and `evaluate`, and `mlflow.mirror` not granted (L-39); `owner.ask` → `ask_owner`, `method.select` → `method.choose`, a data_engineer `report.render`); `tool_calls` on every agent-run step, and `sandbox_cpu_s > 0` on every step granted `sandbox.exec*`; db's `adr` uses `chosen` when the owner picked one at the plan gate; budgets over the caps; a `T3` budget entry for db, ab and ts, which are `tier_min: T1` and so may run at T3 (C008 without one); the `stat.two_sample.*` ids against CHECK_ID; artifact schemas. Also update `decision_table.py`'s digest to normalised bytes (L-33), make `split_spec.v1`'s `holdout_fingerprint` and `fold_assignment_digest` bare 64-hex with a pack version bump (L-33), make COOKBOOKS §4.4 and §7 state §2.8's digest formulas (L-33), and sync COOKBOOKS.md §2.2, §3, §9 with M3a-D7, D9 and D11. Unregistered core check ids and missing packs wait for M5-2 and M5-7, and the ts tool levels (`ts.backtest_spec`, `ts.select_by_backtest`) wait for M3-4's registry |
-| Lead (open, from M3-8's review) | Two items wait for the lead. **Stream fidelity:** on the stream path, the SDK's accumulator merges deltas only into block types it knows, so a block it does not know (`connector_text` in anthropic 1.17.0) keeps only its `content_block_start` payload in `content`, with no signal. The proposal is a named degradation: `extra["stream_unmerged"]` names each such block, and M3-4 does not replay that turn verbatim. **Unreported transformations:** `input_transformations` (§7 rule 3) is reported only under the beta `thinking-binding-controls-2026-08-01`, and no entry of `ds_agents_engines.json` sends it, so the server's transformations stay unreported. That file is outside M3a |
+| Lead (open, from M3-8's review) | **Unreported transformations:** `input_transformations` (§7 rule 3) is reported only under the beta `thinking-binding-controls-2026-08-01`, and no entry of `ds_agents_engines.json` sends it, so the server's transformations stay unreported. That file is outside M3a. (The other item, stream fidelity, was decided as M3a-D51, §7 rule 6) |
 | Lead / M1 | Every item is decided: `docs/notes/DECISIONS.md` L-30 to L-41, on `milestone/M0` at `bf904c4`. The amendments they need are in this contract (M3a-D19, D21, D22, D25, D31, D38 and D46-D48) and in M1's and M2a's own amendment commits and SCHEDULE's `content-m3a` row (L-40) |
 | Docs keeper (close) | the TRD's Compiler and validator section (V017-V021, `PlanViolation`, `PolicyContext.tool_forwards_to`, the schema path) and its Scheduling section (`RunState`, the action list, the state table, gate slots, gate-kind steps); TRD Data policy: a V020 bullet beside V015 and V016; TRD Gates' report row: no deadline until M5 (L-36); TRD Journal, replay, fork: a fork compiles the whole plan with the edited params and its parent's goal, success criteria and pinned content (§4.7), and reuses by step key every step outside `fork_of.at_step` and its descendants (§6.1), so an edit that changes an upstream step's key re-runs that step (L-35) |

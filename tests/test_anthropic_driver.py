@@ -4,11 +4,22 @@ from types import SimpleNamespace
 import anthropic
 import httpx
 import pytest
+from anthropic import not_given
 from anthropic._models import construct_type_unchecked
-from anthropic.types import Message
-from anthropic.types.beta import BetaMessage
+from anthropic.lib.streaming import MessageStream
+from anthropic.lib.streaming._beta_messages import BetaMessageStream
+from anthropic.lib.streaming._beta_messages import accumulate_event as beta_accumulate
+from anthropic.lib.streaming._messages import accumulate_event as plain_accumulate
+from anthropic.types import Message, RawMessageStreamEvent
+from anthropic.types.beta import BetaMessage, BetaRawMessageStreamEvent
 
-from ds_agents.engines.drivers.anthropic_native import STREAM_ABOVE, AnthropicDriver, _sdk_error
+from ds_agents.engines.drivers.anthropic_native import (
+    _MERGED_BETA,
+    _MERGED_PLAIN,
+    STREAM_ABOVE,
+    AnthropicDriver,
+    _sdk_error,
+)
 from ds_agents.engines.drivers.base import DriverError
 from ds_agents.engines.schema import EngineSpec, ProviderSpec
 
@@ -40,6 +51,7 @@ def message(text="answer", stop="end_turn", cls=Message, **usage_kw):
 class FakeAPI:
     def __init__(self, msg):
         self.msg, self.created, self.streamed = msg, [], []
+        self.events, self.stream_cls, self.event_type = None, MessageStream, RawMessageStreamEvent
         api = self
 
         class Raw:
@@ -55,11 +67,40 @@ class FakeAPI:
 
         class Ctx:
             def __enter__(self):
-                return SimpleNamespace(get_final_message=lambda: api.msg)
+                if api.events is not None:      # the SDK's real stream machinery over synthetic events
+                    return api.stream_cls(RawEvents(api.events, api.event_type), not_given)
+                return EmptyStream(api.msg)
 
             def __exit__(self, *a):
                 return False
         return Ctx()
+
+
+class EmptyStream:
+    """A stream that yields no events; its final message is the fake's message."""
+
+    def __init__(self, msg):
+        self.msg = msg
+
+    def __iter__(self):
+        return iter(())
+
+    def get_final_message(self):
+        return self.msg
+
+
+class RawEvents:
+    """A stand-in for the SDK's raw SSE stream: typed events, then done."""
+
+    def __init__(self, events, event_type):
+        self.events = [construct_type_unchecked(value=e, type_=event_type) for e in events]
+        self.response = SimpleNamespace(request=SimpleNamespace(headers={}))      # the beta stream reads it
+
+    def __iter__(self):
+        return iter(self.events)
+
+    def close(self):
+        pass
 
 
 @pytest.fixture
@@ -250,3 +291,101 @@ def test_input_transformations_are_surfaced_in_extra(driver):
     assert resp.extra["input_transformations"] == it
     resp, _ = run(driver, sdk(BetaMessage, [TEXT], usage=usage_json()), beta=True)
     assert "input_transformations" not in resp.extra
+
+
+# --- stream fidelity (M3a-D51) -------------------------------------------------------------------------------
+
+START = {"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": "x",
+                                              "content": [], "stop_reason": None, "stop_sequence": None,
+                                              "usage": {"input_tokens": 1, "output_tokens": 1}}}
+STOP = [{"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+         "usage": {"output_tokens": 1}}, {"type": "message_stop"}]
+SECRET = "project data that must never reach extra"
+
+
+def block_events(i, start, deltas):
+    return [{"type": "content_block_start", "index": i, "content_block": start},
+            *({"type": "content_block_delta", "index": i, "delta": d} for d in deltas),
+            {"type": "content_block_stop", "index": i}]
+
+
+def streamed(driver, events, *, beta):
+    drv, plain, betaapi = driver
+    api = betaapi if beta else plain
+    api.events = [START, *events, *STOP]
+    api.stream_cls = BetaMessageStream if beta else MessageStream
+    api.event_type = BetaRawMessageStreamEvent if beta else RawMessageStreamEvent
+    return drv.complete(BETA_ENG if beta else ENG, PROV, MSGS, temperature=None, max_tokens=STREAM_ABOVE * 2,
+                        json_mode=False)
+
+
+@pytest.mark.parametrize("beta", [False, True])
+def test_unmerged_stream_deltas_are_named_without_their_text(driver, beta):
+    events = [
+        *block_events(0, {"type": "text", "text": ""}, [{"type": "text_delta", "text": "ok"}]),
+        *block_events(1, {"type": "connector_text", "text": ""},
+                      [{"type": "text_delta", "text": SECRET}, {"type": "signature_delta", "signature": SECRET}]),
+        *block_events(2, {"type": "brand_new_block", "body": ""}, [{"type": "brand_new_delta", "body": SECRET}]),
+    ]
+    resp = streamed(driver, events, beta=beta)
+    assert resp.extra["stream_unmerged"] == [{"index": 1, "type": "connector_text"},
+                                             {"index": 2, "type": "brand_new_block"}]
+    assert SECRET not in json.dumps(resp.extra)
+
+
+@pytest.mark.parametrize("beta", [False, True])
+def test_fully_merged_stream_has_no_stream_unmerged(driver, beta):
+    events = [
+        *block_events(0, {"type": "thinking", "thinking": "", "signature": ""},
+                      [{"type": "thinking_delta", "thinking": "t"}, {"type": "signature_delta", "signature": "c2ln"}]),
+        *block_events(1, {"type": "text", "text": ""}, [{"type": "text_delta", "text": "hi"}]),
+        *block_events(2, {"type": "redacted_thinking", "data": "ZGF0YQ=="}, []),
+    ]
+    resp = streamed(driver, events, beta=beta)
+    assert resp.text == "hi" and "stream_unmerged" not in resp.extra
+
+
+def test_non_stream_path_never_sets_stream_unmerged(driver):
+    resp, _ = run(driver, sdk(Message, [CONNECTOR], usage=usage_json()))
+    assert "stream_unmerged" not in resp.extra
+
+
+BLOCK_STARTS = {
+    "text": {"type": "text", "text": ""},
+    "tool_use": {"type": "tool_use", "id": "t", "name": "f", "input": {}},
+    "server_tool_use": {"type": "server_tool_use", "id": "s", "name": "web_search", "input": {}},
+    "mcp_tool_use": {"type": "mcp_tool_use", "id": "m", "name": "f", "server_name": "srv", "input": {}},
+    "thinking": {"type": "thinking", "thinking": "", "signature": ""},
+    "compaction": {"type": "compaction", "content": None, "encrypted_content": None},
+}
+DELTAS = {
+    "text_delta": {"text": "x"},
+    "input_json_delta": {"partial_json": '{"a": 1}'},
+    "citations_delta": {"citation": {"type": "char_location", "cited_text": "c", "document_index": 0,
+                                     "document_title": None, "start_char_index": 0, "end_char_index": 1,
+                                     "file_id": None}},
+    "thinking_delta": {"thinking": "x"},
+    "signature_delta": {"signature": "c2ln"},
+    "compaction_delta": {"content": "c", "encrypted_content": "e"},
+}
+
+
+@pytest.mark.parametrize("beta, merged", [(False, _MERGED_PLAIN), (True, _MERGED_BETA)])
+def test_the_merged_table_matches_the_sdk_accumulator(beta, merged):
+    """For every (block type, delta type): the SDK changes the block exactly when the pair is in the table."""
+    acc, kw = (beta_accumulate, {"request_headers": None}) if beta else (plain_accumulate, {})
+    event_type = BetaRawMessageStreamEvent if beta else RawMessageStreamEvent
+
+    def feed(snap, bufs, ev):
+        return acc(event=construct_type_unchecked(value=ev, type_=event_type), current_snapshot=snap,
+                   json_bufs=bufs, **kw)
+
+    for btype, start in BLOCK_STARTS.items():
+        for dtype, delta in DELTAS.items():
+            bufs: dict = {}
+            snap = feed(None, bufs, START)
+            snap = feed(snap, bufs, block_events(0, start, [])[0])
+            before = snap.content[0].to_dict(mode="json", warnings=False)
+            snap = feed(snap, bufs, {"type": "content_block_delta", "index": 0, "delta": {"type": dtype, **delta}})
+            changed = snap.content[0].to_dict(mode="json", warnings=False) != before
+            assert changed == ((btype, dtype) in merged), (beta, btype, dtype)
