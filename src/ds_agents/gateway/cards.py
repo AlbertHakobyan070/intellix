@@ -45,7 +45,7 @@ STEP_GLYPH = {"ready": "⏳", "queued": "⏳", "running": "🔄", "waiting_gate"
 _SUFFIX = {"queued": " (queued)", "waiting_gate": " — waiting for you", "waiting_question": " — question for you"}
 _STEP_KINDS = {"step.ready": "ready", "step.queued": "queued", "step.started": "running", "step.retry": "running",
                "step.completed": "succeeded", "step.degraded": "degraded", "step.failed": "failed", "step.skipped": "skipped",
-               "step.cancelled": "cancelled"}
+               "step.cancelled": "cancelled", "step.slot_acquired": "running"}   # the last: M2b §8.5 (ADR-0008 §1.2)
 _WAIT_STARTS = {"gate.opened": "waiting_gate", "question.asked": "waiting_question"}
 _WAIT_ENDS = {"gate.decided": "waiting_gate", "gate.expired": "waiting_gate", "question.answered": "waiting_question",
               "question.defaulted": "waiting_question"}

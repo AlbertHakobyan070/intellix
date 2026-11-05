@@ -147,3 +147,12 @@ def test_the_t0_result_keeps_its_route_label_when_the_answer_is_cut():
     assert card.track.kind == "result" and card.reply_to_message_id == 3 and card.buttons[0][0].text == "Open in console"
     short = result_t0_card(42, run, answer="42.", route_label="local", console_url=None)
     assert short.text == "42.\n\n— local" and short.buttons == ()
+
+
+def test_a_queued_step_runs_again_once_it_has_its_slot():                 # M2b §8.5: step.slot_acquired folds to running
+    start = [{"seq": 1, "kind": "step.started", "step_id": "answer", "attempt": 1},
+             {"seq": 2, "kind": "step.queued", "step_id": "answer", "attempt": 1, "data": {"reason": "global_slot"}}]
+    queued = folded(RUN, start)
+    acquired = folded(RUN, [*start, {"seq": 3, "kind": "step.slot_acquired", "step_id": "answer", "attempt": 1}])
+    assert [c.state for _, c in queued.steps] == ["queued"]
+    assert [c.state for _, c in acquired.steps] == ["running"]

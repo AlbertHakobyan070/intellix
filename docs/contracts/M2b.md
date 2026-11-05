@@ -54,6 +54,7 @@ parameter with a default, an enum member, a kind) but never change it without an
 | M2b-D21 | The vocabularies M3a leaves to M2b. `route_hints` are D9's nine question kinds. `risk_flags` are `srm`, `leakage`, `pii`, `external_write` and `destructive` | §8.4 |
 | M2b-D22 | `cancel_step` reasons map to M3a failures: `owner`, `system` and `run_failed` → `cancelled`; `superseded`, `drained` and `rejected` → themselves. Any other reason raises `ValueError` before any I/O. Contract case 9's reason becomes `owner` | §6.4 |
 | M2b-D23 | T0 reserves fixed estimates, `llm_usd` 0.01 for classify and 0.02 for the answer, both under T0's 0.03 cap. Each is a `ponytail:` constant that M3-4's estimator replaces | §8.3 |
+| M2b-D24 | **Amendment (lead, during M2-5).** The intake step id is `intake.t0` wherever §8 names the step: `INTAKE_STEP`, the `CallSpec` `step_id`, the `FailRun` reason `abort:intake.t0:<failure>` and the aliases `art://<project>/<run>/intake.t0/<name>`. The agent stays `intake`. Reason: M1's frozen `STEP_ID` and `ALIAS` patterns need a dot, so `intake` does not validate | §8.1, §8.2, §8.3 |
 
 ## 1. What M2b consumes (Frozen)
 
@@ -509,7 +510,7 @@ drain case uses it.
   skills=(), tables=(), images=(), seed_root=M3a §4.7's formula over goal, no inputs, no criteria), params={},
   inputs=(), budgets=Budget(usd=0.03, tokens=8000, wall_s=30, tool_calls=0), policy=GatePolicy(auto_approve_max_usd=0.03),
   preregistration=None, steps=(INTAKE_STEP,))`.
-- `INTAKE_STEP = Step(id="intake", title="Classify and answer", kind="agent_task", agent="intake", resource="interactive",
+- `INTAKE_STEP = Step(id="intake.t0", title="Classify and answer", kind="agent_task", agent="intake", resource="interactive",
   budget=Budget(usd=0.03, tokens=8000, wall_s=30, tool_calls=0), retry=RetryPolicy(max_attempts=1), on_exhausted="abort",
   outputs=(ArtifactContract(name="classification", kind="spec.json", schema_id="classification.v1"),
   ArtifactContract(name="answer", kind="report.md", deliverable=True)), side_effect_max="L2")`.
@@ -520,11 +521,11 @@ drain case uses it.
 | Rows (step `intake`, latest attempt `a`) | Actions |
 |---|---|
 | no approved revision | `()` |
-| no attempt | `StartStep(step_id="intake", revision=1, attempt=1, resource="interactive", step_key=step_key(plan=rev, step_id="intake", inputs={}, image=None), inputs=(), image=None)` |
+| no attempt | `StartStep(step_id="intake.t0", revision=1, attempt=1, resource="interactive", step_key=step_key(plan=rev, step_id="intake.t0", inputs={}, image=None), inputs=(), image=None)` |
 | `a` live, ref not in `attached` | `StartStep(resume=True, …)` with `a`'s own fields |
 | `a` live, attached | `()` |
 | `a` succeeded | `CompleteRun(revision=1, status="completed", reason="answered")` |
-| `a` failed | `FailRun(revision=1, reason=f"abort:intake:{a.error.failure}", step_id="intake")` |
+| `a` failed | `FailRun(revision=1, reason=f"abort:intake.t0:{a.error.failure}", step_id="intake.t0")` |
 | `a` cancelled and the run not draining (resumed after a cancel) | `StartStep(attempt=a.attempt + 1, …)`: new call keys, so a completed call is never re-issued (M1 §9.2) |
 
 ### 8.3 The step (`IntakeProgram.run_step`)
@@ -532,7 +533,7 @@ drain case uses it.
 Calls are `CallSpec(kind="llm", side_effect="L2", retryable=(QuotaExhausted,))`, with `call_seq` 1 for
 `intake.classify` and 2 for `chat.answer`. The request is `{"role", "messages", "profile", "data_policy"}`. The thunk
 is `acomplete(role, messages, engines=<the run's snapshot, read from the CAS>, data_policy=run.data_policy,
-run_id=…, step_id="intake", observer=collector)`. The hooks are `LedgerEventHooks(ctx.ledger, collector, ctx.blobs,
+run_id=…, step_id="intake.t0", observer=collector)`. The hooks are `LedgerEventHooks(ctx.ledger, collector, ctx.blobs,
 estimate={"llm_usd": EST[role], "llm_calls": 1})`, with `EST = {"intake.classify": 0.01, "chat.answer": 0.02}` (D23).
 `IntakeProgram(*, acomplete=llm.acomplete)` takes the facade as a parameter for tests.
 
@@ -565,7 +566,7 @@ estimate={"llm_usd": EST[role], "llm_calls": 1})`, with `EST = {"intake.classify
 5. **Success.** `StepResult("succeeded", outputs=(classification, answer))`. Both outputs are put in the CAS before the
    result is returned. The `answer` blob is the answer text plus `\n\n— {route_label}`. `finish(conn, seq)` then does
    these writes, all in the driver's transaction:
-   - `registry.register` for both aliases, `art://<project>/<run>/intake/<name>`, revision 1 and the attempt;
+   - `registry.register` for both aliases, `art://<project>/<run>/intake.t0/<name>` (M2b-D24), revision 1 and the attempt;
    - `run.classified` (`Classification`), and `UPDATE core.runs SET tier = <tier>`;
    - `service.degraded` when the vault was unavailable;
    - if `request.reply_to` is set, `enqueue_tg(result_t0_card(chat_id, run_view, answer=…, route_label=…,
