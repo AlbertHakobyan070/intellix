@@ -13,6 +13,7 @@ import re
 import pytest
 from psycopg import AsyncConnection
 
+from ds_agents.budget.pg_ledger import PgLedger
 from ds_agents.engine.substrate import (
     CallInFlight,
     CallSpec,
@@ -23,6 +24,7 @@ from ds_agents.engine.substrate import (
     StepAlreadyLive,
     StepCancelled,
 )
+from ds_agents.engine.substrate_reconciler import Worker
 from ds_agents.plan import canonical
 from ds_agents.plan.ir import GateDecision
 from ds_agents.redact import scrub
@@ -278,10 +280,10 @@ async def test_8_a_driver_deposed_during_its_call_is_fenced_at_c(rh, outcome, at
 # --- 9. a cancelled attempt -----------------------------------------------------------------------------------------------------
 
 
-@xfail_on_reconciler("M2-4 implements cancel_step")
+@BOTH
 async def test_9_a_cancelled_attempt_refuses_a_call_at_a(h):
     run = await h.started_run()
-    await h.sub.cancel_step(ref(run), "owner cancelled")
+    await h.sub.cancel_step(ref(run), "owner")
     thunk = Thunk({"v": 1})
     with pytest.raises(StepCancelled) as err:
         await h.sub.durable_call(spec(run), thunk)
@@ -290,12 +292,12 @@ async def test_9_a_cancelled_attempt_refuses_a_call_at_a(h):
     assert await h.journal(spec(run).call_key) is None
 
 
-@xfail_on_reconciler("M2-4 implements cancel_step")
+@BOTH
 async def test_9_a_call_that_completes_after_its_attempt_was_cancelled_stays_recorded(h):
     run = await h.started_run()
 
     async def cancelled_in_flight():
-        await h.sub.cancel_step(ref(run), "owner cancelled")
+        await h.sub.cancel_step(ref(run), "owner")
         return {"v": 1}
 
     with pytest.raises(StepCancelled):
@@ -332,11 +334,16 @@ async def test_10_a_gate_that_times_out_returns_its_default(h, default_action, d
 # --- 11. reconcile --------------------------------------------------------------------------------------------------------------
 
 
-@xfail_on_reconciler("M2-4 implements reconcile")
+@BOTH
 async def test_11_reconcile_is_accepted(h):
     run = await h.new_run()
-    await h.sub.reconcile(run)
-    assert h.sub.reconciled == (run,)
+    if h.kind == "fake":
+        await h.sub.reconcile(run)
+        assert h.sub.reconciled == (run,)
+        return
+    worker = Worker(h.sub, program=None, ledger=PgLedger())     # attached, not run: reconcile only kicks it (M2b-D3)
+    assert await h.sub.reconcile(run) is None
+    assert worker.kicks == [(run, None)]
 
 
 # --- 12. no L3 or L4 effect -----------------------------------------------------------------------------------------------------
@@ -537,7 +544,7 @@ async def test_18_a_status_outside_the_two_raises_value_error_before_anything_is
         with pytest.raises(ValueError, match=re.escape(f"{status!r} is not one of ('running', 'waiting_gate')")):
             await h.sub.start_step(run, 1, STEP, attempt, "batch", STEP_KEY, status=status)
     assert await h.attempts(run) == [ref(run)]    # no row
-    assert [kind for kind, _ in await h.events(run)] == ["step.started"]   # no event: no step.started, no run.fenced
+    assert [k for k, _ in await h.events(run) if k != "run.claimed"] == ["step.started"]   # no step.started, no run.fenced
 
 
 # --- §9.2: one issue at a time --------------------------------------------------------------------------------------------------
