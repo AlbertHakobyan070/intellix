@@ -51,6 +51,7 @@ class DriverResponse:
     headers: dict          # retry-after, rate-limit headers, request ids
     raw: Any
     extra: dict = field(default_factory=dict)   # provider-specific facts worth recording (sources, request id)
+    content: list[dict] | None = None   # the API's content blocks, JSON-safe and in API order; None for drivers without blocks
 
 
 class Driver(Protocol):

@@ -71,6 +71,21 @@ def _kept(headers: Any) -> dict:
     return {k: v for k, v in headers.items() if k in _KEPT_HEADERS or k.startswith(_KEPT_PREFIXES)}
 
 
+_DROPPED_BEFORE_FALLBACK = frozenset({"thinking", "redacted_thinking", "connector_text", "tool_use"})
+
+
+def _echo(blocks: list[dict]) -> list[dict]:
+    """The fallback echo rule: before the last ``fallback`` block, drop the declined model's thinking,
+    ``connector_text``, client ``tool_use`` and any ``server_tool_use`` whose result is not also before it."""
+    last = max((i for i, b in enumerate(blocks) if b.get("type") == "fallback"), default=None)
+    if last is None:
+        return blocks
+    answered = {b["tool_use_id"] for b in blocks[:last] if "tool_use_id" in b}
+    return [b for i, b in enumerate(blocks)
+            if i >= last or not (b.get("type") in _DROPPED_BEFORE_FALLBACK
+                                 or (b.get("type") == "server_tool_use" and b.get("id") not in answered))]
+
+
 class AnthropicDriver:
     def __init__(self) -> None:
         self._clients: dict[tuple[str, str], anthropic.Anthropic] = {}
@@ -148,6 +163,9 @@ class AnthropicDriver:
         extra: dict = {}
         if switches:
             extra["fallback_switches"] = switches
+        transformed = message.to_dict(mode="json", warnings=False).get("input_transformations")
+        if transformed:
+            extra["input_transformations"] = transformed
         request_id = (headers.get("request-id") if headers else None) or getattr(message, "_request_id", None)
         if request_id:
             extra["request_id"] = request_id
@@ -164,4 +182,5 @@ class AnthropicDriver:
                         cache_write=getattr(u, "cache_creation_input_tokens", 0) or 0),
             headers=_kept(headers),
             raw=message,
-            extra=extra)
+            extra=extra,
+            content=_echo([b.to_dict(mode="json", warnings=False) for b in blocks]))
