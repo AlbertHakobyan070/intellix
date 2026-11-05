@@ -13,6 +13,7 @@ dependencies = [
     "anthropic>=1,<2",
     # the system of record (M1): async psycopg with its pool; the binary wheel bundles libpq
     "psycopg[binary,pool]>=3.3,<4",
+    "pyyaml>=6,<7",
     # the Telegram gateway (M2a): core only, no extras (docs/contracts/M2a.md §2)
     "python-telegram-bot>=22.8,<23",
 ]
@@ -22,7 +23,6 @@ dev = [
     "pytest>=8.2",
     "pytest-asyncio>=0.23",
     "ruff>=0.17,<0.18",
-    "pyyaml>=6,<7",
     "aiohttp>=3.14,<4",
     "hypothesis>=6.170,<7",
 ]

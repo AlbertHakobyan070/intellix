@@ -1,0 +1,795 @@
+{
+  "source": "docs/contracts/M3a.md section 2.7 and section 9. Each table is inline CSV text with LF line ends (the normalised form); `digest` is sha256 of that text. Each case gives the nested inputs and the exact record that skills/_shared/decision_table.py returns for them (it was run as DecisionTable.from_text(text, name=key, digest=digest)); the winners, alternatives and missing inputs were also worked out by hand. `invalid` texts give the issues of the contract: code, the file line where the CSV record starts (the header is line 1), and a fragment of the message, which is the reference's own wording.",
+  "tables": [
+    {
+      "key": "selector.csv",
+      "pack": "demo.picking",
+      "path": "skills/demo.picking/tables/selector.csv",
+      "text": "rule_id,profile.kind,profile.n,profile.groups,profile.paired,profile.dist,out.test,out.tie,out.options,why_not,source,notes\ntiny,numeric,<5,*,*,*,exact_test,false,*,too few rows for an asymptotic test,ref:exact,small samples\npaired_normal,numeric,>=5,2,true,normal,paired_t,false,*,needs paired normal data,ref:t,\npaired_other,numeric,>=5,2,true,!{normal},wilcoxon_signed_rank,false,*,paired but not normal,ref:w,\ntwo_groups,numeric,\"[5,200)\",2,false,\"{normal,lognormal}\",welch_t,true,\"{welch_t,mann_whitney}\",two defensible tests,ref:welch,a tie row\nmany_groups,numeric,>=5,>2,*,*,anova,false,*,more than two groups,ref:anova,\nbig,numeric,>=200,*,*,*,z_test,false,*,a large sample,ref:z,\ncounts,\"{ordinal,nominal}\",*,*,*,*,chi_square,false,*,counts of categories,ref:chi2,\nunknown_kind,null,*,*,*,*,ask_owner,false,*,the kind of the variable is not known,ref:ask,\ndefault,*,*,*,*,*,fallback,false,*,nothing else matched,ref:default,\n",
+      "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+      "conditions": [
+        "profile.kind",
+        "profile.n",
+        "profile.groups",
+        "profile.paired",
+        "profile.dist"
+      ],
+      "outputs": [
+        "test",
+        "tie",
+        "options"
+      ],
+      "cases": [
+        {
+          "name": "a few rows",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": 3
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "tiny",
+            "selected": {
+              "test": "exact_test",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#tiny",
+            "why_not": "too few rows for an asymptotic test",
+            "source": "ref:exact",
+            "tie": false,
+            "options": [],
+            "missing_inputs": [
+              "profile.groups",
+              "profile.paired",
+              "profile.dist"
+            ]
+          }
+        },
+        {
+          "name": "paired and normal",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": 30,
+              "groups": 2,
+              "paired": true,
+              "dist": "normal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "paired_normal",
+            "selected": {
+              "test": "paired_t",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#paired_normal",
+            "why_not": "needs paired normal data",
+            "source": "ref:t",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "paired and not normal",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": 30,
+              "groups": 2,
+              "paired": true,
+              "dist": "lognormal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "paired_other",
+            "selected": {
+              "test": "wilcoxon_signed_rank",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#paired_other",
+            "why_not": "paired but not normal",
+            "source": "ref:w",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "two groups is a tie",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": 50,
+              "groups": 2,
+              "paired": false,
+              "dist": "normal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "two_groups",
+            "selected": {
+              "test": "welch_t",
+              "tie": "true",
+              "options": "{welch_t,mann_whitney}"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#two_groups",
+            "why_not": "two defensible tests",
+            "source": "ref:welch",
+            "tie": true,
+            "options": [
+              "welch_t",
+              "mann_whitney"
+            ],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "200 rows leave the range",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": 200,
+              "groups": 2,
+              "paired": false,
+              "dist": "normal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "big",
+            "selected": {
+              "test": "z_test",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#big",
+            "why_not": "a large sample",
+            "source": "ref:z",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "equality has a tolerance, order has none",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": 5,
+              "groups": 2.0000000001,
+              "paired": false,
+              "dist": "lognormal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "two_groups",
+            "selected": {
+              "test": "welch_t",
+              "tie": "true",
+              "options": "{welch_t,mann_whitney}"
+            },
+            "alternatives": [
+              {
+                "rule_id": "many_groups",
+                "test": "anova",
+                "tie": "false",
+                "options": "*"
+              },
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#two_groups",
+            "why_not": "two defensible tests",
+            "source": "ref:welch",
+            "tie": true,
+            "options": [
+              "welch_t",
+              "mann_whitney"
+            ],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "more than two groups",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": 12,
+              "groups": 4,
+              "paired": false,
+              "dist": "normal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "many_groups",
+            "selected": {
+              "test": "anova",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#many_groups",
+            "why_not": "more than two groups",
+            "source": "ref:anova",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "a set of kinds",
+          "inputs": {
+            "profile": {
+              "kind": "ordinal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "counts",
+            "selected": {
+              "test": "chi_square",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#counts",
+            "why_not": "counts of categories",
+            "source": "ref:chi2",
+            "tie": false,
+            "options": [],
+            "missing_inputs": [
+              "profile.n",
+              "profile.groups",
+              "profile.paired",
+              "profile.dist"
+            ]
+          }
+        },
+        {
+          "name": "a null kind is present",
+          "inputs": {
+            "profile": {
+              "kind": null
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "unknown_kind",
+            "selected": {
+              "test": "ask_owner",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "test": "fallback",
+                "tie": "false",
+                "options": "*"
+              }
+            ],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#unknown_kind",
+            "why_not": "the kind of the variable is not known",
+            "source": "ref:ask",
+            "tie": false,
+            "options": [],
+            "missing_inputs": [
+              "profile.n",
+              "profile.groups",
+              "profile.paired",
+              "profile.dist"
+            ]
+          }
+        },
+        {
+          "name": "nothing is known",
+          "inputs": {},
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "default",
+            "selected": {
+              "test": "fallback",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#default",
+            "why_not": "nothing else matched",
+            "source": "ref:default",
+            "tie": false,
+            "options": [],
+            "missing_inputs": [
+              "profile.kind",
+              "profile.n",
+              "profile.groups",
+              "profile.paired",
+              "profile.dist"
+            ]
+          }
+        },
+        {
+          "name": "a string is not a number",
+          "inputs": {
+            "profile": {
+              "kind": "numeric",
+              "n": "12",
+              "groups": 2,
+              "paired": false,
+              "dist": "normal"
+            }
+          },
+          "record": {
+            "table": "selector.csv",
+            "digest": "cb6508265c1ae8cb91fa756a377055cc693a0bb9151187c4c4f5e55329f5bd22",
+            "rule_id": "default",
+            "selected": {
+              "test": "fallback",
+              "tie": "false",
+              "options": "*"
+            },
+            "alternatives": [],
+            "rule_or_rationale": "table:selector.csv@cb6508265c1a#default",
+            "why_not": "nothing else matched",
+            "source": "ref:default",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        }
+      ]
+    },
+    {
+      "key": "splits.csv",
+      "pack": "demo.splits",
+      "path": "skills/demo.splits/tables/splits.csv",
+      "text": "rule_id,data.has_time,data.groups,data.n_rows,data.drift,out.scheme,out.folds,why_not,source\ntemporal,true,*,*,*,time_series_split,5,rows are ordered in time and a shuffle would leak,ref:ts\nunknown_time,null,*,*,*,ask_owner,-,it is not known whether time matters,ref:ask\ngrouped_big,*,!=false,>1000,*,group_kfold,5,rows of one group must stay together,ref:gkf\ngrouped_small,*,!=false,<=1000,*,leave_one_group_out,-,few rows per group,ref:logo\nmild_drift,*,*,*,\"(0.1,0.5]\",blocked_kfold,4,mild drift needs blocked folds,ref:blocked\nstrong_drift,*,*,*,>0.5,holdout_latest,1,strong drift: test on the latest rows,ref:latest\nno_drift,*,*,*,\"[-inf,0.1]\",stratified_kfold,5,no drift: random folds are fine,ref:skf\ndefault,*,*,*,*,stratified_kfold,5,the usual choice,ref:default\n",
+      "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+      "conditions": [
+        "data.has_time",
+        "data.groups",
+        "data.n_rows",
+        "data.drift"
+      ],
+      "outputs": [
+        "scheme",
+        "folds"
+      ],
+      "cases": [
+        {
+          "name": "nothing is known",
+          "inputs": {},
+          "record": {
+            "table": "splits.csv",
+            "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+            "rule_id": "default",
+            "selected": {
+              "scheme": "stratified_kfold",
+              "folds": "5"
+            },
+            "alternatives": [],
+            "rule_or_rationale": "table:splits.csv@d8df32cc4ed5#default",
+            "why_not": "the usual choice",
+            "source": "ref:default",
+            "tie": false,
+            "options": [],
+            "missing_inputs": [
+              "data.has_time",
+              "data.groups",
+              "data.n_rows",
+              "data.drift"
+            ]
+          }
+        },
+        {
+          "name": "time first",
+          "inputs": {
+            "data": {
+              "has_time": true
+            }
+          },
+          "record": {
+            "table": "splits.csv",
+            "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+            "rule_id": "temporal",
+            "selected": {
+              "scheme": "time_series_split",
+              "folds": "5"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              }
+            ],
+            "rule_or_rationale": "table:splits.csv@d8df32cc4ed5#temporal",
+            "why_not": "rows are ordered in time and a shuffle would leak",
+            "source": "ref:ts",
+            "tie": false,
+            "options": [],
+            "missing_inputs": [
+              "data.groups",
+              "data.n_rows",
+              "data.drift"
+            ]
+          }
+        },
+        {
+          "name": "null is not true and not missing",
+          "inputs": {
+            "data": {
+              "has_time": null,
+              "groups": false,
+              "n_rows": 10,
+              "drift": 0
+            }
+          },
+          "record": {
+            "table": "splits.csv",
+            "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+            "rule_id": "unknown_time",
+            "selected": {
+              "scheme": "ask_owner",
+              "folds": "-"
+            },
+            "alternatives": [
+              {
+                "rule_id": "no_drift",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              },
+              {
+                "rule_id": "default",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              }
+            ],
+            "rule_or_rationale": "table:splits.csv@d8df32cc4ed5#unknown_time",
+            "why_not": "it is not known whether time matters",
+            "source": "ref:ask",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "a group column that is not false",
+          "inputs": {
+            "data": {
+              "has_time": false,
+              "groups": "g1",
+              "n_rows": 5000,
+              "drift": 0.3
+            }
+          },
+          "record": {
+            "table": "splits.csv",
+            "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+            "rule_id": "grouped_big",
+            "selected": {
+              "scheme": "group_kfold",
+              "folds": "5"
+            },
+            "alternatives": [
+              {
+                "rule_id": "mild_drift",
+                "scheme": "blocked_kfold",
+                "folds": "4"
+              },
+              {
+                "rule_id": "default",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              }
+            ],
+            "rule_or_rationale": "table:splits.csv@d8df32cc4ed5#grouped_big",
+            "why_not": "rows of one group must stay together",
+            "source": "ref:gkf",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "a bound that is included",
+          "inputs": {
+            "data": {
+              "has_time": false,
+              "groups": false,
+              "n_rows": 50,
+              "drift": 0.5
+            }
+          },
+          "record": {
+            "table": "splits.csv",
+            "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+            "rule_id": "mild_drift",
+            "selected": {
+              "scheme": "blocked_kfold",
+              "folds": "4"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              }
+            ],
+            "rule_or_rationale": "table:splits.csv@d8df32cc4ed5#mild_drift",
+            "why_not": "mild drift needs blocked folds",
+            "source": "ref:blocked",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "a bound that is excluded",
+          "inputs": {
+            "data": {
+              "has_time": false,
+              "groups": false,
+              "n_rows": 50,
+              "drift": 0.7
+            }
+          },
+          "record": {
+            "table": "splits.csv",
+            "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+            "rule_id": "strong_drift",
+            "selected": {
+              "scheme": "holdout_latest",
+              "folds": "1"
+            },
+            "alternatives": [
+              {
+                "rule_id": "default",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              }
+            ],
+            "rule_or_rationale": "table:splits.csv@d8df32cc4ed5#strong_drift",
+            "why_not": "strong drift: test on the latest rows",
+            "source": "ref:latest",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        },
+        {
+          "name": "both bounds at the edge",
+          "inputs": {
+            "data": {
+              "has_time": false,
+              "groups": true,
+              "n_rows": 1000,
+              "drift": 0.1
+            }
+          },
+          "record": {
+            "table": "splits.csv",
+            "digest": "d8df32cc4ed5c97a6d62566b01df54ed44168c932f591a08631e1a120a60aff2",
+            "rule_id": "grouped_small",
+            "selected": {
+              "scheme": "leave_one_group_out",
+              "folds": "-"
+            },
+            "alternatives": [
+              {
+                "rule_id": "no_drift",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              },
+              {
+                "rule_id": "default",
+                "scheme": "stratified_kfold",
+                "folds": "5"
+              }
+            ],
+            "rule_or_rationale": "table:splits.csv@d8df32cc4ed5#grouped_small",
+            "why_not": "few rows per group",
+            "source": "ref:logo",
+            "tie": false,
+            "options": [],
+            "missing_inputs": []
+          }
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no default row",
+      "text": "rule_id,x.a,x.b,out.t,why_not,source\nfirst,1,2,t1,because,ref\nsecond,2,3,t2,because,ref\n",
+      "issues": [
+        {
+          "code": "L010",
+          "line": 3,
+          "contains": "the last row must be rule_id=default (got 'second')"
+        }
+      ]
+    },
+    {
+      "name": "the default row is not all wildcards",
+      "text": "rule_id,x.a,x.b,out.t,why_not,source\nfirst,1,2,t1,because,ref\ndefault,2,*,t2,because,ref\n",
+      "issues": [
+        {
+          "code": "L010",
+          "line": 3,
+          "contains": "the default row must be all wildcards"
+        }
+      ]
+    },
+    {
+      "name": "a wildcard row before the end",
+      "text": "rule_id,x.a,x.b,out.t,why_not,source\nanything,*,*,t1,because,ref\ndefault,*,*,t2,because,ref\n",
+      "issues": [
+        {
+          "code": "L010",
+          "line": 2,
+          "contains": "all wildcards but not the default row"
+        }
+      ]
+    },
+    {
+      "name": "a row with the wrong number of cells",
+      "text": "rule_id,x.a,x.b,out.t,why_not,source\nfirst,1,2,t1,because\ndefault,*,*,t2,because,ref\n",
+      "issues": [
+        {
+          "code": "L010",
+          "line": 2,
+          "contains": "row 1: 5 cells, header has 6"
+        }
+      ]
+    },
+    {
+      "name": "a tie row without two options",
+      "text": "rule_id,x.a,x.b,out.t,out.tie,out.options,why_not,source\nfirst,1,2,t1,true,{only},because,ref\ndefault,*,*,t2,false,*,because,ref\n",
+      "issues": [
+        {
+          "code": "L010",
+          "line": 2,
+          "contains": "a tie row needs out.options"
+        }
+      ]
+    },
+    {
+      "name": "a missing column is reported at the header and at each row",
+      "text": "rule_id,x.a,x.b,out.t,source\nfirst,1,2,t1,ref\ndefault,*,*,t2,ref\n",
+      "issues": [
+        {
+          "code": "L010",
+          "line": 1,
+          "contains": "missing required column why_not"
+        },
+        {
+          "code": "L010",
+          "line": 2,
+          "contains": "why_not is empty"
+        },
+        {
+          "code": "L010",
+          "line": 3,
+          "contains": "why_not is empty"
+        }
+      ]
+    },
+    {
+      "name": "two cells that do not parse",
+      "text": "rule_id,x.a,x.b,out.t,why_not,source\nfirst,\"{}\",ok,t1,because,ref\nsecond,\"[5,1]\",ok,t2,because,ref\ndefault,*,*,t3,because,ref\n",
+      "issues": [
+        {
+          "code": "L011",
+          "line": 2,
+          "contains": "empty set"
+        },
+        {
+          "code": "L011",
+          "line": 3,
+          "contains": "range lower bound above upper bound"
+        }
+      ]
+    },
+    {
+      "name": "blank lines and a quoted newline keep the file lines",
+      "text": "rule_id,x.a,x.b,out.t,why_not,source\n\nfirst,1,2,t1,\"line one\nline two\",ref\n\nsecond,\"(3,2)\",ok,t2,because,ref\ndefault,*,*,t3,because,ref\n",
+      "issues": [
+        {
+          "code": "L011",
+          "line": 6,
+          "contains": "range lower bound above upper bound"
+        }
+      ]
+    },
+    {
+      "name": "an empty file",
+      "text": "",
+      "issues": [
+        {
+          "code": "L010",
+          "line": 1,
+          "contains": "empty table"
+        }
+      ]
+    }
+  ]
+}

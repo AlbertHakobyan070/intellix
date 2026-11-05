@@ -1,0 +1,795 @@
+{
+  "$defs": {
+    "AskOwner": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "default": {
+          "const": "abort",
+          "default": "abort",
+          "title": "Default",
+          "type": "string"
+        },
+        "failure": {
+          "enum": [
+            "transient",
+            "acceptance_failed",
+            "timeout",
+            "oom",
+            "budget",
+            "error",
+            "drained",
+            "superseded",
+            "cancelled",
+            "rejected"
+          ],
+          "title": "Failure",
+          "type": "string"
+        },
+        "kind": {
+          "const": "ask_owner",
+          "default": "ask_owner",
+          "title": "Kind",
+          "type": "string"
+        },
+        "options": {
+          "default": [
+            "retry",
+            "skip",
+            "abort"
+          ],
+          "items": {
+            "enum": [
+              "retry",
+              "skip",
+              "abort"
+            ],
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "prompt": {
+          "title": "Prompt",
+          "type": "string"
+        },
+        "question_id": {
+          "title": "Question Id",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "step_id",
+        "revision",
+        "attempt",
+        "failure",
+        "prompt"
+      ],
+      "title": "AskOwner",
+      "type": "object"
+    },
+    "CancelAttempt": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "cancel_attempt",
+          "default": "cancel_attempt",
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "superseded",
+            "drained",
+            "run_failed"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "revision",
+        "attempt",
+        "reason"
+      ],
+      "title": "CancelAttempt",
+      "type": "object"
+    },
+    "CompleteRun": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "complete_run",
+          "default": "complete_run",
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "resumable": {
+          "default": false,
+          "title": "Resumable",
+          "type": "boolean"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision",
+        "status",
+        "reason"
+      ],
+      "title": "CompleteRun",
+      "type": "object"
+    },
+    "ExpireGate": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "approve",
+            "reject"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "gate_id": {
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "kind": {
+          "const": "expire_gate",
+          "default": "expire_gate",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate_id",
+        "action"
+      ],
+      "title": "ExpireGate",
+      "type": "object"
+    },
+    "FailRun": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "fail_run",
+          "default": "fail_run",
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step Id"
+        }
+      },
+      "required": [
+        "revision",
+        "reason"
+      ],
+      "title": "FailRun",
+      "type": "object"
+    },
+    "LockPreregistration": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "lock_preregistration",
+          "default": "lock_preregistration",
+          "title": "Kind",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision",
+        "step_id"
+      ],
+      "title": "LockPreregistration",
+      "type": "object"
+    },
+    "MarkDegraded": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "degradation": {
+          "title": "Degradation",
+          "type": "string"
+        },
+        "failed_attempt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Failed Attempt"
+        },
+        "kind": {
+          "const": "mark_degraded",
+          "default": "mark_degraded",
+          "title": "Kind",
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "interactive",
+            "batch",
+            "gpu",
+            "argus"
+          ],
+          "title": "Resource",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "step_key": {
+          "title": "Step Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "revision",
+        "attempt",
+        "resource",
+        "step_key",
+        "failed_attempt",
+        "degradation"
+      ],
+      "title": "MarkDegraded",
+      "type": "object"
+    },
+    "MarkSkipped": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "mark_skipped",
+          "default": "mark_skipped",
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "interactive",
+            "batch",
+            "gpu",
+            "argus"
+          ],
+          "title": "Resource",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "step_key": {
+          "title": "Step Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "revision",
+        "attempt",
+        "resource",
+        "step_key",
+        "reason"
+      ],
+      "title": "MarkSkipped",
+      "type": "object"
+    },
+    "MarkSucceeded": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "mark_succeeded",
+          "default": "mark_succeeded",
+          "title": "Kind",
+          "type": "string"
+        },
+        "outputs": {
+          "items": {
+            "$ref": "#/$defs/OutputRef"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "resource": {
+          "enum": [
+            "interactive",
+            "batch",
+            "gpu",
+            "argus"
+          ],
+          "title": "Resource",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "step_key": {
+          "title": "Step Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "revision",
+        "attempt",
+        "resource",
+        "step_key",
+        "source_ref",
+        "outputs"
+      ],
+      "title": "MarkSucceeded",
+      "type": "object"
+    },
+    "OpenGate": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attempt"
+        },
+        "default_action": {
+          "enum": [
+            "approve",
+            "reject"
+          ],
+          "title": "Default Action",
+          "type": "string"
+        },
+        "gate_id": {
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "gate_kind": {
+          "enum": [
+            "plan",
+            "report",
+            "phase",
+            "approve_l2",
+            "approve_l3",
+            "confirm_l4",
+            "review",
+            "deviation",
+            "method_choice",
+            "argus_plan"
+          ],
+          "title": "Gate Kind",
+          "type": "string"
+        },
+        "kind": {
+          "const": "open_gate",
+          "default": "open_gate",
+          "title": "Kind",
+          "type": "string"
+        },
+        "prompt": {
+          "title": "Prompt",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Id"
+        },
+        "timeout_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Timeout S"
+        },
+        "when": {
+          "enum": [
+            "before",
+            "after",
+            "run"
+          ],
+          "title": "When",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate_id",
+        "gate_kind",
+        "step_id",
+        "revision",
+        "attempt",
+        "when",
+        "default_action",
+        "timeout_s",
+        "prompt"
+      ],
+      "title": "OpenGate",
+      "type": "object"
+    },
+    "OutputRef": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "title": "OutputRef",
+      "type": "object"
+    },
+    "ReadyStep": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "ready_step",
+          "default": "ready_step",
+          "title": "Kind",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "revision",
+        "attempt"
+      ],
+      "title": "ReadyStep",
+      "type": "object"
+    },
+    "ReplanFailure": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "failure": {
+          "enum": [
+            "transient",
+            "acceptance_failed",
+            "timeout",
+            "oom",
+            "budget",
+            "error",
+            "drained",
+            "superseded",
+            "cancelled",
+            "rejected"
+          ],
+          "title": "Failure",
+          "type": "string"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "attempt",
+        "failure"
+      ],
+      "title": "ReplanFailure",
+      "type": "object"
+    },
+    "RequestReplan": {
+      "additionalProperties": false,
+      "properties": {
+        "failures": {
+          "items": {
+            "$ref": "#/$defs/ReplanFailure"
+          },
+          "minItems": 1,
+          "title": "Failures",
+          "type": "array"
+        },
+        "kind": {
+          "const": "request_replan",
+          "default": "request_replan",
+          "title": "Kind",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "failures"
+      ],
+      "title": "RequestReplan",
+      "type": "object"
+    },
+    "StartStep": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "fresh_context": {
+          "default": true,
+          "title": "Fresh Context",
+          "type": "boolean"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image"
+        },
+        "inputs": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
+        "kind": {
+          "const": "start_step",
+          "default": "start_step",
+          "title": "Kind",
+          "type": "string"
+        },
+        "larger_profile": {
+          "default": false,
+          "title": "Larger Profile",
+          "type": "boolean"
+        },
+        "resource": {
+          "enum": [
+            "interactive",
+            "batch",
+            "gpu",
+            "argus"
+          ],
+          "title": "Resource",
+          "type": "string"
+        },
+        "resume": {
+          "default": false,
+          "title": "Resume",
+          "type": "boolean"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "step_key": {
+          "title": "Step Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "revision",
+        "attempt",
+        "resource",
+        "step_key",
+        "inputs",
+        "image"
+      ],
+      "title": "StartStep",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "ask_owner": "#/$defs/AskOwner",
+      "cancel_attempt": "#/$defs/CancelAttempt",
+      "complete_run": "#/$defs/CompleteRun",
+      "expire_gate": "#/$defs/ExpireGate",
+      "fail_run": "#/$defs/FailRun",
+      "lock_preregistration": "#/$defs/LockPreregistration",
+      "mark_degraded": "#/$defs/MarkDegraded",
+      "mark_skipped": "#/$defs/MarkSkipped",
+      "mark_succeeded": "#/$defs/MarkSucceeded",
+      "open_gate": "#/$defs/OpenGate",
+      "ready_step": "#/$defs/ReadyStep",
+      "request_replan": "#/$defs/RequestReplan",
+      "start_step": "#/$defs/StartStep"
+    },
+    "propertyName": "kind"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/StartStep"
+    },
+    {
+      "$ref": "#/$defs/CancelAttempt"
+    },
+    {
+      "$ref": "#/$defs/OpenGate"
+    },
+    {
+      "$ref": "#/$defs/ExpireGate"
+    },
+    {
+      "$ref": "#/$defs/MarkSucceeded"
+    },
+    {
+      "$ref": "#/$defs/MarkSkipped"
+    },
+    {
+      "$ref": "#/$defs/MarkDegraded"
+    },
+    {
+      "$ref": "#/$defs/RequestReplan"
+    },
+    {
+      "$ref": "#/$defs/AskOwner"
+    },
+    {
+      "$ref": "#/$defs/LockPreregistration"
+    },
+    {
+      "$ref": "#/$defs/ReadyStep"
+    },
+    {
+      "$ref": "#/$defs/CompleteRun"
+    },
+    {
+      "$ref": "#/$defs/FailRun"
+    }
+  ]
+}

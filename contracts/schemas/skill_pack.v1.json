@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "Provides": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "rubrics": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Rubrics",
+          "type": "array"
+        },
+        "tables": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Tables",
+          "type": "array"
+        },
+        "templates": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Templates",
+          "type": "array"
+        }
+      },
+      "title": "Provides",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "applies_when": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Applies When"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "desk": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Desk"
+    },
+    "loads_for": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Loads For",
+      "type": "array"
+    },
+    "name": {
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "title": "Name",
+      "type": "string"
+    },
+    "provides": {
+      "$ref": "#/$defs/Provides"
+    },
+    "version": {
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "version",
+    "description",
+    "provides"
+  ],
+  "title": "PackSpec",
+  "type": "object"
+}

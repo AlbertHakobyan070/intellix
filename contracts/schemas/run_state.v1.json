@@ -1,0 +1,692 @@
+{
+  "$defs": {
+    "Attempt": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "degradation": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Degradation"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "enum": [
+                "transient",
+                "acceptance_failed",
+                "timeout",
+                "oom",
+                "budget",
+                "error",
+                "drained",
+                "superseded",
+                "cancelled",
+                "rejected"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failure"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutputRef"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "resource": {
+          "enum": [
+            "interactive",
+            "batch",
+            "gpu",
+            "argus"
+          ],
+          "title": "Resource",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "running",
+            "waiting_gate",
+            "succeeded",
+            "degraded",
+            "failed",
+            "skipped",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "step_key": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Step Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision",
+        "attempt",
+        "status",
+        "step_key",
+        "resource"
+      ],
+      "title": "Attempt",
+      "type": "object"
+    },
+    "Fact": {
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "title": "Output",
+          "type": "string"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Json"
+        }
+      },
+      "required": [
+        "step_id",
+        "output",
+        "value"
+      ],
+      "title": "Fact",
+      "type": "object"
+    },
+    "GateDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "approve",
+            "edit",
+            "reject",
+            "choose"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "changes": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/Json"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Changes"
+        },
+        "decided_by": {
+          "pattern": "^(owner:[0-9]+|auto:[a-z0-9_.-]+|timeout)$",
+          "title": "Decided By",
+          "type": "string"
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feedback"
+        },
+        "gate_id": {
+          "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "option": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Option"
+        },
+        "payload_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Payload Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "gate_id",
+        "action",
+        "decided_by",
+        "payload_sha256"
+      ],
+      "title": "GateDecision",
+      "type": "object"
+    },
+    "GateState": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deadline At"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GateDecision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gate_id": {
+          "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "plan",
+            "report",
+            "phase",
+            "approve_l2",
+            "approve_l3",
+            "confirm_l4",
+            "review",
+            "deviation",
+            "method_choice",
+            "argus_plan"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "approved",
+            "edited",
+            "rejected",
+            "expired",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Id"
+        }
+      },
+      "required": [
+        "gate_id",
+        "kind",
+        "step_id",
+        "status",
+        "deadline_at"
+      ],
+      "title": "GateState",
+      "type": "object"
+    },
+    "Hypothesis": {
+      "additionalProperties": false,
+      "properties": {
+        "alpha": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alpha"
+        },
+        "claim": {
+          "title": "Claim",
+          "type": "string"
+        },
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^H[0-9]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "sided": {
+          "default": "two",
+          "enum": [
+            "two",
+            "one_greater",
+            "one_less"
+          ],
+          "title": "Sided",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "claim",
+        "family"
+      ],
+      "title": "Hypothesis",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "MemoEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "outputs": {
+          "items": {
+            "$ref": "#/$defs/OutputRef"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "source_ref": {
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "step_key": {
+          "title": "Step Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_key",
+        "source_ref",
+        "outputs"
+      ],
+      "title": "MemoEntry",
+      "type": "object"
+    },
+    "OutputRef": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "title": "OutputRef",
+      "type": "object"
+    },
+    "Preregistration": {
+      "additionalProperties": false,
+      "properties": {
+        "alpha": {
+          "default": 0.05,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "baselines": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Baselines",
+          "type": "array"
+        },
+        "cv_scheme": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cv Scheme"
+        },
+        "exploratory_allowed": {
+          "default": true,
+          "title": "Exploratory Allowed",
+          "type": "boolean"
+        },
+        "guardrails": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Guardrails",
+          "type": "array"
+        },
+        "holdout_fingerprint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holdout Fingerprint"
+        },
+        "hypotheses": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Hypothesis"
+          },
+          "title": "Hypotheses",
+          "type": "array"
+        },
+        "locked": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "default": {},
+          "title": "Locked",
+          "type": "object"
+        },
+        "multiplicity": {
+          "default": "holm",
+          "enum": [
+            "none",
+            "holm",
+            "hochberg",
+            "bonferroni",
+            "benjamini_hochberg",
+            "benjamini_yekutieli"
+          ],
+          "title": "Multiplicity",
+          "type": "string"
+        },
+        "outcome_blind_profile": {
+          "default": true,
+          "title": "Outcome Blind Profile",
+          "type": "boolean"
+        },
+        "primary_metric": {
+          "title": "Primary Metric",
+          "type": "string"
+        },
+        "stop_rule": {
+          "default": "fixed_horizon",
+          "enum": [
+            "fixed_horizon",
+            "sequential_msprt",
+            "bayesian_expected_loss"
+          ],
+          "title": "Stop Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "primary_metric"
+      ],
+      "title": "Preregistration",
+      "type": "object"
+    },
+    "QuestionState": {
+      "additionalProperties": false,
+      "properties": {
+        "option": {
+          "anyOf": [
+            {
+              "enum": [
+                "retry",
+                "skip",
+                "abort"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Option"
+        },
+        "question_id": {
+          "pattern": "^q_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "answered",
+            "defaulted",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "status"
+      ],
+      "title": "QuestionState",
+      "type": "object"
+    },
+    "StepState": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "items": {
+            "$ref": "#/$defs/Attempt"
+          },
+          "minItems": 1,
+          "title": "Attempts",
+          "type": "array"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "attempts"
+      ],
+      "title": "StepState",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attached": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Attached",
+      "type": "array"
+    },
+    "budget_left": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Budget Left",
+      "type": "object"
+    },
+    "draining": {
+      "default": false,
+      "title": "Draining",
+      "type": "boolean"
+    },
+    "facts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Fact"
+      },
+      "title": "Facts",
+      "type": "array"
+    },
+    "gates": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/GateState"
+      },
+      "title": "Gates",
+      "type": "array"
+    },
+    "locked": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Preregistration"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "memo": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/MemoEntry"
+      },
+      "title": "Memo",
+      "type": "array"
+    },
+    "now": {
+      "format": "date-time",
+      "title": "Now",
+      "type": "string"
+    },
+    "questions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/QuestionState"
+      },
+      "title": "Questions",
+      "type": "array"
+    },
+    "replan_pending": {
+      "default": false,
+      "title": "Replan Pending",
+      "type": "boolean"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "steps": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/StepState"
+      },
+      "title": "Steps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "run_id",
+    "revision",
+    "now",
+    "budget_left"
+  ],
+  "title": "RunState",
+  "type": "object"
+}
