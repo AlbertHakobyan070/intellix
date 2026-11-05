@@ -1263,3 +1263,43 @@ is open for every entry.
   says so. Before this, the helper kept any first entry, so a test or simulation that seeded an ancestor's entry
   reused the ancestor's outputs. **Reverse:** keep any first entry, and say that the helper does not follow the
   nearest-run rule.
+
+## Decisions after M3-1's review
+
+**When:** 2026-11-05T02:39Z. M3-1's first review returned "fix". It found one major problem with four triggers, seven
+minor ones, two test gaps and twelve places where the frozen text reads two ways. The code fixes follow the review.
+The contract changes are below. Owner review is open for every entry.
+
+### M3a-D49 — Content nests at most 32 deep (§2.2, §2.6)
+
+- **Decision:**
+  - YAML is refused while composing once a collection is nested more than 32 deep (L003);
+  - a schema template is refused before parsing on the same rule (L005);
+  - the `RecursionError` → L002 catch goes, so a `RecursionError` propagates.
+- **Alternatives:**
+  - catch pydantic's `ValidationError` and the parsers' `RecursionError` and report them;
+  - pick a larger cap.
+- **Why:**
+  - without a fixed cap, whether a file loads depended on how deep the caller's stack was. The review showed a pack
+    kept when called directly and left out 150 frames deeper, so one content tree could give two catalogues;
+  - front matter nested 96 to 98 deep passed `CookbookSpec` and then crashed `load_catalogue`;
+  - catching the errors removes the crash but keeps the stack dependence;
+  - 32 is M1's cap for conditions, and it sits far below both pydantic's limit and Python's recursion limit.
+- **Reverse:** remove the cap, and catch both errors where the loaders build their models.
+- **Owner review:** open.
+
+**Readings fixed (contract §2.9).** Each takes the reading M3-1's code took, except the budgets rule.
+- An `OSError` propagates and is not a content issue. **Reverse:** report it as an L-code and leave the file out.
+- `__pycache__` and dot directories under `skills/` are skipped, and dot files under `tables/` are not tables (the
+  review's finding 7 was the L013 side of this). **Reverse:** treat them as packs and tables.
+- An empty `checks.yaml`, a non-mapping root or a non-mapping entry is L014; duplicates count loaded packs only.
+  **Reverse:** read an empty file as no checks.
+- Line numbers count `\n` only (finding 3 fixes the code to match). **Reverse:** count PyYAML's line breaks.
+- L012 headings are `### ` at column 1 under exactly `## Procedure`. **Reverse:** allow indented headings.
+- Mapping keys are literal; `$params.<name>` and `$inputs.<name>` take no path; `$params.x.y` in a longer string
+  keeps `.y` as text. **Reverse:** make the last one L007.
+- A cookbook's `budgets` take literals only, so the code changes (finding 8). §2.3's table names step budgets only,
+  and §2.4 already requires `usd` and `wall_s` to be numbers. **Reverse:** list cookbook budgets in §2.3's table.
+- `fields: []` makes a run-time question. **Reverse:** make it L004.
+- A value change that canonical JSON does not see leaves the digest unchanged. **Reverse:** none without changing
+  M1's `digest()`.

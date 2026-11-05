@@ -85,6 +85,7 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D46 | V020: under `local_only`, a grant or a tool step's own `tool` fails when its reach in `PolicyContext.tool_forwards_to` is `cloud`, `shared_vault` or a provider that is not local. A tool with no row passes until M3-4's registry makes the field required | §4.2, §4.4, §5 |
 | M3a-D47 | No open gate, question or replan proposal sets the run's status: their decisions end a run only through `CompleteRun`, `FailRun` and the `RequestReplan` applier. M3-7 drops a `StartStep` that `start_step` refuses with `RunNotStartable` and re-reads the run. M3-7 writes `error` for every failure that is not a cancellation, and `cancel_step` writes it for a cancellation | §6.5 |
 | M3a-D48 | The ids of gates that `schedule()` does not derive (in-step gates, a gate-kind step's ask) are fixed by M3b's contract | §6.3, §6.4, §6.5 |
+| M3a-D49 | Content nests at most 32 deep: deeper YAML is L003 and a deeper schema template L005, so whether a file loads never depends on the caller's stack | §2.2, §2.6 |
 
 ## 1. Scope, modules, purity (Frozen)
 
@@ -188,7 +189,9 @@ These are L003:
 - a duplicate key, reported at the second occurrence;
 - a key that is not a string after resolution;
 - an int with `|n| > 2**53 - 1`;
-- a float that is not finite.
+- a float that is not finite;
+- a collection nested more than 32 deep, the root being depth 1, reported at the first node past that depth and found
+  while composing (M3a-D49). A `RecursionError` is therefore never a content issue: it propagates.
 
 YAML syntax errors are L002, reported at the parser's mark. A document whose root is not a mapping is L004. Line
 numbers are file lines: `first_line` is the line of the YAML text's first line, which is 2 for front matter that
@@ -444,7 +447,7 @@ class LoadedCookbook(Frozen):
 | L002 | YAML syntax |
 | L003 | the YAML subset (§2.2) |
 | L004 | front-matter shape: the §2.4 models, the per-kind rules and M1's IR rules (§2.4) |
-| L005 | layout. The file starts with a `---` line and front matter ends at the next `---` line. The path is `cookbooks/<area>/<id without area>.md`, and `area` equals the id prefix and the directory. No `digest` key is authored. Every pack path in `provides` exists. Symbolic links are refused |
+| L005 | layout. The file starts with a `---` line and front matter ends at the next `---` line. The path is `cookbooks/<area>/<id without area>.md`, and `area` equals the id prefix and the directory. No `digest` key is authored. Every pack path in `provides` exists. Symbolic links are refused, and so is a path with a `.` or `..` segment, before any file is read |
 | L006 | a condition fails `conditions.parse`, or uses a root its place forbids. Compile-time roots are `params`, `run` (`run.tier` only) and `prefs`. Late roots are `steps`, `inputs` and `profile`; a late condition may also read `params`. `required_if` reads `params` only. `confirmatory_when`, `skills[].when`, acceptance `when`, every `requires`/`produces` `when` and a parameter question's `when` (§4.3 stage 2) are compile-time only. A `params.<name>` path must name a declared param of the cookbook |
 | L007 | the `$` grammar and placement (§2.3) |
 | L008 | the graph inside one cookbook: unknown step ids in `depends_on`, `from` or a reference; an unknown output; an unknown `requires` name; a `produces` entry that no step outputs; an `eta_priors` key that is not a step; a `$profile` without exactly one profiler step; a `$params` reference to an undeclared param; a `question` gate that has at least one field naming a param of the cookbook and at least one field that does not |
@@ -492,7 +495,9 @@ def load_pack(path: Path, *, root: Path) -> LoadedPack: ...
 ```
 
 From `checks.yaml`, M3a reads only the ids and the two defaults above. M5-2 freezes the entry format. A
-`templates/*.schema.json` whose `$id` is not `art-contract:<SCHEMA_ID>` is L005. `skills/_shared` is not a pack.
+`templates/*.schema.json` whose `$id` is not `art-contract:<SCHEMA_ID>` is L005, and so is one that is not valid JSON
+(any `ValueError` of the parser), is not an object, or nests more than 32 deep. The depth is found by a scan before
+parsing (M3a-D49). A `SKILL.md` that is not a regular file is L005. `skills/_shared` is not a pack.
 
 ### 2.7 Decision tables and CSV semantics (`tables.py`)
 
@@ -565,6 +570,24 @@ A cookbook with issues is left out and its issues are kept. A pack with any issu
 checks, rubrics and schema ids, and its issues are kept: this covers a bad SKILL.md, table, `checks.yaml` or template,
 and L013 and L014, which put both packs out. The catalogue is never silently partial: compiling a cookbook that is
 missing reports C001 with its issues, and `dsa plan compile` prints every issue.
+
+**Readings fixed after M3-1's review.** These were open to two readings; each takes the one M3-1's code took, except
+the budgets rule, which follows §2.3's table.
+- An `OSError` while reading a file is not a content issue. It propagates from the loaders and from `load_catalogue`.
+- Under `skills/`, `load_catalogue` also skips directories named `__pycache__` or starting with `.`, as §2.8 does. A
+  file under `tables/` whose name starts with `.` is not a table, so L013 does not count it.
+- `checks.yaml` (L014): an empty file, a root that is not a mapping and an entry that is not a mapping are L014. The
+  duplicate-id rule counts loaded packs only.
+- Line numbers count `\n` only. U+0085, U+2028 and U+2029 do not end a line, though PyYAML reads one inside a plain
+  scalar as a line break (L002).
+- An L012 heading starts with `### ` at column 1, inside the section whose heading is exactly `## Procedure`.
+- §2.3 classifies string values; mapping keys are always literal. `$params.<name>` and `$inputs.<name>` take no
+  further path (L008). Inside a longer string, `$params.x.y` interpolates `x` and keeps `.y` as text, since a
+  `PARAMREF` match is maximal.
+- A cookbook's `budgets` entries take literals only: §2.3's table allows references and arithmetic in step `budget`
+  values, and M3a-D7's "budgets" means those (L007).
+- A `question` gate with `fields: []` is a run-time question (§4.3).
+- A value change that canonical JSON does not see, such as 10 to 10.0, leaves a cookbook's digest unchanged (§2.8).
 
 ## 3. Classification and PlannerSelection (Frozen; `selection.py`, M3-1)
 
