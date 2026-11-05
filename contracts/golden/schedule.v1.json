@@ -1,0 +1,1735 @@
+{
+ "cases": [
+  {
+   "actions": [
+    {
+     "action": "approve",
+     "gate_id": "gate_01Q0RGY30EN7H6HTEKC1WQ0B1T",
+     "kind": "expire_gate"
+    },
+    {
+     "attempt": 1,
+     "kind": "cancel_attempt",
+     "reason": "superseded",
+     "revision": 1,
+     "step_id": "t.s0"
+    },
+    {
+     "attempt": 1,
+     "kind": "cancel_attempt",
+     "reason": "superseded",
+     "revision": 1,
+     "step_id": "a.gone"
+    },
+    {
+     "attempt": 2,
+     "kind": "cancel_attempt",
+     "reason": "superseded",
+     "revision": 1,
+     "step_id": "z.gone"
+    },
+    {
+     "attempt": 2,
+     "kind": "mark_skipped",
+     "reason": "exhausted:error",
+     "resource": "batch",
+     "revision": 2,
+     "step_id": "t.s1",
+     "step_key": "dffcf35ac379d7f98436101e64438f77687cb94c021d5976ae2f2c20ab1b0f38"
+    },
+    {
+     "attempt": 1,
+     "kind": "mark_succeeded",
+     "outputs": [
+      {
+       "name": "out",
+       "sha256": "762069bc07a6e1b5df123a5ae7bd91c10daa04694fbaa17fba0cd6a8dcce8f22"
+      }
+     ],
+     "resource": "batch",
+     "revision": 2,
+     "source_ref": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:1:t.s2:1",
+     "step_id": "t.s2",
+     "step_key": "25119cc8fca3f7ab252cee7c925008875e22a679dcf4b3043f2399f1fe86cc65"
+    },
+    {
+     "attempt": 2,
+     "degradation": "fallback",
+     "failed_attempt": 1,
+     "kind": "mark_degraded",
+     "resource": "batch",
+     "revision": 2,
+     "step_id": "t.s3",
+     "step_key": "bf672b03b935414b4a11da1819dc6cde37c89aa010c991cc897ffdf75763f74e"
+    },
+    {
+     "attempt": 1,
+     "default": "abort",
+     "failure": "error",
+     "kind": "ask_owner",
+     "options": [
+      "retry",
+      "skip",
+      "abort"
+     ],
+     "prompt": "Step t.s4 failed (error). Retry, skip or abort?",
+     "question_id": "q_4PXHFNGW160RMQM9N8C8JCNFQ6",
+     "revision": 2,
+     "step_id": "t.s4"
+    },
+    {
+     "failures": [
+      {
+       "attempt": 1,
+       "failure": "error",
+       "step_id": "t.s5"
+      },
+      {
+       "attempt": 1,
+       "failure": "timeout",
+       "step_id": "t.s6"
+      }
+     ],
+     "kind": "request_replan",
+     "revision": 2
+    },
+    {
+     "attempt": null,
+     "default_action": "reject",
+     "gate_id": "gate_3HXFXJ57Z79NS7KPE9JW4MMS7E",
+     "gate_kind": "approve_l3",
+     "kind": "open_gate",
+     "prompt": "before approve_l3",
+     "revision": 2,
+     "step_id": "t.s7",
+     "timeout_s": 86400,
+     "when": "before"
+    },
+    {
+     "attempt": 1,
+     "fresh_context": true,
+     "image": null,
+     "inputs": [],
+     "kind": "start_step",
+     "larger_profile": false,
+     "resource": "batch",
+     "resume": true,
+     "revision": 2,
+     "step_id": "t.s9",
+     "step_key": "96da7728165a965c5b94b05b9502cde4da0f5346bde142797add4dc2c7e5d353"
+    },
+    {
+     "attempt": 1,
+     "fresh_context": true,
+     "image": null,
+     "inputs": [],
+     "kind": "start_step",
+     "larger_profile": false,
+     "resource": "interactive",
+     "resume": false,
+     "revision": 2,
+     "step_id": "t.sa",
+     "step_key": "10da6afe56821c889e2e1ad186134482de0ecba0f0d620a2754b518ceaf8ed77"
+    },
+    {
+     "attempt": 1,
+     "kind": "ready_step",
+     "revision": 2,
+     "step_id": "t.sb"
+    }
+   ],
+   "capacity": {
+    "max_parallel_steps": 5,
+    "per_class": {
+     "argus": 1,
+     "batch": 3,
+     "gpu": 1,
+     "interactive": 1
+    }
+   },
+   "name": "every_group_in_order",
+   "plan": {
+    "budgets": {
+     "sandbox_cpu_s": 0,
+     "tokens": 0,
+     "tool_calls": 30,
+     "usd": 10.0,
+     "wall_s": 0
+    },
+    "choices": [],
+    "data_policy": "cloud_ok",
+    "goal": "g",
+    "inputs": [],
+    "params": {},
+    "parent_revision": 1,
+    "pins": {
+     "cookbooks": [],
+     "engines_snapshot": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "images": [
+      [
+       "ds-py",
+       "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+     ],
+     "seed_root": 7,
+     "skills": [],
+     "tables": []
+    },
+    "policy": {
+     "auto_approve_max_level": "L1",
+     "auto_approve_max_usd": 0.0,
+     "degrade_banner_after": 2
+    },
+    "preregistration": null,
+    "project": "proj-x",
+    "reason": "replan",
+    "revision": 2,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "schema_v": 1,
+    "steps": [
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s0",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s0",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s1",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "skip",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s1",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s2",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s2",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s3",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "degrade:fallback",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s3",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s4",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "ask_owner",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s4",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s5",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "replan",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s5",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s6",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "replan",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s6",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": {
+       "default": "reject",
+       "kind": "approve_l3",
+       "prompt": "before approve_l3",
+       "timeout_s": 86400,
+       "when": "before"
+      },
+      "id": "t.s7",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s7",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": {
+       "default": "approve",
+       "kind": "approve_l3",
+       "prompt": "before approve_l3",
+       "timeout_s": 60,
+       "when": "before"
+      },
+      "id": "t.s8",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s8",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.s9",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.s9",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.sa",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "interactive",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.sa",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.sb",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "interactive",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.sb",
+      "tool": null,
+      "tools": [],
+      "when": null
+     }
+    ],
+    "success_criteria": [],
+    "tier": "T2"
+   },
+   "state": {
+    "attached": [
+     "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:1:a.gone:1",
+     "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:1:t.s0:1",
+     "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:1:z.gone:2"
+    ],
+    "budget_left": {
+     "llm_usd": 10.0,
+     "sandbox_seconds": 1000.0,
+     "tool_calls": 100.0
+    },
+    "draining": false,
+    "facts": [],
+    "gates": [
+     {
+      "deadline_at": "2026-11-04T11:59:59Z",
+      "decision": null,
+      "gate_id": "gate_01Q0RGY30EN7H6HTEKC1WQ0B1T",
+      "kind": "approve_l3",
+      "status": "open",
+      "step_id": "t.s8"
+     }
+    ],
+    "locked": null,
+    "memo": [
+     {
+      "outputs": [
+       {
+        "name": "out",
+        "sha256": "762069bc07a6e1b5df123a5ae7bd91c10daa04694fbaa17fba0cd6a8dcce8f22"
+       }
+      ],
+      "source_ref": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:1:t.s2:1",
+      "step_key": "25119cc8fca3f7ab252cee7c925008875e22a679dcf4b3043f2399f1fe86cc65"
+     }
+    ],
+    "now": "2026-11-04T12:00:00Z",
+    "questions": [],
+    "replan_pending": false,
+    "revision": 2,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "steps": [
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [],
+        "resource": "batch",
+        "revision": 1,
+        "status": "running",
+        "step_key": "6509766e330da23adb4c03a18ac06c21a34c1cdfa6bb15ecbf08024f4ff99647"
+       }
+      ],
+      "step_id": "a.gone"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [],
+        "resource": "batch",
+        "revision": 1,
+        "status": "running",
+        "step_key": "a03f2386ae06b21109577020844df367857b72c2fcce384c1896fed98a89c82b"
+       }
+      ],
+      "step_id": "t.s0"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": "error",
+        "outputs": [],
+        "resource": "batch",
+        "revision": 2,
+        "status": "failed",
+        "step_key": "1af8442e663bcb1ebffd57efc205537c4dd2e80c4307055ad5b51ef83c1152f2"
+       }
+      ],
+      "step_id": "t.s1"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": "error",
+        "outputs": [],
+        "resource": "batch",
+        "revision": 2,
+        "status": "failed",
+        "step_key": "bf672b03b935414b4a11da1819dc6cde37c89aa010c991cc897ffdf75763f74e"
+       }
+      ],
+      "step_id": "t.s3"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": "error",
+        "outputs": [],
+        "resource": "batch",
+        "revision": 2,
+        "status": "failed",
+        "step_key": "7dc75dcefc821677714c174bda6000b8e308feb689ec66438246988532452b44"
+       }
+      ],
+      "step_id": "t.s4"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": "error",
+        "outputs": [],
+        "resource": "batch",
+        "revision": 2,
+        "status": "failed",
+        "step_key": "4a72c104dc02e4d5c4c52c9e0565170e6c64c1260af5005eb7ba12d85746b616"
+       }
+      ],
+      "step_id": "t.s5"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": "timeout",
+        "outputs": [],
+        "resource": "batch",
+        "revision": 2,
+        "status": "failed",
+        "step_key": "41f922aa69ba250bf81b3b13d283e158ccc0a2b845d5243cadb8e24f7bc6a0a4"
+       }
+      ],
+      "step_id": "t.s6"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [],
+        "resource": "batch",
+        "revision": 2,
+        "status": "running",
+        "step_key": "96da7728165a965c5b94b05b9502cde4da0f5346bde142797add4dc2c7e5d353"
+       }
+      ],
+      "step_id": "t.s9"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 2,
+        "degradation": null,
+        "failure": null,
+        "outputs": [],
+        "resource": "interactive",
+        "revision": 1,
+        "status": "waiting_gate",
+        "step_key": "de7db66a9ca0a72b5397ef7c78f555dc0cf42e180515ff140e8675723686ea03"
+       }
+      ],
+      "step_id": "z.gone"
+     }
+    ]
+   }
+  },
+  {
+   "actions": [
+    {
+     "kind": "lock_preregistration",
+     "revision": 1,
+     "step_id": "t.l"
+    },
+    {
+     "attempt": 1,
+     "fresh_context": true,
+     "image": null,
+     "inputs": [],
+     "kind": "start_step",
+     "larger_profile": false,
+     "resource": "batch",
+     "resume": true,
+     "revision": 1,
+     "step_id": "t.x",
+     "step_key": "4a955cb307c19e268c045fddd9a29a933ab5d9a27e7f8ae04af2b6a0fa8ff82c"
+    }
+   ],
+   "capacity": {
+    "max_parallel_steps": 3,
+    "per_class": {
+     "argus": 1,
+     "batch": 3,
+     "gpu": 1,
+     "interactive": 1
+    }
+   },
+   "name": "lock",
+   "plan": {
+    "budgets": {
+     "sandbox_cpu_s": 0,
+     "tokens": 0,
+     "tool_calls": 30,
+     "usd": 10.0,
+     "wall_s": 0
+    },
+    "choices": [],
+    "data_policy": "cloud_ok",
+    "goal": "g",
+    "inputs": [],
+    "params": {},
+    "parent_revision": null,
+    "pins": {
+     "cookbooks": [],
+     "engines_snapshot": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "images": [
+      [
+       "ds-py",
+       "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+     ],
+     "seed_root": 7,
+     "skills": [],
+     "tables": []
+    },
+    "policy": {
+     "auto_approve_max_level": "L1",
+     "auto_approve_max_usd": 0.0,
+     "degrade_banner_after": 2
+    },
+    "preregistration": {
+     "alpha": 0.05,
+     "baselines": [],
+     "cv_scheme": null,
+     "exploratory_allowed": true,
+     "guardrails": [],
+     "holdout_fingerprint": null,
+     "hypotheses": [],
+     "locked": {},
+     "multiplicity": "holm",
+     "outcome_blind_profile": true,
+     "primary_metric": "$steps.t.p.metric.name",
+     "stop_rule": "fixed_horizon"
+    },
+    "project": "proj-x",
+    "reason": "approved",
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "schema_v": 1,
+    "steps": [
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.p",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "metric",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.p",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": true,
+      "critic": null,
+      "depends_on": [
+       "t.p"
+      ],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.l",
+      "inputs": [
+       {
+        "name": "metric",
+        "optional": false,
+        "source": "t.p.metric"
+       }
+      ],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": true,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.l",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": true,
+      "critic": null,
+      "depends_on": [
+       "t.l"
+      ],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.c",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.c",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.x",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.x",
+      "tool": null,
+      "tools": [],
+      "when": null
+     }
+    ],
+    "success_criteria": [],
+    "tier": "T2"
+   },
+   "state": {
+    "attached": [],
+    "budget_left": {
+     "llm_usd": 10.0,
+     "sandbox_seconds": 1000.0,
+     "tool_calls": 100.0
+    },
+    "draining": false,
+    "facts": [
+     {
+      "output": "metric",
+      "step_id": "t.p",
+      "value": {
+       "fp": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+       "name": "auc"
+      }
+     }
+    ],
+    "gates": [],
+    "locked": null,
+    "memo": [],
+    "now": "2026-11-04T12:00:00Z",
+    "questions": [],
+    "replan_pending": false,
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "steps": [
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [
+         {
+          "name": "metric",
+          "sha256": "b8b4e9cea77ef29a5e958f13addd4855c35d2f04a060c3a869f8c955fd4c9a34"
+         }
+        ],
+        "resource": "batch",
+        "revision": 1,
+        "status": "succeeded",
+        "step_key": "912071eabc79eda683bf798ab6f47820a5cebc4e165132c63667838ef9dd07a2"
+       }
+      ],
+      "step_id": "t.p"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [],
+        "resource": "batch",
+        "revision": 1,
+        "status": "running",
+        "step_key": "4a955cb307c19e268c045fddd9a29a933ab5d9a27e7f8ae04af2b6a0fa8ff82c"
+       }
+      ],
+      "step_id": "t.x"
+     }
+    ]
+   }
+  },
+  {
+   "actions": [
+    {
+     "attempt": 1,
+     "kind": "cancel_attempt",
+     "reason": "run_failed",
+     "revision": 1,
+     "step_id": "t.x"
+    },
+    {
+     "kind": "fail_run",
+     "reason": "missing_output:t.a.out",
+     "revision": 1,
+     "step_id": "t.b"
+    }
+   ],
+   "capacity": {
+    "max_parallel_steps": 3,
+    "per_class": {
+     "argus": 1,
+     "batch": 3,
+     "gpu": 1,
+     "interactive": 1
+    }
+   },
+   "name": "missing_output",
+   "plan": {
+    "budgets": {
+     "sandbox_cpu_s": 0,
+     "tokens": 0,
+     "tool_calls": 30,
+     "usd": 10.0,
+     "wall_s": 0
+    },
+    "choices": [],
+    "data_policy": "cloud_ok",
+    "goal": "g",
+    "inputs": [],
+    "params": {},
+    "parent_revision": null,
+    "pins": {
+     "cookbooks": [],
+     "engines_snapshot": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "images": [
+      [
+       "ds-py",
+       "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+     ],
+     "seed_root": 7,
+     "skills": [],
+     "tables": []
+    },
+    "policy": {
+     "auto_approve_max_level": "L1",
+     "auto_approve_max_usd": 0.0,
+     "degrade_banner_after": 2
+    },
+    "preregistration": null,
+    "project": "proj-x",
+    "reason": "approved",
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "schema_v": 1,
+    "steps": [
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.a",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.a",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.x",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.x",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [
+       "t.a"
+      ],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.b",
+      "inputs": [
+       {
+        "name": "x",
+        "optional": false,
+        "source": "t.a.out"
+       }
+      ],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.b",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.c",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.c",
+      "tool": null,
+      "tools": [],
+      "when": null
+     }
+    ],
+    "success_criteria": [],
+    "tier": "T2"
+   },
+   "state": {
+    "attached": [
+     "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD:1:t.x:1"
+    ],
+    "budget_left": {
+     "llm_usd": 10.0,
+     "sandbox_seconds": 1000.0,
+     "tool_calls": 100.0
+    },
+    "draining": false,
+    "facts": [],
+    "gates": [],
+    "locked": null,
+    "memo": [],
+    "now": "2026-11-04T12:00:00Z",
+    "questions": [],
+    "replan_pending": false,
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "steps": [
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [],
+        "resource": "batch",
+        "revision": 1,
+        "status": "succeeded",
+        "step_key": "aa9f035c43ad28961b8975be830ab139292020367d36c8425116f6a7e597262b"
+       }
+      ],
+      "step_id": "t.a"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": "error",
+        "outputs": [],
+        "resource": "batch",
+        "revision": 1,
+        "status": "failed",
+        "step_key": "9c155653180da1674043d2ce43bac01c4915823b6af6d2d8e8ba527fffa2d391"
+       }
+      ],
+      "step_id": "t.c"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [],
+        "resource": "batch",
+        "revision": 1,
+        "status": "running",
+        "step_key": "4a955cb307c19e268c045fddd9a29a933ab5d9a27e7f8ae04af2b6a0fa8ff82c"
+       }
+      ],
+      "step_id": "t.x"
+     }
+    ]
+   }
+  }
+ ],
+ "source": "docs/contracts/M3a.md section 6.3. The expected actions are written out by hand from the rules in tests/engine/test_schedule.py (order_case, lock_case, missing_output_case), not produced by schedule(); step keys come from M1's canonical.step_key and ids from section 6.4. A test runs every case in two subprocesses with different PYTHONHASHSEED values."
+}
