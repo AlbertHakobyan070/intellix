@@ -660,7 +660,7 @@ def _eta_check(eta: EtaSpec | None, loc: Loc, add) -> None:
 # --- the body (L012) -------------------------------------------------------------------------------------------------------
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-_HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*$")
+_HEADING = re.compile(r"^(#{1,6})[ ]+(.*?)[ \t]*$")       # a space after the hashes, as §2.9 reads `### `
 _CODE = re.compile(r"`([^`]+)`")
 
 

@@ -2108,6 +2108,11 @@ def test_a_step_without_a_heading_is_l012_at_the_step(tmp_path):
     expect(tmp_path, edit("### `report`", "### Report"), [("L012", "id: report", 1, "no `### ` heading naming it as `report`")])
 
 
+def test_a_tab_after_the_hashes_makes_no_heading(tmp_path):
+    tabbed = edit("### `report`", "###\t`report`")
+    expect(tmp_path, tabbed, [("L012", "id: report", 1, "no `### ` heading naming it as `report`")])
+
+
 def test_a_step_named_by_two_headings_is_l012_at_the_second_heading_and_a_heading_may_name_two_steps(tmp_path):
     text = edit("## Pitfalls", "### `report` again\n\nMore.\n\n## Pitfalls")
     first, second = (where(text, "### `report`", n) for n in (1, 2))
