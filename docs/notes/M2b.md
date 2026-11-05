@@ -9,7 +9,7 @@ M2-7. One session, at most one subagent at a time, no multi-agent workflow, no D
 | WP | Commit | State | Tests |
 |---|---|---|---|
 | W0 | d58264d | done | full suite green; schemas regenerated with `DSA_WRITE_SCHEMAS=1`; kinds file equals `core.event_kinds` |
-| M2-4 | (this commit) | done | full suite 4762 passed, 18 skipped, 6 xfailed; `test_substrate_runs.py` 57, `test_substrate_crash.py` 5 + 1 strict xfail (B-13), `test_substrate_contract.py` 90 + 4 xfailed (M3-7's gates); cases 9 and 11 pass on both implementations |
+| M2-4 | 23d4bbf | done | full suite 4762 passed, 18 skipped, 6 xfailed; `test_substrate_runs.py` 57, `test_substrate_crash.py` 5 + 1 strict xfail (B-13), `test_substrate_contract.py` 90 + 4 xfailed (M3-7's gates); cases 9 and 11 pass on both implementations |
 
 ## Decisions (B-rows)
 
@@ -29,8 +29,11 @@ M2-7. One session, at most one subagent at a time, no multi-agent workflow, no D
 | B-12 | `substrate_child.py` takes `--blobs DIR` (a `LocalCas`); the crash parents share one directory between their children | A restarted worker replays the `ok` calls of a killed one from the CAS; in-memory bodies die with the process (the test engineer's finding) | — |
 | B-13 | The probe leg keeps a strict xfail, `test_lease_kill_probe_leg_has_no_run_fenced_at_all`: A appends one `run.fenced` with `at = "load"` | §11 says the probe leg has "no `run.fenced`", but B's `run.claimed` NOTIFY wakes A's driver within the 5 s probe and §6.7 step 2 / D10 make a deposed driver append `run.fenced` at `load`. The passing probe-leg test asserts what §11's pass list does require: A writes nothing else, exits 70, and every write check excludes `run.fenced`. The contract conflicts with itself | architect: drop "and has no run.fenced" from §11, or exempt `load` |
 
+| B-14 | Open: two M2-4 tests are load-sensitive. `test_a_lost_listener_dies_70` and `test_lease_kill_probe_leg_the_deposed_attempts_no_write` failed in one full-suite run at the M2-5 commit; both pass alone and passed in the M2-4 commit's full run | their waits are timing margins under a loaded PC | next session: widen the margins or wait on a condition |
+
 ## Open items
 
+- B-14: two flaky M2-4 tests under full-suite load.
 - B-13: the probe leg's "no `run.fenced`" in §11 conflicts with D10 (architect).
 - Out-of-ownership test edits for the lead's approval: B-1 (`tests/events/test_kinds.py`), B-7 (`tests/events/support.py`).
 - The crash tests' "0 double ledger charges" is checked over the test program's empty ledger; the ledger path is covered in-process
@@ -41,19 +44,18 @@ M2-7. One session, at most one subagent at a time, no multi-agent workflow, no D
 ## Hand-over (2026-11-05, context near its limit)
 
 Worktree `A:\DS_Agentspp\.claude\worktrees\intelligent-pike-fe0293`, branch `claude/intelligent-pike-fe0293` (reset onto
-`milestone/M0` d6ee781). A fresh session continues **in this worktree**: the files below marked *uncommitted* exist only here.
+`milestone/M0` d6ee781). The tree is clean; a fresh session can amend or squash the two WIP commits. `var/env.example.proposed` is local (gitignored).
 
 | WP | State | Files |
 |---|---|---|
 | W0 | committed d58264d | program.py, models, schemas, 0015, kinds file |
 | M2-4 | committed 23d4bbf, green; the lead reviews it | substrate_reconciler.py, substrate_child.py, test_substrate_{runs,crash,contract,reconciler}.py |
-| M2-5 | code *uncommitted*; tests being written by a dsa-test-engineer (`tests/agents/test_intake.py`) | `agents/__init__.py`, `agents/intake.py`, `agents/charters/intake.md`, `gateway/cards.py` (row), `contracts/golden/progress_card.v1.json` (one case), `tests/gateway/test_cards.py` (one case), `docs/contracts/M2b.md` (amendment M2b-D24) |
-| M2-8 | code *uncommitted*, no tests yet | `engine/orchestrator.py`, `cli_serve.py` |
-| M2-7 | code *uncommitted*, no tests yet | `compose.yaml` (gateway, orchestrator, `dsa_cas`), `cli_secrets.py`, `cli_health.py`; `var/env.example.proposed` (gitignored, local) |
+| M2-5 | committed 21dcff4, `tests/agents/test_intake.py` 55 passed | `agents/__init__.py`, `agents/intake.py`, `agents/charters/intake.md`, `gateway/cards.py` (row), `contracts/golden/progress_card.v1.json` (one case), `tests/gateway/test_cards.py` (one case), `docs/contracts/M2b.md` (amendment M2b-D24) |
+| M2-8 | WIP commit 80e2592, code only, no tests yet | `engine/orchestrator.py`, `cli_serve.py` |
+| M2-7 | WIP commit 75171a3, code only, no tests yet | `compose.yaml` (gateway, orchestrator, `dsa_cas`), `cli_secrets.py`, `cli_health.py`; `var/env.example.proposed` (gitignored, local) |
 
 Next steps, in §12's order:
-1. M2-5: take the test engineer's `tests/agents/test_intake.py`, fix what it finds in `agents/intake.py`, run the full suite, commit
-   M2-5 (its files above only).
+1. B-14: harden the two load-sensitive M2-4 tests, then fold in the lead's M2-4 review findings.
 2. M2-8: write `tests/engine/test_orchestrator.py` (§12 row: config errors exit 2 naming the variable; `SchemaNotReady` exit 2;
    pump standby takes over; `PumpLockLost` exit 70; a heartbeat with probes and counters within `interval_s`, a slow probe never
    delays a beat (`serve(..., probes=slow_fake)`); SIGTERM -> `stop` -> exit 0; end to end on `pg` with a fake facade:
