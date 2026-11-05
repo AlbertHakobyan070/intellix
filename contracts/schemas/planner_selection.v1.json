@@ -269,7 +269,6 @@
         "from": {
           "anyOf": [
             {
-              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
               "type": "string"
             },
             {
@@ -490,7 +489,6 @@
         "depends_on": {
           "default": [],
           "items": {
-            "pattern": "^[a-z][a-z0-9_]*$",
             "type": "string"
           },
           "title": "Depends On",

@@ -38,7 +38,7 @@ from ds_agents.plan.content import (
     normalise_text,
     resolve_arithmetic,
 )
-from ds_agents.plan.cookbooks import load_cookbook
+from ds_agents.plan.cookbooks import StepSpec, load_cookbook
 from ds_agents.plan.skills import CheckInfo, Provides, load_pack
 from ds_agents.plan.tables import load_table
 
@@ -1242,6 +1242,18 @@ SHAPE_ERRORS = [
         id="a-side-effect-outside-the-literal",
     ),
     pytest.param("agent: planner\n", "agent: wizard\n", [("L004", "agent: wizard", 1, "agent")], id="an-agent-outside-the-list"),
+    pytest.param(
+        "depends_on: [profile]",
+        "depends_on: [demo.profile]",
+        [("L004", "demo.profile]", 1, "pattern")],
+        id="a-cookbook-step-depends-on-a-dotted-id",
+    ),
+    pytest.param(
+        "{name: events}, {name: choice, from: pick.choice}",
+        "{name: events}, {name: choice, from: demo.pick.choice}",
+        [("L004", "from: demo.pick.choice}", 1, "pattern")],
+        id="a-cookbook-input-from-a-dotted-plan-id",
+    ),
     pytest.param(
         "{name: events}, {name: choice, from: pick.choice}",
         "{name: events}, {name: choice, from: pick}",
@@ -3707,3 +3719,44 @@ def test_a_table_is_parsed_from_the_bytes_the_pack_digest_hashed(tmp_path, monke
     assert table.rows[0]["out.method"] == "quick_look" and b"slow_look" not in first
     assert all("slow_look" not in cell for row in table.rows for cell in row.values())
     assert catalogue.packs[PACK].digest == pack_digest and catalogue.issues == ()
+
+
+# --- free steps name plan step ids (docs/contracts/M3a.md section 4.4; M3a Wave 2) -----------------------------------------
+
+
+def free_spec(**fields) -> StepSpec:
+    base = dict(id="extra", kind="free", agent="analyst")
+    base.update(fields)
+    return StepSpec.model_validate(base)
+
+
+def test_a_free_step_names_a_dotted_plan_id_in_from_and_in_depends_on():
+    step = free_spec(depends_on=["demo.basic.pick", "run.events"], inputs=[{"name": "choice", "from": "demo.basic.pick.choice"}])
+    assert step.depends_on == ("demo.basic.pick", "run.events")
+    assert step.inputs[0].from_ == "demo.basic.pick.choice"
+    assert free_spec(depends_on=["pick"], inputs=[{"name": "events", "from": "run.events"}]).depends_on == ("pick",)
+
+
+@pytest.mark.parametrize("fields,loc", [
+    ({"depends_on": ["Bad.id"]}, ("depends_on", 0)),
+    ({"depends_on": ["demo..pick"]}, ("depends_on", 0)),
+    ({"inputs": [{"name": "x", "from": "pick"}]}, ("inputs", 0, "from")),
+    ({"inputs": [{"name": "x", "from": "demo.Pick"}]}, ("inputs", 0, "from")),
+])
+def test_a_free_step_still_refuses_what_is_no_plan_id(fields, loc):
+    with pytest.raises(ValidationError) as error:
+        free_spec(**fields)
+    assert [e["loc"] for e in error.value.errors()] == [loc]
+
+
+@pytest.mark.parametrize("kind,extra", [("agent_task", {"agent": "analyst"}), ("tool", {"tool": "a.b"})])
+def test_a_step_that_is_not_free_keeps_the_strict_patterns(kind, extra):
+    for fields, loc, pattern in (
+        ({"depends_on": ["demo.pick"]}, ("depends_on", 0), "^[a-z][a-z0-9_]*$"),
+        ({"inputs": [{"name": "x", "from": "demo.pick.choice"}]}, ("inputs", 0, "from"), r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$"),
+    ):
+        with pytest.raises(ValidationError) as error:
+            StepSpec.model_validate({"id": "s", "kind": kind, **extra, **fields})
+        (only_error,) = error.value.errors()
+        assert only_error["loc"] == loc and only_error["type"] == "string_pattern_mismatch"
+        assert only_error["msg"] == f"String should match pattern '{pattern}'"

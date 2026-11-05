@@ -317,6 +317,15 @@ def test_c011_a_free_step_naming_a_missing_plan_step_is_found_after_expansion():
     assert plan_step(plan, "free.extra").depends_on == (f"{DB}.adr",)
 
 
+def test_a_free_step_names_plan_ids_in_from_and_depends_on_through_the_normal_models():
+    step = free_step(depends_on=[f"{DB}.select"], inputs=[{"name": "adr", "from": f"{DB}.adr.adr"}])   # no bypass
+    assert step.depends_on == (f"{DB}.select",) and step.inputs[0].from_ == f"{DB}.adr.adr"
+    plan = compiled(make_request(select((DB, {"rows": 10}), free=(step,)), inputs=())).plan
+    built = plan_step(plan, "free.extra")
+    assert built.depends_on == (f"{DB}.select", f"{DB}.adr")
+    assert [(i.name, i.source) for i in built.inputs] == [("adr", f"{DB}.adr.adr")]
+
+
 # --- stage 2: params (C003, C004, questions) ---------------------------------------------------------------------------------
 
 
