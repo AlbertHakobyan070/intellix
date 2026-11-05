@@ -11,8 +11,8 @@ build into `claude/milestone-m3a-e855a0`, so that the review sees only M3a's cha
 Status: contract frozen after a pre-build review, amended after a third and a fourth check, then amended for the lead's
 L-30 to L-41. Wave 1 (M3-1, M3-3 and M3-8) is complete on the side branch `claude/m3a-wave1` at `75fb78d`, with
 `milestone/M0` at `857eee5` merged as `3364d8a`. Each package was reviewed and fixed, and the decisions this took are
-below (up to M3a-D50). Until that branch merges, its tip holds M3a's contract of record (L-40). Wave 2 waits for the
-lead's review.
+below (up to M3a-D51). Wave 1 was merged into `milestone/M0` at `42bc1d4` (L-58). Wave 2 (M3-2) is being built: see
+"Wave 2" at the end.
 
 Mutation passes, 2026-11-05, run one at a time. Both harnesses live in the session scratchpad and never write to the
 worktree.
@@ -1375,3 +1375,31 @@ The lead approved M3a-D50 and the stream-fidelity proposal. The other open items
 - **Reverse:** drop the key, and say in §7 that stream-path `content` may lose unknown blocks' bodies.
 - **Lead:** approved 2026-11-05.
 - **Owner review:** open.
+
+## Wave 2
+
+**When:** started 2026-11-05T14:32Z, after the lead merged Wave 1 (L-58) and started Wave 2.
+
+- **Branch layout:**
+  - Wave 2 is built on `claude/m3a-wave2`, made from `milestone/M0` at `d6ee781`, which holds Wave 1 merged at
+    `42bc1d4`. So no merge commit was needed;
+  - `claude/m3a-wave1` stays at `d32f9fb`.
+- **L-50 in V015 and V020:**
+  - `local` in `provider_locality` means this PC. A provider on any other host, one on the home network included, is
+    `cloud`, so V015 and V020 refuse it under `local_only` (§4.2's comment, V015, V020);
+  - the compile-time request names providers only, so labelling a host is the engines file's job;
+  - L-50's other parts (`strict`, providers that train on prompts, the vault PII scan) are not V015 or V020. Wave 2
+    leaves them to M3-4, where L-50 names its ADR;
+  - **Reverse:** count a home-network host as local.
+- **Plan.** M3-2 is built in three steps. Each is one Sonnet implementer working test first, committed on its own:
+  - A: `policy.py`, `policy.v1.json`, `policy_context.v1.json` and `validator.py` (V001-V021), with
+    `tests/plan/test_validator.py`;
+  - B: `compiler.py`, `compile_request.v1.json`, `compile_result.v1.json`, `contracts/golden/compile.v1.json`,
+    `tests/fixtures/cookbooks/compile/**`, `tests/plan/test_compiler.py` and `test_determinism.py`;
+  - C: `cli_plan.py` and `tests/test_cli_plan.py`;
+  - then one review, a fix round, a mutation pass and the full suite.
+- **Lane rules:**
+  - one subagent and one test process at a time, and no workflow;
+  - stop at 88% weekly usage, after finishing the current commit, and at once at 90%;
+  - hand over before this session's context reaches about 90%.
+- **State:** nothing built yet; step A is next. Each landed step updates this line.
