@@ -413,7 +413,8 @@ def finish_attempt(state: RunState, step_id: str, attempt: int, *, status: Attem
                    degradation: str | None = None, facts: Mapping[str, Json] = {}) -> RunState:  # noqa: B006 - never mutated
     """A test and simulation helper: ends a live attempt with `status`, records `Fact(step_id, o, value)` for each entry of
     `facts` (replacing an older fact of the same output) and, for a success, `MemoEntry(step_key, substrate_ref(...), outputs)`
-    unless the memo already holds that step key, as M3-7 builds the memo from succeeded attempts (section 6.5). apply_action's
+    unless the memo already holds that step key from this run (a fork ancestor's entry is replaced: the nearest run wins,
+    section 6.1), as M3-7 builds the memo from succeeded attempts (section 6.5). apply_action's
     MarkSucceeded adds no fact, so a test that brings back, through the memo, an attempt whose fact a later attempt replaced
     sets that fact again (M3-7 reads it from the bytes)."""
     live = _live_attempt(state, step_id, attempt)
@@ -421,8 +422,9 @@ def finish_attempt(state: RunState, step_id: str, attempt: int, *, status: Attem
                     outputs=tuple(sorted(outputs, key=lambda o: o.name)), failure=failure, degradation=degradation)
     state = _replace_attempt(state, step_id, ended)
     memo = state.memo
-    if status == "succeeded" and all(m.step_key != ended.step_key for m in memo):
+    own = f"{state.run_id}:"
+    if status == "succeeded" and not any(m.step_key == ended.step_key and m.source_ref.startswith(own) for m in memo):
         entry = MemoEntry(step_key=ended.step_key, source_ref=substrate_ref(state.run_id, ended.revision, step_id, ended.attempt),
                           outputs=ended.outputs)
-        memo = tuple(sorted((*memo, entry), key=lambda m: m.step_key))
+        memo = tuple(sorted((*(m for m in memo if m.step_key != ended.step_key), entry), key=lambda m: m.step_key))
     return _rebuild(state, facts=_set_facts(state, step_id, facts), memo=memo)

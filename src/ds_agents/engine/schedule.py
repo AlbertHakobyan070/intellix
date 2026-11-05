@@ -561,11 +561,13 @@ class _Call:
         named = [pair for ref in self.prereg_refs for pair in _named(self.ids, ref.removeprefix("$steps."))]
         if any(self.status(d) not in ("done", "skipped") for d, _ in named):
             return
-        if any(self.status(d) == "done" and self.has_output(d, o) and (d, o) not in self.facts for d, o in named):
+        present = {(d, o) for d, o in named if self.status(d) == "done" and self.has_output(d, o)}
+        if any(pair not in self.facts for pair in present):
             self.waiting = True                                  # a fact hold
             return
-        try:
-            locked = lock_revision(self.plan, self.state.facts, revision=self.r + 1)
+        try:                                                     # a skipped producer's stale fact is never locked
+            locked = lock_revision(self.plan, [f for f in self.state.facts if (f.step_id, f.output) in present],
+                                   revision=self.r + 1)
         except KeyError as error:
             self.fail(sid, f"lock_failed:{sid}:{error.args[0]}")
             return

@@ -1240,3 +1240,26 @@ every entry.
   Before this, "a retry" was undefined. The code read `latest(S)`, so an `oom` retry drained while it waited on an
   in-step gate restarted after `/continue` on the default profile, although drained attempts do not count.
   **Reverse:** read `latest(S)`.
+
+## Clarifications from M3-3's third review
+
+**When:** 2026-11-05T01:54Z. M3-3's third code review returned "fix" with three minor findings. Two were code that
+did not do what the contract said, and one was contract text that two readings could take. Each was settled by the
+contract's intent, and the code, tests and text were changed together. M3-3's next review checks them. Owner review
+is open for every entry.
+
+- **M3a-D16 (the lock's facts).** The lock rule now passes `lock_revision` only the facts of the named outputs that
+  their done producers have. Before this, a fact left by an earlier attempt of a producer that is now skipped, or
+  done without that output, was still locked, though §6.3 said `lock_revision` raises `KeyError` for it. Tests: a
+  skipped producer and one without the output each fail with `lock_failed` despite a stale fact. **Reverse:** pass
+  `state.facts`, and say that a stale fact is locked.
+- **M3a-D35 (item 3's order).** Item 3 checks the rejected-or-skipped bullet before the key bullet, which is the
+  order the code already used, and the text now says so. An attempt that this bullet supersedes has its key read by
+  no rule, so item 3 never finds `missing_output` for it. The Dependencies paragraph's reason for a skipped
+  `requires_lock` step now holds only under a pre-registration with a `$steps.` string, which is the only case it
+  covers; the rule itself is unchanged. **Reverse:** check the key first, so that a missing output wins.
+- **M3a-D25 (the memo's nearest run).** `finish_attempt` keeps an existing memo entry only when it comes from this
+  run. A fork ancestor's entry with the same step key is replaced, since §6.1 says the nearest run wins; §6.4's note
+  says so. Before this, the helper kept any first entry, so a test or simulation that seeded an ancestor's entry
+  reused the ancestor's outputs. **Reverse:** keep any first entry, and say that the helper does not follow the
+  nearest-run rule.

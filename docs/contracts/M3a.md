@@ -1325,7 +1325,8 @@ changes nothing outside its branch (§6.6).
 **Dependencies.** A dependency `D` of `S` is satisfied when `D` is done, or when `D` is skipped, is not a
 `requires_lock` step, and every input of `S` from `D` is optional (or `S` has none). A skipped `D` that feeds a
 non-optional input skips `S` too, and so does a skipped `requires_lock` step that `S` depends on directly or
-transitively: every such `S` is confirmatory (§4.5), and without the lock its `key(S)` never becomes known.
+transitively: every such `S` is confirmatory (§4.5), and under a pre-registration with a `$steps.` string its `key(S)`
+never becomes known without the lock.
 
 **Inputs.**
 - `run.<n>` takes `plan.inputs[n].sha256`.
@@ -1383,6 +1384,9 @@ after item 1 and before items 2-8, as the call's only failure.
    - otherwise it is kept. A kept attempt that succeeds reaches `R` through the memo, and one cancelled with failure
      `rejected` makes `S` rejected (the state table). One that fails or is otherwise cancelled leaves `S` pending in
      `R`.
+
+   The third bullet is checked before the second. An attempt that it supersedes has its key read by no rule, so item 3
+   never finds `missing_output` for it.
 4. **Resume.** Every live attempt, of any revision, that this call does not cancel and whose `substrate_ref` is not in
    `attached` gets `StartStep(resume=True, …)` with its own revision, attempt, resource and `step_key`, `inputs=()`
    and `image=None`.
@@ -1458,8 +1462,9 @@ after item 1 and before items 2-8, as the call's only failure.
   and every step that a reference names is done or skipped: a dependency can be skipped before its own dependencies
   finish, so a satisfied `S` does not imply a finished producer. Then, while a reference names a done producer that
   has that output and its fact is not in `state.facts`, it is a **fact hold**: wait. A skipped producer, or a done
-  one without that output, is not waited for: `lock_revision` raises `KeyError` for it. Then compute
-  `L = lock_revision(plan, state.facts, revision=R + 1)`:
+  one without that output, is not waited for, and a fact of it left by an earlier attempt is not used: `lock_revision`
+  raises `KeyError` for it. Then compute `L = lock_revision(plan, F, revision=R + 1)`, where `F` holds the facts of
+  the named outputs that their done producers have:
   - a `KeyError` (an output that its done producer lacks, or a missing path) or a `ValidationError` is the run
     failure `lock_failed:<S>:<the path or field>`;
   - when `state.locked` is None or equals `L.preregistration`, emit `LockPreregistration(R, S)`;
@@ -1564,7 +1569,8 @@ def finish_attempt(state: RunState, step_id: str, attempt: int, *, status: Attem
     # a test and simulation helper; adds Fact(step_id, o, value) for each entry of facts, replacing any fact of that
     # (step_id, o), and, for status succeeded,
     # MemoEntry(step_key, substrate_ref(run_id, revision, step_id, attempt), outputs) unless state.memo holds that
-    # step_key, as M3-7 builds the memo from succeeded attempts (§6.5). apply_action's MarkSucceeded adds no fact,
+    # step_key from this run (an ancestor's entry is replaced: the nearest run wins, §6.1), as M3-7 builds the memo
+    # from succeeded attempts (§6.5). apply_action's MarkSucceeded adds no fact,
     # so a test that brings back, through the memo, an attempt whose fact a later attempt replaced sets that fact
     # again (M3-7 reads it from the bytes)
 ```

@@ -603,6 +603,9 @@ def test_the_lock_fails_on_a_skipped_producer_or_one_without_the_output_instead_
     assert schedule(p, mk_state(steps=[ss("t.p", att(1, 1, "skipped", skip_key(RUN, 1, "t.p")))])) == failed
     without = ss("t.p", att(1, 1, "succeeded", key_of(p, "t.p"), outputs=outs("other")))
     assert schedule(p, mk_state(steps=[without])) == failed
+    stale = [Fact(step_id="t.p", output="metric", value=FACT)]          # left by an earlier attempt: never locked
+    assert schedule(p, mk_state(steps=[ss("t.p", att(1, 1, "skipped", skip_key(RUN, 1, "t.p")))], facts=stale)) == failed
+    assert schedule(p, mk_state(steps=[without], facts=stale)) == failed
 
 
 def test_a_relock_with_other_values_is_the_run_failure_lock_deviation():
@@ -1280,8 +1283,10 @@ def test_finish_attempt_records_the_outcome_its_facts_and_a_memo_entry_for_a_suc
     assert ok.memo == (MemoEntry(step_key=k, source_ref=ref("t.a"), outputs=outs("out")),)
     stale = rebuild(st, facts=(Fact(step_id="t.a", output="out", value={"v": 0}),))
     assert finish_attempt(stale, "t.a", 1, status="succeeded", outputs=outs("out"), facts={"out": {"v": 1}}).facts == ok.facts
-    first = MemoEntry(step_key=k, source_ref="elsewhere", outputs=())
+    first = MemoEntry(step_key=k, source_ref=ref("t.a", number=9), outputs=())           # this run's first entry is kept
     assert finish_attempt(rebuild(st, memo=(first,)), "t.a", 1, status="succeeded", outputs=outs("out")).memo == (first,)
+    ancestor = MemoEntry(step_key=k, source_ref=substrate_ref("run_" + "0" * 26, 1, "t.a", 1), outputs=())
+    assert finish_attempt(rebuild(st, memo=(ancestor,)), "t.a", 1, status="succeeded", outputs=outs("out")).memo == ok.memo
     failed = finish_attempt(st, "t.a", 1, status="failed", failure="timeout")
     assert failed.memo == () and failed.steps[0].attempts[0].failure == "timeout"
     degraded = finish_attempt(st, "t.a", 1, status="degraded", outputs=outs("out"), degradation="fallback")
