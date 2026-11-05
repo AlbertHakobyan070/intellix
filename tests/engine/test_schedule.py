@@ -567,6 +567,11 @@ def test_the_lock_step_locks_once_its_producer_is_done_and_its_fact_is_loaded_an
     assert key_of(locked, "t.p") == key_of(p, "t.p")
 
 
+def test_a_lock_revision_never_locks_again_even_with_a_steps_string_left():
+    stale = lock_plan().model_copy(update={"revision": 2, "parent_revision": 1, "reason": "preregistration locked"})
+    assert not any(isinstance(a, LockPreregistration) for a in schedule(stale, produced(stale, revision=2)))
+
+
 def test_the_lock_waits_while_a_replan_is_pending_or_requested_in_the_same_call():
     p = lock_plan(mk_step("t.x", on_exhausted="replan"))
     failed_x = ss("t.x", att(1, 1, "failed", key_of(p, "t.x"), failure="error"))
@@ -853,6 +858,9 @@ def test_the_owner_answers_a_budget_question_with_retry_skip_or_abort():
         skipped(p, "t.a", "owner:skip"),)
     assert schedule(p, mk_state(budget_left=POOR, questions=[question(slot, "defaulted", "abort")])) == (
         FailRun(revision=1, reason="owner_abort:t.a", step_id="t.a"),)
+    # a cancelled question decides nothing and waits on nothing: t.a stays left out by budget, so the run is stalled
+    assert schedule(p, mk_state(budget_left=POOR, questions=[question(slot, "cancelled")])) == (
+        FailRun(revision=1, reason="stalled:t.a"),)
 
 
 # --- 5. failed steps: retry and on_exhausted ------------------------------------------------------------------------------------
@@ -942,6 +950,8 @@ def test_the_owner_answers_a_failure_question_with_retry_skip_or_abort():
         skipped(p, "t.a", "owner:skip", attempt=2),)
     assert schedule(p, mk_state(steps=[failed], questions=[question(slot, "defaulted", "abort")])) == (
         FailRun(revision=1, reason="owner_abort:t.a", step_id="t.a"),)
+    assert schedule(p, mk_state(steps=[failed], questions=[question(slot, "cancelled")])) == (   # not asked again, no wait
+        FailRun(revision=1, reason="stalled:t.a"),)
 
 
 # --- 7. the report gate, 8. terminal outcomes, run failures --------------------------------------------------------------------
