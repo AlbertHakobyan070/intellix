@@ -1402,7 +1402,41 @@ The lead approved M3a-D50 and the stream-fidelity proposal. The other open items
   - one subagent and one test process at a time, and no workflow;
   - stop at 88% weekly usage, after finishing the current commit, and at once at 90%;
   - hand over before this session's context reaches about 90%.
-- **State:** step A is committed (see below); step B is next. Each landed step updates this line.
+- **State:** steps A and B are committed (see below). Next: step C, together with the free-step fix below. Each
+  landed step updates this line.
+
+**Step B's blocker, the free-step patterns:**
+- §4.4 lets a free step name `<plan step id>.<output>` in `from` and plan step ids in `depends_on`. But M3-1's
+  `StepSpec` uses `NameStr` for `depends_on` and `InputSpec.from_` uses `SOURCE` (`^name\.name$`), so a dotted plan id
+  is refused. The compiler already accepts plan ids, and its tests bypass the model patterns;
+- **reading:** relax the two patterns for `kind: free` steps only; cookbook steps keep the strict ones. This follows
+  §4.4's intent. The change is in M3-1's `cookbooks.py` and `cookbook.v1.json`, with a test. **Reverse:** take the
+  plan-id form out of §4.4.
+
+**Step B's readings** (`compiler.py`). Each takes one reading where §4 reads two ways. The review checks them, and
+owner review is open.
+1. A free step's C011 runs in two parts. The checks that need only the step, the first cookbook's params and the
+   context run at stage 1. The existence of `from`, `depends_on` and `$steps` targets is checked at stage 3. A free
+   step reads only cookbook steps and earlier free steps.
+2. `answers` naming an unselected cookbook is C003.
+3. A `requires` entry binds to an earlier producer by kind only.
+4. V004 has `step=None`, and an incompatible run input does not fall through to the producer search.
+5. A recorded override keeps the built record's `alternatives`, and takes `why_not` and `source` from the table row.
+   A `chosen` pick must be in a tie's options; a tie may leave it None.
+6. Any `requires_lock` step in a cookbook whose block is not confirmatory is C009, informational blocks included.
+7. `critic.grounding` is appended before the lock is computed, so it is confirmatory when it descends from the lock
+   step.
+8. Nulls:
+   - a param is nullable when its resolved default is null or its `required_if` is false;
+   - C004 applies only to a `$project` default;
+   - a literal default of the wrong type is C003.
+9. `Pins.images` holds `ds-py` only when some step has a `sandbox.exec*` grant and the request has the image.
+10. Late `when` rewrites apply to the `steps.`, `profile.` and `inputs.` roots; `params.*` stays as written (§4.4).
+11. A `$steps` reference to a dropped step inside the pre-registration is left to V018, not C006.
+12. The lock step is searched for in the confirmatory cookbook only. A `$steps` value naming no step gives "no lock
+    step", C009.
+
+The golden digests come from this compiler: they pin regressions and are not an independent computation.
 
 **Step A's readings** (`policy.py`, `validator.py`). Each takes one reading where §4.2 or §5 reads two ways. The
 review checks them, and owner review is open.
