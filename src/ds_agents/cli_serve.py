@@ -1,8 +1,10 @@
-"""``dsa serve gateway`` (docs/contracts/M2a.md §9.2): the gateway process. M2b adds ``orchestrator`` after M2a closes.
+"""``dsa serve gateway`` (docs/contracts/M2a.md §9.2) and ``dsa serve orchestrator`` (docs/contracts/M2b.md §9).
 
 Exit codes: 0 after a clean stop (SIGINT, SIGTERM, Ctrl-C); 2 when the configuration is refused (``GatewayConfigError``,
 ``DbConfigError``) or Telegram refuses the token; 3 when another gateway holds the lock; 70 when the database connection is
 lost (a container restart recovers); 1 on any other exception, logged at critical. The message of 2, 3 and 70 goes to stderr.
+The orchestrator: 0 clean, 2 config or schema (``OrchestratorConfigError``, ``SchemaNotReady``), 70 a lost lease, pump lock,
+listener or database, 1 any other; it runs on the selector loop on win32 (M1 §3.2).
 """
 from __future__ import annotations
 
@@ -10,6 +12,8 @@ import argparse
 import asyncio
 import logging
 import sys
+
+import psycopg
 
 from ds_agents.db.pool import DbConfigError
 from ds_agents.gateway.app import ServeExit, serve
@@ -21,6 +25,8 @@ log = logging.getLogger("ds_agents.gateway")
 
 def _serve(args: argparse.Namespace) -> int:
     setup_logging(args.service)
+    if args.service == "orchestrator":
+        return _orchestrator()
     try:
         config = GatewayConfig.from_env()
         asyncio.run(serve(config), loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None)
@@ -38,7 +44,31 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _orchestrator() -> int:
+    from ds_agents.engine.orchestrator import OrchestratorConfig, OrchestratorConfigError, OrchestratorExit, serve
+
+    try:
+        config = OrchestratorConfig.from_env()
+    except OrchestratorConfigError as err:
+        print(f"dsa serve orchestrator: {err}", file=sys.stderr)
+        return 2
+    try:
+        asyncio.run(serve(config), loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None)
+    except OrchestratorExit as err:
+        print(f"dsa serve orchestrator: {err}", file=sys.stderr)
+        return err.code
+    except psycopg.OperationalError as err:             # the database went away outside a task (launch, the first query)
+        print(f"dsa serve orchestrator: database lost: {type(err).__name__}", file=sys.stderr)
+        return 70
+    except KeyboardInterrupt:
+        return 0
+    except Exception:  # noqa: BLE001 - M2b §9: logged at critical, exit 1
+        logging.getLogger("ds_agents.engine").critical("the orchestrator stopped on an unexpected error", exc_info=True)
+        return 1
+    return 0
+
+
 def register(subparsers: argparse._SubParsersAction) -> None:
     p = subparsers.add_parser("serve", help="run a service")
-    p.add_argument("service", choices=["gateway"])
+    p.add_argument("service", choices=["gateway", "orchestrator"])
     p.set_defaults(func=_serve)
