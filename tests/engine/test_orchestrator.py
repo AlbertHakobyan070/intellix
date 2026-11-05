@@ -22,6 +22,7 @@ from ds_agents import cli_serve
 from ds_agents.agents.intake import IntakeProgram
 from ds_agents.config import Paths
 from ds_agents.db.pool import connect
+from ds_agents.engine.commands import CommandPump
 from ds_agents.engine.orchestrator import OrchestratorConfig, OrchestratorConfigError, OrchestratorExit, serve
 from ds_agents.engine.substrate_reconciler import Worker
 from ds_agents.payloads import ProbeResult
@@ -87,16 +88,18 @@ class Orchestrators:
 
     async def until(self, query: str, params: tuple, want, timeout: float = 60, what: str = "") -> list[tuple]:
         deadline = time.monotonic() + timeout
-        while True:
-            rows = await self.sql(query, params)
-            if want(rows):
-                return rows
-            for task in self.tasks:                     # a dead serve fails the test at once, with its own error
-                if task.done() and not task.cancelled() and task.exception() is not None:
-                    raise task.exception()
-            if time.monotonic() > deadline:
-                raise AssertionError(f"timed out after {timeout}s waiting for {what or query}; last rows {rows}")
-            await asyncio.sleep(0.05)
+        async with await connect(self.dsn, autocommit=True) as conn:  # one connection per wait (Windows client ports)
+            while True:
+                cur = await conn.execute(query, params)
+                rows = await cur.fetchall() if cur.description else []
+                if want(rows):
+                    return rows
+                for task in self.tasks:                 # a dead serve fails the test at once, with its own error
+                    if task.done() and not task.cancelled() and task.exception() is not None:
+                        raise task.exception()
+                if time.monotonic() > deadline:
+                    raise AssertionError(f"timed out after {timeout}s waiting for {what or query}; last rows {rows}")
+                await asyncio.sleep(0.05)
 
     async def pump_holder(self) -> int:
         return (await self.until(PUMP_HOLDER, (), lambda r: len(r) == 1, what="a pump to hold the lock"))[0][0]
@@ -252,9 +255,17 @@ async def test_a_second_pump_waits_on_standby_and_takes_over_when_the_first_stop
     assert orch.died == []
 
 
-async def test_a_lost_pump_lock_exits_70(orch):
+async def test_a_lost_pump_lock_exits_70(orch, monkeypatch):
+    idle, original = asyncio.Event(), CommandPump._wait
+
+    async def waiting(self):                                                    # the pump is idle once it waits
+        idle.set()
+        await original(self)
+
+    monkeypatch.setattr(CommandPump, "_wait", waiting)
     task = orch.start(pump_poll_s=30)                                           # idle: the pump's probe finds the lost lock
     holder = await orch.pump_holder()
+    await asyncio.wait_for(idle.wait(), 60)                                     # not mid-statement: then it is OperationalError
     await orch.sql("SELECT pg_terminate_backend(%s, 10000)", (holder,))
     with pytest.raises(OrchestratorExit) as err:
         await asyncio.wait_for(task, 60)

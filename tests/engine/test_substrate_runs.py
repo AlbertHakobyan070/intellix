@@ -100,15 +100,18 @@ class Env(ReconcilerHarness):
         return run
 
     async def until(self, query: str, params: tuple, want, timeout: float = 20, what: str = "") -> list[tuple]:
-        """Poll `query` until its rows satisfy `want(rows)`; AssertionError after `timeout`."""
+        """Poll `query` until its rows satisfy `want(rows)`; AssertionError after `timeout`. One connection for the whole wait: a
+        new one per poll exhausts Windows' client ports under a full suite (WSAEADDRINUSE)."""
         deadline = time.monotonic() + timeout
-        while True:
-            rows = await self.sql(query, params)
-            if want(rows):
-                return rows
-            if time.monotonic() > deadline:
-                raise AssertionError(f"timed out after {timeout}s waiting for {what or query}; last rows {rows}")
-            await asyncio.sleep(0.05)
+        async with await connect(self.dsn, autocommit=True) as conn:
+            while True:
+                cur = await conn.execute(query, params)
+                rows = await cur.fetchall() if cur.description else []
+                if want(rows):
+                    return rows
+                if time.monotonic() > deadline:
+                    raise AssertionError(f"timed out after {timeout}s waiting for {what or query}; last rows {rows}")
+                await asyncio.sleep(0.05)
 
     async def status_is(self, run: str, status: str, timeout: float = 20) -> None:
         await self.until("SELECT status FROM core.runs WHERE id = %s", (run,), lambda r: r[0][0] == status, timeout,
@@ -911,6 +914,75 @@ async def test_an_exception_from_an_attempts_finish_fails_the_run_once_with_inte
     assert await env.count(run, "step.completed") == 0                             # the finish rolled back
     assert any(r.levelno == logging.CRITICAL and run in r.getMessage() and "RuntimeError" in r.getMessage()
                for r in caplog.records)
+    assert w.died == []
+
+
+class Reserving(LedgerHooks):
+    """Reserves at issue and never settles: the attempt's end must release it (M1-D29)."""
+
+    async def on_commit(self, conn, spec, issue, result):
+        pass
+
+
+async def test_a_finish_that_raises_leaves_no_running_attempt_and_no_held_reservation(env):
+    """M2b-D27 (B-17): D16's transaction ends the attempt whose task raised `failed` (failure `error`, the message carries
+    `internal_error`), appends `step.failed` and releases the attempt's reservations."""
+    class BadFinish(TestProgram):
+        async def run_step(self, ctx):
+            s = CallSpec(run_id=ctx.run.run_id, revision=ctx.plan.revision, step_id=STEP_ID, attempt=ctx.attempt, call_seq=1,
+                         step_key=ctx.step_key, kind="tool", name="test.sleep", side_effect="L0", request={"i": 1})
+
+            async def thunk():
+                return {"i": 1}
+
+            await ctx.durable_call(s, thunk, hooks=Reserving(ctx.ledger))
+
+            async def finish(conn, seq):
+                raise RuntimeError("finish broke Bearer abcdefghijklmnopqrstuvwxyz0123456789")
+
+            return StepResult("succeeded", finish=finish)
+
+    run = await env.run(1)
+    w = await env.worker("w-a", BadFinish())
+    await env.status_is(run, "failed", timeout=30)
+    assert await env.sql("SELECT count(*) FROM core.ledger WHERE run_id = %s AND phase = 'reserve'", (run,)) == [(1,)]
+    assert await env.sql("SELECT count(*) FROM core.ledger_open WHERE run_id = %s", (run,)) == [(0,)]   # released
+    (status, error), = await env.sql("SELECT status, error FROM core.step_attempts WHERE run_id = %s", (run,))
+    assert (status, error) == ("failed", {"failure": "error",
+                                          "message": "internal_error:RuntimeError: finish broke Bearer [redacted]"})
+    (ended,) = await env.kinds(run, "step.failed")
+    assert ended["error"] == error and ended["attempt"] == 1
+    kinds = await env.event_kinds(run)
+    assert kinds.index("step.failed") < kinds.index("run.failed")                    # one transaction, the attempt first
+    await env.until("SELECT 1", (), lambda _: w.worker.held == frozenset(), 10, "the failed run to be released")
+    assert w.died == []
+
+
+async def test_d16_cancels_the_runs_other_live_attempts_with_reason_run_failed(env):
+    """M2b-D27: a D16 failure that no attempt raised (here an action the driver does not know, while the attempt is busy)
+    cancels every live attempt with reason `run_failed`, releasing its reservations; the busy task then stops."""
+    busy = asyncio.Event()
+
+    async def hold(i):
+        busy.set()
+        await asyncio.sleep(3)                                              # in the air while the next tick fails the run
+
+    class OddLater(TestProgram):
+        def schedule(self, run):
+            if busy.is_set() and run.revision is not None:
+                return (CancelAttempt(step_id=STEP_ID, revision=1, attempt=1, reason="drained"),)
+            return super().schedule(run)
+
+    run = await env.run(1)
+    w = await env.worker("w-a", OddLater(calls=1, on_call=hold))
+    await env.status_is(run, "failed", timeout=30)
+    (failed,) = await env.kinds(run, "run.failed")
+    assert failed["reason"].startswith("internal_error:NotImplementedError")
+    assert await env.sql("SELECT status, error FROM core.step_attempts WHERE run_id = %s", (run,)) == [
+        ("cancelled", {"failure": "cancelled", "message": "cancelled: run_failed"})]
+    assert await env.count(run, "step.cancelled") == 1
+    assert await env.sql("SELECT count(*) FROM core.ledger_open WHERE run_id = %s", (run,)) == [(0,)]
+    await env.until("SELECT 1", (), lambda _: w.worker.held == frozenset(), 30, "the failed run to be released")
     assert w.died == []
 
 

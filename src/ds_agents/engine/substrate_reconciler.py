@@ -597,6 +597,7 @@ class _Driver:
     snapshot: RunSnapshot | None = None
     waiters: list[tuple[str, asyncio.Future]] = field(default_factory=list)
     known: str = ""                                     # the run status as last read, or as this drive last wrote it
+    raised: str | None = None                           # the ref of the attempt task whose exception went to D16
 
     @property
     def drive(self) -> str:
@@ -640,8 +641,10 @@ class _Driver:
                 except Exception as error:                # M2b-D16
                     log.critical("drive of %s failed: %s", self.run_id, type(error).__name__,
                                  extra={"run_id": self.run_id, "drive": self.drive}, exc_info=True)
+                    reason, message = f"internal_error:{type(error).__name__}", _failure(error)["message"]
                     with suppress(Exception):
-                        await self.fail(f"internal_error:{type(error).__name__}", _failure(error)["message"], revision=None)
+                        await self.fail(reason, message, revision=None,
+                                        end_live=(self.raised, cut_chars(f"{reason}: {message}" if message else reason, 500)))
                     await self._drain_tasks()
                     return
                 if done:
@@ -662,6 +665,8 @@ class _Driver:
             if task.done():
                 del self.tasks[ref]
                 if not task.cancelled() and task.exception() is not None:
+                    if not isinstance(task.exception(), Fenced | LeaseLost):
+                        self.raised = ref                   # M2b-D27: D16 ends this attempt failed
                     raise task.exception()
 
     async def _drain_tasks(self) -> None:
@@ -800,16 +805,34 @@ class _Driver:
                             kind=kind, detail=detail, console_url=None)
         await enqueue_tg(conn, card, dedupe_key=f"{self.run_id}:problem:{row.last_seq}", run_id=self.run_id)
 
-    async def fail(self, reason: str, message: str, *, revision: int | None) -> None:
-        """FailRun (§6.7): to failed with `cut_chars(f"{reason}: {message}", 500)` and, with reply_to, a problem card."""
+    async def fail(self, reason: str, message: str, *, revision: int | None,
+                   end_live: tuple[str | None, str] | None = None) -> None:
+        """FailRun (§6.7): to failed with `cut_chars(f"{reason}: {message}", 500)` and, with reply_to, a problem card. With
+        `end_live = (ref, message)` (D16, M2b-D27) the same transaction first ends the run's live attempts."""
         full = cut_chars(f"{reason}: {message}" if message else reason, 500)
         async with self.sub._fenced(self.run_id, self.epoch, at="run_status", step_id=None, attempt=None,
                                     fence=_FENCE_RUN) as (conn, (_, status, current)):
             if "failed" not in lifecycle.ALLOWED[status] or (revision is not None and revision != current):
                 return
+            if end_live is not None:
+                await self._end_live(conn, *end_live)
             row = await lifecycle.set_status(conn, self.run_id, "failed", kind="run.failed", actor=ORCHESTRATOR,
                                              data=RunStatusData(status="failed", reason=full))
             await self._card(conn, row, "failed", message or reason)
+
+    async def _end_live(self, conn: AsyncConnection, raised: str | None, message: str) -> None:
+        """M2b-D27, in D16's fenced transaction: the attempt whose task raised ends `failed` (`failure="error"`, the frozen
+        `Failure` has no `internal_error`; the message carries it), every other live attempt `cancelled` with reason
+        `run_failed`; each appends its `step.<end>` and releases its reservations, as `cancel_step` does."""
+        cancelled = AttemptError(failure=CANCEL_FAILURE["run_failed"], message="cancelled: run_failed")
+        for ref in await lifecycle.live_attempts(conn, self.run_id):
+            run_id, revision, step_id, attempt = parse_ref(ref)
+            if ref == raised:
+                await end_attempt(conn, self.worker.ledger, run_id, revision, step_id, attempt, status="failed",
+                                  error=AttemptError(failure="error", message=message))
+            else:
+                await end_attempt(conn, self.worker.ledger, run_id, revision, step_id, attempt, status="cancelled",
+                                  error=cancelled)
 
     async def _apply(self, snap: RunSnapshot, action: Any) -> None:
         if isinstance(action, StartStep):
