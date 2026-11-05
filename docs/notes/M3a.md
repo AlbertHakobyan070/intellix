@@ -1513,3 +1513,67 @@ review checks them, and owner review is open.
 13. `wall_caps` lives in `policy.v1.json` but is not a `PolicyContext` field.
 
 `step_roles` lives in `validator.py`, because §5 names it and §1 gives it no module.
+
+### The lead's review of M3-2 and the fix round
+
+**When:** 2026-11-05. The lead reviewed M3-2 at `7b1df41` and found it OK after one fix round. One Sonnet implementer
+did it test first. Each fix has a regression test, which failed before its fix, except the no-block C009 case (fix 4),
+which already passed:
+1. **(medium) A table in another pack.** Stage 3 rewrote `args.table` to the bare key, so stage 4 skipped a step whose
+   table lives in another pack than its path names, and stage 9's V010 could not see the pack. Stage 4 now reports
+   V010 `table <key> is in pack <pack>, not <named pack>` (contract §4.3 stage 4). A key missing from the catalogue is
+   still V010 at stage 9.
+2. **(minor) `sandbox_cpu_s` resolving to 0.** `_step_budget` checked the raw value before `$params` resolution. After
+   resolution, a step granted `sandbox.exec*` with `sandbox_cpu_s <= 0` is now C008. This covers free steps too, and
+   the stage-1 literal check stays.
+3. **(minor) CRLF checkouts.** `test_determinism.py`'s `edit_text` uses `\r\n` forms when the file holds `\r\n`. No
+   `.gitattributes` was added.
+4. M3a-D52, below.
+5. M3a-D53, below.
+
+**Sign-off.** The lead signs off `7b1df41`'s edits to M3-1-owned files: `cookbooks.py`, `cookbook.v1.json`,
+`planner_selection.v1.json` and `test_loader.py`. The fix round edits `cookbooks.py`, `cookbook.v1.json`,
+`planner_selection.v1.json` and `test_selection.py` (M3-1) under the same ruling. `compile_request.v1.json` also
+regenerates, because it embeds `StepSpec`.
+
+### M3a-D52 — An informational block ignores `requires_lock` (§4.5, §4.8)
+
+- **Decision:**
+  - a `requires_lock` step whose own cookbook has a pre-registration block that is informational (its
+    `confirmatory_when` is false for the given params) is not an error. The flag is ignored, and the IR step gets
+    `requires_lock=False`;
+  - a `requires_lock` step whose cookbook has no pre-registration block is still C009;
+  - this is the lead's ruling on Step B's reading 6.
+- **Alternatives:** keep Step B's reading 6, which made any `requires_lock` step in a non-confirmatory cookbook C009.
+- **Why:** an informational block is a valid authored state, chosen by params such as `confirm` or `mode`. With
+  reading 6, the same cookbook compiled for some params and failed for others because of a flag that matters only when
+  the block is confirmatory.
+- **Note:** dropping the flag writes no warning. The plan already shows that it has no pre-registration and no
+  confirmatory step. A W-code would make it visible at the plan gate, if the lead wants that.
+- **Reverse:** make every `requires_lock` step in a non-confirmatory cookbook C009 (reading 6).
+- **Lead:** ruled 2026-11-05.
+- **Owner review:** open.
+
+### M3a-D53 — The cookbook schema keeps the strict reference patterns by `kind` (§2.4, §9)
+
+- **Decision:**
+  - `StepSpec` emits JSON Schema `if`/`then`/`else` on `kind` through `ConfigDict(json_schema_extra=...)`:
+    - for `kind: free`, `depends_on.items` takes `FREE_DEPENDENCY` and `inputs.items.properties.from` takes
+      `FREE_SOURCE`;
+    - for every other kind, they take `NAME` and `SOURCE`;
+  - the schema files still regenerate byte-equal from the model;
+  - a `pattern` constrains strings only, so `from: null` stays valid;
+  - the model validator `_the_reference_patterns` stays, so a refusal is still a field's error.
+- **Alternatives:** keep the looser schema of `7b1df41`, with the patterns only in the model validator.
+- **Why:** the language-neutral schema must not accept what the model refuses (CLAUDE.md, ADR-0007).
+- **Tests:** schema-only tests in `test_selection.py` read the committed `cookbook.v1.json`. `jsonschema` is not a
+  dependency, so a small helper evaluates exactly this structure. They cover:
+  - a cookbook step's dotted `depends_on` and a dot-less `from` are refused;
+  - a bad free id is refused;
+  - dotted free plan ids are accepted;
+  - `from: null` is accepted.
+
+  One more test checks that the file's patterns are the module's constants.
+- **Reverse:** remove `json_schema_extra` and regenerate.
+- **Lead:** ruled 2026-11-05.
+- **Owner review:** open.
