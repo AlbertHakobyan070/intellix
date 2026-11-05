@@ -1,0 +1,42 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "reason": {
+      "enum": [
+        "max_parallel_steps",
+        "per_class",
+        "global_slot"
+      ],
+      "title": "Reason",
+      "type": "string"
+    },
+    "resource": {
+      "enum": [
+        "interactive",
+        "batch",
+        "gpu",
+        "argus"
+      ],
+      "title": "Resource",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "resource",
+    "reason"
+  ],
+  "title": "StepQueued",
+  "type": "object"
+}

@@ -75,11 +75,7 @@ def test_the_worker_defaults_to_worker_at_host_and_pid():
 
 
 async def test_cancel_reconcile_and_gates_are_left_to_m2_4_and_m3_7():
-    sub = ReconcilerSubstrate("dbname=unused", blobs=MemoryBlobs())
-    with pytest.raises(NotImplementedError, match="^M2-4: "):
-        await sub.cancel_step("x", "y")
-    with pytest.raises(NotImplementedError, match="^M2-4: "):
-        await sub.reconcile("x")
+    sub = ReconcilerSubstrate("dbname=unused", blobs=MemoryBlobs())      # M2b: cancel_step and reconcile are M2-4's now
     with pytest.raises(NotImplementedError, match="^M3-7: "):
         await sub.wait_gate(GATE, 60)
     with pytest.raises(NotImplementedError, match="^M3-7: "):

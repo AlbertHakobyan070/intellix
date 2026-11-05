@@ -171,9 +171,9 @@ class Cluster:
         return run, sub
 
     async def events(self, run: str, kind: str | None = None) -> list[tuple[str, str, dict]]:
-        """`(kind, level, data)` of the run's events in `seq` order."""
+        """`(kind, level, data)` of the run's events in `seq` order; without `kind`, not M2b's `run.claimed` (M2b B-7)."""
         return await self.sql("SELECT kind, level, data FROM core.events WHERE run_id = %s AND (%s::text IS NULL OR kind = %s) "
-                              "ORDER BY seq", (run, kind, kind))
+                              "AND (%s::text IS NOT NULL OR kind <> 'run.claimed') ORDER BY seq", (run, kind, kind, kind))
 
     async def terminate_leases(self) -> None:
         """End every session of this database that holds a run lease (pg_terminate_backend waits up to 10 s for each to exit, so

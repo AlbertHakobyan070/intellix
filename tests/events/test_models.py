@@ -43,6 +43,19 @@ VALID = {
     "run.fenced": {"epoch": 1, "current_epoch": 2, "worker": "worker@host:123", "at": "issue", "call_key": KEY},
     "call.reissued_uncommitted": {"call_key": KEY, "prior_epoch": 1, "prior_issue": 1, "issue": 2},
     "llm.call": {**record().model_dump(), "call_key": KEY, "issue": 1},
+    # M2b (docs/contracts/M2b.md §4)
+    "step.queued": {"revision": 1, "attempt": 1, "resource": "batch", "reason": "global_slot"},
+    "step.slot_acquired": {"revision": 1, "attempt": 1, "resource": "batch"},
+    "run.claimed": {"epoch": 2, "worker": "worker@host:123", "previous_epoch": 1},
+    "step.completed": {"revision": 1, "attempt": 1, "resource": "interactive", "duration_ms": 1200,
+                       "outputs": [{"name": "answer", "alias": ALIAS, "sha256": sha("o")}]},
+    "step.failed": {"revision": 1, "attempt": 1, "resource": "interactive", "duration_ms": 30,
+                    "error": {"failure": "error", "message": "tier_unavailable:T2"}},
+    "step.cancelled": {"revision": 1, "attempt": 2, "resource": "batch", "duration_ms": None,
+                       "error": {"failure": "cancelled", "message": "cancelled: owner"}},
+    "run.planned": {"revision": 1, "digest": sha("p"), "reason": "intake"},
+    "run.classified": {"tier": "T0", "confidence": 0.9},
+    "service.degraded": {"service": "noetrix", "reason": "unavailable"},
 }
 KINDS = list(VALID)
 

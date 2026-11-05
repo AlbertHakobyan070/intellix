@@ -635,6 +635,86 @@
         ]
       ],
       "sha256": "6e0eb0bbc048c195fba312039a82a97d6c69b99c10ec3b529e7befc7d11e7193"
+    },
+    {
+      "name": "queued_then_slot_acquired_then_succeeded",
+      "run": {
+        "id": "run_01JD0000000000000000000010",
+        "title": "What is a p-value?",
+        "tier": "T0",
+        "status": "completed"
+      },
+      "events": [
+        {
+          "seq": 1,
+          "kind": "run.created",
+          "data": {
+            "tier": "T0",
+            "origin": "telegram",
+            "project_id": "chat",
+            "title": "What is a p-value?",
+            "actor": "telegram:4242"
+          }
+        },
+        {
+          "seq": 2,
+          "kind": "run.started",
+          "data": {
+            "status": "running"
+          }
+        },
+        {
+          "seq": 3,
+          "kind": "step.started",
+          "step_id": "answer",
+          "attempt": 1,
+          "data": {
+            "resource": "interactive",
+            "revision": 1
+          }
+        },
+        {
+          "seq": 4,
+          "kind": "step.queued",
+          "step_id": "answer",
+          "attempt": 1,
+          "data": {
+            "revision": 1,
+            "attempt": 1,
+            "resource": "interactive",
+            "reason": "global_slot"
+          }
+        },
+        {
+          "seq": 5,
+          "kind": "step.slot_acquired",
+          "step_id": "answer",
+          "attempt": 1,
+          "data": {
+            "revision": 1,
+            "attempt": 1,
+            "resource": "interactive"
+          }
+        },
+        {
+          "seq": 6,
+          "kind": "step.completed",
+          "step_id": "answer",
+          "attempt": 1
+        },
+        {
+          "seq": 7,
+          "kind": "run.completed",
+          "data": {
+            "status": "completed"
+          }
+        }
+      ],
+      "spend_usd": "0.004",
+      "console_url": null,
+      "text": "✅ What is a p-value?\n…000010 · T0 · done\n✅ answer\nspend <$0.01",
+      "buttons": [],
+      "sha256": "1a62418fab61a2610f98024047b44f72b1943dfec8e2f84efdb99e1423e308f9"
     }
   ]
 }

@@ -26,7 +26,7 @@ def sql_0005_event_kinds() -> dict[str, str]:
 def test_the_m1_file_holds_exactly_the_kinds_of_0005():
     expected = sql_0005_event_kinds()
     assert len(expected) > 50                                  # the regex found the block
-    assert dict(load_event_kinds()) == expected
+    assert {kind: piece for kind, piece in load_event_kinds().items() if piece == "M1"} == expected   # M2b B-1
 
 
 def test_a_kind_maps_to_its_piece():
@@ -73,9 +73,10 @@ def test_a_file_whose_piece_differs_from_its_name_raises(monkeypatch):
 
 def test_a_later_piece_adds_kinds_with_a_file_of_its_own_and_edits_no_m1_file(monkeypatch):
     real = kinds._files()
+    before = set(load_event_kinds())
     monkeypatch.setattr(kinds, "_files", lambda: [*real, kinds_file("M7", "gpu.slot_granted", "gpu.slot_lost")])
     loaded = load_event_kinds()
-    assert set(loaded) == set(sql_0005_event_kinds()) | {"gpu.slot_granted", "gpu.slot_lost"}
+    assert set(loaded) == before | {"gpu.slot_granted", "gpu.slot_lost"}   # M2b B-1: the real files, plus M7's
     assert loaded["gpu.slot_granted"] == "M7" and loaded["run.created"] == "M1"
 
 

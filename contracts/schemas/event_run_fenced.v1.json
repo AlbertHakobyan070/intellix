@@ -6,7 +6,11 @@
         "start_step",
         "issue",
         "commit",
-        "error"
+        "error",
+        "load",
+        "slot",
+        "step_status",
+        "run_status"
       ],
       "title": "At",
       "type": "string"

@@ -121,3 +121,81 @@ def test_the_check_script_of_section_12_resolves_against_this_file():
     assert (MIGRATE["environment"]["PGUSER"], MIGRATE["environment"]["PGDATABASE"]) == ("dsa_admin", "dsa")
     assert MIGRATE["environment"]["PGHOST"] in COMPOSE["services"]
     assert set(PG["networks"]) & set(MIGRATE["networks"])
+
+
+# --- M2b (docs/contracts/M2b.md §10.1, M2-7): the gateway and the orchestrator; the cases above are M1's, unchanged -------------
+
+GATEWAY = COMPOSE["services"]["gateway"]
+ORCH = COMPOSE["services"]["orchestrator"]
+SECRET_NAME = re.compile(r"PASSWORD|SECRET|TOKEN|KEY")
+
+
+@pytest.mark.parametrize("service", ["gateway", "orchestrator"])
+def test_each_service_has_the_image_settings_and_its_healthcheck(service):
+    spec = COMPOSE["services"][service]
+    assert spec["image"] == "dsa/core:${DSA_VERSION:-dev}" and spec["pull_policy"] == "build"
+    assert spec["build"] == MIGRATE["build"]
+    assert spec["command"] == ["dsa", "serve", service]
+    assert spec["restart"] == "unless-stopped"
+    assert spec["networks"] == ["dsa_core"] and spec["read_only"] is True
+    assert spec["cap_drop"] == ["ALL"] and spec["security_opt"] == ["no-new-privileges:true"]
+    assert spec["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+    assert spec["healthcheck"] == {"test": ["CMD", "dsa", "healthcheck", service], "interval": "30s", "timeout": "10s",
+                                   "retries": 3, "start_period": "60s"}
+    assert "container_name" not in spec                                         # -p scopes it to the check project
+
+
+def test_the_gateway_service_matches_section_10_1():
+    assert GATEWAY["environment"] == {
+        "DS_AGENTS_HOME": "/srv/dsa", "DSA_PATHS_VIEW": "container", "DSA_LOG_FORMAT": "json", "PGHOST": "postgres",
+        "PGPORT": "5432", "PGDATABASE": "dsa", "PGUSER": "dsa_gateway", "PGPASSWORD": "${DSA_DB_GATEWAY_PASSWORD:?}",
+        "PGAPPNAME": "dsa-gateway", "DSA_TELEGRAM_BOT_TOKEN": "${DSA_TELEGRAM_BOT_TOKEN:?}",
+        "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"}
+    assert GATEWAY["volumes"] == ["${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox"]   # rw
+    assert "env_file" not in GATEWAY
+
+
+def test_the_orchestrator_service_matches_section_10_1():
+    assert ORCH["stop_grace_period"] == "120s"
+    assert ORCH["env_file"] == [".env.orchestrator"]
+    assert ORCH["environment"] == {
+        "DS_AGENTS_HOME": "/srv/dsa", "DSA_PATHS_VIEW": "container", "DSA_LOG_FORMAT": "json",
+        "DS_AGENTS_ENGINES_FILE": "/srv/dsa/config/ds_agents_engines.json", "ARGUS_API_URL": "http://host.docker.internal:8787"}
+    assert ORCH["volumes"] == ["./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro",
+                               "./cookbooks:/srv/dsa/cookbooks:ro", "./skills:/srv/dsa/skills:ro",
+                               "./contracts:/srv/dsa/contracts:ro", "dsa_cas:/srv/dsa/cas"]
+    assert ORCH["extra_hosts"] == ["host.docker.internal:host-gateway"]                    # ADR-0004
+    assert "dsa_cas" in COMPOSE["volumes"]
+    for mount in ORCH["volumes"][:4]:                                           # the image copies none of them (§16)
+        assert (ROOT / mount.split(":")[0]).exists(), mount
+
+
+def test_each_service_holds_only_its_own_secrets_and_the_orchestrator_never_the_telegram_token():
+    gateway_secrets = {v for k, v in GATEWAY["environment"].items() if SECRET_NAME.search(k)}
+    assert gateway_secrets == {"${DSA_DB_GATEWAY_PASSWORD:?}", "${DSA_TELEGRAM_BOT_TOKEN:?}"}
+    assert not [k for k in ORCH["environment"] if SECRET_NAME.search(k)]       # its secrets come from .env.orchestrator only
+    orch_text = yaml.safe_dump(ORCH)
+    for name in ("DSA_TELEGRAM_BOT_TOKEN", "DSA_DB_GATEWAY_PASSWORD", "DSA_PG_ADMIN_PASSWORD"):
+        assert name not in orch_text, name
+    gateway_text = yaml.safe_dump(GATEWAY)
+    for name in ("DSA_DB_ORCHESTRATOR_PASSWORD", "DSA_PG_ADMIN_PASSWORD", "RAG_API_TOKEN", "ARGUS_LINK_TOKEN"):
+        assert name not in gateway_text, name
+
+
+def test_the_orchestrators_env_file_is_never_committed():
+    lines = (ROOT / ".gitignore").read_text("utf-8").splitlines()
+    assert ".env.*" in lines and "!.env.orchestrator" not in lines
+
+
+def test_the_orchestrators_grace_outlasts_the_workers_stop():
+    from ds_agents.engine.substrate_reconciler import STOP_GRACE_S
+
+    assert int(ORCH["stop_grace_period"].removesuffix("s")) > STOP_GRACE_S      # leases released inside compose's grace
+
+
+def test_a_check_project_resolves_the_two_services_with_its_own_tag():
+    env = {**CHECK_ENV, "DSA_VERSION": "m2b-check", "DSA_DB_GATEWAY_PASSWORD": "stand-in", "DSA_TELEGRAM_BOT_TOKEN": "stand-in"}
+    for spec in (GATEWAY, ORCH):
+        assert interpolate(spec["image"], env) == "dsa/core:m2b-check"
+    with pytest.raises(ValueError, match="DSA_DB_GATEWAY_PASSWORD"):            # compose refuses to start without it
+        interpolate(GATEWAY["environment"]["PGPASSWORD"], CHECK_ENV)

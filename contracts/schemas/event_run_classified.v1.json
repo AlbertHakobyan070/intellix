@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "CookbookCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Score",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "score"
+      ],
+      "title": "CookbookCandidate",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "cookbook_candidates": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CookbookCandidate"
+      },
+      "title": "Cookbook Candidates",
+      "type": "array"
+    },
+    "degraded": {
+      "default": false,
+      "title": "Degraded",
+      "type": "boolean"
+    },
+    "forced": {
+      "default": false,
+      "title": "Forced",
+      "type": "boolean"
+    },
+    "missing_params": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Missing Params",
+      "type": "array"
+    },
+    "params": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Json"
+        },
+        "type": "object"
+      },
+      "default": {},
+      "title": "Params",
+      "type": "object"
+    },
+    "risk_flags": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "title": "Risk Flags",
+      "type": "array"
+    },
+    "route_hints": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "title": "Route Hints",
+      "type": "array"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "signals": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "default": {},
+      "title": "Signals",
+      "type": "object"
+    },
+    "tier": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tier",
+    "confidence"
+  ],
+  "title": "Classification",
+  "type": "object"
+}
