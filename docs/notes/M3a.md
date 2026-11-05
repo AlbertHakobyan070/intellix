@@ -1402,8 +1402,60 @@ The lead approved M3a-D50 and the stream-fidelity proposal. The other open items
   - one subagent and one test process at a time, and no workflow;
   - stop at 88% weekly usage, after finishing the current commit, and at once at 90%;
   - hand over before this session's context reaches about 90%.
-- **State:** steps A and B are committed (see below). Next: step C, together with the free-step fix below. Each
-  landed step updates this line.
+- **State:** all of M3-2 is built and committed, and the review is next (see "Hand-over" below).
+  - step A, `b15e9c6`: policy and validator;
+  - step B, `8b09fac`: the compiler;
+  - step C, `0f83077`: `dsa plan compile`;
+  - the free-step fix, `7b1df41`.
+
+  The full hermetic suite at `7b1df41` gave 4449 passed, 18 skipped and 539 deselected, and ruff is clean.
+
+**Hand-over** (2026-11-05, written for a fresh session).
+- **Remaining Wave 2 steps, in order:**
+  1. One `dsa-reviewer` for M3-2, read-only, with no pytest while another test process runs. It reviews the Wave 2
+     diff from `d6ee781` against §1, §4, §5, §8 to §11, and checks every reading listed in this section.
+     - Include this point: `cookbook.v1.json` lost the strict reference patterns in `7b1df41` (they now live only
+       in a `StepSpec` validator), so the language-neutral schema is looser than the model. JSON Schema's
+       `if`/`then` on `kind` could keep them.
+     - `compiler.py` is about 1,390 lines.
+  2. A fix round on one Sonnet implementer.
+  3. A mutation pass over `policy.py`, `validator.py`, `compiler.py` and `cli_plan.py`. Adapt M3-1's harness
+     (`mutate.py`, `mutations.py`, a mirror and `pristine/`) from
+     `A:\DS_Vault\caches\tmp\claude\bcb8d7174d067613\558b05d2-0adf-4066-8bab-dd3052589e56\scratchpad\checks\M3-1\`.
+     It writes only scratchpad copies, so run it on one worker.
+  4. Run the full suite and ruff, then report to the lead: commits, tests, mutation scores, open items and blockers.
+- **Lane rules:**
+  - one subagent and one test process at a time, and no workflow;
+  - commit with `-F` and do not push;
+  - never `.env` or `.env.example`;
+  - stop at 88% weekly usage. It was 77% at 14:55Z, after steps A to C cost about 1 point;
+  - keep commit memory under 60%.
+- **Open items carried:**
+  - `input_transformations` needs a beta that no engine entry sends (engines file);
+  - L-50's `strict`, providers that train on prompts, and the vault PII scan go to M3-4;
+  - the mid-stream SSE error is mapped to a non-transient error.
+
+**Step C's readings** (`cli_plan.py`):
+1. `CompileRequestFile` is defined in `cli_plan.py` from §8's field list.
+   - `provider_locality` defaults to `{}`, so no provider counts as local. The contract gives a default only for
+     `gate_policy`;
+   - input aliases are `art://<project>/<run_id>/_run/<name>`.
+2. Stdout is the `CompileResult` dump, so `warnings` appears whenever the status has that field.
+3. Stderr lines are `path:line: code message`, with no column.
+4. `--selection` replaces `selection` even when the request has a `classification`.
+5. A non-T1 classification, or none, without a selection exits 2 with §8's message.
+6. Non-fatal catalogue issues go to stderr, and the compile continues.
+7. The request is normalised with `require_nfc=False`.
+8. An absolute `engines_snapshot` path stays absolute.
+
+`request_t2.yaml` sits under `tests/fixtures/cookbooks/compile/`. `ds_agents.budget` is imported lazily, so other
+`dsa` commands do not load psycopg.
+
+**The free-step fix's readings** (`7b1df41`):
+- free steps accept `^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$` in `from` and `^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$` in
+  `depends_on`;
+- the kind rule runs after the field rules;
+- a standalone `InputSpec` no longer enforces `SOURCE`; only `StepSpec` does.
 
 **Step B's blocker, the free-step patterns:**
 - §4.4 lets a free step name `<plan step id>.<output>` in `from` and plan step ids in `depends_on`. But M3-1's
