@@ -3681,3 +3681,29 @@ def test_the_other_packs_in_an_l013_message_are_listed_in_code_point_order(tmp_p
     catalogue = load_catalogue(make_content(tmp_path, {**second_pack("demo.aa"), **second_pack("demo.a_b")}))
     message = next(i.message for i in catalogue.issues if i.path == f"{PACK_DIR}/tables/pick.csv")
     assert message == "table pick.csv is also in pack demo.a_b, demo.aa"
+
+
+def test_a_table_is_parsed_from_the_bytes_the_pack_digest_hashed(tmp_path, monkeypatch):
+    root = make_content(tmp_path)
+    table_file = root / PACK_DIR / "tables" / "pick.csv"
+    first = table_file.read_bytes()
+    pack_digest = load_pack(root / PACK_DIR, root=root).digest
+    reads: list[Path] = []
+    real_read = Path.read_bytes
+
+    def read_bytes(self: Path) -> bytes:
+        data = real_read(self)
+        if self == table_file:
+            reads.append(self)
+            if len(reads) > 1:                                  # the file changes between two reads
+                return data.replace(b"quick_look", b"slow_look")
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    catalogue = load_catalogue(root)
+    assert len(reads) == 1                                      # each table file is read once
+    table = catalogue.tables["pick.csv"]
+    assert table.digest == content_module.content_sha256(first, path="pick.csv")
+    assert table.rows[0]["out.method"] == "quick_look" and b"slow_look" not in first
+    assert all("slow_look" not in cell for row in table.rows for cell in row.values())
+    assert catalogue.packs[PACK].digest == pack_digest and catalogue.issues == ()

@@ -40,10 +40,11 @@ from .content import (
     normalise_text,
     parse_yaml,
     pydantic_issues,
+    sha256_hex,
 )
-from .cookbooks import front_matter_end, refuse_links, relative_path
+from .cookbooks import TABLE_PATH, front_matter_end, refuse_links, relative_path
 from .ir import CHECK_ID, SCHEMA_ID, Frozen, SemverStr, Sha256Str
-from .tables import load_table
+from .tables import DecisionTable, parse_table
 
 __all__ = ["CheckInfo", "LoadedPack", "PackSpec", "Provides", "load_pack"]
 
@@ -235,6 +236,11 @@ def _schema_id(data: bytes, rel: str, issues: list[ContentIssue]) -> str | None:
 def load_pack(path: Path, *, root: Path) -> LoadedPack:
     """Read one pack directory. Raises `ContentError` (L001 to L006, L010, L011, L014); a missing directory or an unreadable file
     raises `OSError`."""
+    return _load_pack_with_tables(path, root=root)[0]
+
+
+def _load_pack_with_tables(path: Path, *, root: Path) -> tuple[LoadedPack, dict[str, DecisionTable]]:
+    """`load_pack` and the pack's tables by key, parsed from the same bytes that the pack digest hashed (read once)."""
     rel = relative_path(path, root)
     pack = rel.removeprefix("skills/")
     if not rel.startswith("skills/") or not re.fullmatch(PACK_NAME, pack):
@@ -264,9 +270,15 @@ def load_pack(path: Path, *, root: Path) -> LoadedPack:
     has_checks = "checks/checks.yaml" in files
     checks = _checks(files["checks/checks.yaml"], f"{rel}/checks/checks.yaml", pack, issues) if has_checks else []
     keys = sorted(name[len("tables/"):] for name in files if re.fullmatch(r"tables/[^/]+\.csv", name))
+    tables: dict[str, DecisionTable] = {}
     for key in keys:
+        table_path = f"{rel}/tables/{key}"
         try:
-            load_table(path / "tables" / key, root=root, pack=pack)
+            if re.fullmatch(TABLE_PATH, table_path) is None:
+                message = f"a decision table of pack {pack} lives at skills/{pack}/tables/<file>.csv"
+                raise ContentError([new_issue("L005", table_path, message)])
+            text = normalise_text(files[f"tables/{key}"], path=table_path, require_nfc=True)
+            tables[key] = parse_table(text, pack=pack, path=table_path, digest=sha256_hex(text.encode("utf-8")))
         except ContentError as error:
             issues.extend(error.issues)
     templates = [name for name in sorted(files) if re.fullmatch(r"templates/[^/]+\.schema\.json", name)]
@@ -274,9 +286,10 @@ def load_pack(path: Path, *, root: Path) -> LoadedPack:
     schema_ids = sorted({schema_id for schema_id in found if schema_id is not None})
     if issues:
         raise ContentError(issues)
-    return LoadedPack(
+    loaded = LoadedPack(
         spec=spec, digest=digest({"files": [[name, sums[name]] for name in sorted(sums)]}), path=rel,    # type: ignore[arg-type]
         checks=tuple(sorted(checks, key=lambda check: check.id)), tables=tuple(keys),
         rubrics=tuple(sorted(f"{rel}/{name}" for name in files if re.fullmatch(r"rubrics/[^/]+\.md", name))),
         schema_ids=tuple(schema_ids),
     )
+    return loaded, tables

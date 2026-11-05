@@ -22,8 +22,8 @@ from pathlib import Path
 from .content import ContentError, ContentIssue, new_issue
 from .cookbooks import LoadedCookbook, load_cookbook
 from .ir import SCHEMA_ID
-from .skills import CheckInfo, LoadedPack, load_pack
-from .tables import DecisionTable, load_table
+from .skills import CheckInfo, LoadedPack, _load_pack_with_tables
+from .tables import DecisionTable
 
 __all__ = ["Catalogue", "load_catalogue"]
 
@@ -68,9 +68,10 @@ def load_catalogue(root: Path) -> Catalogue:
     directories = [entry for entry in _children(root / "skills")
                    if entry.is_dir() and entry.name not in ("_shared", "__pycache__") and not entry.name.startswith(".")]
     loaded_packs: dict[str, LoadedPack] = {}
+    pack_tables: dict[str, dict[str, DecisionTable]] = {}      # parsed once, from the bytes the pack digest hashed
     for directory in directories:
         try:
-            loaded_packs[directory.name] = load_pack(directory, root=root)
+            loaded_packs[directory.name], pack_tables[directory.name] = _load_pack_with_tables(directory, root=root)
         except ContentError as error:
             issues.extend(error.issues)
 
@@ -101,13 +102,8 @@ def load_catalogue(root: Path) -> Catalogue:
     for pack_name, pack in loaded_packs.items():
         if pack_name in out:
             continue
-        try:
-            found = {key: load_table(root / pack.path / "tables" / key, root=root, pack=pack_name) for key in pack.tables}
-        except ContentError as error:
-            issues.extend(error.issues)
-            continue
         kept[pack_name] = pack
-        tables.update(found)
+        tables.update(pack_tables[pack_name])
     json_files = [entry.name for entry in _children(root / "contracts") if entry.is_file() and entry.name.endswith(".json")]
     stems = {name[: -len(".json")] for name in json_files}
     from_contracts = {stem for stem in stems if re.fullmatch(SCHEMA_ID, stem)}
