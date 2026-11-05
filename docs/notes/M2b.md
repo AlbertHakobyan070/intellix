@@ -10,7 +10,11 @@ M2-7. One session, at most one subagent at a time, no multi-agent workflow, no D
 |---|---|---|---|
 | W0 | d58264d | done | full suite green; schemas regenerated with `DSA_WRITE_SCHEMAS=1`; kinds file equals `core.event_kinds` |
 | M2-4 | 23d4bbf | done | full suite 4762 passed, 18 skipped, 6 xfailed; `test_substrate_runs.py` 57, `test_substrate_crash.py` 5 + 1 strict xfail (B-13), `test_substrate_contract.py` 90 + 4 xfailed (M3-7's gates); cases 9 and 11 pass on both implementations |
-| M2-4 review | (this commit) | done | the lead's four findings fixed, each with a regression test that fails before the fix (checked); M2b-D25 and D26 in the contract; B-14 hardened; the substrate set (crash, runs, contract, reconciler) 164 passed + 4 xfailed |
+| M2-4 review | 16db57b | done | the lead's four findings fixed, each with a regression test that fails before the fix (checked); M2b-D25 and D26 in the contract; B-14 hardened; the substrate set (crash, runs, contract, reconciler) 164 passed + 4 xfailed; full suite 4821 passed, 18 skipped, 5 xfailed |
+| M2-5 | 21dcff4 | done | `tests/agents/test_intake.py` 55 passed (its crash-in-`finish` test adjusted in 16db57b, B-16) |
+| M2-8 | 80e2592 + fc702d1 | done | `tests/engine/test_orchestrator.py` 12 passed; no code change was needed |
+| M2-7 | 75171a3 + 000046d | done | `tests/test_secrets_split.py` 11 + 1 skipped (mode 0600, POSIX only), `tests/test_cli_health.py` 8, `tests/infra/test_compose_static.py` 8 cases added (M1's unchanged); no code change was needed |
+| §13 S1-S3 | at 000046d | done | S1 `uv run pytest -q`: 4860 passed, 19 skipped, 9 deselected, 5 xfailed; S2 `ruff check src tests prototypes scripts`: clean; S3 (crash and contract files) inside S1, both lease-kill legs, c3, c6, c11 pass |
 
 ## Decisions (B-rows)
 
@@ -34,8 +38,11 @@ M2-7. One session, at most one subagent at a time, no multi-agent workflow, no D
 | B-16 | `tests/agents/test_intake.py`'s `FlakyFinish` (M2-5's re-drive-after-a-crash-in-`finish` test) now imitates the crash with `psycopg.OperationalError` (a lost connection, which the attempt turns into `LeaseLost`: recover, re-claim, re-drive) instead of `RuntimeError` | With finding 2 fixed, an ordinary exception in `finish` fails the run (D16), which is the point of the fix; the test relied on the old drop-and-re-drive. §12's M2-5 row means a crash, and a lost connection is the in-process crash the worker re-drives from rows | — |
 | B-17 | Open: D16 fails the run but leaves the attempt whose `finish` raised `running` (the finish transaction rolled back), so a failed run keeps a live attempt row and its ledger reservations | §6.7's D16 paragraph says only "applies FailRun … and returns"; ending the attempt in the same fenced transaction (`end_attempt(..., "failed")`) would release the reservations, but that is a contract change | architect: should D16 also end the run's live attempts `failed`? |
 
+| B-18 | Open (low): `serve`'s pump loop sets `pump_active = 1` before `CommandPump.run` has taken the lock, so a standby's heartbeat can show 1 for a moment between its attempts; and two `serve`s in one process (tests only) put back each other's signal handlers in the wrong order, so `test_orchestrator.py`'s fixture saves and restores them itself | Neither is a production path's error, and both are outside a test's reach to fix without changing `engine/orchestrator.py`; setting the counter after the lock would need `CommandPump` to say when it holds it | lead: leave, or fix in M2-8 |
+
 ## Open items
 
+- B-18: `pump_active` reads 1 on a standby for a moment (low).
 - B-15: `_drain_tasks` logs instead of re-raising non-`Fenced` exceptions (lead: confirm).
 - B-17: a D16-failed run keeps its live attempt row and reservations (architect).
 - Out-of-ownership test edits for the lead's approval: B-1 (`tests/events/test_kinds.py`), B-7 (`tests/events/support.py`).
@@ -44,7 +51,14 @@ M2-7. One session, at most one subagent at a time, no multi-agent workflow, no D
 - A stray one-byte file `A:/DS_Rault_placeholder/x` (written by the test subagent by mistake; the safety check blocked my removal):
   the owner may delete it and its folder.
 
-## Hand-over (2026-11-05, context near its limit)
+## State at 000046d (second session, 2026-11-05)
+
+Every work package is committed with its tests on `claude/intelligent-pike-fe0293`; the first session's hand-over below is done
+(steps 1-4). Worked in the worktree `eager-zhukovsky-6d3750`; the first session's worktree `intelligent-pike-fe0293` was left on a
+detached HEAD at 5573c17 (clean) to free the branch. Left for the lead: the merge review (B-1, B-7, B-15 to B-18), and §13's
+L1-L7 (Docker, the owner), none of which this session ran.
+
+## Hand-over (2026-11-05, context near its limit) — done
 
 Worktree `A:\DS_Agentspp\.claude\worktrees\intelligent-pike-fe0293`, branch `claude/intelligent-pike-fe0293` (reset onto
 `milestone/M0` d6ee781). The tree is clean; a fresh session can amend or squash the two WIP commits. `var/env.example.proposed` is local (gitignored).
