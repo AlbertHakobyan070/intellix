@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "ProbeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Detail",
+          "type": "string"
+        },
+        "ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ms"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "at"
+      ],
+      "title": "ProbeResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "announced_down": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Announced Down",
+      "type": "array"
+    },
+    "counters": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "default": {},
+      "title": "Counters",
+      "type": "object"
+    },
+    "mode": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Mode"
+    },
+    "pid": {
+      "title": "Pid",
+      "type": "integer"
+    },
+    "probes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ProbeResult"
+      },
+      "default": {},
+      "title": "Probes",
+      "type": "object"
+    },
+    "started_at": {
+      "title": "Started At",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "pid",
+    "started_at"
+  ],
+  "title": "HeartbeatDetail",
+  "type": "object"
+}

@@ -1,5 +1,6 @@
 """The dsa CLI (docs/contracts/M1.md §10.1, §5.2): --version, the ds_agents.cli_* loader, `dsa db migrate` exit codes and the
-rule that no conninfo reaches any output. `dsa doctor` itself is tested in test_cli_doctor.py (unchanged)."""
+rule that no conninfo reaches any output. `dsa doctor` itself is tested in tests/health/test_doctor.py (M2a moved M0's
+test_cli_doctor.py there)."""
 import hashlib
 import importlib
 import sys
@@ -195,8 +196,8 @@ def test_a_connection_error_through_the_libpq_environment_shows_no_password(monk
     assert code == 1 and out == "" and "dsa_admin@127.0.0.1:1/dsa" in err and PASSWORD not in out + err
 
 
-# tests/test_cli_doctor.py's passwords (M0 review #25), unescaped in a URL: libpq ends the userinfo at the first '/' or '@' and
-# reads the rest of the password as host, port and database name, which its connection error then names
+# the doctor tests' passwords (tests/health/test_doctor.py, M0 review #25), unescaped in a URL: libpq ends the userinfo at
+# the first '/' or '@' and reads the rest of the password as host, port and database name, which its connection error then names
 SPLIT_PASSWORDS = ("4321/Xy", "ab/cd", "p@ss", "S3cr/et")
 NOT_A_URL = "dsa db migrate: DSA_DB_ADMIN_URL is not a valid PostgreSQL URL (percent-encode / ? # @ in the password)\n"
 

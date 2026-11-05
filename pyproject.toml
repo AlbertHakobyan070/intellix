@@ -14,6 +14,8 @@ dependencies = [
     # the system of record (M1): async psycopg with its pool; the binary wheel bundles libpq
     "psycopg[binary,pool]>=3.3,<4",
     "pyyaml>=6,<7",
+    # the Telegram gateway (M2a): core only, no extras (docs/contracts/M2a.md §2)
+    "python-telegram-bot>=22.8,<23",
 ]
 
 [project.optional-dependencies]

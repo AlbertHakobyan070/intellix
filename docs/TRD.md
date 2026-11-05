@@ -1331,7 +1331,7 @@ The `api` service is aiohttp on `:8790`. It serves `/`, `/static/*` (the ported 
   - **Question cards:** options plus "Use default (…)".
   - **Result card:** a summary of at most one screen, files as documents (≤ 50 MB), figures as a media group (≤ 10).
   - **Problem card:** sent on failure, quota pause or a health change.
-- **Callback queries** become commands with `dedupe_key = cb:<callback_query.id>` (M2a §4.1), and are answered within 10 s.
+- **Callback queries** from the owner become commands with `dedupe_key = cb:<callback_query.id>` (messages and slash commands: `tg:<chat_id>:<message_id>`; both prefixes belong to the gateway, M2a §4.1), and are answered within 10 s; dropped callbacks (strangers) are never answered.
 - **Messages over 4,096 characters** are never sent; they become a console link.
 - **The outbox consumer** sends `tg.*` rows. On `RetryAfter`, the row is deferred and other chats are not blocked.
 - **The menu button** is set at start to the stable tunnel URL.
