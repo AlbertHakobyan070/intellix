@@ -217,27 +217,29 @@ FALLBACK = {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"mo
 CONNECTOR = {"type": "connector_text", "text": "c"}
 
 
-def test_echo_rule_drops_the_declined_models_blocks_before_the_last_fallback(driver):
-    a, b = {"type": "text", "text": "a"}, {"type": "text", "text": "b"}
-    blocks = [THINKING, srv("s1"), srv_result("s1"), srv("s2"), a, REDACTED, CONNECTOR, client_tool("t1"), FALLBACK,
-              THINKING, srv("s3"), client_tool("t2"), b, srv_result("s2")]
-    resp, _ = run(driver, sdk(BetaMessage, blocks, usage=usage_json()), beta=True)
-    assert resp.content == [srv("s1"), srv_result("s1"), a, FALLBACK, THINKING, srv("s3"), client_tool("t2"), b,
-                            srv_result("s2")]
-    assert resp.text == "ab"                          # the text projection is unchanged by the echo rule
+# A mid-output fallback turn, every block kept in its API position (M3a-D50).
+MID_FALLBACK = [THINKING, srv("s1"), srv_result("s1"), srv("s2"), {"type": "text", "text": "a"}, REDACTED, CONNECTOR,
+                client_tool("t1"), FALLBACK, THINKING, srv("s3"), client_tool("t2"), {"type": "text", "text": "b"},
+                srv_result("s2"), {**FALLBACK, "trigger": {"category": None}}, REDACTED]
 
 
-def test_echo_rule_uses_the_last_fallback_and_keeps_earlier_ones(driver):
-    first = {**FALLBACK, "trigger": {"category": None}}
-    resp, _ = run(driver, sdk(BetaMessage, [THINKING, first, THINKING, TEXT, FALLBACK, REDACTED],
-                              usage=usage_json()), beta=True)
-    assert resp.content == [first, TEXT, FALLBACK, REDACTED]
+@pytest.mark.parametrize("path", ["beta", "beta-stream"])
+def test_a_fallback_turn_is_kept_verbatim(driver, path):
+    streams = path == "beta-stream"
+    resp, api = run(driver, sdk(BetaMessage, MID_FALLBACK, usage=usage_json()), beta=True,
+                    tokens=STREAM_ABOVE * 2 if streams else 100)
+    assert api.streamed if streams else api.created
+    assert resp.content == MID_FALLBACK
+    assert resp.text == "ab"
+    assert resp.extra["fallback_switches"] == ["claude-opus-5-5->claude-sonnet-5-5"] * 2
 
 
-def test_without_a_fallback_block_nothing_is_dropped(driver):
-    blocks = [THINKING, srv("s1"), client_tool("t1"), CONNECTOR, REDACTED, TEXT]
-    resp, _ = run(driver, sdk(BetaMessage, blocks, usage=usage_json()), beta=True)
-    assert resp.content == blocks
+@pytest.mark.parametrize("bad", ["a string", None, ["nested"]])
+def test_a_content_entry_that_is_not_an_sdk_model_is_a_driver_error(driver, bad):
+    msg = sdk(Message, [TEXT], usage=usage_json())
+    msg.content = [msg.content[0], bad]
+    with pytest.raises(DriverError, match="no content list"):
+        run(driver, msg)
 
 
 def test_input_transformations_are_surfaced_in_extra(driver):

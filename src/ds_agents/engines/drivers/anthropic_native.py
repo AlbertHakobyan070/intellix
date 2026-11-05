@@ -11,8 +11,10 @@ Rules (from the Claude API reference, cached 2026-10-06):
   rejects sampling parameters on every model, and Opus 5.5 / Sonnet 5.5 /
   Fable 5.1 already do.
 - Thinking is not configured here: Opus 5.5 and Fable 5.1 always think
-  (``{"type": "disabled"}`` is a 400); depth is ``EngineSpec.effort``. Only
-  ``text`` blocks make the reply; thinking blocks are ignored.
+  (``{"type": "disabled"}`` is a 400); depth is ``EngineSpec.effort``.
+- The reply: ``text`` is the joined ``text`` blocks; ``content`` carries every block as API JSON,
+  verbatim and in position, a ``fallback`` block included (contract M3a section 7, M3a-D50); a
+  non-empty ``input_transformations`` goes to ``extra``.
 - JSON mode has no schema-free Messages-API switch; JSON roles rely on the
   facade's validate hook and its one "reply with only the JSON" nudge.
 - System messages become the top-level ``system`` string; the first remaining
@@ -69,21 +71,6 @@ def _kept(headers: Any) -> dict:
     if not headers:
         return {}
     return {k: v for k, v in headers.items() if k in _KEPT_HEADERS or k.startswith(_KEPT_PREFIXES)}
-
-
-_DROPPED_BEFORE_FALLBACK = frozenset({"thinking", "redacted_thinking", "connector_text", "tool_use"})
-
-
-def _echo(blocks: list[dict]) -> list[dict]:
-    """The fallback echo rule: before the last ``fallback`` block, drop the declined model's thinking,
-    ``connector_text``, client ``tool_use`` and any ``server_tool_use`` whose result is not also before it."""
-    last = max((i for i, b in enumerate(blocks) if b.get("type") == "fallback"), default=None)
-    if last is None:
-        return blocks
-    answered = {b["tool_use_id"] for b in blocks[:last] if "tool_use_id" in b}
-    return [b for i, b in enumerate(blocks)
-            if i >= last or not (b.get("type") in _DROPPED_BEFORE_FALLBACK
-                                 or (b.get("type") == "server_tool_use" and b.get("id") not in answered))]
 
 
 class AnthropicDriver:
@@ -152,8 +139,8 @@ class AnthropicDriver:
             raise DriverError(f"provider {provider.name}: {engine.model} declined the request "
                               f"(refusal{f': {category}' if category else ''})", kind="refusal", headers=headers)
         blocks = getattr(message, "content", None)
-        if not isinstance(blocks, list):
-            raise DriverError(f"provider {provider.name}: the response has no content list")
+        if not isinstance(blocks, list) or not all(isinstance(b, anthropic.BaseModel) for b in blocks):
+            raise DriverError(f"provider {provider.name}: the response has no content list of blocks")
         text = "".join(b.text for b in blocks
                        if getattr(b, "type", None) == "text" and isinstance(getattr(b, "text", None), str))
         u = getattr(message, "usage", None)
@@ -183,4 +170,4 @@ class AnthropicDriver:
             headers=_kept(headers),
             raw=message,
             extra=extra,
-            content=_echo([b.to_dict(mode="json", warnings=False) for b in blocks]))
+            content=[b.to_dict(mode="json", warnings=False) for b in blocks])
