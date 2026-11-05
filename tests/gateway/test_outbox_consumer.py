@@ -1,0 +1,293 @@
+"""The outbox consumer (docs/contracts/M2a.md §6.2-§6.4, §12) against the fake Bot API and a throwaway database.
+
+Every statement the consumer runs goes through a pool whose connections `SET ROLE dsa_gateway` first. Time is simulated: a
+"wait" moves `next_attempt_at` back to now (the database clock) and the chat gate's clock forward."""
+import asyncio
+import logging
+
+import psycopg
+import pytest
+from psycopg_pool import AsyncConnectionPool
+
+from ds_agents.db.pool import connect
+from ds_agents.gateway.cards import card_sha
+from ds_agents.gateway.outbox_consumer import ChatGate, OutboxConsumer, edit_text, retry_delay_s
+from ds_agents.outbox import enqueue_tg
+from ds_agents.payloads import Button, TgEdit, TgSend, TgTarget, Track
+from tests.gateway.fakebot import OWNER_ID, STRANGER_ID, FakeBotApi, make_bot
+
+RUN = "run_01JE0000000000000000000001"
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+async def _as_gateway(conn) -> None:
+    await conn.execute("SET ROLE dsa_gateway")
+    await conn.commit()
+
+
+@pytest.fixture
+async def pool(pg_dsn):
+    pool = AsyncConnectionPool(pg_dsn, min_size=1, max_size=4, open=False, configure=_as_gateway)
+    await pool.open(wait=True)
+    yield pool
+    await pool.close()
+
+
+@pytest.fixture
+def admin(pg_dsn):
+    with psycopg.connect(pg_dsn, autocommit=True) as conn:
+        conn.execute("INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, engines_profile) "
+                     "VALUES (%s, 'chat', 'T0', 'running', 'q', '{}', 'telegram', 'redacted', 'free-proxy')", (RUN,))
+        yield conn
+
+
+@pytest.fixture
+async def enqueue(pg_dsn):
+    conn = await connect(pg_dsn, autocommit=True)
+
+    async def put(message, key, run_id=None):
+        return await enqueue_tg(conn, message, dedupe_key=key, run_id=run_id)
+
+    yield put
+    await conn.close()
+
+
+@pytest.fixture
+def api():
+    return FakeBotApi()
+
+
+@pytest.fixture
+async def bot(api):
+    async with make_bot(api) as bot:
+        yield bot
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def consumer(pool, bot, clock):
+    return OutboxConsumer(pool, bot, owner_id=OWNER_ID, gate=ChatGate(clock))
+
+
+def state(admin, row_id):
+    return admin.execute(
+        "SELECT status, attempts, result, next_attempt_at = 'infinity', done_at IS NOT NULL, "
+        "CASE WHEN next_attempt_at <> 'infinity' THEN round(extract(epoch FROM next_attempt_at - now()))::int END "
+        "FROM core.outbox WHERE id = %s", (row_id,)).fetchone()
+
+
+def make_due(admin):
+    """Time passes: every row waiting to be retried or deferred is due now (dead rows stay dead)."""
+    admin.execute("UPDATE core.outbox SET next_attempt_at = now() WHERE status IN ('pending', 'failed') "
+                  "AND next_attempt_at <> 'infinity'")
+
+
+def send(text="hello", **kw):
+    return TgSend(chat_id=kw.pop("chat_id", OWNER_ID), text=text, **kw)
+
+
+async def test_a_send_goes_to_the_owner_without_a_preview_and_settles_done(consumer, enqueue, admin, api):
+    button = Button(text="⏹ Cancel", callback_data=f"run:cancel:{RUN}")
+    row = await enqueue(send("hi", buttons=((button,),), reply_to_message_id=7), "cmd:1")
+    assert await consumer.run_once() == 1
+    (params,) = api.calls_to("sendMessage")
+    assert params["chat_id"] == OWNER_ID and params["text"] == "hi"
+    assert params["link_preview_options"] == {"is_disabled": True}
+    assert params["reply_parameters"] == {"message_id": 7, "allow_sending_without_reply": True}
+    assert params["reply_markup"] == {"inline_keyboard": [[{"text": "⏹ Cancel", "callback_data": f"run:cancel:{RUN}"}]]}
+    ((_, message_id),) = api.messages
+    assert state(admin, row)[:3] == ("done", 1, {"message_id": message_id})
+    assert consumer.counters == {"outbox_sent": 1, "outbox_deferred": 0, "outbox_dead": 0}
+    assert await consumer.run_once() == 0 and len(api.calls_to("sendMessage")) == 1
+
+
+async def test_a_tracked_send_is_recorded_in_tg_messages_with_its_render_sha(consumer, enqueue, admin, api):
+    await enqueue(send("result", track=Track(kind="result", run_id=RUN)), f"{RUN}:result:3", run_id=RUN)
+    await consumer.run_once()
+    ((_, message_id),) = api.messages
+    row = admin.execute("SELECT kind, run_id, last_render_sha256, last_edit_at IS NOT NULL, gone_at FROM core.tg_messages "
+                        "WHERE chat_id = %s AND message_id = %s", (OWNER_ID, message_id)).fetchone()
+    assert row == ("result", RUN, card_sha("result", ()), True, None)
+
+
+async def test_a_row_for_another_chat_is_refused_dead_and_never_sent(consumer, enqueue, admin, api, caplog):
+    row = await enqueue(send(chat_id=STRANGER_ID), "cmd:2")
+    edit = await enqueue(TgEdit(target=TgTarget(chat_id=STRANGER_ID, message_id=5), text="x"), "cmd:3")
+    with caplog.at_level(logging.ERROR, logger="ds_agents.gateway"):
+        await consumer.run_once()
+    assert api.calls_to("sendMessage") == [] and api.calls_to("editMessageText") == []
+    for row_id in (row, edit):
+        status, _, result, never_again, done, _ = state(admin, row_id)
+        assert (status, result, never_again, done) == ("failed", {"error": "refused: not the owner's chat"}, True, True)
+    assert sum("refused" in r.message for r in caplog.records) == 2
+
+
+@pytest.mark.parametrize(("kind", "description", "error_type"), [
+    ("bad_request", "chat not found", "BadRequest"), ("bad_request", "message text is empty", "BadRequest"),
+    ("forbidden", None, "Forbidden"), ("unauthorized", None, "InvalidToken")])
+async def test_a_bad_request_forbidden_or_invalid_token_is_dead_and_never_retried(consumer, enqueue, admin, api, kind,
+                                                                                  description, error_type):
+    row = await enqueue(send(), "cmd:4")
+    api.fail("sendMessage", kind, description=description)
+    await consumer.run_once()
+    status, _, result, never_again, done, _ = state(admin, row)
+    assert (status, never_again, done, result["error"]["type"]) == ("failed", True, True, error_type)
+    assert len(result["error"]["message"]) <= 300 and consumer.counters["outbox_dead"] == 1
+    make_due(admin)
+    assert await consumer.run_once() == 0 and len(api.calls_to("sendMessage")) == 1
+
+
+@pytest.mark.parametrize("kind", ["network", "timeout"])
+async def test_a_network_error_or_timeout_is_retried_with_backoff_and_then_sent(consumer, enqueue, admin, api, kind):
+    row = await enqueue(send(), "cmd:5")
+    api.fail("sendMessage", kind, times=2)
+    await consumer.run_once()
+    status, attempts, result, _, _, wait = state(admin, row)
+    assert (status, attempts, wait) == ("failed", 1, retry_delay_s(1))
+    assert result["error"]["type"] in ("NetworkError", "TimedOut")
+    make_due(admin)
+    await consumer.run_once()
+    assert state(admin, row)[1] == 2 and state(admin, row)[5] == retry_delay_s(2) == 15
+    make_due(admin)
+    await consumer.run_once()
+    assert state(admin, row)[0] == "done" and len(api.calls_to("sendMessage")) == 3
+
+
+def test_the_retry_delay_grows_by_three_and_stops_at_five_minutes():
+    assert [retry_delay_s(n) for n in range(1, 7)] == [5, 15, 45, 135, 300, 300]
+
+
+async def test_retry_after_defers_uncounted_blocks_the_chat_and_a_jump_sends_each_row_once(consumer, enqueue, admin, api,
+                                                                                           clock):
+    first, second = await enqueue(send("one"), "cmd:6"), await enqueue(send("two"), "cmd:7")
+    stranger = await enqueue(send("x", chat_id=STRANGER_ID), "cmd:8")
+    api.fail("sendMessage", "retry_after", retry_after=30)
+    await consumer.run_once()
+    assert len(api.calls_to("sendMessage")) == 1                                  # the second row of the chat waits unsent
+    for row_id in (first, second):
+        status, attempts, _, _, _, wait = state(admin, row_id)
+        assert (status, attempts) == ("pending", 0) and 29 <= wait <= 30
+    assert state(admin, stranger)[0] == "failed"                                  # another chat is not held up
+    assert consumer.counters["outbox_deferred"] == 2
+    clock.t += 600                                                                # the PC slept through the window
+    make_due(admin)
+    await consumer.run_once()
+    await consumer.run_once()
+    assert api.texts(OWNER_ID) == ["one", "one", "two"]                           # the refused first try, then each once
+    assert [state(admin, r)[0] for r in (first, second)] == ["done", "done"]
+
+
+def test_the_chat_gate_blocks_only_its_chat():
+    clock = Clock()
+    gate = ChatGate(clock)
+    gate.block(1, 10)
+    assert gate.wait_s(1) == 10 and gate.wait_s(2) == 0
+    clock.t += 11
+    assert gate.wait_s(1) == 0
+
+
+async def test_an_invalid_payload_or_an_unexpected_error_is_dead_and_logged(consumer, enqueue, admin, caplog):
+    bad = admin.execute("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, payload) "
+                        "VALUES ('cmd:9', 'tg.send', 'L1', 'gateway', %s) RETURNING id",
+                        ('{"chat_id": 4242, "text": ""}',)).fetchone()[0]
+    boom = await enqueue(send("boom"), "cmd:10")
+
+    class Broken:
+        async def send_message(self, *args, **kwargs):
+            raise RuntimeError("a bug")
+
+    consumer._bot = Broken()
+    with caplog.at_level(logging.ERROR, logger="ds_agents.gateway"):
+        await consumer.run_once()
+    assert state(admin, bad)[2]["error"]["type"] == "ValidationError" and state(admin, bad)[3] is True
+    assert state(admin, boom)[2] == {"error": {"type": "RuntimeError", "message": "a bug"}}
+    assert any(r.exc_info for r in caplog.records if "unexpected error" in r.message)
+
+
+async def test_an_edit_by_message_not_modified_is_a_success_and_a_gone_message_is_done_and_marked(consumer, enqueue, admin,
+                                                                                                    api, bot):
+    shown = await bot.send_message(OWNER_ID, "card")
+    gone = await bot.send_message(OWNER_ID, "old")
+    admin.execute("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id) VALUES (%s, %s, 'notice', %s), "
+                  "(%s, %s, 'notice', %s)", (OWNER_ID, shown.message_id, RUN, OWNER_ID, gone.message_id, RUN))
+    api.forget_message(OWNER_ID, gone.message_id)
+    same = await enqueue(TgEdit(target=TgTarget(chat_id=OWNER_ID, message_id=shown.message_id), text="card"), "e:1")
+    lost = await enqueue(TgEdit(target=TgTarget(chat_id=OWNER_ID, message_id=gone.message_id), text="new"), "e:2")
+    await consumer.run_once()
+    assert state(admin, same)[:3] == ("done", 1, {"message_id": shown.message_id})
+    assert state(admin, lost)[:3] == ("done", 1, {"gone": True})
+    rows = {m: (sha, gone) for m, sha, gone in admin.execute(
+        "SELECT message_id, last_render_sha256, gone_at IS NOT NULL FROM core.tg_messages").fetchall()}
+    assert rows[shown.message_id] == (card_sha("card", ()), False) and rows[gone.message_id][1] is True
+    assert len(api.calls_to("editMessageText")) == 2
+
+
+async def test_edit_text_sorts_telegrams_answers(api, bot):
+    msg = await bot.send_message(OWNER_ID, "a")
+    assert await edit_text(bot, OWNER_ID, msg.message_id, "b", ()) is True
+    assert await edit_text(bot, OWNER_ID, msg.message_id, "b", ()) is True          # not modified
+    api.lock_message(OWNER_ID, msg.message_id)
+    assert await edit_text(bot, OWNER_ID, msg.message_id, "c", ()) is False         # can't be edited
+    assert await edit_text(bot, OWNER_ID, 999999, "c", ()) is False                 # not found
+    api.fail("editMessageText", "bad_request", description="message text is empty")
+    with pytest.raises(Exception, match="empty"):
+        await edit_text(bot, OWNER_ID, msg.message_id, "d", ())
+
+
+async def test_an_edit_by_kind_waits_for_a_send_still_retrying_and_applies_once_it_succeeds(consumer, enqueue, admin, api):
+    api.fail("sendMessage", "network", times=6)
+    sent = await enqueue(send("draft", track=Track(kind="result", run_id=RUN)), f"{RUN}:result:1", run_id=RUN)
+    edit = await enqueue(TgEdit(target=TgTarget(kind="result", run_id=RUN), text="final"), f"{RUN}:result:2", run_id=RUN)
+    for _ in range(6):                          # 5 + 15 + 45 + 135 + 300 + 300 s of retries: far longer than 20 s
+        await consumer.run_once()
+        assert state(admin, edit)[:2] == ("pending", 0)
+        make_due(admin)
+    await consumer.run_once()                   # the send succeeds; the edit, after it in id order, finds its target
+    assert state(admin, sent)[0] == "done" and state(admin, edit)[0] == "done"
+    (params,) = api.calls_to("editMessageText")
+    assert params["text"] == "final" and params["message_id"] == state(admin, sent)[2]["message_id"]
+
+
+async def test_an_edit_whose_target_never_appears_is_dead_after_an_hour(consumer, enqueue, admin, api):
+    edit = await enqueue(TgEdit(target=TgTarget(kind="problem", run_id=RUN), text="x"), "e:3")
+    admin.execute("UPDATE core.outbox SET created_at = now() - interval '61 minutes' WHERE id = %s", (edit,))
+    await consumer.run_once()
+    assert state(admin, edit)[2:4] == ({"error": "edit target not found"}, True)
+    assert api.calls_to("editMessageText") == []
+
+
+async def test_recover_hands_back_rows_a_dead_gateway_left_in_flight(consumer, enqueue, admin, api):
+    row = await enqueue(send("again"), "cmd:11")
+    admin.execute("UPDATE core.outbox SET status = 'in_flight', attempts = 1, lease_until = now() + interval '2 minutes' "
+                  "WHERE id = %s", (row,))
+    assert await consumer.run_once() == 0
+    assert await consumer.recover() == 1
+    await consumer.run_once()
+    assert state(admin, row)[:2] == ("done", 2) and api.texts() == ["again"]
+
+
+async def test_the_consumer_wakes_on_wake_and_its_counters_feed_the_heartbeat(consumer, enqueue):
+    consumer._poll_s = 60
+    task = asyncio.create_task(consumer.run())
+    try:
+        await asyncio.sleep(0.2)
+        await enqueue(send("woken"), "cmd:12")
+        consumer.wake()
+        for _ in range(100):
+            if consumer.counters["outbox_sent"]:
+                break
+            await asyncio.sleep(0.05)
+        assert consumer.counters["outbox_sent"] == 1
+    finally:
+        task.cancel()

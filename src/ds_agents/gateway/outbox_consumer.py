@@ -1,0 +1,444 @@
+"""The gateway's senders: the outbox consumer (docs/contracts/M2a.md §6.2-§6.4) and the card follower (§8.4).
+
+Contract:
+- ``OutboxConsumer``: ``recover()`` once at start (``core.outbox_recover``: rows a dead gateway left ``in_flight`` are sent
+  again, at least once). ``run_once()`` takes up to 20 rows (``core.outbox_take``, 120 s lease) in a transaction of its own and
+  sends them chat by chat, serially within a chat in id order, chats concurrently; each settlement is its own transaction.
+  ``run()`` loops, woken by ``wake()`` (the ``outbox`` NOTIFY) or every ``poll_s``.
+- Owner only: a row for another chat is settled ``dead`` ``{"error": "refused: not the owner's chat"}`` and never sent.
+- ``tg.send`` with ``track`` records a ``core.tg_messages`` row in the transaction that settles it ``done``. ``tg.edit`` targets a
+  message, or the newest live tracked message of its kind and the ids it names; a target not recorded yet defers the row 5 s while
+  the row is under an hour old, then it is ``dead``. The edit follows ``edit_text`` (§6.4): a gone message gets ``gone_at`` and
+  ``done`` ``{"gone": true}``.
+- §6.3 sorts the Bot API call's errors only: ``RetryAfter`` defers the row and blocks its chat (``ChatGate``) for every row and
+  card edit; ``BadRequest``, ``Forbidden``, ``InvalidToken`` and any other exception are ``dead``; ``NetworkError`` and
+  ``TimedOut`` retry after ``min(300, 5 * 3^(attempts-1))`` s. A database error propagates (the task ends the gateway).
+- ``CardFollower``: one progress card per run whose ``request.reply_to.chat_id`` is the owner's, sent on the first fold that sees
+  the run and recorded as ``tg_messages`` kind ``progress``; edited only when the render sha changes, at most once per 3 s
+  (updates inside the window are coalesced into one edit at its end). Bot API errors never end it: ``RetryAfter`` blocks the
+  chat, ``NetworkError``/``TimedOut`` back off per card, any other Bot API error drops the run until the next start. A run whose
+  terminal render is shown is no longer followed (a new event follows it again); a gone card is never edited again (logged once).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import time
+import warnings
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
+
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from pydantic import ValidationError
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, ReplyParameters, WebAppInfo
+from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError, TimedOut
+from telegram.warnings import PTBDeprecationWarning
+
+from ds_agents.engine.lifecycle import TERMINAL
+from ds_agents.events.listen import read_events
+from ds_agents.gateway.cards import CardEvent, CardState, RunView, card_sha, fold, render_progress
+from ds_agents.payloads import Button, TgEdit, TgSend, cut_chars
+from ds_agents.redact import scrub_text
+
+if TYPE_CHECKING:
+    from psycopg import AsyncConnection
+    from psycopg_pool import AsyncConnectionPool
+    from telegram import Bot
+
+__all__ = ["CardFollower", "ChatGate", "OutboxConsumer", "edit_text", "markup", "retry_delay_s"]
+
+log = logging.getLogger("ds_agents.gateway")
+
+_NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
+_REFUSED = {"error": "refused: not the owner's chat"}
+TAKE, LEASE_S, POLL_S, EDIT_WINDOW_S, TARGET_WAIT_S = 20, 120, 5.0, 3.0, 5
+
+
+def retry_delay_s(attempts: int) -> int:
+    """§6.3: ``min(300, 5 * 3^(attempts-1))`` seconds."""
+    return min(300, 5 * 3 ** max(attempts - 1, 0))
+
+
+def _retry_after_s(err: RetryAfter) -> int:
+    with warnings.catch_warnings():                     # PTB 22 warns that retry_after becomes a timedelta
+        warnings.simplefilter("ignore", PTBDeprecationWarning)
+        wait = err.retry_after
+    seconds = wait.total_seconds() if isinstance(wait, timedelta) else float(wait)
+    return max(1, math.ceil(seconds))
+
+
+def _error(err: BaseException) -> dict[str, Any]:
+    return {"error": {"type": type(err).__name__, "message": cut_chars(scrub_text(str(err)), 300)}}
+
+
+def markup(buttons: tuple[tuple[Button, ...], ...]) -> InlineKeyboardMarkup | None:
+    if not buttons:
+        return None
+    return InlineKeyboardMarkup([[InlineKeyboardButton(
+        b.text, callback_data=b.callback_data, url=b.url, web_app=WebAppInfo(b.web_app_url) if b.web_app_url else None)
+        for b in row] for row in buttons])
+
+
+async def edit_text(bot: Bot, chat_id: int, message_id: int, text: str, buttons: tuple[tuple[Button, ...], ...]) -> bool:
+    """§6.4 (ARGUS ``progress.edit_text``): True when the message shows the text ("message is not modified" included), False when
+    it is gone; ``RetryAfter`` and every other error propagate."""
+    try:
+        await bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, reply_markup=markup(buttons),
+                                    link_preview_options=_NO_PREVIEW)
+    except BadRequest as err:
+        reason = str(err).lower()
+        if "message is not modified" in reason:
+            return True
+        if "message to edit not found" in reason or "message can't be edited" in reason:
+            return False
+        raise
+    return True
+
+
+class ChatGate:
+    """A chat that answered ``RetryAfter`` waits that long for every row and card edit; other chats go on (§6.3)."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock, self._until = clock, {}
+
+    def block(self, chat_id: int, seconds: float) -> None:
+        self._until[chat_id] = max(self._until.get(chat_id, 0.0), self._clock() + seconds)
+
+    def wait_s(self, chat_id: int) -> float:
+        """Seconds the chat is still blocked (0 when it is not)."""
+        return max(0.0, self._until.get(chat_id, 0.0) - self._clock())
+
+
+# --- the outbox consumer ----------------------------------------------------------------------------------------------------
+
+_TAKE = "SELECT * FROM core.outbox_take('gateway', %s, %s)"
+_SETTLE = "SELECT core.outbox_settle(%s, %s, %s, %s)"
+_TRACK = ("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id, gate_id, batch_id, step_id, revision, "
+          "last_render_sha256, last_edit_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now())")
+_TARGET = ("SELECT m.chat_id, m.message_id, now() - %s::timestamptz < interval '1 hour' FROM (SELECT 1) AS one "
+           "LEFT JOIN LATERAL (SELECT chat_id, message_id FROM core.tg_messages WHERE kind = %s AND gone_at IS NULL "
+           "AND (%s::text IS NULL OR run_id = %s) AND (%s::text IS NULL OR gate_id = %s) AND (%s::text IS NULL OR batch_id = %s) "
+           "ORDER BY created_at DESC, message_id DESC LIMIT 1) AS m ON true")
+_EDITED = "UPDATE core.tg_messages SET last_render_sha256 = %s, last_edit_at = now() WHERE chat_id = %s AND message_id = %s"
+_GONE = "UPDATE core.tg_messages SET gone_at = now() WHERE chat_id = %s AND message_id = %s AND gone_at IS NULL"
+
+
+class OutboxConsumer:
+    def __init__(self, pool: AsyncConnectionPool, bot: Bot, *, owner_id: int, gate: ChatGate, poll_s: float = POLL_S) -> None:
+        self._pool, self._bot, self._owner, self._gate, self._poll_s = pool, bot, owner_id, gate, poll_s
+        self._wake = asyncio.Event()
+        self.counters = {"outbox_sent": 0, "outbox_deferred": 0, "outbox_dead": 0}
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    async def recover(self) -> int:
+        async with self._pool.connection() as conn:
+            return (await (await conn.execute("SELECT core.outbox_recover('gateway')")).fetchone())[0]
+
+    async def run(self) -> None:
+        while True:
+            self._wake.clear()
+            if await self.run_once() == TAKE:
+                continue                                   # a full batch: more may be due
+            try:
+                await asyncio.wait_for(self._wake.wait(), self._poll_s)
+            except TimeoutError:
+                pass
+
+    async def run_once(self) -> int:
+        async with self._pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(_TAKE, (TAKE, LEASE_S))
+            rows = await cur.fetchall()
+        chats: dict[int, list[dict]] = {}
+        for row in rows:
+            chats.setdefault(self._chat_of(row), []).append(row)
+        async with asyncio.TaskGroup() as group:
+            for chat_rows in chats.values():
+                group.create_task(self._chat(chat_rows))
+        return len(rows)
+
+    def _chat_of(self, row: dict) -> int:
+        target = row["payload"].get("target") if row["kind"] == "tg.edit" else None
+        chat_id = target.get("chat_id") if isinstance(target, dict) else row["payload"].get("chat_id")
+        return chat_id if isinstance(chat_id, int) else self._owner     # an edit by kind lands in the owner's chat
+
+    async def _chat(self, rows: list[dict]) -> None:
+        for row in rows:                                   # serially, in id order (outbox_take returns them so)
+            await self._row(row)
+
+    async def _settle(self, row: dict, outcome: str, result: dict | None, delay_s: int = 0,
+                      after: Callable[[AsyncConnection], Any] | None = None) -> None:
+        async with self._pool.connection() as conn, conn.transaction():
+            settled = (await (await conn.execute(_SETTLE, (row["id"], outcome, delay_s, Jsonb(result)))).fetchone())[0]
+            if settled and after is not None:
+                await after(conn)
+        if not settled:
+            log.error("outbox row %s was no longer in flight; its %s was not recorded", row["id"], outcome)
+            return
+        key = {"done": "outbox_sent", "defer": "outbox_deferred", "dead": "outbox_dead"}.get(outcome)
+        if key:
+            self.counters[key] += 1
+
+    async def _row(self, row: dict) -> None:
+        chat_id = self._chat_of(row)
+        if (wait := self._gate.wait_s(chat_id)) > 0:
+            await self._settle(row, "defer", row["result"], math.ceil(wait))
+            return
+        try:
+            message = {"tg.send": TgSend, "tg.edit": TgEdit}[row["kind"]].model_validate(row["payload"])
+        except (KeyError, ValidationError) as err:
+            log.error("outbox row %s (%s) is not a valid chat message: %s", row["id"], row["kind"], type(err).__name__)
+            await self._settle(row, "dead", _error(err))
+            return
+        if isinstance(message, TgSend):
+            await self._send(row, message)
+        else:
+            await self._edit(row, message)
+
+    async def _send(self, row: dict, msg: TgSend) -> None:
+        if msg.chat_id != self._owner:
+            log.error("outbox row %s refused: chat %s is not the owner's", row["id"], msg.chat_id)
+            await self._settle(row, "dead", _REFUSED)
+            return
+        reply = (ReplyParameters(message_id=msg.reply_to_message_id, allow_sending_without_reply=True)
+                 if msg.reply_to_message_id is not None else None)
+        try:
+            sent = await self._bot.send_message(msg.chat_id, msg.text, reply_markup=markup(msg.buttons),
+                                                link_preview_options=_NO_PREVIEW, reply_parameters=reply)
+        except Exception as err:  # noqa: BLE001 - sorted by §6.3
+            await self._failed(row, msg.chat_id, err)
+            return
+        track = msg.track
+
+        async def record(conn: AsyncConnection) -> None:
+            if track is not None:
+                await conn.execute(_TRACK, (msg.chat_id, sent.message_id, track.kind, track.run_id, track.gate_id,
+                                            track.batch_id, track.step_id, track.revision, card_sha(msg.text, msg.buttons)))
+
+        await self._settle(row, "done", {"message_id": sent.message_id}, after=record)
+
+    async def _edit(self, row: dict, msg: TgEdit) -> None:
+        t = msg.target
+        if t.kind is None:
+            chat_id, message_id = t.chat_id, t.message_id
+        else:
+            async with self._pool.connection() as conn:
+                chat_id, message_id, young = (await (await conn.execute(_TARGET, (
+                    row["created_at"], t.kind, t.run_id, t.run_id, t.gate_id, t.gate_id, t.batch_id, t.batch_id))).fetchone())
+            if message_id is None:
+                if young:
+                    await self._settle(row, "defer", row["result"], TARGET_WAIT_S)
+                else:
+                    log.error("outbox row %s: the %s message to edit was never recorded", row["id"], t.kind)
+                    await self._settle(row, "dead", {"error": "edit target not found"})
+                return
+        if chat_id != self._owner:
+            log.error("outbox row %s refused: chat %s is not the owner's", row["id"], chat_id)
+            await self._settle(row, "dead", _REFUSED)
+            return
+        try:
+            shown = await edit_text(self._bot, chat_id, message_id, msg.text, msg.buttons)
+        except Exception as err:  # noqa: BLE001 - sorted by §6.3
+            await self._failed(row, chat_id, err)
+            return
+        sha = card_sha(msg.text, msg.buttons)
+
+        async def record(conn: AsyncConnection) -> None:
+            if shown:
+                await conn.execute(_EDITED, (sha, chat_id, message_id))
+            else:
+                await conn.execute(_GONE, (chat_id, message_id))
+
+        await self._settle(row, "done", {"message_id": message_id} if shown else {"gone": True}, after=record)
+
+    async def _failed(self, row: dict, chat_id: int, err: BaseException) -> None:
+        if isinstance(err, RetryAfter):
+            seconds = _retry_after_s(err)
+            self._gate.block(chat_id, seconds)
+            log.warning("chat %s is rate limited for %s s; outbox row %s deferred", chat_id, seconds, row["id"])
+            await self._settle(row, "defer", row["result"], seconds)
+        elif isinstance(err, BadRequest | Forbidden | InvalidToken):
+            log.error("outbox row %s dead: %s", row["id"], _error(err)["error"])
+            await self._settle(row, "dead", _error(err))
+        elif isinstance(err, NetworkError | TimedOut):
+            delay = retry_delay_s(row["attempts"])
+            log.warning("outbox row %s: %s; retried in %s s", row["id"], type(err).__name__, delay)
+            await self._settle(row, "retry", _error(err), delay)
+        else:
+            log.error("outbox row %s dead after an unexpected error", row["id"], exc_info=err)
+            await self._settle(row, "dead", _error(err))
+
+
+# --- the card follower ------------------------------------------------------------------------------------------------------
+
+_RUN = ("SELECT r.title, r.tier, r.status, r.last_seq, s.usd FROM core.runs r LEFT JOIN core.run_spend s ON s.run_id = r.id "
+        "WHERE r.id = %s AND r.request->'reply_to'->>'chat_id' = %s")
+_CARD = ("SELECT message_id, last_render_sha256, gone_at IS NOT NULL FROM core.tg_messages "
+         "WHERE chat_id = %s AND run_id = %s AND kind = 'progress'")
+_NEW_CARD = ("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id, last_render_sha256, last_edit_at) "
+             "VALUES (%s, %s, 'progress', %s, %s, now())")
+# a run updated in the last 5 minutes is read at start too, so that the first poll knows a terminal run that gets no card
+_STARTING = ("SELECT r.id, r.status IN ('completed', 'failed', 'cancelled') FROM core.runs r "
+             "WHERE r.request->'reply_to'->>'chat_id' = %s AND (r.status NOT IN ('completed', 'failed', 'cancelled') "
+             "OR r.updated_at > now() - interval '5 minutes' OR (r.updated_at > now() - interval '48 hours' AND EXISTS ("
+             "SELECT 1 FROM core.tg_messages m WHERE m.run_id = r.id AND m.chat_id = %s AND m.kind = 'progress' "
+             "AND m.gone_at IS NULL))) ORDER BY r.created_at, r.id")
+_POLL = ("SELECT id, last_seq FROM core.runs WHERE request->'reply_to'->>'chat_id' = %s "
+         "AND (id = ANY(%s::text[]) OR updated_at > now() - interval '5 minutes')")
+
+
+@dataclass
+class _Card:
+    state: CardState
+    message_id: int | None = None
+    sha: str | None = None
+    shown_at: float | None = None                    # clock of the last send or edit (the 3 s window)
+    failures: int = 0
+    retry_at: float = 0.0
+
+
+class CardFollower:
+    def __init__(self, pool: AsyncConnectionPool, bot: Bot, *, owner_id: int, console_url: str | None, gate: ChatGate,
+                 poll_s: float = POLL_S, window_s: float = EDIT_WINDOW_S, clock: Callable[[], float] = time.monotonic) -> None:
+        self._pool, self._bot, self._owner, self._console, self._gate = pool, bot, owner_id, console_url, gate
+        self._poll_s, self._window_s, self._clock = poll_s, window_s, clock
+        self._cards: dict[str, _Card] = {}           # the runs followed
+        # ponytail: one int per run seen since start, so the 5-minute poll knows them; prune if uptime ever makes it matter
+        self._cursor: dict[str, int] = {}
+        self._dropped: set[str] = set()              # a Bot API error ended its card until the next start
+        self._dirty: set[str] = set()
+        self._wake = asyncio.Event()
+        self._poll_at = 0.0
+
+    def mark(self, run_id: str) -> None:
+        """A ``run_events`` notification (``<run_id>:<seq>``) arrived for the run."""
+        self._dirty.add(run_id)
+        self._wake.set()
+
+    async def start(self) -> None:
+        """Fold every run that is not terminal or that has a live card updated in the last 48 hours; send missing cards for
+        runs that are not terminal, edit cards whose sha differs. A terminal run without a card gets none."""
+        async with self._pool.connection() as conn:
+            rows = await (await conn.execute(_STARTING, (str(self._owner), self._owner))).fetchall()
+        for run_id, terminal in rows:
+            await self._process(run_id, starting_terminal=terminal)
+        self._poll_at = self._clock() + self._poll_s
+
+    async def run(self) -> None:
+        await self.start()
+        while True:
+            self._wake.clear()
+            await self.tick()
+            try:
+                await asyncio.wait_for(self._wake.wait(), self._next_wait())
+            except TimeoutError:
+                pass
+
+    def _next_wait(self) -> float:
+        now = self._clock()
+        due = [self._poll_at]
+        for run_id in self._dirty:
+            card = self._cards.get(run_id)
+            due.append(max(now + self._gate.wait_s(self._owner),
+                           card.retry_at if card else now, (card.shown_at or 0.0) + self._window_s if card else now))
+        return max(0.05, min(due) - now)
+
+    async def tick(self) -> None:
+        now = self._clock()
+        if now >= self._poll_at:
+            self._poll_at = now + self._poll_s
+            async with self._pool.connection() as conn:
+                rows = await (await conn.execute(_POLL, (str(self._owner), list(self._cards)))).fetchall()
+            self._dirty.update(run_id for run_id, last_seq in rows if last_seq > self._cursor.get(run_id, -1))
+        if self._gate.wait_s(self._owner) > 0:
+            return                                       # rate limited: every card stays dirty
+        for run_id in sorted(self._dirty):
+            card = self._cards.get(run_id)
+            if card is None or now >= card.retry_at:
+                await self._process(run_id)
+
+    def _forget(self, run_id: str, last_seq: int | None = None) -> None:
+        self._dirty.discard(run_id)
+        self._cards.pop(run_id, None)
+        if last_seq is not None:
+            self._cursor[run_id] = max(self._cursor.get(run_id, -1), last_seq)
+
+    async def _process(self, run_id: str, *, starting_terminal: bool = False) -> None:
+        if run_id in self._dropped:
+            self._dirty.discard(run_id)
+            return
+        async with self._pool.connection() as conn:
+            row = await (await conn.execute(_RUN, (run_id, str(self._owner)))).fetchone()
+            if row is None:                              # not a run with the owner's reply_to: no card
+                self._dirty.discard(run_id)
+                return
+            title, tier, status, last_seq, spend = row
+            card = self._cards.get(run_id)
+            if card is None:
+                found = await (await conn.execute(_CARD, (self._owner, run_id))).fetchone()
+                if (found is not None and found[2]) or (found is None and starting_terminal):
+                    self._forget(run_id, last_seq)       # a gone card, or a terminal run that gets none at start
+                    return
+                card = _Card(CardState.empty(run_id), *(found[:2] if found else ()))
+                self._cards[run_id] = card
+            for event in await read_events(conn, run_id, after_seq=card.state.seq):
+                card.state = fold(card.state, CardEvent(event.seq, event.kind, event.step_id, event.attempt, event.data))
+        self._cursor[run_id] = max(self._cursor.get(run_id, -1), card.state.seq, last_seq)
+        rendered = render_progress(RunView(run_id, title, tier, status), card.state, spend, console_url=self._console)
+        if rendered.sha256 == card.sha:
+            self._shown(run_id, status)
+            return
+        now = self._clock()
+        if (card.shown_at is not None and now < card.shown_at + self._window_s) or self._gate.wait_s(self._owner) > 0:
+            self._dirty.add(run_id)                      # coalesced into one edit at the window's end (or after the block)
+            return
+        try:
+            if card.message_id is None:
+                sent = await self._bot.send_message(self._owner, rendered.text, reply_markup=markup(rendered.buttons),
+                                                    link_preview_options=_NO_PREVIEW)
+                card.message_id = sent.message_id
+                async with self._pool.connection() as conn:
+                    await conn.execute(_NEW_CARD, (self._owner, sent.message_id, run_id, rendered.sha256))
+            elif await edit_text(self._bot, self._owner, card.message_id, rendered.text, rendered.buttons):
+                async with self._pool.connection() as conn:
+                    await conn.execute(_EDITED, (rendered.sha256, self._owner, card.message_id))
+            else:
+                async with self._pool.connection() as conn:
+                    await conn.execute(_GONE, (self._owner, card.message_id))
+                log.warning("the progress card of %s is gone; it is not edited again", run_id)
+                self._forget(run_id)
+                return
+        except RetryAfter as err:
+            self._gate.block(self._owner, _retry_after_s(err))
+            self._dirty.add(run_id)
+            return
+        except (BadRequest, Forbidden, InvalidToken) as err:
+            self._drop(run_id, err)
+            return
+        except NetworkError as err:                      # TimedOut included
+            card.failures += 1
+            card.retry_at = now + retry_delay_s(card.failures)
+            log.warning("the progress card of %s failed (%s); retried in %s s", run_id, type(err).__name__,
+                        retry_delay_s(card.failures))
+            self._dirty.add(run_id)
+            return
+        except TelegramError as err:
+            self._drop(run_id, err)
+            return
+        card.sha, card.shown_at, card.failures, card.retry_at = rendered.sha256, now, 0, 0.0
+        self._shown(run_id, status)
+
+    def _shown(self, run_id: str, status: str) -> None:
+        self._dirty.discard(run_id)
+        if status in TERMINAL:                           # its terminal render is shown: no longer followed
+            self._cards.pop(run_id, None)
+
+    def _drop(self, run_id: str, err: TelegramError) -> None:
+        log.error("the progress card of %s is dropped until the next start: %s", run_id, _error(err)["error"])
+        self._dropped.add(run_id)
+        self._forget(run_id)
