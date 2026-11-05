@@ -3,10 +3,8 @@
 Branch `claude/milestone-m2a-98aee9`. Contract: `docs/contracts/M2a.md`. Work packages M2-1, M2-3, M2-6, then M2-2 of
 `docs/IMPLEMENTATION_PLAN.md` §M2, as split by `docs/blueprints/SCHEDULE.md` (A1).
 
-Status: contract frozen (981e3db) and fixed after its pre-build review (this commit); the build waits for M1's build
-commit; review and live acceptance follow, and are recorded below as they land.
-
-M1 closed at 2b58a7a (branch `claude/milestone-m1-7bda7d`); M2a's code work starts when the lead says go.
+Status: contract frozen (981e3db, fixed after its pre-build review at cffb074). Built so far: W0, M2-1, M2-3, M2-6 (see
+"Build log"); M2-2, the review and live acceptance follow, and are recorded below as they land.
 
 ## Decisions taken without the owner, and why
 
@@ -89,6 +87,17 @@ and the owner's review. Money, security exposure, the owner's own apps and Windo
 | B-22 | 2026-11-04 | A `start_run` when `projects.default` is not set to a string raises `LifecycleError`, which the pump settles as `internal_error`; no fallback to `chat` | fall back to `chat` | CLAUDE.md: no fallbacks nobody asked for; `0012` seeds the setting | none needed | open |
 | B-23 | 2026-11-04 | The kill -9 child (`tests/engine/pump_child.py`) patches the pump's private `_notify` (before the commit) and `_nudge` (right after it) to call `os._exit(137)` at the k-th command | a hook argument on `CommandPump` | §12 asks for those two points; a hook parameter in production code would exist only for the test | add the hooks as keyword arguments | open |
 | B-24 | 2026-11-04 | `test_lifecycle.py` runs each case twice: on `FakeWorld`, an in-memory interpreter of exactly the statements `lifecycle.py` runs, and (marked `pg`) on a real database in one never-committed transaction | `pg` only | the logic and the order of effects are proven here; the SQL itself is not, until the `pg` run | delete `FakeWorld` once the `pg` run is routine | open |
+| B-25 | 2026-11-05 | `postgres` with neither `DSA_DB_ADMIN_URL` nor `PGHOST` still probes M0's default `127.0.0.1:55432` and warns when it answers (fails when it does not) | skip without a conninfo | §10.6's warn column is "TCP reachable, no conninfo configured", which needs a target; M0's default is the one the owner's compose publishes | skip instead | open |
+| B-26 | 2026-11-05 | A conninfo that `describe()` refuses (a raw `/` or `@` in the password) fails `postgres` without a login attempt; `schema` and `clock` then fail with "the conninfo is invalid (see postgres)"; both skip only without a conninfo | log in anyway | M1 §5.1: a caller that gets `INVALID_CONNINFO` must not connect (libpq would read the rest of the password as host and port) | — | open |
+| B-27 | 2026-11-05 | `schema` and `clock` fail, naming `describe()`, the exception type and the SQLSTATE, when the configured database cannot be read | skip | an unreadable configured database is an error to show, not a check that does not apply; the skip column is "no conninfo" only | skip on a connection error | open |
+| B-28 | 2026-11-05 | `noetrix` probes the Noetrix providers that the active profile's grounding specs name; `noetrix` and `providers` skip when the engines config does not load (the `engines` check fails then) | probe every provider of kind `noetrix` | §10.6 says "the active profile's Noetrix provider"; `noetrix` has no fail column | probe all of them | open |
+| B-29 | 2026-11-05 | `providers` probes the providers of the active profile's primaries and fallbacks that list models (`openai_compatible` with `models_endpoint`) and whose key is set or not required; a missing key is left to `engines` | probe every configured provider; also call Anthropic's models API | §10.6: "with a models endpoint and a key"; the registry's `_lists_models` is the same test the router uses | widen the filter | open |
+| B-30 | 2026-11-05 | `volumes` lists every volume and keeps those whose name starts with `dsagents_` | filter by the compose label `com.docker.compose.project` | the name is what §10.6 checks (`dsagents_dsa_pg`); a volume made outside compose has no label but is still the one postgres mounts | filter by label | open |
+| B-31 | 2026-11-05 | `.wslconfig` is read by hand: sections, `#` comments, keys case-insensitive, a byte order mark tolerated; `wsl_memory` reads `docker info`'s `MemTotal` | `configparser` | `configparser` raises on duplicate keys and does not treat `#` after a value as a comment, as WSL does | use `configparser` | open |
+| B-32 | 2026-11-05 | A probe's detail is built only from a status code, an exception type or a variable name, then scrubbed; the Noetrix probe reuses `NoetrixClient` with the 5 s timeout; `probe_provider` and `probe_noetrix` raise `ValueError` for a provider of the wrong kind | echo the error message | a response body or an httpx message can hold a URL or a key; a wrong-kind provider is a caller's error, not a failed service | — | open |
+| B-33 | 2026-11-05 | `/status`: an ok probe shows `{ms} ms` (its detail or `ok` without `ms`), a failed one its detail (or `failed`); probes in name order; "from the orchestrator, {age} ago" is the orchestrator heartbeat's age; a negative age (a clock jump) shows `0 s`; `render_status` without `db_now` or `db_error` raises `ValueError` | the newest probe's `at` | §10.3's line `{ms} ms \| {detail}`; the beat carried the results | use the probes' `at` | open |
+| B-34 | 2026-11-05 | The watcher's stale run survives a failed read and ends on an `up` or `absent` observation; a failing `on_change` is logged (the set has already changed; the next beat writes it) | reset on a failed read | §10.4: "a failed read changes nothing" | reset on a failed read | open |
+| B-35 | 2026-11-05 | `dsa doctor`'s text output pads the name column to the longest check name plus one (M0 used 9; `wsl_memory` has 10 characters); `Heartbeater.beat_once()` (one beat, raising) is public for the gateway's `on_change` | keep 9; a private helper | readable columns; the gateway writes its beat at once after an announcement (§10.4) | — | open |
 
 ## Evidence
 
@@ -181,7 +190,15 @@ Close is merged (e72bf41).
 |---|---|---|---|
 | W0 `payloads.py` + 16 schemas | d67a23e | `tests/test_payloads.py`: 53 | — |
 | M2-1 gateway handlers, config, callbacks, inbox, store; `logs.py` | 479c60a | `test_logs` 15, `test_callbacks` 35, `test_inbox` 48, `test_handlers` 72 (over `fakebot.py`) | `test_gateway_sql.py` (9, `pg`) |
-| M2-3 commands and lifecycle: `ids.py`, `outbox.py`, `engine/lifecycle.py`, `engine/commands.py` | this package's commit | `test_ids` 20, `test_lifecycle` 93 (on `FakeWorld`), `test_commands` 90, `test_m2a_sql` 2 (the migrations' pinned sha256) = 205 | **137 `pg`**: `test_lifecycle` 70, `test_commands` 37, `test_m2a_sql` 24 (every check of `ddl_check.py`), `test_pump_crash` 6 (kill -9, with `pump_child.py`). Written against the DDL and the contract, never run: no Docker in this run |
+| M2-3 commands and lifecycle: `ids.py`, `outbox.py`, `engine/lifecycle.py`, `engine/commands.py` | b3f6e28 | `test_ids` 20, `test_lifecycle` 93 (on `FakeWorld`), `test_commands` 90, `test_m2a_sql` 2 (the migrations' pinned sha256) = 205 | **137 `pg`**: `test_lifecycle` 70, `test_commands` 37, `test_m2a_sql` 24 (every check of `ddl_check.py`), `test_pump_crash` 6 (kill -9, with `pump_child.py`). Written against the DDL and the contract, never run: no Docker in this run |
+| M2-6 health and doctor: `health/` (`heartbeats`, `status`, `watcher`, `probes`, `doctor`), `cli_doctor.py`, the doctor part of `cli.py` | this package's commit | `test_status` 9, `test_heartbeats` 6, `test_watcher` 12, `test_probes` 18, `test_doctor` 25 (M0's `tests/test_cli_doctor.py` cases moved here, the file deleted) = 70 | **1 `pg`**: `test_heartbeats` 1 (`beat` and `read_health` under `SET ROLE dsa_gateway`), not run (hermetic only) |
+
+M2-6 was finished on 2026-11-05 by the M2a session (Opus 5.5) after the PC restart left it half written (`heartbeats.py` only),
+following a merge of `milestone/M0` at 267345a (8876607; one TRD conflict, the callback line, resolved to this branch's text).
+Suite after M2-6, `uv run pytest -q -p no:cacheprovider -m "not pg and not live"`: **1 failed, 2950 passed, 18 skipped, 495
+deselected** in 175 s. The failure is `tests/events/test_models.py::test_no_other_event_schema_file_exists` (M1-5's file): it
+allows only M1's `event_*.v1.json` schemas, and W0 (d67a23e) added `event_run_created.v1.json` and `event_run_status.v1.json`,
+the names §11 gives `RunCreatedData` and `RunStatusData`. Handed to the lead (M1's test or the two file names must change).
 
 ### Decisions taken during the build
 
