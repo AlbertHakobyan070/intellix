@@ -159,8 +159,30 @@ def test_schema_file_is_the_generated_one(path):
     assert path.read_bytes().replace(b"\r\n", b"\n") == expected
 
 
+def _belongs_to_a_registered_kind(path: Path, kinds) -> bool:
+    """``event_row``; ``event_<kind>`` for a kind of ``kinds.d`` (dots as underscores); or a family's ``event_<prefix>_<field>``,
+    where ``<field>`` is a property of the file's own schema and registered kinds start with ``<prefix>.`` (``event_run_status``:
+    the data of ``run.started`` ... ``run.cancelled``). M2a decision B-36."""
+    if path.name == "event_row.v1.json" or path in {schema_file(kind) for kind in kinds}:
+        return True
+    prefix, _, field = path.name.removeprefix("event_").removesuffix(".v1.json").partition("_")
+    properties = json.loads(path.read_text(encoding="utf-8")).get("properties", {})
+    return bool(field) and field in properties and any(kind.startswith(prefix + ".") for kind in kinds)
+
+
 def test_no_other_event_schema_file_exists():
-    assert {p.name for p in SCHEMAS.glob("event_*.v1.json")} == {path.name for path in SCHEMA_MODELS}
+    kinds = load_event_kinds()
+    assert [p.name for p in sorted(SCHEMAS.glob("event_*.v1.json")) if not _belongs_to_a_registered_kind(p, kinds)] == []
+
+
+def test_an_event_schema_file_of_no_registered_kind_is_refused(tmp_path):
+    kinds = load_event_kinds()
+    for name, properties in (("event_nope_kind.v1.json", {"kind": {}}),       # no registered kind starts with "nope."
+                             ("event_run_bogus.v1.json", {"status": {}}),     # "bogus" is not a property of its schema
+                             ("event_run.v1.json", {"run": {}})):             # neither a kind nor a family
+        path = tmp_path / name
+        path.write_text(json.dumps({"properties": properties}), encoding="utf-8")
+        assert not _belongs_to_a_registered_kind(path, kinds), name
 
 
 def test_the_event_row_schema_describes_every_column_of_the_stream():

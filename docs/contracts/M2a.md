@@ -276,7 +276,7 @@ class CommandPump:
 2. **Apply** (one transaction, M2a-D11): `SELECT id, kind, run_id, payload, actor, dedupe_key, floor(extract(epoch FROM
    created_at) * 1000)::bigint FROM core.commands WHERE status = 'new' AND kind = ANY(<registered kinds>) ORDER BY id
    LIMIT 1 FOR UPDATE SKIP LOCKED`; the payload is validated with the kind's model (`invalid_payload` lists the failing
-   field paths, never values); the handler runs inside a savepoint and writes only on this connection; then `UPDATE
+   field paths, never values, cut to 400 characters); the handler runs inside a savepoint and writes only on this connection; then `UPDATE
    core.commands SET status = 'done'` (result `ok`) or `'rejected'` (not `ok`), `result =
    CommandResult.model_dump(mode="json")`, `done_at = now()`, the owner notice of §4.5, and one commit. Commands are
    applied one at a time, in id order. M2a never writes status `taken`. A crash or a lost connection before the commit
@@ -291,7 +291,8 @@ class CommandPump:
    `live_attempts` (M1 §9.3: `cancel_step` marks the attempt cancelled, so a repeat changes nothing). A failure is logged
    and retried at the next tick.
 5. **Errors.** `psycopg.OperationalError` (the database is unreachable) propagates out of `run()`: the transaction is
-   lost and the command stays `new`. Any other exception from a handler rolls its savepoint back and settles the command
+   lost and the command stays `new`. Any other exception from validating, from a handler or from building its result rolls the
+   savepoint back (when one is open) and settles the command
    `rejected` with code `internal_error`, message `"<ExceptionType>: <scrub_text(str(exc))[:300]>"`, in the same
    transaction, and is logged with its traceback.
 6. **Wake-up.** `LISTEN commands` on its own connection; a notification only wakes the loop, which applies until nothing
@@ -944,6 +945,10 @@ def probe_provider(prov: ProviderSpec, *, transport=None) -> ProbeResult: ...   
 
 `ProbeResult(ok, ms, detail, at)` (§11); `detail` never holds a key, a token or a URL with credentials (scrubbed). The
 ARGUS base URL is `ARGUS_API_URL`, default `http://127.0.0.1:8787` on the host.
+
+`at` is the one host-clock timestamp of M2a (UTC, ISO 8601), an exception to "timestamps from the database clock": a probe
+result is telemetry, nothing orders or compares by it, and `dsa doctor` probes without a database. `ms` is measured with the
+host's monotonic clock. Heartbeat rows (`beat_at`) keep the database clock.
 
 ### 10.6 `dsa doctor` (`doctor.py`, `cli_doctor.py`; M2a-D19)
 

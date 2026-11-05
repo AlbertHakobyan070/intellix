@@ -5,10 +5,11 @@ Contract:
   on that connection**, so a pump whose lock session ended can commit nothing. ``PumpLockUnavailable`` if another pump holds it,
   ``PumpLockLost`` if the idle probe (``SELECT 1`` every ``probe_s``, twice more 1 s apart) fails.
 - A command is applied in one transaction: lock the next ``new`` row of a registered kind, validate its payload
-  (``invalid_payload`` names the failing field paths, never values), run the handler inside a savepoint, settle the row ``done``
-  (``ok``) or ``rejected`` with its ``CommandResult``, enqueue the owner notice of §4.5, commit. A crash before the commit leaves
-  the row ``new`` with none of its effects. ``psycopg.OperationalError`` propagates; any other handler exception rolls the
-  savepoint back and settles the command ``rejected`` with ``internal_error``.
+  (``invalid_payload`` names the failing field paths, never values, cut to 400 characters), run the handler inside a savepoint,
+  settle the row ``done`` (``ok``) or ``rejected`` with its ``CommandResult``, enqueue the owner notice of §4.5, commit. A crash
+  before the commit leaves the row ``new`` with none of its effects. ``psycopg.OperationalError`` propagates; any other exception
+  raised while validating, handling or building the result rolls the savepoint back and settles the command ``rejected`` with
+  ``internal_error``, so a poison row can never block the commands behind it.
 - Nudges (``Applied.nudges``) are awaited after the commit, each under 30 s; one that fails is logged, the command stays settled.
 - The cancel sweep re-issues ``cancel_step`` for the live attempts of every ``draining`` run whose latest ``run.draining`` says
   ``mode = now`` (a lost nudge, or a pump that started after the command).
@@ -390,13 +391,13 @@ class CommandPump:
 
     async def _handle(self, conn: AsyncConnection, row: CommandRow) -> Applied:
         handler, model = _HANDLERS[row.kind]
-        if model is not None:
-            try:
-                model.model_validate(row.payload)
-            except ValidationError as err:
-                return Applied(CommandResult(ok=False, code="invalid_payload",
-                                             message=f"The request was malformed ({_paths(err)})."))
-        try:
+        try:                                                    # nothing but OperationalError escapes: a poison row never blocks
+            if model is not None:
+                try:
+                    model.model_validate(row.payload)
+                except ValidationError as err:
+                    return Applied(CommandResult(ok=False, code="invalid_payload",
+                                                 message=f"The request was malformed ({cut_chars(_paths(err), 400)})."))
             async with conn.transaction():                      # a savepoint: the handler's writes roll back as one
                 return await handler(self._ctx, conn, row)
         except psycopg.OperationalError:

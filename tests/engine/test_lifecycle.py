@@ -10,6 +10,7 @@ from itertools import count
 
 import pytest
 
+from ds_agents.db.pool import connect
 from ds_agents.engine import lifecycle
 from ds_agents.engine.lifecycle import (
     ALLOWED,
@@ -180,11 +181,14 @@ class PgWorld:
 
     async def close(self) -> None:
         await self.conn.rollback()
+        await self.conn.close()
 
 
 @pytest.fixture
 async def world(request):
-    w = FakeWorld() if request.param == "fake" else PgWorld(request.getfixturevalue("pg_conn"))
+    # only the sync pg_dsn is asked for here: requesting the async pg_conn from inside this async fixture fails under
+    # pytest-asyncio 1.4 ("Runner.run() cannot be called from a running event loop")
+    w = FakeWorld() if request.param == "fake" else PgWorld(await connect(request.getfixturevalue("pg_dsn")))
     try:
         yield w
     finally:

@@ -292,6 +292,24 @@ async def test_a_model_level_failure_names_the_payload_itself(handlers):
     assert result.message == "The request was malformed (payload)."
 
 
+@pytest.mark.parametrize("payload", [{"text": "hi", "k" * 600: 1},                                  # one very long key
+                                     {"text": "hi", **{f"unknown_key_{i:03d}": i for i in range(120)}}])  # many keys
+async def test_a_long_list_of_failing_paths_is_cut_so_the_result_still_fits(handlers, payload):
+    # review: an uncut list overflowed CommandResult.message (500), the ValidationError rolled the transaction back, and the
+    # row stayed `new`: the pump retried it forever and every later command waited behind it
+    result = (await pump_of()._handle(RecordingConn(), command("start_run", payload=payload))).result
+    assert (result.ok, result.code) == (False, "invalid_payload")
+    assert len(result.message) <= 500 and result.message.endswith("…).")
+
+
+async def test_an_error_while_building_the_result_is_settled_as_internal_error(handlers, monkeypatch):
+    def broken(err):
+        raise RuntimeError("cannot format the paths")
+    monkeypatch.setattr(commands, "_paths", broken)
+    result = (await pump_of()._handle(RecordingConn(), command("start_run", payload={"text": "hi", "bogus": 1}))).result
+    assert (result.ok, result.code, result.message) == (False, "internal_error", "RuntimeError: cannot format the paths")
+
+
 async def test_the_handler_is_not_called_for_an_invalid_payload(handlers):
     called = []
 
@@ -418,9 +436,11 @@ async def test_a_nudge_that_hangs_times_out_and_the_next_one_still_runs(monkeypa
 
 
 class Substrate:
-    """The two calls the pump drives, recorded."""
+    """The two calls the pump drives, recorded. ``cancel_step`` marks the attempt cancelled, as the reconciler's does (M1 §9.3);
+    ``marks = False`` models a cancel that has not taken effect yet."""
 
-    def __init__(self):
+    def __init__(self, dsn=None):
+        self.dsn, self.marks = dsn, True
         self.cancelled, self.reconciled = [], []
         self.fail = None
         self.hang = False
@@ -429,6 +449,9 @@ class Substrate:
         if self.fail:
             raise self.fail
         self.cancelled.append((ref, reason))
+        if self.marks and self.dsn is not None:
+            with psycopg.connect(self.dsn, autocommit=True) as conn:
+                conn.execute("UPDATE core.step_attempts SET status = 'cancelled' WHERE substrate_ref = %s", (ref,))
 
     async def reconcile(self, run):
         if self.hang:
@@ -440,7 +463,7 @@ class Substrate:
 
 class Env:
     def __init__(self, dsn):
-        self.dsn, self.substrate, self.pumps = dsn, Substrate(), []
+        self.dsn, self.substrate, self.pumps = dsn, Substrate(dsn), []
 
     def sql(self, query, params=()):
         with psycopg.connect(self.dsn, autocommit=True) as conn:
@@ -586,6 +609,15 @@ async def test_an_invalid_payload_is_rejected_and_the_pump_goes_on(env):
     assert (status, result["code"], result["message"]) == ("rejected", "invalid_payload", "The request was malformed (tier).")
     assert env.settled(good)[0] == "done"
     assert env.notices()[0][5]["text"] == "⚠️ The request was malformed (tier)."
+
+
+async def test_a_payload_with_a_600_character_key_is_rejected_and_does_not_block_the_next_command(env):
+    bad = env.add("start_run", {"text": "hi", "k" * 600: 1, "reply_to": REPLY})
+    good = env.add("start_run", {"text": "ok"})
+    assert await env.pump().run_once() == 2
+    status, result, *_ = env.settled(bad)
+    assert (status, result["code"]) == ("rejected", "invalid_payload") and len(result["message"]) <= 500
+    assert env.settled(good)[0] == "done"
 
 
 async def test_a_failing_handler_is_rolled_back_to_its_savepoint_and_the_rejection_is_committed(env, monkeypatch):
@@ -818,10 +850,15 @@ async def test_the_sweep_cancels_the_live_attempts_of_a_draining_run_with_mode_n
     run = env.add_run(1, "draining")
     ref = env.add_attempt(run)
     env.event(run, "run.draining", {"status": "draining", "reason": "owner", "mode": "now"})
+    env.substrate.marks = False                     # the cancel has not taken effect yet: the attempt stays live
     pump = env.pump()
     await pump.run_once()
     await pump.run_once()
     assert env.substrate.cancelled == [(ref, "owner"), (ref, "owner")]
+    env.substrate.marks = True
+    await pump.run_once()                           # this one takes: the attempt is no longer live
+    await pump.run_once()
+    assert env.substrate.cancelled == [(ref, "owner")] * 3
 
 
 async def test_the_sweep_leaves_a_drain_alone_and_follows_the_latest_event(env):

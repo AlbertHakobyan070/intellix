@@ -8,6 +8,8 @@ Contract:
   that lists models (``openai_compatible`` with ``models_endpoint``); a 401 or 403 is "key rejected".
 - ``detail`` never holds a key, a token, a URL or a response body: it is built from a status code, an exception type or a
   variable name, then passed through ``redact.scrub_text`` and cut to 200 characters.
+- ``at`` is the host clock (UTC): the contract's one exception to database time, as a probe result is telemetry and the doctor
+  probes without a database (§10.5).
 """
 from __future__ import annotations
 
