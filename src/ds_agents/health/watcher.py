@@ -19,7 +19,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING
 
-from ds_agents.health.heartbeats import INTERVAL_S
+from ds_agents.health.heartbeats import INTERVAL_S, raise_if_cancelling
 from ds_agents.health.status import read_health
 from ds_agents.payloads import fmt_duration
 
@@ -44,6 +44,7 @@ class HealthWatcher:
         try:
             await self._notify(text)
         except Exception:  # noqa: BLE001 - any Bot API error: announced at the next tick that still sees it
+            raise_if_cancelling()
             log.warning("health notice not delivered, retried at the next tick: %s", text, exc_info=True)
             return False
         return True
@@ -53,6 +54,7 @@ class HealthWatcher:
             async with self._pool.connection() as conn:
                 health, _ = await read_health(conn)
         except Exception:  # noqa: BLE001 - the database is down: nothing changes
+            raise_if_cancelling()                       # an outage can turn the gateway's shutdown cancel into this error
             log.warning("health read failed; nothing changes", exc_info=True)
             return
         now = self._clock()
@@ -81,6 +83,7 @@ class HealthWatcher:
         try:
             await self._observe()
         except Exception:  # noqa: BLE001 - the watcher must outlive any one failure (§9.2 step 6 would stop the gateway)
+            raise_if_cancelling()
             log.error("health watcher tick failed", exc_info=True)
 
     async def run(self) -> None:

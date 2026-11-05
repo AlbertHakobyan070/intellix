@@ -1,9 +1,11 @@
 """Heartbeats (docs/contracts/M2a.md §10.1): hermetic over a fake pool, and the SQL of `beat` and `read_health` as `pg` tests
 under `SET ROLE dsa_gateway` (the role that writes the gateway's beat and reads every service's)."""
 import asyncio
+import contextlib
 import os
 import socket
 
+import psycopg
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
@@ -113,3 +115,26 @@ async def test_beat_and_read_health_on_postgres_as_dsa_gateway(pg_dsn):
     finally:
         await pool.close()
         await asyncio.sleep(0)
+
+
+class CancelBecomesOperationalError:
+    """A pool whose connection waits forever and, when its task is cancelled, raises what psycopg raises when the backend is
+    gone (an outage): an ``OperationalError`` instead of the ``CancelledError``."""
+
+    @contextlib.asynccontextmanager
+    async def connection(self):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise psycopg.OperationalError("consuming input failed: server closed the connection unexpectedly") from None
+        yield
+
+
+async def test_a_cancel_that_psycopg_turns_into_a_database_error_still_stops_the_heartbeat():
+    detail = HeartbeatDetail(version="0", pid=1, started_at="2026-11-05T00:00:00+00:00")
+    beater = Heartbeater(CancelBecomesOperationalError(), "gateway", detail=lambda: detail, interval_s=60)
+    task = asyncio.create_task(beater.run())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 2)

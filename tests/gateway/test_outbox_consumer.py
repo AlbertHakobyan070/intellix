@@ -277,6 +277,45 @@ async def test_recover_hands_back_rows_a_dead_gateway_left_in_flight(consumer, e
     assert state(admin, row)[:2] == ("done", 2) and api.texts() == ["again"]
 
 
+async def test_a_track_the_database_refuses_still_settles_done_and_is_never_sent_again(consumer, enqueue, admin, api, caplog):
+    ghost = "run_01JE0000000000000000000099"                 # no such run: the tg_messages foreign key refuses the track
+    row = await enqueue(send("sent anyway", track=Track(kind="result", run_id=ghost)), "cmd:13")
+    admin.execute("UPDATE core.outbox SET status = 'in_flight', attempts = 1 WHERE id = %s", (row,))   # a dead gateway's row
+    assert await consumer.recover() == 1
+    with caplog.at_level(logging.ERROR, logger="ds_agents.gateway"):
+        await consumer.run_once()
+    status, _, result, *_ = state(admin, row)
+    assert status == "done" and set(result) == {"message_id", "track_error"}
+    assert result["track_error"]["type"] == "ForeignKeyViolation"
+    assert admin.execute("SELECT count(*) FROM core.tg_messages").fetchone()[0] == 0
+    assert any("track could not be recorded" in r.message for r in caplog.records)
+    assert await consumer.recover() == 0                     # nothing left in flight for the next start
+    make_due(admin)
+    assert await consumer.run_once() == 0 and api.texts() == ["sent anyway"]
+
+
+@pytest.mark.parametrize("kind", ["tg.send", "tg.edit"])
+async def test_a_payload_that_is_not_an_object_is_dead_and_the_rest_of_the_batch_is_sent(consumer, enqueue, admin, kind):
+    bad = admin.execute("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, payload) "
+                        "VALUES ('cmd:14', %s, 'L1', 'gateway', '[1, 2]') RETURNING id", (kind,)).fetchone()[0]
+    good = await enqueue(send("after it"), "cmd:15")
+    assert await consumer.run_once() == 2
+    status, _, result, never_again, *_ = state(admin, bad)
+    assert (status, result["error"]["type"], never_again) == ("failed", "ValidationError", True)
+    assert state(admin, good)[0] == "done"
+
+
+async def test_a_retry_after_longer_than_a_day_is_capped_at_a_day(pool, bot, enqueue, admin, api, clock):
+    gate = ChatGate(clock)
+    consumer = OutboxConsumer(pool, bot, owner_id=OWNER_ID, gate=gate)
+    row = await enqueue(send(), "cmd:16")
+    api.fail("sendMessage", "retry_after", retry_after=200_000)
+    await consumer.run_once()
+    status, attempts, _, _, _, wait = state(admin, row)
+    assert (status, attempts) == ("pending", 0) and 86_390 <= wait <= 86_400
+    assert gate.wait_s(OWNER_ID) == 86_400
+
+
 async def test_the_consumer_wakes_on_wake_and_its_counters_feed_the_heartbeat(consumer, enqueue):
     consumer._poll_s = 60
     task = asyncio.create_task(consumer.run())

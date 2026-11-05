@@ -6,13 +6,16 @@ Contract:
   sends them chat by chat, serially within a chat in id order, chats concurrently; each settlement is its own transaction.
   ``run()`` loops, woken by ``wake()`` (the ``outbox`` NOTIFY) or every ``poll_s``.
 - Owner only: a row for another chat is settled ``dead`` ``{"error": "refused: not the owner's chat"}`` and never sent.
-- ``tg.send`` with ``track`` records a ``core.tg_messages`` row in the transaction that settles it ``done``. ``tg.edit`` targets a
+- ``tg.send`` with ``track`` records a ``core.tg_messages`` row in the transaction that settles it ``done``, in a savepoint: a
+  track the database refuses (an ``IntegrityError``) is logged and the row still settles ``done`` with ``track_error`` in its
+  result, because Telegram already has the message. A payload that is not an object is ``dead``. ``tg.edit`` targets a
   message, or the newest live tracked message of its kind and the ids it names; a target not recorded yet defers the row 5 s while
   the row is under an hour old, then it is ``dead``. The edit follows ``edit_text`` (§6.4): a gone message gets ``gone_at`` and
   ``done`` ``{"gone": true}``.
 - §6.3 sorts the Bot API call's errors only: ``RetryAfter`` defers the row and blocks its chat (``ChatGate``) for every row and
-  card edit; ``BadRequest``, ``Forbidden``, ``InvalidToken`` and any other exception are ``dead``; ``NetworkError`` and
-  ``TimedOut`` retry after ``min(300, 5 * 3^(attempts-1))`` s. A database error propagates (the task ends the gateway).
+  card edit, for at most 86400 s; ``BadRequest``, ``Forbidden``, ``InvalidToken`` and any other exception are ``dead``;
+  ``NetworkError`` and ``TimedOut`` retry after ``min(300, 5 * 3^(attempts-1))`` s. A database error propagates (the task ends
+  the gateway).
 - ``CardFollower``: one progress card per run whose ``request.reply_to.chat_id`` is the owner's, sent on the first fold that sees
   the run and recorded as ``tg_messages`` kind ``progress``; edited only when the render sha changes, at most once per 3 s
   (updates inside the window are coalesced into one edit at its end). Bot API errors never end it: ``RetryAfter`` blocks the
@@ -26,11 +29,12 @@ import logging
 import math
 import time
 import warnings
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
@@ -56,6 +60,7 @@ log = logging.getLogger("ds_agents.gateway")
 _NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 _REFUSED = {"error": "refused: not the owner's chat"}
 TAKE, LEASE_S, POLL_S, EDIT_WINDOW_S, TARGET_WAIT_S = 20, 120, 5.0, 3.0, 5
+MAX_DELAY_S = 86400                                     # outbox_settle refuses a longer delay (22023)
 
 
 def retry_delay_s(attempts: int) -> int:
@@ -64,11 +69,12 @@ def retry_delay_s(attempts: int) -> int:
 
 
 def _retry_after_s(err: RetryAfter) -> int:
+    """Telegram's wait in whole seconds, at least 1 and at most ``MAX_DELAY_S``."""
     with warnings.catch_warnings():                     # PTB 22 warns that retry_after becomes a timedelta
         warnings.simplefilter("ignore", PTBDeprecationWarning)
         wait = err.retry_after
     seconds = wait.total_seconds() if isinstance(wait, timedelta) else float(wait)
-    return max(1, math.ceil(seconds))
+    return min(MAX_DELAY_S, max(1, math.ceil(seconds)))
 
 
 def _error(err: BaseException) -> dict[str, Any]:
@@ -164,8 +170,9 @@ class OutboxConsumer:
         return len(rows)
 
     def _chat_of(self, row: dict) -> int:
-        target = row["payload"].get("target") if row["kind"] == "tg.edit" else None
-        chat_id = target.get("chat_id") if isinstance(target, dict) else row["payload"].get("chat_id")
+        payload = row["payload"] if isinstance(row["payload"], dict) else {}   # not an object: settled dead by _row (B-40)
+        target = payload.get("target") if row["kind"] == "tg.edit" else None
+        chat_id = target.get("chat_id") if isinstance(target, dict) else payload.get("chat_id")
         return chat_id if isinstance(chat_id, int) else self._owner     # an edit by kind lands in the owner's chat
 
     async def _chat(self, rows: list[dict]) -> None:
@@ -173,11 +180,16 @@ class OutboxConsumer:
             await self._row(row)
 
     async def _settle(self, row: dict, outcome: str, result: dict | None, delay_s: int = 0,
-                      after: Callable[[AsyncConnection], Any] | None = None) -> None:
+                      before: Callable[[AsyncConnection], Awaitable[dict | None]] | None = None) -> None:
+        """One transaction: ``before`` (its writes, and the fields it adds to ``result``), then ``outbox_settle``. A row no
+        longer in flight settles nothing and keeps none of ``before``'s writes."""
+        settled = False
         async with self._pool.connection() as conn, conn.transaction():
+            if before is not None:
+                result = {**(result or {}), **(await before(conn) or {})}
             settled = (await (await conn.execute(_SETTLE, (row["id"], outcome, delay_s, Jsonb(result)))).fetchone())[0]
-            if settled and after is not None:
-                await after(conn)
+            if not settled:
+                raise psycopg.Rollback()
         if not settled:
             log.error("outbox row %s was no longer in flight; its %s was not recorded", row["id"], outcome)
             return
@@ -216,12 +228,19 @@ class OutboxConsumer:
             return
         track = msg.track
 
-        async def record(conn: AsyncConnection) -> None:
-            if track is not None:
-                await conn.execute(_TRACK, (msg.chat_id, sent.message_id, track.kind, track.run_id, track.gate_id,
-                                            track.batch_id, track.step_id, track.revision, card_sha(msg.text, msg.buttons)))
+        async def record(conn: AsyncConnection) -> dict | None:
+            if track is None:
+                return None
+            try:                                           # a savepoint: Telegram has the message, the row settles done anyway
+                async with conn.transaction():
+                    await conn.execute(_TRACK, (msg.chat_id, sent.message_id, track.kind, track.run_id, track.gate_id,
+                                                track.batch_id, track.step_id, track.revision, card_sha(msg.text, msg.buttons)))
+            except psycopg.IntegrityError as err:
+                log.error("outbox row %s was sent but its track could not be recorded: %s", row["id"], _error(err)["error"])
+                return {"track_error": _error(err)["error"]}
+            return None
 
-        await self._settle(row, "done", {"message_id": sent.message_id}, after=record)
+        await self._settle(row, "done", {"message_id": sent.message_id}, before=record)
 
     async def _edit(self, row: dict, msg: TgEdit) -> None:
         t = msg.target
@@ -255,7 +274,7 @@ class OutboxConsumer:
             else:
                 await conn.execute(_GONE, (chat_id, message_id))
 
-        await self._settle(row, "done", {"message_id": message_id} if shown else {"gone": True}, after=record)
+        await self._settle(row, "done", {"message_id": message_id} if shown else {"gone": True}, before=record)
 
     async def _failed(self, row: dict, chat_id: int, err: BaseException) -> None:
         if isinstance(err, RetryAfter):

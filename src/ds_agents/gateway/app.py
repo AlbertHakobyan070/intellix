@@ -13,7 +13,8 @@ Contract:
   the watcher; setup mode runs the heartbeat only. The polling loop confirms an update only after its handler returned; a
   handler's ``psycopg.OperationalError`` (``deps.fatal``) stops the gateway with that update unconfirmed.
 - SIGINT or SIGTERM stop polling between updates and give the consumer's batch up to 10 s; every connection is closed on every
-  path. A task that ends stops the gateway with its exception.
+  path. A task that ends stops the gateway with its exception; a ``psycopg.OperationalError`` from any task (an outage drops
+  every backend, so the listener or the pool may see it before the probe) is a lost database: the same one message, exit 70.
 """
 from __future__ import annotations
 
@@ -102,7 +103,18 @@ async def _status(pool: AsyncConnectionPool) -> str:
     return render_status(health, db_now, outbox_dead=dead)
 
 
-async def _probe(lock: AsyncConnection, bot: Bot, owner_id: int | None) -> None:
+async def _lost_database(bot: Bot, owner_id: int | None, told: set[str]) -> ServeExit:
+    """Tell the owner once, directly (the outbox lives in the lost database; M2a-D30), and return the exit 70."""
+    if owner_id is not None and "lost" not in told:
+        told.add("lost")                                 # before the await: a second caller does not send it again
+        try:
+            await bot.send_message(owner_id, LOST_DB, link_preview_options=_NO_PREVIEW)
+        except TelegramError as err:
+            log.error("could not tell the owner that the database is lost: %s", type(err).__name__)
+    return ServeExit(70, "the gateway lost its database connection")
+
+
+async def _probe(lock: AsyncConnection, bot: Bot, owner_id: int | None, told: set[str]) -> None:
     while True:
         await asyncio.sleep(PROBE_S)
         for attempt in range(3):
@@ -113,12 +125,7 @@ async def _probe(lock: AsyncConnection, bot: Bot, owner_id: int | None) -> None:
                 if attempt < 2:
                     await asyncio.sleep(PROBE_RETRY_S)
                     continue
-                if owner_id is not None:
-                    try:
-                        await bot.send_message(owner_id, LOST_DB, link_preview_options=_NO_PREVIEW)
-                    except TelegramError as err:
-                        log.error("could not tell the owner that the database is lost: %s", type(err).__name__)
-                raise ServeExit(70, "the gateway lost its database connection") from None
+                raise await _lost_database(bot, owner_id, told) from None
 
 
 async def _listen(listener: AsyncConnection, consumer: OutboxConsumer, follower: CardFollower) -> None:
@@ -202,6 +209,7 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
     pool = listener = app = None
     started = False
     tasks: dict[str, asyncio.Task] = {}
+    told: set[str] = set()                               # "lost": the owner was told the database is lost
     lock = None
     try:
         lock = await connect(conninfo, autocommit=True, application_name="dsa-gateway-lock")
@@ -270,7 +278,7 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
                       "health watcher": asyncio.create_task(watcher.run()),
                       "listener": asyncio.create_task(_listen(listener, consumer, follower))}
         tasks["heartbeat"] = asyncio.create_task(heartbeater.run())
-        tasks["lock probe"] = asyncio.create_task(_probe(lock, app.bot, owner))
+        tasks["lock probe"] = asyncio.create_task(_probe(lock, app.bot, owner, told))
         tasks["polling"] = asyncio.create_task(_poll(app, deps, stopping))
         log.info("gateway started in %s mode", "setup" if owner is None else "owner")
 
@@ -278,16 +286,22 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
         done, _ = await asyncio.wait({stop, *tasks.values()}, return_when=asyncio.FIRST_COMPLETED)
         stop.cancel()
         if stop not in done:                             # a task ended: nothing runs half
-            name, task = next((n, t) for n, t in tasks.items() if t in done)
-            raise task.exception() or RuntimeError(f"the gateway's {name} task ended")
+            ended = [(n, t) for n, t in tasks.items() if t in done]
+            errors = [t.exception() for _, t in ended if t.exception() is not None]
+            error = next((e for e in errors if isinstance(e, ServeExit)), errors[0] if errors else None)
+            if isinstance(error, psycopg.OperationalError):    # an outage drops every backend: any task may see it first
+                raise await _lost_database(app.bot, owner, told) from error
+            raise error or RuntimeError(f"the gateway's {ended[0][0]} task ended")
         log.info("gateway stopping")
         if consumer is not None:
             consumer.wake()
         ending = [tasks[n] for n in ("polling", "outbox consumer") if n in tasks]
         await asyncio.wait(ending, timeout=STOP_GRACE_S)
         for task in ending:
-            if task.done() and not task.cancelled() and task.exception() is not None:
-                raise task.exception()
+            if task.done() and not task.cancelled() and (error := task.exception()) is not None:
+                if isinstance(error, psycopg.OperationalError):
+                    raise await _lost_database(app.bot, owner, told) from error
+                raise error
     finally:
         stopping.set()
         for task in tasks.values():

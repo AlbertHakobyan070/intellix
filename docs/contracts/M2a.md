@@ -488,7 +488,9 @@ async def enqueue_tg(conn, message: TgSend | TgEdit, *, dedupe_key: str, run_id:
   plus `reply_parameters=ReplyParameters(reply_to_message_id, allow_sending_without_reply=True)` when set. If `track` is
   set, a `core.tg_messages` row (chat_id, message_id, kind, run_id, gate_id, batch_id, step_id, revision,
   `last_render_sha256 = digest({"text", "buttons"})`, `last_edit_at = now()`) is inserted in the transaction that settles
-  the row `done` with `{"message_id": n}`.
+  the row `done` with `{"message_id": n}`, in a savepoint: a track the database refuses (`IntegrityError`, for example a
+  `run_id` with no run) is logged at error and the row still settles `done`, with `{"message_id": n, "track_error": {"type",
+  "message"}}`, because Telegram already has the message (DECISIONS L-56). A payload that is not a JSON object is `dead`.
 - `tg.edit`: the target is `chat_id`+`message_id`, or the newest live (`gone_at IS NULL`) `core.tg_messages` row matching
   `kind` and its `run_id` / `gate_id` / `batch_id`. No row yet (its `tg.send` may still be retrying): `defer` by 5 s
   (not counted) while the edit row is less than 1 hour old (`created_at`), then `dead` `{"error": "edit target not
@@ -505,7 +507,7 @@ async def enqueue_tg(conn, message: TgSend | TgEdit, *, dedupe_key: str, run_id:
 | Error from the Bot API call | Settle | Effect on the chat |
 |---|---|---|
 | none | `done` | — |
-| `RetryAfter(n)` | `defer` by `n` s (not counted) | every row and card edit of that chat waits `n` s; other chats go on |
+| `RetryAfter(n)` | `defer` by `min(n, 86400)` s (not counted; `outbox_settle`'s limit) | every row and card edit of that chat waits as long; other chats go on |
 | `BadRequest` (other than §6.4's), `Forbidden`, `InvalidToken` | `dead` with `{"error": {"type", "message"}}` (message scrubbed, at most 300 characters), logged at error level | — |
 | `NetworkError` or `TimedOut` | `retry` after `min(300, 5 · 3^(attempts-1))` s, without limit (a send that timed out may have arrived: at least once) | — |
 | any other exception | `dead`, logged with its traceback | — |
@@ -732,7 +734,9 @@ fake transport (§12); it is called twice, because PTB needs separate requests f
    `bot.send_message(owner_id, text)`. Setup mode starts only the heartbeat.
 6. SIGTERM, SIGINT or Ctrl-C stop polling between updates, let in-flight sends finish for up to 10 s, close every
    connection and exit 0. Any other exception is logged (critical) and exits 1. A task that dies stops the process
-   (exit 1): nothing runs half.
+   (exit 1): nothing runs half. A task that dies with `psycopg.OperationalError` is a lost database: an outage drops every
+   backend, so the listener, the pool or a handler may see it before the probe; it gets step 2's message (once per
+   process) and exit 70 (DECISIONS L-56).
 
 ### 9.3 Access (M2a-D8; `handlers.py`, M2-1)
 

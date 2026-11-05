@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
 
-__all__ = ["INTERVAL_S", "SERVICES", "STALE_AFTER_S", "Heartbeater", "beat"]
+__all__ = ["INTERVAL_S", "SERVICES", "STALE_AFTER_S", "Heartbeater", "beat", "raise_if_cancelling"]
 
 log = logging.getLogger("ds_agents.health")
 
@@ -34,6 +34,15 @@ INTERVAL_S = 15
 SERVICES = ("gateway", "orchestrator", "api", "sandboxd")
 _BEAT = ("INSERT INTO core.heartbeats (service, instance, beat_at, detail) VALUES (%s, %s, now(), %s) "
          "ON CONFLICT (service, instance) DO UPDATE SET beat_at = now(), detail = EXCLUDED.detail")
+
+
+def raise_if_cancelling() -> None:
+    """Re-raise a cancel request that became an ordinary exception: psycopg raises ``OperationalError`` instead of
+    ``CancelledError`` when a query is cancelled on a connection whose backend is gone (an outage). A loop that logs a failure
+    and goes on calls this first, so its task still stops when it is cancelled (the gateway's shutdown waits for it)."""
+    task = asyncio.current_task()
+    if task is not None and task.cancelling():
+        raise asyncio.CancelledError
 
 
 async def beat(conn: AsyncConnection, service: str, instance: str, detail: HeartbeatDetail) -> None:
@@ -65,6 +74,7 @@ class Heartbeater:
                 await self.beat_once()
                 failures = 0
             except Exception:  # noqa: BLE001 - logged, retried at the next tick
+                raise_if_cancelling()
                 failures += 1
                 log.log(logging.WARNING if failures == 1 else logging.ERROR, "heartbeat of %s failed (%d in a row)",
                         self.service, failures, exc_info=True)

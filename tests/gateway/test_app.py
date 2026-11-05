@@ -118,6 +118,17 @@ async def test_a_lost_database_sends_the_owner_one_direct_message_and_exits_70(a
     await until(lambda: connections(admin) == 0, timeout=5)
 
 
+async def test_an_outage_that_drops_every_backend_tells_the_owner_once_and_exits_70(admin, api, tmp_path, monkeypatch):
+    monkeypatch.setattr(gateway_app, "PROBE_S", 60)          # the probe is not what notices: another task dies first
+    task = start(api, config(tmp_path))
+    await started(api, task)
+    admin.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = ANY(%s)", (APPS,))
+    with pytest.raises(ServeExit) as err:
+        await asyncio.wait_for(task, 30)
+    assert err.value.code == 70 and api.texts(OWNER_ID).count(LOST_DB) == 1
+    await until(lambda: connections(admin) == 0, timeout=5)
+
+
 async def test_while_postgres_is_down_a_start_fails_before_any_bot_api_call(api, tmp_path, monkeypatch):
     monkeypatch.setenv("DSA_DB_URL", "host=127.0.0.1 port=1 dbname=dsa user=nobody connect_timeout=2")
     with pytest.raises(psycopg.OperationalError):
@@ -176,8 +187,9 @@ async def test_an_update_whose_handler_loses_the_database_stays_unconfirmed_and_
     update = message_update("lost once", message_id=41)
     api.push(update)
     task = start(api, config(tmp_path))
-    with pytest.raises(psycopg.OperationalError):
+    with pytest.raises(ServeExit) as err:                    # a handler's lost database is a lost database: exit 70
         await asyncio.wait_for(task, 30)
+    assert err.value.code == 70 and api.texts(OWNER_ID).count(LOST_DB) == 1
     assert all(c.get("offset") is None or c["offset"] <= update["update_id"] for c in api.calls_to("getUpdates"))
     second = start(api, config(tmp_path))
     await started(api, second)

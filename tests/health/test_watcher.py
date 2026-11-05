@@ -4,6 +4,7 @@ A PC sleep looks like this to the watcher: the database clock jumps, so every he
 the monotonic clock did not move across the suspend. The services beat again within an interval or so; only a service still
 stale after `2 × interval_s` of ticks is announced."""
 import asyncio
+import contextlib
 
 import psycopg
 import pytest
@@ -185,3 +186,27 @@ async def test_run_ticks_every_interval(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await w.watcher.run()
     assert slept == [15, 15, 15] and w.sent == [DOWN]
+
+
+class CancelBecomesOperationalError:
+    """A pool whose connection waits forever and, when its task is cancelled, raises what psycopg raises when the backend is
+    gone (an outage): an ``OperationalError`` instead of the ``CancelledError``."""
+
+    @contextlib.asynccontextmanager
+    async def connection(self):
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            raise psycopg.OperationalError("consuming input failed: server closed the connection unexpectedly") from None
+        yield
+
+
+async def test_a_cancel_that_psycopg_turns_into_a_database_error_still_stops_the_watcher():
+    async def notify(text):
+        pass
+
+    task = asyncio.create_task(HealthWatcher(CancelBecomesOperationalError(), notify, interval_s=60).run())
+    await asyncio.sleep(0.05)
+    task.cancel()                                   # the gateway's shutdown; before the fix the loop slept on
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 2)
