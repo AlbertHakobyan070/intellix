@@ -140,8 +140,9 @@ class OutboxConsumer:
         async with self._pool.connection() as conn:
             return (await (await conn.execute("SELECT core.outbox_recover('gateway')")).fetchone())[0]
 
-    async def run(self) -> None:
-        while True:
+    async def run(self, stopping: asyncio.Event | None = None) -> None:
+        """Loop until ``stopping`` is set (then ``wake()``): the batch in flight finishes first (§9.2 step 6)."""
+        while stopping is None or not stopping.is_set():
             self._wake.clear()
             if await self.run_once() == TAKE:
                 continue                                   # a full batch: more may be due
