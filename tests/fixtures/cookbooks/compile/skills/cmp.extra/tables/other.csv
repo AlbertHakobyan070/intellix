@@ -1,0 +1,3 @@
+rule_id,season.length,out.method,out.tie,out.options,why_not,source
+seasonal,>1,seasonal_naive,false,*,"the series has a season",T1
+default,*,naive,false,*,"no season found",T2

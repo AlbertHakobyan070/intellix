@@ -1,0 +1,339 @@
+{
+  "$defs": {
+    "Budget": {
+      "additionalProperties": false,
+      "properties": {
+        "sandbox_cpu_s": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Sandbox Cpu S",
+          "type": "integer"
+        },
+        "tokens": {
+          "minimum": 0,
+          "title": "Tokens",
+          "type": "integer"
+        },
+        "tool_calls": {
+          "default": 30,
+          "minimum": 0,
+          "title": "Tool Calls",
+          "type": "integer"
+        },
+        "usd": {
+          "minimum": 0,
+          "title": "Usd",
+          "type": "number"
+        },
+        "wall_s": {
+          "minimum": 0,
+          "title": "Wall S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "usd",
+        "tokens",
+        "wall_s"
+      ],
+      "title": "Budget",
+      "type": "object"
+    },
+    "GatePolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "auto_approve_max_level": {
+          "default": "L1",
+          "enum": [
+            "L0",
+            "L1",
+            "L2"
+          ],
+          "title": "Auto Approve Max Level",
+          "type": "string"
+        },
+        "auto_approve_max_usd": {
+          "minimum": 0,
+          "title": "Auto Approve Max Usd",
+          "type": "number"
+        },
+        "degrade_banner_after": {
+          "default": 2,
+          "minimum": 0,
+          "title": "Degrade Banner After",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "auto_approve_max_usd"
+      ],
+      "title": "GatePolicy",
+      "type": "object"
+    },
+    "StepRoles": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "propertyNames": {
+            "enum": [
+              "intake",
+              "planner",
+              "researcher",
+              "data_engineer",
+              "analyst",
+              "reporter",
+              "critic"
+            ]
+          },
+          "title": "Agents",
+          "type": "object"
+        },
+        "critic_grounding": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Critic Grounding",
+          "type": "array"
+        },
+        "critic_spec": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Critic Spec",
+          "type": "array"
+        },
+        "kinds": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "propertyNames": {
+            "enum": [
+              "agent_task",
+              "tool",
+              "knowledge",
+              "gate",
+              "map",
+              "reduce",
+              "free"
+            ]
+          },
+          "title": "Kinds",
+          "type": "object"
+        },
+        "tools": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Tools",
+          "type": "object"
+        }
+      },
+      "required": [
+        "agents",
+        "tools",
+        "kinds",
+        "critic_spec",
+        "critic_grounding"
+      ],
+      "title": "StepRoles",
+      "type": "object"
+    },
+    "TierCaps": {
+      "additionalProperties": false,
+      "properties": {
+        "sandbox_cpu_s": {
+          "title": "Sandbox Cpu S",
+          "type": "integer"
+        },
+        "tool_calls": {
+          "title": "Tool Calls",
+          "type": "integer"
+        },
+        "usd": {
+          "title": "Usd",
+          "type": "number"
+        },
+        "wall_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Wall S"
+        }
+      },
+      "required": [
+        "usd",
+        "tool_calls",
+        "sandbox_cpu_s",
+        "wall_s"
+      ],
+      "title": "TierCaps",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "agent_tools": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "propertyNames": {
+        "enum": [
+          "intake",
+          "planner",
+          "researcher",
+          "data_engineer",
+          "analyst",
+          "reporter",
+          "critic"
+        ]
+      },
+      "title": "Agent Tools",
+      "type": "object"
+    },
+    "caps": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TierCaps"
+      },
+      "propertyNames": {
+        "enum": [
+          "T1",
+          "T2",
+          "T3"
+        ]
+      },
+      "title": "Caps",
+      "type": "object"
+    },
+    "gate_policy": {
+      "$ref": "#/$defs/GatePolicy"
+    },
+    "grounding_budget": {
+      "$ref": "#/$defs/Budget"
+    },
+    "grounding_tools": {
+      "default": [
+        "artifact.read",
+        "evidence.lookup"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "title": "Grounding Tools",
+      "type": "array"
+    },
+    "l4_agents": {
+      "default": [],
+      "items": {
+        "enum": [
+          "intake",
+          "planner",
+          "researcher",
+          "data_engineer",
+          "analyst",
+          "reporter",
+          "critic"
+        ],
+        "type": "string"
+      },
+      "title": "L4 Agents",
+      "type": "array"
+    },
+    "no_retention": {
+      "default": false,
+      "title": "No Retention",
+      "type": "boolean"
+    },
+    "provider_locality": {
+      "additionalProperties": {
+        "enum": [
+          "local",
+          "cloud"
+        ],
+        "type": "string"
+      },
+      "title": "Provider Locality",
+      "type": "object"
+    },
+    "step_roles": {
+      "$ref": "#/$defs/StepRoles"
+    },
+    "tool_forwards_to": {
+      "default": [],
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "type": "array"
+      },
+      "title": "Tool Forwards To",
+      "type": "array"
+    },
+    "tool_levels": {
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3",
+              "L4"
+            ],
+            "type": "string"
+          }
+        ],
+        "type": "array"
+      },
+      "title": "Tool Levels",
+      "type": "array"
+    },
+    "tool_wall_s": {
+      "default": 120,
+      "title": "Tool Wall S",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "gate_policy",
+    "caps",
+    "provider_locality",
+    "agent_tools",
+    "tool_levels",
+    "step_roles",
+    "grounding_budget"
+  ],
+  "title": "PolicyContext",
+  "type": "object"
+}

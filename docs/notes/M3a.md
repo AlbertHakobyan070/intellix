@@ -11,8 +11,8 @@ build into `claude/milestone-m3a-e855a0`, so that the review sees only M3a's cha
 Status: contract frozen after a pre-build review, amended after a third and a fourth check, then amended for the lead's
 L-30 to L-41. Wave 1 (M3-1, M3-3 and M3-8) is complete on the side branch `claude/m3a-wave1` at `75fb78d`, with
 `milestone/M0` at `857eee5` merged as `3364d8a`. Each package was reviewed and fixed, and the decisions this took are
-below (up to M3a-D50). Until that branch merges, its tip holds M3a's contract of record (L-40). Wave 2 waits for the
-lead's review.
+below (up to M3a-D51). Wave 1 was merged into `milestone/M0` at `42bc1d4` (L-58). Wave 2 (M3-2) is being built: see
+"Wave 2" at the end.
 
 Mutation passes, 2026-11-05, run one at a time. Both harnesses live in the session scratchpad and never write to the
 worktree.
@@ -1375,3 +1375,248 @@ The lead approved M3a-D50 and the stream-fidelity proposal. The other open items
 - **Reverse:** drop the key, and say in §7 that stream-path `content` may lose unknown blocks' bodies.
 - **Lead:** approved 2026-11-05.
 - **Owner review:** open.
+
+## Wave 2
+
+**When:** started 2026-11-05T14:32Z, after the lead merged Wave 1 (L-58) and started Wave 2.
+
+- **Branch layout:**
+  - Wave 2 is built on `claude/m3a-wave2`, made from `milestone/M0` at `d6ee781`, which holds Wave 1 merged at
+    `42bc1d4`. So no merge commit was needed;
+  - `claude/m3a-wave1` stays at `d32f9fb`.
+- **L-50 in V015 and V020:**
+  - `local` in `provider_locality` means this PC. A provider on any other host, one on the home network included, is
+    `cloud`, so V015 and V020 refuse it under `local_only` (§4.2's comment, V015, V020);
+  - the compile-time request names providers only, so labelling a host is the engines file's job;
+  - L-50's other parts (`strict`, providers that train on prompts, the vault PII scan) are not V015 or V020. Wave 2
+    leaves them to M3-4, where L-50 names its ADR;
+  - **Reverse:** count a home-network host as local.
+- **Plan.** M3-2 is built in three steps. Each is one Sonnet implementer working test first, committed on its own:
+  - A: `policy.py`, `policy.v1.json`, `policy_context.v1.json` and `validator.py` (V001-V021), with
+    `tests/plan/test_validator.py`;
+  - B: `compiler.py`, `compile_request.v1.json`, `compile_result.v1.json`, `contracts/golden/compile.v1.json`,
+    `tests/fixtures/cookbooks/compile/**`, `tests/plan/test_compiler.py` and `test_determinism.py`;
+  - C: `cli_plan.py` and `tests/test_cli_plan.py`;
+  - then one review, a fix round, a mutation pass and the full suite.
+- **Lane rules:**
+  - one subagent and one test process at a time, and no workflow;
+  - stop at 88% weekly usage, after finishing the current commit, and at once at 90%;
+  - hand over before this session's context reaches about 90%.
+- **State:** all of M3-2 is built and committed, and the review is next (see "Hand-over" below).
+  - step A, `b15e9c6`: policy and validator;
+  - step B, `8b09fac`: the compiler;
+  - step C, `0f83077`: `dsa plan compile`;
+  - the free-step fix, `7b1df41`.
+
+  The full hermetic suite at `7b1df41` gave 4449 passed, 18 skipped and 539 deselected, and ruff is clean.
+
+**Hand-over** (2026-11-05, written for a fresh session).
+- **Remaining Wave 2 steps, in order:**
+  1. One `dsa-reviewer` for M3-2, read-only, with no pytest while another test process runs. It reviews the Wave 2
+     diff from `d6ee781` against §1, §4, §5, §8 to §11, and checks every reading listed in this section.
+     - Include this point: `cookbook.v1.json` lost the strict reference patterns in `7b1df41` (they now live only
+       in a `StepSpec` validator), so the language-neutral schema is looser than the model. JSON Schema's
+       `if`/`then` on `kind` could keep them.
+     - `compiler.py` is about 1,390 lines.
+  2. A fix round on one Sonnet implementer.
+  3. A mutation pass over `policy.py`, `validator.py`, `compiler.py` and `cli_plan.py`. Adapt M3-1's harness
+     (`mutate.py`, `mutations.py`, a mirror and `pristine/`) from
+     `A:\DS_Vault\caches\tmp\claude\bcb8d7174d067613\558b05d2-0adf-4066-8bab-dd3052589e56\scratchpad\checks\M3-1\`.
+     It writes only scratchpad copies, so run it on one worker.
+  4. Run the full suite and ruff, then report to the lead: commits, tests, mutation scores, open items and blockers.
+- **Lane rules:**
+  - one subagent and one test process at a time, and no workflow;
+  - commit with `-F` and do not push;
+  - never `.env` or `.env.example`;
+  - stop at 88% weekly usage. It was 77% at 14:55Z, after steps A to C cost about 1 point;
+  - keep commit memory under 60%.
+- **Open items carried:**
+  - `input_transformations` needs a beta that no engine entry sends (engines file);
+  - L-50's `strict`, providers that train on prompts, and the vault PII scan go to M3-4;
+  - the mid-stream SSE error is mapped to a non-transient error.
+
+**Step C's readings** (`cli_plan.py`):
+1. `CompileRequestFile` is defined in `cli_plan.py` from §8's field list.
+   - `provider_locality` defaults to `{}`, so no provider counts as local. The contract gives a default only for
+     `gate_policy`;
+   - input aliases are `art://<project>/<run_id>/_run/<name>`.
+2. Stdout is the `CompileResult` dump, so `warnings` appears whenever the status has that field.
+3. Stderr lines are `path:line: code message`, with no column.
+4. `--selection` replaces `selection` even when the request has a `classification`.
+5. A non-T1 classification, or none, without a selection exits 2 with §8's message.
+6. Non-fatal catalogue issues go to stderr, and the compile continues.
+7. The request is normalised with `require_nfc=False`.
+8. An absolute `engines_snapshot` path stays absolute.
+
+`request_t2.yaml` sits under `tests/fixtures/cookbooks/compile/`. `ds_agents.budget` is imported lazily, so other
+`dsa` commands do not load psycopg.
+
+**The free-step fix's readings** (`7b1df41`):
+- free steps accept `^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$` in `from` and `^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$` in
+  `depends_on`;
+- the kind rule runs after the field rules;
+- a standalone `InputSpec` no longer enforces `SOURCE`; only `StepSpec` does.
+
+**Step B's blocker, the free-step patterns:**
+- §4.4 lets a free step name `<plan step id>.<output>` in `from` and plan step ids in `depends_on`. But M3-1's
+  `StepSpec` uses `NameStr` for `depends_on` and `InputSpec.from_` uses `SOURCE` (`^name\.name$`), so a dotted plan id
+  is refused. The compiler already accepts plan ids, and its tests bypass the model patterns;
+- **reading:** relax the two patterns for `kind: free` steps only; cookbook steps keep the strict ones. This follows
+  §4.4's intent. The change is in M3-1's `cookbooks.py` and `cookbook.v1.json`, with a test. **Reverse:** take the
+  plan-id form out of §4.4.
+
+**Step B's readings** (`compiler.py`). Each takes one reading where §4 reads two ways. The review checks them, and
+owner review is open.
+1. A free step's C011 runs in two parts. The checks that need only the step, the first cookbook's params and the
+   context run at stage 1. The existence of `from`, `depends_on` and `$steps` targets is checked at stage 3. A free
+   step reads only cookbook steps and earlier free steps.
+2. `answers` naming an unselected cookbook is C003.
+3. A `requires` entry binds to an earlier producer by kind only.
+4. V004 has `step=None`, and an incompatible run input does not fall through to the producer search.
+5. A recorded override keeps the built record's `alternatives`, and takes `why_not` and `source` from the table row.
+   A `chosen` pick must be in a tie's options; a tie may leave it None.
+6. Any `requires_lock` step in a cookbook whose block is not confirmatory is C009, informational blocks included.
+7. `critic.grounding` is appended before the lock is computed, so it is confirmatory when it descends from the lock
+   step.
+8. Nulls:
+   - a param is nullable when its resolved default is null or its `required_if` is false;
+   - C004 applies only to a `$project` default;
+   - a literal default of the wrong type is C003.
+9. `Pins.images` holds `ds-py` only when some step has a `sandbox.exec*` grant and the request has the image.
+10. Late `when` rewrites apply to the `steps.`, `profile.` and `inputs.` roots; `params.*` stays as written (§4.4).
+11. A `$steps` reference to a dropped step inside the pre-registration is left to V018, not C006.
+12. The lock step is searched for in the confirmatory cookbook only. A `$steps` value naming no step gives "no lock
+    step", C009.
+
+The golden digests come from this compiler: they pin regressions and are not an independent computation.
+
+**Step A's readings** (`policy.py`, `validator.py`). Each takes one reading where §4.2 or §5 reads two ways. The
+review checks them, and owner review is open.
+1. The validator never emits V004, because a built plan keeps no kind on an input; the compiler (step B) builds that
+   violation.
+2. An L4 grant passes V005 when its agent is in `l4_agents`. Other grants must match `agent_tools`, and an agentless
+   step skips V005.
+3. V001 reports a `depends_on` to a missing step as `order:`. A cycle is one plan-level violation, and a
+   self-dependency counts as one.
+4. V006 compares a grant by its own `level`, and a tool step's `tool` by `tool_levels`.
+5. A V010 table step is `tool == "tables.evaluate"` with a string `args.table`: a key, or a pack path whose pack must
+   match. `choices` are not checked.
+6. V011 sums `Decimal(repr(x))`, and its longest path follows `depends_on`.
+7. V015 needs any one local engine: the primary or a fallback. V016 checks the primary and every fallback. Both report
+   once per step and role.
+8. V016 strips up to the first `/`, then `anthropic.`.
+9. V018 resolves a path against the longest step id that is a dot-prefix of it. Pre-registration reads are the
+   plan's, with the lock step as the reader.
+10. V021 checks only `$prereg.` strings.
+11. V019 reads "uses image `ds-py`" from `pins.images`.
+12. `step_roles` for `knowledge` is the researcher's full role list.
+13. `wall_caps` lives in `policy.v1.json` but is not a `PolicyContext` field.
+
+`step_roles` lives in `validator.py`, because §5 names it and §1 gives it no module.
+
+### The lead's review of M3-2 and the fix round
+
+**When:** 2026-11-05. The lead reviewed M3-2 at `7b1df41` and found it OK after one fix round. One Sonnet implementer
+did it test first. Each fix has a regression test, which failed before its fix, except the no-block C009 case (fix 4),
+which already passed:
+1. **(medium) A table in another pack.** Stage 3 rewrote `args.table` to the bare key, so stage 4 skipped a step whose
+   table lives in another pack than its path names, and stage 9's V010 could not see the pack. Stage 4 now reports
+   V010 `table <key> is in pack <pack>, not <named pack>` (contract §4.3 stage 4). A key missing from the catalogue is
+   still V010 at stage 9.
+2. **(minor) `sandbox_cpu_s` resolving to 0.** `_step_budget` checked the raw value before `$params` resolution. After
+   resolution, a step granted `sandbox.exec*` with `sandbox_cpu_s <= 0` is now C008. This covers free steps too, and
+   the stage-1 literal check stays.
+3. **(minor) CRLF checkouts.** `test_determinism.py`'s `edit_text` uses `\r\n` forms when the file holds `\r\n`. No
+   `.gitattributes` was added.
+4. M3a-D52, below.
+5. M3a-D53, below.
+
+**Sign-off.** The lead signs off `7b1df41`'s edits to M3-1-owned files: `cookbooks.py`, `cookbook.v1.json`,
+`planner_selection.v1.json` and `test_loader.py`. The fix round edits `cookbooks.py`, `cookbook.v1.json`,
+`planner_selection.v1.json` and `test_selection.py` (M3-1) under the same ruling. `compile_request.v1.json` also
+regenerates, because it embeds `StepSpec`.
+
+### M3a-D52 — An informational block ignores `requires_lock` (§4.5, §4.8)
+
+- **Decision:**
+  - a `requires_lock` step whose own cookbook has a pre-registration block that is informational (its
+    `confirmatory_when` is false for the given params) is not an error. The flag is ignored, and the IR step gets
+    `requires_lock=False`;
+  - a `requires_lock` step whose cookbook has no pre-registration block is still C009;
+  - this is the lead's ruling on Step B's reading 6.
+- **Alternatives:** keep Step B's reading 6, which made any `requires_lock` step in a non-confirmatory cookbook C009.
+- **Why:** an informational block is a valid authored state, chosen by params such as `confirm` or `mode`. With
+  reading 6, the same cookbook compiled for some params and failed for others because of a flag that matters only when
+  the block is confirmatory.
+- **Note:** dropping the flag writes no warning. The plan already shows that it has no pre-registration and no
+  confirmatory step. A W-code would make it visible at the plan gate, if the lead wants that.
+- **Reverse:** make every `requires_lock` step in a non-confirmatory cookbook C009 (reading 6).
+- **Lead:** ruled 2026-11-05.
+- **Owner review:** open.
+
+### M3a-D53 — The cookbook schema keeps the strict reference patterns by `kind` (§2.4, §9)
+
+- **Decision:**
+  - `StepSpec` emits JSON Schema `if`/`then`/`else` on `kind` through `ConfigDict(json_schema_extra=...)`:
+    - for `kind: free`, `depends_on.items` takes `FREE_DEPENDENCY` and `inputs.items.properties.from` takes
+      `FREE_SOURCE`;
+    - for every other kind, they take `NAME` and `SOURCE`;
+  - the schema files still regenerate byte-equal from the model;
+  - a `pattern` constrains strings only, so `from: null` stays valid;
+  - the model validator `_the_reference_patterns` stays, so a refusal is still a field's error.
+- **Alternatives:** keep the looser schema of `7b1df41`, with the patterns only in the model validator.
+- **Why:** the language-neutral schema must not accept what the model refuses (CLAUDE.md, ADR-0007).
+- **Tests:** schema-only tests in `test_selection.py` read the committed `cookbook.v1.json`. `jsonschema` is not a
+  dependency, so a small helper evaluates exactly this structure. They cover:
+  - a cookbook step's dotted `depends_on` and a dot-less `from` are refused;
+  - a bad free id is refused;
+  - dotted free plan ids are accepted;
+  - `from: null` is accepted.
+
+  One more test checks that the file's patterns are the module's constants.
+- **Reverse:** remove `json_schema_extra` and regenerate.
+- **Lead:** ruled 2026-11-05.
+- **Owner review:** open.
+
+### The mutation pass (hand-over step 3)
+
+- **Harness:** M3-1's runner, adapted. It ran on one worker over a `git archive` mirror of `77460b0` and wrote only
+  scratchpad copies. The test map was: compiler → `test_compiler.py` and `test_determinism.py`; validator and policy
+  → `test_validator.py` and `test_compiler.py`; `cli_plan.py` → `test_cli_plan.py`. The 365 hand-written mutations
+  are about 245 compiler, 71 policy and validator, and 30 CLI. None was skipped or broken.
+- **Score:** before new tests, 281 of 354 non-equivalent mutants were caught (79.4%). After 61 new test functions in
+  `test_compiler.py`, `test_validator.py` and `test_cli_plan.py`, all 354 are caught (100%).
+- **The 11 equivalent mutants:**
+  - a self-ancestor check that `reader_ancestors` already covers (validator);
+  - a free-step self-reference that `target is None` already refuses;
+  - two `$profile` branches that L008 makes unreachable for loaded cookbooks;
+  - `critic.grounding`'s `reached`, which nothing reads;
+  - a 1e-16 change to Z that `round_computed` hides;
+  - the two p80 clamps, which act only when `p90 < p50`, a case stage 1 and the loader refuse;
+  - grants that are already built sorted;
+  - choice tables that the steps loop already pins;
+  - `_step_budget`'s kind guard, because `StepSpec` refuses `tools` on a tool step.
+- **Observations, not bugs:**
+  - `_wire`'s `cb.profiler is None` branch is dead. A catalogue built without the loader and holding an ambiguous
+    profiler would leave `$profile.x` as literal text;
+  - four `_free_problems` checks cannot be reached through `StepSpec`: `gate`, two critics, the `depends_on` shape and
+    the `from` shape. The tests reach them with `object.__setattr__`.
+
+**State after the fix round:** M3-2 is reviewed, fixed and mutation-tested. Wave 2 waits for the lead's merge.
+- the fix round: `2957231`;
+- notes: `77460b0`;
+- the mutation tests and these notes: the commit after `77460b0`. Full suite there: 5048 passed, 18 skipped, 9 deselected, 8 xfailed; ruff clean.
+
+**Hand-over** (2026-11-06; supersedes the steps above). The lead stopped the lane at 83% weekly usage.
+- Every Wave 2 step is done: review, fix round, mutation pass, full suite and ruff. Nothing of Wave 2 is left.
+- The next work is the lead's call after the weekly reset (2026-11-08): the merge of `claude/m3a-wave2`, then
+  M3a's next wave.
+- **Open items carried:**
+  - M3a-D52 drops an informational block's `requires_lock` with no warning. A W-code would show it at the plan gate,
+    if the lead wants one;
+  - `_wire`'s dead `cb.profiler is None` branch (above);
+  - `input_transformations` needs a beta that no engine entry sends (engines file);
+  - L-50's `strict`, providers that train on prompts, and the vault PII scan go to M3-4;
+  - the mid-stream SSE error is mapped to a non-transient error.
+- **Worktree note:** this session took `claude/m3a-wave2` into worktree `vigorous-shirley-b1f3c6`, and left
+  `milestone-m3a-e855a0` on a detached HEAD at `cc5e873`, which was clean.

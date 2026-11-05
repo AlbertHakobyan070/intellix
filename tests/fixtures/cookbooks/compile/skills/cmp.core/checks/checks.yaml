@@ -1,0 +1,11 @@
+# Check registry of the compile fixture. M3a reads only the ids and the two defaults.
+cmp.ok:
+  entry: cmp:ok
+  on_fail_default: gate
+  blocking_default: true
+cmp.soft:
+  entry: cmp:soft
+  on_fail_default: warn
+  blocking_default: false
+cmp.plain:
+  entry: cmp:plain

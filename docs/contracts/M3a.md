@@ -88,6 +88,8 @@ Each one is recorded in full in `docs/notes/M3a.md`.
 | M3a-D49 | Content nests at most 32 deep: deeper YAML is L003 and a deeper schema template L005, so whether a file loads never depends on the caller's stack | §2.2, §2.6 |
 | M3a-D50 | `content` keeps every block verbatim, a `fallback` block included: the SDK says to echo a fallback turn verbatim, and history is append-only | §7 |
 | M3a-D51 | On the stream path, every block with a delta the SDK did not merge is named in `extra["stream_unmerged"]` as `{index, type}`, never with its text | §7 |
+| M3a-D52 | A `requires_lock` step whose cookbook's pre-registration block is informational is ignored, not C009; a `requires_lock` step whose cookbook has no block stays C009 | §4.5, §4.8 |
+| M3a-D53 | `cookbook.v1.json` keeps the strict reference patterns with `if`/`then`/`else` on `kind`: a cookbook step's `depends_on` and `from` are NAME and SOURCE, a free step's are plan step ids. The model emits it, so the schema regenerates byte-equal | §2.4, §9 |
 
 ## 1. Scope, modules, purity (Frozen)
 
@@ -307,7 +309,9 @@ class SkillRef(Frozen):
 
 class InputSpec(Frozen):
     name: str
-    from_: str | None = Field(None, alias="from")   # "<step>.<output>" of the same cookbook
+    from_: str | None = Field(None, alias="from")   # "<step>.<output>" of the same cookbook; a free step's is
+                                                    # "<plan step id>.<output>" (§4.4). The schema checks both by `kind`
+                                                    # with `if`/`then`/`else` on StepSpec (M3a-D53)
     optional: bool = False
 
 class OutputSpec(Frozen):                # no `deliverable`: deliverables are declared in `produces` (authoring it is L004)
@@ -356,7 +360,7 @@ class StepSpec(Frozen):
     title: str | None = None
     kind: Literal["agent_task", "tool", "knowledge", "gate", "map", "reduce", "free"]
     when: str | None = None
-    depends_on: tuple[str, ...] = ()
+    depends_on: tuple[str, ...] = ()   # NAMEs; a free step's are plan step ids (M3a-D53)
     agent: AgentId | None = None
     desk: str | None = None            # short form "statistics", or "<agent>.<desk>"
     skills: tuple[str | SkillRef, ...] | None = None    # None: the cookbook's skills
@@ -725,6 +729,7 @@ class PolicyContext(Frozen):
     gate_policy: GatePolicy                     # becomes PlanRevision.policy (settings gates.auto_approve)
     caps: dict[Literal["T1", "T2", "T3"], TierCaps]
     provider_locality: dict[str, Literal["local", "cloud"]]   # EnginesConfig.providers[*].locality, by provider name
+        # "local" means this PC (L-50): a provider on any other host, one on the home network included, is "cloud"
     agent_tools: dict[AgentId, tuple[str, ...]] # fnmatchcase patterns (V005)
     l4_agents: tuple[AgentId, ...] = ()         # profiles that admit every L4 tool behind confirm gates
     tool_levels: tuple[tuple[str, SideEffect], ...]   # (fnmatchcase pattern, level); first match wins
@@ -833,8 +838,10 @@ steps left, and is reported by stage 3. Stage 6 appends `critic.grounding` last.
 4. **Choose** (M3a-D12). A `tables.evaluate` tool step is evaluated at compile time when, after substitution, its
    `args.inputs` holds no reference at all.
    - A step whose table is not in the catalogue, in the pack its path names, is not evaluated: it gets no choice and
-     no `choice_id`. Stage 9 reports the table (V010), and a recorded choice for the step is C007 (an unknown
-     `choice_id`).
+     no `choice_id`. Stage 9 reports a table key missing from the catalogue (V010), and a recorded choice for the
+     step is C007 (an unknown `choice_id`). A key that is in the catalogue but in another pack is V010 here
+     (`table <key> is in pack <its pack>, not <the named pack>`), because stage 3 rewrote `args.table` to the bare key,
+     so stage 9 cannot see the named pack.
    - The step's `args.inputs` keeps every substituted value, nulls included. The inputs passed to `evaluate_table`
      leave out every key, at any depth, whose value is null in the compiled `args.inputs` (a `$params` reference
      that resolved to null, or an authored null), so it is reported in `missing_inputs`. M3-4 applies the same rule
@@ -976,7 +983,9 @@ The compiler never assigns `gpu`; M4 adds that rule.
   list fields. So are a value that fails M1's model, an authored null included, and a missing `primary_metric`.
   Stage 6 builds the `Preregistration` before the plan, and its `ValidationError` is C009 (§4.1).
 - **The lock step.** Both rules below consider only the steps of the confirmatory cookbook (`origin.cookbook`). A
-  `requires_lock` step of any other cookbook, or with no confirmatory block, is C009.
+  `requires_lock` step whose own cookbook's block is informational is not an error: the flag is ignored and the IR
+  step gets `requires_lock=False` (M3a-D52). A `requires_lock` step whose cookbook has no pre-registration block is
+  C009.
   - It is the step marked `requires_lock`; two such steps are C009.
   - Otherwise it is the first `agent_task` in plan order whose transitive dependencies include every step named by a
     `$steps` value of the block.
@@ -1076,7 +1085,7 @@ Then `p50 ≤ p80 ≤ p90` holds by the clamp, which M1's `EtaPrior` needs (`p80
 | C006 | a dependency on a dropped step or dropped `requires` entry, or one input name bound to two different sources |
 | C007 | a recorded choice that is invalid |
 | C008 | budget: a missing required field or tier entry (`tool_calls` included for agent-run steps), a missing or zero `sandbox_cpu_s` with a `sandbox.exec*` grant, a non-integral or negative result, or non-numeric arithmetic. Also any arithmetic result or budget sum outside I-JSON's range (§2.3, §4.6) |
-| C009 | pre-registration: two confirmatory blocks, two lock steps, a lock step outside the confirmatory cookbook, no lock step, a non-string field that is late, or a model error |
+| C009 | pre-registration: two confirmatory blocks, two lock steps, a `requires_lock` step whose cookbook has no pre-registration block, no lock step, a non-string field that is late, or a model error |
 | C010 | a table or rubric outside the cookbook's packs, or two deliverables sharing a name under `critic.grounding` |
 | C011 | an invalid free step |
 | W001 | a deprecated cookbook was compiled (the plan gate shows the banner) |
@@ -1108,12 +1117,12 @@ Each code has at least one hermetic test.
 | V012 | at T1, exactly one executor step: kind `agent_task`, `knowledge`, `free`, `map` or `reduce`. Tool and gate steps are not executors | |
 | V013 | a `free` step has `gate.kind == "review"` with `when == "after"`, and `side_effect_max` ≤ L2 | |
 | V014 | the plan has at least one deliverable output. (A deliverable `produces` entry whose producer was dropped is reported by §4.3 stage 3) | |
-| V015 | under `local_only`, every role in `step_roles(step)` has an engine on a local provider: the primary or a fallback of its `ResolvedBinding`, where locality is read from `context.provider_locality` and a model id ending in `:cloud` or `-cloud` counts as cloud. A binding with `grounding` also needs its grounding provider to be local | `no local engine for role X` |
+| V015 | under `local_only`, every role in `step_roles(step)` has an engine on a local provider: the primary or a fallback of its `ResolvedBinding`, where locality is read from `context.provider_locality` and a model id ending in `:cloud` or `-cloud` counts as cloud. `local` means this PC (L-50), so a provider on a home-network host does not count. A binding with `grounding` also needs its grounding provider to be local | `no local engine for role X` |
 | V016 | with `context.no_retention`, no role in `step_roles(step)` binds a model whose id, after stripping a `<provider>/` or `anthropic.` prefix, starts with `claude-fable-` or `claude-mythos-` | `role X binds M, which requires data retention` |
 | V017 | outcome-blind: when `preregistration.outcome_blind_profile` holds, every `profiler.profile` tool step that is not the lock step or a descendant of it has `args.outcome_blind == true` | |
 | V018 | late references resolve. Every `steps.` path in a `when` and every `$steps.` string in `args`, check `args` or the pre-registration names a plan step `P` (by the unique step-id prefix) that is an ancestor of the reader (of the lock step, for pre-registration values) and one of `P`'s outputs. When the reference goes past the output name, or is a `when` or pre-registration path (a fact, §6.5), that output's kind ends in `.json`. A further segment into a `method_choice.json` output must be a `MethodChoice` field | |
 | V019 | a step with a grant matching `sandbox.exec*` uses image `ds-py`, which must be in `plan.pins.images` | |
-| V020 | under `local_only`, no grant and no tool step's own `tool` reaches beyond the PC: its first match in `context.tool_forwards_to` is not `cloud`, not `shared_vault`, and not `provider:<p>` with `context.provider_locality.get(p) != "local"`, so a provider that is not configured counts as cloud. A tool with no match passes: V020 fails open until M3-4's registry makes `forwards_to` a required field. `cloud_ok` and `redacted` ignore the table. V020 only validates; it changes no IR field, pin or digest (M3a-D46) | `tool X reaches P` |
+| V020 | under `local_only`, no grant and no tool step's own `tool` reaches beyond the PC (L-50: no cloud model and no home-network host): its first match in `context.tool_forwards_to` is not `cloud`, not `shared_vault`, and not `provider:<p>` with `context.provider_locality.get(p) != "local"`, so a provider that is not configured counts as cloud. A tool with no match passes: V020 fails open until M3-4's registry makes `forwards_to` a required field. `cloud_ok` and `redacted` ignore the table. V020 only validates; it changes no IR field, pin or digest (M3a-D46) | `tool X reaches P` |
 | V021 | beside V018, for the pre-registration: every `$prereg.` string, at any depth of a step's `args` or of its checks' `args`, belongs to a confirmatory step, and its first segment after `$prereg.` names a field of M1's `Preregistration` or a key of its `locked`. At run time M3-4 reads `$prereg.<k>…` from that field, else from `locked[<k>]` | |
 
 `step_roles(step)` is the union of:

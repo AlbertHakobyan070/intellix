@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field, StrictBool, StrictFloat, StrictInt, ValidationError, WrapValidator, model_validator
+from pydantic_core import InitErrorDetails
 
 from .canonical import CanonicalizationError, digest
 from .conditions import ConditionSyntaxError, parse, paths
@@ -86,6 +87,8 @@ PARAM_TYPE = (r"^(string|int|float|bool|enum|column_ref|column_list|table_ref|da
 RUBRIC_PATH = r"^skills/[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*/rubrics/[A-Za-z0-9_][A-Za-z0-9_.-]*\.md$"
 TABLE_PATH = r"^skills/([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)/tables/([A-Za-z0-9_][A-Za-z0-9_.-]*\.csv)$"
 SOURCE = r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$"                      # "<step>.<output>"
+FREE_SOURCE = r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$"                  # a free step's "<plan step id>.<output>" (section 4.4)
+FREE_DEPENDENCY = r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$"              # a free step's plan step id
 CHANGELOG_DATE = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 MAX_PLAN_ID = 128                                                   # M1's STEP_ID
 
@@ -176,7 +179,9 @@ class SkillRef(Frozen):
 
 class InputSpec(Frozen):
     name: NameStr
-    from_: Annotated[str, Field(pattern=SOURCE)] | None = Field(None, alias="from")     # "<step>.<output>" of the same cookbook
+    # "<step>.<output>" of the same cookbook (SOURCE); a free step's is "<plan step id>.<output>" (FREE_SOURCE). StepSpec checks
+    # the pattern by the step's kind, so a lone InputSpec holds any string.
+    from_: str | None = Field(None, alias="from")
     optional: Flag = False
 
 
@@ -274,7 +279,7 @@ class StepSpec(Frozen):
     title: str | None = None
     kind: Literal["agent_task", "tool", "knowledge", "gate", "map", "reduce", "free"]
     when: str | None = None
-    depends_on: tuple[NameStr, ...] = ()
+    depends_on: tuple[str, ...] = ()                    # step ids (NAME); a free step's are plan step ids (FREE_DEPENDENCY)
     agent: AgentId | None = None
     desk: str | None = None                             # short form "statistics", or "<agent>.<desk>"
     skills: tuple[str | SkillRef, ...] | None = None    # None: the cookbook's skills
@@ -293,6 +298,29 @@ class StepSpec(Frozen):
     over: NameStr | None = None                         # map: an input NAME
     item: NameStr | None = None                         # map: a NAME
     requires_lock: Flag = False
+
+    # the language-neutral form of _the_reference_patterns: a free step names plan ids, every other kind names its own steps
+    model_config = ConfigDict(json_schema_extra={
+        "if": {"properties": {"kind": {"const": "free"}}, "required": ["kind"]},
+        "then": {"properties": {"depends_on": {"items": {"pattern": FREE_DEPENDENCY}},
+                                "inputs": {"items": {"properties": {"from": {"pattern": FREE_SOURCE}}}}}},
+        "else": {"properties": {"depends_on": {"items": {"pattern": NAME}},
+                                "inputs": {"items": {"properties": {"from": {"pattern": SOURCE}}}}}},
+    })
+
+    @model_validator(mode="after")
+    def _the_reference_patterns(self) -> StepSpec:
+        """A cookbook step names steps of its cookbook (NAME, SOURCE); a free step names plan step ids. The error is a field's."""
+        free = self.kind == "free"
+        wrong = [(("depends_on", i), dep, FREE_DEPENDENCY if free else NAME) for i, dep in enumerate(self.depends_on)]
+        wrong += [(("inputs", i, "from"), item.from_, FREE_SOURCE if free else SOURCE)
+                  for i, item in enumerate(self.inputs) if item.from_ is not None]
+        wrong = [(loc, value, pattern) for loc, value, pattern in wrong if not re.fullmatch(pattern, value)]
+        if wrong:
+            raise ValidationError.from_exception_data("StepSpec", [
+                InitErrorDetails(type="string_pattern_mismatch", loc=loc, input=value, ctx={"pattern": pattern})
+                for loc, value, pattern in wrong])
+        return self
 
     @model_validator(mode="after")
     def _the_kind_rules(self) -> StepSpec:

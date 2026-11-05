@@ -318,7 +318,6 @@
         "from": {
           "anyOf": [
             {
-              "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
               "type": "string"
             },
             {
@@ -888,6 +887,34 @@
     },
     "StepSpec": {
       "additionalProperties": false,
+      "else": {
+        "properties": {
+          "depends_on": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "from": {
+                  "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "free"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
       "properties": {
         "acceptance": {
           "default": [],
@@ -940,7 +967,6 @@
         "depends_on": {
           "default": [],
           "items": {
-            "pattern": "^[a-z][a-z0-9_]*$",
             "type": "string"
           },
           "title": "Depends On",
@@ -1147,6 +1173,24 @@
         "id",
         "kind"
       ],
+      "then": {
+        "properties": {
+          "depends_on": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$"
+            }
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "from": {
+                  "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$"
+                }
+              }
+            }
+          }
+        }
+      },
       "title": "StepSpec",
       "type": "object"
     }

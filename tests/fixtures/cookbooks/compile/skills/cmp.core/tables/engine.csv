@@ -1,0 +1,5 @@
+rule_id,task.rows,task.latency,out.engine,out.tie,out.options,why_not,source
+oltp,<1000000,low,postgres,false,*,"small and latency bound",E1
+olap,>=1000000,*,duckdb,false,*,"large scans",E2
+latency_first,*,low,postgres,false,*,"latency decides",E3
+default,*,*,tie,true,"{postgres,duckdb}","the shape is unknown: the owner picks",-

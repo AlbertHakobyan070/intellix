@@ -1,0 +1,330 @@
+{
+  "profile": "p",
+  "resolved_at": "t0",
+  "roles": {
+    "code.repair": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "code.repair",
+      "tier": "strong"
+    },
+    "code.write": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "code.write",
+      "tier": "strong"
+    },
+    "data.profile_summary": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "data.profile_summary",
+      "tier": "strong"
+    },
+    "design.schema": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "design.schema",
+      "tier": "strong"
+    },
+    "intake.clarify": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "intake.clarify",
+      "tier": "strong"
+    },
+    "knowledge.digest": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "knowledge.digest",
+      "tier": "strong"
+    },
+    "knowledge.route": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "knowledge.route",
+      "tier": "strong"
+    },
+    "knowledge.synthesize": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "knowledge.synthesize",
+      "tier": "strong"
+    },
+    "method.select": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "method.select",
+      "tier": "strong"
+    },
+    "report.section": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "report.section",
+      "tier": "strong"
+    },
+    "report.summary": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "report.summary",
+      "tier": "strong"
+    },
+    "review.critique": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "review.critique",
+      "tier": "strong"
+    },
+    "review.grounding": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "review.grounding",
+      "tier": "strong"
+    },
+    "specialist.reason": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "specialist.reason",
+      "tier": "strong"
+    },
+    "util.digest_output": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "util.digest_output",
+      "tier": "strong"
+    },
+    "util.extract": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "util.extract",
+      "tier": "strong"
+    },
+    "util.title": {
+      "fallbacks": [],
+      "grounding": null,
+      "on_exhausted": "raise",
+      "primary": {
+        "effort": null,
+        "extra_body": {},
+        "json_mode": null,
+        "max_tokens": null,
+        "model": "qwen3-8b",
+        "model_from_preferences": null,
+        "provider": "lm",
+        "supports_temperature": null,
+        "temperature": null
+      },
+      "retry_on_truncation": true,
+      "role": "util.title",
+      "tier": "strong"
+    }
+  },
+  "warnings": []
+}
