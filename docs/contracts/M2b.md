@@ -38,7 +38,7 @@ parameter with a default, an enum member, a kind) but never change it without an
 | M2b-D5 | **(Q4a) Slot keys.** A slot is `pg_try_advisory_lock(hashtext('dsa:slot:' \|\| class), slot_no)`, with `slot_no` in `0 .. SLOT_CAPACITY[class]-1` (1, 3, 1, 1). It is taken on the lease session of the attempt's own run. Each session keeps the set of slots it holds, because advisory locks are re-entrant within a session | §6.3 |
 | M2b-D6 | **(Q4b) Exit 70.** Any failed statement on any held run's lease session (probe, unlock, slot or claim), and any `psycopg.OperationalError` in a drive, is a lease loss. The worker then cancels and awaits every step task of every held run, and retries the failing session's probe twice, 1 s apart. If a retry succeeds, it re-claims each held run under a new epoch. If both fail, it calls `os._exit(70)`. A failed listener also exits 70. `os._exit` is used because it is the only stop that also ends a provider call that runs in a worker thread (`acomplete` uses `asyncio.to_thread`), and that skips every `finally` block | §6.2 |
 | M2b-D7 | Each lease session sets `statement_timeout = 5s` and server-side TCP keepalives of 10, 5 and 3 (proto-reconciler decision 27). Its `application_name` is `dsa-lease:<worker>`, cut to 63 characters | §6.2 |
-| M2b-D8 | Claimable runs are `created`, `planning`, `running` and `draining`, plus `paused`, `paused_quota` and `awaiting_gate` when the run has a live attempt. A driver releases its run when the run is terminal, or not claimable with no step task left | §6.6 |
+| M2b-D8 | Claimable runs are `created`, `planning`, `running` and `draining`, plus `paused`, `paused_quota` and `awaiting_gate` when the run has a live attempt, and any run with an orchestrator outbox row `in_flight` past its lease, whatever its status: its driver sweeps the row to `unknown` (in `_tick`, or under D16 when the drive fails) and releases, so one claim and one event (M3b-D36). A driver releases its run when the run is terminal, or not claimable with no step task left | §6.6 |
 | M2b-D9 | New kinds: `step.slot_acquired` (ADR-0008 §1.2) and `run.claimed`, which makes drive spans visible in the database. `RunFenced.at` gains the members `load`, `slot`, `step_status` and `run_status`. M2b gives the data models of the kinds it first emits | §4 |
 | M2b-D10 | The worker runs `LISTEN` before its first claim and re-reads the rows after each claim (the TRD note). A driver that learns it was deposed starts nothing more. Its step tasks are **not** cancelled: each runs to its own next fenced write and is fenced there, so the write fence is exercised. Its lease session is dead, so the worker's release fails and D6 applies | §6.6, §6.7 |
 | M2b-D11 | The seam to `schedule()`: a `RunProgram` returns M3a's `Action` values. M2b applies `StartStep`, `CompleteRun` and `FailRun`; any other kind raises `NotImplementedError("M3-7: <kind>")`. M3-7 swaps the program for `schedule()` over `RunState` | §7 |
@@ -219,7 +219,7 @@ CANCEL_FAILURE = {"owner": "cancelled", "system": "cancelled", "run_failed": "ca
   `pg_try_advisory_lock(hashtextextended(run_id, 0))` (false raises `LeaseUnavailable`).
 - **Claim transaction**, on the lease session:
   1. `BEGIN`;
-  2. `SELECT status, driver_epoch, EXISTS(<live attempt>) FROM core.runs WHERE id = $1 FOR NO KEY UPDATE`;
+  2. `SELECT status, driver_epoch, EXISTS(<live attempt>), EXISTS(<orchestrator outbox row in_flight past lease_until>) FROM core.runs WHERE id = $1 FOR NO KEY UPDATE` (the last from M3b-D36);
   3. with `require_claimable`, a run outside §6.6's rule: `ROLLBACK`, unlock, close, return `None`;
   4. `UPDATE core.runs SET driver_epoch = driver_epoch + 1 WHERE id = $1 RETURNING driver_epoch`;
   5. `core.append_event(run.claimed, {epoch, worker, previous_epoch: epoch - 1})`;
@@ -339,6 +339,8 @@ class Worker:
     WHERE r.status = ANY(%(claimable)s)
        OR (r.status = ANY(%(with_live)s) AND EXISTS (SELECT 1 FROM core.step_attempts a
                                                        WHERE a.run_id = r.id AND a.status IN ('running', 'waiting_gate')))
+       OR r.id IN (SELECT o.run_id FROM core.outbox o WHERE o.consumer = 'orchestrator' AND o.status = 'in_flight'
+                      AND o.lease_until <= now())   -- M3b-D36
     ORDER BY r.created_at, r.id
    ```
    For each run it does not hold, it calls `claim(run_id, require_claimable=True)`. `LeaseUnavailable` means another

@@ -57,6 +57,7 @@ Each row states the alternative (Alt) and how to reverse it (Rev).
 | M3b-D32 | `RequestReplan`'s proposal is built by an injected `Replanner`. With none (M3b's production wiring) the repair fails: `replan_failed:<first step>`, named. M4b or M5 supplies one. Alt: an LLM repair in M3-7. Rev: register one | §11.1 |
 | M3b-D33 | `check` and `critic` run through injected seams. An unregistered check id or a `critic` with no runner appends `check.warn` and passes; M5 fills them. A `number` claim with no source is a fix-round failure now. Alt: fail the step, which no M3b plan could pass. Rev: M5 turns the warn into a fail | §6.4 |
 | M3b-D34 | Replay agreement: the runtime reads no clock, no randomness and no environment that reaches a request, so a replay reproduces every request hash; a replay context serves `gate`, `questions`, `external_write` and `call_seconds` from rows. Alt: none that keeps D1's determinism | §11.3 |
+| M3b-D36 | **Amendment (lead, before the freeze; L-66).** An L3+ write's identity is its kind, level, content without `call_id`, step key and occurrence, so at most once holds across attempts and the model's own call id cannot make a retry a new write. The limit is accepted: a retry whose model rewords any byte of the args is a new write under the same approval. Rev: an identity the tool declares, with M4's first L3 tool | §11.1 |
 | M3b-D35 | The 24 h leg stays never-cut. It starts once M3-7 is reviewed and `substrate_reconciler.py` is frozen; under L-63 that is after the 2026-11-08 reset, about Tue 11-10. M3 signs off when it ends, and M4 follows | §11.4 |
 
 ## 1. Scope and build gate (Frozen)
@@ -322,7 +323,7 @@ class QuestionAnswer:
 
 @dataclass(frozen=True)
 class ExternalWrite:                    # L3 or L4; never through durable_call
-    call_key: str                       # CallSpec.call_key of the slot this write fills: the outbox dedupe key
+    call_key: str                       # CallSpec.call_key of the slot this write fills: the dedupe_key of the row it inserts, or of its copy
     kind: str                           # the outbox kind (publish, sql.write, ...)
     side_effect: Literal["L3", "L4"]
     gate_id: str                        # L3: the before-gate; L4: the in-step confirm_l4 (outbox_l3_needs_gate)
@@ -856,7 +857,7 @@ M3-7 builds, per ADR-0001 items 3, 5, 6, 8, 9 and M3a §6.5, on M3-6's functions
 - `wait_gate`: the row's `deadline_at` is the truth, and its `timeout_s` argument is ignored on the reconciler. `signal_gate`: `handle_gate_decision`'s write, for contract case 10. The 4 strict xfails of M3-7's gates close;
 - `_Context` per §4; the slot release and re-take around a wait; per-run counts (M3a-D31); gate-kind attempts created `waiting_gate`;
 - cancel at call boundaries and before every fenced write, `gate`, `question` and `outbox` included (item 8);
-- **L3+ outbox:** `external_write` claims in one fenced transaction: `INSERT core.outbox (dedupe_key = call_key, kind, side_effect, consumer = 'orchestrator', run_id, gate_id, payload) ON CONFLICT (dedupe_key) DO NOTHING`, then the `pending → in_flight` claim with a lease (`at="outbox"`). An interrupted `in_flight` becomes `unknown`, never auto-retried (TRD; item 6). A re-drive sees the row and returns its `result`, or waits. Wave 1 ships no L3 or L4 tool, so wave 1 stops at the seam.
+- **L3+ outbox:** `external_write` claims in one fenced transaction: `INSERT core.outbox (dedupe_key = call_key, kind, side_effect, consumer = 'orchestrator', run_id, gate_id, payload) ON CONFLICT (dedupe_key) DO NOTHING`, then the `pending → in_flight` claim with a lease (`at="outbox"`). The row's payload is `{"write": <the given payload without call_id>, "step_key": <the attempt's>, "occurrence": <index among this attempt's writes of the same kind, level and content, in call order>}`; kind, side_effect and this payload identify a write within the run (M3b-D36). Only a write's first slot inserts under its call_key and claims. A later slot, a retry, takes that row's outcome: `done` is copied to the slot's own row with attempts 0; `in_flight` waits, then becomes `unknown`; `unknown` raises `OutboxUnknown` and adds no row. A changed step key is a new write. An interrupted `in_flight` becomes `unknown`, never auto-retried (TRD; item 6), by the driver's sweep as well as by a re-drive. A re-drive sees the row and returns its `result`, or waits. Wave 1 ships no L3 or L4 tool, so wave 1 stops at the seam.
 
 ### 11.2 B-19 (M3b-D30)
 
@@ -872,7 +873,7 @@ M3-7 builds, per ADR-0001 items 3, 5, 6, 8, 9 and M3a §6.5, on M3-6's functions
 
 `dsa replay <run> --audit`. `fork.py` is cut to M5. Wave 1's obligations (M3b-D34):
 - `run_step` is a pure function of its step, inputs, journal bodies and gate and question rows. Nothing in a request comes from a clock, `uuid`, `random`, or the environment. A test compares request hashes across two runs with different clocks;
-- `ReplayContext` implements `StepContext`: `durable_call` serves by `(run, revision, step, attempt, call_seq, request_sha256)`, a different hash being a divergence naming step and call; `gate` and `questions` return the recorded rows and never open or wait; `external_write` returns the row's result; `call_seconds` reads the recorded rows;
+- `ReplayContext` implements `StepContext`: `durable_call` serves by `(run, revision, step, attempt, call_seq, request_sha256)`, a different hash being a divergence naming step and call; `gate` and `questions` return the recorded rows and never open or wait; `external_write` returns the slot's row's result, and a slot with no row (its attempt ended on the first row's `unknown`) raises `OutboxUnknown`, found through the write's identity; `call_seconds` reads the recorded rows;
 - a recorded attempt that ended with no further call (a budget stop, a rejection) ends the same way in replay, with no call absent from the journal being issued.
 
 Pass: every artifact sha256 equals the original.
