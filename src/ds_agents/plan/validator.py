@@ -30,6 +30,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from ds_agents.engines.schema import EngineSpec, EnginesSnapshot
+from ds_agents.tools.registry import declaration
 
 from .canonical import digest, round_computed
 from .catalogue import Catalogue
@@ -384,6 +385,12 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
                 problem = _ref_problem(text[7:], reader_ancestors=reader, reader=lock, by_id=by_id, fact=True)
                 if problem:
                     add("V018", None, f"preregistration value {text} {problem}")
+
+    # V020 fail-closed (M3b-D6): a grant or a tool step whose tool has no declaration in the tool registry
+    for step in steps:
+        for name in _reached_tools(step):
+            if declaration(name) is None:
+                add("V020", step.id, f"tool {name} has no declaration")
 
     # V020 reach beyond the PC
     if plan.data_policy == "local_only":

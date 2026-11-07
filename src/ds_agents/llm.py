@@ -98,6 +98,8 @@ class LLMResult:
     record: CallRecord              # the attempt that succeeded
     records: list[CallRecord]       # every attempt, failed fallbacks included
     grounding: dict | None = None   # what the grounding step did, if the binding has one
+    content: list[dict] | None = None   # the successful attempt's content blocks (Claude), JSON-safe; None for other drivers
+    stream_unmerged: bool = False       # the driver could not merge a streamed block (M3b-D10): the turn is not replayable
 
 
 class EngineError(RuntimeError):
@@ -176,6 +178,7 @@ _MD_NUDGE = "Reply with only the complete markdown text."
 _DRIVERS: dict[str, Any] = {"openai_compatible": OpenAICompatDriver(), "anthropic": AnthropicDriver(),
                             "noetrix": NoetrixDriver()}
 _sleep = time.sleep
+_CLOUD_SUFFIXES = (":cloud", "-cloud")      # a model id that a local server forwards to a cloud (L-34)
 
 
 def driver_for(provider: ProviderSpec) -> Any:
@@ -228,8 +231,8 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
              json_mode: bool | None = None, expect_json: bool | None = None,
              validate: Callable[[str], Any] | None = None, item: str = "",
              run_id: str = "", step_id: str = "", grounding_query: str | None = None,
-             sub_questions: list[str] | None = None, data_policy: DataPolicy = "cloud_ok",
-             observer: Callable[[CallRecord], None] | None = None) -> LLMResult:
+             sub_questions: list[str] | None = None, data_policy: DataPolicy,
+             observer: Callable[[CallRecord], None] | None = None, skip_grounding: bool = False) -> LLMResult:
     """Whatever a provider answers, this raises only ``EngineError`` (or its
     subclasses, by policy), never a provider's own exception; ``ValueError``
     only for an unknown or unbound role, malformed messages or an unknown data
@@ -239,7 +242,11 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     ``local_only`` every engine whose provider is not ``locality: local`` is
     refused before any request (a recorded, failed attempt), so the call can
     only be served by a local fallback. ``redacted`` and ``cloud_ok`` allow
-    cloud engines; redaction itself happens upstream, where data enters a prompt."""
+    cloud engines; redaction itself happens upstream, where data enters a prompt. It has no default: a caller that does not
+    name the policy gets a ``TypeError`` (L-34). The policy is checked before grounding: under ``local_only`` a grounding
+    provider that is not ``locality: local`` is refused whatever its ``required`` (a required one raises
+    ``GroundingUnavailable``). ``skip_grounding`` skips the step (a step runtime that grounded once, durably, at the start of
+    its conversation)."""
     if role not in ROLES:
         raise ValueError(f"unknown role {role!r}")
     if data_policy not in ("cloud_ok", "redacted", "local_only"):
@@ -249,16 +256,22 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
         raise ValueError(f"role {role} is not bound in the engines snapshot (profile {engines.profile})")
     msgs = normalize_messages(messages)
     grounding_info = None
-    if binding.grounding is not None:
-        try:
-            msgs, grounding_info = ground(msgs, binding.grounding, query=grounding_query,
-                                          sub_questions=sub_questions)
-        except GroundingUnavailable:
-            raise
-        except EngineConfigError as e:             # an unknown or misconfigured noetrix provider
+    if binding.grounding is not None and not skip_grounding:
+        refusal = grounding_refusal(binding.grounding.provider, data_policy)
+        if refusal is not None:                     # the policy first, before any request to Noetrix
             if binding.grounding.required:
-                raise GroundingUnavailable(str(e)) from e
-            grounding_info = {"status": "unavailable", "error": str(e)[:300]}
+                raise GroundingUnavailable(refusal)
+            grounding_info = {"status": "unavailable", "error": refusal}
+        else:
+            try:
+                msgs, grounding_info = ground(msgs, binding.grounding, data_policy=data_policy, query=grounding_query,
+                                              sub_questions=sub_questions)
+            except GroundingUnavailable:
+                raise
+            except EngineConfigError as e:             # an unknown or misconfigured noetrix provider
+                if binding.grounding.required:
+                    raise GroundingUnavailable(str(e)) from e
+                grounding_info = {"status": "unavailable", "error": str(e)[:300]}
     if expect_json is None:
         expect_json = role in JSON_ROLES
     records: list[CallRecord] = []
@@ -288,10 +301,10 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     raise EngineError(msg, role=role, attempts=records)
 
 
-async def acomplete(role: str, messages: Iterable[Any], **kwargs: Any) -> LLMResult:
-    """``complete`` in a worker thread, for async graph nodes and handlers."""
+async def acomplete(role: str, messages: Iterable[Any], *, data_policy: DataPolicy, **kwargs: Any) -> LLMResult:
+    """``complete`` in a worker thread, for async graph nodes and handlers; ``data_policy`` is required, as there."""
     msgs = list(messages)
-    return await asyncio.to_thread(lambda: complete(role, msgs, **kwargs))
+    return await asyncio.to_thread(lambda: complete(role, msgs, data_policy=data_policy, **kwargs))
 
 
 @dataclass
@@ -343,6 +356,12 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
         emit(record(ok=False, error=f"refused by data policy local_only: provider {provider.name} is "
                                     f"{provider.locality}"))
         return None
+    if ctx.data_policy == "local_only" and (engine.model or "").endswith(_CLOUD_SUFFIXES):
+        emit(record(ok=False, error=f"refused by data policy local_only: model {engine.model} on provider {provider.name} "
+                                    "runs in the cloud"))
+        return None
+    if provider.kind != "anthropic":                 # only Claude takes the content blocks of a replayed turn (M3b section 7)
+        messages = [_text_projection(m) for m in messages]
     latched = _quota_out.get(provider.name, 0.0) - time.monotonic()
     if latched > 0:
         emit(record(ok=False, error=f"provider {provider.name} is out of quota (latched for {latched:.0f} s more)"))
@@ -438,7 +457,30 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
             msgs = [*messages, {"role": "user", "content": _NUDGE if expect_json else _MD_NUDGE}]
             continue
         emit(rec)
-        return LLMResult(text=text, parsed=parsed, record=rec, records=list(ctx.records))
+        return LLMResult(text=text, parsed=parsed, record=rec, records=list(ctx.records), content=resp.content,
+                         stream_unmerged=bool(resp.extra.get("stream_unmerged")))
+
+
+def grounding_refusal(provider_name: str, data_policy: str) -> str | None:
+    """Why ``data_policy`` refuses grounding through ``provider_name``, else None. An unconfigured provider counts as cloud."""
+    if data_policy != "local_only":
+        return None
+    try:
+        locality = registry.provider(provider_name).locality
+    except EngineConfigError:
+        locality = "cloud"
+    if locality == "local":
+        return None
+    return f"refused by data policy local_only: grounding provider {provider_name} is {locality}"
+
+
+def _text_projection(message: dict) -> dict:
+    """The message with a list content as the concatenated ``text`` blocks (for an engine that is not Anthropic's)."""
+    content = message["content"]
+    if isinstance(content, str):
+        return message
+    text = "".join(b["text"] for b in content if b.get("type") == "text" and isinstance(b.get("text"), str))
+    return {**message, "content": text}
 
 
 def _now() -> str:

@@ -661,9 +661,19 @@ def test_v020_a_tool_step_whose_tool_is_vault_ingest_is_refused():
 def test_v020_an_unconfigured_provider_counts_as_cloud():
     w = world().local_only().ctx(tool_forwards_to=(("ghost.*", "provider:ghost"),))
     w = w.step("demo.profile", tool="ghost.call")
-    assert [v.message for v in of(w, "V020")] == ["tool ghost.call reaches provider:ghost"]
+    assert [v.message for v in of(w, "V020")] == ["tool ghost.call has no declaration", "tool ghost.call reaches provider:ghost"]
     configured = w.ctx(provider_locality={**w.context.provider_locality, "ghost": "local"})
-    assert of(configured, "V020") == []
+    assert [v.message for v in of(configured, "V020")] == ["tool ghost.call has no declaration"]
+
+
+def test_v020_a_grant_or_a_tool_step_with_no_declaration_fails_under_every_policy():
+    """M3b-D6: the registry declares every tool a plan may name; a name it does not declare fails V020, fail-closed."""
+    grant = ToolGrant(name="ghost.call", level="L0")
+    granted = world().add(step("demo.research", agent="researcher", tools=(grant,)))
+    assert [(v.step, v.message) for v in of(granted, "V020")] == [("demo.research", "tool ghost.call has no declaration")]
+    assert [v.message for v in of(granted.plan_(data_policy="cloud_ok"), "V020")] == ["tool ghost.call has no declaration"]
+    tool_step = world().step("demo.profile", tool="ghost.call")
+    assert [(v.step, v.message) for v in of(tool_step, "V020")] == [("demo.profile", "tool ghost.call has no declaration")]
 
 
 def test_v020_knowledge_ask_passes_and_so_does_a_tool_with_no_row():

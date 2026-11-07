@@ -1,0 +1,1268 @@
+"""The step runtime: the loop that runs one attempt of a plan step (docs/contracts/M3b.md section 6; M3b-D4 to D14, D17, D33).
+
+Contract:
+- `run_step(ctx, deps)` branches on `ctx.step.kind`: `agent_task`, `free` and `reduce` run the turn loop; `tool` runs
+  `step.tool` once with its resolved args and no LLM; `gate` calls `gates.run_gate_step`; `map` and `knowledge` raise
+  `StepKindUnavailable`. Everything it needs is on `ctx` and `deps`; it never queries the database, and reads no clock,
+  no randomness and no environment that reaches a request (M3b-D34), so a re-driven attempt,
+  or a replay, issues the same requests in the same order and
+  every completed call is served from the journal.
+- The system message and the contract message are pure functions of the plan, the step, the catalogue and the inputs
+  (`build_system`, `build_contract`); the conversation is an append-only `History`, and the byte-compare rule of section 6.6 is
+  enforced before every turn (`HistoryMutated`). A conversation closes at `CONTEXT_BUDGET_TOKENS`, or after a turn that cannot be
+  replayed, and the next one opens with `progress_digest` (no LLM).
+- A model turn is one durable `llm` call (`protocol.parse_action` is its validate hook). An `act` runs its calls one at a time
+  in list order, each with the next `call_seq`: a refusal of `tools.registry.check_call` is journaled and never executed; L3 and
+  L4 go through `ctx.gate` and `ctx.external_write`; `ask_owner` goes through `ctx.questions`; the rest are durable calls. Each
+  tool result is stored in the CAS, filtered (fail closed without an egress filter), scrubbed, digested when large, and wrapped
+  as data before it enters the history. A `submit` is checked (outputs, number claims, `deps.checks`, `deps.critic`), with
+  `MAX_FIX_ROUNDS` fix rounds.
+- Failures are `StepResult("failed", ...)` with section 6.8's classes; `on_exhausted` is `schedule()`'s, never applied here.
+  `QuotaExhausted` never ends an attempt; `pause_quota` is never called. `StepCancelled`, `Fenced`, `WorkerStopping`,
+  `LeaseLost` and `psycopg.OperationalError` are never caught here: this module catches only the errors it names.
+- Events of the attempt that are not tied to a call phase (`check.*`, `budget.exhausted`, `service.degraded`) go to the finish
+  transaction with the artifact registrations.
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
+import importlib
+import json
+import math
+import re
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+from ds_agents import llm
+from ds_agents.artifacts.registry import AliasRef, IdentityRef, identity, parse_ref
+from ds_agents.artifacts.registry import register as register_artifact
+from ds_agents.engine.program import (
+    ExternalWrite,
+    GateRequest,
+    QuestionBatch,
+    QuestionItem,
+    StepContext,
+    StepResult,
+)
+from ds_agents.engine.protocol import PROTOCOL_TEXT, Act, Call, ProtocolError, Submit, parse_action
+from ds_agents.engine.state import gate_id, question_id
+from ds_agents.engine.substrate import CallSpec, JournalDivergence, RecordedCallError, _failure
+from ds_agents.engines.grounding import GroundingUnavailable
+from ds_agents.engines.ledger import BudgetExceeded
+from ds_agents.engines.schema import EnginesSnapshot
+from ds_agents.events.append import append_event
+from ds_agents.events.calls import CallCollector, LedgerEventHooks
+from ds_agents.events.models import AttemptError, OutputEntry
+from ds_agents.plan.canonical import call_key as make_call_key
+from ds_agents.plan.canonical import digest, jcs
+from ds_agents.plan.catalogue import Catalogue
+from ds_agents.plan.ir import (
+    CheckSpec,
+    CriticSpec,
+    DataPolicy,
+    Json,
+    PlanRevision,
+    Step,
+    ToolGrant,
+)
+from ds_agents.redact import scrub_text
+from ds_agents.tools import builtin
+from ds_agents.tools import registry as tools
+
+if TYPE_CHECKING:
+    from psycopg import AsyncConnection
+
+    from ds_agents.engine.substrate import CallHooks
+
+__all__ = ["CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS", "QUOTA_WAIT_S",
+           "TAIL_CHARS", "TURN_MAX_TOKENS", "CheckReport", "CriticRunner", "EgressFilter", "History", "HistoryMutated",
+           "MissingRef", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "build_contract", "build_system", "est_tokens",
+           "estimate_usd", "progress_digest", "resolve_refs", "run_step"]
+
+CONTEXT_BUDGET_TOKENS = 120_000
+TURN_MAX_TOKENS = 4096
+DIGEST_ABOVE_TOKENS = 2000
+HEAD_CHARS = TAIL_CHARS = 3000
+MAX_FIX_ROUNDS = 2
+QUOTA_WAIT_S = 120.0
+L4_TIMEOUT_S = 86_400
+PREVIEW_CHARS = 600
+WITHHELD = "[withheld: egress_filter_missing]"
+INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ignore_instructions", re.compile(r"(?i)\bignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+"
+                                       r"(?:instructions?|prompts?|messages?)")),
+    ("role_override", re.compile(r"(?i)\byou\s+are\s+now\b|\bnew\s+instructions?\s*:|\bsystem\s+prompt\b")),
+    ("fake_turn", re.compile(r'(?i)<\s*/?\s*(?:system|assistant)\s*>|"type"\s*:\s*"(?:act|submit)"')),
+    ("wrapper_close", re.compile(r"(?i)<\s*/\s*(?:data|result|tool_results)\s*>")),
+    ("exfiltrate", re.compile(r"(?i)\b(?:send|post|upload|email)\b[^.\n]{0,60}\b(?:api[_ ]?key|secret|password|token)s?\b")),
+)
+_CLOSER = re.compile(r"(?i)<(?=\s*/\s*(?:data|result|tool_results)\b)")
+_MARKER = re.compile(r"\[redacted(?::[A-Za-z0-9_]+)?\]")
+_THINKING = ("thinking", "redacted_thinking")
+_TOOL_ERRORS = (RecordedCallError, ValueError, LookupError, OSError, TypeError, ArithmeticError)
+
+
+class StepKindUnavailable(RuntimeError):
+    """The step cannot run in this milestone (a `map` or `knowledge` step, a charter or skill pack that is missing, a retry that
+    asks for a context the runtime does not seed): failure `error`, never a silent fallback (M3b-D17)."""
+
+
+class MissingRef(LookupError):
+    """A `$steps`, `$inputs`, `$run` or `$prereg` reference has no value at run time: failure `error`."""
+
+
+class HistoryMutated(RuntimeError):
+    """The messages sent on an earlier turn are not the first messages of this turn (section 6.6)."""
+
+
+class _Drained(Exception):          # noqa: N818 - control flow inside this module
+    """The run is draining while the attempt waits for quota."""
+
+
+class _End(Exception):              # noqa: N818 - control flow inside this module
+    """The attempt is over: `result` is what `run_step` returns."""
+
+    def __init__(self, result: StepResult) -> None:
+        super().__init__("attempt ended")
+        self.result = result
+
+
+# --- seams ------------------------------------------------------------------------------------------------------------------
+
+
+class EgressFilter(Protocol):
+    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str) -> str: ...
+
+
+@dataclass(frozen=True)
+class CheckReport:
+    check_id: str
+    ok: bool
+    detail: str = ""
+
+
+class StepChecks(Protocol):             # M5's: deterministic checks over a step's outputs
+    def known(self, check_id: str) -> bool: ...
+    async def run(self, spec: CheckSpec, *, ctx: StepContext, outputs: tuple[OutputEntry, ...]) -> CheckReport: ...
+
+
+class CriticRunner(Protocol):           # M5's
+    async def run(self, spec: CriticSpec, *, ctx: StepContext, outputs: tuple[OutputEntry, ...]) -> CheckReport: ...
+
+
+@dataclass(frozen=True)
+class RuntimeDeps:
+    catalogue: Catalogue
+    acomplete: Callable[..., Awaitable[llm.LLMResult]] = llm.acomplete    # hermetic tests inject it
+    egress_filter: EgressFilter | None = None   # M4-6 injects; None fails closed (M3b-D7)
+    checks: StepChecks | None = None            # M5
+    critic: CriticRunner | None = None          # M5
+    ground: Callable[..., Awaitable[Json]] | None = None   # defaults to the engines' grounding
+    content_root: Path | None = None            # where SKILL.md of a pack is read; None: the content root of DS_AGENTS_HOME
+    charters_dir: Path | None = None            # <agent>.md and <agent>.<desk>.md; None: ds_agents/agents/charters
+    question_timeout_s: int = 14400             # seeded questions.timeout_s; M3-7 reads the setting
+
+
+# --- small pure helpers ---------------------------------------------------------------------------------------------------------
+
+
+def est_tokens(text: str) -> int:
+    return math.ceil(len(text.encode("utf-8")) / 4)
+
+
+def _plain(value: Any) -> Any:
+    """`value` as plain JSON (tuples become lists)."""
+    return json.loads(json.dumps(value))
+
+
+def _text_of(message: Mapping[str, Any]) -> str:
+    content = message["content"]
+    return content if isinstance(content, str) else json.dumps(content, sort_keys=True)
+
+
+def estimate_usd(role: str, messages: Sequence[Mapping[str, Any]], max_tokens: int, engines: Any) -> float:
+    """Estimated input plus `max_tokens` of output at the primary engine's price (0.0 for an unpriced model)."""
+    primary = engines.roles[role].primary
+    prompt = sum(est_tokens(_text_of(m)) for m in messages)
+    return llm.price(primary.provider, primary.model or "", {"prompt_tokens": prompt, "completion_tokens": max_tokens})
+
+
+def _msg(error: BaseException | str) -> str:
+    return scrub_text(str(error))[:500]
+
+
+def _neutral(text: str) -> str:
+    """The text with each closer of the data, result and tool_results wrappers broken ('</data' becomes '<\\/data')."""
+    return _CLOSER.sub(lambda _: "<\\", text)
+
+
+def _tool_failure_text(error: BaseException) -> str:
+    """What the journal stores for a failed call: the same text on the first run and on a re-drive (section 6.6)."""
+    return error.error["message"] if isinstance(error, RecordedCallError) else _failure(error)["message"]
+
+
+def _attr(value: str) -> str:
+    return re.sub(r'["<>&\n]', "_", value)[:128]
+
+
+def _is_not_replayable(reply: Mapping[str, Any]) -> bool:
+    """A thinking block the scrubber altered, or a streamed block the driver could not merge (M3b-D10)."""
+    if reply.get("stream_unmerged"):
+        return True
+    return any(isinstance(b, dict) and b.get("type") in _THINKING and _MARKER.search(json.dumps(b)) is not None
+               for b in reply.get("content") or ())
+
+
+# --- history ----------------------------------------------------------------------------------------------------------------
+
+
+class History:
+    """Append-only messages of one conversation (section 6.6): nothing hands out the store, `messages()` is a deep copy."""
+
+    def __init__(self, system: str, contract: str) -> None:
+        self._store: list[dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": contract}]
+
+    def append_assistant(self, reply: Mapping[str, Json]) -> None:
+        content = reply.get("content")
+        self._store.append({"role": "assistant", "content": copy.deepcopy(content) if content else reply["text"]})
+
+    def append_user(self, text: str) -> None:
+        self._store.append({"role": "user", "content": text})
+
+    def messages(self) -> list[dict[str, Any]]:
+        return copy.deepcopy(self._store)
+
+
+# --- references -----------------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Bound:
+    alias: str
+    sha256: str
+
+
+def resolve_inputs(ctx: StepContext) -> dict[str, _Bound]:
+    """source ("run.<n>" or "<step>.<n>") -> the artifact bound to it, for the step's inputs that are available."""
+    found: dict[str, _Bound] = {}
+    for binding in ctx.step.inputs:
+        head, _, name = binding.source.rpartition(".")
+        if head == "run":
+            hit = next((i for i in ctx.plan.inputs if i.name == name), None)
+            bound = _Bound(hit.alias, hit.sha256) if hit is not None else None
+        else:
+            done = [a for a in ctx.run.attempts if a.step_id == head and a.status in ("succeeded", "degraded")]
+            done.sort(key=lambda a: (a.revision, a.attempt))
+            entry = next((o for a in reversed(done) for o in a.outputs if o.name == name), None)
+            bound = _Bound(entry.alias, entry.sha256) if entry is not None else None
+        if bound is not None:
+            found[binding.source] = bound
+        elif not binding.optional:
+            raise MissingRef(f"input {binding.name} ({binding.source}) is not available")
+    return found
+
+
+async def _walk(ctx: StepContext, bound: _Bound, path: list[str], text: str) -> Json:
+    if not path:
+        return bound.alias
+    node: Any = json.loads(await ctx.blobs.get_bytes(bound.sha256))
+    return _descend(node, path, text)
+
+
+def _descend(node: Any, path: list[str], text: str) -> Json:
+    for part in path:
+        if isinstance(node, Mapping) and part in node:
+            node = node[part]
+        elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        else:
+            raise MissingRef(f"{text}: no value at {part!r}")
+    return node
+
+
+async def _resolve_one(text: str, *, ctx: StepContext, inputs: Mapping[str, _Bound]) -> Json:
+    if text.startswith("$steps."):
+        rest = text[len("$steps."):]
+        ids = sorted((s.id for s in ctx.plan.steps if rest.startswith(s.id + ".")), key=len, reverse=True)
+        if not ids:
+            raise MissingRef(f"{text}: names no step of the plan")
+        tail = rest[len(ids[0]) + 1:].split(".")
+        source = f"{ids[0]}.{tail[0]}"
+        bound = inputs.get(source)
+        if bound is None:
+            raise MissingRef(f"{text}: no input of the step is bound to {source}")
+        return await _walk(ctx, bound, tail[1:], text)
+    if text.startswith("$inputs."):
+        name, *path = text[len("$inputs."):].split(".")
+        binding = next((b for b in ctx.step.inputs if b.name == name), None)
+        bound = inputs.get(binding.source) if binding is not None else None
+        if bound is None:
+            raise MissingRef(f"{text}: the step has no available input {name!r}")
+        return await _walk(ctx, bound, path, text)
+    if text.startswith("$run."):
+        name, *path = text[len("$run."):].split(".")
+        bound = inputs.get(f"run.{name}")
+        if bound is None:
+            raise MissingRef(f"{text}: the step has no run input {name!r}")
+        return await _walk(ctx, bound, path, text)
+    key, *path = text[len("$prereg."):].split(".")
+    prereg = ctx.plan.preregistration
+    if prereg is None:
+        raise MissingRef(f"{text}: the plan has no pre-registration")
+    fields = prereg.model_dump(mode="json")
+    if key in type(prereg).model_fields and key != "locked":
+        return _descend(fields[key], path, text)
+    if key in prereg.locked:
+        return _descend(_plain(prereg.locked[key]), path, text)
+    raise MissingRef(f"{text}: the pre-registration has no field or locked key {key!r}")
+
+
+async def resolve_refs(value: Json, *, ctx: StepContext, inputs: Mapping[str, _Bound]) -> Json:
+    """`value` with every whole-string `$steps`, `$inputs`, `$run` and `$prereg` reference replaced, each through the input bound
+    to its source (M3a section 12). A reference with no path is the artifact's alias; with a path it is the value in the
+    artifact's JSON. A missing path raises `MissingRef`."""
+    if isinstance(value, str):
+        if value.startswith(("$steps.", "$inputs.", "$run.", "$prereg.")):
+            return await _resolve_one(value, ctx=ctx, inputs=inputs)
+        return value
+    if isinstance(value, Mapping):
+        return {k: await resolve_refs(v, ctx=ctx, inputs=inputs) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [await resolve_refs(v, ctx=ctx, inputs=inputs) for v in value]
+    return value
+
+
+# --- assembly (pure) ----------------------------------------------------------------------------------------------------------
+
+
+def _tool_catalogue(step: Step) -> str:
+    lines = ["# Tools"]
+    for grant in sorted(step.tools, key=lambda g: g.name):
+        impl = tools.implementation(grant.name)
+        schema = json.dumps(impl.args_model.model_json_schema(), sort_keys=True) if impl is not None else "not implemented"
+        lines.append(f"- {grant.name} (granted up to {grant.level}): {schema}")
+    if len(lines) == 1:
+        lines.append("(none)")
+    return "\n".join(lines)
+
+
+def build_system(*, step: Step, charter: str, desk_text: str, skill_bodies: Mapping[str, str]) -> str:
+    """Charter, desk text, skill bodies sorted by pack id and verbatim, the tool catalogue sorted by name, then the protocol.
+    Nothing varies between attempts."""
+    parts = [charter]
+    if desk_text:
+        parts.append(desk_text)
+    parts.extend(skill_bodies[pack] for pack in sorted(skill_bodies))
+    parts.append(_tool_catalogue(step))
+    parts.append(PROTOCOL_TEXT)
+    return "\n\n".join(p for p in parts if p)
+
+
+@dataclass(frozen=True)
+class _InputSummary:
+    name: str
+    source: str
+    alias: str
+    sha256: str
+    preview: str
+
+
+def build_contract(*, plan: PlanRevision, step: Step, section: str | None, inputs: Sequence[_InputSummary],
+                   grounding: str | None) -> str:
+    """The first user message: goal, the cookbook's procedure, inputs, outputs, checks, budget, the pre-registration excerpt for a
+    confirmatory step, and grounding. `plan.params` is never shown."""
+    out = [f"# Goal\n{plan.goal}", f"# Step\n{step.id}: {step.title}"]
+    if section:
+        out.append(f"# Procedure\n{section}")
+    if inputs:
+        lines = ["# Inputs"]
+        for item in sorted(inputs, key=lambda i: i.name):
+            lines.append(f"- {item.name} ({item.source}): {item.alias} sha256 {item.sha256}")
+            lines.append(f'<data source="artifact:{item.name}" provenance="input" sha256="{item.sha256}">\n'
+                         f"{item.preview}\n</data>")
+        out.append("\n".join(lines))
+    lines = ["# Required outputs"]
+    for contract in step.outputs:
+        lines.append(f"- {contract.name}: kind {contract.kind}" + (f", schema {contract.schema_id}" if contract.schema_id else "")
+                     + (", optional" if contract.optional else ""))
+    out.append("\n".join(lines) if step.outputs else "# Required outputs\n(none)")
+    checks = [f"- {c.id}" for c in step.checks] + ([f"- critic: {step.critic.rubric}"] if step.critic is not None else [])
+    if checks:
+        out.append("# Checks\n" + "\n".join(checks))
+    b = step.budget
+    out.append(f"# Budget\nusd {b.usd}, tokens {b.tokens}, wall_s {b.wall_s}, tool_calls {b.tool_calls}")
+    if step.confirmatory and plan.preregistration is not None:
+        p = plan.preregistration
+        excerpt = {"primary_metric": p.primary_metric, "alpha": p.alpha, "multiplicity": p.multiplicity,
+                   "hypotheses": [h.model_dump(mode="json") for h in p.hypotheses], "locked": _plain(p.locked)}
+        out.append("# Pre-registration\n" + json.dumps(excerpt, sort_keys=True))
+    if grounding:
+        out.append(grounding)
+    return "\n\n".join(out)
+
+
+def progress_digest(*, conversation: int, reason: str, outputs: Sequence[tuple[str, str, str]], last_check_report: str,
+                    errors: Sequence[str], open_questions: Sequence[str]) -> str:
+    """The first user message of a continuation: a pure function of recorded replies, no LLM."""
+    lines = [f"Progress digest: conversation {conversation} continues this step ({reason}).", "Outputs so far:"]
+    lines += [f"- {name}: {ref} (sha256 {sha})" for name, ref, sha in outputs] or ["- none"]
+    lines.append(f"Last check report: {last_check_report or 'none'}")
+    lines.append("Last errors:")
+    lines += [f"- {e}" for e in errors[-3:]] or ["- none"]
+    lines.append("Open questions:")
+    lines += [f"- {q}" for q in open_questions] or ["- none"]
+    lines.append("Continue from here; your earlier turns are not repeated.")
+    return "\n".join(lines)
+
+
+# --- hooks ----------------------------------------------------------------------------------------------------------------------
+
+
+Event = tuple[str, dict[str, Json], str]       # kind, data, level
+
+
+class _Hooks:
+    """`CallHooks` that add events (and an optional inner hook set) to a durable call's phases. Events marked `first` are
+    appended at issue 1 only, in the issue phase's transaction."""
+
+    def __init__(self, attempt: _Attempt, inner: CallHooks | None = None, *, at_issue: Sequence[Event] = (),
+                 on_commit: Callable[[Json], Sequence[Event]] | None = None,
+                 on_error: Callable[[Exception, int], Awaitable[Sequence[Event]]] | None = None,
+                 after_error: Callable[[AsyncConnection | None, CallSpec, int, Exception, int | None],
+                                       Awaitable[None]] | None = None
+                 ) -> None:
+        self.a, self.inner = attempt, inner
+        self.at_issue, self.commit_events, self.error_events, self.after_error = at_issue, on_commit, on_error, after_error
+
+    async def on_issue(self, conn: AsyncConnection | None, spec: CallSpec, issue: int) -> None:
+        if issue == 1:
+            for kind, data, level in self.at_issue:
+                await self.a.emit(conn, spec, kind, data, level)
+        if self.inner is not None:
+            await self.inner.on_issue(conn, spec, issue)
+
+    async def on_reissue(self, conn: AsyncConnection | None, spec: CallSpec, prior_issue: int, uncommitted: bool) -> None:
+        if self.inner is not None:
+            await self.inner.on_reissue(conn, spec, prior_issue, uncommitted)
+
+    async def on_commit(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, result: Json) -> None:
+        if self.inner is not None:
+            await self.inner.on_commit(conn, spec, issue, result)
+        if self.commit_events is not None:
+            for kind, data, level in self.commit_events(result):
+                await self.a.emit(conn, spec, kind, data, level)
+
+    async def on_error(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, exc: Exception) -> None:
+        if self.inner is not None:
+            await self.inner.on_error(conn, spec, issue, exc)
+        seq = None                                                  # the seq of the last error event: a notice's own key
+        if self.error_events is not None:
+            for kind, data, level in await self.error_events(exc, issue):
+                seq = await self.a.emit(conn, spec, kind, data, level)
+        if self.after_error is not None:
+            await self.after_error(conn, spec, issue, exc, seq)
+
+
+class _ToolLedger:
+    """Reserves one `tool_calls` at issue (capped by the step's budget), commits it, releases it on error."""
+
+    def __init__(self, ledger: Any, cap: int) -> None:
+        self.ledger, self.cap = ledger, cap
+
+    async def on_issue(self, conn: AsyncConnection | None, spec: CallSpec, issue: int) -> None:
+        await self.ledger.reserve(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
+                                  estimate={"tool_calls": 1}, step_caps={"tool_calls": self.cap})
+
+    async def on_reissue(self, conn: AsyncConnection | None, spec: CallSpec, prior_issue: int, uncommitted: bool) -> None:
+        if uncommitted:
+            await self.ledger.release(conn, call_key=spec.call_key, issue=prior_issue)
+
+    async def on_commit(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, result: Json) -> None:
+        await self.ledger.commit(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
+                                 actual={"tool_calls": 1})
+
+    async def on_error(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, exc: Exception) -> None:
+        await self.ledger.release(conn, call_key=spec.call_key, issue=issue)
+
+
+async def _notice_card(conn: AsyncConnection | None, run_id: str, seq: int, text: str) -> None:
+    """One owner notice per attempt for a quota wait (M3b-D14): a card in the run's chat, when it has one."""
+    questions = importlib.import_module("ds_agents.engine.questions")
+    from ds_agents.gateway.cards import notice
+    from ds_agents.outbox import enqueue_tg
+    chat = await questions.chat_of(conn, run_id)
+    if chat is not None:
+        await enqueue_tg(conn, notice(chat.chat_id, text), dedupe_key=f"{run_id}:notice:{seq}", run_id=run_id)
+
+
+# --- the attempt ----------------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class _Result:
+    status: Literal["ok", "refused", "error"]
+    text: str
+    ref: str | None = None
+    sha: str | None = None
+    digested: bool = False
+
+
+@dataclass
+class _Written:
+    entry: OutputEntry
+    media_type: str
+    size: int
+
+
+class _Attempt:
+    def __init__(self, ctx: StepContext, deps: RuntimeDeps) -> None:
+        self.ctx, self.deps = ctx, deps
+        self.step, self.plan, self.snap = ctx.step, ctx.plan, ctx.run
+        self.actor = f"agent:{self.step.agent}" if self.step.agent else "system"
+        self.seq = 0
+        self.engines: Any = None
+        self.history: History | None = None
+        self.system = self.contract = ""
+        self.role = ""
+        self.conv = 1
+        self.tokens_used = 0
+        self.tool_calls = 0
+        self.fix_rounds = 0
+        self.context_used: int | None = None
+        self.counted_n = 0
+        self.sent: tuple[int, str] | None = None
+        self.pending_reason: str | None = None
+        self.at_issue: list[Event] = []
+        self.finish_events: list[Event] = []
+        self.written: dict[str, _Written] = {}        # alias -> write; later writes win
+        self.errors: list[str] = []
+        self.open_questions: tuple[str, ...] = ()
+        self.last_report = ""
+        self.exhausted: tuple[str, float, float] | None = None
+        self.degraded: set[str] = set()
+        self.noticed = False
+        self.grounding_text: str | None = None
+        self.outputs: tuple[OutputEntry, ...] = ()
+        self.warned: set[str] = set()
+        self.model_reads = True
+        self.last_body: Mapping[str, Any] | None = None
+        self.checked_step = self.step
+
+    # --- plumbing -----------------------------------------------------------------------------------------------------------
+
+    def next_seq(self) -> int:
+        self.seq += 1
+        return self.seq
+
+    def spec(self, seq: int, kind: Literal["llm", "tool", "sandbox", "knowledge"], name: str,
+             side_effect: Literal["L0", "L1", "L2"], request: Json, retryable: tuple[type[Exception], ...] = ()) -> CallSpec:
+        return CallSpec(run_id=self.snap.run_id, revision=self.plan.revision, step_id=self.step.id, attempt=self.ctx.attempt,
+                        call_seq=seq, step_key=self.ctx.step_key, kind=kind, name=name, side_effect=side_effect, request=request,
+                        retryable=retryable)
+
+    def base(self, seq: int | None = None) -> dict[str, Json]:
+        data: dict[str, Json] = {"revision": self.plan.revision, "attempt": self.ctx.attempt}
+        if seq is not None:
+            data["call_seq"] = seq
+        return data
+
+    async def emit(self, conn: AsyncConnection | None, spec: CallSpec, kind: str, data: dict[str, Json], level: str) -> int:
+        return await append_event(conn, spec.run_id, kind, actor=self.actor, data=data, step_id=spec.step_id,  # type: ignore[arg-type]
+                                  attempt=spec.attempt, call_seq=spec.call_seq, level=level)  # type: ignore[arg-type]
+
+    def later(self, kind: str, data: dict[str, Json], level: str = "info") -> None:
+        """An event for the finish transaction."""
+        self.finish_events.append((kind, data, level))
+
+    def degrade(self, reason: str) -> None:
+        if reason not in self.degraded:
+            self.degraded.add(reason)
+            self.later("service.degraded", {"service": "step_runtime", "reason": reason}, "warn")
+
+    async def load_engines(self) -> Any:
+        ref = self.snap.engines_snapshot or ""
+        data = json.loads(await self.ctx.blobs.get_bytes(ref.rsplit("/", 1)[-1]))
+        self.engines = EnginesSnapshot.model_validate({**data, "resolved_at": ""})
+        return self.engines
+
+    async def durable(self, spec: CallSpec, make: Callable[[], tuple[Callable[[], Awaitable[Json]], CallHooks]]) -> Json:
+        """`ctx.durable_call`, with the quota rule of section 6.8: `QuotaExhausted` never ends the attempt."""
+        while True:
+            thunk, hooks = make()
+            try:
+                return await self.ctx.durable_call(spec, thunk, hooks=hooks)
+            except llm.QuotaExhausted:
+                if await self.ctx.wait_run(QUOTA_WAIT_S) == "draining":
+                    raise _Drained from None
+
+    # --- the top ------------------------------------------------------------------------------------------------------------
+
+    async def run(self) -> StepResult:
+        try:
+            return await self.dispatch()
+        except _End as end:
+            return end.result
+        except _Drained:
+            return StepResult("cancelled", error=AttemptError(failure="drained", message="drained while waiting for quota"),
+                              finish=self.finisher(()))
+        except BudgetExceeded as error:
+            self.exhausted = (error.kind, error.spent, error.cap)
+            return self.failed("budget", f"{error} ({error.kind})")
+        except llm.EngineDegraded as error:
+            return self.failed("error", f"{error}")
+        except llm.EngineError as error:
+            return self.failed("transient", f"{error}")
+        except RecordedCallError as error:
+            kind = error.error.get("type", "")
+            return self.failed("transient" if kind in ("EngineError", "EngineSkipped") else "error", f"{error}")
+        except (GroundingUnavailable, MissingRef, HistoryMutated, StepKindUnavailable, ProtocolError) as error:
+            return self.failed("error", f"{type(error).__name__}: {error}")
+        except JournalDivergence as error:
+            return self.failed("error", f"JournalDivergence: {error}")
+
+    def failed(self, failure: Literal["transient", "acceptance_failed", "budget", "error"], message: str) -> StepResult:
+        return StepResult("failed", error=AttemptError(failure=failure, message=_msg(message)), finish=self.finisher(()))
+
+    def finisher(self, outputs: tuple[OutputEntry, ...]) -> Callable[[AsyncConnection, int], Awaitable[None]]:
+        events = list(self.finish_events)
+        if self.exhausted is not None:
+            kind, used, cap = self.exhausted
+            events.append(("budget.exhausted", {**self.base(), "kind": kind, "used": used, "cap": cap}, "warn"))
+        contracts = {c.name: c for c in self.step.outputs}
+        ctx = self.ctx
+        writes = {w.entry.sha256: w for w in self.written.values()}
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            for entry in outputs:
+                c, w = contracts[entry.name], writes[entry.sha256]
+                await register_artifact(conn, alias=entry.alias, sha256=entry.sha256, kind=c.kind, media_type=w.media_type,
+                                        size_bytes=w.size, revision=ctx.plan.revision, attempt=ctx.attempt, storage="cas",
+                                        location=f"sha256/{entry.sha256[:2]}/{entry.sha256[2:4]}/{entry.sha256}",
+                                        contract=c.schema_id, actor=self.actor)
+            for kind, data, level in events:
+                await append_event(conn, ctx.run.run_id, kind, actor=self.actor, data=data, step_id=ctx.step.id,  # type: ignore[arg-type]
+                                   attempt=ctx.attempt, level=level)  # type: ignore[arg-type]
+        return finish
+
+    async def dispatch(self) -> StepResult:
+        kind = self.step.kind
+        if kind in ("agent_task", "free", "reduce"):
+            return await self.loop()
+        if kind == "tool":
+            return await self.tool_step()
+        if kind == "gate":
+            gates = importlib.import_module("ds_agents.engine.gates")
+            return await gates.run_gate_step(self.ctx)
+        raise StepKindUnavailable(f"step kind {kind!r} is not run before its milestone (M3b-D17)")
+
+    # --- prompt sources -----------------------------------------------------------------------------------------------------
+
+    def charter_text(self) -> tuple[str, str]:
+        agent, desk = self.step.agent, self.step.desk
+        folder = self.deps.charters_dir or Path(__file__).resolve().parent.parent / "agents" / "charters"
+        charter = ""
+        if agent is not None:
+            path = folder / f"{agent}.md"
+            if not path.is_file():
+                raise StepKindUnavailable(f"charter of agent {agent} is missing ({path.name} under the charters folder)")
+            charter = path.read_text(encoding="utf-8")
+        desk_text = ""
+        if desk is not None:
+            path = folder / f"{desk}.md"
+            if path.is_file():
+                desk_text = path.read_text(encoding="utf-8")
+            else:
+                self.degrade("desk_text_missing")        # a missing charter raises; a missing desk text is declared, not dropped
+        return charter, desk_text
+
+    def skill_bodies(self) -> dict[str, str]:
+        root = self.deps.content_root
+        if root is None:
+            from ds_agents.config import paths
+            root = paths().cookbooks.parent
+        bodies: dict[str, str] = {}
+        for pack in self.step.skills:
+            loaded = self.deps.catalogue.packs.get(pack)
+            if loaded is None:
+                raise StepKindUnavailable(f"skill pack {pack} is not in the catalogue")
+            bodies[pack] = (root / loaded.path / "SKILL.md").read_text(encoding="utf-8")
+        return bodies
+
+    def section(self) -> str | None:
+        origin = self.step.origin
+        if origin is None:
+            return None
+        cookbook = self.deps.catalogue.cookbooks.get(origin.cookbook)
+        if cookbook is None or origin.step not in cookbook.sections:
+            raise StepKindUnavailable(f"cookbook {origin.cookbook} has no section for step {origin.step}")
+        return cookbook.sections[origin.step]
+
+    def filtered(self, text: str, source: str) -> str:
+        """The egress filter, then the scrubber; with no filter the text is withheld and the degradation declared (M3b-D7)."""
+        if self.deps.egress_filter is None:
+            self.degrade("egress_filter_missing")
+            return WITHHELD
+        return scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=source))
+
+    async def input_summaries(self) -> list[_InputSummary]:
+        bound = resolve_inputs(self.ctx)
+        out = []
+        for binding in sorted(self.step.inputs, key=lambda b: b.name):
+            item = bound.get(binding.source)
+            if item is None:
+                continue
+            data = await self.ctx.blobs.get_bytes(item.sha256)
+            preview = self.filtered(data.decode("utf-8", errors="replace")[:PREVIEW_CHARS], f"input:{binding.name}")
+            self.suspect(preview, "input.preview", max(self.seq, 1))
+            preview = _neutral(preview)
+            out.append(_InputSummary(binding.name, binding.source, item.alias, item.sha256, preview))
+        return out
+
+    async def ground(self, binding: Any) -> str | None:
+        """One durable knowledge call at the start of the first conversation, `data_policy` checked first (section 6.2)."""
+        spec_g = binding.grounding
+        refusal = None                  # decided from the snapshot, never the live registry (M3b-D34): fail closed
+        if self.snap.data_policy == "local_only" and not tools._provider_is_local(self.engines, spec_g.provider):
+            refusal = f"refused by data policy local_only: grounding provider {spec_g.provider} is not known to be local"
+        if refusal is not None:
+            if spec_g.required:
+                raise GroundingUnavailable(refusal)
+            self.degrade("grounding_refused")
+            return None
+        seq = self.next_seq()
+        query = self.plan.goal
+        spec = self.spec(seq, "knowledge", "noetrix.grounding", "L0",
+                         {"provider": spec_g.provider, "mode": spec_g.mode, "query": query, "data_policy": self.snap.data_policy})
+        ground = self.deps.ground or _default_ground
+
+        def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
+            async def thunk() -> Json:
+                return await ground(spec=spec_g, query=query, data_policy=self.snap.data_policy)
+            return thunk, _Hooks(self)
+        reply = await self.durable(spec, make)
+        if reply.get("status") != "ok":
+            self.degrade("grounding_" + str(reply.get("status", "unavailable")))
+            return None
+        text = str(reply.get("text", ""))
+        sha = _sha(text)
+        self.suspect(text, "noetrix.grounding", seq)
+        return f'<data source="noetrix" provenance="grounding" sha256="{sha}">\n{_neutral(text)}\n</data>'
+
+    # --- the turn loop ------------------------------------------------------------------------------------------------------
+
+    async def loop(self) -> StepResult:
+        step, ctx = self.step, self.ctx
+        if ctx.attempt > 1 and not step.retry.fresh_context:
+            raise StepKindUnavailable("retry.fresh_context=false needs the previous attempt's journal seeded (not built yet)")
+        engines = await self.load_engines()
+        self.role = "code.write" if any(fnmatchcase(g.name, "sandbox.exec*") for g in step.tools) else "specialist.reason"
+        binding = engines.roles.get(self.role)
+        if binding is None:
+            raise StepKindUnavailable(f"role {self.role} is not bound in the engines snapshot")
+        if binding.grounding is not None:
+            self.grounding_text = await self.ground(binding)
+        charter, desk_text = self.charter_text()
+        self.system = build_system(step=step, charter=charter, desk_text=desk_text, skill_bodies=self.skill_bodies())
+        self.contract = build_contract(plan=self.plan, step=step, section=self.section(), inputs=await self.input_summaries(),
+                                       grounding=self.grounding_text)
+        self.history = History(self.system, self.contract)
+        while True:
+            await self.stop_rule(self.seq + 1)
+            self.maybe_continue()
+            reply, action = await self.turn()
+            replayable = not _is_not_replayable(reply)
+            assert self.history is not None
+            if replayable:
+                self.history.append_assistant(reply)
+            else:
+                self.pending_reason = "turn_not_replayable"
+            if isinstance(action, Act):
+                message = await self.act(action)
+                if replayable:
+                    self.history.append_user(message)
+            else:
+                outcome = await self.submit(action)
+                if isinstance(outcome, StepResult):
+                    return outcome
+                if replayable:
+                    self.history.append_user(outcome)
+
+    async def stop_rule(self, seq: int) -> None:
+        """Before the call `seq`, from recorded data only (the calls before it): tokens or wall over budget end the attempt."""
+        budget = self.step.budget
+        if self.tokens_used >= budget.tokens:
+            self.exhausted = ("tokens", float(self.tokens_used), float(budget.tokens))
+        else:
+            wall = await self.ctx.call_seconds(seq)
+            if wall >= budget.wall_s:
+                self.exhausted = ("wall_s", float(wall), float(budget.wall_s))
+        if self.exhausted is not None:
+            raise _End(self.failed("budget", f"budget {self.exhausted[0]}: {self.exhausted[1]:g} used of {self.exhausted[2]:g}"))
+
+    def maybe_continue(self) -> None:
+        assert self.history is not None
+        reason = self.pending_reason
+        if reason is None and self.context_used is not None:
+            new = self.history.messages()[self.counted_n:]
+            if self.context_used + sum(est_tokens(_text_of(m)) for m in new) >= CONTEXT_BUDGET_TOKENS:
+                reason = "context_budget"
+        if reason is None:
+            return
+        self.pending_reason = None
+        self.conv += 1
+        self.history = History(self.system, self.contract)
+        outputs = [(w.entry.name, w.entry.alias, w.entry.sha256) for w in self.written.values()]
+        self.history.append_user(progress_digest(conversation=self.conv, reason=reason, outputs=outputs,
+                                                 last_check_report=self.last_report, errors=self.errors,
+                                                 open_questions=self.open_questions))
+        self.counted_n, self.context_used, self.sent = 0, None, None
+        self.at_issue.append(("step.continued", {**self.base(), "conversation": self.conv, "reason": reason},
+                              "warn" if reason == "turn_not_replayable" else "info"))
+        if reason == "turn_not_replayable":
+            self.at_issue.append(("service.degraded", {"service": "step_runtime", "reason": "turn_not_replayable"}, "warn"))
+
+    def quota_hooks(self, seq: int, role: str) -> tuple[
+            Callable[[Exception, int], Awaitable[Sequence[Event]]],
+            Callable[[AsyncConnection | None, CallSpec, int, Exception, int | None], Awaitable[None]]]:
+        """The `step.quota_wait` event of every wait and the one notice card per attempt (M3b-D14), for any model call."""
+        async def quota(exc: Exception, issue: int) -> Sequence[Event]:
+            if isinstance(exc, llm.QuotaExhausted):
+                return [("step.quota_wait", {**self.base(seq), "role": role, "retry_in_s": int(QUOTA_WAIT_S)}, "warn")]
+            return []
+
+        async def card(conn: AsyncConnection | None, s: CallSpec, issue: int, exc: Exception, event_seq: int | None) -> None:
+            if isinstance(exc, llm.QuotaExhausted) and issue == 1 and not self.noticed:
+                assert event_seq is not None                       # the wait's own event was just appended
+                self.noticed = True
+                await _notice_card(conn, s.run_id, event_seq,
+                                   f"Step {self.step.id} is waiting for model quota; it retries every {int(QUOTA_WAIT_S)} s.")
+        return quota, card
+
+    async def turn(self) -> tuple[dict[str, Any], Act | Submit]:
+        assert self.history is not None
+        messages = self.history.messages()
+        if self.sent is not None and digest(messages[:self.sent[0]]) != self.sent[1]:
+            raise HistoryMutated("the messages sent on the previous turn are not the first messages of this turn")
+        seq = self.next_seq()
+        engines, run, step = self.engines, self.snap, self.step
+        left = step.budget.tokens - self.tokens_used
+        max_tokens = max(1, min(TURN_MAX_TOKENS, left))
+        request = {"role": self.role, "messages": messages, "profile": engines.profile, "data_policy": run.data_policy,
+                   "max_tokens": max_tokens, "conversation": self.conv}
+        spec = self.spec(seq, "llm", self.role, "L2", request, retryable=(llm.QuotaExhausted,))
+        estimate = estimate_usd(self.role, messages, max_tokens, engines)
+        at_issue, self.at_issue = list(self.at_issue), []
+
+        def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
+            collector = CallCollector()
+
+            async def thunk() -> Json:
+                result = await self.deps.acomplete(
+                    self.role, messages, engines=engines, expect_json=True, validate=parse_action, run_id=run.run_id,
+                    step_id=step.id, data_policy=run.data_policy, observer=collector, max_tokens=max_tokens, skip_grounding=True)
+                parsed = result.parsed if isinstance(result.parsed, Act | Submit) else parse_action(result.text)
+                rec = result.record
+                usage = {k: getattr(rec, k) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens",
+                                                      "cache_read_tokens", "cache_write_tokens")}
+                return {"text": result.text, "parsed": parsed.model_dump(mode="json"), "content": result.content,
+                        "usage": usage, "stream_unmerged": bool(result.stream_unmerged)}
+
+            inner = LedgerEventHooks(self.ctx.ledger, collector, self.ctx.blobs,
+                                     estimate={"llm_usd": estimate, "llm_calls": 1}, step_caps={"llm_usd": step.budget.usd})
+
+            quota, card = self.quota_hooks(seq, self.role)
+            return thunk, _Hooks(self, inner, at_issue=at_issue, on_error=quota, after_error=card)
+
+        reply = await self.durable(spec, make)
+        action = parse_action(json.dumps(reply["parsed"]))
+        u = reply["usage"]
+        new = messages[self.counted_n:]
+        self.tokens_used += sum(est_tokens(_text_of(m)) for m in new) + u["completion_tokens"] + u["reasoning_tokens"]
+        reported = u["prompt_tokens"] + u["completion_tokens"] + u["reasoning_tokens"]
+        self.context_used = reported if reported else sum(est_tokens(_text_of(m)) for m in messages) + est_tokens(reply["text"])
+        self.sent = (len(messages), digest(messages))
+        self.counted_n = len(messages) + 1           # the reply is counted by its completion tokens
+        return reply, action
+
+    # --- act ------------------------------------------------------------------------------------------------------------------
+
+    async def act(self, action: Act) -> str:
+        results = []
+        for call in action.calls:
+            seq = self.next_seq()
+            result = await self.run_call(call, seq)
+            attrs = f'id="{call.id}" tool="{_attr(call.tool)}" status="{result.status}"'
+            if result.ref:
+                attrs += f' ref="{result.ref}" sha256="{result.sha}" digested="{"true" if result.digested else "false"}"'
+            results.append(f"<result {attrs}>{result.text}</result>")
+            if result.status != "ok":
+                self.errors.append(f"{call.tool}: {result.text[:160]}")
+        return "<tool_results>" + "".join(results) + "</tool_results>"
+
+    async def journal_refusal(self, call: Call, seq: int, code: str, message: str) -> _Result:
+        """A refusal is journaled as an ok L0 row, never executed, uncharged, with `tool.refused` at issue 1 (M3b-D4)."""
+        name = call.tool if re.fullmatch(r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$", call.tool) else "unknown"
+        spec = self.spec(seq, "tool", name, "L0", {"tool": call.tool, "args": _plain(call.args), "call_id": call.id})
+        event = ("tool.refused", {**self.base(seq), "tool": call.tool[:128], "code": code, "message": message[:300]}, "warn")
+
+        def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
+            async def thunk() -> Json:
+                return {"refused": {"code": code, "message": message}}
+            return thunk, _Hooks(self, at_issue=[event])
+        await self.durable(spec, make)
+        return _Result("refused", f"{code}: {message}")
+
+    async def run_call(self, call: Call, seq: int) -> _Result:
+        ctx, step = self.ctx, self.step
+        engines = self.engines
+        if step.kind != "tool":                 # a tool step's budget can be zero
+            await self.stop_rule(seq)
+        checked = tools.check_call(call, self.checked_step, engines, self.snap.data_policy)
+        if isinstance(checked, tools.Refusal):
+            return await self.journal_refusal(call, seq, checked.code, checked.message)
+        decl, impl, args = checked
+        if decl.level == "L3" and not (step.gate is not None and step.gate.when == "before" and step.gate.kind == "approve_l3"):
+            return await self.journal_refusal(call, seq, "level_above_step",
+                                              f"tool {call.tool}: L3 needs an approve_l3 before-gate on the step")
+        if call.tool == "ask_owner":
+            return await self.ask_owner(call, seq, args)
+        if self.tool_calls >= step.budget.tool_calls:
+            self.exhausted = ("tool_calls", float(self.tool_calls), float(step.budget.tool_calls))
+            raise _End(self.failed("budget", f"budget tool_calls: {self.tool_calls} used of {step.budget.tool_calls}"))
+        self.tool_calls += 1
+        request: Json = {"tool": call.tool, "args": _plain(call.args), "call_id": call.id}
+        if decl.level in ("L3", "L4"):
+            return await self.external(call, seq, decl, request)
+        spec = self.spec(seq, decl.kind, call.tool, decl.level, request)  # type: ignore[arg-type]
+
+        def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
+            async def thunk() -> Json:
+                out = await impl.run(tools.ToolCall(ctx, args, seq, self.deps.catalogue))
+                return {"text": out.text, "data": out.data, "written": [e.model_dump(mode="json") for e in out.written],
+                        "warnings": [list(w) for w in out.warnings]}
+
+            def on_commit(result: Json) -> Sequence[Event]:
+                return self.tool_events(call, seq, decl, result)
+
+            async def on_error(exc: Exception, issue: int) -> Sequence[Event]:
+                return [("tool.result", {**self.base(seq), "tool": call.tool, "status": "error", "output_sha256": None,
+                                         "digested": False}, "info")]
+            hooks = _Hooks(self, _ToolLedger(ctx.ledger, step.budget.tool_calls),
+                           at_issue=[("tool.call", {**self.base(seq), "tool": call.tool, "level": decl.level,
+                                                    "args_sha256": digest(request["args"])}, "info")],  # type: ignore[index]
+                           on_commit=on_commit, on_error=on_error)
+            return thunk, hooks
+        try:
+            body = await self.durable(spec, make)
+        except _TOOL_ERRORS as error:
+            text = _tool_failure_text(error)    # the journal's own text: the same on a re-drive
+            if decl.data_derived:
+                text = self.peek_filtered(decl, text, call.tool)
+                if text == WITHHELD:
+                    self.degrade("egress_filter_missing")
+            self.suspect(text, call.tool, seq)
+            return _Result("error", _neutral(text))
+        self.last_body = body
+        for check_id, detail in body.get("warnings") or ():
+            self.check_event("check.warn", check_id, detail)
+        for w in body.get("written") or ():
+            self.written[w["alias"]] = _Written(OutputEntry.model_validate(w), *self.write_meta(body, w))
+        if not self.model_reads:
+            return _Result("ok", str(body["text"]))
+        return await self.digest_for_history(call, seq, decl, str(body["text"]))
+
+    @staticmethod
+    def write_meta(body: Mapping[str, Any], entry: Mapping[str, Any]) -> tuple[str, int]:
+        data = body.get("data") or {}
+        return str(data.get("media_type", "application/octet-stream")), int(data.get("size", 0))
+
+    def tool_events(self, call: Call, seq: int, decl: tools.ToolDecl, result: Json) -> list[Event]:
+        text = str(result["text"])  # type: ignore[index]
+        sha = _sha(text)
+        filtered = self.peek_filtered(decl, text, call.tool)
+        events: list[Event] = [("tool.result", {**self.base(seq), "tool": call.tool, "status": "ok", "output_sha256": sha,
+                                                "digested": est_tokens(filtered) > DIGEST_ABOVE_TOKENS}, "info")]
+        for name, pattern in INJECTION_PATTERNS:
+            if pattern.search(filtered):
+                events.append(("security.injection_suspect",
+                               {**self.base(seq), "tool": call.tool, "sha256": sha, "pattern": name}, "warn"))
+        return events
+
+    def suspect(self, text: str, tool: str, seq: int) -> None:
+        """`security.injection_suspect` at the finish for each pattern the text matches (the text itself is left in place)."""
+        for name, pattern in INJECTION_PATTERNS:
+            if pattern.search(text):
+                self.later("security.injection_suspect", {**self.base(seq), "tool": tool, "sha256": _sha(text), "pattern": name},
+                           "warn")
+
+    def peek_filtered(self, decl: tools.ToolDecl, text: str, tool: str) -> str:
+        """What `digest_for_history` will see after the filter: pure, so the hook and the loop agree."""
+        if not decl.data_derived:
+            return scrub_text(text)
+        if self.deps.egress_filter is None:
+            return WITHHELD
+        return scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=tool))
+
+    async def ask_owner(self, call: Call, seq: int, args: Any) -> _Result:
+        from ds_agents.engine.questions import batch_id
+        for q in args.questions:
+            if not q.options and q.default_option is None:
+                return await self.journal_refusal(call, seq, "bad_args",
+                                                  "ask_owner: a question needs options or a default_option")
+        run, step, attempt = self.snap.run_id, self.step.id, self.ctx.attempt
+        slot = f"{step}:{attempt}:{seq}:ask_owner"
+        items = tuple(QuestionItem(question_id(run, f"{slot}:{i}"), q.text, q.options, q.default_option, q.consequence)
+                      for i, q in enumerate(args.questions))
+        answers = await self.ctx.questions(QuestionBatch(batch_id(run, slot), items, self.deps.question_timeout_s))
+        body = [{"question_id": a.question_id, "status": a.status, "option": a.option, "value": a.value} for a in answers]
+        shown = _neutral(scrub_text(json.dumps(body, sort_keys=True)))
+        return _Result("ok", f'<data source="tool:ask_owner" provenance="{call.id}">{shown}</data>')
+
+    async def external(self, call: Call, seq: int, decl: tools.ToolDecl, request: Json) -> _Result:
+        ctx, step, run = self.ctx, self.step, self.snap
+        if decl.level == "L4":
+            gates = importlib.import_module("ds_agents.engine.gates")
+            objects = _l4_objects(call.tool, _plain(call.args))
+            payload = gates.GatePayload(kind="confirm_l4", title=f"Confirm {call.tool}"[:200],
+                                        prompt=f"Step {step.id} asks to run {call.tool}, which cannot be undone.",
+                                        run_id=run.run_id, revision=self.plan.revision, step_id=step.id,
+                                        body=gates.L4Body(objects=objects))
+            gid = gate_id(run.run_id, f"{step.id}:{ctx.attempt}:{seq}:confirm_l4")
+            decision = await ctx.gate(GateRequest(gid, "confirm_l4", payload, "reject", L4_TIMEOUT_S))
+            if decision.action != "approve":
+                return _Result("refused", f"confirm_l4: the owner did not approve ({decision.action})")
+        else:
+            gid = gate_id(run.run_id, f"{step.id}:{ctx.step_key}:before:approve_l3")
+        key = make_call_key(run_id=run.run_id, step_key=ctx.step_key, attempt=ctx.attempt, call_seq=seq)
+        done = await ctx.external_write(ExternalWrite(key, call.tool, decl.level, gid, request))  # type: ignore[arg-type]
+        text = scrub_text(json.dumps(done, sort_keys=True))
+        self.last_body = {"text": text, "data": done, "written": []}
+        return await self.digest_for_history(call, seq, decl, text)
+
+    async def digest_for_history(self, call: Call, seq: int, decl: tools.ToolDecl, text: str) -> _Result:
+        """Section 6.5, in order: the full output to the CAS, the egress filter, the digest, the wrapper."""
+        sha = await self.ctx.blobs.put_bytes(text.encode("utf-8"))
+        ref = identity(self.snap.project_id, sha)
+        status: Literal["ok", "refused"] = "ok"
+        if decl.data_derived and self.deps.egress_filter is None:
+            self.degrade("egress_filter_missing")
+            status, shown = "refused", WITHHELD
+        else:
+            shown = self.peek_filtered(decl, text, call.tool)
+        digested = False
+        if status == "ok" and est_tokens(shown) > DIGEST_ABOVE_TOKENS:
+            shown, digested = await self.digest_output(call, shown, ref), True
+        body = f'<data source="tool:{_attr(call.tool)}" provenance="{call.id}" sha256="{sha}">\n{_neutral(shown)}\n</data>'
+        return _Result(status, body, ref, sha, digested)
+
+    async def digest_output(self, call: Call, text: str, ref: str) -> str:
+        role, engines, run = "util.digest_output", self.engines, self.snap
+        seq = self.next_seq()
+        await self.stop_rule(seq)
+        messages = [{"role": "system", "content": "Digest the tool output below faithfully and briefly. Keep every number, name "
+                                                  "and error message that matters. Reply with the digest only."},
+                    {"role": "user", "content": text}]
+        max_tokens = TURN_MAX_TOKENS
+        request = {"role": role, "messages": messages, "profile": engines.profile, "data_policy": run.data_policy,
+                   "max_tokens": max_tokens, "tool": call.tool}
+        spec = self.spec(seq, "llm", role, "L2", request, retryable=(llm.QuotaExhausted,))
+        estimate = estimate_usd(role, messages, max_tokens, engines)
+
+        def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
+            collector = CallCollector()
+
+            async def thunk() -> Json:
+                result = await self.deps.acomplete(role, messages, engines=engines, run_id=run.run_id, step_id=self.step.id,
+                                                   data_policy=run.data_policy, observer=collector, max_tokens=max_tokens,
+                                                   skip_grounding=True)
+                return {"text": result.text}
+            inner = LedgerEventHooks(self.ctx.ledger, collector, self.ctx.blobs, estimate={"llm_usd": estimate, "llm_calls": 1},
+                                     step_caps={"llm_usd": self.step.budget.usd})
+
+            quota, card = self.quota_hooks(seq, role)
+
+            async def degraded(exc: Exception, issue: int) -> Sequence[Event]:
+                if isinstance(exc, llm.EngineDegraded):
+                    return [("service.degraded", {"service": "step_runtime", "reason": "head_tail_truncation"}, "warn")]
+                return await quota(exc, issue)
+            return thunk, _Hooks(self, inner, on_error=degraded, after_error=card)
+        try:
+            reply = await self.durable(spec, make)
+            return str(reply["text"])
+        except llm.EngineDegraded:
+            return _head_tail(text, ref)
+        except RecordedCallError as error:
+            if error.error.get("type") != "EngineDegraded":
+                raise
+            return _head_tail(text, ref)
+
+    # --- submit ---------------------------------------------------------------------------------------------------------------
+
+    def resolve_claim(self, ref: str) -> str | None:
+        try:
+            parsed = parse_ref(ref)
+        except ValueError:
+            return None
+        if isinstance(parsed, IdentityRef):
+            if parsed.project != self.snap.project_id:
+                return None
+            return parsed.sha256 if any(w.entry.sha256 == parsed.sha256 for w in self.written.values()) else None
+        assert isinstance(parsed, AliasRef)
+        hit = self.written.get(ref)
+        return hit.entry.sha256 if hit is not None else None
+
+    async def submit(self, action: Submit) -> StepResult | str:
+        problems: list[str] = []
+        outputs: list[OutputEntry] = []
+        claimed = {c.name: c for c in action.outputs}
+        declared = {c.name: c for c in self.step.outputs}
+        for name in claimed:
+            if name not in declared:
+                problems.append(f"output {name}: the step declares no such output")
+        for contract in self.step.outputs:
+            claim = claimed.get(contract.name)
+            if claim is None:
+                if not contract.optional:
+                    problems.append(f"output {contract.name}: missing from the submit")
+                continue
+            sha = self.resolve_claim(claim.ref)
+            if sha is None:
+                problems.append(f"output {contract.name}: {claim.ref} is not an artifact written by this attempt")
+                continue
+            alias = f"art://{self.snap.project_id}/{self.snap.run_id}/{self.step.id}/{contract.name}"
+            outputs.append(OutputEntry(name=contract.name, alias=alias, sha256=sha))
+        for claim_ in action.claims:
+            if claim_.kind == "number" and not claim_.sources:
+                problems.append(f"claim {claim_.id}: a number has at least one source")
+        self.open_questions = action.open_questions
+        if not problems:
+            problems = await self.run_checks(tuple(outputs))
+        if not problems:
+            self.outputs = tuple(outputs)
+            return StepResult("succeeded", outputs=self.outputs, finish=self.finisher(self.outputs))
+        report = "Submit rejected:\n" + "\n".join(f"- {p}" for p in problems)
+        self.last_report = report
+        self.errors.extend(problems[:3])
+        if self.fix_rounds >= MAX_FIX_ROUNDS:
+            return self.failed("acceptance_failed", f"the submit failed its checks after {MAX_FIX_ROUNDS} fix rounds: "
+                               + "; ".join(problems))
+        self.fix_rounds += 1
+        return report
+
+    def check_event(self, kind: str, check_id: str, detail: str) -> None:
+        level = "info" if kind == "check.pass" else "warn"
+        self.later(kind, {**self.base(), "check_id": check_id, "detail": detail[:300]}, level)
+
+    def unavailable(self, check_id: str) -> None:
+        if check_id not in self.warned:
+            self.warned.add(check_id)
+            self.check_event("check.warn", check_id, "check not available until M5-2")
+
+    async def run_checks(self, outputs: tuple[OutputEntry, ...]) -> list[str]:
+        """Deterministic checks, then the critic. An unregistered check, or none injected, warns and passes (M3b-D33)."""
+        problems: list[str] = []
+        for spec in self.step.checks:
+            if self.deps.checks is None or not self.deps.checks.known(spec.id):
+                self.unavailable(spec.id)
+                continue
+            report = await self.deps.checks.run(spec, ctx=self.ctx, outputs=outputs)
+            if report.ok:
+                self.check_event("check.pass", spec.id, report.detail)
+            elif spec.on_fail == "warn":
+                self.check_event("check.warn", spec.id, report.detail)
+            else:
+                self.check_event("check.fail", spec.id, report.detail)
+                problems.append(f"check {spec.id}: {report.detail}")
+        critic = self.step.critic
+        if critic is not None:
+            if self.deps.critic is None:
+                self.unavailable("critic")
+            else:
+                report = await self.deps.critic.run(critic, ctx=self.ctx, outputs=outputs)
+                if report.ok:
+                    self.check_event("check.pass", "critic", report.detail)
+                elif not critic.blocking:
+                    self.check_event("check.warn", "critic", report.detail)
+                else:
+                    self.check_event("check.fail", "critic", report.detail)
+                    problems.append(f"critic: {report.detail}")
+        return problems
+
+    # --- tool step ------------------------------------------------------------------------------------------------------------
+
+    async def tool_step(self) -> StepResult:
+        """Run `step.tool` once with its resolved args and no LLM; the step's own tool counts as its grant."""
+        ctx, step = self.ctx, self.step
+        tool = step.tool
+        assert tool is not None
+        await self.load_engines()
+        decl = tools.declaration(tool)
+        self.model_reads = False
+        self.checked_step = step.model_copy(update={"tools": (ToolGrant(name=tool, level=decl.level),) if decl else ()})
+        raw = dict(step.args)
+        if tool == "tables.evaluate" and isinstance(raw.get("inputs"), dict):
+            raw["inputs"] = builtin.drop_null_literals(raw["inputs"])
+        args = await resolve_refs(raw, ctx=ctx, inputs=resolve_inputs(ctx))
+        result = await self.run_call(Call(id="t1", tool=tool, args=args), self.next_seq())  # type: ignore[arg-type]
+        if result.status != "ok" or self.last_body is None:
+            return self.failed("error", f"tool step {step.id}: {tool}: {result.status}: {result.text}")
+        body = self.last_body
+        by_name = {c.name: c for c in step.outputs}
+        outputs: list[OutputEntry] = []
+        written = [OutputEntry.model_validate(w) for w in body.get("written") or ()]
+        if written:
+            outputs = [w for w in written if w.name in by_name]
+        else:
+            required = [c for c in step.outputs if not c.optional]
+            if len(required) > 1:
+                raise StepKindUnavailable(f"tool step {step.id} has several outputs, and {tool} writes none of them")
+            if required:
+                data = body.get("data")
+                payload = jcs(data) if data is not None else str(body["text"]).encode("utf-8")
+                sha = await ctx.blobs.put_bytes(payload)
+                alias = f"art://{self.snap.project_id}/{self.snap.run_id}/{step.id}/{required[0].name}"
+                entry = OutputEntry(name=required[0].name, alias=alias, sha256=sha)
+                media = "application/json" if data is not None else "text/plain"
+                self.written[entry.alias] = _Written(entry, media, len(payload))
+                outputs = [entry]
+        missing = [c.name for c in step.outputs if not c.optional and c.name not in {o.name for o in outputs}]
+        if missing:
+            return self.failed("error", f"tool step {step.id}: {tool} wrote no output {', '.join(missing)}")
+        self.outputs = tuple(outputs)
+        return StepResult("succeeded", outputs=self.outputs, finish=self.finisher(self.outputs))
+
+
+def _l4_objects(tool: str, args: Any) -> tuple[str, ...]:
+    """One line per object the call names (each list element of each argument), none cut: what the owner confirms is all of it."""
+    lines: list[str] = []
+    for key in sorted(args) if isinstance(args, dict) else ():
+        value = args[key]
+        for item in value if isinstance(value, list) else [value]:
+            lines.append(f"{tool} {key}: {json.dumps(item, sort_keys=True)}")
+    return tuple(lines) or (tool,)
+
+
+def _sha(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _head_tail(text: str, ref: str) -> str:
+    """The named degradation `head_tail_truncation`: deterministic, so a re-drive repeats it."""
+    return f"{text[:HEAD_CHARS]}\n[… truncated, full output at {ref} …]\n{text[-TAIL_CHARS:]}"
+
+
+async def _default_ground(*, spec: Any, query: str, data_policy: DataPolicy) -> Json:
+    from ds_agents.engines.grounding import ground
+    msgs, info = await asyncio.to_thread(ground, [{"role": "user", "content": query}], spec, data_policy=data_policy, query=query)
+    block = next((m["content"] for m in msgs if m["role"] == "system"), "")
+    return {"status": info.get("status"), "text": block, "info": {k: v for k, v in info.items() if k != "labels"}}
+
+
+async def run_step(ctx: StepContext, deps: RuntimeDeps) -> StepResult:
+    return await _Attempt(ctx, deps).run()
+

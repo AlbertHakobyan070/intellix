@@ -49,7 +49,7 @@ class FacadeThunk:
         if self.during is not None:
             await self.during()
         reply = await llm.acomplete("chat.answer", MSGS, engines=self.snapshot, observer=self.collector, run_id=self.run,
-                                    step_id=STEP)
+                                    step_id=STEP, data_policy="cloud_ok")
         if self.after is not None:
             raise self.after
         return {"text": reply.text}

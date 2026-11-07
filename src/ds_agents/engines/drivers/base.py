@@ -64,7 +64,9 @@ _ROLE_OF = {"system": "system", "human": "user", "user": "user", "ai": "assistan
 
 def normalize_messages(messages: Iterable[Any]) -> list[dict]:
     """``[{"role": "system"|"user"|"assistant", "content": str}]`` from dicts
-    or LangChain-style message objects (``.type`` / ``.content``)."""
+    or LangChain-style message objects (``.type`` / ``.content``). An ``assistant`` message may carry ``content`` as a list of
+    content blocks (a replayed Claude turn, M3b section 7): it is returned unchanged, exempt from NFC and the scrubber, since
+    it was scrubbed once, at the journal. Any other role with a non-``str`` content raises ``ValueError``."""
     out = []
     for m in messages:
         if isinstance(m, dict):
@@ -74,8 +76,12 @@ def normalize_messages(messages: Iterable[Any]) -> list[dict]:
         mapped = _ROLE_OF.get(str(role))
         if mapped is None:
             raise ValueError(f"unsupported message role {role!r}")
+        if mapped == "assistant" and isinstance(content, list) and all(isinstance(b, dict) for b in content):
+            out.append({"role": mapped, "content": content})
+            continue
         if not isinstance(content, str):
-            raise ValueError(f"message content must be a str (got {type(content).__name__})")
+            raise ValueError(f"message content must be a str (got {type(content).__name__}; "
+                             "only an assistant message may be a list of content blocks)")
         out.append({"role": mapped, "content": content})
     return out
 

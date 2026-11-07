@@ -18,7 +18,8 @@ from typing import Any
 
 from . import registry
 from .noetrix_client import Evidence, NoetrixClient, NoetrixError
-from .schema import GroundingSpec
+from .registry import EngineConfigError
+from .schema import DataPolicy, GroundingSpec
 
 INSTRUCTIONS = (
     "Evidence from the owner's own knowledge base (Noetrix) follows, as numbered excerpts. "
@@ -48,16 +49,22 @@ def render(evidence: list[Evidence], *, max_chars: int = 900) -> str:
     return "\n\n".join(lines)
 
 
-def ground(messages: list[dict], spec: GroundingSpec, *, query: str | None = None,
+def ground(messages: list[dict], spec: GroundingSpec, *, data_policy: DataPolicy, query: str | None = None,
            sub_questions: list[str] | None = None, client: NoetrixClient | None = None) -> tuple[list[dict], dict]:
     """``messages`` with the evidence system message inserted, and the
-    record of what happened."""
+    record of what happened. ``data_policy`` has no default (L-34): under ``local_only`` a Noetrix provider that is not
+    ``locality: local`` is refused whatever ``spec.required``, and a ``required`` spec raises ``GroundingUnavailable``."""
     q = (query or last_user_text(messages)).strip()
     info: dict[str, Any] = {"provider": spec.provider, "mode": spec.mode, "preset": spec.preset}
     if not q:
         return messages, {**info, "status": "empty", "reason": "no query"}
-    if client is None:
-        client = NoetrixClient.from_provider(registry.provider(spec.provider))
+    try:
+        if client is None:                     # an injected client (a test's) was built by a caller that chose its provider
+            client = NoetrixClient.from_provider(registry.provider(spec.provider), data_policy=data_policy)
+    except (NoetrixError, EngineConfigError) as e:   # the policy refuses a non-local provider, or the provider is not configured
+        if spec.required:
+            raise GroundingUnavailable(f"grounding required but refused: {e}") from e
+        return messages, {**info, "status": "unavailable", "error": str(e)[:300]}
     try:
         if spec.mode == "evidence_pack" and sub_questions:
             pack = client.evidence_pack(q, sub_questions, top_k=spec.top_k, include_text=spec.include_text,

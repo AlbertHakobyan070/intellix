@@ -34,13 +34,13 @@ from typing import Any
 
 import httpx
 
-from .schema import ProviderSpec
+from .schema import DataPolicy, ProviderSpec
 
 DEFAULT_TIMEOUT_S = 60.0
 
 
 class NoetrixError(RuntimeError):
-    """``kind`` follows ``DriverError`` kinds: timeout | connection | status | body."""
+    """``kind`` follows ``DriverError`` kinds: timeout | connection | status | body | config."""
 
     def __init__(self, message: str, *, kind: str = "body", code: int | None = None):
         super().__init__(message)
@@ -122,7 +122,11 @@ class NoetrixClient:
         self._transport = transport
 
     @classmethod
-    def from_provider(cls, prov: ProviderSpec, *, transport: httpx.BaseTransport | None = None) -> NoetrixClient:
+    def from_provider(cls, prov: ProviderSpec, *, data_policy: DataPolicy,
+                      transport: httpx.BaseTransport | None = None) -> NoetrixClient:
+        """``data_policy`` has no default (L-34): under ``local_only`` a provider that is not ``locality: local`` is refused."""
+        if data_policy == "local_only" and prov.locality != "local":
+            raise NoetrixError(f"refused by data policy local_only: provider {prov.name} is {prov.locality}", kind="config")
         from . import registry  # lazy: registry imports schema, not this module
         return cls(registry.base_url(prov), token=registry.api_key(prov) if prov.api_key_env else "",
                    timeout_s=prov.timeout_s, transport=transport)
