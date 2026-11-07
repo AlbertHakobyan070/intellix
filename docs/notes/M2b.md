@@ -101,8 +101,8 @@ On the isolated project `dsa-m2b-check`. `dsa/core:m2b-check` was built from the
 |---|---|---|
 | S1, S2, S3 | see the commit | the full suite, ruff, and the substrate set inside it |
 | L1 | pass | postgres, gateway and orchestrator healthy; migrations applied; logins set on the isolated database. `/status` itself is part of L3 |
-| L2 | open | each container holds the right variable names, and no API key or Telegram token crosses. The owner's two DB passwords are equal, so each `PGPASSWORD` also matches the other's name |
-| L3 | waits for the owner | one real T0 through `core.commands` took 3.0 s with Haiku and Sonnet, its card queued with a route label; Telegram delivery is what L3 adds |
+| L2 | pass | after the owner gave the two DB passwords different values, `docker inspect` of each container shows its own secrets and 0 of any other service's, over the 8 secret names set in `.env` |
+| L3 | pass | the owner, through the real bot, on Noetrix after its reranker fix: 10 of 10 T0 answers, each ending `📚 From your vault (Noetrix, 6 excerpts)`; from the message to the sent card, p90 18.5 s, median 17.7 s, max 19.1 s against the 30 s limit; 12 outbox rows all `done`, 0 `service.degraded`. Most of the time is Noetrix's CPU reranker. Everything measured on this stack cost 0.107 USD |
 | L4 | pass | SIGKILL with call 2 `issued`: epochs [1, 2]; call 1 served from the journal (`issue_count` 1, one `llm.call`); call 2 re-issued with one `call.reissued_uncommitted`; one result card |
 | L5 | pass | through the real pump and worker, the test program mounted (4 calls of 20 s): the three notices of M2a §4.5; the call in flight ended `ok`; `/continue` completed the run with one effect. B-19 opened |
 | L6 | pass | two test-program containers, three runs, the holder of two killed: both reclaimed with epochs [1, 2], no stale journal write, one effect each, no double `ok`; then two real replicas healthy with two heartbeats |
