@@ -1,9 +1,10 @@
-//! DS Agents operator control panel, backend v0.1 (axum). Serves the static UI, the registry, and the JSON API
+//! DS Agents operator control panel, backend v0.2 (axum). Serves the static UI, the registry, and the JSON API
 //! frozen in the WP contract. Safe actions only: restart allow-listed services, switch the engines active profile,
 //! presets. Docker is reached only through the socket proxy (`DOCKER_URL`); nothing here talks to the socket.
 //! Every degradation is visible: a failed probe is state "down"/"unknown" with the error text as detail.
 
 mod logic;
+mod v2;
 
 use axum::{
     body::Bytes,
@@ -11,7 +12,7 @@ use axum::{
     http::{header, HeaderName, HeaderValue, Method, StatusCode, Uri},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Json, Router,
 };
 use logic::{csrf_ok, decide, group_of, preset_name_ok, rfc3339, safe_info, set_active_profile, Decision};
@@ -48,6 +49,9 @@ struct App {
     token: String,
     http: reqwest::Client,
     engines_lock: tokio::sync::Mutex<()>,
+    staged_lock: tokio::sync::Mutex<()>,
+    audit_lock: tokio::sync::Mutex<()>,
+    stats_cache: tokio::sync::Mutex<Option<(Instant, Value)>>,
 }
 
 type S = State<Arc<App>>;
@@ -173,6 +177,20 @@ fn http_service(id: &str, name: &str, group: &str, url: &str, p: &Probe, health:
 
 // ---------- status ----------
 
+/// Docker's list `Status` text ("Up 3 hours (healthy)", "Up 5 s (health: starting)", "Up 1 min (unhealthy)") -> health word.
+pub(crate) fn health_from_status(s: &str) -> String {
+    if s.contains("(unhealthy)") {
+        "unhealthy"
+    } else if s.contains("(healthy)") {
+        "healthy"
+    } else if s.contains("(health: starting)") {
+        "starting"
+    } else {
+        "none"
+    }
+    .into()
+}
+
 async fn container_services(a: &App) -> Result<Vec<Value>, String> {
     let list = docker_get(a, "/containers/json?all=1").await?;
     let mut out = vec![];
@@ -186,24 +204,15 @@ async fn container_services(a: &App) -> Result<Vec<Value>, String> {
             Some(s @ ("running" | "exited" | "restarting")) => s,
             _ => "unknown",
         };
-        let (mut health, mut since) = ("none".to_string(), Value::Null);
-        match docker_get(a, &format!("/containers/{name}/json")).await {
-            Ok(i) => {
-                if let Some(h) = i["State"]["Health"]["Status"].as_str() {
-                    health = h.to_string();
-                }
-                let key = if state == "exited" { "FinishedAt" } else { "StartedAt" };
-                if let Some(t) = i["State"][key].as_str().filter(|t| !t.starts_with("0001")) {
-                    since = json!(t);
-                }
-            }
-            Err(_) => health = "unknown".into(),
-        }
+        // No per-container inspect (its Config.Env carries secrets): health comes from the list's Status text, and there
+        // is no exact "since" (the Status text, e.g. "Up 3 hours", is shown as the detail instead).
+        let health = health_from_status(c["Status"].as_str().unwrap_or(""));
+        let since = Value::Null;
         let d = decide(&name, project.as_deref(), &a.cfg.extra);
         let (locked, lock_reason, actions) = match d {
             Decision::Allowed => (false, None, vec!["restart"]),
             Decision::Denied(r) => (true, Some(r), vec![]),
-            Decision::NotListed => (true, Some("not on the v0.1 restart allow-list".to_string()), vec![]),
+            Decision::NotListed => (true, Some("not on the restart allow-list".to_string()), vec![]),
         };
         out.push(json!({
             "id": name, "name": name, "group": group_of(&name, project.as_deref()), "kind": "container",
@@ -218,12 +227,17 @@ async fn container_services(a: &App) -> Result<Vec<Value>, String> {
 }
 
 async fn status(State(a): S) -> R {
+    Ok(Json(status_value(&a).await))
+}
+
+/// The /api/status document; the history sampler calls this too, so both see the same states.
+async fn status_value(a: &App) -> Value {
     let (cont, na, nc, ar, fl) = tokio::join!(
-        container_services(&a),
-        probe(&a, &a.cfg.noetrix_api, "/health"),
-        probe(&a, &a.cfg.noetrix_console, "/"),
-        probe(&a, &a.cfg.argus, "/"),
-        probe(&a, &a.cfg.freellm, "/"),
+        container_services(a),
+        probe(a, &a.cfg.noetrix_api, "/health"),
+        probe(a, &a.cfg.noetrix_console, "/"),
+        probe(a, &a.cfg.argus, "/"),
+        probe(a, &a.cfg.freellm, "/"),
     );
     let mut services = match cont {
         Ok(v) => v,
@@ -250,7 +264,7 @@ async fn status(State(a): S) -> R {
         Some("ARGUS — not restartable from the panel in v0.1"), &[]));
     services.push(http_service("freellmapi-http", "FreeLLMAPI (HTTP)", "models", &a.cfg.freellm, &fl, "none",
         Some("owner's LLM proxy — never restart"), &[]));
-    Ok(Json(json!({"at": rfc3339(logic::now_secs()), "services": services})))
+    json!({"at": rfc3339(logic::now_secs()), "services": services})
 }
 
 async fn restart(State(a): S, Path(id): Path<String>) -> R {
@@ -258,14 +272,15 @@ async fn restart(State(a): S, Path(id): Path<String>) -> R {
         return Err(bad("bad_id", "service id has characters outside [A-Za-z0-9_.-]"));
     }
     // Resolve the compose project label (so a deny rule on the project applies) when docker is reachable.
-    let project = match docker_get(&a, &format!("/containers/{id}/json")).await {
-        Ok(i) => i["Config"]["Labels"]["com.docker.compose.project"].as_str().map(String::from),
+    let project = match docker_get(&a, "/containers/json?all=1").await {
+        Ok(l) => l.as_array().into_iter().flatten().find(|c| c["Names"][0].as_str().is_some_and(|n| n.trim_start_matches('/') == id))
+            .and_then(|c| c["Labels"]["com.docker.compose.project"].as_str().map(String::from)),
         Err(_) => None,
     };
     match decide(&id, project.as_deref(), &a.cfg.extra) {
         Decision::Denied(r) => return Err(err(StatusCode::FORBIDDEN, "denied", format!("{id} is locked: {r}"))),
         Decision::NotListed => {
-            return Err(err(StatusCode::FORBIDDEN, "not_allowed", format!("{id} is not on the v0.1 restart allow-list")))
+            return Err(err(StatusCode::FORBIDDEN, "not_allowed", format!("{id} is not on the restart allow-list")))
         }
         Decision::Allowed => {}
     }
@@ -495,6 +510,7 @@ struct PresetIn {
     theme: Option<String>,
     ui: Option<UiIn>,
     note: Option<String>,
+    staged: Option<Vec<Value>>,
 }
 
 fn short(v: &Option<String>, field: &str, max: usize) -> Result<(), ApiErr> {
@@ -522,8 +538,12 @@ async fn preset_save(State(a): S, body: Bytes) -> R {
             return Err(bad("bad_profile", format!("unknown engines profile '{ep}'")));
         }
     }
-    let doc = json!({"name": p.name, "created_at": rfc3339(logic::now_secs()), "engines_profile": p.engines_profile, "theme": p.theme,
+    let mut doc = json!({"name": p.name, "created_at": rfc3339(logic::now_secs()), "engines_profile": p.engines_profile, "theme": p.theme,
         "ui": {"motion": ui.motion, "density": ui.density, "refresh_s": ui.refresh_s}, "note": p.note});
+    if let Some(items) = &p.staged {
+        let ok = v2::validate_preset_staged(&a, items).await?;
+        doc["staged"] = ok.into_iter().map(|(k, _, to, note)| json!({"key": k, "to": to, "note": note})).collect();
+    }
     let dir = a.cfg.state_dir.join("presets");
     tokio::fs::create_dir_all(&dir).await.map_err(|e| internal("preset_write_failed", format!("{}: {e}", dir.display())))?;
     tokio::fs::write(&path, serde_json::to_vec_pretty(&doc).unwrap()).await.map_err(|e| internal("preset_write_failed", e.to_string()))?;
@@ -550,6 +570,11 @@ async fn preset_apply(State(a): S, Path(name): Path<String>, body: Bytes) -> R {
     let ab: ApplyBody = if body.is_empty() { ApplyBody::default() } else { parse(&body)? };
     let raw = tokio::fs::read(&path).await.map_err(|e| err(StatusCode::NOT_FOUND, "not_found", format!("preset '{name}': {e}")))?;
     let p: Value = serde_json::from_slice(&raw).map_err(|e| internal("preset_invalid", format!("preset '{name}' is not valid JSON: {e}")))?;
+    // Validate the staged list first so a bad one cannot leave the preset half applied.
+    let staged = match p["staged"].as_array() {
+        Some(items) => Some(v2::validate_preset_staged(&a, items).await?),
+        None => None,
+    };
     let mut applied = Map::new();
     let mut message = format!("preset '{name}' applied");
     if let Some(ep) = p["engines_profile"].as_str() {
@@ -562,6 +587,11 @@ async fn preset_apply(State(a): S, Path(name): Path<String>, body: Bytes) -> R {
         } else if sw.changed {
             message.push_str("; restart the orchestrator for the profile to take effect");
         }
+    }
+    if let Some(items) = staged {
+        let n = v2::replace_staged(&a, items).await?;
+        applied.insert("staged".into(), json!(n));
+        message.push_str(&format!("; {n} staged change(s) replaced (not applied to the system)"));
     }
     for k in ["theme", "ui"] {
         if !p[k].is_null() {
@@ -806,7 +836,16 @@ async fn main() {
     let http = reqwest::Client::builder().timeout(Duration::from_secs(2)).build().expect("http client");
     let port = cfg.port;
     let token = load_token(&cfg.state_dir);
-    let app = Arc::new(App { cfg, http, token, engines_lock: tokio::sync::Mutex::new(()) });
+    let app = Arc::new(App {
+        cfg,
+        http,
+        token,
+        engines_lock: tokio::sync::Mutex::new(()),
+        staged_lock: tokio::sync::Mutex::new(()),
+        audit_lock: tokio::sync::Mutex::new(()),
+        stats_cache: tokio::sync::Mutex::new(None),
+    });
+    tokio::spawn(v2::sampler(app.clone()));
     let router = Router::new()
         .route("/api/meta", get(meta))
         .route("/api/status", get(status))
@@ -820,7 +859,16 @@ async fn main() {
         .route("/api/deliverables", get(deliverables))
         .route("/api/features", get(features))
         .route("/api/knowledge", get(knowledge))
+        .route("/api/logs/{id}", get(v2::logs))
+        .route("/api/stats", get(v2::stats))
+        .route("/api/history", get(v2::history))
+        .route("/api/audit", get(v2::audit_list))
+        .route("/api/settings", get(v2::settings))
+        .route("/api/telegram", get(v2::telegram))
+        .route("/api/staged", get(v2::staged_list).delete(v2::staged_clear))
+        .route("/api/staged/{key}", put(v2::staged_put).delete(v2::staged_delete))
         .fallback(fallback)
+        .layer(middleware::from_fn_with_state(app.clone(), v2::audit_mw))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app);
     let l = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.expect("bind");

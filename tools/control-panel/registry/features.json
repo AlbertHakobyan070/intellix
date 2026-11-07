@@ -15,7 +15,7 @@
   "docs/CONSOLE_UX_BRIEF.md",
   "docs/debate/CONSENSUS.md"
  ],
- "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones in v0.1.",
+ "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json).",
  "areas": [
   {
    "id": "panel",
@@ -150,9 +150,9 @@
     {
      "id": "panel.audit",
      "title": "Operator action log",
-     "milestone": "Beyond",
-     "status": "planned",
-     "description": "Every restart, switch and preset write recorded with who, when and the backup file made.",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "Every POST or DELETE the panel performs is appended to var/panel/audit.jsonl and shown on Overview and Activity. Partial until checked against the running backend.",
      "setting": {
       "key": "panel.audit_log",
       "type": "path",
@@ -188,6 +188,66 @@
      "status": "planned",
      "description": "Switch the whole panel between the PC stack and a VPS/AWS control plane.",
      "setting": null
+    },
+    {
+     "id": "panel.logs",
+     "title": "Container logs",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "Tail the gateway, orchestrator and panel containers: follow by polling, level and text filters, tokens redacted server-side."
+    },
+    {
+     "id": "panel.activity",
+     "title": "Status history and uptime bars",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "The panel samples /api/status every minute for seven days; Overview and Activity show per-service uptime bars and outages."
+    },
+    {
+     "id": "panel.staged",
+     "title": "Staged changes",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "Record a desired value for any stageable setting with a note, review the from/to diff, export as JSON or Markdown. Never applied by the panel."
+    },
+    {
+     "id": "panel.telegram",
+     "title": "Telegram bot screen",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "Container state, environment variable names, every command and the grouped bot, intake, question and gate settings with their sources."
+    },
+    {
+     "id": "panel.settings-inventory",
+     "title": "Settings inventory screens",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "Every setting grouped by what it controls with LIVE, READ-ONLY, STAGEABLE or PLANNED state, source, and Ctrl+K search by name."
+    },
+    {
+     "id": "panel.resources",
+     "title": "Container resource meters",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "One-shot CPU, memory and network per running container, shown as mini-bars on Overview."
+    },
+    {
+     "id": "panel.font",
+     "title": "Text size",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Small, medium or large text for the whole panel; saved in this browser.",
+     "setting": {
+      "key": "panel.font",
+      "type": "select",
+      "default": "md",
+      "options": [
+       "sm",
+       "md",
+       "lg"
+      ],
+      "editable": true
+     }
     }
    ]
   },

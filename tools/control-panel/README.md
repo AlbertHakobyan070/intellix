@@ -1,7 +1,8 @@
 # DS Agents control panel
 
 An operator panel for the whole stack: live service status, safe restarts, engines profile switch, presets, paths,
-deliverables, Noetrix/ARGUS status, and a feature registry through M10 and beyond. It is separate from the M7 Telegram
+deliverables, Noetrix/ARGUS status, container logs and resource use, a 7-day status history, an audit log of the panel's own
+actions, the settings inventory with staged (never applied) desired values, and a feature registry through M10 and beyond. It is separate from the M7 Telegram
 Mini App run console. The backend is a Rust (axum) server built and run inside Docker; nothing is installed on Windows.
 The UI is served from `static/`, the feature map from `registry/features.json`.
 
@@ -26,14 +27,17 @@ After a dependency change, refresh the lockfile with
 - `dockerproxy`: `tecnativa/docker-socket-proxy:v0.5.0` with its stock rules replaced by `haproxy.cfg.template` (mounted over
   `/usr/local/etc/haproxy/haproxy.cfg.template`). The stock env switches cannot express "restart two containers only"
   (`ALLOW_RESTARTS` also opens stop and kill; `POST=1` + `CONTAINERS=1` opens create, delete, archive, update, exec). The template is
-  a strict allow-list, everything else is 403 at the proxy: `GET /_ping`, `GET /containers/json`, `GET /containers/<name>/json`,
-  `POST /containers/{dsagents-gateway-1|dsagents-orchestrator-1}/restart`. Internal network only, no published port. The
+  a strict allow-list, everything else is 403 at the proxy: `GET /_ping`, `GET /containers/json`, (no inspect: it would expose Config.Env)
+  `GET /containers/{dsagents-gateway-1|dsagents-orchestrator-1|dsa-panel-panel-1}/logs` (v0.2), `GET /containers/<name>/stats` (v0.2),
+  `POST /containers/{dsagents-gateway-1|dsagents-orchestrator-1}/restart`. After editing the template, recreate only the proxy:
+  `docker compose -p dsa-panel -f <compose> up -d --force-recreate dockerproxy` (check it first with `haproxy -c` in a throwaway container). Internal network only, no published port. The
   socket's `:ro` flag does not restrict API calls; the template does. A canary test needs both
   `PANEL_EXTRA_RESTARTABLE=name` and `PANEL_PROXY_EXTRA='|name'` in the environment of `compose up`.
 - `panel`: read-only rootfs, `cap_drop: ALL`, `no-new-privileges`, uid 10001, published only on `127.0.0.1:8790`.
-  Mounts: the engines file (rw, written in place), `app/var/panel` as state (presets, backups; git-ignored), `workspace` read-only.
+  Mounts: the engines file (rw, written in place), `app/var/panel` as state (presets, backups, `staged.json`, `history.jsonl`,
+  `audit.jsonl`; git-ignored), `workspace` read-only. A tokio task samples `/api/status` every 60 s into `history.jsonl`.
 
-## API (v0.1)
+## API (v0.1, unchanged)
 
 `GET /api/meta|status|engines|presets|paths|deliverables|features|knowledge`, `POST /api/services/{id}/restart`,
 `POST /api/engines/active-profile`, `POST /api/presets`, `POST /api/presets/{name}/apply`, `DELETE /api/presets/{name}`.
@@ -44,6 +48,24 @@ first start into `app/var/panel/panel.token` (git-ignored, mounted only into the
 `install-shortcut.ps1` puts it in the shortcut URL (`#t=<token>`); the UI moves it to `sessionStorage` and strips the fragment.
 A window opened without it can read but gets a clear "no write token" error on any action. To rotate: delete the file,
 restart the panel container, re-run `install-shortcut.ps1`. Errors are `{ok:false, code, message}`. Env var names appear in the panel; values never do.
+
+## API additions (v0.2)
+
+All GETs need only the Host rule; writes need the token as before. `registry/settings_inventory.json` is read on every request.
+
+| Route | Result |
+| --- | --- |
+| `GET /api/logs/{id}?tail=N&since=<unix s>` | `{id, lines:[{ts, stream, level, text}]}`. `id` is one of `dsagents-gateway-1`, `dsagents-orchestrator-1`, `dsa-panel-panel-1` (others 403). `tail` 1..2000 (default 300, out of range is 400). `level` is read from JSON lines (`level`/`levelname`/`severity`), else `level=x`, else an UPPERCASE level word near the line start, else `null`. Text is redacted before it leaves the panel: Telegram bot tokens, `sk-` keys, `Bearer ...`, `password=...`, JSON `password/api_key/token/secret` fields become `[redacted]`; lines are cut at 4000 chars. |
+| `GET /api/stats` | `{at, containers:[{id, name, cpu_pct, mem_bytes, mem_limit, net_rx, net_tx}]}` for running containers, cached 5 s. Uses `stream=false` without `one-shot`: with `one-shot` docker leaves `precpu_stats` zeroed and CPU % cannot be computed (it would always be null). A container whose stats call fails has null numbers and an `error` field. |
+| `GET /api/history?hours=H` | `{step_s:60, from, to, samples, skipped_lines, services:[{id, name, group, segments:[{from, to, state}]}]}`. `from`/`to` are unix seconds; `state` is `up`, `down` or `unknown`. Anything not covered by a sample (before the first, gaps over 1.5 steps, after the last) is `unknown`. `hours` 1..168, default 24. |
+| `GET /api/audit?limit=N` | `{entries:[{at, action, target, ok, message}], skipped_lines}`, newest first. One line in `audit.jsonl` for every POST/PUT/DELETE a panel route handled (service restart, profile switch, preset save/apply/delete, staged put/delete/clear), including refused ones (`ok:false`); requests the CSRF guard refused are not logged. The file is capped at about 1 MB (newest 1000 lines kept). |
+| `GET /api/settings` | The inventory (`areas`, `settings`, `commands`, `env_names`) with a `staged:{to,note,at}` on each staged setting and `staged_count`. |
+| `GET /api/telegram` | `{settings, commands, env_names, bot_container:{id, state, health, since}, note}`: settings of areas `telegram`, `intake`, `questions`, `gates`; env names that mention TELEGRAM/WEBAPP or are defined in the gateway's own code; the gateway container's state (`state:"unknown"` plus `error` when docker cannot be reached). |
+| `GET /api/staged`, `PUT /api/staged/{key}` `{to, note?}`, `DELETE /api/staged/{key}`, `DELETE /api/staged` | Staged desired values, `{changes:[{key, from, to, note, at}]}`. `key` must be a `stageable` or `planned` inventory setting (`read-only` is `not_stageable`, an unknown key is 404) and `to` must match the setting's type (switch bool, number/duration number, select one of `options`, text, path, list of strings, secret-name an env var NAME: a value with `:` or `-` is refused). Stored in `staged.json` (temp file + rename). Staged values are never applied to anything. |
+
+Presets accept an optional `"staged":[{key,to,note}]` (validated like `PUT`); applying such a preset replaces the staged list
+(`applied.staged` is the count). The history file is trimmed to 7 days at start and hourly; a torn last line is counted in
+`skipped_lines`, never silently dropped.
 
 ## What is locked, and why
 
@@ -77,7 +99,7 @@ needs the owner's decision.
 1. Pure rule first: extend `ALLOW` / `deny_reason` in `src/logic.rs` and add a unit test there (deny must still win).
 2. Add the handler and route in `src/main.rs`; mutating routes are covered by the CSRF guard automatically.
 3. Return the action in `actions` and drop `locked` for that service in `container_services` / `status`.
-4. If the action needs another Docker API call, enable exactly that env var on `dockerproxy` in `compose.panel.yaml`.
+4. If the action needs another Docker API call, add exactly that rule to `haproxy.cfg.template` (the stock env switches are not used).
 5. Flip the matching entry in `registry/features.json` from planned to active.
 
 ## Notes

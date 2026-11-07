@@ -470,7 +470,8 @@ function buildPalette() {
   };
   const render = () => {
     const q = input.value.trim().toLowerCase();
-    shown = cmds.map((c, i) => ({ c, s: score(c, q), i })).filter((x) => x.s > 0)
+    /* panel patch: a command with scoped:true (every inventory setting) is listed only once the reader types a query */
+    shown = cmds.map((c, i) => ({ c, s: score(c, q), i })).filter((x) => x.s > 0 && (q || !x.c.scoped))
       .sort((a, b) => (q ? b.s - a.s : 0) || a.i - b.i).map((x) => x.c);
     if (q) shown = shown.slice(0, 40);
     sel = Math.min(sel, Math.max(0, shown.length - 1));

@@ -3,6 +3,8 @@ import { api, ApiError } from "../api.js";
 import { status } from "../store.js";
 import { h, ic, toast } from "../util.js";
 import { pageHead, sec, load, btn, confirmDialog, problem } from "../kit.js";
+import { configPanel } from "../cfg.js";
+import { settingsDoc } from "../store.js";
 
 function binding(b) {
   if (!b) return h("td", { class: "cell-empty", text: "not set" });
@@ -11,8 +13,12 @@ function binding(b) {
 
 export function mount(root, ctx) {
   const host = h("div");
+  const cfgHost = h("div");
   root.append(h("div", { class: "view enter-stagger" },
-    pageHead("Station 03", "Models and engines", "Which provider and model each role uses, per profile. Roles read the active profile when the orchestrator starts."), host));
+    pageHead("Configure", "Models and engines", "Which provider and model each role uses, per profile. Roles read the active profile when the orchestrator starts. The switch below is a safe action; everything else is shown with its source and can be staged."), host,
+    sec("Settings", "Every model setting, by group", "Profiles, provider connections (variable names only), price table and call behaviour, read from the repo and ds_agents_engines.json.", cfgHost)));
+  let panel = null;
+  load(cfgHost, () => settingsDoc(), (d) => { panel = configPanel({ settings: d.settings, areas: ["models"], params: ctx.params }); return panel.node; }, { skeletonCount: 4 });
 
   function render(e) {
     const profiles = Object.keys(e.profiles || {});
@@ -83,5 +89,5 @@ export function mount(root, ctx) {
   }
 
   load(host, () => api.get("/api/engines"), render, { skeletonCount: 4 });
-  return () => {};
+  return () => { if (panel) panel.destroy(); };
 }

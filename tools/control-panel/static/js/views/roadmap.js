@@ -7,7 +7,7 @@ import { msProgress } from "./overview.js";
 export function mount(root) {
   const host = h("div");
   root.append(h("div", { class: "view enter-stagger" },
-    pageHead("Station 09", "Roadmap", "Every feature in the registry on its milestone. Done and live are real today; partial waits on a live check; planned is not built and shows disabled elsewhere."), host));
+    pageHead("Build", "Roadmap", "Every feature in the registry on its milestone. Done and live are real today; partial waits on a live check; planned is not built and shows disabled elsewhere."), host));
 
   function render(f) {
     const all = f.areas.flatMap((a) => a.items.map((i) => ({ ...i, area: a.title })));

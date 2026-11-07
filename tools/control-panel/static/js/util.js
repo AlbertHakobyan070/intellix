@@ -88,3 +88,34 @@ export function keepFocus(root, fn) {
 }
 
 export const toast = (msg, opts) => window.UI.toast(msg, opts);
+
+/* Time values from the API may be unix seconds (number), unix ms, or an ISO string. Returns epoch ms or NaN. */
+export function toMs(v) {
+  if (typeof v === "number") return v < 1e11 ? v * 1000 : v;
+  if (typeof v === "string") return /^\d+(\.\d+)?$/.test(v) ? toMs(Number(v)) : Date.parse(v);
+  return NaN;
+}
+
+export function fmtTimeMs(ms, withMs = false) {
+  if (!Number.isFinite(ms)) return "--:--:--";
+  const d = new Date(ms);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${withMs ? "." + String(d.getMilliseconds()).padStart(3, "0") : ""}`;
+}
+
+export function fmtDateMs(ms) {
+  if (!Number.isFinite(ms)) return "unknown";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function fmtDur(ms) {
+  if (!Number.isFinite(ms)) return "unknown";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+}
+
+export const agoMs = (ms) => (Number.isFinite(ms) ? ago(new Date(ms).toISOString()) : "unknown");
+export const nfmt = (n) => (typeof n === "number" && Number.isFinite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 4 }) : String(n));

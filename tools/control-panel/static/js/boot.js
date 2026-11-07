@@ -5,6 +5,7 @@
     var r = document.documentElement;
     r.dataset.motion = p.motion === false ? "off" : "on";
     r.dataset.density = p.density === "compact" ? "compact" : "comfortable";
+    r.dataset.font = p.font === "sm" || p.font === "lg" ? p.font : "md";
   } catch (e) {
     document.documentElement.dataset.motion = "on";
   }

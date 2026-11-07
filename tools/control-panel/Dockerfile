@@ -4,6 +4,7 @@ ENV CARGO_BUILD_JOBS=4
 WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY src src
+COPY registry registry
 # The build fails if a test fails.
 RUN cargo test --release
 RUN cargo build --release

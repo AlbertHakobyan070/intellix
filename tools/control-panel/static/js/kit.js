@@ -1,5 +1,5 @@
 /* kit.js: shared building blocks. Every screen uses these for its loading, empty, degraded and error states. */
-import { h, ic, toast } from "./util.js";
+import { h, ic, toast, toMs, fmtDateMs, fmtDur } from "./util.js";
 import { ApiError } from "./api.js";
 
 export function pageHead(kicker, title, lede, actions) {
@@ -123,6 +123,49 @@ export function confirmDialog({ kicker, title, body, confirmLabel, danger = fals
     dlg.showModal();
     ok.focus();
   });
+}
+
+/* Same rule the Overview and the rail badge share. */
+export function needsAttention(s) {
+  return ["down", "exited", "restarting", "unknown"].includes(s.state) || ["unhealthy", "starting"].includes(s.health);
+}
+
+/* Setting / command state chip: icon + WORD (never colour alone). state: live | read-only | stageable | planned */
+const CHIP = { live: ["zap", "Live"], "read-only": ["eye", "Read-only"], stageable: ["pencil", "Stageable"], planned: ["hourglass", "Planned"] };
+export function stateChip(state) {
+  const [icon, word] = CHIP[state] || ["circle-help", String(state)];
+  return h("span", { class: "schip", "data-st": CHIP[state] ? state : "planned" }, ic(icon), word);
+}
+
+/* A horizontal bar of up/down/unknown segments over [from,to] (any API time format). Down is hatched, unknown is dashed:
+   shape as well as colour. Returns {node, pct (availability over known time, or null), outages}. */
+export function uptimeBar(segments, from, to, name) {
+  const f = toMs(from), t = toMs(to), span = t - f;
+  const bar = h("div", { class: "upbar", role: "img" });
+  let up = 0, down = 0, unk = 0, outages = 0;
+  for (const s of segments || []) {
+    const a = Math.max(f, toMs(s.from)), b = Math.min(t, toMs(s.to));
+    if (!(b > a) || !(span > 0)) continue;
+    const d = b - a;
+    if (s.state === "up") up += d; else if (s.state === "down") { down += d; outages++; } else unk += d;
+    const seg = h("i", { "data-s": s.state === "up" || s.state === "down" ? s.state : "unknown", title: `${s.state}: ${fmtDateMs(a)} to ${fmtDateMs(b)} (${fmtDur(d)})` });
+    seg.style.setProperty("--w", `${(d / span) * 100}%`);
+    bar.append(seg);
+  }
+  const known = up + down;
+  const pct = known > 0 ? (up / known) * 100 : null;
+  bar.setAttribute("aria-label", `${name || "service"}: ${pct === null ? "no data" : `${pct.toFixed(2)} percent up`}, ${outages} outage${outages === 1 ? "" : "s"}, ${fmtDur(unk)} unknown`);
+  return { node: bar, pct, outages, up, down, unk };
+}
+
+export const fmtPct = (p) => (p === null ? "no data" : p >= 99.995 ? "100%" : `${p.toFixed(p >= 99 ? 2 : 1)}%`);
+
+/* Mini meter for CPU / memory. pct is clamped 0..100; the label carries the exact value. */
+export function meter(pct, label, name) {
+  const m = h("span", { class: "meter", role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(pct)), "aria-label": `${name} ${label}` }, h("i"));
+  m.firstElementChild.style.setProperty("--p", `${Math.max(1, Math.min(100, pct))}%`);
+  m.dataset.hot = pct >= 85 ? "1" : "";
+  return m;
 }
 
 /* Run a loader with skeleton -> content | problem. render(data) returns a Node. */

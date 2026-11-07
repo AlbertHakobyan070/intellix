@@ -1,9 +1,9 @@
 /* Knowledge: Noetrix (API + console health, safe info, warm-service restart), ARGUS, and the planned settings. */
 import { api } from "../api.js";
-import { status, cached } from "../store.js";
+import { status, settingsDoc } from "../store.js";
 import { h, ic } from "../util.js";
 import { pageHead, sec, load, problem, btn, healthStatus, copy } from "../kit.js";
-import { settingRow } from "./settingrow.js";
+import { configPanel } from "../cfg.js";
 import { restartService } from "./services.js";
 
 function infoRows(info) {
@@ -22,13 +22,14 @@ function urlLine(label, url) {
   return [h("dt", { text: label }), h("dd", null, url ? [url, " ", h("button", { type: "button", class: "ib", "aria-label": `Copy ${label}`, "data-tip": "Copy", onclick: () => copy(url, label) }, ic("copy"))] : "not configured")];
 }
 
-export function mount(root) {
+export function mount(root, ctx) {
   const host = h("div");
   const plannedHost = h("div");
+  let panel = null;
   root.append(h("div", { class: "view enter-stagger" },
-    pageHead("Station 04", "Knowledge", "Noetrix is the owner's vault and the knowledge spine; ARGUS is the cited web-research bot. Probes are GET-only from this panel."),
+    pageHead("Configure", "Knowledge", "Noetrix is the owner's vault and the knowledge spine; ARGUS is the cited web-research bot. Probes are GET-only from this panel."),
     host,
-    sec("Planned", "Knowledge settings still to come", "Disabled until M6 wires the router, the evidence model and the ARGUS client.", plannedHost)));
+    sec("Settings", "Knowledge settings, by group", "Vault, ARGUS and light web, each with its source. Variable names only; tokens stay in .env.", plannedHost)));
 
   function render(k) {
     const n = k.noetrix || {}, a = k.argus || {};
@@ -52,10 +53,6 @@ export function mount(root) {
   }
 
   load(host, () => api.get("/api/knowledge"), render, { skeletonCount: 2 });
-  cached("/api/features").then((f) => {
-    const area = f.areas.find((x) => x.id === "knowledge");
-    const items = (area ? area.items : []).filter((i) => i.setting);
-    plannedHost.replaceChildren(h("div", { class: "set-panel" }, items.map((i) => settingRow(i, "k"))));
-  }).catch((e) => plannedHost.replaceChildren(problem(e, { title: "Feature registry unavailable" })));
-  return () => {};
+  load(plannedHost, () => settingsDoc(), (d) => { panel = configPanel({ settings: d.settings, areas: ["knowledge"], params: ctx.params }); return panel.node; }, { skeletonCount: 3 });
+  return () => { if (panel) panel.destroy(); };
 }

@@ -35,10 +35,13 @@ backend dockerbackend
 
 frontend dockerfrontend
     bind ${BIND_CONFIG}
-    # read: ping, container list, container inspect
+    # read: ping, container list (State, Status, Labels)
     http-request allow if METH_GET { path,url_dec -m reg -i "^(/v[0-9.]+)?/_ping\$" }
     http-request allow if METH_GET { path,url_dec -m reg -i "^(/v[0-9.]+)?/containers/json\$" }
-    http-request allow if METH_GET { path,url_dec -m reg "^(/v[0-9.]+)?/containers/[A-Za-z0-9_.-]+/json\$" }
+    # NO per-container inspect: its Config.Env carries every secret (bot token, DB passwords, provider keys)
+    # read (v0.2): logs of exactly the bot's two containers and the panel itself; one-shot stats of any container (GET only)
+    http-request allow if METH_GET { path,url_dec -m reg "^(/v[0-9.]+)?/containers/(dsagents-gateway-1|dsagents-orchestrator-1|dsa-panel-panel-1)/logs\$" }
+    http-request allow if METH_GET { path,url_dec -m reg "^(/v[0-9.]+)?/containers/[A-Za-z0-9_.-]+/stats\$" }
     # write: restart of the allow-listed containers only (PANEL_RESTART_NAMES, e.g. a|b)
     http-request allow if METH_POST { path,url_dec -m reg "^(/v[0-9.]+)?/containers/(${PANEL_RESTART_NAMES})/restart\$" }
     http-request deny

@@ -5,7 +5,7 @@ name: dsa-panel
 services:
   # Narrow Docker API. The stock tecnativa rules (v0.5.0) cannot express "restart two containers only" (ALLOW_RESTARTS also
   # opens stop and kill; POST=1 + CONTAINERS=1 opens create/delete/archive), so haproxy.cfg.template replaces them with a
-  # strict allow-list: GET _ping, GET containers/json, GET containers/<name>/json, POST containers/<allow-listed>/restart.
+  # strict allow-list: GET _ping, GET containers/json, POST containers/<allow-listed>/restart.
   # Everything else is 403 at the proxy. Extra names (canary tests) need BOTH PANEL_EXTRA_RESTARTABLE=name (the panel's
   # list) and PANEL_PROXY_EXTRA='|name' (the proxy's list). The ':ro' on the socket does not restrict API calls.
   dockerproxy:
@@ -23,7 +23,7 @@ services:
       context: .
       args:
         GIT_COMMIT: ${GIT_COMMIT:-}
-    image: dsa-panel:0.1.0
+    image: dsa-panel:0.2.0
     restart: unless-stopped
     depends_on: [dockerproxy]
     ports:

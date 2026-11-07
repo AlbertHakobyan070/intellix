@@ -2,6 +2,8 @@
 import { api } from "../api.js";
 import { h, ic } from "../util.js";
 import { pageHead, sec, load, msTag, copy, empty } from "../kit.js";
+import { configPanel } from "../cfg.js";
+import { settingsDoc } from "../store.js";
 
 const EXISTS = { true: ["good", "exists"], false: ["critical", "missing"], null: ["idle", "not checkable"] };
 
@@ -11,14 +13,17 @@ function pline(label, path, what) {
     h("button", { type: "button", class: "ib", "aria-label": `Copy ${what} path`, "data-tip": "Copy path", onclick: () => copy(path, what) }, ic("copy")));
 }
 
-export function mount(root) {
+export function mount(root, ctx) {
   const host = h("div");
+  const cfgHost = h("div");
+  let panel = null;
   let data = null, list = null, q = "";
   const search = h("input", { type: "search", class: "input", placeholder: "Filter paths", "aria-label": "Filter paths" });
   search.addEventListener("input", () => { q = search.value.trim().toLowerCase(); paint(); });
   root.append(h("div", { class: "view enter-stagger" },
-    pageHead("Station 05", "Paths", "Host and container views of every location. Database rows store art:// URIs, never these paths; Docker volumes have no host path."),
-    h("div", { class: "filters" }, search), host));
+    pageHead("Configure", "Paths and storage", "Host and container views of every location. Database rows store art:// URIs, never these paths; Docker volumes have no host path."),
+    sec("Locations", "Every folder, volume, file and URL", null, h("div", { class: "filters" }, search), host),
+    sec("Settings", "Storage and observability settings", "Paths, volumes, Postgres, backups, logging, heartbeats and tracing, each with its source.", cfgHost)));
 
   function row(it) {
     const [es, el] = EXISTS[String(it.exists)] || EXISTS.null;
@@ -46,5 +51,6 @@ export function mount(root) {
   }
 
   load(host, () => api.get("/api/paths"), (d) => { data = d; list = h("div"); queueMicrotask(paint); return h("div", null, h("p", { class: "faint-s" }, "Home on the host: ", h("code", { text: d.home_host || "unknown" }), " ", d.home_host ? h("button", { type: "button", class: "ib", "aria-label": "Copy home path", onclick: () => copy(d.home_host, "Home path") }, ic("copy")) : null), list); });
-  return () => {};
+  load(cfgHost, () => settingsDoc(), (d) => { panel = configPanel({ settings: d.settings, areas: ["storage", "observability"], params: ctx.params }); return panel.node; }, { skeletonCount: 3 });
+  return () => { if (panel) panel.destroy(); };
 }

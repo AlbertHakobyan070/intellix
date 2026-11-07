@@ -1,6 +1,6 @@
 /* Presets: save the current engines profile, theme and UI options under a name; apply (with restart switch); delete. */
 import { api, ApiError } from "../api.js";
-import { status, prefs } from "../store.js";
+import { status, prefs, staged } from "../store.js";
 import { h, ic, toast, fmtDate } from "../util.js";
 import { pageHead, sec, load, empty, btn, confirmDialog, problem } from "../kit.js";
 
@@ -34,7 +34,7 @@ export function mount(root) {
   const formHost = h("div");
   let engines = null;
   root.append(h("div", { class: "view enter-stagger" },
-    pageHead("Station 08", "Presets", "A preset bundles an engines profile, a colour scheme and UI options. Applying one switches the profile on the server and sets the theme and UI here."),
+    pageHead("Panel", "Presets", "A preset bundles an engines profile, a colour scheme, UI options and, optionally, the staged changes. Applying one switches the profile on the server and sets the theme and UI here; staged changes only replace the staged list and are never applied to the stack."),
     sec("Save", "Save the current setup", null, formHost),
     sec("Library", "Saved presets", null, listHost)));
 
@@ -48,6 +48,7 @@ export function mount(root) {
       ...window.UI.themes.map((t) => h("option", { value: t.id, selected: t.id === window.UI.getTheme(), text: t.label })));
     const ui = h("input", { type: "checkbox", role: "switch", class: "switch", id: "pr-ui", checked: true });
     const note = h("input", { class: "input", id: "pr-note", maxlength: "200", placeholder: "Optional note" });
+    const stg = h("input", { type: "checkbox", role: "switch", class: "switch", id: "pr-staged", checked: staged.count > 0, disabled: staged.count === 0 });
     const save = btn("Save preset", { cls: "btn btn-a", icon: "bookmark", onclick: onSave });
     async function onSave() {
       const n = name.value.trim();
@@ -62,7 +63,8 @@ export function mount(root) {
       if (theme.value) body.theme = theme.value;
       if (ui.checked) body.ui = { motion: prefs.motion ? "on" : "off", density: prefs.density, refresh_s: prefs.refresh_s };
       if (note.value.trim()) body.note = note.value.trim();
-      if (!body.engines_profile && !body.theme && !body.ui) { err.textContent = "Include at least an engines profile, a theme or the UI options."; err.hidden = false; return; }
+      if (stg.checked && staged.count) body.staged = [...staged.map.values()].map((c) => ({ key: c.key, to: c.to, note: c.note || null }));
+      if (!body.engines_profile && !body.theme && !body.ui && !body.staged) { err.textContent = "Include at least an engines profile, a theme, the UI options or the staged changes."; err.hidden = false; return; }
       if (currentList && currentList.some((p) => p.name.toLowerCase() === n.toLowerCase())) {
         const r = await confirmDialog({ kicker: "Overwrite", title: `Replace preset "${n}"?`, body: h("p", { text: "A preset with this name exists. Saving replaces its contents." }), confirmLabel: "Replace", danger: true });
         if (!r.ok) return;
@@ -85,6 +87,8 @@ export function mount(root) {
         h("div", { class: "field" }, h("label", { for: "pr-theme", text: "Theme" }), theme),
         h("div", { class: "field" }, h("label", { class: "field-l", for: "pr-ui", text: "UI options" }),
           h("label", { class: "switch-row" }, ui, h("span", null, h("b", { text: "Include motion, density, refresh" }), h("small", { text: "Taken from the current settings." })))),
+        h("div", { class: "field" }, h("label", { class: "field-l", for: "pr-staged", text: "Staged changes" }),
+          h("label", { class: "switch-row" }, stg, h("span", null, h("b", { text: staged.count ? `Include the ${staged.count} staged change${staged.count === 1 ? "" : "s"}` : "Nothing is staged" }), h("small", { text: "Applying the preset later replaces the staged list. Never applied to the stack." })))),
         h("div", { class: "field full" }, h("label", { for: "pr-note", text: "Note" }), note)),
       h("div", { class: "btn-row" }, save)));
   }
@@ -99,6 +103,7 @@ export function mount(root) {
         h("dt", { text: "Engines" }), h("dd", { text: p.engines_profile || "not included" }),
         h("dt", { text: "Theme" }), h("dd", { text: p.theme || "not included" }),
         h("dt", { text: "UI" }), h("dd", { text: uiSummary(p.ui) }),
+        h("dt", { text: "Staged" }), h("dd", { text: p.staged && p.staged.length ? `${p.staged.length} change${p.staged.length === 1 ? "" : "s"}` : "not included" }),
         h("dt", { text: "Saved" }), h("dd", { text: fmtDate(p.created_at) })),
       p.note ? h("p", { class: "faint-s", text: p.note }) : null,
       h("div", { class: "btn-row" }, btn("Apply", { icon: "play", onclick: () => doApply(p) }), btn("Delete", { cls: "btn btn-danger", icon: "trash-2", onclick: () => doDelete(p) })))));
@@ -109,6 +114,7 @@ export function mount(root) {
     if (p.engines_profile) lines.push(["Engines profile", p.engines_profile]);
     if (p.theme) lines.push(["Theme", p.theme]);
     if (p.ui) lines.push(["UI options", uiSummary(p.ui)]);
+    if (p.staged) lines.push(["Staged list", `replaced by ${p.staged.length} change${p.staged.length === 1 ? "" : "s"} (not applied to the stack)`]);
     const body = h("div", null, h("p", { text: `Applying "${p.name}" will set:` }),
       h("dl", { class: "diff" }, lines.flatMap(([k, v]) => [h("i", { text: k }), h("span", { text: v })])));
     const r = await confirmDialog({
@@ -119,6 +125,7 @@ export function mount(root) {
     try {
       const res = await api.post(`/api/presets/${encodeURIComponent(p.name)}/apply`, { restart_orchestrator: !!r.values.restart_orchestrator });
       applyLocal(p);
+      if (p.staged) staged.load();
       toast(res.message || `Preset "${p.name}" applied`, { title: "Preset applied", kind: "cost", timeout: 7000 });
       status.refresh();
     } catch (e) {

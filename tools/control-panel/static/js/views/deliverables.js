@@ -6,7 +6,7 @@ import { pageHead, load, empty, copy } from "../kit.js";
 export function mount(root) {
   const host = h("div");
   root.append(h("div", { class: "view enter-stagger" },
-    pageHead("Station 06", "Deliverables", "Published results per project: reports, notebooks, figures and datasets that a run committed to the workspace."), host));
+    pageHead("Build", "Deliverables", "Published results per project: reports, notebooks, figures and datasets that a run committed to the workspace."), host));
 
   function render(d) {
     const projects = d.projects || [];

@@ -2,10 +2,11 @@
 import { api, ApiError } from "../api.js";
 import { status } from "../store.js";
 import { h, ic, ago, toast, keepFocus } from "../util.js";
-import { pageHead, problem, skeleton, stateEl, btn, confirmDialog, empty } from "../kit.js";
+import { pageHead, problem, skeleton, stateEl, btn, confirmDialog, empty, needsAttention } from "../kit.js";
 import { GROUPS } from "./overview.js";
 
 const restarting = new Set();
+const LOG_IDS = new Set(["dsagents-gateway-1", "dsagents-orchestrator-1", "dsa-panel-panel-1"]);
 
 export async function restartService(svc) {
   const warm = svc.id === "noetrix-console";
@@ -38,7 +39,7 @@ export function mount(root, ctx) {
   seg.addEventListener("change", (e) => { filter = e.detail.value; paint({ changed: new Set() }); });
 
   const view = h("div", { class: "view enter-stagger" },
-    pageHead("Station 02", "Services", "Containers come from the Docker proxy; Noetrix, ARGUS and the free proxy are probed over HTTP. Restart is offered only for the allow-listed, safe ones.",
+    pageHead("Operate", "Services", "Containers come from the Docker proxy; Noetrix, ARGUS and the free proxy are probed over HTTP. Restart is offered only for the allow-listed, safe ones.",
       btn("Refresh now", { icon: "refresh-cw", onclick: () => status.refresh() })),
     h("div", { class: "filters" }, seg),
     list);
@@ -49,14 +50,16 @@ export function mount(root, ctx) {
     const busy = restarting.has(s.id);
     return h("article", { class: `svc${changed ? " changed" : ""}`, "data-id": s.id },
       h("div", { class: "svc-name" }, ic(s.kind === "container" ? "box" : "globe"), h("b", { text: s.name, title: s.id })),
-      h("div", { class: "btn-row" }, stateEl(s), canRestart ? btn(busy ? "Restarting" : "Restart", { cls: "btn btn-s", icon: "rotate-ccw", fk: `restart:${s.id}`, disabled: busy, onclick: () => restartService(s) }) : null),
+      h("div", { class: "btn-row" }, stateEl(s),
+        LOG_IDS.has(s.id) ? h("a", { class: "btn btn-s btn-ghost", href: `#/logs?c=${encodeURIComponent(s.id)}`, "aria-label": `Open logs of ${s.name}` }, ic("terminal"), "Logs") : null,
+        canRestart ?btn(busy ? "Restarting" : "Restart", { cls: "btn btn-s", icon: "rotate-ccw", fk: `restart:${s.id}`, disabled: busy, onclick: () => restartService(s) }) : null),
       s.detail ? h("p", { class: "svc-detail", text: s.detail }) : null,
       h("div", { class: "svc-meta" },
         h("span", { text: s.kind }),
         s.image ? h("span", { text: s.image }) : null,
         s.project ? h("span", { text: `project ${s.project}` }) : null,
         s.since ? h("span", { text: `since ${ago(s.since)}` }) : null),
-      s.locked ? h("p", { class: "svc-lock" }, ic("lock"), h("span", null, h("b", { text: "Locked. " }), s.lock_reason || "Locked in v0.1.")) : null);
+      s.locked ? h("p", { class: "svc-lock" }, ic("lock"), h("span", null, h("b", { text: "Locked. " }), s.lock_reason || "Locked.")) : null);
   }
 
   function paint(info) {
@@ -71,7 +74,7 @@ export function mount(root, ctx) {
       let shown = 0;
       for (const [g, label] of GROUPS) {
         const items = d.services.filter((s) => (GROUPS.some(([k]) => k === s.group) ? s.group : "other") === g)
-          .filter((s) => filter === "all" || (filter === "locked" ? s.locked : ["down", "exited", "restarting", "unknown"].includes(s.state) || ["unhealthy", "starting"].includes(s.health)));
+          .filter((s) => filter === "all" || (filter === "locked" ? s.locked : needsAttention(s)));
         if (!items.length) continue;
         shown += items.length;
         out.push(h("div", { class: "group-title" }, h("b", { text: label }), `${items.length}`),
