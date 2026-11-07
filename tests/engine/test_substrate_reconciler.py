@@ -1,14 +1,13 @@
 """ReconcilerSubstrate beyond the contract suite (docs/contracts/M1.md §9.4): launch's schema check, the run lease, a run this
-instance never claimed, the attempt row start_step writes, the default worker name, and the parts left to M2-4 and M3-7."""
+instance never claimed, the attempt row start_step writes and the default worker name."""
 import os
 import socket
 
 import pytest
 
 from ds_agents.engine.substrate import Fenced, LeaseUnavailable, SchemaNotReady
-from ds_agents.engine.substrate_reconciler import ReconcilerSubstrate
-from ds_agents.plan.ir import GateDecision
-from tests.engine.support import GATE, PAYLOAD, STEP, STEP_KEY, MemoryBlobs, Thunk, ref, spec
+from ds_agents.engine.substrate_reconciler import REQUIRED_MIGRATIONS, ReconcilerSubstrate
+from tests.engine.support import STEP, STEP_KEY, MemoryBlobs, Thunk, ref, spec
 
 
 async def test_launch_refuses_a_database_without_the_m1_migrations(pg_empty_dsn):
@@ -16,9 +15,13 @@ async def test_launch_refuses_a_database_without_the_m1_migrations(pg_empty_dsn)
     try:
         with pytest.raises(SchemaNotReady) as err:
             await sub.launch()
-        assert err.value.missing == (1, 2, 3, 4, 5)
+        assert err.value.missing == REQUIRED_MIGRATIONS
     finally:
         await sub.close()
+
+
+def test_the_required_migrations_are_those_the_driver_and_the_gate_functions_stand_on():
+    assert REQUIRED_MIGRATIONS == (1, 2, 3, 4, 5, 15, 35, 36, 37)
 
 
 async def test_launch_names_the_missing_versions(rh):
@@ -72,11 +75,3 @@ async def test_the_journal_row_records_the_call(rh):
 def test_the_worker_defaults_to_worker_at_host_and_pid():
     sub = ReconcilerSubstrate("dbname=unused", blobs=MemoryBlobs())
     assert sub.worker == f"worker@{socket.gethostname()}:{os.getpid()}"
-
-
-async def test_cancel_reconcile_and_gates_are_left_to_m2_4_and_m3_7():
-    sub = ReconcilerSubstrate("dbname=unused", blobs=MemoryBlobs())      # M2b: cancel_step and reconcile are M2-4's now
-    with pytest.raises(NotImplementedError, match="^M3-7: "):
-        await sub.wait_gate(GATE, 60)
-    with pytest.raises(NotImplementedError, match="^M3-7: "):
-        await sub.signal_gate(GATE, GateDecision(gate_id=GATE, action="approve", decided_by="owner:1", payload_sha256=PAYLOAD))

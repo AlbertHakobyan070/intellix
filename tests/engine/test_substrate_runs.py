@@ -11,7 +11,6 @@ import json
 import logging
 import time
 from collections import Counter
-from contextlib import suppress
 
 import psycopg
 import pytest
@@ -20,7 +19,7 @@ from psycopg.types.json import Jsonb
 from ds_agents.budget.pg_ledger import PgLedger
 from ds_agents.db.pool import connect
 from ds_agents.engine import lifecycle
-from ds_agents.engine.actions import CancelAttempt, CompleteRun, StartStep
+from ds_agents.engine.actions import CompleteRun, StartStep
 from ds_agents.engine.program import StepResult
 from ds_agents.engine.substrate import CallSpec, Fenced, StepCancelled
 from ds_agents.engine.substrate_reconciler import (
@@ -36,164 +35,11 @@ from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import TgSend
 from ds_agents.plan.canonical import plan_digest, substrate_ref
 from ds_agents.plan.ir import PlanRevision
-from tests.engine.substrate_child import STEP_ID, TestProgram
-from tests.engine.support import STEP, STEP_KEY, MemoryBlobs, ReconcilerHarness, Thunk, ref, run_id, spec
+from tests.engine.substrate_child import STEP_ID, LedgerHooks, TestProgram
+from tests.engine.support import STEP, STEP_KEY, MemoryBlobs, ReconcilerHarness, Thunk, no_locks, ref, run_id, spec
+from tests.engine.support import Env as Env  # tests/agents/test_intake.py imports it from here
 
 # --- helpers ------------------------------------------------------------------------------------------------------------------
-
-class Died(Exception):
-    def __init__(self, code: int) -> None:
-        super().__init__(f"die({code})")
-        self.code = code
-
-
-class W:
-    """A started worker: its substrate, the Worker, the task running it and the exit codes `die` saw (`dead` is set by `die`,
-    so a test waits on it rather than on a deadline tuned to this PC)."""
-
-    def __init__(self, sub: ReconcilerSubstrate, worker: Worker, died: list[int], dead: asyncio.Event) -> None:
-        self.sub, self.worker, self.died, self.dead = sub, worker, died, dead
-        self.task: asyncio.Task | None = None
-
-
-class Env(ReconcilerHarness):
-    """A harness that also runs Workers and creates `created` runs; everything is stopped and closed at teardown."""
-
-    def __init__(self, dsn: str) -> None:
-        super().__init__(dsn)
-        self.workers: list[W] = []
-
-    async def worker(self, name: str, program, *, probe_s: float = 3600, claim_poll_s: float = 0.1, drive_poll_s: float = 0.5,
-                     retry_s: float = 0.1, start: bool = True) -> W:
-        sub = await self.instance(name)
-        died: list[int] = []
-        dead = asyncio.Event()
-
-        def die(code: int):
-            died.append(code)
-            dead.set()
-            raise Died(code)
-
-        worker = Worker(sub, program, ledger=PgLedger(), claim_poll_s=claim_poll_s, drive_poll_s=drive_poll_s, probe_s=probe_s,
-                        retry_s=retry_s, die=die)
-        w = W(sub, worker, died, dead)
-        self.workers.append(w)
-        if start:
-            await self.begin(w)
-        return w
-
-    @staticmethod
-    async def begin(w: W) -> None:
-        w.task = asyncio.create_task(w.worker.run(), name=f"worker {w.sub.worker}")
-        await asyncio.wait_for(w.worker.listening.wait(), 10)
-
-    async def run(self, n: int, status: str = "created", *, request: dict | None = None, drain: bool = False,
-                  notify: bool = True) -> str:
-        run = run_id(n)
-        await self.sql("INSERT INTO core.projects (id, title) VALUES ('demo', 'Demo') ON CONFLICT (id) DO NOTHING")
-        await self.sql("INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, "
-                       "engines_profile, drain_requested) VALUES (%s, 'demo', 'T2', %s, 'a run', %s, 'cli', 'cloud_ok', "
-                       "'test', %s)",
-                       (run, status, Jsonb(request or {}), drain))
-        if notify:
-            await self.sql("SELECT pg_notify('run_events', %s)", (run + ":1",))
-        return run
-
-    async def until(self, query: str, params: tuple, want, timeout: float = 20, what: str = "") -> list[tuple]:
-        """Poll `query` until its rows satisfy `want(rows)`; AssertionError after `timeout`. One connection for the whole wait: a
-        new one per poll exhausts Windows' client ports under a full suite (WSAEADDRINUSE)."""
-        deadline = time.monotonic() + timeout
-        async with await connect(self.dsn, autocommit=True) as conn:
-            while True:
-                cur = await conn.execute(query, params)
-                rows = await cur.fetchall() if cur.description else []
-                if want(rows):
-                    return rows
-                if time.monotonic() > deadline:
-                    raise AssertionError(f"timed out after {timeout}s waiting for {what or query}; last rows {rows}")
-                await asyncio.sleep(0.05)
-
-    async def status_is(self, run: str, status: str, timeout: float = 20) -> None:
-        await self.until("SELECT status FROM core.runs WHERE id = %s", (run,), lambda r: r[0][0] == status, timeout,
-                         f"{run} to be {status}")
-
-    async def event_kinds(self, run: str) -> list[str]:
-        return [k for k, _ in await self.events(run)]
-
-    async def count(self, run: str, kind: str) -> int:
-        return (await self.sql("SELECT count(*) FROM core.events WHERE run_id = %s AND kind = %s", (run, kind)))[0][0]
-
-    async def advisory(self) -> list[tuple]:
-        """(objsubid, classid, objid) of every granted advisory lock in this database."""
-        return await self.sql("SELECT objsubid, classid::bigint, objid::bigint FROM pg_locks "
-                              "WHERE locktype = 'advisory' AND granted AND database = "
-                              "(SELECT oid FROM pg_database WHERE datname = current_database())")
-
-    async def terminate(self, application_name: str, pid: int | None = None) -> int:
-        rows = await self.sql("SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE application_name = %s "
-                              "AND (%s::int IS NULL OR pid = %s)", (application_name, pid, pid))
-        return len(rows)
-
-    async def close(self) -> None:
-        for w in self.workers:
-            with suppress(Exception):
-                await w.worker.stop(1.0)
-            if w.task is not None:
-                with suppress(Exception, asyncio.CancelledError):
-                    await asyncio.wait_for(w.task, 10)
-        await super().close()
-
-
-async def no_locks(env: Env, timeout: float = 5) -> bool:
-    """True once no advisory lock is held: a closed session's locks go when its backend has exited, a moment later."""
-    deadline = time.monotonic() + timeout
-    while await env.advisory():
-        if time.monotonic() > deadline:
-            return False
-        await asyncio.sleep(0.05)
-    return True
-
-
-@pytest.fixture
-async def env(pg_dsn):
-    e = Env(pg_dsn)
-    try:
-        yield e
-    finally:
-        await e.close()
-
-
-@pytest.fixture
-async def rh(pg_dsn):
-    """The conftest's `rh`, as an Env (a reconciler harness with `sub` = worker-a, plus the lock and session helpers)."""
-    e = Env(pg_dsn)
-    await e.start()
-    try:
-        yield e
-    finally:
-        await e.close()
-
-
-class LedgerHooks:
-    """CallHooks that reserve one tool_call at issue, commit it at commit and release it on error."""
-
-    def __init__(self, ledger: PgLedger | None = None) -> None:
-        self.ledger = ledger or PgLedger()
-
-    async def on_issue(self, conn, spec, issue):
-        await self.ledger.reserve(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
-                                  estimate={"tool_calls": 1})
-
-    async def on_reissue(self, conn, spec, prior_issue, uncommitted):
-        await self.ledger.release(conn, call_key=spec.call_key, issue=prior_issue)
-
-    async def on_commit(self, conn, spec, issue, result):
-        await self.ledger.commit(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
-                                 actual={"tool_calls": 1})
-
-    async def on_error(self, conn, spec, issue, exc):
-        await self.ledger.release(conn, call_key=spec.call_key, issue=issue)
-
 
 class SlowProgram(TestProgram):
     """TestProgram whose calls reserve and commit a tool_call (so the tests can see a charge)."""
@@ -217,6 +63,10 @@ class SlowProgram(TestProgram):
             await enqueue_tg(conn, TgSend(chat_id=1, text=f"effect of {run}"), dedupe_key=f"{run}:effect", run_id=run)
 
         return StepResult("succeeded", finish=finish)
+
+
+class OddAction:
+    kind = "odd_action"
 
 
 def plan_for(run: str) -> PlanRevision:
@@ -970,7 +820,7 @@ async def test_d16_cancels_the_runs_other_live_attempts_with_reason_run_failed(e
     class OddLater(TestProgram):
         def schedule(self, run):
             if busy.is_set() and run.revision is not None:
-                return (CancelAttempt(step_id=STEP_ID, revision=1, attempt=1, reason="drained"),)
+                return (OddAction(),)
             return super().schedule(run)
 
     run = await env.run(1)
@@ -1032,14 +882,14 @@ async def test_a_paused_run_with_a_live_attempt_and_no_task_is_held_not_reclaime
 async def test_an_action_kind_the_driver_does_not_know_fails_the_run_with_internal_error(env):
     class Odd(TestProgram):
         def schedule(self, run):
-            return (CancelAttempt(step_id=STEP_ID, revision=1, attempt=1, reason="drained"),) if run.revision else ()
+            return (OddAction(),) if run.revision else ()
 
     run = await env.run(1)
     w = await env.worker("w-a", Odd())
     await env.status_is(run, "failed")
     (failed,) = await env.kinds(run, "run.failed")
     assert failed["reason"].startswith("internal_error:NotImplementedError")
-    assert "M3-7: cancel_attempt" in failed["reason"]
+    assert "odd_action" in failed["reason"]
     await env.until("SELECT 1", (), lambda r: w.worker.held == frozenset(), 5, "the failed run to be released")
 
 

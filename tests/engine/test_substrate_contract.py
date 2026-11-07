@@ -1,8 +1,7 @@
 """The RunSubstrate contract suite (docs/contracts/M1.md §9.5), cases 1-18.
 
-Each case runs against FakeSubstrate and against the reconciler skeleton (`pg`, on a database cloned from the migrated template).
-A case the skeleton cannot pass yet is xfail(strict=True, raises=NotImplementedError), so it fails loudly once M2-4 or M3-7
-implements it and the marker must go. Case 8 (the fence) and the fenced parts of cases 17 and 18 exist only on the reconciler;
+Each case runs against FakeSubstrate and against the reconciler (`pg`, on a database cloned from the migrated template). Case 8
+(the fence) and the fenced parts of cases 17 and 18 exist only on the reconciler;
 case 12 is about the CallSpec type and needs no substrate. Case 18 reads a new attempt's stored status on the reconciler; the fake
 shows it only through StepAlreadyLive (M1-D35). Unless a case says otherwise, the runs are `running`."""
 import asyncio
@@ -44,12 +43,6 @@ from tests.engine.support import (
 
 RECONCILER = pytest.param("reconciler", marks=pytest.mark.pg)
 BOTH = pytest.mark.parametrize("h", ["fake", RECONCILER], indirect=True)
-
-
-def xfail_on_reconciler(reason: str):
-    """Both implementations, the reconciler's case a strict xfail until the named work package implements it."""
-    xfail = pytest.mark.xfail(strict=True, raises=NotImplementedError, reason=reason)
-    return pytest.mark.parametrize("h", ["fake", pytest.param("reconciler", marks=[pytest.mark.pg, xfail])], indirect=True)
 
 
 def request_sha(request) -> str:
@@ -308,27 +301,35 @@ async def test_9_a_call_that_completes_after_its_attempt_was_cancelled_stays_rec
 # --- 10. gates ------------------------------------------------------------------------------------------------------------------
 
 
-@xfail_on_reconciler("M3-7 implements gates")
+@BOTH
 async def test_10_signal_gate_releases_wait_gate_with_the_decision(h):
-    h.open_gate(kind="approve_l2", default_action="reject", payload_sha256=PAYLOAD)
+    run = await h.new_run()
+    await h.open_gate(run, kind="approve_l2", default_action="reject", payload_sha256=PAYLOAD)
     waiting = asyncio.create_task(h.sub.wait_gate(GATE, 3600))
     await asyncio.sleep(0)
-    assert not waiting.done(), waiting.result()   # result() re-raises what ended the wait (the reconciler: M3-7)
+    assert not waiting.done(), waiting.result()   # result() re-raises what ended the wait
     decision = GateDecision(gate_id=GATE, action="approve", decided_by="owner:1", payload_sha256=PAYLOAD)
     await h.sub.signal_gate(GATE, decision)
     assert await waiting == decision
 
 
-@xfail_on_reconciler("M3-7 implements gates")
-@pytest.mark.parametrize(("default_action", "default_option", "action"), [
-    ("reject", None, "reject"), ("approve", None, "approve"), ("choose_default", "holm", "choose")])
-async def test_10_a_gate_that_times_out_returns_its_default(h, default_action, default_option, action):
-    h.open_gate(kind="method_choice", default_action=default_action, payload_sha256=PAYLOAD, default_option=default_option)
+@BOTH
+@pytest.mark.parametrize(("kind", "default_action", "default_option", "action"), [
+    ("method_choice", "reject", None, "reject"), ("review", "approve", None, "approve"),
+    ("method_choice", "choose_default", "holm", "choose")])
+async def test_10_a_gate_that_times_out_returns_its_default(h, kind, default_action, default_option, action):
+    run = await h.new_run()
+    await h.open_gate(run, kind=kind, default_action=default_action, payload_sha256=PAYLOAD, default_option=default_option)
     h.pass_time()
+    if h.kind == "reconciler":
+        await h.pass_deadline()                  # M3b §11.1: the row's deadline is the truth, wait_gate's argument is ignored
     decision = await h.sub.wait_gate(GATE, 3600)
     assert decision == GateDecision(gate_id=GATE, action=action, decided_by="timeout", payload_sha256=PAYLOAD,
                                     option=default_option)
-    assert h.slept == [3600]
+    if h.kind == "fake":
+        assert h.slept == [3600]
+    else:
+        assert await h.kinds(run, "gate.expired") == [{"gate_id": GATE, "gate_kind": kind, "action": action}]
 
 
 # --- 11. reconcile --------------------------------------------------------------------------------------------------------------

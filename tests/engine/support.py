@@ -3,20 +3,28 @@ store (M1-3 writes the real one in the same wave), and one harness per implement
 events, the attempts and the stored bodies the same way, so each contract case is written once.
 
 The reconciler harness reaches PostgreSQL only through the `pg_dsn` of the §3.3 fixtures (a database cloned from the migrated
-template for each test)."""
+template for each test). `Env` adds real `Worker`s, `created` runs, runs of a given plan and an owner's decisions and answers
+through the pump's handlers (docs/contracts/M3b.md §8.4, §9.2)."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import time
+from contextlib import suppress
 from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from ds_agents.budget.pg_ledger import PgLedger
 from ds_agents.db.pool import connect
+from ds_agents.engine import gates, questions
+from ds_agents.engine.commands import CommandRow, PumpContext
 from ds_agents.engine.substrate import CallSpec
 from ds_agents.engine.substrate_fake import FakeSubstrate
-from ds_agents.engine.substrate_reconciler import ReconcilerSubstrate
-from ds_agents.plan.canonical import substrate_ref
+from ds_agents.engine.substrate_reconciler import ReconcilerSubstrate, Worker
+from ds_agents.payloads import AnswerCommand, CommandResult, GateDecisionCommand
+from ds_agents.plan.canonical import plan_digest, substrate_ref
+from ds_agents.plan.ir import PlanRevision
 
 STEP = "stats.ab_test.profile"
 STEP_KEY = "5" * 64
@@ -173,7 +181,7 @@ class FakeHarness(Harness):
         rows = list(self.sub.journal.values())
         return [row.request for row in rows] + [row.response for row in rows if row.response is not None]
 
-    def open_gate(self, **kw: Any) -> None:
+    async def open_gate(self, run: str, **kw: Any) -> None:
         self.sub.open_gate(GATE, **kw)
 
     async def lose(self, task: asyncio.Task, run: str) -> None:
@@ -242,11 +250,24 @@ class ReconcilerHarness(Harness):
     def bodies(self) -> list[bytes]:
         return list(self.blobs.blobs.values())
 
-    def open_gate(self, **kw: Any) -> None:
-        pass                                            # gates on the substrate are M3-7's: wait_gate and signal_gate raise
+    async def open_gate(self, run: str, *, kind: str, default_action: str, payload_sha256: str,
+                        default_option: str | None = None) -> None:
+        """The gate row of contract case 10, its sha as given: a one-hour deadline, which `pass_deadline` moves into the past."""
+        body: dict[str, Any] = {"kind": kind}
+        if kind == "approve_l2":
+            body |= {"target": "t", "purpose": "p", "usd": 0.0}
+        elif kind == "method_choice":
+            body |= {"options": [{"id": "holm", "label": "holm"}, {"id": "bh", "label": "bh"}], "default_option": default_option}
+        payload = {"kind": kind, "title": "t", "prompt": "p", "run_id": run, "revision": 1, "step_id": STEP, "body": body}
+        await self.sql("INSERT INTO core.gates (id, run_id, revision, step_id, kind, payload, payload_sha256, default_action, "
+                       "deadline_at) VALUES (%s, %s, 1, %s, %s, %s, %s, %s, now() + interval '1 hour')",
+                       (GATE, run, STEP, kind, Jsonb(payload), payload_sha256, default_action))
 
     def pass_time(self) -> None:
-        pass
+        pass                                            # see pass_deadline: the reconciler's clock is the database's
+
+    async def pass_deadline(self) -> None:
+        await self.sql("UPDATE core.gates SET deadline_at = now() - interval '1 second' WHERE id = %s", (GATE,))
 
     async def terminate_leases(self) -> None:
         """End every session that holds a run lease in this database (pg_terminate_backend waits up to 10 s for each to exit,
@@ -267,3 +288,147 @@ class ReconcilerHarness(Harness):
     async def close(self) -> None:
         for sub in self.instances:
             await sub.close()
+
+
+class Died(Exception):
+    def __init__(self, code: int) -> None:
+        super().__init__(f"die({code})")
+        self.code = code
+
+
+class W:
+    """A started worker: its substrate, the Worker, the task running it and the exit codes `die` saw (`dead` is set by `die`,
+    so a test waits on it rather than on a deadline tuned to this PC)."""
+
+    def __init__(self, sub: ReconcilerSubstrate, worker: Worker, died: list[int], dead: asyncio.Event) -> None:
+        self.sub, self.worker, self.died, self.dead = sub, worker, died, dead
+        self.task: asyncio.Task | None = None
+
+
+class Env(ReconcilerHarness):
+    """A harness that also runs Workers and creates `created` runs; everything is stopped and closed at teardown."""
+
+    def __init__(self, dsn: str) -> None:
+        super().__init__(dsn)
+        self.workers: list[W] = []
+
+    async def worker(self, name: str, program, *, probe_s: float = 3600, claim_poll_s: float = 0.1, drive_poll_s: float = 0.5,
+                     retry_s: float = 0.1, start: bool = True, **more: Any) -> W:
+        sub = await self.instance(name)
+        died: list[int] = []
+        dead = asyncio.Event()
+
+        def die(code: int):
+            died.append(code)
+            dead.set()
+            raise Died(code)
+
+        worker = Worker(sub, program, ledger=PgLedger(), claim_poll_s=claim_poll_s, drive_poll_s=drive_poll_s, probe_s=probe_s,
+                        retry_s=retry_s, die=die, **more)
+        w = W(sub, worker, died, dead)
+        self.workers.append(w)
+        if start:
+            await self.begin(w)
+        return w
+
+    @staticmethod
+    async def begin(w: W) -> None:
+        w.task = asyncio.create_task(w.worker.run(), name=f"worker {w.sub.worker}")
+        await asyncio.wait_for(w.worker.listening.wait(), 10)
+
+    async def run(self, n: int, status: str = "created", *, request: dict | None = None, drain: bool = False,
+                  notify: bool = True) -> str:
+        run = run_id(n)
+        await self.sql("INSERT INTO core.projects (id, title) VALUES ('demo', 'Demo') ON CONFLICT (id) DO NOTHING")
+        await self.sql("INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, "
+                       "engines_profile, drain_requested) VALUES (%s, 'demo', 'T2', %s, 'a run', %s, 'cli', 'cloud_ok', "
+                       "'test', %s)",
+                       (run, status, Jsonb(request or {}), drain))
+        if notify:
+            await self.sql("SELECT pg_notify('run_events', %s)", (run + ":1",))
+        return run
+
+    async def until(self, query: str, params: tuple, want, timeout: float = 20, what: str = "", *,
+                    poll_s: float = 0.05) -> list[tuple]:
+        """Poll `query` until its rows satisfy `want(rows)`; AssertionError after `timeout`. One connection for the whole wait: a
+        new one per poll exhausts Windows' client ports under a full suite (WSAEADDRINUSE)."""
+        deadline = time.monotonic() + timeout
+        async with await connect(self.dsn, autocommit=True) as conn:
+            while True:
+                cur = await conn.execute(query, params)
+                rows = await cur.fetchall() if cur.description else []
+                if want(rows):
+                    return rows
+                if time.monotonic() > deadline:
+                    raise AssertionError(f"timed out after {timeout}s waiting for {what or query}; last rows {rows}")
+                await asyncio.sleep(poll_s)
+
+    async def status_is(self, run: str, status: str, timeout: float = 20) -> None:
+        await self.until("SELECT status FROM core.runs WHERE id = %s", (run,), lambda r: r[0][0] == status, timeout,
+                         f"{run} to be {status}")
+
+    async def event_kinds(self, run: str) -> list[str]:
+        return [k for k, _ in await self.events(run)]
+
+    async def count(self, run: str, kind: str) -> int:
+        return (await self.sql("SELECT count(*) FROM core.events WHERE run_id = %s AND kind = %s", (run, kind)))[0][0]
+
+    async def advisory(self) -> list[tuple]:
+        """(objsubid, classid, objid) of every granted advisory lock in this database."""
+        return await self.sql("SELECT objsubid, classid::bigint, objid::bigint FROM pg_locks "
+                              "WHERE locktype = 'advisory' AND granted AND database = "
+                              "(SELECT oid FROM pg_database WHERE datname = current_database())")
+
+    async def terminate(self, application_name: str, pid: int | None = None) -> int:
+        rows = await self.sql("SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE application_name = %s "
+                              "AND (%s::int IS NULL OR pid = %s)", (application_name, pid, pid))
+        return len(rows)
+
+    async def plan_run(self, n: int, plan_of, *, request: dict | None = None, notify: bool = True) -> tuple[str, PlanRevision]:
+        """A `running` run with `plan_of(run_id)` approved as revision 1, as a compiled plan gets there."""
+        run = await self.run(n, "running", request=request, notify=False)
+        plan = plan_of(run)
+        await self.sql("INSERT INTO core.plan_revisions (run_id, revision, digest, ir, reason, status, approved_by) "
+                       "VALUES (%s, 1, %s, %s, %s, 'approved', 'owner:1')",
+                       (run, plan_digest(plan), Jsonb(plan.model_dump(mode="json")), plan.reason))
+        await self.sql("UPDATE core.runs SET current_revision = 1 WHERE id = %s", (run,))
+        if notify:
+            await self.sql("SELECT pg_notify('run_events', %s)", (run + ":1",))
+        return run, plan
+
+    async def decide(self, gate_id: str, action: str = "approve", *, option: str | None = None, feedback: str | None = None,
+                     actor: str = "telegram:1") -> CommandResult:
+        """The owner's decision, through the pump's handler in a transaction of its own (M3b-D21)."""
+        ((sha,),) = await self.sql("SELECT payload_sha256 FROM core.gates WHERE id = %s", (gate_id,))
+        cmd = GateDecisionCommand(gate_id=gate_id, action=action, payload_sha256=sha, option=option, feedback=feedback)
+        row = CommandRow(0, "gate_decision", None, cmd.model_dump(mode="json"), actor, None, 0)
+        async with await connect(self.dsn) as conn, conn.transaction():
+            applied = await gates.handle_gate_decision(PumpContext(self.dsn, None, str), conn, row)
+        return applied.result
+
+    async def answer(self, batch: str, *, question_id: str | None = None, option: str | None = None, values: dict | None = None,
+                     use_defaults: bool = False) -> CommandResult:
+        cmd = AnswerCommand(batch_id=batch, question_id=question_id, option=option, values=values, use_defaults=use_defaults)
+        row = CommandRow(0, "answer", None, cmd.model_dump(mode="json"), "telegram:1", None, 0)
+        async with await connect(self.dsn) as conn, conn.transaction():
+            applied = await questions.handle_answer(PumpContext(self.dsn, None, str), conn, row)
+        return applied.result
+
+    async def close(self) -> None:
+        for w in self.workers:
+            with suppress(Exception):
+                await w.worker.stop(1.0)
+            if w.task is not None:
+                with suppress(Exception, asyncio.CancelledError):
+                    await asyncio.wait_for(w.task, 10)
+        await super().close()
+
+
+async def no_locks(env: Env, timeout: float = 5) -> bool:
+    """True once no advisory lock is held: a closed session's locks go when its backend has exited, a moment later."""
+    deadline = time.monotonic() + timeout
+    while await env.advisory():
+        if time.monotonic() > deadline:
+            return False
+        await asyncio.sleep(0.05)
+    return True
