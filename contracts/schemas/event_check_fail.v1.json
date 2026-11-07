@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "check_id": {
+      "title": "Check Id",
+      "type": "string"
+    },
+    "detail": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Detail",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "check_id"
+  ],
+  "title": "CheckEvent",
+  "type": "object"
+}

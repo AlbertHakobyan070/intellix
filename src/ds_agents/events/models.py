@@ -14,19 +14,25 @@ Contract:
 - M2b (docs/contracts/M2b.md §4) adds the kinds it first emits: ``step.queued``, ``step.slot_acquired``, ``run.claimed``,
   ``step.completed`` / ``step.failed`` / ``step.cancelled`` (one ``StepEnded``), ``run.planned``, ``run.classified`` (M3a's
   ``Classification``) and ``service.degraded``; ``RunFenced.at`` gains ``load``, ``slot``, ``step_status`` and ``run_status``.
+- M3b (docs/contracts/M3b.md §3) adds the gate, question, tool, check, budget, security, step and plan-revision kinds it first
+  emits, wave 2's included; ``StepQueued.reason`` gains ``prior_task`` and ``RunFenced.at`` gains ``gate``, ``question``,
+  ``outbox`` and ``plan``.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from ds_agents.engine.state import Failure
 from ds_agents.plan.ir import (
     ALIAS,
+    DECIDED_BY,
     ArtifactKind,
     Frozen,
+    GateIdStr,
+    GateKind,
     Json,
     NameStr,
     NonNegFloat,
@@ -34,13 +40,17 @@ from ds_agents.plan.ir import (
     PosInt,
     ResourceClass,
     Sha256Str,
+    SideEffect,
+    ToolNameStr,
 )
 from ds_agents.plan.selection import Classification
 
 __all__ = [
-    "EVENT_MODELS", "ArtifactRegistered", "AttemptError", "BudgetReserved", "BudgetWarning80", "CallReissuedUncommitted",
-    "LlmCall", "OutputEntry", "RunClaimed", "RunFenced", "RunPlanned", "ServiceDegraded", "StepEnded", "StepQueued",
-    "StepSlotAcquired", "StepStarted"]
+    "EVENT_MODELS", "ArtifactRegistered", "AttemptError", "BudgetExhausted", "BudgetReserved", "BudgetWarning80",
+    "CallReissuedUncommitted", "CheckEvent", "GateCancelled", "GateDecided", "GateExpired", "GateOpened", "InjectionSuspect",
+    "LlmCall", "OutputEntry", "PlanRevisionEvent", "QuestionAsked", "QuestionSettled", "RunClaimed", "RunFenced", "RunPlanned",
+    "ServiceDegraded", "StepContinued", "StepDegraded", "StepEnded", "StepQueued", "StepQuotaWait", "StepReadyEvent",
+    "StepRetry", "StepSkipped", "StepSlotAcquired", "StepStarted", "ToolCalled", "ToolRefusedEvent", "ToolResulted"]
 
 AliasStr = Annotated[str, Field(pattern=ALIAS)]
 DecimalStr = Annotated[str, Field(pattern=r"^[0-9]+(?:\.[0-9]+)?$")]          # a fixed-point quantity, never 1E-8
@@ -83,7 +93,8 @@ class RunFenced(Frozen):
     epoch: NonNegInt | None
     current_epoch: NonNegInt
     worker: Annotated[str, Field(min_length=1)]
-    at: Literal["start_step", "issue", "commit", "error", "load", "slot", "step_status", "run_status"]   # M2b adds the last four
+    at: Literal["start_step", "issue", "commit", "error", "load", "slot", "step_status", "run_status",
+        "gate", "question", "outbox", "plan"]   # M2b adds load..run_status, M3b the last four
     call_key: Sha256Str | None
 
 
@@ -132,7 +143,7 @@ class StepQueued(Frozen):            # step.queued (ADR-0008 §1.2); the prototy
     revision: PosInt
     attempt: PosInt
     resource: ResourceClass
-    reason: Literal["max_parallel_steps", "per_class", "global_slot"]   # M2-4 appends only global_slot
+    reason: Literal["max_parallel_steps", "per_class", "global_slot", "prior_task"]   # M3b-D30 adds prior_task
 
 
 class StepSlotAcquired(Frozen):      # step.slot_acquired
@@ -179,6 +190,157 @@ class ServiceDegraded(Frozen):       # service.degraded (a run event)
     reason: Annotated[str, Field(max_length=300)]
 
 
+# --- M3b (docs/contracts/M3b.md §3) ---------------------------------------------------------------------------------------------
+
+
+class GateOpened(Frozen):            # gate.opened
+    gate_id: GateIdStr
+    gate_kind: GateKind
+    revision: PosInt
+    owner_attempt: PosInt | None
+    payload_sha256: Sha256Str
+    default_action: Literal["approve", "reject", "choose_default"]
+    deadline_at: AwareDatetime | None
+
+
+class GateDecided(Frozen):           # gate.decided
+    gate_id: GateIdStr
+    gate_kind: GateKind
+    action: Literal["approve", "edit", "reject", "choose"]
+    decided_by: Annotated[str, Field(pattern=DECIDED_BY)]
+    payload_sha256: Sha256Str
+    option: str | None = None
+    feedback: Annotated[str, Field(max_length=500)] | None = None
+
+
+class GateExpired(Frozen):           # gate.expired; a gate.decided with decided_by "timeout" follows in the same transaction
+    gate_id: GateIdStr
+    gate_kind: GateKind
+    action: Literal["approve", "reject", "choose"]
+
+
+class GateCancelled(Frozen):         # gate.cancelled
+    gate_id: GateIdStr
+    gate_kind: GateKind
+    reason: Annotated[str, Field(max_length=140)]
+
+
+class QuestionAsked(Frozen):         # question.asked
+    question_id: str
+    batch_id: str
+    owner_attempt: PosInt | None
+    default_option: str | None
+    deadline_at: AwareDatetime | None
+
+
+class QuestionSettled(Frozen):       # question.answered, question.defaulted, question.cancelled
+    question_id: str
+    batch_id: str
+    option: str | None = None
+    answered_by: str | None = None   # answered only
+    reason: Annotated[str, Field(max_length=140)] | None = None   # cancelled only
+
+
+class ToolCalled(Frozen):            # tool.call, at issue 1
+    revision: PosInt
+    attempt: PosInt
+    call_seq: PosInt
+    tool: ToolNameStr
+    level: SideEffect
+    args_sha256: Sha256Str
+
+
+class ToolResulted(Frozen):          # tool.result
+    revision: PosInt
+    attempt: PosInt
+    call_seq: PosInt
+    tool: ToolNameStr
+    status: Literal["ok", "error"]
+    output_sha256: Sha256Str | None  # the full output in the CAS
+    digested: bool = False
+
+
+class ToolRefusedEvent(Frozen):      # tool.refused, level warn
+    revision: PosInt
+    attempt: PosInt
+    call_seq: PosInt
+    tool: Annotated[str, Field(max_length=128)]   # as the model wrote it; it may not be a valid tool name
+    code: Literal["unknown_tool", "not_implemented", "not_granted", "level_above_grant", "level_above_step",
+                  "local_only", "bad_args", "egress_filter_missing"]
+    message: Annotated[str, Field(max_length=300)]
+
+
+class StepContinued(Frozen):         # step.continued; level warn for turn_not_replayable, else info
+    revision: PosInt
+    attempt: PosInt
+    conversation: PosInt             # 2 for the first continuation
+    reason: Literal["context_budget", "turn_not_replayable", "repair"]
+
+
+class StepQuotaWait(Frozen):         # step.quota_wait, level warn
+    revision: PosInt
+    attempt: PosInt
+    call_seq: PosInt
+    role: str
+    retry_in_s: PosInt
+
+
+class BudgetExhausted(Frozen):       # budget.exhausted
+    revision: PosInt
+    attempt: PosInt
+    kind: Literal["llm_usd", "tokens", "wall_s", "tool_calls", "sandbox_seconds", "llm_calls"]
+    used: NonNegFloat
+    cap: NonNegFloat
+
+
+class CheckEvent(Frozen):            # check.pass, check.warn, check.fail
+    revision: PosInt
+    attempt: PosInt
+    check_id: str
+    detail: Annotated[str, Field(max_length=300)] = ""
+
+
+class InjectionSuspect(Frozen):      # security.injection_suspect, level warn
+    revision: PosInt
+    attempt: PosInt
+    call_seq: PosInt
+    tool: ToolNameStr
+    sha256: Sha256Str
+    pattern: NameStr
+
+
+class StepReadyEvent(Frozen):        # step.ready
+    revision: PosInt
+    attempt: PosInt
+
+
+class StepRetry(Frozen):             # step.retry
+    revision: PosInt
+    attempt: PosInt
+    previous_attempt: PosInt
+    failure: Failure
+
+
+class StepSkipped(Frozen):           # step.skipped
+    revision: PosInt
+    attempt: PosInt
+    reason: str
+
+
+class StepDegraded(Frozen):          # step.degraded
+    revision: PosInt
+    attempt: PosInt
+    degradation: NameStr
+    outputs: tuple[OutputEntry, ...] = ()
+
+
+class PlanRevisionEvent(Frozen):     # plan.revision_proposed, plan.revision_applied, plan.locked
+    revision: PosInt
+    digest: Sha256Str
+    parent_revision: PosInt | None = None
+    reason: str = ""
+
+
 EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "artifact.registered": ArtifactRegistered,
     "budget.reserved": BudgetReserved,
@@ -196,4 +358,29 @@ EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "run.planned": RunPlanned,
     "run.classified": Classification,
     "service.degraded": ServiceDegraded,
+    "gate.opened": GateOpened,
+    "gate.decided": GateDecided,
+    "gate.expired": GateExpired,
+    "gate.cancelled": GateCancelled,
+    "question.asked": QuestionAsked,
+    "question.answered": QuestionSettled,
+    "question.defaulted": QuestionSettled,
+    "question.cancelled": QuestionSettled,
+    "tool.call": ToolCalled,
+    "tool.result": ToolResulted,
+    "tool.refused": ToolRefusedEvent,
+    "step.continued": StepContinued,
+    "step.quota_wait": StepQuotaWait,
+    "budget.exhausted": BudgetExhausted,
+    "check.pass": CheckEvent,
+    "check.warn": CheckEvent,
+    "check.fail": CheckEvent,
+    "security.injection_suspect": InjectionSuspect,
+    "step.ready": StepReadyEvent,
+    "step.retry": StepRetry,
+    "step.skipped": StepSkipped,
+    "step.degraded": StepDegraded,
+    "plan.revision_proposed": PlanRevisionEvent,
+    "plan.revision_applied": PlanRevisionEvent,
+    "plan.locked": PlanRevisionEvent,
 }

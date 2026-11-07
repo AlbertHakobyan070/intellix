@@ -19,9 +19,10 @@ from pydantic import Field, model_validator
 from ds_agents.plan.ir import Frozen, GateIdStr, Json, ProjectIdStr, RunIdStr, Sha256Str, Tier
 
 __all__ = [
-    "RUN_GLYPH", "RUN_LABEL", "STALE_AFTER_S", "TG_LIMIT", "Button", "Cancel", "CommandPayload", "CommandResult", "Continue",
-    "HeartbeatDetail", "Ingest", "ProbeResult", "RunCreatedData", "RunRequest", "RunStatusData", "StartRun", "TgEdit", "TgRef",
-    "TgSend", "TgTarget", "Tier", "Track", "cut_chars", "fmt_duration", "fmt_usd", "short_ref", "tg_cut", "tg_len"]
+    "RUN_GLYPH", "RUN_LABEL", "STALE_AFTER_S", "TG_LIMIT", "AnswerCommand", "Button", "Cancel", "CommandPayload", "CommandResult",
+    "Continue", "GateDecisionCommand", "HeartbeatDetail", "Ingest", "ProbeResult", "RunCreatedData", "RunRequest",
+    "RunStatusData", "StartRun", "TgEdit", "TgRef", "TgSend", "TgTarget", "Tier", "Track", "cut_chars", "fmt_duration", "fmt_usd",
+    "short_ref", "tg_cut", "tg_len"]
 
 TG_LIMIT = 4096
 STALE_AFTER_S = 45                                      # §10.2
@@ -223,6 +224,23 @@ class Continue(CommandPayload):            # command_continue.v1.json
     run_ref: str | None = None
 
 
+class GateDecisionCommand(CommandPayload):  # command_gate_decision.v1.json (M3b §3)
+    gate_id: GateIdStr
+    action: Literal["approve", "edit", "reject", "choose"]
+    payload_sha256: Sha256Str
+    changes: dict[str, Json] | None = None      # edit only
+    feedback: Annotated[str, Field(max_length=500)] | None = None
+    option: str | None = None                   # choose only
+
+
+class AnswerCommand(CommandPayload):       # command_answer.v1.json (M3b §3)
+    batch_id: str
+    question_id: str | None = None              # None with use_defaults, or with values spanning the batch
+    option: str | None = None
+    values: dict[str, Json] | None = None       # a reply's name=value lines: the batch's question fields
+    use_defaults: bool = False                  # exactly one of option, values, use_defaults
+
+
 class Ingest(CommandPayload):              # command_ingest.v1.json
     inbox_path: str = Field(pattern=INBOX_PATH)
     file_name: str
@@ -236,7 +254,8 @@ class Ingest(CommandPayload):              # command_ingest.v1.json
 
 class CommandResult(Frozen):               # command_result.v1.json (core.commands.result)
     ok: bool
-    code: Literal["applied", "already", "not_found", "ambiguous", "invalid_state", "invalid_payload", "internal_error"]
+    code: Literal["applied", "already", "not_found", "ambiguous", "invalid_state", "invalid_payload", "internal_error",
+                  "conflict"]                      # conflict: M3b-D20
     message: str = Field(max_length=500)
     run_id: RunIdStr | None = None
     candidates: tuple[RunIdStr, ...] = Field(default=(), max_length=5)

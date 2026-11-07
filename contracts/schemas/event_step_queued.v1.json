@@ -10,7 +10,8 @@
       "enum": [
         "max_parallel_steps",
         "per_class",
-        "global_slot"
+        "global_slot",
+        "prior_task"
       ],
       "title": "Reason",
       "type": "string"

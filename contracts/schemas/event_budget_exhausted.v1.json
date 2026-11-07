@@ -1,0 +1,46 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "cap": {
+      "minimum": 0,
+      "title": "Cap",
+      "type": "number"
+    },
+    "kind": {
+      "enum": [
+        "llm_usd",
+        "tokens",
+        "wall_s",
+        "tool_calls",
+        "sandbox_seconds",
+        "llm_calls"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "used": {
+      "minimum": 0,
+      "title": "Used",
+      "type": "number"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "kind",
+    "used",
+    "cap"
+  ],
+  "title": "BudgetExhausted",
+  "type": "object"
+}

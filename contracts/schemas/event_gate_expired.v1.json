@@ -1,0 +1,42 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "approve",
+        "reject",
+        "choose"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "gate_id": {
+      "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Gate Id",
+      "type": "string"
+    },
+    "gate_kind": {
+      "enum": [
+        "plan",
+        "report",
+        "phase",
+        "approve_l2",
+        "approve_l3",
+        "confirm_l4",
+        "review",
+        "deviation",
+        "method_choice",
+        "argus_plan"
+      ],
+      "title": "Gate Kind",
+      "type": "string"
+    }
+  },
+  "required": [
+    "gate_id",
+    "gate_kind",
+    "action"
+  ],
+  "title": "GateExpired",
+  "type": "object"
+}

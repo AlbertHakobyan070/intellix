@@ -8,6 +8,8 @@ Contract:
 - A `StepResult.finish` runs inside the driver's fenced finish transaction, after `step.<end>` was appended (its seq is the int):
   everything an attempt writes besides its calls goes there (M2b-D14). A `StepResult(status="cancelled")` is finished like
   `cancel_step`, with `step.cancelled` and its error.
+- M3b (docs/contracts/M3b.md section 4) adds the seam types `GateRequest`, `QuestionItem`, `QuestionBatch`, `QuestionAnswer`
+  and `ExternalWrite`, and four `StepContext` methods: `gate`, `questions`, `external_write` and `call_seconds`.
 - M2-5's T0 `IntakeProgram` (`agents/intake.py`) is the first program; M3-7 swaps it for `schedule()` over `RunState`.
 """
 from __future__ import annotations
@@ -23,11 +25,13 @@ if TYPE_CHECKING:
     from ds_agents.artifacts.cas import BlobStore
     from ds_agents.budget.pg_ledger import PgLedger
     from ds_agents.engine.actions import Action
+    from ds_agents.engine.gates import GatePayload
     from ds_agents.engine.substrate import CallHooks, CallSpec
     from ds_agents.events.models import AttemptError, OutputEntry
-    from ds_agents.plan.ir import Json, PlanRevision, ResourceClass, Step
+    from ds_agents.plan.ir import GateDecision, GateKind, Json, PlanRevision, ResourceClass, Step
 
-__all__ = ["AttemptRow", "Bootstrap", "RunProgram", "RunSnapshot", "StepContext", "StepResult"]
+__all__ = ["AttemptRow", "Bootstrap", "ExternalWrite", "GateRequest", "QuestionAnswer", "QuestionBatch", "QuestionItem",
+           "RunProgram", "RunSnapshot", "StepContext", "StepResult"]
 
 
 @dataclass(frozen=True)
@@ -81,6 +85,48 @@ class StepResult:
         # runs inside the driver's fenced finish transaction, after step.<end> was appended (its seq is the int)
 
 
+@dataclass(frozen=True)
+class GateRequest:                      # an in-step gate, or a gate-kind step's ask
+    gate_id: str                        # M3b section 8.1
+    gate_kind: GateKind
+    payload: GatePayload                # engine/gates.py
+    default_action: Literal["approve", "reject", "choose_default"]
+    timeout_s: int | None               # None: no deadline
+
+
+@dataclass(frozen=True)
+class QuestionItem:
+    question_id: str
+    text: str
+    options: tuple[str, ...] = ()       # empty: free text, by a reply to the card
+    default_option: str | None = None
+    consequence: str = ""
+
+
+@dataclass(frozen=True)
+class QuestionBatch:
+    batch_id: str
+    items: tuple[QuestionItem, ...]     # 1 or more
+    timeout_s: int                      # setting questions.timeout_s, or the ask's
+
+
+@dataclass(frozen=True)
+class QuestionAnswer:
+    question_id: str
+    status: Literal["answered", "defaulted"]
+    option: str | None
+    value: Json = None
+
+
+@dataclass(frozen=True)
+class ExternalWrite:                    # L3 or L4; never through durable_call
+    call_key: str                       # the slot's CallSpec.call_key: the dedupe_key of the row it inserts, or of its copy
+    kind: str                           # the outbox kind (publish, sql.write, ...)
+    side_effect: Literal["L3", "L4"]
+    gate_id: str                        # L3: the before-gate; L4: the in-step confirm_l4 (outbox_l3_needs_gate)
+    payload: Json
+
+
 class StepContext(Protocol):
     run: RunSnapshot                     # as loaded when the task started
     plan: PlanRevision                   # the attempt's own revision
@@ -96,6 +142,10 @@ class StepContext(Protocol):
     async def pause_quota(self, detail: str) -> None: ...   # fenced: running -> paused_quota + problem card (M2b-D15)
     async def resume_quota(self) -> None: ...               # fenced: paused_quota -> running, run.resumed "quota_returned"
     async def wait_run(self, timeout_s: float) -> str: ...  # the run's status at the next re-read after a change, or at timeout
+    async def gate(self, request: GateRequest) -> GateDecision: ...                  # M3b section 4, steps 1-5
+    async def questions(self, batch: QuestionBatch) -> tuple[QuestionAnswer, ...]: ...
+    async def external_write(self, write: ExternalWrite) -> Json: ...                # L3/L4 through the outbox, at most once
+    async def call_seconds(self, before_call_seq: int) -> float: ...   # journal time of earlier calls
 
 
 class RunProgram(Protocol):

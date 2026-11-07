@@ -10,7 +10,11 @@
         "load",
         "slot",
         "step_status",
-        "run_status"
+        "run_status",
+        "gate",
+        "question",
+        "outbox",
+        "plan"
       ],
       "title": "At",
       "type": "string"

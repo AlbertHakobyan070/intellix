@@ -1,0 +1,54 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "call_seq": {
+      "minimum": 1,
+      "title": "Call Seq",
+      "type": "integer"
+    },
+    "code": {
+      "enum": [
+        "unknown_tool",
+        "not_implemented",
+        "not_granted",
+        "level_above_grant",
+        "level_above_step",
+        "local_only",
+        "bad_args",
+        "egress_filter_missing"
+      ],
+      "title": "Code",
+      "type": "string"
+    },
+    "message": {
+      "maxLength": 300,
+      "title": "Message",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "tool": {
+      "maxLength": 128,
+      "title": "Tool",
+      "type": "string"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "call_seq",
+    "tool",
+    "code",
+    "message"
+  ],
+  "title": "ToolRefusedEvent",
+  "type": "object"
+}

@@ -30,6 +30,7 @@ from tests.events.support import record, sha
 
 SCHEMAS = Path(__file__).resolve().parents[2] / "contracts" / "schemas"
 KEY = sha("call")
+GATE = "gate_01JC000000000000000000000G"
 ALIAS = "art://demo/run_00000000000000000000000001/stats.ab_test.profile/result"
 
 # the kinds of the §8.3 table, with a valid example of each
@@ -56,6 +57,36 @@ VALID = {
     "run.planned": {"revision": 1, "digest": sha("p"), "reason": "intake"},
     "run.classified": {"tier": "T0", "confidence": 0.9},
     "service.degraded": {"service": "noetrix", "reason": "unavailable"},
+    # M3b (docs/contracts/M3b.md section 3)
+    "gate.opened": {"gate_id": GATE, "gate_kind": "approve_l2", "revision": 1, "owner_attempt": None, "payload_sha256": sha("g"),
+                    "default_action": "reject", "deadline_at": "2026-11-07T10:00:00+00:00"},
+    "gate.decided": {"gate_id": GATE, "gate_kind": "approve_l2", "action": "approve", "decided_by": "owner:42",
+                     "payload_sha256": sha("g")},
+    "gate.expired": {"gate_id": GATE, "gate_kind": "confirm_l4", "action": "reject"},
+    "gate.cancelled": {"gate_id": GATE, "gate_kind": "review", "reason": "attempt cancelled"},
+    "question.asked": {"question_id": "q_1", "batch_id": "b_1", "owner_attempt": 1, "default_option": "yes", "deadline_at": None},
+    "question.answered": {"question_id": "q_1", "batch_id": "b_1", "option": "yes", "answered_by": "owner:42"},
+    "question.defaulted": {"question_id": "q_1", "batch_id": "b_1", "option": "yes"},
+    "question.cancelled": {"question_id": "q_1", "batch_id": "b_1", "reason": "run cancelled"},
+    "tool.call": {"revision": 1, "attempt": 1, "call_seq": 1, "tool": "artifact.write", "level": "L1", "args_sha256": sha("t")},
+    "tool.result": {"revision": 1, "attempt": 1, "call_seq": 1, "tool": "artifact.write", "status": "ok",
+                    "output_sha256": sha("r")},
+    "tool.refused": {"revision": 1, "attempt": 1, "call_seq": 2, "tool": "no such tool", "code": "unknown_tool", "message": "no"},
+    "step.continued": {"revision": 1, "attempt": 1, "conversation": 2, "reason": "context_budget"},
+    "step.quota_wait": {"revision": 1, "attempt": 1, "call_seq": 3, "role": "agent.step", "retry_in_s": 60},
+    "budget.exhausted": {"revision": 1, "attempt": 1, "kind": "tokens", "used": 1000.0, "cap": 900.0},
+    "check.pass": {"revision": 1, "attempt": 1, "check_id": "c1"},
+    "check.warn": {"revision": 1, "attempt": 1, "check_id": "c1", "detail": "close"},
+    "check.fail": {"revision": 1, "attempt": 1, "check_id": "c1", "detail": "bad"},
+    "security.injection_suspect": {"revision": 1, "attempt": 1, "call_seq": 1, "tool": "web.fetch", "sha256": sha("i"),
+                                   "pattern": "ignore_previous"},
+    "step.ready": {"revision": 1, "attempt": 1},
+    "step.retry": {"revision": 1, "attempt": 2, "previous_attempt": 1, "failure": "error"},
+    "step.skipped": {"revision": 1, "attempt": 1, "reason": "branch rejected"},
+    "step.degraded": {"revision": 1, "attempt": 1, "degradation": "head_tail_truncation"},
+    "plan.revision_proposed": {"revision": 2, "digest": sha("p"), "parent_revision": 1, "reason": "replan"},
+    "plan.revision_applied": {"revision": 2, "digest": sha("p")},
+    "plan.locked": {"revision": 2, "digest": sha("p")},
 }
 KINDS = list(VALID)
 

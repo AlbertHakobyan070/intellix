@@ -19,7 +19,8 @@
         "ambiguous",
         "invalid_state",
         "invalid_payload",
-        "internal_error"
+        "internal_error",
+        "conflict"
       ],
       "title": "Code",
       "type": "string"
