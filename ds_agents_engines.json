@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "active_profile": "free-proxy",
+  "active_profile": "haiku+noetrix",
   "providers": {
     "freellmapi": {
       "name": "freellmapi",
@@ -162,6 +162,33 @@
         "frontier": {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high",
                      "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
         "judge": {"provider": "gemini", "model": null}
+      },
+      "roles": {
+        "knowledge.synthesize": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                             "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                                 "grounding": {"mode": "search", "preset": "synthesis", "top_k": 8, "include_text": 900}},
+        "method.select": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                      "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                          "grounding": {"mode": "search", "preset": "concept", "top_k": 6},
+                          "on_exhausted": "degrade"},
+        "chat.answer": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                    "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                        "grounding": {"mode": "search", "top_k": 6, "include_text": 700}},
+        "code.write": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                                   "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+                       "grounding": {"mode": "search", "preset": "code", "top_k": 5, "include_text": 1200}}
+      }
+    },
+    "haiku+noetrix": {
+      "name": "haiku+noetrix",
+      "description": "the owner's routing (L-62): Haiku 5.5 routes and extracts, Sonnet 5.5 works and answers with Noetrix grounding, Opus 5.5 plans, Gemini 3.8 Flash judges from another family",
+      "tiers": {
+        "cheap": {"provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low"},
+        "strong": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",
+                   "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "frontier": {"provider": "anthropic", "model": "claude-opus-5-5", "effort": "high",
+                     "extra_body": {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}},
+        "judge": {"provider": "gemini", "model": "gemini-3.8-flash"}
       },
       "roles": {
         "knowledge.synthesize": {"primary": {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "medium",

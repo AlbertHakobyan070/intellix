@@ -136,6 +136,15 @@ def strip_reasoning(text: str) -> str:
     return _REASONING_BLOCK.sub("", text or "").strip()
 
 
+_WHOLE_FENCE = re.compile(r"\A```[a-zA-Z]*\s*(.*?)\s*```\Z", re.DOTALL)
+
+
+def strip_fence(text: str) -> str:
+    """A JSON role's reply wrapped whole in one code fence, unwrapped; anything else unchanged (Claude has no JSON mode, L-62)."""
+    match = _WHOLE_FENCE.match(text)
+    return match.group(1) if match else text
+
+
 _PLANNING_LINE = re.compile(
     r"(?:okay|ok|alright|hmm|so)\b[,.!]?\s+(?:let(?:'|’)?s|let me|i\b|we\b|the user|first|now)"
     r"|let(?:'|’)?s (?:tackle|extract|start by|begin by|see|check|think|look closer|re-?evaluate)"
@@ -407,6 +416,8 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
                      extra={k: v for k, v in {"headers": dict(resp.headers) if resp.headers else None,
                                               **resp.extra}.items() if v})
         text = strip_reasoning(resp.text)
+        if expect_json:
+            text = strip_fence(text)
         if (expect_json and resp.finish_reason == "length" and ctx.binding.retry_on_truncation
                 and not truncated and (budget is None or budget < _TRUNCATION_CAP)):
             rec.ok, rec.error = False, "truncated (finish_reason=length)"

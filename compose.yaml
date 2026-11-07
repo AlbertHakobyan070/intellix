@@ -81,6 +81,8 @@ services:
       DSA_LOG_FORMAT: json
       DS_AGENTS_ENGINES_FILE: /srv/dsa/config/ds_agents_engines.json
       ARGUS_API_URL: http://host.docker.internal:8787
+      FREELLMAPI_BASE_URL: http://host.docker.internal:3001/v1
+      NOETRIX_BASE_URL: http://host.docker.internal:8051
     volumes:
       - ./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro
       - ./cookbooks:/srv/dsa/cookbooks:ro

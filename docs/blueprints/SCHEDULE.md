@@ -7,7 +7,7 @@
 
 | Item | Value |
 |---|---|
-| Basic version: v0.1-v0.2 = M0-M4 | Sun 11-08 10:00 (06:00Z) |
+| Basic version: v0.1-v0.2 = M0-M4 | Moved by the owner to Sun 11-08 11:00 (07:00Z); M0-M4 does not fit, see L-63 |
 | Great prototype: v0.4 = adds M5, M6, M7 | Fri 11-13, owner slot |
 | After 11-13 | M8, M9, M10 |
 | Usage | Weekly limit only. 9% was used at the start (11-03 05:00). It resets Sun 11-08 11:00 (07:00Z), one hour after the basic-version deadline, so M1-M4 must fit in this week's budget. The pace line is 9% + 14.5 points a day (about 83% at Sun 08:00); in week 2 it is 14 points a day from the reset |

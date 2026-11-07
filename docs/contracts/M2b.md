@@ -58,6 +58,7 @@ parameter with a default, an enum member, a kind) but never change it without an
 | M2b-D25 | **Amendment (lead, at the M2-4 review; B-13).** §11's probe leg passes when A attempts no fenced write: its only `run.fenced`, if any, has `at = "load"`. The fence leg's "next write is Fenced at commit" takes the same `load` exemption. Reason: B's `run.claimed` NOTIFY can wake A's driver before the 5 s probe, and §6.7 step 2 (D10) then has it append `run.fenced` at `load`, which is a re-read, not a write | §11 |
 | M2b-D26 | **Amendment (lead, at the M2-4 review; B-4 and review finding 1).** In `paused`, `paused_quota`, `awaiting_gate`, and in `draining` with mode `drain`, the driver re-attaches a live attempt through the program's `StartStep(resume=True)` actions only, and starts nothing new. It releases the run only by D8's rule (not claimable, no step task left), so a run with a live attempt but no task is held, not released into a re-claim loop. Reason: with "apply nothing", a restarted orchestrator left a drained run `draining` forever, and a paused run was released and re-claimed every scan | §6.7 |
 | M2b-D27 | **Amendment (lead, at the M2b merge review; B-17).** D16's fail path ends the run's live attempts in the same fenced transaction that fails the run: the attempt whose task raised ends `failed`, every other live attempt `cancelled` with reason `run_failed` (failure `cancelled`, message `cancelled: run_failed`); each appends its `step.<end>` (`StepEnded`) and `PgLedger.release_calls` releases its reservations, as `cancel_step` does. The raising attempt's error is `AttemptError(failure="error", message=cut_chars(f"internal_error:<Type>: <scrubbed message>", 500))`: the lead's ruling named `failure="internal_error"`, which M3a's frozen `Failure` does not have, so `error` (§6.7's value for any other exception) carries it and the message names it. Reason: a D16-failed run kept a `running` attempt and its held reservations | §6.7 |
+| M2b-D28 | **Amendment (lead, at live check L1; L-62).** The providers' default URLs are `127.0.0.1`, which is the container itself. The orchestrator's non-secret `environment` also sets `FREELLMAPI_BASE_URL` and `NOETRIX_BASE_URL` to `host.docker.internal` (the registry already reads both through `base_url_env`). | §10.1 |
 
 ## 1. What M2b consumes (Frozen)
 
@@ -647,7 +648,7 @@ config or schema, 70 lost lease, pump lock, listener or database, 1 any other.
   - `command: ["dsa", "serve", "orchestrator"]`, `stop_grace_period: 120s`, and `env_file: [.env.orchestrator]`
     (§10.2). There is no `environment` secret: its `PG*` variables come from the env file;
   - non-secret `environment`: `DS_AGENTS_HOME`, `DSA_PATHS_VIEW`, `DSA_LOG_FORMAT`,
-    `DS_AGENTS_ENGINES_FILE=/srv/dsa/config/ds_agents_engines.json`, `ARGUS_API_URL=http://host.docker.internal:8787`;
+    `DS_AGENTS_ENGINES_FILE=/srv/dsa/config/ds_agents_engines.json`, `ARGUS_API_URL=http://host.docker.internal:8787`, and (M2b-D28) `FREELLMAPI_BASE_URL=http://host.docker.internal:3001/v1` and `NOETRIX_BASE_URL=http://host.docker.internal:8051`;
   - read-only volumes: `app/ds_agents_engines.json` → `/srv/dsa/config/ds_agents_engines.json`, plus `app/cookbooks`,
     `app/skills` and `app/contracts` under `/srv/dsa` (M3a §12; the image does not copy them);
   - read-write: `dsa_cas:/srv/dsa/cas`;

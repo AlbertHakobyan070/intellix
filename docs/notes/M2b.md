@@ -92,3 +92,20 @@ Untested assumptions to check while writing those tests: `cli_secrets._split` ca
 ## §13 live checks not run by this session
 
 All of L1-L7 (the lead's and the owner's; no Docker in this session). S1-S3 run at each WP commit.
+
+## Live acceptance (2026-11-07, L-62)
+
+On the isolated project `dsa-m2b-check`. `dsa/core:m2b-check` was built from the working tree with the fixes of L-62.
+
+| # | Result | Evidence |
+|---|---|---|
+| S1, S2, S3 | see the commit | the full suite, ruff, and the substrate set inside it |
+| L1 | pass | postgres, gateway and orchestrator healthy; migrations applied; logins set on the isolated database. `/status` itself is part of L3 |
+| L2 | open | each container holds the right variable names, and no API key or Telegram token crosses. The owner's two DB passwords are equal, so each `PGPASSWORD` also matches the other's name |
+| L3 | waits for the owner | one real T0 through `core.commands` took 3.0 s with Haiku and Sonnet, its card queued with a route label; Telegram delivery is what L3 adds |
+| L4 | pass | SIGKILL with call 2 `issued`: epochs [1, 2]; call 1 served from the journal (`issue_count` 1, one `llm.call`); call 2 re-issued with one `call.reissued_uncommitted`; one result card |
+| L5 | pass | through the real pump and worker, the test program mounted (4 calls of 20 s): the three notices of M2a §4.5; the call in flight ended `ok`; `/continue` completed the run with one effect. B-19 opened |
+| L6 | pass | two test-program containers, three runs, the holder of two killed: both reclaimed with epochs [1, 2], no stale journal write, one effect each, no double `ok`; then two real replicas healthy with two heartbeats |
+| L7 | waits for the owner | |
+
+Changed from §13's table: L4 restarts the container by hand (`docker kill` counts as a manual stop), L4 and L5 use `core.commands` rows instead of the owner's hands, and L5 runs the test program inside the service instead of on the host.

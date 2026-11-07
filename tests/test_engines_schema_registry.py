@@ -58,17 +58,19 @@ def test_profile_needs_every_tier():
 def test_the_shipped_engines_file_validates_without_network():
     cfg = registry.load_config_sync([SHIPPED])
     registry.validate_schema(cfg)
-    assert cfg.active_profile == "free-proxy"
+    assert cfg.active_profile == "haiku+noetrix"
     assert {p.kind for p in cfg.providers.values()} == {"openai_compatible", "anthropic", "noetrix"}
-    for name in ("free-proxy", "claude-max", "claude-fable", "hybrid", "hybrid+noetrix", "local-ollama"):
+    for name in ("free-proxy", "claude-max", "claude-fable", "hybrid", "hybrid+noetrix", "haiku+noetrix", "local-ollama"):
         assert name in cfg.profiles
 
 
 def test_static_problems_name_missing_keys(monkeypatch):
     cfg = registry.load_config_sync([SHIPPED])
     problems = registry.static_problems(cfg)
-    assert any("FREELLMAPI_API_KEY is not set" in p for p in problems)
-    monkeypatch.setenv("FREELLMAPI_API_KEY", "x")
+    assert any("ANTHROPIC_API_KEY is not set" in p for p in problems)
+    assert any("GEMINI_API_KEY is not set" in p for p in problems)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
     assert registry.static_problems(cfg) == []
 
 

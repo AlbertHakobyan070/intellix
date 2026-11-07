@@ -160,7 +160,8 @@ def test_the_orchestrator_service_matches_section_10_1():
     assert ORCH["env_file"] == [".env.orchestrator"]
     assert ORCH["environment"] == {
         "DS_AGENTS_HOME": "/srv/dsa", "DSA_PATHS_VIEW": "container", "DSA_LOG_FORMAT": "json",
-        "DS_AGENTS_ENGINES_FILE": "/srv/dsa/config/ds_agents_engines.json", "ARGUS_API_URL": "http://host.docker.internal:8787"}
+        "DS_AGENTS_ENGINES_FILE": "/srv/dsa/config/ds_agents_engines.json", "ARGUS_API_URL": "http://host.docker.internal:8787",
+        "FREELLMAPI_BASE_URL": "http://host.docker.internal:3001/v1", "NOETRIX_BASE_URL": "http://host.docker.internal:8051"}
     assert ORCH["volumes"] == ["./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro",
                                "./cookbooks:/srv/dsa/cookbooks:ro", "./skills:/srv/dsa/skills:ro",
                                "./contracts:/srv/dsa/contracts:ro", "dsa_cas:/srv/dsa/cas"]

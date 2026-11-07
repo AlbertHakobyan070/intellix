@@ -90,6 +90,18 @@ async def test_json_role_nudges_once_then_validates(snapshot, fake):
     assert drv.calls[0]["json_mode"] is True        # p1 supports JSON mode and the role is a JSON role
 
 
+async def test_a_json_roles_whole_fence_is_unwrapped_without_a_second_call(snapshot, fake):
+    drv = fake({("p1", "m1"): ['```json\n{"tier": "T1"}\n```']})
+    res = llm.complete("intake.classify", MSGS, engines=snapshot, validate=json.loads)
+    assert res.parsed == {"tier": "T1"} and res.text == '{"tier": "T1"}' and len(drv.calls) == 1
+
+
+def test_strip_fence_leaves_everything_else_alone():
+    for text in ('{"a": 1}', 'Here it is:\n```json\n{"a": 1}\n```', "plain", ""):
+        assert llm.strip_fence(text) == text
+    assert llm.strip_fence('```{"a": 1}```') == '{"a": 1}'
+
+
 async def test_json_truncation_retries_with_a_doubled_budget(snapshot, fake):
     cut = DriverResponse(text='{"a": ', served_model="m1", routed_via="", finish_reason="length",
                          usage=usage(), headers={}, raw=None)

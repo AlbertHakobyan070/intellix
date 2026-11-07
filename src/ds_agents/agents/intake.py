@@ -112,6 +112,13 @@ def rules_classification(text: str, attachments: int = 0) -> Classification:
                           risk_flags=tuple(k for k in RISK_FLAGS if _matches(text, _FLAGS[k])))
 
 
+def _classification_json(text: str) -> dict[str, Any]:
+    """The classifier's validate hook: a reply without a usable tier is nudged once, then degrades to the rules (L-62)."""
+    body = json.loads(text)
+    _from_model(body, "", 0)
+    return body
+
+
 def _from_model(reply: Mapping[str, Any], text: str, attachments: int) -> Classification:
     """The model's JSON, its vocabularies filtered (unknown values listed in signals["dropped"])."""
     hints = [h for h in reply.get("route_hints", ()) if isinstance(h, str)]
@@ -264,7 +271,7 @@ class IntakeProgram:
         charter = (Path(__file__).parent / "charters" / "intake.md").read_text(encoding="utf-8")
         messages = [{"role": "system", "content": charter}, {"role": "user", "content": text}]
         try:
-            reply = await self._call(ctx, engines, "intake.classify", 1, messages)
+            reply = await self._call(ctx, engines, "intake.classify", 1, messages, validate=_classification_json)
         except llm.EngineDegraded:
             return rules_classification(text, attachments)
         except RecordedCallError as error:              # a re-drive of a degraded classify: the journal recorded it
@@ -277,7 +284,7 @@ class IntakeProgram:
         return _from_model(body, text, attachments)
 
     async def _call(self, ctx: StepContext, engines: EnginesSnapshot, role: str, seq: int,
-                    messages: list[dict[str, str]]) -> dict[str, Any]:
+                    messages: list[dict[str, str]], validate: Callable[[str], Any] | None = None) -> dict[str, Any]:
         """One durable llm call; QuotaExhausted pauses the run once and retries at each wake or every 120 s (D15)."""
         run = ctx.run
         spec = CallSpec(run_id=run.run_id, revision=ctx.plan.revision, step_id=STEP_ID, attempt=ctx.attempt, call_seq=seq,
@@ -290,7 +297,7 @@ class IntakeProgram:
 
             async def thunk(collector: CallCollector = collector) -> Json:
                 result = await self._acomplete(role, messages, engines=engines, data_policy=run.data_policy,
-                                               run_id=run.run_id, step_id=STEP_ID, observer=collector)
+                                               run_id=run.run_id, step_id=STEP_ID, observer=collector, validate=validate)
                 parsed = result.parsed if isinstance(result.parsed, dict | list) else None
                 return {"text": result.text, "parsed": parsed, "grounding": result.grounding}
 

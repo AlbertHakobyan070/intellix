@@ -82,9 +82,9 @@ class Fake:
     def roles(self) -> list[str]:
         return [c["role"] for c in self.calls]
 
-    async def __call__(self, role, messages, *, engines, data_policy, run_id, step_id, observer=None):
+    async def __call__(self, role, messages, *, engines, data_policy, run_id, step_id, observer=None, validate=None):
         self.calls.append({"role": role, "messages": messages, "engines": engines, "data_policy": data_policy,
-                           "run_id": run_id, "step_id": step_id, "observer": observer})
+                           "run_id": run_id, "step_id": step_id, "observer": observer, "validate": validate})
         items = self.script[role]
         item = items.pop(0) if len(items) > 1 else items[0]
         if isinstance(item, BaseException):
@@ -267,6 +267,15 @@ def test_schedule_cancelled_while_draining_does_nothing(rev, fields):
 def test_schedule_is_pure(rev):
     run = snap(revision=rev, attempts=(attempt("running"),))
     assert IntakeProgram().schedule(run) == IntakeProgram().schedule(run)
+
+
+def test_the_classifier_validate_hook_rejects_what_would_otherwise_fail_the_run():
+    from ds_agents.agents.intake import _classification_json
+
+    assert _classification_json('{"tier": "T1"}') == {"tier": "T1"}
+    for bad in ("not json", "[1]", "{}", '{"tier": "T9"}'):
+        with pytest.raises((ValueError, TypeError, KeyError, AttributeError)):
+            _classification_json(bad)
 
 
 # --- rules_classification and the vocabularies (§8.4) -----------------------------------------------------------------------
