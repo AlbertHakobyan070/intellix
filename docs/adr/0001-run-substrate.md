@@ -116,6 +116,10 @@ confirming re-run fails.
 10. **Drive identity.** Drive spans log `worker@host:pid:epoch`, so two processes can never share an identity in the
     c6 detector.
 
+**Amended 2026-11-07, without the owner (DECISIONS L-64; M3b-D21; owner review open).**
+- Item 2: "gate" means the driver's gate writes (open, expire, cancel). The pump's write of an owner's decision takes the
+  same run-row lock with no epoch compare, because the pump holds no epoch; M2a's `cancel` already works this way.
+
 **Amended 2026-11-03, without the owner (DECISIONS L-31; owner review open).**
 - Item 2: `FOR SHARE` became `FOR NO KEY UPDATE`, which M1 built (M1-D12; M1 §5.6, which assigns this edit to the
   lead). Under `FOR SHARE`, two fenced transactions of one run that both appended an event deadlocked. Under
