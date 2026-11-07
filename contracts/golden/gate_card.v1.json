@@ -1,0 +1,496 @@
+{
+ "source": "docs/contracts/M3b.md section 10. One case per gate kind: the card of an open gate and the edit of a settled one. Written by DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1; a card's text names the instant a default applies, because the builder has no clock.",
+ "cases": [
+  {
+   "name": "plan",
+   "gate_id": "gate_32Z3F5K25D9RZHVBRXHBQAKX1G",
+   "payload": {
+    "kind": "plan",
+    "title": "Plan: compare the arms",
+    "prompt": "Prompt of the plan gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": null,
+    "body": {
+     "kind": "plan",
+     "steps": [
+      {
+       "id": "stats.ab_test.profile",
+       "title": "Profile",
+       "level": "L1",
+       "usd": 0.05,
+       "eta_s": 120.0
+      },
+      {
+       "id": "stats.ab_test.fit",
+       "title": "Fit",
+       "level": "L2",
+       "usd": 1.5,
+       "eta_s": null
+      }
+     ],
+     "side_effects": [
+      "L2 stats.ab_test.fit: sandbox.exec"
+     ],
+     "budget_usd": 2.0,
+     "eta_s": 600.0,
+     "critic_notes": [
+      "alpha is unusually loose"
+     ],
+     "diff": [
+      "param stats.ab_test.alpha: 0.05 -> 0.01"
+     ],
+     "preregistration": null,
+     "cookbooks": [
+      "stats.ab_test"
+     ]
+    }
+   },
+   "payload_sha256": "223fbd3a83edfdd2dc6c5dcb0856bd7fa9861280a6baebe9531140d58835113d",
+   "default_action": "reject",
+   "deadline_at": null,
+   "text": "\ud83d\udccb Plan: compare the arms\nPrompt of the plan gate\nSteps:\n \u2022 stats.ab_test.profile: Profile (L1, $0.05, ~2 min)\n \u2022 stats.ab_test.fit: Fit (L2, $1.50)\nBudget $2.00 \u00b7 ~10 min\nSide effects:\n \u2022 L2 stats.ab_test.fit: sandbox.exec\nCritic notes:\n \u2022 alpha is unusually loose\nChanged since the last revision:\n \u2022 param stats.ab_test.alpha: 0.05 -> 0.01\nEditable parameters of: stats.ab_test\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:32Z3F5K25D9RZHVBRXHBQAKX1G-223fbd3a"
+     },
+     {
+      "text": "\u270f\ufe0f Edit",
+      "callback_data": "gate:edit:32Z3F5K25D9RZHVBRXHBQAKX1G-223fbd3a"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:32Z3F5K25D9RZHVBRXHBQAKX1G-223fbd3a"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_32Z3F5K25D9RZHVBRXHBQAKX1G",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\ud83d\udccb Plan: compare the arms\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_32Z3F5K25D9RZHVBRXHBQAKX1G"
+    }
+   }
+  },
+  {
+   "name": "approve_l2",
+   "gate_id": "gate_0GQ0CV7T7BAR6MR423D60Q147A",
+   "payload": {
+    "kind": "approve_l2",
+    "title": "Fit the model",
+    "prompt": "Prompt of the approve_l2 gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": "stats.ab_test.fit",
+    "body": {
+     "kind": "approve_l2",
+     "target": "Noetrix lookup",
+     "purpose": "Fetch two sources",
+     "usd": 0.2
+    }
+   },
+   "payload_sha256": "f7951ff4ff13fe985ec1d8399389ab536368734b68d4c8c847f0853076a30e3d",
+   "default_action": "reject",
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "\ud83d\udd10 Fit the model\nPrompt of the approve_l2 gate\nTarget: Noetrix lookup\nPurpose: Fetch two sources\nCost: $0.20\nDefault at 2026-11-08 12:00 UTC: reject.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:0GQ0CV7T7BAR6MR423D60Q147A-f7951ff4"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:0GQ0CV7T7BAR6MR423D60Q147A-f7951ff4"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_0GQ0CV7T7BAR6MR423D60Q147A",
+    "step_id": "stats.ab_test.fit",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\ud83d\udd10 Fit the model\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_0GQ0CV7T7BAR6MR423D60Q147A"
+    }
+   }
+  },
+  {
+   "name": "approve_l3",
+   "gate_id": "gate_3BZ4JDRK8C8WMYAG3RANND56B6",
+   "payload": {
+    "kind": "approve_l3",
+    "title": "Fit the model",
+    "prompt": "Prompt of the approve_l3 gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": "stats.ab_test.fit",
+    "body": {
+     "kind": "approve_l3",
+     "writes": [
+      {
+       "target": "warehouse.sales",
+       "rows": 1200,
+       "files": null
+      },
+      {
+       "target": "reports/q3.md",
+       "rows": null,
+       "files": 1
+      }
+     ]
+    }
+   },
+   "payload_sha256": "d1781f2a5db307c3c11377647a81d7e13370289cf3949382a2da70d93caac821",
+   "default_action": "reject",
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "\ud83d\udd10 Fit the model\nPrompt of the approve_l3 gate\nWrites:\n \u2022 warehouse.sales, 1200 rows\n \u2022 reports/q3.md, 1 files\nDefault at 2026-11-08 12:00 UTC: reject.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:3BZ4JDRK8C8WMYAG3RANND56B6-d1781f2a"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:3BZ4JDRK8C8WMYAG3RANND56B6-d1781f2a"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_3BZ4JDRK8C8WMYAG3RANND56B6",
+    "step_id": "stats.ab_test.fit",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\ud83d\udd10 Fit the model\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_3BZ4JDRK8C8WMYAG3RANND56B6"
+    }
+   }
+  },
+  {
+   "name": "confirm_l4",
+   "gate_id": "gate_0HC5F7AVGNX4F9BH9MFDTXPR5Q",
+   "payload": {
+    "kind": "confirm_l4",
+    "title": "Fit the model",
+    "prompt": "Prompt of the confirm_l4 gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": "stats.ab_test.fit",
+    "body": {
+     "kind": "confirm_l4",
+     "objects": [
+      "DROP TABLE warehouse.sales_2025",
+      "TRUNCATE staging.events"
+     ]
+    }
+   },
+   "payload_sha256": "901e90edeab29fddd3bb40a7a3d421306ce0cbb56f3de5fc9db3d739baca7248",
+   "default_action": "reject",
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "\u26d4 Fit the model\nPrompt of the confirm_l4 gate\nThis will affect, exactly:\n \u2022 DROP TABLE warehouse.sales_2025\n \u2022 TRUNCATE staging.events\nReject if unanswered.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Confirm",
+      "callback_data": "gate:approve:0HC5F7AVGNX4F9BH9MFDTXPR5Q-901e90ed"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:0HC5F7AVGNX4F9BH9MFDTXPR5Q-901e90ed"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_0HC5F7AVGNX4F9BH9MFDTXPR5Q",
+    "step_id": "stats.ab_test.fit",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\u26d4 Fit the model\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_0HC5F7AVGNX4F9BH9MFDTXPR5Q"
+    }
+   }
+  },
+  {
+   "name": "review",
+   "gate_id": "gate_5KKVGVEN6139GABXNJ57DEFP4M",
+   "payload": {
+    "kind": "review",
+    "title": "Fit the model",
+    "prompt": "Prompt of the review gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": "stats.ab_test.fit",
+    "body": {
+     "kind": "review",
+     "outputs": []
+    }
+   },
+   "payload_sha256": "05d239a5e8980faacec7255039afe312200239844486eb052342d581f6e779cb",
+   "default_action": "approve",
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "\ud83d\udd0e Fit the model\nPrompt of the review gate\nDefault at 2026-11-08 12:00 UTC: approve.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_5KKVGVEN6139GABXNJ57DEFP4M",
+    "step_id": "stats.ab_test.fit",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\ud83d\udd0e Fit the model\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_5KKVGVEN6139GABXNJ57DEFP4M"
+    }
+   }
+  },
+  {
+   "name": "deviation",
+   "gate_id": "gate_7PEAH1TJ28CKHV2W0E4MR8FW70",
+   "payload": {
+    "kind": "deviation",
+    "title": "Fit the model",
+    "prompt": "Prompt of the deviation gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": "stats.ab_test.fit",
+    "body": {
+     "kind": "deviation",
+     "locked": {
+      "alpha": 0.05
+     },
+     "proposed": {
+      "alpha": 0.1
+     },
+     "reason": "power too low"
+    }
+   },
+   "payload_sha256": "c77a35f54cf85400e2e80c94795e34737109fcfb4e34b2309e4ad9f23f0f8e06",
+   "default_action": "reject",
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "\u26a0\ufe0f Fit the model\nPrompt of the deviation gate\nLocked: {\"alpha\": 0.05}\nProposed: {\"alpha\": 0.1}\nReason: power too low\nDefault at 2026-11-08 12:00 UTC: reject.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_7PEAH1TJ28CKHV2W0E4MR8FW70",
+    "step_id": "stats.ab_test.fit",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\u26a0\ufe0f Fit the model\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_7PEAH1TJ28CKHV2W0E4MR8FW70"
+    }
+   }
+  },
+  {
+   "name": "method_choice",
+   "gate_id": "gate_6SAD4TJ5R947SP33449K5HYRV0",
+   "payload": {
+    "kind": "method_choice",
+    "title": "Fit the model",
+    "prompt": "Prompt of the method_choice gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": "stats.ab_test.fit",
+    "body": {
+     "kind": "method_choice",
+     "options": [
+      {
+       "id": "welch",
+       "label": "Welch t-test",
+       "why_not": ""
+      },
+      {
+       "id": "mann_whitney",
+       "label": "Mann-Whitney U",
+       "why_not": "ties are frequent"
+      }
+     ],
+     "default_option": "welch"
+    }
+   },
+   "payload_sha256": "3dce6b63b857b33c02bcf8cb7fe3ab4d1105a36e38066c93558689a20ef5300f",
+   "default_action": "choose_default",
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "\ud83d\udd00 Fit the model\nPrompt of the method_choice gate\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U (not chosen automatically: ties are frequent)\nDefault at 2026-11-08 12:00 UTC: choose welch.",
+   "buttons": [
+    [
+     {
+      "text": "Welch t-test",
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63-0"
+     },
+     {
+      "text": "Mann-Whitney U",
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63-1"
+     }
+    ],
+    [
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_6SAD4TJ5R947SP33449K5HYRV0",
+    "step_id": "stats.ab_test.fit",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\ud83d\udd00 Fit the model\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_6SAD4TJ5R947SP33449K5HYRV0"
+    }
+   }
+  },
+  {
+   "name": "report",
+   "gate_id": "gate_2W280SQHQCXHAWRN304MA23N6C",
+   "payload": {
+    "kind": "report",
+    "title": "Report",
+    "prompt": "Prompt of the report gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": null,
+    "body": {
+     "kind": "report",
+     "preview": "Arm B wins by 3.1 points",
+     "cut_numbers": [
+      "a p-value with no source"
+     ],
+     "conflicts": []
+    }
+   },
+   "payload_sha256": "48f1d5439ff013173e18080bf9151aa918a6e3a042fa6951ea6b989d0f0969c1",
+   "default_action": "approve",
+   "deadline_at": null,
+   "text": "\ud83d\udcc4 Report\nPrompt of the report gate\nArm B wins by 3.1 points\nNumbers cut for lack of a source:\n \u2022 a p-value with no source",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:2W280SQHQCXHAWRN304MA23N6C-48f1d543"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:2W280SQHQCXHAWRN304MA23N6C-48f1d543"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_2W280SQHQCXHAWRN304MA23N6C",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\ud83d\udcc4 Report\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_2W280SQHQCXHAWRN304MA23N6C"
+    }
+   }
+  },
+  {
+   "name": "phase",
+   "gate_id": "gate_360RJ7ZEZ4NRJ1NYPJZDH9A704",
+   "payload": {
+    "kind": "phase",
+    "title": "Fit the model",
+    "prompt": "Prompt of the phase gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 2,
+    "step_id": "stats.ab_test.fit",
+    "body": {
+     "kind": "phase",
+     "summary": "Exploration is done",
+     "next_phase": "confirmatory analysis"
+    }
+   },
+   "payload_sha256": "2c7b76af74767bc3d91a707bce5df4b3781fcbf0b7690aec6a532f39cf15304e",
+   "default_action": "approve",
+   "deadline_at": null,
+   "text": "\ud83d\udea6 Fit the model\nPrompt of the phase gate\nExploration is done\nNext: confirmatory analysis\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:360RJ7ZEZ4NRJ1NYPJZDH9A704-2c7b76af"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:360RJ7ZEZ4NRJ1NYPJZDH9A704-2c7b76af"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_360RJ7ZEZ4NRJ1NYPJZDH9A704",
+    "step_id": "stats.ab_test.fit",
+    "revision": 2
+   },
+   "settled": {
+    "text": "\ud83d\udea6 Fit the model\n\u2705 Approved by owner:4242",
+    "target": {
+     "kind": "gate",
+     "gate_id": "gate_360RJ7ZEZ4NRJ1NYPJZDH9A704"
+    }
+   }
+  }
+ ]
+}

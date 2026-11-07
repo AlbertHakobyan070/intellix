@@ -36,6 +36,7 @@ from telegram.ext import (
     filters,
 )
 
+from ds_agents.gateway import gate_cards
 from ds_agents.gateway.callbacks import parse_callback
 from ds_agents.gateway.config import GatewayConfig
 from ds_agents.gateway.inbox import MAX_DOWNLOAD, InboxConflict, fmt_bytes, save_attachment
@@ -135,6 +136,7 @@ async def _run_button(deps: Deps, query: CallbackQuery, action: str, arg: str) -
 
 
 CALLBACKS: dict[str, CallbackHandler] = {"run": _run_button}
+gate_cards.register()                       # adds the `gate` and `q` namespaces (M3b §10.2)
 
 
 # --- the handlers ---------------------------------------------------------------------------------------------------------
@@ -218,6 +220,11 @@ class _Handlers:
 
     async def text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
+        if message.reply_to_message is not None:            # a reply to a gate or question card is its answer (M3b §10.2)
+            card = await self.deps.store.tracked_card(message.chat_id, message.reply_to_message.message_id)
+            if card is not None:
+                await gate_cards.on_card_reply(self.deps, message, card)
+                return
         await self._record(message, "start_run", StartRun(text=message.text, reply_to=self._ref(message)))
 
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

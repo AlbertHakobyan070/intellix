@@ -176,7 +176,7 @@ async def noop(ctx, conn, row):
 
 
 def test_the_builtin_handlers_are_start_run_cancel_and_continue():
-    assert sorted(commands._HANDLERS) == ["cancel", "continue", "start_run"]
+    assert {"cancel", "continue", "start_run"} <= set(commands._HANDLERS)   # importing gates adds gate_decision and answer
     assert commands.KINDS >= set(commands._HANDLERS)
 
 

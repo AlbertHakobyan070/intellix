@@ -359,7 +359,7 @@ async def test_a_button_pressed_while_the_orchestrator_is_down_warns_in_the_chat
 
 
 async def test_callback_handlers_are_registered_by_namespace():
-    assert set(handlers.CALLBACKS) == {"run"}
+    assert set(handlers.CALLBACKS) == {"run", "gate", "q"}
 
 
 # --- the stale-orchestrator reply (§9.5) ------------------------------------------------------------------------------------
@@ -500,3 +500,24 @@ async def test_a_failing_reply_does_not_undo_the_command_row(h, caplog):
     h.api.fail("sendMessage", "network")
     await h.feed(message_update("hello"))
     assert len(h.store.rows) == 1 and h.deps.fatal is None and "handler error" in caplog.text
+
+
+async def test_the_real_store_has_the_card_reads_the_text_handler_calls(pg_dsn):
+    """`FakeStore` stands in for `PgGatewayStore` everywhere else: a renamed method would pass and break `handlers.text`."""
+    from psycopg_pool import AsyncConnectionPool
+
+    async def as_gateway(conn) -> None:
+        await conn.execute("SET ROLE dsa_gateway")
+        await conn.commit()
+
+    from ds_agents.gateway.store import PgGatewayStore
+
+    pool = AsyncConnectionPool(pg_dsn, min_size=1, max_size=1, open=False, configure=as_gateway)
+    await pool.open(wait=True)
+    try:
+        store = PgGatewayStore(pool)
+        assert await store.tracked_card(1, 1) is None
+        assert await store.gate_row("gate_none") is None
+        assert await store.question_row("q_none") is None
+    finally:
+        await pool.close()

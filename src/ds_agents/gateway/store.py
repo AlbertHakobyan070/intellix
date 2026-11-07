@@ -17,10 +17,13 @@ from typing import TYPE_CHECKING, Protocol
 
 from psycopg.types.json import Jsonb
 
+from ds_agents.gateway import gate_cards
+
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
 
+    from ds_agents.gateway.gate_cards import GateCardRow, QuestionCardRow, TrackedCard
     from ds_agents.plan.ir import Json
 
 __all__ = ["GatewayStore", "PgGatewayStore", "RunLine", "outbox_dead_count"]
@@ -41,6 +44,9 @@ class GatewayStore(Protocol):
                              dedupe_key: str) -> bool: ...
     async def recent_runs(self, limit: int = 10) -> list[RunLine]: ...
     async def heartbeat_age(self, service: str) -> float | None: ...
+    async def tracked_card(self, chat_id: int, message_id: int) -> TrackedCard | None: ...
+    async def gate_row(self, gate_id: str) -> GateCardRow | None: ...
+    async def question_row(self, question_id: str) -> QuestionCardRow | None: ...
 
 
 async def outbox_dead_count(conn: AsyncConnection) -> int:
@@ -89,3 +95,15 @@ class PgGatewayStore:
     async def outbox_dead_count(self) -> int:
         async with self._pool.connection() as conn:
             return await outbox_dead_count(conn)
+
+    async def tracked_card(self, chat_id: int, message_id: int) -> TrackedCard | None:
+        async with self._pool.connection() as conn:
+            return await gate_cards.read_tracked_card(conn, chat_id, message_id)
+
+    async def gate_row(self, gate_id: str) -> GateCardRow | None:
+        async with self._pool.connection() as conn:
+            return await gate_cards.read_gate_row(conn, gate_id)
+
+    async def question_row(self, question_id: str) -> QuestionCardRow | None:
+        async with self._pool.connection() as conn:
+            return await gate_cards.read_question_row(conn, question_id)
