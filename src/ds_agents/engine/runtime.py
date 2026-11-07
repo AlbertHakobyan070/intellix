@@ -882,7 +882,7 @@ class _Attempt:
         u = reply["usage"]
         new = messages[self.counted_n:]
         self.tokens_used += sum(est_tokens(_text_of(m)) for m in new) + u["completion_tokens"] + u["reasoning_tokens"]
-        reported = u["prompt_tokens"] + u["completion_tokens"] + u["reasoning_tokens"]
+        reported = sum(u.values())                   # the five kinds: Claude reports a cached prompt apart from prompt_tokens
         self.context_used = reported if reported else sum(est_tokens(_text_of(m)) for m in messages) + est_tokens(reply["text"])
         self.sent = (len(messages), digest(messages))
         self.counted_n = len(messages) + 1           # the reply is counted by its completion tokens

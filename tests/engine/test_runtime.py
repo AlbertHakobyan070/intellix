@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict
 from ds_agents import llm
 from ds_agents.engine import runtime
 from ds_agents.engine.program import AttemptRow, RunSnapshot, StepResult
+from ds_agents.engine.protocol import PROTOCOL_TEXT, ProtocolError, Submit, parse_action
 from ds_agents.engine.runtime import (
     CONTEXT_BUDGET_TOKENS,
     DIGEST_ABOVE_TOKENS,
@@ -149,6 +150,8 @@ class Turn:
     completion: int = 50
     reasoning: int = 0
     unmerged: bool = False
+    cache_read: int = 0
+    cache_write: int = 0
 
     def text(self) -> str:
         return self.action if isinstance(self.action, str) else json.dumps(self.action)
@@ -174,7 +177,8 @@ class Fake:
         assert item is not None, f"no scripted reply left for {role}"
         turn = item if isinstance(item, Turn) else Turn(item)
         text = turn.text()
-        rec = record(role=role, prompt_tokens=turn.prompt, completion_tokens=turn.completion, reasoning_tokens=turn.reasoning)
+        rec = record(role=role, prompt_tokens=turn.prompt, completion_tokens=turn.completion, reasoning_tokens=turn.reasoning,
+                     cache_read_tokens=turn.cache_read, cache_write_tokens=turn.cache_write)
         if observer is not None:
             observer(rec)
         parsed = validate(text) if validate is not None else llm.NOT_VALIDATED
@@ -599,6 +603,26 @@ async def test_thinking_tokens_count_toward_the_context_budget(make):
 async def test_without_the_thinking_tokens_the_same_turn_fits_the_context(make):
     rig, fake, _ = await run_continuation(make, prompt=CONTEXT_BUDGET_TOKENS - 20_000, completion=100, reasoning=100)
     assert len(fake.turn_calls[1].messages) == 4 and not rig.kinds("step.continued")      # no continuation: it fits
+
+
+@pytest.mark.parametrize("cached", ["cache_read", "cache_write"])
+async def test_prompt_tokens_served_through_the_cache_count_toward_the_context_budget(make, cached):
+    # Live check L1, the real usage of a cached Claude turn: input_tokens 4, the rest of the prompt in the cache fields (the
+    # shipped anthropic provider sets cache_control). Counted as 4, a conversation never reaches the budget.
+    rig, fake, _ = await run_continuation(make, prompt=4, completion=20, **{cached: CONTEXT_BUDGET_TOKENS - 10})
+    assert len(fake.turn_calls[1].messages) == 3 and len(rig.kinds("step.continued")) == 1
+
+
+def test_the_protocol_text_shows_a_submit_the_parser_accepts():
+    # Live check L1, the real reply of Sonnet 5.5, twice in a row: the text said only `"claims": [...]`, so the model guessed the
+    # fields of a claim, the parser refused them, and the attempt failed after the work was done.
+    real = {"kind": "number", "statement": "17 * 23 = 391", "value": 391, "sources": [ident("x")]}
+    with pytest.raises(ProtocolError, match="id"):
+        parse_action(json.dumps({"type": "submit", "claims": [real]}))
+    shown = PROTOCOL_TEXT[PROTOCOL_TEXT.index('{"type": "submit"'):]
+    example, _ = json.JSONDecoder().raw_decode(shown.replace("<output>", "result").replace("<reference>", ident("x")))
+    action = parse_action(json.dumps(example))
+    assert isinstance(action, Submit) and action.claims[0].value is not None and action.claims[0].sources == (ident("x"),)
 
 
 def test_progress_digest_is_pure_and_keeps_the_last_three_errors():
