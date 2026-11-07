@@ -1,0 +1,5 @@
+target
+.git
+*.md
+compose.panel.yaml
+install-shortcut.ps1

@@ -1,0 +1,2796 @@
+{
+ "version": 1,
+ "generated_from": [
+  "docs/IMPLEMENTATION_PLAN.md",
+  "docs/PRD.md",
+  "docs/SPEC.md",
+  "docs/TRD.md",
+  "docs/ARGUS_INTEGRATION.md",
+  "docs/NOETRIX_INTEGRATION.md",
+  "docs/MINIAPP_APP_FLOW.md",
+  "docs/COOKBOOKS.md",
+  "docs/EVALUATION.md",
+  "docs/AGENT_STUDIO.md",
+  "docs/RECIPE_BOOK.md",
+  "docs/CONSOLE_UX_BRIEF.md",
+  "docs/debate/CONSENSUS.md"
+ ],
+ "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones in v0.1.",
+ "areas": [
+  {
+   "id": "panel",
+   "title": "Control panel and presets",
+   "items": [
+    {
+     "id": "panel.theme",
+     "title": "Colour scheme",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Ledger light/dark plus four royal schemes (Imperial, Bordeaux, Emerald Court, Obsidian); saved in this browser.",
+     "setting": {
+      "key": "panel.theme",
+      "type": "select",
+      "default": "system",
+      "options": [
+       "system",
+       "ledger",
+       "dark",
+       "imperial",
+       "bordeaux",
+       "emerald",
+       "obsidian"
+      ],
+      "editable": true
+     }
+    },
+    {
+     "id": "panel.motion",
+     "title": "Motion",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Entrance staggers, state pulses and counters. Off removes all animation; the OS reduced-motion setting is honoured either way.",
+     "setting": {
+      "key": "panel.motion",
+      "type": "switch",
+      "default": true,
+      "editable": true
+     }
+    },
+    {
+     "id": "panel.density",
+     "title": "Density",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Comfortable or compact rows in tables and settings lists.",
+     "setting": {
+      "key": "panel.density",
+      "type": "select",
+      "default": "comfortable",
+      "options": [
+       "comfortable",
+       "compact"
+      ],
+      "editable": true
+     }
+    },
+    {
+     "id": "panel.refresh",
+     "title": "Refresh interval",
+     "milestone": "M3",
+     "status": "live",
+     "description": "How often the status poll runs. Overview and Services update on each poll.",
+     "setting": {
+      "key": "panel.refresh_s",
+      "type": "select",
+      "default": 5,
+      "options": [
+       2,
+       5,
+       10,
+       30,
+       60
+      ],
+      "editable": true
+     }
+    },
+    {
+     "id": "panel.svc-restart",
+     "title": "Restart gateway, orchestrator, Noetrix warm service",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Allow-listed restarts only, each behind a confirm dialog; a deny-list always wins.",
+     "setting": null
+    },
+    {
+     "id": "panel.engine-switch",
+     "title": "Switch the active engines profile",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Edits only the active_profile value of the engines file; optional orchestrator restart.",
+     "setting": null
+    },
+    {
+     "id": "panel.presets",
+     "title": "Presets",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Save, load, apply and delete named bundles of engines profile, theme and UI options.",
+     "setting": null
+    },
+    {
+     "id": "panel.preset-more",
+     "title": "Presets for budgets, data policy, hooks and knowledge",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Extend a preset to cover every setting in this registry once those settings are writable.",
+     "setting": {
+      "key": "panel.preset_scope",
+      "type": "select",
+      "default": "engines+ui",
+      "options": [
+       "engines+ui",
+       "all-writable"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "panel.live-stream",
+     "title": "Live event stream (SSE)",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Replace polling with a server push of status deltas and the run event log.",
+     "setting": {
+      "key": "panel.live_stream",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "panel.audit",
+     "title": "Operator action log",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Every restart, switch and preset write recorded with who, when and the backup file made.",
+     "setting": {
+      "key": "panel.audit_log",
+      "type": "path",
+      "default": "var/panel/audit.jsonl",
+      "editable": false
+     }
+    },
+    {
+     "id": "panel.unlock",
+     "title": "Unlock locked actions with a typed confirmation",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Database, the 24 h test, secrets and money caps stay locked in v0.1; later they unlock behind a typed phrase.",
+     "setting": null
+    },
+    {
+     "id": "panel.remote",
+     "title": "Remote access to the panel",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Reach the panel from the phone or a VPS over Tailscale, never the open internet.",
+     "setting": {
+      "key": "panel.bind",
+      "type": "text",
+      "default": "127.0.0.1:8790",
+      "editable": false
+     }
+    },
+    {
+     "id": "panel.multi",
+     "title": "Multiple stacks (PC and VPS)",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Switch the whole panel between the PC stack and a VPS/AWS control plane.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "bot",
+   "title": "Bot and intake",
+   "items": [
+    {
+     "id": "bot.gateway",
+     "title": "Gateway: long polling, owner allow-list, leave groups",
+     "milestone": "M2",
+     "status": "done",
+     "description": "PTB long polling; only the allow-listed owner is served; group invitations are left.",
+     "setting": null
+    },
+    {
+     "id": "bot.commands",
+     "title": "Chat commands",
+     "milestone": "M2",
+     "status": "done",
+     "description": "/start /help /ask /status /whoami /cancel /continue /runs write commands rows.",
+     "setting": null
+    },
+    {
+     "id": "bot.t0",
+     "title": "T0 answers with route labels",
+     "milestone": "M2",
+     "status": "live",
+     "description": "Short questions answered in chat, grounded in hybrid+noetrix, with a route label on every answer.",
+     "setting": null
+    },
+    {
+     "id": "bot.classify",
+     "title": "Tier classification with logged signals",
+     "milestone": "M2",
+     "status": "done",
+     "description": "T0 answer / T1 task / T2 workflow / T3 project; the owner can force a tier.",
+     "setting": null
+    },
+    {
+     "id": "bot.force-tier",
+     "title": "Tier override commands",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "/task, /plan and /project force a tier next to /ask.",
+     "setting": null
+    },
+    {
+     "id": "bot.attach",
+     "title": "Attachments to the inbox",
+     "milestone": "M2",
+     "status": "done",
+     "description": "CSV, XLSX, Parquet, JSON, PDF and images are hashed, type-checked and PII-sniffed.",
+     "setting": {
+      "key": "gateway.max_attachment_mb",
+      "type": "number",
+      "default": 20,
+      "editable": false
+     }
+    },
+    {
+     "id": "bot.cards",
+     "title": "Progress card throttle",
+     "milestone": "M2",
+     "status": "done",
+     "description": "One edited card per run; edits coalesced and skipped when the render hash is unchanged.",
+     "setting": {
+      "key": "gateway.card_min_interval_s",
+      "type": "number",
+      "default": 3,
+      "editable": false
+     }
+    },
+    {
+     "id": "bot.card-chars",
+     "title": "Card length limit",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Telegram message cap respected by every card renderer.",
+     "setting": {
+      "key": "gateway.card_max_chars",
+      "type": "number",
+      "default": 4096,
+      "editable": false
+     }
+    },
+    {
+     "id": "bot.batched-q",
+     "title": "Batched question card",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Missing parameters are asked once, with defaults and the consequence of each.",
+     "setting": null
+    },
+    {
+     "id": "bot.voice",
+     "title": "Voice notes to text",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "Transcription through an engines role with a cost line.",
+     "setting": {
+      "key": "gateway.voice_enabled",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "bot.local-bot",
+     "title": "Local Bot API server (large uploads)",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "Lifts the 20 MB download limit for files sent in chat.",
+     "setting": {
+      "key": "gateway.local_bot_api",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "bot.team-cmd",
+     "title": "/team presence summary",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "A chat summary of what each agent is doing, linking to the studio.",
+     "setting": null
+    },
+    {
+     "id": "bot.recipes-cmd",
+     "title": "/recipes in chat",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Browse and use recipes from chat.",
+     "setting": null
+    },
+    {
+     "id": "bot.hooks-cmd",
+     "title": "/hooks in chat",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "List, pause and inspect automations.",
+     "setting": null
+    },
+    {
+     "id": "bot.menu",
+     "title": "Mini App menu button and deep links",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Opens the console from the bot's menu and from card deep links.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "engine",
+   "title": "Run engine",
+   "items": [
+    {
+     "id": "engine.substrate",
+     "title": "Run substrate: in-house reconciler",
+     "milestone": "M0",
+     "status": "done",
+     "description": "The D1 bake-off outcome; ADR-0001 amends the rule and the reconciler is the substrate.",
+     "setting": null
+    },
+    {
+     "id": "engine.lease",
+     "title": "Run lease and driver epoch fence",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Two workers never drive one run; a fenced worker stops at the next write.",
+     "setting": null
+    },
+    {
+     "id": "engine.journal",
+     "title": "Durable call journal (issued / ok)",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Completed calls come back from the journal after a crash; only issued calls are re-issued.",
+     "setting": null
+    },
+    {
+     "id": "engine.slots",
+     "title": "Resource-class slots",
+     "milestone": "M2",
+     "status": "done",
+     "description": "interactive, batch, gpu and argus slots held only while an attempt runs.",
+     "setting": {
+      "key": "engine.slots",
+      "type": "text",
+      "default": "interactive=1, batch=3, gpu=1, argus=1",
+      "editable": false
+     }
+    },
+    {
+     "id": "engine.parallel",
+     "title": "Maximum parallel steps per run",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Ready steps are cut by capacity and by this ceiling.",
+     "setting": {
+      "key": "engine.max_parallel_steps",
+      "type": "number",
+      "default": 3,
+      "editable": false
+     }
+    },
+    {
+     "id": "engine.schedule",
+     "title": "Pure scheduler",
+     "milestone": "M3",
+     "status": "done",
+     "description": "schedule() is deterministic; a gate on one branch never delays another.",
+     "setting": null
+    },
+    {
+     "id": "engine.compiler",
+     "title": "Plan compiler and validator (V001-V016)",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Deterministic: the same inputs give the same digest; T1 compiles with no LLM call.",
+     "setting": null
+    },
+    {
+     "id": "engine.runtime",
+     "title": "Step runtime: JSON-action tool loop",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Append-only history, tool grants, digest of large tool output, budgets per call.",
+     "setting": null
+    },
+    {
+     "id": "engine.replay",
+     "title": "Journal replay with audit and fork",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Replay a recorded run to identical digests; fork from a step reusing upstream hashes.",
+     "setting": null
+    },
+    {
+     "id": "engine.outbox",
+     "title": "Outbox for L3+ external writes",
+     "milestone": "M3",
+     "status": "done",
+     "description": "At most once, claimed in one fenced transaction with a dedupe key.",
+     "setting": null
+    },
+    {
+     "id": "engine.cancel",
+     "title": "Cancel drains, continue resumes",
+     "milestone": "M2",
+     "status": "done",
+     "description": "The current call finishes and state is kept.",
+     "setting": null
+    },
+    {
+     "id": "engine.m2-live",
+     "title": "M2 live check L7",
+     "milestone": "M2",
+     "status": "partial",
+     "description": "The M2 live acceptance check L7 is still pending.",
+     "setting": null
+    },
+    {
+     "id": "engine.m3-signoff",
+     "title": "M3 sign-off: 24 h gate-timeout leg",
+     "milestone": "M3",
+     "status": "partial",
+     "description": "Code complete; the 24 h real-timeout test is running and decides the sign-off.",
+     "setting": {
+      "key": "engine.signoff_leg_h",
+      "type": "number",
+      "default": 24,
+      "editable": false
+     }
+    },
+    {
+     "id": "engine.agent-sdk",
+     "title": "Claude Agent SDK executor",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "Code-writing steps in a kernel behind a flag; session death counts as attempt failure.",
+     "setting": {
+      "key": "engine.agent_sdk_executor",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "engine.native-tools",
+     "title": "Native tool calling in the drivers",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "ADR first; equal outcomes to the JSON-action protocol on the bench subset.",
+     "setting": {
+      "key": "engine.tool_protocol",
+      "type": "select",
+      "default": "json-action",
+      "options": [
+       "json-action",
+       "native"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "engine.phases",
+     "title": "T3 phases and project memory",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "Phase gates are never automatic; decisions log, data dictionary and ERD written per phase.",
+     "setting": null
+    },
+    {
+     "id": "engine.doctor",
+     "title": "dsa doctor and heartbeats",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Docker, WSL memory, volumes, Noetrix, ARGUS, providers and clock checked; services write heartbeats.",
+     "setting": {
+      "key": "health.heartbeat_s",
+      "type": "number",
+      "default": 15,
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "plans",
+   "title": "Plans and gates",
+   "items": [
+    {
+     "id": "plans.prereg",
+     "title": "Pre-registration lock at the plan gate",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Hypotheses, primary metric, alpha, correction, CV scheme, baselines and stop rule locked; later deviations are visible events.",
+     "setting": null
+    },
+    {
+     "id": "plans.plan-gate",
+     "title": "Plan gate with diff, critic notes and budget",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Approve, edit or reject; every edit makes a new revision.",
+     "setting": null
+    },
+    {
+     "id": "plans.auto-approve-usd",
+     "title": "Auto-approve USD ceiling",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Plans within the ceiling are approved with decided_by auto:<policy>, never silently.",
+     "setting": {
+      "key": "gates.auto_approve.max_usd",
+      "type": "number",
+      "editable": false
+     }
+    },
+    {
+     "id": "plans.auto-approve-level",
+     "title": "Auto-approve maximum side-effect level",
+     "milestone": "M3",
+     "status": "done",
+     "description": "L3 and L4 are never auto-approved.",
+     "setting": {
+      "key": "gates.auto_approve.max_level",
+      "type": "select",
+      "default": "L1",
+      "options": [
+       "L0",
+       "L1",
+       "L2"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "plans.q-timeout",
+     "title": "Question timeout",
+     "milestone": "M3",
+     "status": "done",
+     "description": "After the timeout the default applies and question.defaulted is emitted.",
+     "setting": {
+      "key": "questions.timeout_s",
+      "type": "number",
+      "default": 14400,
+      "editable": false
+     }
+    },
+    {
+     "id": "plans.gate-timeout",
+     "title": "Gate timeout",
+     "milestone": "M3",
+     "status": "done",
+     "description": "A gate row carries a database-clock deadline; branch-local blocking.",
+     "setting": {
+      "key": "gates.timeout_s",
+      "type": "number",
+      "default": 86400,
+      "editable": false
+     }
+    },
+    {
+     "id": "plans.l4",
+     "title": "L4 confirmation gates",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Each L4 action gets its own owner-only confirm_l4 gate.",
+     "setting": null
+    },
+    {
+     "id": "plans.deviation",
+     "title": "Deviation gates and replans",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "A confirmatory deviation opens a gate; a replan creates a revision with a diff.",
+     "setting": null
+    },
+    {
+     "id": "plans.owner-choice",
+     "title": "Owner method-choice gate",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "When a decision table ties or degrades, the owner picks the method.",
+     "setting": null
+    },
+    {
+     "id": "plans.plan-repairs",
+     "title": "Plan repair budget",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Repairs allowed per tier (0/1/3/5 for T0..T3).",
+     "setting": {
+      "key": "budget.plan_repairs",
+      "type": "text",
+      "default": "0 / 1 / 3 / 5",
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "sandbox",
+   "title": "Sandbox and kernels",
+   "items": [
+    {
+     "id": "sandbox.sandboxd",
+     "title": "sandboxd: the only Docker client",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "REST service with fixed profiles, per-project networks and admission control.",
+     "setting": {
+      "key": "sandbox.sandboxd_url",
+      "type": "text",
+      "default": "http://sandboxd:8791",
+      "editable": false
+     }
+    },
+    {
+     "id": "sandbox.kernel",
+     "title": "Hardened per-project kernels",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "No network, no secrets, non-root, read-only root, capped pids and memory.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.pids",
+     "title": "Kernel pids limit",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Fork-bomb protection.",
+     "setting": {
+      "key": "sandbox.pids_limit",
+      "type": "number",
+      "default": 512,
+      "editable": false
+     }
+    },
+    {
+     "id": "sandbox.reaper",
+     "title": "Idle reaper",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Kernels idle past the limit are stopped.",
+     "setting": {
+      "key": "sandbox.idle_reaper_min",
+      "type": "number",
+      "default": 20,
+      "editable": false
+     }
+    },
+    {
+     "id": "sandbox.egress",
+     "title": "Egress allow-list proxy and grants",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Network only per step, to approved hosts, with a TTL and every request logged.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.ds-py",
+     "title": "ds-py image",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Pinned Python data-science image, digest recorded in the lineage.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.notebook",
+     "title": "Notebook journaling",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Every executed cell recorded with step metadata; the notebook re-executes to the same outputs.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.pii-helpers",
+     "title": "In-kernel PII scan and mask",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Masking runs inside the kernel so raw values never leave it.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.profiler",
+     "title": "Data profiler service",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Outcome-blind DataProfile cached by input hash.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.redteam1",
+     "title": "Security red-team suite v1",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Escape attempts over network, Docker socket, host mounts, capabilities and /proc.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.ds-py-ml",
+     "title": "ds-py-ml image",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "Boosting, tuning, explainability, torch CPU, forecasting, causal and Bayesian stacks.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.ds-r",
+     "title": "R kernel and ds-r image",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "IRkernel with Arrow interop through Parquet.",
+     "setting": null
+    },
+    {
+     "id": "sandbox.gpu",
+     "title": "GPU profile",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "gpu=1 slot and a CUDA profile on the owner's GPU.",
+     "setting": {
+      "key": "sandbox.gpu_enabled",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "sandbox.admission",
+     "title": "Admission control from WSL memory budget",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Evict idle kernels before queueing; limits from ADR-0006.",
+     "setting": {
+      "key": "sandbox.max_kernels",
+      "type": "number",
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "agents",
+   "title": "Agents and roles",
+   "items": [
+    {
+     "id": "agents.roles",
+     "title": "Role catalogue",
+     "milestone": "M0",
+     "status": "done",
+     "description": "Roles bind to engines tiers: cheap, strong, frontier, judge and others.",
+     "setting": null
+    },
+    {
+     "id": "agents.charters",
+     "title": "Charters and tool profiles for seven agents",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Per-desk charters under the cached-prefix budget; tool profiles in config/agents.",
+     "setting": null
+    },
+    {
+     "id": "agents.desk-budget",
+     "title": "Charter prefix budget per desk",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Keeps the cached system prefix small.",
+     "setting": {
+      "key": "agents.desk_prefix_tokens_max",
+      "type": "number",
+      "default": 6000,
+      "editable": false
+     }
+    },
+    {
+     "id": "agents.planner",
+     "title": "Planner agent",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "plan.draft with pre-registration lock and replans.",
+     "setting": null
+    },
+    {
+     "id": "agents.analyst",
+     "title": "Analyst and data engineer agents",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Execute steps through kernels; outcomes traced to cells.",
+     "setting": null
+    },
+    {
+     "id": "agents.critic",
+     "title": "Independent critic: plan, results, grounding",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Another model family when configured; untraced numbers are cut and listed.",
+     "setting": null
+    },
+    {
+     "id": "agents.reporter",
+     "title": "Reporter and renderer",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Markdown, HTML and PDF with tap-to-verify payloads and degradation banners.",
+     "setting": null
+    },
+    {
+     "id": "agents.researcher",
+     "title": "Researcher and router",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Routes every sub-question; empirical questions are never answered from model knowledge.",
+     "setting": null
+    },
+    {
+     "id": "agents.librarian",
+     "title": "Librarian: episodes, decisions log, memory search",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Project memory used for owner context.",
+     "setting": null
+    },
+    {
+     "id": "agents.judge-diversity",
+     "title": "Judge family diversity",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "The judge binds another family or raises a banner.",
+     "setting": {
+      "key": "agents.judge_diversity",
+      "type": "select",
+      "default": "banner",
+      "options": [
+       "banner",
+       "require"
+      ],
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "cookbooks",
+   "title": "Cookbooks and decision tables",
+   "items": [
+    {
+     "id": "cookbooks.format",
+     "title": "Cookbook format and loader",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Markdown front matter compiled to steps; malformed files rejected with line numbers.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.tables",
+     "title": "CSV decision tables",
+     "milestone": "M3",
+     "status": "done",
+     "description": "First match wins with a required default row; digests change on any byte.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.skills",
+     "title": "Skill packs",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Reusable method packs referenced by cookbooks.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.wave1",
+     "title": "Wave 1 cookbooks",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Profile, A/B test, tabular classification, univariate forecast, ERD, ingest, reporting, vault answer.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.m4-cookbooks",
+     "title": "T1 cookbooks: chart, hypothesis test, derivation check",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Produced by the cookbook factory after the format fix.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.methodselect",
+     "title": "Method selection from the data profile",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Each choice records the rule or rationale and the rejected alternatives.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.checks",
+     "title": "Checks library",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "schema, dq, stat, leak, model, report and repro checks with on_fail semantics.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.check-mode",
+     "title": "Default on_fail for new checks",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "warn or gate; tuned by the methodologist with goldens.",
+     "setting": {
+      "key": "checks.default_on_fail",
+      "type": "select",
+      "default": "warn",
+      "options": [
+       "warn",
+       "gate"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "cookbooks.goldens",
+     "title": "Golden tests and trap twins",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Each check fires on its planted trap and stays quiet on the clean twin.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.wave2-4",
+     "title": "Waves 2 to 4 (breadth)",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "The remaining catalogue, one session per wave, shipped only with a ship verdict.",
+     "setting": null
+    },
+    {
+     "id": "cookbooks.factory",
+     "title": "Cookbook factory workflow",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Generates cookbooks and skills from the catalogue with a methodologist review.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "knowledge",
+   "title": "Knowledge: Noetrix, ARGUS, web",
+   "items": [
+    {
+     "id": "knowledge.noetrix-client",
+     "title": "Noetrix client and grounding",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Per-role grounding and the noetrix provider kind are in use; the vault answers owner-material questions.",
+     "setting": null
+    },
+    {
+     "id": "knowledge.noetrix-api",
+     "title": "Noetrix API URL",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Query API base URL; from containers the host is host.docker.internal.",
+     "setting": {
+      "key": "noetrix.api_url",
+      "type": "text",
+      "default": "http://host.docker.internal:8051",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-console",
+     "title": "Noetrix console URL",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Console and management port; the warm-service restart goes here.",
+     "setting": {
+      "key": "noetrix.console_url",
+      "type": "text",
+      "default": "http://host.docker.internal:8052",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-sem",
+     "title": "Noetrix concurrency",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Semaphore per orchestrator; Noetrix is one warm process.",
+     "setting": {
+      "key": "noetrix.concurrency",
+      "type": "number",
+      "default": 4,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-search-to",
+     "title": "Noetrix /search timeout",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Seconds before a search is abandoned.",
+     "setting": {
+      "key": "noetrix.search_timeout_s",
+      "type": "number",
+      "default": 60,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-query-to",
+     "title": "Noetrix /query timeout",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "CPU generation can be slow.",
+     "setting": {
+      "key": "noetrix.query_timeout_s",
+      "type": "number",
+      "default": 180,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-vault",
+     "title": "Vault per project",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Choose which vault or scope a project reads.",
+     "setting": {
+      "key": "noetrix.vault_per_project",
+      "type": "text",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-rerank",
+     "title": "Reranker",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Rerank on or off; min_score is in reranker units, never a fixed threshold.",
+     "setting": {
+      "key": "noetrix.rerank",
+      "type": "switch",
+      "default": true,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-ground",
+     "title": "Grounding thresholds",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Coverage and score limits for evidence packs; required grounding raises when Noetrix is down.",
+     "setting": {
+      "key": "noetrix.grounding_required",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-ingest",
+     "title": "Save report to vault (gated ingest)",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "An L3 action behind a gate through the console port.",
+     "setting": {
+      "key": "noetrix.ingest_enabled",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.noetrix-replicas",
+     "title": "Noetrix read replicas",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "A list of base URLs with round-robin reads when Noetrix scales out.",
+     "setting": {
+      "key": "noetrix.base_urls",
+      "type": "text",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-url",
+     "title": "ARGUS API URL",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "ARGUS listens on the host; containers reach it through host.docker.internal.",
+     "setting": {
+      "key": "argus.api_url",
+      "type": "text",
+      "default": "http://host.docker.internal:8787",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-token",
+     "title": "ARGUS link token (name only)",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Bearer token for the service link; the value lives in .env and is never shown.",
+     "setting": {
+      "key": "argus.link_token_env",
+      "type": "secret-name",
+      "default": "ARGUS_LINK_TOKEN",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-relay",
+     "title": "ARGUS relay mode",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Until the ARGUS-side work packages land, show a deep link and import finished evidence.",
+     "setting": null
+    },
+    {
+     "id": "knowledge.argus-auto-plan",
+     "title": "Auto-approve ARGUS plan",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Lets a run go end to end inside a budget; off relays the gate to the owner.",
+     "setting": {
+      "key": "argus.auto_approve_plan",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-auto-report",
+     "title": "Auto-send ARGUS report",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Skips the report review gate inside a budget.",
+     "setting": {
+      "key": "argus.auto_send_report",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-budget",
+     "title": "ARGUS runs per tier",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Ledger cap of ARGUS runs for T0..T3.",
+     "setting": {
+      "key": "budget.argus_runs",
+      "type": "text",
+      "default": "0 / 0 / 1 / 2",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-poll",
+     "title": "ARGUS event poll interval",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "ARGUS has no push; events are polled.",
+     "setting": {
+      "key": "argus.poll_s",
+      "type": "number",
+      "default": 3,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-breaker",
+     "title": "ARGUS circuit breaker",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Open time after a failure; the step degrades with a banner.",
+     "setting": {
+      "key": "argus.breaker_s",
+      "type": "number",
+      "default": 60,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.argus-gate-timeout",
+     "title": "ARGUS plan gate timeout",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "An unanswered relayed gate cancels the ARGUS run.",
+     "setting": {
+      "key": "argus.gate_timeout_h",
+      "type": "number",
+      "default": 24,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.light-web",
+     "title": "Light web route",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Search and fetch with an SSRF guard for quick facts; budgeted.",
+     "setting": {
+      "key": "web.light_enabled",
+      "type": "switch",
+      "default": true,
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.web-searches",
+     "title": "Web search and fetch caps",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Searches / fetches per tier for T0..T3.",
+     "setting": {
+      "key": "budget.web",
+      "type": "text",
+      "default": "0 / 5 / 40 / 120",
+      "editable": false
+     }
+    },
+    {
+     "id": "knowledge.route-table",
+     "title": "Knowledge route table",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Owner material to Noetrix, empirical to compute, current facts to light web, literature to ARGUS, preferences to owner.",
+     "setting": null
+    },
+    {
+     "id": "knowledge.evidence",
+     "title": "Evidence bundles, credibility, conflicts",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Generated text is never evidence; unjudged findings are capped at 0.5; open conflicts block the report.",
+     "setting": null
+    },
+    {
+     "id": "knowledge.freellm",
+     "title": "FreeLLMAPI proxy",
+     "milestone": "M0",
+     "status": "live",
+     "description": "The owner's free LLM proxy, used by the free-proxy profile and as a fallback.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "models",
+   "title": "Models and engines",
+   "items": [
+    {
+     "id": "models.profiles",
+     "title": "Engines profiles",
+     "milestone": "M0",
+     "status": "live",
+     "description": "Named bindings from roles to providers and models; switch from here, from chat and later from the console.",
+     "setting": null
+    },
+    {
+     "id": "models.active-profile",
+     "title": "Active profile",
+     "milestone": "M0",
+     "status": "live",
+     "description": "Read at orchestrator start, so a switch needs an orchestrator restart.",
+     "setting": {
+      "key": "engines.active_profile",
+      "type": "select",
+      "options": [
+       "free-proxy",
+       "claude-max",
+       "claude-fable",
+       "hybrid",
+       "hybrid+noetrix",
+       "haiku+noetrix",
+       "local-ollama"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "models.tiers",
+     "title": "Tiers and role overrides",
+     "milestone": "M0",
+     "status": "live",
+     "description": "cheap, strong, frontier and judge tiers plus per-role overrides inside a profile.",
+     "setting": null
+    },
+    {
+     "id": "models.providers",
+     "title": "Providers and key env names",
+     "milestone": "M0",
+     "status": "live",
+     "description": "Base URL and API key come from named environment variables; values never leave .env.",
+     "setting": null
+    },
+    {
+     "id": "models.claude-native",
+     "title": "Native Claude driver",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Effort, caching, refusal fallbacks and raw content-block pass-through with an append-only history.",
+     "setting": null
+    },
+    {
+     "id": "models.effort",
+     "title": "Reasoning effort per role",
+     "milestone": "M0",
+     "status": "live",
+     "description": "Per role effort hint passed to drivers that support it.",
+     "setting": {
+      "key": "engines.role_effort",
+      "type": "select",
+      "default": "profile",
+      "options": [
+       "profile",
+       "low",
+       "medium",
+       "high"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "models.fallbacks",
+     "title": "Fallbacks and failure policies",
+     "milestone": "M0",
+     "status": "live",
+     "description": "Per-role fallback chain and what to do when every binding fails.",
+     "setting": null
+    },
+    {
+     "id": "models.pricing",
+     "title": "Pricing table",
+     "milestone": "M0",
+     "status": "live",
+     "description": "Prices used for reservations and the ledger.",
+     "setting": null
+    },
+    {
+     "id": "models.grounding-role",
+     "title": "Grounding per role",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Evidence injected after a role's stable system prompt; fails soft unless required.",
+     "setting": null
+    },
+    {
+     "id": "models.model-health",
+     "title": "Provider health probes",
+     "milestone": "M2",
+     "status": "done",
+     "description": "/models probes feed /status and doctor.",
+     "setting": null
+    },
+    {
+     "id": "models.local",
+     "title": "Local models (Ollama, LM Studio)",
+     "milestone": "M0",
+     "status": "live",
+     "description": "The local-ollama profile keeps local_only projects off cloud providers.",
+     "setting": null
+    },
+    {
+     "id": "models.engines-editor",
+     "title": "Per-role model editor",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Validated PUT /api/engines from the console; this panel stays read-only on roles.",
+     "setting": null
+    },
+    {
+     "id": "models.fable",
+     "title": "Fable 5.1 retention exclusion",
+     "milestone": "M3",
+     "status": "done",
+     "description": "no_retention projects never bind Fable 5.1 (V016).",
+     "setting": {
+      "key": "engines.fable_excluded_when_no_retention",
+      "type": "switch",
+      "default": true,
+      "editable": false
+     }
+    },
+    {
+     "id": "models.batches",
+     "title": "Batch API for offline judging",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Cheaper judge runs for the benchmark.",
+     "setting": {
+      "key": "engines.batch_judging",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "money",
+   "title": "Money and caps",
+   "items": [
+    {
+     "id": "money.ledger",
+     "title": "Cost ledger with reservations",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Reserve before every call, commit the actual cost, release the remainder.",
+     "setting": null
+    },
+    {
+     "id": "money.daily",
+     "title": "Daily cap (USD)",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Account-level cap across all runs; owner-editable via /budget.",
+     "setting": {
+      "key": "budget.daily_usd",
+      "type": "number",
+      "default": 10,
+      "editable": false
+     }
+    },
+    {
+     "id": "money.monthly",
+     "title": "Monthly cap (USD)",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Account-level monthly cap.",
+     "setting": {
+      "key": "budget.monthly_usd",
+      "type": "number",
+      "default": 100,
+      "editable": false
+     }
+    },
+    {
+     "id": "money.cap-t0",
+     "title": "T0 run cap (USD)",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Default cap for chat answers.",
+     "setting": {
+      "key": "budget.run_usd.T0",
+      "type": "number",
+      "default": 0.03,
+      "editable": false
+     }
+    },
+    {
+     "id": "money.cap-t1",
+     "title": "T1 run cap (USD)",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Default cap for tasks.",
+     "setting": {
+      "key": "budget.run_usd.T1",
+      "type": "number",
+      "default": 0.25,
+      "editable": false
+     }
+    },
+    {
+     "id": "money.cap-t2",
+     "title": "T2 run cap (USD)",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Default cap for workflows.",
+     "setting": {
+      "key": "budget.run_usd.T2",
+      "type": "number",
+      "default": 3,
+      "editable": false
+     }
+    },
+    {
+     "id": "money.cap-t3",
+     "title": "T3 phase cap (USD)",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Default cap per project phase.",
+     "setting": {
+      "key": "budget.run_usd.T3",
+      "type": "number",
+      "default": 10,
+      "editable": false
+     }
+    },
+    {
+     "id": "money.calls",
+     "title": "LLM calls per tier",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Call counts for T0..T3.",
+     "setting": {
+      "key": "budget.llm_calls",
+      "type": "text",
+      "default": "3 / 30 / 300 / 1000",
+      "editable": false
+     }
+    },
+    {
+     "id": "money.sandbox-s",
+     "title": "Sandbox CPU seconds per tier",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Kernel time for T0..T3.",
+     "setting": {
+      "key": "budget.sandbox_seconds",
+      "type": "text",
+      "default": "0 / 600 / 3600 / 14400",
+      "editable": false
+     }
+    },
+    {
+     "id": "money.egress-bytes",
+     "title": "Egress bytes per tier",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Network volume for T0..T3.",
+     "setting": {
+      "key": "budget.egress_bytes",
+      "type": "text",
+      "default": "0 / 0 / 500 MB / 5 GB",
+      "editable": false
+     }
+    },
+    {
+     "id": "money.noetrix-q",
+     "title": "Noetrix queries per tier",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Vault queries for T0..T3.",
+     "setting": {
+      "key": "budget.noetrix_queries",
+      "type": "text",
+      "default": "6 / 20 / 120 / 300",
+      "editable": false
+     }
+    },
+    {
+     "id": "money.warn80",
+     "title": "Warning at 80 percent",
+     "milestone": "M1",
+     "status": "done",
+     "description": "A budget event is emitted when a cap is 80 percent used.",
+     "setting": {
+      "key": "budget.warn_fraction",
+      "type": "number",
+      "default": 0.8,
+      "editable": false
+     }
+    },
+    {
+     "id": "money.caps-edit",
+     "title": "Edit caps from the panel",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Money caps are visible but locked in v0.1.",
+     "setting": null
+    },
+    {
+     "id": "money.bill-reconcile",
+     "title": "Reconcile ledger to provider bills",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Within one percent over the 24 h soak.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "policy",
+   "title": "Data policy and privacy",
+   "items": [
+    {
+     "id": "policy.policy",
+     "title": "Per-project data policy",
+     "milestone": "M3",
+     "status": "live",
+     "description": "cloud_ok, redacted or local_only enforced where data enters a prompt and in the engine facade.",
+     "setting": {
+      "key": "project.data_policy",
+      "type": "select",
+      "default": "cloud_ok",
+      "options": [
+       "cloud_ok",
+       "redacted",
+       "local_only"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "policy.local-guard",
+     "title": "local_only never reaches a cloud provider",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Guarded in the facade and by the compiler (V015).",
+     "setting": null
+    },
+    {
+     "id": "policy.no-retention",
+     "title": "No-retention projects",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Excludes bindings with long provider retention.",
+     "setting": {
+      "key": "project.no_retention",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "policy.scrub",
+     "title": "Secret scrubbing of prompts and logs",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Regex scrubbing whatever the policy.",
+     "setting": null
+    },
+    {
+     "id": "policy.pii-filter",
+     "title": "Data-policy filter and masking",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Planted PII is masked; redacted gives no sample rows.",
+     "setting": null
+    },
+    {
+     "id": "policy.raw-rows",
+     "title": "Raw rows in prompts",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Never beyond the project's policy; digests and profiles instead.",
+     "setting": null
+    },
+    {
+     "id": "policy.default-policy",
+     "title": "Default data policy for new projects",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Editable in the Mini App settings.",
+     "setting": {
+      "key": "settings.default_data_policy",
+      "type": "select",
+      "default": "cloud_ok",
+      "options": [
+       "cloud_ok",
+       "redacted",
+       "local_only"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "policy.preview-mask",
+     "title": "Artifact preview masking",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Previews follow the data policy.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "security",
+   "title": "Security and secrets",
+   "items": [
+    {
+     "id": "security.allow",
+     "title": "Single allow-listed owner",
+     "milestone": "M2",
+     "status": "done",
+     "description": "One Telegram user; others dropped; groups left.",
+     "setting": null
+    },
+    {
+     "id": "security.secrets",
+     "title": "Secrets only in .env and container env",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Never in code, config files, logs, prompts or sandboxes.",
+     "setting": null
+    },
+    {
+     "id": "security.split",
+     "title": "Per-service environment split",
+     "milestone": "M2",
+     "status": "done",
+     "description": "dsa secrets split gives each service only its variables.",
+     "setting": null
+    },
+    {
+     "id": "security.env-names",
+     "title": "Environment variable names in use",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Shown by name only. The panel never reads values.",
+     "setting": {
+      "key": "security.env_names_only",
+      "type": "switch",
+      "default": true,
+      "editable": false
+     }
+    },
+    {
+     "id": "security.db-roles",
+     "title": "Database roles and grants",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Gateway and orchestrator have separate least-privilege roles.",
+     "setting": null
+    },
+    {
+     "id": "security.side-effects",
+     "title": "Side-effect levels L0 to L4",
+     "milestone": "M3",
+     "status": "done",
+     "description": "L3 behind gates with outbox, L4 per-action owner confirmation.",
+     "setting": null
+    },
+    {
+     "id": "security.docker-socket",
+     "title": "Docker socket only in sandboxd",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "No other service mounts the socket; the panel uses a read-mostly socket proxy.",
+     "setting": null
+    },
+    {
+     "id": "security.initdata",
+     "title": "Signed initData console auth",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "tma initData exchanged for a 12 h session token.",
+     "setting": {
+      "key": "security.session_ttl_h",
+      "type": "number",
+      "default": 12,
+      "editable": false
+     }
+    },
+    {
+     "id": "security.csp",
+     "title": "Strict CSP",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "No inline script or style, no eval.",
+     "setting": null
+    },
+    {
+     "id": "security.redteam2",
+     "title": "Red-team suites v2: prompt injection to side effect",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "No injected instruction reaches an L2+ tool without its gate.",
+     "setting": null
+    },
+    {
+     "id": "security.rotation",
+     "title": "Key rotation runbook",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Rotate every key by name without downtime.",
+     "setting": null
+    },
+    {
+     "id": "security.link-token",
+     "title": "ARGUS link token handling",
+     "milestone": "M6",
+     "status": "planned",
+     "description": "Constant-time compare; never logged; unset token turns the mode off.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "miniapp",
+   "title": "Mini App console",
+   "items": [
+    {
+     "id": "miniapp.shell",
+     "title": "Console shell and router",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Vanilla ES modules, hash router, arsenal kit and Telegram theme sync.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.home",
+     "title": "Home: what needs me now",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Active runs, waiting gates, spend against cap, health strip.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.new",
+     "title": "New: dry run as you type",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Primary action Start in the MainButton.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.run",
+     "title": "Run: DAG, timeline, tabs, step drawer",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Live over SSE with a polling fallback.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.gate",
+     "title": "Gate screen: plan, approval, question",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Stale payload hash gives a conflict.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.artifact",
+     "title": "Artifact viewer with tap-to-verify",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Quote or code cell plus output behind every number.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.evidence",
+     "title": "Evidence screen",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Where sources disagree, shown not hidden.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.projects",
+     "title": "Projects screen and ERD",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Edit data policy, view decisions log.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.cookbooks-screen",
+     "title": "Cookbooks with compile preview",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Dry-run a plan from a cookbook.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.engines-screen",
+     "title": "Engines screen",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "ARGUS screen port with per-role overrides and judge-diversity warning.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.ops-screen",
+     "title": "Ops screen",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Metric views, queue, kernels, heartbeats.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.settings-screen",
+     "title": "Settings screen",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Appearance, auto-approve, budgets, notification verbosity, default data policy, question timeout.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.uploads",
+     "title": "Resumable uploads",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Eight megabyte chunks with resume.",
+     "setting": {
+      "key": "api.upload_chunk_mb",
+      "type": "number",
+      "default": 8,
+      "editable": false
+     }
+    },
+    {
+     "id": "miniapp.sse",
+     "title": "SSE with Last-Event-ID resume",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Recycled periodically; falls back to polling after repeated failures.",
+     "setting": null
+    },
+    {
+     "id": "miniapp.tunnel",
+     "title": "Named Cloudflare tunnel",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Routes only /, /static/* and /api/*.",
+     "setting": {
+      "key": "api.tunnel_host",
+      "type": "text",
+      "editable": false
+     }
+    },
+    {
+     "id": "miniapp.tma-theme",
+     "title": "Follow Telegram theme",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Pin a theme or follow Telegram light and dark.",
+     "setting": {
+      "key": "miniapp.theme_mode",
+      "type": "select",
+      "default": "telegram",
+      "options": [
+       "telegram",
+       "pin"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "miniapp.a11y",
+     "title": "Accessibility baseline",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "WCAG 2.1 AA contrast, keyboard and screen reader basics; axe run.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "obs",
+   "title": "Observability and ETA",
+   "items": [
+    {
+     "id": "obs.events",
+     "title": "Append-only event log",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Gapless sequence per run, NOTIFY with a safety poll, JSONL mirror.",
+     "setting": null
+    },
+    {
+     "id": "obs.heartbeats",
+     "title": "Service heartbeats",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Each service writes a heartbeat; stale means down.",
+     "setting": null
+    },
+    {
+     "id": "obs.status-cmd",
+     "title": "/status health",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Gateway, engine, database, sandboxes, tunnel, Noetrix, ARGUS and providers.",
+     "setting": null
+    },
+    {
+     "id": "obs.eta",
+     "title": "ETA from history",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Per-step duration models with a Monte Carlo DAG estimate and p50 and p80 bands.",
+     "setting": null
+    },
+    {
+     "id": "obs.eta-min-n",
+     "title": "Prior label threshold",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Below this many past runs an ETA is labelled prior.",
+     "setting": {
+      "key": "eta.prior_below_n",
+      "type": "number",
+      "default": 3,
+      "editable": false
+     }
+    },
+    {
+     "id": "obs.views",
+     "title": "Metric SQL views",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Ops data without secret columns.",
+     "setting": null
+    },
+    {
+     "id": "obs.otel",
+     "title": "OpenTelemetry spans and Phoenix",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Span tree run to step to call; trace_id on events.",
+     "setting": {
+      "key": "obs.phoenix_enabled",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "obs.mlflow",
+     "title": "MLflow mirror",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Idempotent by artifact hash; kernels never call MLflow.",
+     "setting": {
+      "key": "obs.mlflow_enabled",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "obs.logs",
+     "title": "Service logs",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Structured, secrets redacted, under the logs folder.",
+     "setting": null
+    },
+    {
+     "id": "obs.alerts",
+     "title": "Alerts to chat",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Quota storms, ARGUS down, disk full.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "eval",
+   "title": "Evaluation and benchmark",
+   "items": [
+    {
+     "id": "eval.suites",
+     "title": "Benchmark suites",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "quick-qa, single-step, workflow, project, traps and external suites.",
+     "setting": null
+    },
+    {
+     "id": "eval.smoke",
+     "title": "T2 bench smoke",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "A subset of the workflow suite that exits non-zero on failure.",
+     "setting": null
+    },
+    {
+     "id": "eval.traps",
+     "title": "Trap catalogue",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Planted leakage, SRM, Simpson's paradox, non-stationarity, peeking, cross-split duplicates.",
+     "setting": null
+    },
+    {
+     "id": "eval.judge",
+     "title": "Judge protocol and agreement",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Judges from a different family or a diversity banner.",
+     "setting": null
+    },
+    {
+     "id": "eval.stats",
+     "title": "Paired bootstrap and McNemar",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Statistics checked against reference values.",
+     "setting": null
+    },
+    {
+     "id": "eval.sealed",
+     "title": "Sealed test split ledger",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Opening the sealed split is logged.",
+     "setting": null
+    },
+    {
+     "id": "eval.gate-goldens",
+     "title": "Regression gate: goldens",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Must pass in full.",
+     "setting": {
+      "key": "eval.gate.goldens_pct",
+      "type": "number",
+      "default": 100,
+      "editable": false
+     }
+    },
+    {
+     "id": "eval.gate-determinism",
+     "title": "Regression gate: plan determinism",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Must pass in full.",
+     "setting": {
+      "key": "eval.gate.determinism_pct",
+      "type": "number",
+      "default": 100,
+      "editable": false
+     }
+    },
+    {
+     "id": "eval.gate-trap",
+     "title": "Regression gate: trap recall",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Minimum recall on the trap suite.",
+     "setting": {
+      "key": "eval.gate.trap_recall_pct",
+      "type": "number",
+      "default": 90,
+      "editable": false
+     }
+    },
+    {
+     "id": "eval.gate-success",
+     "title": "Regression gate: success rate margin",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "Allowed drop below baseline, in points.",
+     "setting": {
+      "key": "eval.gate.success_margin_pts",
+      "type": "number",
+      "default": 2,
+      "editable": false
+     }
+    },
+    {
+     "id": "eval.eta-cal",
+     "title": "ETA calibration target",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "p80 coverage band, as a percentage.",
+     "setting": {
+      "key": "eval.eta_p80_band",
+      "type": "text",
+      "default": "75-85",
+      "editable": false
+     }
+    },
+    {
+     "id": "eval.ci",
+     "title": "CI regression workflow",
+     "milestone": "M8",
+     "status": "planned",
+     "description": "A seeded bad change is blocked.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "storage",
+   "title": "Storage and paths",
+   "items": [
+    {
+     "id": "storage.home",
+     "title": "DS_AGENTS_HOME",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Every path derives from this one root.",
+     "setting": {
+      "key": "paths.home",
+      "type": "path",
+      "default": "A:/DS_Agents",
+      "editable": false
+     }
+    },
+    {
+     "id": "storage.config",
+     "title": "Config folder",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Engines config and agent profiles.",
+     "setting": {
+      "key": "paths.config",
+      "type": "path",
+      "default": "app/config",
+      "editable": false
+     }
+    },
+    {
+     "id": "storage.cookbooks-path",
+     "title": "Cookbooks folder",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Markdown cookbooks.",
+     "setting": {
+      "key": "paths.cookbooks",
+      "type": "path",
+      "default": "app/cookbooks",
+      "editable": false
+     }
+    },
+    {
+     "id": "storage.skills-path",
+     "title": "Skills folder",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Skill packs.",
+     "setting": {
+      "key": "paths.skills",
+      "type": "path",
+      "default": "app/skills",
+      "editable": false
+     }
+    },
+    {
+     "id": "storage.workspace",
+     "title": "Workspace and inbox",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Published results under workspace/projects/<id>; inbox for chat files.",
+     "setting": {
+      "key": "paths.workspace",
+      "type": "path",
+      "default": "workspace",
+      "editable": false
+     }
+    },
+    {
+     "id": "storage.logs-path",
+     "title": "Logs and cache",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Runtime logs and cache folders.",
+     "setting": {
+      "key": "paths.logs",
+      "type": "path",
+      "default": "runtime/logs",
+      "editable": false
+     }
+    },
+    {
+     "id": "storage.cas",
+     "title": "Content-addressed store (Docker volume dsa_cas)",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Primary artifact copies on ext4; no host path.",
+     "setting": null
+    },
+    {
+     "id": "storage.art-uri",
+     "title": "art:// URIs in the database",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Rows never hold absolute Windows paths.",
+     "setting": null
+    },
+    {
+     "id": "storage.pg-volume",
+     "title": "Postgres volume dsa_pg",
+     "milestone": "M1",
+     "status": "done",
+     "description": "Named Docker volume.",
+     "setting": null
+    },
+    {
+     "id": "storage.publish",
+     "title": "Publish to workspace",
+     "milestone": "M4",
+     "status": "planned",
+     "description": "Atomic, write-once publication of notebooks and figures.",
+     "setting": null
+    },
+    {
+     "id": "storage.synced",
+     "title": "Synced-folder refusal",
+     "milestone": "M1",
+     "status": "done",
+     "description": "The CAS refuses cloud-synced paths.",
+     "setting": null
+    },
+    {
+     "id": "storage.s3",
+     "title": "S3Store (object storage)",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Artifacts on S3 for the Stage-2 control plane.",
+     "setting": {
+      "key": "paths.s3_bucket",
+      "type": "text",
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "cloud",
+   "title": "Cloud and deployment",
+   "items": [
+    {
+     "id": "cloud.stage1",
+     "title": "Stage 1: PC with Compose",
+     "milestone": "M2",
+     "status": "done",
+     "description": "Everything on the owner's PC under Docker.",
+     "setting": null
+    },
+    {
+     "id": "cloud.tunnel-cloud",
+     "title": "Cloudflare tunnel for the Mini App",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Named tunnel to the api service; quick tunnels for development only.",
+     "setting": {
+      "key": "cloud.tunnel_name",
+      "type": "text",
+      "editable": false
+     }
+    },
+    {
+     "id": "cloud.stage2",
+     "title": "Stage 2: control plane on a VPS",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "postgres, gateway and api on a VPS; workers and kernels on the PC over Tailscale.",
+     "setting": {
+      "key": "cloud.vps_host",
+      "type": "text",
+      "editable": false
+     }
+    },
+    {
+     "id": "cloud.tailscale",
+     "title": "Tailscale link",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Postgres reachable only over Tailscale.",
+     "setting": {
+      "key": "cloud.tailscale_enabled",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "cloud.stage3",
+     "title": "Stage 3: AWS",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Managed Postgres, S3 and workers; the same images as the PC.",
+     "setting": {
+      "key": "cloud.aws_region",
+      "type": "text",
+      "editable": false
+     }
+    },
+    {
+     "id": "cloud.noetrix-k8s",
+     "title": "Noetrix on Kubernetes",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Writer plus read replicas, rerank and embedding sidecars.",
+     "setting": {
+      "key": "cloud.noetrix_k8s",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "cloud.cloud-keys",
+     "title": "Cloud credentials (names only)",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "AWS and tunnel credentials by environment variable name.",
+     "setting": {
+      "key": "cloud.credential_envs",
+      "type": "secret-name",
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "studio",
+   "title": "Agent Studio",
+   "items": [
+    {
+     "id": "studio.projector",
+     "title": "Presence projector",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "A pure fold from the event log to each agent's presence state.",
+     "setting": null
+    },
+    {
+     "id": "studio.studio-api",
+     "title": "Studio API: snapshot, SSE, replay timeline",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Resume by Last-Event-ID inside and outside the window.",
+     "setting": null
+    },
+    {
+     "id": "studio.scene",
+     "title": "3D scene with 2D fallback",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "One WebGL context; quality tiers stepped down when frames are slow.",
+     "setting": null
+    },
+    {
+     "id": "studio.quality",
+     "title": "Quality tier",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Auto or pinned.",
+     "setting": {
+      "key": "studio.quality",
+      "type": "select",
+      "default": "auto",
+      "options": [
+       "auto",
+       "high",
+       "medium",
+       "low",
+       "2d"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "studio.roster",
+     "title": "Roster, List and agent sheet",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "The List always equals the snapshot.",
+     "setting": null
+    },
+    {
+     "id": "studio.strip",
+     "title": "Home presence strip",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "A compact view of who is waiting on the owner.",
+     "setting": null
+    },
+    {
+     "id": "studio.replay",
+     "title": "Run replay time-lapse",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Scrubber with jumps to gates and failures.",
+     "setting": {
+      "key": "studio.replay_max_speed",
+      "type": "number",
+      "default": 600,
+      "editable": false
+     }
+    },
+    {
+     "id": "studio.reduced",
+     "title": "Reduced motion in the studio",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Honoured; the studio is never required for any action.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "recipes",
+   "title": "Recipes and hooks",
+   "items": [
+    {
+     "id": "recipes.recipe-format",
+     "title": "Recipe format and validator",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Fill-in prompt templates with what to attach and what you get.",
+     "setting": null
+    },
+    {
+     "id": "recipes.recipe-ci",
+     "title": "Recipe classification check in CI",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "Every example request classifies to its cookbook and tier.",
+     "setting": null
+    },
+    {
+     "id": "recipes.recipe-screen",
+     "title": "Recipes in the console",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Browse, search and Use to prefill a new run.",
+     "setting": null
+    },
+    {
+     "id": "recipes.recipe-vague",
+     "title": "Closest-recipe answer for vague requests",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "Intake suggests recipes instead of guessing a run.",
+     "setting": null
+    },
+    {
+     "id": "recipes.recipe-all",
+     "title": "Recipes for every cookbook",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "Per wave, with typical time and cost from step statistics.",
+     "setting": null
+    },
+    {
+     "id": "recipes.hooks",
+     "title": "Hooks: schedules, inbox watcher, run events",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "Owner automations through the normal gates, policy and budgets.",
+     "setting": {
+      "key": "hooks.enabled",
+      "type": "switch",
+      "default": false,
+      "editable": false
+     }
+    },
+    {
+     "id": "recipes.hook-caps",
+     "title": "Per-hook caps",
+     "milestone": "M9",
+     "status": "planned",
+     "description": "A cap per hook run; digest-match auto-approval after the first gated run.",
+     "setting": {
+      "key": "hooks.max_usd_per_run",
+      "type": "number",
+      "editable": false
+     }
+    },
+    {
+     "id": "recipes.visual",
+     "title": "Visual walkthrough per recipe",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Studio replay clips and plan diagrams.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "notify",
+   "title": "Notifications",
+   "items": [
+    {
+     "id": "notify.progress",
+     "title": "Progress card in Telegram",
+     "milestone": "M2",
+     "status": "done",
+     "description": "One edited card per run with spend and, later, an ETA band.",
+     "setting": null
+    },
+    {
+     "id": "notify.verbosity",
+     "title": "Notification verbosity",
+     "milestone": "M7",
+     "status": "planned",
+     "description": "How much the bot says during a run.",
+     "setting": {
+      "key": "notify.verbosity",
+      "type": "select",
+      "default": "normal",
+      "options": [
+       "quiet",
+       "normal",
+       "verbose"
+      ],
+      "editable": false
+     }
+    },
+    {
+     "id": "notify.quiet-hours",
+     "title": "Quiet hours",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Hold non-urgent cards overnight.",
+     "setting": {
+      "key": "notify.quiet_hours",
+      "type": "text",
+      "editable": false
+     }
+    },
+    {
+     "id": "notify.gate-ping",
+     "title": "Gate and question cards",
+     "milestone": "M3",
+     "status": "done",
+     "description": "Cards for gates and batched questions with approve, edit and reject.",
+     "setting": null
+    },
+    {
+     "id": "notify.flood",
+     "title": "Telegram flood deferral",
+     "milestone": "M2",
+     "status": "done",
+     "description": "RetryAfter deferral per chat that never blocks others.",
+     "setting": null
+    },
+    {
+     "id": "notify.panel-alerts",
+     "title": "Panel attention items",
+     "milestone": "M3",
+     "status": "live",
+     "description": "Locked or down services listed on Overview.",
+     "setting": null
+    },
+    {
+     "id": "notify.email",
+     "title": "Email or push fallback",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Out-of-band alerts when Telegram is unreachable.",
+     "setting": {
+      "key": "notify.fallback_channel",
+      "type": "select",
+      "default": "none",
+      "options": [
+       "none",
+       "email",
+       "push"
+      ],
+      "editable": false
+     }
+    }
+   ]
+  },
+  {
+   "id": "backups",
+   "title": "Backups and recovery",
+   "items": [
+    {
+     "id": "backups.dump",
+     "title": "Nightly Postgres dump",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "pg_dump -Fc kept for a rolling window.",
+     "setting": {
+      "key": "backup.dump_keep",
+      "type": "number",
+      "default": 14,
+      "editable": false
+     }
+    },
+    {
+     "id": "backups.cas-manifest",
+     "title": "CAS manifest verification",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "A dated manifest to detect missing blobs.",
+     "setting": null
+    },
+    {
+     "id": "backups.restore",
+     "title": "Restore drill",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Rebuild a fresh stack from a dump plus the CAS in under thirty minutes.",
+     "setting": {
+      "key": "backup.restore_target_min",
+      "type": "number",
+      "default": 30,
+      "editable": false
+     }
+    },
+    {
+     "id": "backups.backup-path",
+     "title": "Backups folder",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Reserved for the backup job only.",
+     "setting": {
+      "key": "paths.backups",
+      "type": "path",
+      "editable": false
+     }
+    },
+    {
+     "id": "backups.engines-backup",
+     "title": "Engines file backups",
+     "milestone": "M3",
+     "status": "live",
+     "description": "The panel backs up the engines file before every profile switch.",
+     "setting": null
+    },
+    {
+     "id": "backups.soak",
+     "title": "24 h soak test",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Mixed runs, sleep and wake cycles and a Docker restart.",
+     "setting": null
+    },
+    {
+     "id": "backups.runbooks",
+     "title": "Runbooks",
+     "milestone": "M10",
+     "status": "planned",
+     "description": "Start and stop, upgrades, key rotation, tunnel, quota storms, Noetrix down, disk full.",
+     "setting": null
+    }
+   ]
+  },
+  {
+   "id": "beyond",
+   "title": "Beyond M10",
+   "items": [
+    {
+     "id": "beyond.multiuser",
+     "title": "More than one owner",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Per-user allow-list, budgets and vaults.",
+     "setting": null
+    },
+    {
+     "id": "beyond.rust-services",
+     "title": "Rust components where it costs nothing",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "ADR-0007: contracts stay language-neutral so a component can move.",
+     "setting": null
+    },
+    {
+     "id": "beyond.marketplace",
+     "title": "Shareable cookbooks and recipes",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "Export and import signed cookbook packs.",
+     "setting": null
+    },
+    {
+     "id": "beyond.mcp",
+     "title": "ARGUS and DS Agents as MCP servers",
+     "milestone": "Beyond",
+     "status": "planned",
+     "description": "A thin adapter over the same HTTP APIs.",
+     "setting": null
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSA Operator Panel</title>
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<!-- Served with CSP: script-src 'self'; style-src 'self'. Everything below is same-origin; no inline script or style, no CDN. -->
+<link rel="stylesheet" href="vendor/tokens.css">
+<link rel="stylesheet" href="vendor/base.css">
+<link rel="stylesheet" href="vendor/fonts.css">
+<link rel="stylesheet" href="vendor/ui.css">
+<link rel="stylesheet" href="vendor/motion.css">
+<link rel="stylesheet" href="css/themes.css">
+<link rel="stylesheet" href="css/panel.css">
+<script src="js/boot.js"></script>
+<script src="vendor/icons.js" defer></script>
+<script src="vendor/ui.classic.js" defer></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+<div class="shell">
+  <aside class="rail" data-ui="rail">
+    <div class="rail-head">
+      <span class="mark-word"><b>DSA</b><span>Operator</span></span>
+      <button class="rail-toggle" data-rail-toggle></button>
+    </div>
+    <p class="mark-sub">Operator console for the DS Agents stack: live status, safe restarts, engine profiles, presets and the map of every setting through M10 and beyond.</p>
+    <nav class="rail-nav" aria-label="Stations">
+      <ol class="track" id="nav">
+        <li><a href="#/overview" data-route="overview"><span><span class="kick">01</span>Overview</span></a></li>
+        <li><a href="#/services" data-route="services"><span><span class="kick">02</span>Services</span></a></li>
+        <li><a href="#/engines" data-route="engines"><span><span class="kick">03</span>Models &amp; engines</span></a></li>
+        <li><a href="#/knowledge" data-route="knowledge"><span><span class="kick">04</span>Knowledge</span></a></li>
+        <li><a href="#/paths" data-route="paths"><span><span class="kick">05</span>Paths</span></a></li>
+        <li><a href="#/deliverables" data-route="deliverables"><span><span class="kick">06</span>Deliverables</span></a></li>
+        <li><a href="#/settings" data-route="settings"><span><span class="kick">07</span>Settings &amp; toggles</span></a></li>
+        <li><a href="#/presets" data-route="presets"><span><span class="kick">08</span>Presets</span></a></li>
+        <li><a href="#/roadmap" data-route="roadmap"><span><span class="kick">09</span>Roadmap</span></a></li>
+      </ol>
+    </nav>
+    <div class="rail-tools">
+      <div><span class="rail-k" id="theme-k">Theme</span><div data-ui="theme-picker" aria-labelledby="theme-k"></div></div>
+      <div><span class="rail-k">Panel</span><p class="faint-s" id="rail-meta">Loading</p></div>
+    </div>
+  </aside>
+
+  <main class="main wide" id="main">
+    <header class="topbar">
+      <nav class="crumbs" aria-label="Breadcrumb"><ol id="crumbs"><li><span aria-current="page">Overview</span></li></ol></nav>
+      <div class="topbar-actions">
+        <span class="topbar-live" id="live" role="status" aria-live="polite"><span class="status" data-s="idle">Connecting</span></span>
+        <button class="cmdk-btn" type="button" data-ui="cmdk-open"><i data-icon="search"></i><span class="cmdk-label">Search or run a command</span><span class="kbd-hint"><kbd data-kbd-mod>Ctrl</kbd><kbd>K</kbd></span></button>
+        <button class="ib" type="button" data-ui="theme-toggle"></button>
+      </div>
+    </header>
+    <div id="banners"></div>
+    <div id="view" tabindex="-1" aria-live="off"></div>
+    <noscript><div class="problem"><div></div><div><h3>JavaScript is required</h3><p>The operator panel is a script-driven console.</p></div></div></noscript>
+  </main>
+</div>
+</body>
+</html>

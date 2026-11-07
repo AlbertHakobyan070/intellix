@@ -1,0 +1,6 @@
+/* Vendored from arsenal kits/web-ui (components). study.css and themes.gen.css are dropped; the panel owns its themes (../css/themes.css). */
+@import url("components/core.css");
+@import url("components/shell.css");
+@import url("components/content.css");
+@import url("components/overlay.css");
+@import url("components/layouts.css");
