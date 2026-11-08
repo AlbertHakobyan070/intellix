@@ -274,7 +274,9 @@ tests/<area>/…                                              owned by the WP of
 - **Added 2026-11-09 (L-74, from `docs/notes/TOOL_SCOUT.md`):** kernel libraries for the eight cookbooks: `tea-tasting`
   (`stats.ab_test`: CUPED, bootstrap, power), the ingest kit `python-calamine`, `charset-normalizer`, `frictionless`
   (`data.ingest_files`), the derive-verify kit `z3-solver` (hash-pinned; PyPI flags a provenance inconsistency) and
-  `latex2sympy2-extended` beside sympy and mpmath; for M5-5's static reports `great_tables` and `vl-convert-python` in the
+  `latex2sympy2-extended` beside sympy and mpmath, plus **Maxima** as the independent second engine (no shared code with sympy;
+  GPL, private image; a spike first proves it runs under the kernel's read-only root and `noexec` `/tmp`, wheels against the
+  OS package) and optionally `python-flint` for rigorous numerics (TOOL_SCOUT.md, "Wolfram|Alpha replacement"); for M5-5's static reports `great_tables` and `vl-convert-python` in the
   kernel and `weasyprint` in the host renderer (not kaleido 1.x, which needs Chrome); for the `citations_resolve` check,
   host-side Crossref, OpenAlex and arXiv resolvers (a DOI or title leaves, never data; OpenAlex needs a free key and Crossref
   an email, both the owner's).
@@ -395,11 +397,9 @@ tests/<area>/…                                              owned by the WP of
   `db.sql_optimization`); `pymc-marketing` for `mkt.clv` and `mkt.mmm` (replaces `lifetimes`, unmaintained since 2020) and
   `CausalPy` for `causal.did_synth_control`, both in `ds-py-ml` (M9-1); `metafor`, `pwrss`, `survey`, `robustbase` in `ds-r`
   (M9-2); `de.contract_and_dq` uses pandera with frictionless or datacontract-cli instead of `soda` (Elastic License 2.0,
-  proprietary on PyPI; COOKBOOKS.md to change with that wave). **Parked for the owner:** Wolfram|Alpha (LLM API, free
-  non-commercial tier) as an off-by-default cross-check for `math.derive_verify`: its terms prohibit caching results, while
-  the journal stores and replays every call, so it is not wired until that conflict is settled; under `data_policy` it is a
-  third-party provider (`local_only` refuses it, `redacted` sends no data values). atozmath is rejected (no API; its terms
-  prohibit scraping).
+  proprietary on PyPI; COOKBOOKS.md to change with that wave). **Rejected by the owner (2026-11-09):** Wolfram|Alpha (its terms
+  prohibit caching results, while the journal stores and replays every call); an offline second engine beside sympy replaces
+  it (`docs/notes/TOOL_SCOUT.md`, "Wolfram|Alpha replacement"). atozmath is rejected (no API; its terms prohibit scraping).
 - **Exit criteria per wave:** every cookbook of the wave passes its goldens and traps with a methodologist **ship**; catalogue coverage is tracked in `docs/notes/M9-<wave>.md`.
 - **Risks:**
   - Breadth outpacing quality → a wave ships only with **ship** verdicts.

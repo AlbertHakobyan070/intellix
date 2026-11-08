@@ -26,7 +26,7 @@ The three routes in, as defined by the brief:
 | 7 | **pymc-marketing** | K `ds-py-ml` | M9-1 image, M9b `mkt.clv`, `mkt.mmm` | Apache-2.0, released 2026-10-22, covers BG/NBD, Pareto/NBD, Gamma-Gamma and Bayesian MMM with adstock and saturation. Rides on PyMC, which is already planned. Replaces two worse options (`lifetimes`, Meridian). |
 | 8 | **CausalPy** | K `ds-py-ml` | M9b `causal.did_synth_control` | Apache-2.0, PyMC-based, covers DiD and synthetic control with placebo-style checks. Same stack as item 7, so little extra weight. |
 | 9 | **R statistics set for `ds-r`**: `metafor`, `pwrss`, `survey`, `robustbase` | K `ds-r` | M9-2 image, M9a `stats.power_sample_size`, M9b `stats.survival_analysis`, robust stats | Reference implementations. All current on CRAN in 2026. GPL, which is fine for a private image. |
-| 10 | **Wolfram|Alpha LLM API**, optional and off by default | H calling A | M4-7 / M9c, a cross-check inside `math.derive_verify` | Named by the owner. Real value is limited because sympy + z3 cover verification offline. The terms (no caching, link-back) conflict with the journal, so it needs an owner decision (section 7). |
+| 10 | **Maxima as the independent second engine** for `math.derive_verify`, with **python-flint** as an optional rigorous-numerics tier. Replaces Wolfram|Alpha, which the owner rejected on 2026-11-09. | K `ds-py` (a Lisp CAS, not sympy-based; install path to be settled in a spike) | M4-3 image, M4-7 `math.derive_verify`, M9c `math.*` | Re-derives integrals, series and ODEs and checks identities with code that shares nothing with sympy. Offline, GPL (fine for a private image), about 130 MB. See the section "Wolfram|Alpha replacement". |
 
 ## 2. Already planned (do not re-add)
 
@@ -81,7 +81,7 @@ text leaves the machine.
 | [pint](https://pypi.org/project/pint/) | Units and dimensional analysis: catches unit errors in a derivation or a business formula. | K | BSD-3-Clause | 0.26.2, 2026-10-19 | Yes. py >= 3.12. | `math.derive_verify`, unit-economics steps | None. |
 | [numdifftools](https://pypi.org/project/numdifftools/) | Numerical derivatives, Jacobians, Hessians to check a symbolic gradient. | K | not stated on the PyPI page (unverified) | 0.11.2, 2026-10-25 | Yes. py >= 3.10. | `math.optimization_numerics` (gradient checks) | Confirm the licence in the repo before baking. `scipy.differentiate` or sympy may be enough. |
 | [numpy-financial](https://pypi.org/project/numpy-financial/) | NPV, IRR, PMT for unit economics. | K | BSD-3-Clause | 1.1.0, 2026-09-15 | Requires-Python **>= 3.13**, so the newest release does not install on the 3.12 image. | Business cookbooks | See Rejected. |
-| [Wolfram|Alpha APIs](https://products.wolframalpha.com/api) | Computational knowledge and step-by-step maths. Eight API products are listed (Full Results, LLM, Simple, Short Answers, Fast Query Recognizer, Summary Boxes, Instant Calculators, Spoken Results). | A | Proprietary service | n/a | No, network only | `derivation` question kind, `math.derive_verify` | See section 7. Free tier: up to 2,000 non-commercial API calls per month. |
+| [Wolfram|Alpha APIs](https://products.wolframalpha.com/api) | **Rejected by the owner on 2026-11-09.** Considered because it is the owner's named reference for computational maths and offers step-by-step output. | A | Proprietary service | n/a | No, network only | n/a | Replaced by the offline engines in the section "Wolfram|Alpha replacement". |
 
 ### 3.2 Statistics
 
@@ -208,8 +208,9 @@ Research, Word Problems, Calculus, Geometry. Open-source equivalents:
 | Word problems | The LLM plans, sympy computes. No tool needed. |
 
 Step-by-step display, which atozmath is known for, is the one feature without an open-source drop-in. The `math.derive_verify` cookbook
-should verify the model's own steps (each step equivalent to the last, via sympy and z3) rather than generate steps. The Wolfram "Show
-Steps" product is the only API that generates them (section 7).
+should verify the model's own steps (each step equivalent to the last, via sympy, a second engine and z3) rather than generate steps.
+Wolfram's Show Steps product was the only API that generates them, and the owner has rejected Wolfram, so step generation stays with the LLM
+and step checking stays with the engines.
 
 ## 5. Rejected
 
@@ -229,12 +230,14 @@ Steps" product is the only API that generates them (section 7).
 | numpy-financial 1.1.0 | Requires Python >= 3.13; the image is 3.12. Older releases may support 3.12 but I did not verify which. NPV and IRR are a few lines of numpy and scipy. |
 | dlt | Makes its own HTTP calls, bypassing the SSRF-guarded fetchers. Defer to M9b and decide then. |
 | quarto-cli | Large extra moving part next to `render/**`; no clear gain. |
-| SageMath, Maxima, Lean | Not evaluated. sympy plus z3 cover the planned `math.*` cookbooks. |
+| Wolfram|Alpha APIs | Rejected by the owner on 2026-11-09. Considered for step-by-step maths and as an independent check; see the replacement section for what takes its role. |
+| Lean | Not evaluated. |
+| Mathics3, symengine, Symbolica, full SageMath | Rejected for the second-engine role. Reasons are in the replacement section. |
 | Web-only calculators (Evan Miller's, G*Power and similar) | Not callable and not evaluated. Use open-source equivalents as reference implementations and compare numbers in goldens. |
 
 ## 6. Interaction with the platform rules
 
-- **Kernel route first.** Items 1 to 4, 7, 8 and 9 in the summary are all route K. The only cost is image size and a lockfile entry.
+- **Kernel route first.** Items 1 to 4 and 7 to 10 in the summary are all route K. The only cost is image size and a lockfile entry.
   Add them with the image they belong to (`ds-py` for M4/M5 items, `ds-py-ml` for M9-1, `ds-r` for M9-2) and record the digest in plan pins.
 - **Host-side tools (route H).** The citation resolvers and sqlglot register in `tools/registry.py` as `ToolImpl`s. The resolvers are L2
   (network). They need the host allow-list, the `web_searches` or `web_fetches` budget kinds (or a new kind), and the same SSRF guard as
@@ -248,47 +251,15 @@ Steps" product is the only API that generates them (section 7).
 
 ## 7. Needs the owner
 
-### 7.1 Wolfram|Alpha: decision and AppID
+### 7.1 Wolfram|Alpha: rejected by the owner (2026-11-09)
 
-What I verified:
-
-- Products: Full Results API, LLM API, Simple, Short Answers, Fast Query Recognizer, Summary Boxes, Instant Calculators, Spoken Results
-  (`https://products.wolframalpha.com/api`). A separate Show Steps product extends Full Results with step-by-step solutions
-  (`https://products.wolframalpha.com/show-steps-api/documentation`); I could not confirm whether it is on the free tier, and community
-  posts report step-by-step output disappearing from API responses (unverified).
-- **Free tier:** "Immediate free access for up to 2,000 non-commercial API calls per month", via a free non-commercial development
-  account (`https://products.wolframalpha.com/api`). Commercial prices are not published on the page I read; third-party sites disagree
-  (unverified).
-- **Signup:** register a Wolfram ID, then create an AppID in the Developer Portal (`https://developer.wolframalpha.com/`; the Full Results
-  documentation page says to register a Wolfram ID and get an AppID there). Each application needs its own AppID.
-- **LLM API call:** `GET https://www.wolframalpha.com/api/v1/llm-api` with `input` (URL-encoded query) and `appid` as a parameter or as
-  `Authorization: Bearer <AppID>`; default response cap 6,800 characters (`maxchars`). The docs advise single-line English keyword queries
-  (`https://products.wolframalpha.com/llm-api/documentation`). No rate limit is stated there.
-- **Full Results timeouts:** scan 3.0 s, parse 5.0 s, per-pod 4.0 s, total query 20.0 s; some subjects are restricted by default
-  (`https://products.wolframalpha.com/api/documentation`).
-- **Terms** (`https://products.wolframalpha.com/api/termsofuse`):
-  - caching of results is prohibited without a written agreement, and storing is limited to what the registered client indicates;
-  - results pages need a conspicuous link back, and the client's own terms must carry Wolfram's disclaimer;
-  - scraping or mining by script is prohibited; AppIDs must be kept confidential;
-  - no use of the service or its data to train or fine-tune AI models.
-
-Decisions needed:
-
-1. **Journal versus "no caching".** The platform journals every durable call and replays it without re-calling ("completed calls are never
-   re-issued"). That stores Wolfram results. Whether the journal counts as caching under those terms is a legal reading I cannot settle.
-   Options: ask Wolfram in writing, keep the result only as an in-memory value that is never stored (breaks replay), or skip Wolfram.
-2. **Data leak.** The query text is the whole leak: the expression or question the agent sends, as a URL parameter, so it can appear in logs
-   on both sides. Under `local_only`: refuse. Under `redacted`: allow only a symbolic expression with no data values, no column names and no
-   project vocabulary. Under `cloud_ok`: allow. The tool should be L2, restricted to the `derivation` question kind and `math.*` cookbooks.
-3. **Evidence status.** A Wolfram answer should be a cross-check, not `computed` evidence. Numbers in a report still trace to a kernel cell.
-4. Do you want it at all? Verification already works offline with sympy and z3. My recommendation is to wire it as an optional, off-by-default
-   cross-check only after the journal question is answered.
+Considered because it was the owner's named reference for computational maths. Skipped entirely, so no AppID, no signup and no journal
+question arise. The replacement is in the section "Wolfram|Alpha replacement" at the end of this note.
 
 ### 7.2 Keys, accounts and emails
 
 | Item | Where | Free-tier limits as published | Needed for |
 |---|---|---|---|
-| Wolfram ID and AppID | `https://developer.wolframalpha.com/` | Up to 2,000 non-commercial calls per month | Optional Wolfram cross-check |
 | OpenAlex API key | account at openalex.org, key at `openalex.org/settings/api` (per the announcement above) | 100,000 credits/day with a key, 100 without; 30 requests/s with a free key | Citation resolver |
 | Contact email for Crossref `mailto` and Unpaywall `email` | none (you supply an address) | Crossref polite pool: 10 requests/s | Citation resolver. Decide which address you are willing to send to third parties. |
 | Semantic Scholar API key | the API product page (`https://www.semanticscholar.org/product/api`), delivered by email | Introductory 1 request/s with a key; works without one | Optional |
@@ -314,6 +285,120 @@ Secrets belong only in `.env` or container env, as CLAUDE.md requires. I did not
 - Release dates for frictionless, datacontract-cli, datacompy, causalml; the licence for numdifftools, the Semantic Scholar API, Unpaywall,
   PubMed and Europe PMC; the OpenML and marginaleffects pages (did not load); install weight for most packages not listed with a wheel size.
 - Whether `itables` and `marimo` exports work fully offline.
-- Whether the Wolfram Show Steps API is available on the free tier.
 - The current Crossref list-query limits after the July 2026 change; the Metadata Plus limits.
 - Python version support above the PyPI `Requires-Python` field; no package was installed or imported.
+
+## Wolfram|Alpha replacement (owner: skip Wolfram, 2026-11-09)
+
+Wolfram|Alpha was considered as an independent check beside sympy for `math.derive_verify` and the later maths-heavy cookbooks. The
+owner skipped it. This section finds the best offline replacement. Same evidence rules as the rest of the note: every claim names the
+page read, and "unverified" marks what I could not read. Nothing was installed or run, so every install path below is a plan, not a
+tested result.
+
+### Recommendation
+
+| Rank | Choice | Role | Why |
+|---|---|---|---|
+| Primary | **Maxima** (a Lisp CAS, installed either as the `passagemath-maxima` wheel or as the OS package) | A second symbolic engine: re-derives integrals, series and ODE solutions, and checks identities, with code that shares nothing with sympy. | It is the only candidate that is independent of sympy, documented to cover integration, Taylor series and ODEs, runs offline, and has a licence that suits a private image. Cost: about 50 to 130 MB and a subprocess call instead of a native Python API. |
+| Optional | **python-flint** (FLINT and Arb) | A rigorous numeric tier: ball arithmetic with error bounds, independent of mpmath, plus numeric integration. Cannot derive anything symbolically. | 10.1 MB wheel, no dependencies, native Python. Cheap enough to add with the primary. |
+| Already in the kit | z3-solver (item 4 of the summary) | Proves polynomial identities and inequalities. | Keep as is. Add cvc5 only if a second SMT solver is wanted. |
+| Fallback | Giac | Swap in if the Maxima bridge proves too awkward in the spike. | Documented capabilities are similar; the Python side is Sage-coupled. |
+
+### Comparison
+
+"Independent of sympy" means the implementation shares no code with sympy. "Listed" means the capability appears on the source page I
+read; "not documented" means that page does not mention it (the engine may still do it, I have not shown it).
+
+| Engine | Independent of sympy | Licence | Maintained (last release read) | Offline, py 3.12, Linux | Install weight | What it can check independently |
+|---|---|---|---|---|---|---|
+| [Maxima](https://maxima.sourceforge.io/) via [passagemath-maxima](https://pypi.org/pypi/passagemath-maxima/10.8.13/json) | Yes. Lisp code; `passagemath-maxima` needs only `pexpect`, `passagemath-ecl`, `passagemath-environment` (the sympy dependency sits in the `symbolics` extra, which I would not install). | GPL (Maxima page); `GPL-2.0-or-later` (wheel metadata) | Wheel 10.8.13 uploaded 2026-10-12. Maxima's own release number and date are not on the page I read (unverified); a Debian sid listing found by search shows 5.49.0 (xmaxima, `https://aptpeek.dev/debian/sid/main/s390x/xmaxima/5.49.0+dsfg-2`). | Yes on paper. Wheel is `cp312 manylinux_2_28 x86_64`; `Requires-Python` `>=3.11,<3.15`. No network dependency in the metadata; not run here. | Wheel 31.3 MB plus the required `passagemath-ecl` wheel 97.3 MB, about 129 MB, plus `passagemath-environment` (size not read). OS package instead: Ubuntu 24.04 lists 50.3 MB installed, Debian sid amd64 lists 106.6 MB (search summary of the package listings, versions differ). | Integration, Taylor series, ODEs, differentiation and linear systems are listed on the Maxima page. Limits and simplification are not named there (unverified from that page). Numeric: arbitrary-precision floats (not documented on the page). Inequalities: not documented. |
+| [python-flint](https://pypi.org/pypi/python-flint/0.9.0/json) | Yes (C library FLINT, which now includes Arb) | `MIT AND LGPL-3.0-or-later` (SPDX); the README says python-flint is MIT and FLINT/Arb are LGPL 2.1+; the page does not reconcile the two, so read the licence files before baking | 0.9.0, 2026-07-03 | Yes. One `cp310-abi3` manylinux x86_64 wheel serves 3.12. No dependencies. | 10.1 MB | Rigorous real and complex ball arithmetic ("rigorous error tracking"); `acb.integral` for numeric integration; `contains` and `overlaps` on balls; zeta, gamma and hypergeometric functions; polynomial, matrix and power-series types (docs: `https://python-flint.readthedocs.io/en/latest/` and `.../acb.html`). The `integral` method's rigour guarantee is not stated on the page I read. No symbolic derivation. |
+| [Giac](https://www-fourier.univ-grenoble-alpes.fr/~parisse/giac.html) via [passagemath-giac](https://pypi.org/pypi/passagemath-giac/10.8.13/json) | Yes (C++) | GPL3, with a commercial dual licence on request (Giac page); `GPL-2.0-or-later` (wheel) | Giac stable 2.1.0-1, updated October 2026 (Giac page). Wheel 10.8.13 uploaded 2026-10-12. | Yes for the wheel (`cp312`, `Requires-Python` `>=3.11,<3.15`). The older `giacpy` 0.7.5 (2026-01-10) has Windows wheels only, so it does not work on Linux without a compiler. | Wheel 42.4 MB plus `passagemath-categories` (size not read). Debian `libgiac0t64` lists 25.0 MB installed (i386 listing, search summary). | Factorisation, simplification, solving, partial fractions, derivatives, integration, limits, series and linear algebra are listed. ODEs are not mentioned. Used as the engine of the HP Prime calculators and tested in French schools (Giac page); competitions are not mentioned. |
+| [FriCAS](https://fricas.github.io/) via [passagemath-fricas](https://pypi.org/pypi/passagemath-fricas/10.8.13/json) | Yes (Axiom fork, Lisp) | Modified BSD (FriCAS page); wheel `GPL-2.0-or-later` | FriCAS 1.4.0; wheel 10.8.13 | Yes (`cp312` wheel) | Wheel 93.6 MB, and it also needs `passagemath-ecl`, which Maxima needs too, so it adds about 94 MB on top of Maxima | The FriCAS page lists no specific capabilities (unverified). Not recommended until a spike shows what it adds. |
+| [z3-solver](https://pypi.org/pypi/z3-solver/5.3.3.0/json) | Yes | MIT | 5.3.3.0, 2026-10-29 (PyPI provenance warning, see section 7.3) | Yes. | 37.9 MB manylinux x86_64 | Polynomial real arithmetic: a solver source comment says it is "complete for nonlinear real arithmetic" (search summary of `nlsat_solver.cpp`). Transcendental functions are not supported, per an older Stack Overflow answer (current status unverified). So: polynomial and rational identities and inequalities, with counterexamples. Not integrals, limits, series or ODEs. |
+| [cvc5](https://pypi.org/pypi/cvc5/1.4.2/json) | Yes | BSD 3-Clause (project page badge); the PyPI metadata has no licence field | 1.4.2, 2026-10-08 | Yes. `cp312` manylinux x86_64 wheel; no `Requires-Python` set. | 14.3 MB | A second SMT solver. Which theories it supports (for example nonlinear real arithmetic) is not named on the page I read (unverified). |
+| [mpmath](https://pypi.org/project/mpmath/) (with its `iv` context) | Partly. Sympy declares mpmath as a dependency (not re-checked this session), so numeric agreement with it is weaker evidence than agreement with an independent library. | BSD-3-Clause | 1.4.1, 2026-03-15 | Yes | Small; already installed with sympy | Arbitrary-precision evaluation, and an `iv` interval context with rigorous containment and three-valued comparisons. The docs call it experimental, say "many functions do not yet properly support intervals", and say it is at least two times slower than plain `mp` (`https://mpmath.org/doc/current/contexts.html`). Use plain `mp` for sampling and flint for rigour. |
+| [Mathics3](https://pypi.org/pypi/Mathics3/10.0.1/json) | **No.** Its metadata hard-requires `sympy>=1.13` (and `mpmath`, `scipy`, `numpy`). Whether each calculus function calls sympy is not verified, but a shared hard dependency means agreement cannot be counted as independent evidence. | GPL-3.0-or-later | 10.0.1, 2026-05-07 | Yes (py >= 3.11) | 3.3 MB wheel plus its dependencies | Rejected for this role. |
+| [symengine](https://pypi.org/pypi/symengine/0.15.0/json) | Only the C++ core; it is built to sit under sympy (unverified here) and I found no integration, limit or ODE capability documented | MIT | 0.15.0, 2026-10-31 | Yes (`cp311-abi3` wheel) | 48.9 MB, no declared dependencies | Rejected: heavy for what it adds and no calculus to check with. |
+| [Symbolica](https://pypi.org/project/symbolica/) | Yes (Rust) | Not on PyPI; the home page says "Free for personal and non-commercial use" (`https://symbolica.io/`); terms not read | 3.0.3, 2026-10-30 | Yes (py >= 3.9) | Not read | Capabilities not verified. Rejected: proprietary terms and no verified calculus coverage. |
+| SageMath (full) | Mostly, but see the next row | GPL | n/a | Yes | The official source-install guide asks for about 6 GB of free disk (`https://doc.sagemath.org/html/en/installation/source`, via a search summary) | Everything, at a weight that does not fit a kernel image. |
+| [passagemath-symbolics](https://pypi.org/pypi/passagemath-symbolics/10.8.13/json) | **No.** The modular Sage distribution declares `sympy` as a core dependency. | GPL | 10.8.13 | Yes | 44.2 MB wheel plus several `passagemath-*` dependencies | Not usable as an independent check; install only the `passagemath-maxima` or `passagemath-giac` wheels directly. |
+
+Not evaluated: Lean, dReal, MetiTarski and Rubi-style integration rule sets. They may be good for proofs or inequalities with
+transcendental functions, but I did not look at them.
+
+### What each engine can verify
+
+| Task | sympy (already planned) | Maxima | python-flint | z3 | mpmath |
+|---|---|---|---|---|---|
+| Integral (antiderivative or definite) | Derives | Re-derives (listed) | Numerically confirms a definite integral with `acb.integral` (rigour not stated in the docs read) | No | Quadrature at high precision |
+| Limit | Derives | Not named on its page (unverified) | Numeric sampling only | No | Sampling only |
+| Series | Derives | Taylor series listed | Series types (`arb_series`) for coefficients (docs list the types; coverage unverified) | No | Sampling only |
+| ODE solution | Derives | ODEs listed | Residual at sampled points, with balls | No | Residual at sampled points |
+| Simplification and identity | Simplifies, tests difference is zero | Re-simplifies; tests difference is zero (not documented on its page, so confirm in the spike) | Ball check at sampled points | Proves polynomial and rational identities | Sampling only |
+| Inequality | Limited | Not documented | Interval proof on a sub-range | Proves polynomial inequalities | `iv` experimental |
+| High-precision numeric cross-check | Via mpmath | Arbitrary-precision floats (not documented on its page) | Yes (ball arithmetic) | No | Yes |
+
+### How `math.derive_verify` would use it
+
+The agent writes the derivation; the engines only judge it. They never generate steps for the report (Wolfram's step generator was the one
+feature this loses).
+
+1. **Parse.** Each claim (an identity, a derivative, an antiderivative, a definite integral, a limit, a series, an ODE solution or an
+   inequality) is parsed into sympy objects, using `latex2sympy2-extended` for LaTeX. A parse failure gives `unverifiable`, never a pass.
+2. **Engine A, sympy.** It tests the claimed difference, or derives the result independently (integrate, limit, series, dsolve) and
+   compares.
+3. **Engine B, Maxima.** A small printer, with a whitelist of functions, translates the claim into Maxima syntax (`**` to `^`, `E` to
+   `%e`, `pi` to `%pi`, `I` to `%i`). The kernel runs `maxima` in a subprocess with a timeout inside the step's wall budget and no
+   network, asks it to re-derive the same quantity or test the difference, and parses the text answer back. A function outside the
+   whitelist gives `unverifiable` for engine B, not a guess.
+4. **Compare by value, not by text.** Closed forms differ by constants and branch choices, so the comparison is: differentiate each
+   engine's antiderivative and check it equals the integrand; compare limits and series coefficients as numbers; compare ODE solutions by
+   substituting back into the ODE.
+5. **Numeric tier at sampled points.** Points come from the step's seed (`step_seed`, DSA_SEED), restricted to the stated domain and away
+   from singularities. Both sides are evaluated with mpmath at 50 digits. If python-flint is installed, both sides are also evaluated as
+   `acb` balls and must overlap; a ball too wide to decide is `inconclusive`, not a pass. Definite integrals are compared across mpmath
+   quadrature and flint `acb.integral`.
+6. **Inequalities.** Polynomial or rational ones go to z3 (negation must be `unsat`). Others get dense sampling plus ball bounds, and the
+   verdict is at most `not_proved` unless the ball bounds cover the whole domain. Sampling alone is never `verified`.
+7. **Verdict per step.**
+   - `verified_independent`: sympy, Maxima and the numeric tier agree.
+   - `verified_single_engine`: Maxima was unavailable, timed out or hit the whitelist. This is a named degradation with an event and a
+     report banner, as the platform rules require, never a silent pass.
+   - `conflict`: the engines disagree. Both outputs are recorded and the branch gates for the owner (`on_fail: gate`).
+   - `refuted`: a sampled counterexample, with its values.
+   - `unverifiable`: parse failure or unsupported function.
+
+   The result uses the COOKBOOKS section 6.2 check result shape and is `computed` evidence; the engine names and versions come from the
+   image digest and go into the lineage.
+
+Limits to state honestly in the cookbook: two independent engines agreeing is strong evidence, not a proof; only the z3 certificates and
+flint balls are proofs. Both CAS tools can be wrong about domains and branch cuts, so assumptions (real, positive, integer) are passed
+explicitly, and the numeric tier is what catches a shared mistake.
+
+### Image and test plan (a spike at M4-3, before the lockfile is frozen)
+
+Two install paths, both unverified until run:
+
+- **A. Wheels** in `requirements.lock` (pinned and hashed with the rest): `passagemath-maxima` and its required `passagemath-ecl`. Wheels
+  are tagged `manylinux_2_28`, so the base image must provide glibc 2.28 or newer. I did not verify that the wheel exposes a runnable
+  `maxima` command outside Sage; that is the first thing to test.
+- **B. OS package** installed in the Dockerfile at build time (the build has network access, the running kernel does not): `maxima`
+  rather than `xmaxima`. Installed size is 50 to 107 MB by release. I did not check what extra packages it pulls in.
+
+Whichever path wins, test these inside the real hardening profile, not on the host:
+
+1. `maxima` starts and answers `integrate(x*exp(-x), x);` with the network disabled, as user 10001, on a read-only root filesystem.
+2. `/tmp` is a `noexec` tmpfs in the profile (TRD "Hardening"). Maxima on ECL may write and load compiled files; if it fails there, point
+   its temp directory at a writable but executable location, or reject the path.
+3. A runaway query is killed by the timeout and by the pids and memory limits, with no zombie process left in the kernel.
+4. Outputs are identical across two runs with the same seed.
+
+### What the owner needs to decide
+
+No key or account is needed, since nothing leaves the machine. Decisions:
+
+- Accept GPL-2.0-or-later for Maxima and the `passagemath` wheels in a private image (same position as the other GPL packages in section 6),
+  and about 130 MB at most for the primary.
+- Approve the M4-3 spike on the two install paths. If neither works under the hardening profile, the fallback is Giac, then python-flint
+  plus z3 alone (numeric and polynomial checks only, with no independent symbolic engine).
