@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | Section 1 (§1.1 to §1.5, and the §8 rows for section 1) accepted by the owner on 2026-11-04, in chat; the accepted text is e04222e. Sections 2 to 7 and the owner readings listed in the Decides row stay Proposed. |
-| Date | 2026-11-03 (revised 2026-11-04) |
+| Status | Section 1 (§1.1 to §1.5, and the §8 rows for section 1) accepted by the owner on 2026-11-04, in chat; the accepted text is e04222e. Sections 2 to 7 and the owner readings listed in the Decides row stay Proposed. Section 1 was amended 2026-11-09 without the owner (Amendment 2026-11-09, at the end; owner review open). |
+| Date | 2026-11-03 (revised 2026-11-04; amended 2026-11-09) |
 | Decides | The owner's request of 2026-11-02 (`docs/notes/M0.md`, lead state item 1). It refines D3, D5, D8, D12, D17, D19 and D22 at the level of the TRD and changes no CONSENSUS decision. Readings that go to the owner: that "VM" in the request means this PC's WSL2 VM, a rented cloud VM being covered as an offload target (Context; §3 rule 3, §4); whether creating a rented machine is L3 rather than one of D17's L2 "paid calls", and whether releasing it counts as L4 under D17 and SPEC §10 (§6.1, §6.3); what the TRD's "1 MB" and "input bytes" in the size bucket mean (§2); whether a T1 run with a blocking verdict opens a plan gate (§2); whether `cloud_ok`, the default for new projects, lets an approved gate copy every row of a project's inputs, unmasked, to an AWS, Azure or Hetzner machine (§5); and whether vast.ai Secure Cloud, whose machines a vast.ai datacenter partner runs, is admitted with its gate's operator line alone or only in projects the owner marks (§5) |
 
 ## Context
@@ -513,6 +513,7 @@ admit profile p  <=>  mem_bytes(p) <= min(room_budget, room_host), and for gpu a
 - **If it can fit later:**
   - Idle kernels are stopped first, least recently used first (the TRD rule; kernels are caches), and the room is recomputed once Docker reports them exited.
   - If it still does not fit, the answer is `202 queued {reason}`, where `reason` is the binding term: `sandbox_budget`, `host_commit`, `host_unknown` or `gpu`.
+    *Amended 2026-11-09: `reason` also takes `project_busy` (Amendment 2026-11-09, A5).*
   - Running kernels are never stopped because of host pressure.
   - M4a's contract states how a queued create completes (for example, the tool polls `GET /v1/kernels/{id}` until
     `state` leaves `queued`), the order in which the admission queue admits requests, and what a `sandboxd` restart
@@ -550,7 +551,7 @@ admit profile p  <=>  mem_bytes(p) <= min(room_budget, room_host), and for gpu a
 - `vm_disk_free_bytes` (int bytes, or null when the read fails): the free space of Docker's data filesystem in the VM,
   which holds the kernels' scratch, the CAS and Postgres, from `os.statvfs` (`f_bavail × f_frsize`) on `sandboxd`'s
   own root, whose writable layer lives on it. That filesystem has a maximum size of its own, so it can fill while G:
-  has room (§3, Disk on this PC).
+  has room (§3, Disk on this PC). *Amended 2026-11-09: read from the projects-volume mount `/srv/dsa/projects` (Amendment 2026-11-09, A6).*
 
 `mem_budget_gb` (B) and `mem_reserved_gb` (K) stay as they are, in GiB. The estimator copies these values and never
 re-implements the rule.
@@ -575,6 +576,7 @@ re-implements the rule.
   ```
 
   A field is null when its source is named in `errors`.
+  *Amended 2026-11-09: two additive fields, `wsl_version` and `wsl_kernel_version` (Amendment 2026-11-09, A4).*
 - **Writer:** one standard-library file, `host_snapshot.py`.
   - It uses the standard library only: ctypes, winreg, shutil, configparser, threading, hashlib, json, and subprocess for `nvidia-smi --query-gpu=index,name,memory.total,memory.used,compute_cap,driver_version --format=csv,noheader,nounits`. It imports nothing outside the standard library, so it needs no package and no checkout.
   - `dsa host snapshot --install` copies it to `runtime/host/bin/host_snapshot.py` and prints the task's `schtasks`
@@ -601,6 +603,7 @@ re-implements the rule.
   prompt for `/np`, the owner creates the task from one. M4a checks both live.
 - **Delivery:**
   - Compose mounts the directory `${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/runtime/host` read-only at `/srv/dsa/host`, into `sandboxd` only, with the default that every TRD mount uses.
+    *Amended 2026-11-09, then withdrawn the same day: `sandboxd` only, as written (Amendment 2026-11-09, A3).*
   - It mounts the directory, not the file: an atomically replaced file under a file mount can keep showing old content.
   - `Paths` gains `host`, as an addition to M1's `config.py` handed to M4a: host view `home/runtime/host`, container view `home/host`.
 - **Staleness:**
@@ -614,13 +617,16 @@ re-implements the rule.
     that runs only while someone is signed in, a source that hangs, or a writer that fails. Each fails closed with
     `host_unknown`, and each is named (below).
   - With `off`, the term is skipped, health shows `host_state: off`, and the estimate carries a banner. This is for a Linux host (a VPS or a lease), whose budget comes from its own memory, for the cut line (i), or while the owner has not registered the task.
+    *Amended 2026-11-09: on a Docker Desktop engine `off` gives `host_unpatched` and no kernel runs; it stays for a Linux host (Amendment 2026-11-09, A2).*
 - **Made visible** (M2a §10's mechanisms; `health/probes.py` and `health/doctor.py` pass from M2a under SCHEDULE rule 6):
   - The orchestrator's probes gain `host_snapshot`, which reads the PC's `sandboxd` health: ok while `host_state` is
     `fresh`, with `host_state` and `host_age_s` in its detail. `/status` lists it with the other probes.
+    *Amended 2026-11-09: it never reads the file; when `sandboxd` does not answer it is not ok with `host_state` `unknown` (Amendment 2026-11-09, A1 and A3).*
   - Each time `host_state` changes to a state other than `fresh`, the orchestrator appends
     `service.degraded {service: host_snapshot, reason: stale | absent | off}` with that state and enqueues a Telegram
     notice; when it returns to `fresh`, it appends `service.recovered` and a notice. It compares with the latest such
     event, so a restart neither repeats nor forgets one.
+    *Amended 2026-11-09: no event is appended; the heartbeat records the change and an owner notice is enqueued (Amendment 2026-11-09, A1).*
   - `dsa doctor` gains the check `host_snapshot`: the task exists, `taken_at` lies within the last 2 min of the host
     clock (both on Windows), and `writer_sha256` matches the repository's `host_snapshot.py`, so an updated writer is
     never left uncopied.
@@ -640,9 +646,11 @@ re-implements the rule.
 - If M4a runs late, the commit term moves to M4b, and `sandboxd` runs with `off`, shown as a named state (f). If M4b
   cannot take the term and still close for the basic version (Sun 11-08 10:00), the term moves after 11-08 and the
   basic version ships with `off` in the same way. The measurement fields and the table never move.
+  *Amended 2026-11-09: this cut line is withdrawn for kernels on Docker Desktop (Amendment 2026-11-09, A2).*
 - The snapshot writer stays in M4a either way: it is one standard-library file (f), and its log holds the readings that
   the cap rule below needs. If the writer is late too, a session runs it by hand under the usual load, or the lead's
   commit-charge watcher (`docs/notes/M0.md`) supplies the readings, if it records `vmmemWSL` private bytes with each one.
+- *Amended 2026-11-09: on Docker Desktop the term is never off while kernels run, so this rule applies only if a later ADR reinstates `off` there (Amendment 2026-11-09, A2).*
 - While the term is off, the WSL cap is the only guard of the commit charge. The owner keeps the largest cap with
   `W_max <= H - F + V` at every reading of a window of at least 24 h taken while the usual Windows load runs (build
   sessions, Noetrix), with H and V from the same reading. Until such a window exists, the readings on record decide. On
@@ -710,6 +718,7 @@ re-implements the rule.
   (M1 §8.3). Each event has the attempt's `step_id` and `attempt` columns set. `mem` is the profile's `mem_bytes`.
   `host` is a catalogue target id, absent for the PC's own `sandboxd`; the offload milestone sets it.
   - `sandbox.queued`: `{kernel_id: str | null, profile: Profile, mem: int, reason: sandbox_budget | host_commit | host_unknown | gpu, host?: str}`.
+    *Amended 2026-11-09: `reason` also takes `project_busy` (Amendment 2026-11-09, A5).*
   - `sandbox.kernel_started`: `{kernel_id: str, profile: Profile, mem: int, host?: str}`.
   - `sandbox.oom`: `{kernel_id: str, profile: Profile, mem: int, mem_peak: int | null, oom_cause: limit | vm | unknown, next_profile: Profile | null, host?: str}`, appended in `on_commit` for a `status` of `oom`. `next_profile` is this kill's floor for the retry: `profile` itself for `vm`, otherwise the profile after `profile` (null after `large`, and for `gpu` until M9-3 places it).
 - **Under `dsa replay --audit`, the tool creates each kernel with the profile in the journaled response and sends each
@@ -896,7 +905,7 @@ wins. Disk is checked per run (below).
     section is an upper bound, computed with O = 0;
   - while R is null, `B_max` is unknown, and only its value at R = 0 bounds it (§2);
   - while `sandboxd` runs with `off` (`host_state` `off`), `B_max` is at most B: §1.3 i already keeps the cap at the
-    largest that the readings allow, so no larger cap is offered;
+    largest that the readings allow, so no larger cap is offered; *amended 2026-11-09: not on Docker Desktop, where `off` runs no kernel (Amendment A2);*
   - on a `sandboxd` host other than this PC, which has no WSL cap and runs with `off` (§1.3 f), `B_max` is its health's
     `mem_budget_gb`, and unknown without health.
 
@@ -982,7 +991,7 @@ Against `B`). The order is `insufficient` > `cannot_run_under_policy` > `needs_o
 - `raise_wsl_cap(cap, budget)`: the owner edits `.wslconfig` and runs `wsl --shutdown`, since a change applies only
   once the VM stops (ADR-0006, owner step 6). That stops every container and every run on the PC, so the owner applies
   it while no run is active. It is offered only for a cap that passes ADR-0006's check, and never while `sandboxd`
-  runs with `off` (`B_max`, above);
+  runs with `off` (`B_max`, above; *amended 2026-11-09: on Docker Desktop `off` runs no kernel, Amendment A2*);
 - `offload(target, max_usd)`;
 - `start_profile(profile)`: the step starts on that profile; like `offload`, it is chosen on the plan gate and applied outside the digest (§1.1);
 - `raise_cap(kind, value)`: an owner plan edit, with a new revision and estimate, that raises the binding cap to at
@@ -1011,7 +1020,7 @@ These limits on R use the 15.96 GiB that Windows reports (§2, `B_max`'s inputs)
 and 3. So with O = 0, `B_max` is 8 GiB if 1.96 < R ≤ 2.96, 7 if R = 3.3 and 6 if R = 4.2 (9 or more if R ≤ 1.96).
 `small` fits the PC for any R ≤ 6.96, `medium` only when R ≤ 2.96, and `large` never fits. An O between 0.778 and
 1.778 GiB takes 1 GiB off every B, so cap 7 admits nothing, cap 8 still one `small`, and `medium` needs R ≤ 1.96.
-While `sandboxd` runs with `off`, the cut line's cap also bounds `B_max`: 5 GiB on 2026-11-03's readings.
+While `sandboxd` runs with `off`, the cut line's cap also bounds `B_max`: 5 GiB on 2026-11-03's readings. *Amended 2026-11-09: not on Docker Desktop, where `off` runs no kernel (Amendment A2).*
 
 **Windows commit.** The term is off when `W_max - V <= H - F` (§1.3 d), with H and V from the same reading and
 F = 2 GiB; `W_max` is the cap. The readings on record, all from 2026-11-03 (Context):
@@ -1102,7 +1111,7 @@ fresh snapshot, unless a bullet says otherwise.
      where S is what the other containers hold back, below `medium`'s 8 GiB. Under `cloud_ok` it also carries
      `offload`.
    - While `sandboxd` runs with `off` at the cut line's cap (8 GB on 2026-11-03's readings, B = 5): `B_max` is at most
-     5 GiB, so the PC cannot run it (rule 3).
+     5 GiB, so the PC cannot run it (rule 3). *Amended 2026-11-09: not on Docker Desktop, where `off` runs no kernel (Amendment A2).*
    - If R = 3.3: `B_max` = 7 GiB, so the PC cannot run it. Under `cloud_ok` that is `needs_offload` to the smallest
      target with at least 4 vCPU and 12 GiB: Hetzner CCX23 (16 GB, 14.9 GiB), ahead of m7i.xlarge and D4s_v6
      (16 GiB).
@@ -1369,7 +1378,7 @@ becomes "The PC only", as for the other two, and D17 is unchanged either way.
 |---|---|
 | M2b (freezes about 11-04, after the reconciler's run) | §1.2: the `step.queued` data with `reason` (M2-4 appends `global_slot`), the `step.slot_acquired` kind, one fold row |
 | M3b (M3-7) | the run's own counts, which append `step.queued` with `reason` `max_parallel_steps` or `per_class`, and the gate wait, after which an attempt takes its slot again with §1.2's pair (§1.2, L-31) |
-| M4a (after §1 is accepted, or without it if the owner agrees: header) | §1.3 (a) to (i) and §8's M4a rows; a memory limit on every compose service; the `host_snapshot` probe and `dsa doctor` check, with `health/probes.py` and `health/doctor.py` handed from M2a. Only the commit term is the cut line (i): the snapshot writer and its log stay in M4a |
+| M4a (after §1 is accepted, or without it if the owner agrees: header) | §1.3 (a) to (i) and §8's M4a rows; a memory limit on every compose service; the `host_snapshot` probe and `dsa doctor` check, with `health/probes.py` and `health/doctor.py` handed from M2a. Only the commit term is the cut line (i): the snapshot writer and its log stay in M4a (*amended 2026-11-09: the cut line is withdrawn for kernels on Docker Desktop, Amendment A2*) |
 | M4b | §1.4 and §8's M4b rows (15, 33-35): the profile floor, the clamped `sandbox_seconds` reservation with the step-scoped `PgLedger.remaining`, the admission events and the 10 min owner notice, the `sandbox.*` data models, and the kinds `sandbox.measurement_invalid` and `sandbox.cpu_unattributed` (0045-0049) |
 | M6-5 | the ledger kind `exa_usd` (§1.5) |
 | M8 (after 11-13) | §2 and §3, the catalogue, the gate section, `plan.estimated`, `core.plan_revisions.estimate`, `v_sandbox` |
@@ -1393,10 +1402,10 @@ becomes "The PC only", as for the other two, and D17 is unchanged either way.
 | 11 | Execute `profile` | `Profile`; the kernel's profile when the execute ends | sandboxd | M4b (replay), M8 | same | M4a | 0040-0044 |
 | 12 | `core.sandbox_executions` | table of §1.3 c: `call_key` PK → `core.journal`; attempt FK; `kernel_id`; `image_digest`; rows 5-11, 22-28 and 32; `input_bytes` bigint (the inputs the task was launched with, rebuilt on a resume); `inputs` jsonb `[[name, sha256]]`; `measured_at` timestamptz on the database clock; CHECK `oom_cause` null exactly when not `oom_killed` | M4b tool `on_commit`, phase (c), once per committed call, from the checked body | M8 estimator, M8-2 `v_sandbox` | `core` | M4a | 0040-0044 |
 | 13 | Kernel `mem_used`, `mem_limit` | int bytes (units fixed) | sandboxd | M4b, Ops | `GET /v1/kernels/{id}` | M4a | none |
-| 14 | Admission outcomes | `409 profile_exceeds_budget {profile, mem_bytes, budget_bytes}`; `409 profile_unavailable`; `202 queued {reason: sandbox_budget \| host_commit \| host_unknown \| gpu}`, with the contract stating how a queued create completes, the order of the admission queue and what a `sandboxd` restart does to it (§1.3 d); the startup refusals: `DSA_SANDBOX_MEM_BUDGET_GB` unset or above `M - 1 GiB`, or a `CgroupVersion` other than 2 | sandboxd | M4b tool, M8 | response | M4a | none |
-| 15 | `sandbox.queued`, `sandbox.kernel_started` and `sandbox.oom` data | as §1.4: `{kernel_id: str \| null, profile, mem: int bytes, reason, host?}`; `{kernel_id, profile, mem, host?}`; `{kernel_id, profile, mem: limit bytes, mem_peak: bytes \| null, oom_cause: limit \| vm \| unknown, next_profile: Profile \| null (the same profile for `vm`), host?}`, where `host?` is a `str` catalogue target id, absent on the PC; event columns `step_id` and `attempt` set; `sandbox.queued` on a `202` when the attempt's latest admission event is not one, `sandbox.kernel_started` on an admission when it is one, `sandbox.oom` in `on_commit` for `status` `oom` | M4b tool, from sandboxd's answer | card (via `step.progress`), M8 (admission waits, OOM censoring) | `core.events.data` (kinds since M1) | M4b | none |
+| 14 | Admission outcomes | `409 profile_exceeds_budget {profile, mem_bytes, budget_bytes}`; `409 profile_unavailable`; `202 queued {reason: sandbox_budget \| host_commit \| host_unknown \| gpu}` (*amended 2026-11-09: also `project_busy`, Amendment A5*), with the contract stating how a queued create completes, the order of the admission queue and what a `sandboxd` restart does to it (§1.3 d); the startup refusals: `DSA_SANDBOX_MEM_BUDGET_GB` unset or above `M - 1 GiB`, or a `CgroupVersion` other than 2 | sandboxd | M4b tool, M8 | response | M4a | none |
+| 15 | `sandbox.queued`, `sandbox.kernel_started` and `sandbox.oom` data | as §1.4 (*amended 2026-11-09: `sandbox.queued`'s `reason` also takes `project_busy`, Amendment A5*): `{kernel_id: str \| null, profile, mem: int bytes, reason, host?}`; `{kernel_id, profile, mem, host?}`; `{kernel_id, profile, mem: limit bytes, mem_peak: bytes \| null, oom_cause: limit \| vm \| unknown, next_profile: Profile \| null (the same profile for `vm`), host?}`, where `host?` is a `str` catalogue target id, absent on the PC; event columns `step_id` and `attempt` set; `sandbox.queued` on a `202` when the attempt's latest admission event is not one, `sandbox.kernel_started` on an admission when it is one, `sandbox.oom` in `on_commit` for `status` `oom` | M4b tool, from sandboxd's answer | card (via `step.progress`), M8 (admission waits, OOM censoring) | `core.events.data` (kinds since M1) | M4b | none |
 | 16 | Health additions | `host: HostSnapshot \| null`; `host_state: fresh \| stale \| absent \| off`; `host_age_s` (int s \| null, `sandboxd`'s monotonic clock); `vm_mem_total_bytes`, `room_bytes`, `room_max_bytes` (int bytes; the last with no kernel live); `vm_disk_free_bytes` (int bytes \| null, `statvfs` of Docker's data filesystem); `vm_cpus` (int); `vm_cap_mismatch` (bool); `unlimited_containers` (`[str]`); `room_reason` (`sandbox_budget \| host_commit \| host_unknown`) | sandboxd | M8 (copied into the estimate), Ops, the orchestrator's `host_snapshot` probe (row 31) | `GET /v1/health` | M4a | none |
-| 17 | `HostSnapshot` (`host_snapshot.v1`) | the fields of §1.3 f, in bytes; `taken_at` ISO UTC on the host clock (display and change detection only); `writer_sha256`; a field is null when its source is named in `errors` | `host_snapshot.py`: one standard-library file, copied to `runtime/host/bin/` and run by the base interpreter's `pythonw.exe -I -S` every minute from the task `dsa-host-snapshot` (`/np`); each source under a deadline, a 30 s watchdog; commit counters and V read last; temp file + `os.replace` | sandboxd (admission and health), `dsa doctor`, the owner (the cut line's cap, from the log) | `DS_AGENTS_HOME/runtime/host/host_snapshot.json` and `runtime/host/log/<UTC date>.jsonl` (30 days); directory mounted read-only into sandboxd only; schema + golden fixture | M4a | none |
+| 17 | `HostSnapshot` (`host_snapshot.v1`) | the fields of §1.3 f, in bytes; `taken_at` ISO UTC on the host clock (display and change detection only); `writer_sha256`; a field is null when its source is named in `errors` | `host_snapshot.py`: one standard-library file, copied to `runtime/host/bin/` and run by the base interpreter's `pythonw.exe -I -S` every minute from the task `dsa-host-snapshot` (`/np`); each source under a deadline, a 30 s watchdog; commit counters and V read last; temp file + `os.replace` | sandboxd (admission and health), `dsa doctor`, the owner (the cut line's cap, from the log) | `DS_AGENTS_HOME/runtime/host/host_snapshot.json` and `runtime/host/log/<UTC date>.jsonl` (30 days); directory mounted read-only into sandboxd only; schema + golden fixture (*amended 2026-11-09: Amendment A3's orchestrator mount withdrawn the same day, so sandboxd only; two additive fields `wsl_version` and `wsl_kernel_version`, Amendment A4*) | M4a | none |
 | 18 | `Paths.host` | host view `home/runtime/host`; container view `home/host` | M4a (addition to M1's `config.py`, handed over) | `dsa host snapshot --install`, `dsa doctor`, sandboxd (the writer finds its paths from its own location) | code | M4a | none |
 | 19 | Environment | `DSA_SANDBOX_MEM_BUDGET_GB` (int GiB, required); `DSA_HOST_COMMIT_FLOOR_GB` (int GiB, default 2, the commit margin F); `DSA_HOST_SNAPSHOT` (`required \| off`, default `required`) | owner (`.env`; `var/env.example.proposed`) | sandboxd | container env | M4a | none |
 | 20 | Hardening additions | `CgroupnsMode=private`; `OomScoreAdj=1000`; an in-place raise sets `Memory` and `MemorySwap` together | sandboxd create and update arguments | kernel agent; M4-8 red team | the hardening list | M4a | none |
@@ -1410,7 +1419,7 @@ becomes "The PC only", as for the other two, and D17 is unchanged either way.
 | 28 | Execute `kernel_seq` | int or null; executes since the kernel's process last started (0 = fresh), reset by `/restart` and recreation; null after a `sandboxd` restart | sandboxd | M8 (fresh base) | response body; `core.sandbox_executions.kernel_seq` | M4a | 0040-0044 |
 | 29 | Execute `agent_duration_ms` | int, ms, or null; the agent's own timing of the cell | kernel agent | nobody (compared with row 6) | response body in the CAS | M4a | none |
 | 30 | Execute `invalid` and the response checks | `[{field: str, value: str}]`. One function of the M4a contract package, applied by `sandboxd` to every response and again by the M4b thunk: a measurement is null unless 0 <= x <= 2^53 - 1 (a float also below 10^10), agent memory readings at most the profile's memory; a JSON MIME bundle `jcs` refuses becomes its `text/plain` form; a lone surrogate becomes U+FFFD; an `execution_count` outside 0 to 2^53 - 1 becomes null; each replacement listed. A response that fails the frozen model is a recorded `error` | sandboxd; M4b thunk | M4b (`sandbox.measurement_invalid` in `on_commit`), M8 | response body in the CAS | M4a | none |
-| 31 | The snapshot's probe and events | probe `host_snapshot` in the orchestrator's heartbeat `detail.probes` (`ProbeResult`, ok while `host_state` is `fresh`; detail: `host_state`, `host_age_s`); `service.degraded {service: "host_snapshot", reason: stale \| absent \| off}` each time `host_state` changes to a state other than `fresh`, `service.recovered` (with the reason it recovers from) when it returns, each compared with the latest such event; `dsa doctor` check `host_snapshot` | the orchestrator (`health/probes.py`, handed from M2a); `dsa doctor` (`health/doctor.py`, handed from M2a) | `/status`, Telegram notice (outbox), Ops | `core.heartbeats.detail`; `core.events.data` (kinds since M1) | M4a | none |
+| 31 | The snapshot's probe and events | probe `host_snapshot` in the orchestrator's heartbeat `detail.probes` (`ProbeResult`, ok while `host_state` is `fresh`; detail: `host_state`, `host_age_s`); `service.degraded {service: "host_snapshot", reason: stale \| absent \| off}` each time `host_state` changes to a state other than `fresh`, `service.recovered` (with the reason it recovers from) when it returns, each compared with the latest such event; `dsa doctor` check `host_snapshot` (*amended 2026-11-09: no event is appended; the heartbeat loop compares with the previous heartbeat's `detail.probes` and enqueues an owner notice, Amendment A1*) | the orchestrator (`health/probes.py`, handed from M2a); `dsa doctor` (`health/doctor.py`, handed from M2a) | `/status`, Telegram notice (outbox), Ops | `core.heartbeats.detail`; `core.events.data` (kinds since M1) | M4a | none |
 | 32 | Execute `cpu_contended` | bool; true when, at some moment while the cell ran, the `cpus` of `sandboxd`'s kernels with an execute in flight, this one included, summed to more than `vm_cpus` | sandboxd | M8 (CPU saturation, §3 rule 6) | response body; `core.sandbox_executions.cpu_contended` | M4a | 0040-0044 |
 | 33 | `sandbox.measurement_invalid` and `sandbox.cpu_unattributed` (new kinds) | `{kernel_id: str, invalid: [{field: str, value: str}]}` at level `warn`, when row 30's list is not empty; `{kernel_id: str, cpu_s_between: float, prev_execute: {run_id, step_id, attempt}}`, when `prev_execute` names another run and `cpu_s_between` is above 0; both appended in `on_commit` (§1.3 b, §1.4) | M4b tool | Ops | `core.events`; `events/kinds.d/M4b.json` plus `core.event_kinds` rows | M4b | 0045-0049 |
 | 34 | The M4b tool's `profile` argument | `Profile`, default `small`; every kernel request of an attempt started with `StartStep.larger_profile` uses at least its floor, read from the previous attempt's rows (§1.4) | the agent (D5) | M4b tool | the tool call's arguments | M4b | none |
@@ -1435,7 +1444,7 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
   - later (the offload milestone): a lease's CPU quota of max(`cpus(p)`, vCPU - 1) in place of `nano_cpus=<profile>` (§4).
 - **Database schema:** `core.sandbox_executions` (M4a); later `core.plan_revisions.estimate` (M8), and `core.compute_leases`, the outbox kinds `compute.lease_create` and `compute.lease_release`, and the owner-only CHECK on `approve_l3` gates (the offload milestone, §6.1).
 - **Run substrate and Scheduling (M2b; M3b for the run's own counts and the gate wait):** slot waits as `step.queued`/`step.slot_acquired` pairs, one per wait and possibly several per attempt; `step.queued`'s `reason` names the binding cap (§1.2); `started_at` includes waits.
-- **Events:** `step.queued` (with `reason`) and `step.slot_acquired` (M2b); the `sandbox.queued`, `sandbox.kernel_started` and `sandbox.oom` data, and the new kinds `sandbox.measurement_invalid` and `sandbox.cpu_unattributed` (M4b); `service.degraded` and `service.recovered` with `service: host_snapshot` (M4a); later `plan.estimated` (M8).
+- **Events:** `step.queued` (with `reason`) and `step.slot_acquired` (M2b); the `sandbox.queued`, `sandbox.kernel_started` and `sandbox.oom` data, and the new kinds `sandbox.measurement_invalid` and `sandbox.cpu_unattributed` (M4b); `service.degraded` and `service.recovered` with `service: host_snapshot` (M4a); later `plan.estimated` (M8). *Amended 2026-11-09: the `host_snapshot` probe appends no event (Amendment A1).*
 - **Budgets:** `sandbox_seconds` reserved with a clamped timeout from a step-scoped `PgLedger.remaining` and committed from `cpu_s`, plus `cpu_s_between` left by the same run (M4b); `exa_usd` as a ledger kind (M6-5); later `compute_usd`, its reservations keyed per lease or per `manual` target and run, which its day and month caps count whatever their `ts` (§6.2), and the compute caps (the offload milestone).
 - **Journal, replay, fork (M4b):** `dsa replay --audit` creates each kernel with its journaled profile and sends each execute with its journaled `timeout_s_used` (§1.4); a step replays exactly only under its recorded profile, quota, image, CPU model and GPU model (§1.1).
 - **Compiler and validator (M8):** the estimate runs after stage 9 (freeze), outside the IR, the plan digest and every step key (§1.1). No validator code checks placement, since no IR field holds it (§1.1).
@@ -1443,9 +1452,9 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
 - **Gates and questions (M8; the offload milestone for compute):** the plan gate's `resources` section and `estimate_sha256`; a T1 plan gate on a blocking verdict, that is any verdict but `fits`, `fits_after_queueing` and `benefits_from_offload` (§2); no automatic approval of a plan gate (policy, timeout default, D22 hook) while its verdict is blocking; the `start_profile` and `offload` options chosen on the plan gate (§1.1, §2); later one `approve_l3` gate per lease, with its payload (§6.1), a `manual` target's transfer gate per run (§5, §6.7), `price_unknown`, and the cost lines of §6.6.
 - **Data policy (M8; the offload milestone):** the placement table and the transfer gates (§5).
 - **Security (the offload milestone):** lease creation is L3 and release is its own lifecycle; data leaves the PC only under `approve_l3` gates that list it (§5); credentials stay in the orchestrator, each the narrowest its provider offers (the IAM limits); a remote `sandboxd` only on a private path, under the hardening list with `runsc`, holding only its token's sha256; a `manual` target's token through `token_env` (§6.5).
-- **Services and Storage layout (M4a):** `runtime\host\` (with `bin\` and `log\`) and `sandboxd`'s read-only mount; `Paths.host`.
+- **Services and Storage layout (M4a):** `runtime\host\` (with `bin\` and `log\`) and `sandboxd`'s read-only mount; `Paths.host`. *Amended 2026-11-09, then withdrawn the same day: `sandboxd` only (Amendment A3).*
 - **CLI (M4a):** `dsa host snapshot` and `--install`; the `host_snapshot` check of `dsa doctor`.
-- **Observability (M4a):** the orchestrator's `host_snapshot` probe and its `service.degraded` events.
+- **Observability (M4a):** the orchestrator's `host_snapshot` probe and its `service.degraded` events. *Amended 2026-11-09: heartbeat and owner notices instead of events (Amendment A1).*
 - **Deployment (M8; the offload milestone):** the burst targets per stage and the catalogue; the Tailscale credential that mints join keys, in `.env.orchestrator` only (§6.5).
 - **Windows host settings (M4a):** the snapshot task.
 - **Pinned versions (M9-3):** torch 2.14.1 from the cu126 index, CUDA 12.x and driver branch R580 for Pascal; GPU 1 only, selected with `CUDA_VISIBLE_DEVICES`, after a known-answer test.
@@ -1483,8 +1492,9 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
 - **A blocker for M4a's live checks:** ADR-0006 must be applied with a cap of at least 7 GB, for B ≥ 4 GiB. At 7 GB that
   holds only while O ≤ 0.778 GiB; 8 GB allows O up to 1.778 GiB. While `sandboxd` runs with `off`, the cap also stays
   within §1.3 i's rule: 8 GB on 2026-11-03's readings. Today's 6 GB cap gives B = 3 GiB, which admits no profile.
+  *Amended 2026-11-09: on Docker Desktop `sandboxd` runs no kernel with `off` (Amendment A2).*
   SCHEDULE already places ADR-0006 (slot 2) before those checks.
-- **Handovers under rule 6:** `gateway/cards.py`, `tests/gateway/test_cards.py` and `contracts/golden/progress_card.v1.json` from M2a to M2b's M2-4 (one fold row); `config.py` from M1 to M4a (`Paths.host`); `health/probes.py` and `health/doctor.py` from M2a to M4a (the `host_snapshot` probe and check); under the cut line (§1.3 i), `sandboxd/admission.py` from M4a to M4b. The orchestrator that runs the probes is M2b's (M2a §10.5), so M2b's contract either names `host_snapshot` among them or hands that file to M4a when M2b closes; the lead settles which.
+- **Handovers under rule 6:** `gateway/cards.py`, `tests/gateway/test_cards.py` and `contracts/golden/progress_card.v1.json` from M2a to M2b's M2-4 (one fold row); `config.py` from M1 to M4a (`Paths.host`); `health/probes.py` and `health/doctor.py` from M2a to M4a (the `host_snapshot` probe and check); under the cut line (§1.3 i), `sandboxd/admission.py` from M4a to M4b. The orchestrator that runs the probes is M2b's (M2a §10.5), so M2b's contract either names `host_snapshot` among them or hands that file to M4a when M2b closes; the lead settles which. *Amended 2026-11-09: the cut line's `admission.py` handover is withdrawn for kernels on Docker Desktop (Amendment A2).*
 - **Migration ranges:** settled on M1's branch at 014e539 (M1-D36). This ADR uses SCHEDULE A3 (M2b 0015-0019, M4a 0040-0044, M4b 0045-0049, M8 0080-0089), and M1 §5.4 takes its numbers from A3 (L-38), so the old table's overlaps are gone: under it, A3's 0040-0044 fell in M3's 0030-0049 and A3's 0080-0089 was M7's, and the runner refuses a duplicate version (M1 §5.2).
 
 **What gets harder:**
@@ -1505,6 +1515,7 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
 - While the commit term is on, a live container with no memory limit stops admission, a build lane's database or a
   reconciler leg on the same engine included.
 - A dead snapshot task stops new kernels until it is fixed or set `off`; the `host_snapshot` probe names it (§1.3 f).
+  *Amended 2026-11-09: on Docker Desktop `off` gives `host_unpatched`, so the task must be fixed (Amendment A2).*
 - A kernel step that waits for admission keeps its global resource-class slot (ADR-0001 item 9; M3a's task takes its
   slot before it runs). Steps queued with `host_unknown` or `host_commit` can therefore hold every `batch` slot and
   stall the non-kernel steps of every run, until each one's wall-time stop (§1.4).
@@ -1591,10 +1602,10 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
 42. **The commit term holds back every live container's growth past its usage at the snapshot's reading (`s_c`), each container on its own, and a container with no memory limit stops admission while the term is on.** `sandboxd` samples usage at each 5 s read of the snapshot and takes the minimum since it first saw the previous one. Alternatives: usage read only at the decision, which credits growth since the reading twice; sampling when a new `taken_at` is first seen, which comes after the reading by the polling lag; kernels alone, leaving Postgres and the other services (no compose limits) to F; `K - U` summed over kernels, where one kernel briefly above its limit offsets another's growth; ignoring containers with no limit, an unbounded hole.
 43. **One admission lock covers decisions, idle-kernel evictions and in-place raises, and a kernel counts from its create call until Docker reports it exited.** Alternatives: no lock, where two creates read the same K and both pass; checking again after each create, which must then stop a kernel it has just created.
 44. **The commit term's VM size is `W_max`: the `.wslconfig` cap parsed by WSL's own rule, or `MemTotal` when that is larger.** Alternatives: `MemTotal`, which sits 0.21 GiB below the cap at 6 GB, so the term turned off too early; the cap alone, which misses an edit not yet applied; GB read as 10^9 bytes, which WSL's parser and this PC's reading both contradict.
-45. **While the term is off, the WSL cap must satisfy `cap <= H - F + V` at every reading of a 24 h window under the usual load, with H and V from the same reading. On 2026-11-03's readings that is 8 GB.** Alternatives: the last reading, which gave 11 GB and fails under 15:00Z's load; the lowest H paired with another reading's V, numbers no single moment had; the 14:34Z reading with a borrowed V.
-46. **Under the cut line only the commit term moves. The snapshot writer and its log stay in M4a, and the term moves past 11-08 if M4b cannot take it.** Alternatives: moving the writer with the term, which leaves no readings for the cap rule; readings taken by the owner by hand, at one slot a day; letting the cut line move the basic version.
+45. **While the term is off, the WSL cap must satisfy `cap <= H - F + V` at every reading of a 24 h window under the usual load, with H and V from the same reading. On 2026-11-03's readings that is 8 GB.** Alternatives: the last reading, which gave 11 GB and fails under 15:00Z's load; the lowest H paired with another reading's V, numbers no single moment had; the 14:34Z reading with a borrowed V. *Amended 2026-11-09: on Docker Desktop the term is never off while kernels run, so this applies only if a later ADR reinstates `off` there (Amendment A2).*
+46. **Under the cut line only the commit term moves. The snapshot writer and its log stay in M4a, and the term moves past 11-08 if M4b cannot take it.** Alternatives: moving the writer with the term, which leaves no readings for the cap rule; readings taken by the owner by hand, at one slot a day; letting the cut line move the basic version. *Amended 2026-11-09: the cut line is withdrawn for kernels on Docker Desktop; the writer stays in M4a (Amendment A2).*
 47. **The writer is one standard-library file, run from a copy under `runtime/host/bin/` by the base interpreter with `-I -S`, each source under a deadline and the whole run under a 30 s watchdog, from a task registered with `/np`.** Alternatives: `dsa host snapshot` from the project's venv, which runs every `.pth` file and the checkout's CLI each minute, so a broken branch stops admission; `/it`, which stops the snapshot at the sign-in screen of ADR-0002's Mode 2; a stored password (`/rp`), a credential outside `.env`; no deadline, where one hung `nvidia-smi` holds the task for Task Scheduler's 72 h default.
-48. **On the PC, a snapshot that is not `fresh` is named: the orchestrator's `host_snapshot` probe in `/status`, `service.degraded {service: host_snapshot}` with a Telegram notice, `host_age_s` in health, and a `dsa doctor` check of the task and the writer's copy. `off` counts, since on the PC it removes a guard.** Alternatives: the step card's `host_unknown` note alone, which is per step and sends no notice; a `host_stale_since` timestamp, while staleness is defined on `sandboxd`'s monotonic clock; leaving `off` out, which would hide the cut line.
+48. **On the PC, a snapshot that is not `fresh` is named: the orchestrator's `host_snapshot` probe in `/status`, `service.degraded {service: host_snapshot}` with a Telegram notice, `host_age_s` in health, and a `dsa doctor` check of the task and the writer's copy. `off` counts, since on the PC it removes a guard.** Alternatives: the step card's `host_unknown` note alone, which is per step and sends no notice; a `host_stale_since` timestamp, while staleness is defined on `sandboxd`'s monotonic clock; leaving `off` out, which would hide the cut line. *Amended 2026-11-09: no `service.degraded` is appended, an owner notice is (Amendment A1); on Docker Desktop `off` gives `host_unpatched` (A2).*
 49. **A queued create waits at most the step's remaining `Budget.wall_s`.** Alternative: a new setting `sandbox.admission_max_wait_s`, which duplicates the wall-time stop.
 50. **An image build that `sandboxd` runs holds back a fixed reservation, a calibration constant of the M4a contract.** Alternatives: no builds while the term is on, which stalls approved steps; the build's own memory limit, whose effect under BuildKit is unverified; leaving builds to F.
 51. **The estimate record carries every value the estimator read, `run_id` and `last_seq` included, and `sandbox_health` keeps only what the rules read, with drives by role.** Alternatives: the plan digest, call keys and the catalogue's hash alone, which miss the ETA's `core.step_stats` (updated in place) and its seed; leaving `run_id` and `revision` out of the digest, while `run_id` seeds the draws; the whole health, which carries drive letters and a `host_age_s` that changes every second; the name `capacity`, which M1's `Capacity` (slot counts) already holds.
@@ -1612,7 +1623,7 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
 63. **A wait is `fits_after_queueing` only when DS Agents' own kernels can make the room, read from health's new `room_max_bytes`; otherwise it is `blocked_by_host(host_commit, short_bytes)`, or `unknown(host)` for `host_unknown`, and a create queued 10 min on either reason sends one owner notice.** Alternatives: `fits_after_queueing` for every wait, a promise DS Agents cannot keep; the estimator computing `H - F` itself, which re-implements admission and needs F, which health does not carry; the card note alone, which notifies no one; a `gpu` member of `room_reason`, while `room_bytes` is memory and a busy GPU is a slot wait.
 64. **Disk is checked per run and per drive role, minus every other unfinished run's estimate counted in full, and `docker_image`'s free space is the smaller of its drive's and the Docker data filesystem's (`vm_disk_free_bytes`).** Alternatives: per step, which misses outputs that accumulate over a run; only the part of other runs' estimates not yet written, which needs each run's written bytes per role; offload for a shortfall in artifacts or published copies, which Stage 1 copies back to the PC; the drive alone, while that filesystem has a maximum size of its own.
 65. **The benefit test uses sandbox time (`duration_ms`), judges saturation only on executes with the new `cpu_contended` false, and counts both transfers and the target's `setup_s`; Compute USD also counts the idle tail before release.** Alternatives: the ETA's wall p80, whose LLM time no vCPU shortens; every execute, where three kernels on 6 CPUs hide saturation; rebuilding contention from `measured_at`, a commit time that misses lost calls; a fixed setup time, which no source gives.
-66. **While `sandboxd` runs with `off`, `B_max` is at most B, so `raise_wsl_cap` is offered only while the commit term is in force, for a cap within ADR-0006's check, and the owner applies it while no run is active.** Alternatives: a catalogue key for the cut line's cap, a second owner-entered copy of §1.3 i's figure; ADR-0006's `cap_max` alone, which can break the commit condition that guards Windows while the term is off; the option without its `wsl --shutdown`, which stops every run.
+66. **While `sandboxd` runs with `off`, `B_max` is at most B, so `raise_wsl_cap` is offered only while the commit term is in force, for a cap within ADR-0006's check, and the owner applies it while no run is active.** Alternatives: a catalogue key for the cut line's cap, a second owner-entered copy of §1.3 i's figure; ADR-0006's `cap_max` alone, which can break the commit condition that guards Windows while the term is off; the option without its `wsl --shutdown`, which stops every run. *Amended 2026-11-09: on Docker Desktop `off` runs no kernel, so this applies only if a later ADR reinstates it there (Amendment A2).*
 67. **When no profile reaches the memory need, `p` is `large` after a success in `large`, with the short headroom said, and otherwise the step is `insufficient(no_profile)`.** Alternatives: leaving `p` undefined; `needs_offload`, whose kernel gets the same profile memory; a lower headroom for such steps, applied silently.
 68. **The GPU check reads health: a device that passed its known-answer test, its `vram_total_bytes` and `compute_cap`, against the image's `cc_min`, the highest minimum compute capability over the image's CUDA libraries.** Alternatives: this PC's values in the rule (6.1, 7 GiB, torch 2.14.1 cu126), which change and miss RAPIDS and CUDA 13 wheels; free VRAM, which a local model or another kernel frees later; the PC's GPU facts as catalogue inputs, a second copy of the snapshot.
 69. **`step.queued` carries `reason`: the first of an acquisition's three checks that failed when the wait began, in the order the driver makes them, the run's own `max_parallel_steps`, its `per_class[resource]`, then a free slot of the class (`global_slot`). One event per wait, none when the binding check changes, and the card keeps one chip, `queued`.** The run's own counts come first, so an attempt never holds a global slot while its own run's count stops it. Alternatives: no field, where M8 cannot tell a wait that more global slots would shorten from one that only the run's own cap ends; a separate kind for a wait on the run's own cap, which needs a second opening event in decision 26's rule and a second fold row, and opens twice when a wait's binding check moves from one cap to the other; a distinct chip, which edits M2a's closed fold for a difference the card need not show; a new `step.queued` when the binding check changes, which breaks once per wait; the global slot first, which holds a slot another run could use while the attempt waits on its own run.
@@ -1644,13 +1655,14 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
     agree that M2b and M4a freeze without them, their fields then arriving as additive migrations (header).
   - Register the snapshot task with `/np` (the `schtasks` line that `dsa host snapshot --install` prints, §1.3 f) next to
     ADR-0006 step 6. While `sandboxd` runs with `off`, keep the WSL cap within §1.3 i's rule: 8 GB on 2026-11-03's
-    readings.
+    readings. *Amended 2026-11-09: on Docker Desktop no kernel runs with `off` (Amendment A2).*
   - Confirm the readings of the header's Decides row: the request's "VM" (Context, decision 90); lease creation at L3 and release under D17 and SPEC §10 (§6.1, §6.3); the size bucket's MiB and run input bytes, and the T1 plan gate on a blocking verdict (§2); and §5's two (whether `cloud_ok`, the default for new projects, lets an approved gate copy full, unmasked inputs to an AWS, Azure or Hetzner machine; whether vast.ai Secure Cloud is admitted, with its gate's operator line alone or only in projects the owner marks).
   - Later: pick the offload provider, set the compute caps, enter prices with `as_of`, and set up the provider's account-level nets.
 - **ADR-0006:**
   - Add the commit condition to its check: while `sandboxd` runs with `off`, the cap must also satisfy
     `cap <= H - F + V` at every reading, with H and V from the same reading (§1.3 i). That allows 8 GB on 2026-11-03's
-    readings, below the 11 GB its rule gives for one `medium`.
+    readings, below the 11 GB its rule gives for one `medium`. *Amended 2026-11-09: moot on Docker Desktop, where no
+    kernel runs with `off` (Amendment A2).*
   - Record that WSL reads GB as 2^30 bytes (§3), which settles its open unit question, and confirm it with one
     `MemTotal` reading at the new cap.
   - In owner step 4, record the Windows commit and `vmmemWSL` private bytes before and after the 4000 MiB allocation. This checks that the VM's memory is charged to Windows commit as `vmmemWSL` private bytes, as the guest touches it, and that V tracks it. The same step measures O, and every B in §3 is an upper bound until then.
@@ -1729,7 +1741,8 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
       limit plus 1 GiB is OOM-killed instead of swapping (M4-8);
     - the snapshot is seen fresh within 2 min, goes stale 180 s after the task stops, and a create then queues with
       `host_unknown`; the orchestrator then appends `service.degraded {service: host_snapshot, reason: stale}`, and
-      `service.recovered` once the task runs again;
+      `service.recovered` once the task runs again; *amended 2026-11-09: it enqueues an owner notice for each change
+      instead, and appends no event (Amendment A1)*;
     - each new snapshot is first seen within 10 s of its write, well before the next one (the window of `s_c`, §1.3 d);
     - with the owner signed out, the snapshot stays fresh (`/np`); record whether creating the task needed an elevated
       prompt;
@@ -1791,10 +1804,10 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
   text may sit in a VPS Postgres (§4).
 - **Lead:**
   - Set SCHEDULE's M4a gate to "ADR-0008 §1 and §8 accepted" (or the owner's agreement to freeze without them,
-    Risks), and add §1.3 i's cut line to SCHEDULE's basic-version cut lines.
+    Risks), and add §1.3 i's cut line to SCHEDULE's basic-version cut lines. *Amended 2026-11-09: the cut line is withdrawn for kernels on Docker Desktop (Amendment A2).*
   - Hand over `cards.py` with its test and golden to M2b; `config.py`, `health/probes.py` and `health/doctor.py` to
     M4a; and, under the cut line, `sandboxd/admission.py` to M4b. Settle with M2b's contract who adds `host_snapshot`
-    to the orchestrator's probes (Consequences, Schedule).
+    to the orchestrator's probes (Consequences, Schedule). *Amended 2026-11-09: the cut-line handover of `admission.py` is withdrawn for kernels on Docker Desktop (Amendment A2).*
   - Make the Implementation plan edits of Consequences, the offload work packages (M10-6 onward, §7, decision 84)
     among them.
   - Add this ADR's owner-free decisions to `docs/notes/DECISIONS.md` if that register is to carry them.
@@ -1809,7 +1822,7 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
 - that the cgroup files are readable in a hardened kernel (M4a live check);
 - the latency of Docker's one-shot stats on this PC, per execute and for the 5 s samples of every live container (M4a);
 - that `os.statvfs` on `sandboxd`'s root reports Docker's data filesystem, which `vm_disk_free_bytes` needs (M4a live
-  check);
+  check); *amended 2026-11-09: the reading is of `/srv/dsa/projects` instead, which M4a A10 checks (Amendment A6);*
 - that an atomically replaced file under a directory bind mount is seen within 10 s of its write, before the next
   write, which the window of `s_c` needs (M4a live check);
 - growth outside containers (dockerd, BuildKit, the `docker-desktop` distribution), measured as rises in V that the
@@ -1838,3 +1851,117 @@ open pieces, as M2a §15 sends its own out-of-section edits to the lead.
   check);
 - whether Hetzner's shared plans can be ordered for Stage 2: on 2026-11-03 every CX and CAX plan carried a "not
   available" badge, which may not reflect stock (M10-5).
+
+## Amendment 2026-11-09 (M4, L-73)
+
+Made by the lead, without the owner and without an `adr-panel` (owner review open). The M4 contracts list these changes
+(`docs/contracts/M4b.md` §14; `docs/contracts/M4a.md` §2, §3.4, §8, M4a-D3 and M4a-D14). Each one is stricter than the
+accepted §1 text, adds to it, or (A6) corrects which path a value is read from. No CONSENSUS decision changes: D3's resource gates, D5's admission control and D17's sole
+Docker client and data policy are read exactly as before. The original text stays in place above, and each superseded
+passage carries a one-line marker that points here. A1 to A6 are this amendment's items; A3 was withdrawn the same day.
+
+**A1. Row 31 and §1.3 f "Made visible": the `host_snapshot` probe appends no event.**
+- *What changes.* The probe stays as written: it is in the orchestrator's heartbeat `detail.probes`, reads `host_state`
+  and `host_age_s` from `sandboxd`'s `GET /v1/health` and never the snapshot file, is ok while `host_state` is `fresh`,
+  and its detail carries `host_state` and `host_age_s`. When `sandboxd` does not answer, the probe is not ok and its
+  `host_state` is `unknown`, a member of the probe's detail only (M4a §8). `/status` lists it, and `dsa doctor`
+  keeps its `host_snapshot` check. What goes is the append of `service.degraded {service: host_snapshot, reason}` and
+  `service.recovered`. In their place, the orchestrator's heartbeat loop compares each heartbeat's `host_snapshot` probe
+  with the previous heartbeat's `detail.probes`. When the state changes to anything other than `fresh`, or back to
+  `fresh`, the loop enqueues one owner notice with `enqueue_tg`. The notice's outbox row has a null `run_id`, and its
+  dedupe key is `host_snapshot:<state>:<beat_at>`, where `beat_at` is the database time of the heartbeat that saw the
+  change (M4a §8). The probes stay synchronous and database-free. The current state is kept in `core.heartbeats.detail`,
+  and each change in its notice's outbox row (`core.outbox.run_id` is nullable, `0001_core_tables.sql`), not in
+  `core.events`. "Compares with the latest such event, so a restart neither repeats nor forgets
+  one" now reads: compares with the previous heartbeat's stored `detail.probes`. For a process's first beat, the
+  previous heartbeat is the freshest `core.heartbeats` row of service `orchestrator`, of any instance, read once before
+  that beat (the order of `health/status.py`'s `_FRESHEST`); no such row, or one without the probe, counts as `fresh`.
+  After that, the previous heartbeat is the process's own last one. The instance is `<hostname>:<pid>`
+  (`health/heartbeats.py`), so a restarted orchestrator can start a new row, and the freshest row of any instance is what
+  keeps a restart from repeating or forgetting a change. `service.recovered` keeps its run-event meaning: M4a W0a gives
+  M1's kind a model, and no M4 package emits it.
+- *Why.* `core.events.run_id` is `text NOT NULL REFERENCES core.runs (id)` (`0001_core_tables.sql`; no later migration
+  alters it), and a host state belongs to no run. The original text could not be built as written.
+- *No guarantee weakens.* The state change is still named (the probe and its `host_state`), recorded (the heartbeat row),
+  and shown to the owner (`/status` and a Telegram notice through the outbox). Every run the state affects still carries
+  its own event: a create that waits appends `sandbox.queued` with reason `host_unknown` and the card shows it (§1.4),
+  and after 10 min M4b's owner notice follows. Admission still fails closed on a stale or absent snapshot (§1.3 f).
+
+**A2. §1.3 f "Fail closed" and §1.3 i: `DSA_HOST_SNAPSHOT=off` is withdrawn for kernels on a Docker Desktop engine.**
+- *What changes.* On a Docker Desktop engine, `off` no longer skips the commit term. It sets `host_unpatched`: every
+  create and execute answers `409 host_unpatched`, every kernel of the stack is stopped (an execute in flight answers
+  `lost`), and `sandboxd` logs it (M4a-D14, M4a §3.4). `off` stays the named mode for a Linux host (a VPS or a lease)
+  whose budget comes from its own memory. M4a refuses every non-Desktop engine until the VPS milestone defines that
+  host's gate, so `off` takes effect only from that milestone on. Consequences for the original text:
+  - §1.3 f's "for the cut line (i), or while the owner has not registered the task" no longer applies on Docker Desktop.
+    No kernel runs on this PC until the snapshot task is registered and its readings pass M4a-D14 b (M4a §12 runs A3
+    before A1). A dead snapshot task is fixed, not set `off` (Consequences, "a dead snapshot task").
+  - §1.3 i's cut line, under which the commit term moves to M4b or to after 11-08 and `sandboxd` runs with `off`, is
+    withdrawn for kernels on Docker Desktop. The commit term ships with the first kernel that runs on this PC. The
+    snapshot writer stays in M4a, as before.
+  - On this PC the commit term is never off while kernels run, so the WSL cap is never the only guard of the commit
+    charge. §1.3 i's cap rule for that case, and the Schedule and Follow-ups lines that depend on it ("while `sandboxd`
+    runs with `off`"), apply only if a later ADR reinstates `off` on Docker Desktop.
+  - The basic version is unaffected: it shipped the T0 path, which runs no kernel (DECISIONS L-63).
+- *Why.* M4a-D14 b corroborates the owner's `DSA_WSL_VERIFIED` at run time with the snapshot's `wsl_version` (A4), so
+  that the host gate for Docker Desktop 4.98.0's AF_VSOCK fix, which requires WSL 3.0.3 or later, catches a downgrade.
+  Under `off` there is no reading to check, so the gate cannot pass, and M4a-D14 fails closed.
+- *No guarantee weakens.* This is stricter: fewer configurations run kernels, and none runs more than before.
+  `DSA_HOST_SNAPSHOT` keeps its name, values and default (`required`) (§1.3 h, row 19).
+
+**A3. Withdrawn the same day: the orchestrator does not mount the snapshot directory.**
+- *What it said.* Compose would mount `runtime/host` read-only at `/srv/dsa/host` into the orchestrator as well as
+  `sandboxd`, and the `host_snapshot` probe and A1's owner notices would read the file through that mount.
+- *Why withdrawn.* The probe reads `host_state` and `host_age_s` from `sandboxd`'s health (§1.3 f, A1). Those states are
+  defined on `sandboxd`'s monotonic clock with `sandboxd`'s own `DSA_HOST_SNAPSHOT` and `DSA_HOST_SNAPSHOT_FRESH_S`
+  (M4a §9), and `taken_at` is host clock, for display and change detection only. An orchestrator reading the file would
+  compute a second state that can disagree with admission's. A1 compares probe results, not file contents, so nothing
+  in the orchestrator reads the file. Row 17's "directory mounted read-only into sandboxd only" and §1.3 f "Delivery"
+  stand as written.
+
+**A4. §1.3 f "Contract" and row 17: `HostSnapshot` gains `wsl_version` and `wsl_kernel_version`.**
+- *What changes.* Two fields with defaults, both `str | None = None`:
+  - `wsl_version` is the value of the `WSL version` line of `wsl --version`;
+  - `wsl_kernel_version` is the value of the same command's `Kernel version` line, verbatim (for example `6.18.54.1-1`).
+
+  The writer runs `subprocess.run(["wsl", "--version"], timeout=10)` in its own source thread, like `nvidia-smi`. It
+  decodes UTF-16LE when the bytes hold NULs and UTF-8 otherwise. When the command fails, misses its deadline or does not
+  parse, both fields are null and `wsl` is named in `errors` (M4a §8). The writer still uses the standard library only,
+  and the 30 s watchdog still bounds it. The schema stays `host_snapshot.v1` (`schema_v: 1`) with a golden fixture.
+  Readers are `sandboxd`'s host corroboration (M4a §3.4), which `GET /v1/health` echoes (M4a §7). `dsa doctor`'s `wsl`
+  check reads `wsl --version` on the host directly, not the snapshot (M4a §8).
+- *Why.* M4a-D14 b needs the installed WSL version to corroborate `DSA_WSL_VERIFIED`. It also needs the kernel that the
+  installed package ships, to compare against `/info` `KernelVersion`, the kernel the running VM booted.
+- *No guarantee weakens.* The change is additive: a field with a default is what every frozen contract allows a later
+  piece to add (M1 and M4a, header). A null reading is not evidence of a downgrade. A create then queues with
+  `host_unknown` and running kernels continue (M4a §3.4), which is §1.3 f's fail-closed rule.
+
+**A5. §1.3 d (admission), §1.4 and rows 14 and 15: `project_busy` joins `queue_reason` and `sandbox.queued`'s
+`reason`.**
+- *What changes.* The `202 queued {reason}` members become `sandbox_budget | host_commit | host_unknown | gpu |
+  project_busy`, and so do `sandbox.queued`'s `reason` members. A project has at most one live kernel container
+  (M4a-D3). A create for another (language, image digest) of the same project answers `202` with `project_busy` while
+  the live kernel has an execute queued or running. Such an entry is polled like any queued create, sits outside
+  M4a-D8's FIFO, never holds its head, and is dropped at `DSA_SANDBOX_QUEUE_POLL_TTL_S`. Once the live kernel has no
+  execute, `sandboxd` stops and removes it under the admission lock, and the create joins the FIFO, decided by the
+  unchanged rule (M4a §3.4). No term of the admission rule changes. `room_reason` keeps its members, since
+  `project_busy` is not a memory term. M4b's 10 min owner notice still fires only for `host_commit` and `host_unknown`
+  (M4b §5.2): a `project_busy` wait ends when DS Agents' own execute ends.
+- *Why.* One session per container and one container per project keep §1.3 b's measurements exact: `mem_need_start`,
+  `oom_killed` and `oom_cause` are read from the container's cgroup, and `kernel_seq` counts executes since the kernel's
+  process last started. They also leave `/work` with one writer container at a time (M4a-D3).
+- *No guarantee weakens.* An enum member is an addition the frozen contracts allow. The wait is recorded like every
+  admission wait, as a `sandbox.queued`/`sandbox.kernel_started` pair (§1.4), so §1.2's execution time still leaves it
+  out. The stopped kernel is a cache (D5), and its recreation is M4b's named `kernel_recreated` degradation.
+
+**A6. §1.3 e: `vm_disk_free_bytes` is read from the projects-volume mount.**
+- *What changes.* `vm_disk_free_bytes` comes from `os.statvfs` (`f_bavail × f_frsize`) of `sandboxd`'s mount of the
+  projects volume, `/srv/dsa/projects`, not of `sandboxd`'s own root. The local volume driver keeps that volume under
+  Docker's data root, the filesystem the field describes. M4a's inode floor (M4a-D17) reads `f_favail` and `f_files`
+  from the same call (M4a §3.4).
+- *Why.* M4-12 runs `sandboxd` with a `read_only` root, and what overlayfs reports for that root is unverified
+  (Follow-ups, Not verified: "that `os.statvfs` on `sandboxd`'s root reports Docker's data filesystem"). The volume
+  mount is a directory on the data filesystem itself.
+- *No guarantee weakens.* The field's name, type, null-on-failure rule and meaning are unchanged; only the path read
+  changes. M4a A10 checks both readings live against `df` and `df -i` of the filesystem that holds Docker's data root in
+  the VM, and the floor fails closed as before (M4a §3.4).
