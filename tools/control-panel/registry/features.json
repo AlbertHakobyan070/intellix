@@ -26,7 +26,7 @@
      "title": "Colour scheme",
      "milestone": "M3",
      "status": "live",
-     "description": "Ledger light/dark plus four royal schemes (Imperial, Bordeaux, Emerald Court, Obsidian); saved in this browser.",
+     "description": "Ledger light/dark, four royal schemes (Imperial, Bordeaux, Emerald Court, Obsidian) and three accent pairs (Obsidian Lime, Graphite Lime, Crimson Cobalt); saved in this browser.",
      "setting": {
       "key": "panel.theme",
       "type": "select",
@@ -38,7 +38,10 @@
        "imperial",
        "bordeaux",
        "emerald",
-       "obsidian"
+       "obsidian",
+       "obsidian-lime",
+       "graphite-lime",
+       "crimson-cobalt"
       ],
       "editable": true
      }

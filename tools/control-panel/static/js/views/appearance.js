@@ -9,21 +9,28 @@ import { settingsDoc } from "../store.js";
 
 const TOKENS = ["ground", "panel", "panel-2", "line", "ink", "ink-dim", "ink-faint", "accent", "accent-soft", "status-good", "status-warning", "status-critical", "on-fill"];
 
-/* Read each theme's real token values by setting data-theme on <html> and reading computed styles in one synchronous task. */
+/* Read each theme's real token values from the loaded stylesheets (CSSOM), never by flipping data-theme on <html>: every flip restyles the
+   whole document, and seven of them per paint made opening this screen and picking a theme slow. The theme CSS is static, so this runs once. */
+let themeVals = null;
 function readThemes() {
-  const root = document.documentElement;
-  const prev = root.getAttribute("data-theme");
-  const out = {};
-  const ids = [...window.UI.themes.map((t) => t.id)];
-  try {
-    for (const id of ids) {
-      root.setAttribute("data-theme", id);
-      const cs = getComputedStyle(root);
-      out[id] = Object.fromEntries(TOKENS.map((t) => [t, cs.getPropertyValue(`--${t}`).trim()]));
+  if (themeVals) return themeVals;
+  const ids = window.UI.themes.map((t) => t.id);
+  const base = {};
+  const own = Object.fromEntries(ids.map((id) => [id, {}]));
+  const take = (dst, style) => { for (const t of TOKENS) { const v = style.getPropertyValue(`--${t}`).trim(); if (v) dst[t] = v; } };
+  for (const sheet of document.styleSheets) {
+    for (const rule of sheet.cssRules) {
+      if (!(rule instanceof CSSStyleRule)) continue;
+      if (rule.selectorText === ":root") take(base, rule.style);
+      for (const id of ids) if (rule.selectorText.includes(`[data-theme="${id}"]`)) take(own[id], rule.style);
     }
-  } finally {
-    if (prev === null) root.removeAttribute("data-theme"); else root.setAttribute("data-theme", prev);
   }
+  const out = {};
+  for (const id of ids) {
+    out[id] = { ...base, ...own[id] };
+    for (const t of TOKENS) if (!out[id][t]) throw new Error(`Appearance: theme "${id}" has no --${t} in the loaded stylesheets.`);
+  }
+  themeVals = out;
   return out;
 }
 
@@ -86,7 +93,7 @@ export function mount(root, ctx) {
   paintGallery();
   load(cfgHost, () => settingsDoc(), (d) => { panel = configPanel({ settings: d.settings, areas: ["panel"], params: ctx.params }); return panel.node; }, { skeletonCount: 2 });
 
-  /* readThemes() flips data-theme and back; only repaint when the saved theme really differs, or this would loop */
+  /* the theme can also change from the top-bar picker or the command palette; repaint only when it differs from what is painted */
   const obs = new MutationObserver(() => { if (window.UI.getTheme() !== painted) paintGallery(); });
   obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   return () => { obs.disconnect(); if (panel) panel.destroy(); };

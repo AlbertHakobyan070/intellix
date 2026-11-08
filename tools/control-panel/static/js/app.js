@@ -1,5 +1,5 @@
 /* app.js: hash router (#/screen?param=x), grouped rail with live badges, global banners, live indicator, write-token chip,
-   command palette (screens, actions, and every inventory setting as a query-only scope), theme cross-fade. Vanilla ES modules. */
+   command palette (screens, actions, and every inventory setting as a query-only scope). Vanilla ES modules. */
 import { api, hasToken } from "./api.js";
 import { prefs, status, staged, settingsDoc } from "./store.js";
 import { h, ic, clock, toast } from "./util.js";
@@ -121,16 +121,6 @@ function paintBanners() {
 
 status.subscribe(() => { paintLive(); paintBanners(); paintBadges(); });
 staged.subscribe(paintBadges);
-
-/* ---- theme cross-fade (a class lives on <html> only while the change settles) ---- */
-let fadeTimer = null;
-new MutationObserver(() => {
-  if (prefs.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    document.documentElement.classList.add("theme-fade");
-    clearTimeout(fadeTimer);
-    fadeTimer = setTimeout(() => document.documentElement.classList.remove("theme-fade"), 450);
-  }
-}).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
 /* ---- command palette ---- */
 function registerCommands() {

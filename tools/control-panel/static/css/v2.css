@@ -285,3 +285,12 @@ html[data-density="compact"] .strow{padding-block:9px}
   .logpane{height:min(58vh,520px)}
   .page-head > div:first-child{flex:1 1 100%}
 }
+
+/* ---- secondary accent: --accent-2 (defined by Obsidian Lime and Crimson Cobalt; every other scheme falls back to --accent, so nothing changes there).
+   Used only for marks that never carry status: the current-station dot, the current settings-nav bar, the selected tab rule and the brand label. ---- */
+.mark-word span{color:var(--accent-2,var(--accent))}
+.track a.on::before{border-color:var(--accent-2,var(--accent))}
+.track a.on:not(.done)::before{background:var(--accent-2,var(--accent))}
+.cfg-nav a[aria-current]{border-left-color:var(--accent-2,var(--accent))}
+.tablist [role="tab"][aria-selected="true"]{border-bottom-color:var(--accent-2,var(--accent))}
+@media (max-width:1140px){.cfg-nav a[aria-current]{border-bottom-color:var(--accent-2,var(--accent))}}

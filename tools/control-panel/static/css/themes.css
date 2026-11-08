@@ -1,9 +1,13 @@
-/* Four royal schemes as token overrides on [data-theme]. Same roles as tokens.css, so every kit component follows.
+/* Four royal schemes plus Obsidian Lime, Graphite Lime and Crimson Cobalt as token overrides on [data-theme]. Same roles as tokens.css, so every kit component follows.
+   New role: --accent-2, a secondary accent (the rules that use it are at the end of v2.css). A scheme that does not define it falls back to --accent.
    Status colours (--status-*) stay fixed across themes (always shape + label). Data colours reuse the validated dark --c1..--c8. */
 :root[data-theme="imperial"],
 :root[data-theme="bordeaux"],
 :root[data-theme="emerald"],
-:root[data-theme="obsidian"] {
+:root[data-theme="obsidian"],
+:root[data-theme="obsidian-lime"],
+:root[data-theme="graphite-lime"],
+:root[data-theme="crimson-cobalt"] {
   --trap: #E0786E; --mech: #86ADD0; --cost: #94B56F;
   --on-fill: #0B0D12;
   --shadow: 0 1px 2px rgba(0,0,0,.35);
@@ -47,6 +51,37 @@
   --why: #D3D7DF; --code-bg: #060607; --code-line: #1B1B1F;
   --sel: rgba(211,215,223,.16); --mark: rgba(211,215,223,.28);
 }
+/* Obsidian Lime: near-black obsidian ground, lime accent, mint secondary accent (mint is also the info/mechanism colour) */
+:root[data-theme="obsidian-lime"] {
+  --ground: #0A0C09; --panel: #11140F; --panel-2: #181C14; --sunk: #080A07;
+  --line: #2C3326; --line-soft: #1F251A;
+  --ink: #EDF1E7; --ink-dim: #AEB8A3; --ink-faint: #838E78;
+  --accent: #C5F13C; --accent-soft: rgba(197,241,60,.09); --accent-line: rgba(197,241,60,.36);
+  --accent-2: #6FE8C8; --mech: #6FE8C8;
+  --why: #C5F13C; --code-bg: #060805; --code-line: #1A2016;
+  --sel: rgba(197,241,60,.15); --mark: rgba(197,241,60,.28);
+}
+/* Graphite Lime: graphite (warm neutral grey) ground, lime accent */
+:root[data-theme="graphite-lime"] {
+  --ground: #1A1917; --panel: #232220; --panel-2: #2B2A27; --sunk: #151412;
+  --line: #3D3B37; --line-soft: #2E2D2A;
+  --ink: #EEECE7; --ink-dim: #B2AEA6; --ink-faint: #96928A;
+  --accent: #C5F13C; --accent-soft: rgba(197,241,60,.09); --accent-line: rgba(197,241,60,.36);
+  --why: #C5F13C; --code-bg: #121110; --code-line: #262523;
+  --sel: rgba(197,241,60,.15); --mark: rgba(197,241,60,.28);
+}
+/* Crimson Cobalt: blue-black ground that keeps both hues readable; cobalt accent (controls, links, focus), crimson secondary accent.
+   Crimson is a rose-leaning red used only for non-status marks (the --accent-2 rules at the end of v2.css). Errors, danger and status keep
+   --trap and --status-critical, and status always carries a shape and a word. */
+:root[data-theme="crimson-cobalt"] {
+  --ground: #0C0F18; --panel: #131826; --panel-2: #1A2133; --sunk: #090C14;
+  --line: #2D3752; --line-soft: #212A40;
+  --ink: #EDF0F8; --ink-dim: #AEB7CD; --ink-faint: #8089A6;
+  --accent: #5C9DFF; --accent-soft: rgba(92,157,255,.10); --accent-line: rgba(92,157,255,.38);
+  --accent-2: #F25C8A;
+  --why: #5C9DFF; --code-bg: #080B12; --code-line: #1C2438;
+  --sel: rgba(92,157,255,.16); --mark: rgba(92,157,255,.28);
+}
 /* swatches: theme ground + accent (system follows the OS) */
 .tsw[data-theme-id="system"]{--a:#F2ECDF;--b:#161310}
 .tsw[data-theme-id="ledger"]{--a:#F2ECDF;--b:#B26E10}
@@ -55,3 +90,6 @@
 .tsw[data-theme-id="bordeaux"]{--a:#26111A;--b:#C9A24D}
 .tsw[data-theme-id="emerald"]{--a:#0D2016;--b:#D9B54A}
 .tsw[data-theme-id="obsidian"]{--a:#131316;--b:#D3D7DF}
+.tsw[data-theme-id="obsidian-lime"]{--a:#11140F;--b:#C5F13C}
+.tsw[data-theme-id="graphite-lime"]{--a:#232220;--b:#C5F13C}
+.tsw[data-theme-id="crimson-cobalt"]{--a:#5C9DFF;--b:#F25C8A}

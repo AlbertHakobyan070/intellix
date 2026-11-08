@@ -1,8 +1,7 @@
 /* DS Agents operator panel. Only token variables; no inline styles anywhere (CSP style-src 'self'). */
 
-/* ---- theme cross-fade (class is added for ~400 ms around a theme change) ---- */
-html.theme-fade *,html.theme-fade *::before,html.theme-fade *::after{
-  transition:background-color var(--t-med) var(--ease),color var(--t-med) var(--ease),border-color var(--t-med) var(--ease),fill var(--t-med) var(--ease)!important}
+/* A theme change is instant: it only swaps token values on <html>. (A blanket colour transition on every element used to run
+   here; it started ~1400 transitions per switch and made the switch feel slow, so it was removed.) */
 
 /* ---- Motion toggle: off = no animation at all ---- */
 html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="off"] *::after{
