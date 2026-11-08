@@ -259,8 +259,8 @@
      "id": "bot.gateway",
      "title": "Gateway: long polling, owner allow-list, leave groups",
      "milestone": "M2",
-     "status": "done",
-     "description": "PTB long polling; only the allow-listed owner is served; group invitations are left.",
+     "status": "live",
+     "description": "PTB long polling; only the allow-listed owner is served; group invitations are left. Since B-46 (284fa00) it waits out transient Telegram errors (startup outage retry, RetryAfter) instead of exiting; live on the owner's bot.",
      "setting": null
     },
     {
@@ -426,7 +426,7 @@
      "id": "engine.journal",
      "title": "Durable call journal (issued / ok)",
      "milestone": "M2",
-     "status": "done",
+     "status": "live",
      "description": "Completed calls come back from the journal after a crash; only issued calls are re-issued.",
      "setting": null
     },
@@ -460,7 +460,7 @@
      "id": "engine.schedule",
      "title": "Pure scheduler",
      "milestone": "M3",
-     "status": "done",
+     "status": "live",
      "description": "schedule() is deterministic; a gate on one branch never delays another.",
      "setting": null
     },
@@ -468,7 +468,7 @@
      "id": "engine.compiler",
      "title": "Plan compiler and validator (V001-V016)",
      "milestone": "M3",
-     "status": "done",
+     "status": "live",
      "description": "Deterministic: the same inputs give the same digest; T1 compiles with no LLM call.",
      "setting": null
     },
@@ -476,7 +476,7 @@
      "id": "engine.runtime",
      "title": "Step runtime: JSON-action tool loop",
      "milestone": "M3",
-     "status": "done",
+     "status": "live",
      "description": "Append-only history, tool grants, digest of large tool output, budgets per call.",
      "setting": null
     },
@@ -485,7 +485,7 @@
      "title": "Journal replay with audit and fork",
      "milestone": "M3",
      "status": "done",
-     "description": "Replay a recorded run to identical digests; fork from a step reusing upstream hashes.",
+     "description": "Replay a recorded run to identical digests; fork from a step reusing upstream hashes. B-47 (788e8ca): dsa replay --audit --program <module>:<factory> --cas <dir> selects the program and names where the CAS is.",
      "setting": null
     },
     {
@@ -493,7 +493,7 @@
      "title": "Outbox for L3+ external writes",
      "milestone": "M3",
      "status": "done",
-     "description": "At most once, claimed in one fenced transaction with a dedupe key.",
+     "description": "At most once, claimed in one fenced transaction with a dedupe key. Open B-48: orchestrator.serve() wires no L3 effect yet; settled in the M4 contract.",
      "setting": null
     },
     {
@@ -508,16 +508,16 @@
      "id": "engine.m2-live",
      "title": "M2 live check L7",
      "milestone": "M2",
-     "status": "partial",
-     "description": "The M2 live acceptance check L7 is still pending.",
+     "status": "done",
+     "description": "M2 signed off (L-69, commit 1075193): live check L7, a PC sleep of 10 min 12 s during a long run, passed with the owner; the run completed once on epoch 1.",
      "setting": null
     },
     {
      "id": "engine.m3-signoff",
      "title": "M3 sign-off: 24 h gate-timeout leg",
      "milestone": "M3",
-     "status": "partial",
-     "description": "Code complete; the 24 h real-timeout test is running and decides the sign-off.",
+     "status": "done",
+     "description": "M3 signed off (L-72, commit c69b104): the whole live table S1, S2, L1 to L7 passed and was independently verified, including the real 24 h gate-timeout leg.",
      "setting": {
       "key": "engine.signoff_leg_h",
       "type": "number",
@@ -594,8 +594,8 @@
      "id": "plans.plan-gate",
      "title": "Plan gate with diff, critic notes and budget",
      "milestone": "M3",
-     "status": "done",
-     "description": "Approve, edit or reject; every edit makes a new revision.",
+     "status": "live",
+     "description": "Approve, edit or reject; every edit makes a new revision. Open B-49: plan cards need a distinct header (run tag and revision); planned in M4.",
      "setting": null
     },
     {
@@ -702,7 +702,7 @@
      "title": "sandboxd: the only Docker client",
      "milestone": "M4",
      "status": "planned",
-     "description": "REST service with fixed profiles, per-project networks and admission control.",
+     "description": "In progress: the M4 contract is split into M4a (sandboxd, kernels, egress) and M4b (T1 path), in final review and not frozen; nothing is built yet. REST service with fixed profiles, per-project networks and admission control. Needs Docker Desktop 4.98.0 with WSL 3.0.3.0 or newer (installed).",
      "setting": {
       "key": "sandbox.sandboxd_url",
       "type": "text",
@@ -976,7 +976,7 @@
      "title": "T1 cookbooks: chart, hypothesis test, derivation check",
      "milestone": "M4",
      "status": "planned",
-     "description": "Produced by the cookbook factory after the format fix.",
+     "description": "In progress: part of the M4b contract (T1 path: sandbox.exec, profiler, publishing, /task, decision table for stats.hypothesis_test), in final review. Produced by the cookbook factory after the format fix.",
      "setting": null
     },
     {
