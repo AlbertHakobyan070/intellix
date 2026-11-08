@@ -24,7 +24,8 @@ import logging
 import os
 import signal
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC
 from importlib import metadata
 from typing import TYPE_CHECKING
@@ -32,13 +33,13 @@ from typing import TYPE_CHECKING
 import psycopg
 from pydantic import ValidationError
 from telegram import LinkPreviewOptions
-from telegram.error import Conflict, InvalidToken, NetworkError, TelegramError
+from telegram.error import BadRequest, Conflict, InvalidToken, NetworkError, RetryAfter, TelegramError
 from telegram.ext import ApplicationBuilder
 from telegram.request import BaseRequest, HTTPXRequest
 
 from ds_agents.db.pool import connect, conninfo_from_env, make_pool
 from ds_agents.gateway.handlers import COMMANDS, Deps, register
-from ds_agents.gateway.outbox_consumer import CardFollower, ChatGate, OutboxConsumer
+from ds_agents.gateway.outbox_consumer import CardFollower, ChatGate, OutboxConsumer, _retry_after_s, retry_delay_s
 from ds_agents.gateway.store import PgGatewayStore, outbox_dead_count
 from ds_agents.health.heartbeats import Heartbeater
 from ds_agents.health.status import read_health, render_status
@@ -59,6 +60,7 @@ log = logging.getLogger("ds_agents.gateway")
 
 _LOCK = "SELECT pg_try_advisory_lock(hashtextextended('dsa:gateway', 0))"
 PROBE_S, PROBE_RETRY_S, STOP_GRACE_S, POLL_TIMEOUT_S, POLL_RETRY_S = 5.0, 1.0, 10.0, 50, 5.0
+UNREACHABLE_AFTER_S = 900                                # startup waited this long on Telegram: one ERROR (B-46)
 LOST_DB = "🔴 The gateway lost its database connection; it restarts until postgres is reachable."
 ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member"]
 _NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
@@ -141,6 +143,47 @@ async def _pause(stopping: asyncio.Event, seconds: float) -> None:
         await asyncio.wait_for(stopping.wait(), seconds)
 
 
+def _is_bare(err: TelegramError) -> bool:
+    """PTB raises the bare base class for a 2xx reply that is not JSON (captive portal, proxy): transient, like a 502."""
+    return type(err) is TelegramError
+
+
+class _Outage:
+    """B-46: runs one startup step, waiting out transient Telegram errors (no retry limit, a stop ends it).
+
+    ``RetryAfter`` waits what Telegram says; ``NetworkError`` (``TimedOut`` included) waits ``min(300, 5 * 3^(n-1))`` s for
+    its n-th failure in a row. Once the waits add up to ``UNREACHABLE_AFTER_S`` one ERROR says since when. A ``BadRequest`` is a
+    permanent refusal, not an outage, and propagates like ``InvalidToken`` and every other error."""
+
+    def __init__(self) -> None:
+        self.failures, self.waited, self.since, self.reported = 0, 0.0, "", False
+
+    async def run(self, step: Callable[[], Awaitable[object]], stopping: asyncio.Event) -> bool:
+        """True when the step succeeded, False when a stop arrived while waiting."""
+        while True:
+            try:
+                await step()
+            except RetryAfter as err:
+                wait, kind = _retry_after_s(err), "RetryAfter"
+            except TelegramError as err:
+                if isinstance(err, BadRequest) or not (isinstance(err, NetworkError) or _is_bare(err)):
+                    raise
+                self.failures += 1
+                wait, kind = retry_delay_s(self.failures), type(err).__name__
+            else:
+                self.failures, self.waited, self.since, self.reported = 0, 0.0, "", False
+                return True
+            self.since = self.since or time.strftime("%H:%M:%SZ", time.gmtime())
+            log.warning("Telegram startup call failed (%s); retried in %s s", kind, wait)
+            await _pause(stopping, wait)
+            if stopping.is_set():
+                return False
+            self.waited += wait
+            if self.waited >= UNREACHABLE_AFTER_S and not self.reported:
+                self.reported = True
+                log.error("Telegram unreachable since %s (%s s of waiting)", self.since, int(self.waited))
+
+
 async def _poll(app: Application, deps: Deps, stopping: asyncio.Event) -> None:
     """§9.2 step 4's loop: an update is confirmed (``offset``) only after its handler returned."""
     bot, offset = app.bot, None
@@ -162,7 +205,14 @@ async def _poll(app: Application, deps: Deps, stopping: asyncio.Event) -> None:
                 continue
             except InvalidToken as err:
                 raise ServeExit(2, _REFUSED_TOKEN) from err
-            except NetworkError as err:                  # TimedOut included
+            except RetryAfter as err:                    # flood control: wait as told, confirm nothing
+                wait = _retry_after_s(err)
+                log.warning("getUpdates hit Telegram's flood control (RetryAfter); retried in %s s", wait)
+                await _pause(stopping, wait)
+                continue
+            except TelegramError as err:                 # NetworkError (TimedOut included) and the bare non-JSON reply
+                if not (isinstance(err, NetworkError) or _is_bare(err)):
+                    raise
                 log.warning("getUpdates failed (%s); retried in %s s", type(err).__name__, POLL_RETRY_S)
                 await _pause(stopping, POLL_RETRY_S)
                 continue
@@ -191,6 +241,7 @@ async def _close(app: Application | None, started: bool, pool: AsyncConnectionPo
         if started:
             steps.append(("stop the bot", app.stop))
         steps.append(("shut the bot down", app.shutdown))
+        steps.append(("shut the bot's requests down", app.bot.shutdown))   # app.shutdown is a no-op before initialize ended
     if pool is not None:
         steps.append(("close the pool", pool.close))
     steps += [("close a connection", conn.close) for conn in conns if conn is not None]
@@ -231,11 +282,16 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
                     announced_down=lambda: watcher.announced_down if watcher is not None else frozenset())
         register(app, deps)
         try:
-            await app.initialize()
-            await app.start()
+            outage = _Outage()                           # each step runs until done: a retry never repeats an earlier one
+            if not await outage.run(app.initialize, stopping):
+                return
+            if not await outage.run(app.start, stopping):
+                return
             started = True
-            await app.bot.delete_webhook(drop_pending_updates=False)
-            await app.bot.set_my_commands(COMMANDS)
+            if not await outage.run(lambda: app.bot.delete_webhook(drop_pending_updates=False), stopping):
+                return
+            if not await outage.run(lambda: app.bot.set_my_commands(COMMANDS), stopping):
+                return
         except InvalidToken as err:
             raise ServeExit(2, _REFUSED_TOKEN) from err
 

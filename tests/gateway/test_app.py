@@ -53,14 +53,17 @@ def start(api, cfg):
 
 
 async def started(api, task):
-    await until(lambda: api.calls_to("setMyCommands") or task.done())
+    # the polling task is created right before "gateway started" is logged, after the outbox recovery: setMyCommands is too early
+    await until(lambda: api.calls_to("getUpdates") or task.done())
     if task.done():
         task.result()
 
 
 async def stop(task):
-    signal.raise_signal(signal.SIGINT)
-    await asyncio.wait_for(task, 30)
+    """Idempotent and safe in a ``finally``: signals only a running serve() (a finished one has no handler), never raises."""
+    if not task.done():
+        signal.raise_signal(signal.SIGINT)
+    await asyncio.wait_for(asyncio.wait([task]), 30)
 
 
 def connections(admin):
@@ -75,28 +78,52 @@ def commands_with(admin, key):
 async def test_end_to_end_a_text_becomes_a_command_a_run_gets_a_card_an_outbox_row_is_sent_and_the_stop_is_clean(
         admin, api, tmp_path):
     task = start(api, config(tmp_path))
-    await started(api, task)
-    assert api.calls_to("deleteWebhook") == [{"drop_pending_updates": "false"}]          # a form value, as PTB posts it
-    assert [c["command"] for c in api.commands][:2] == ["start", "help"]
-    update = message_update("How many rows?", message_id=31)
-    api.push(update)
-    await until(lambda: commands_with(admin, f"tg:{OWNER_ID}:31") == 1)
-    admin.execute("INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, engines_profile) "
-                  "VALUES (%s, 'chat', 'T0', 'created', 'How many rows?', %s, 'telegram', 'redacted', 'free-proxy')",
-                  (RUN, Jsonb({"text": "How many rows?", "reply_to": {"chat_id": OWNER_ID, "message_id": 31},
-                               "actor": f"telegram:{OWNER_ID}"})))
-    admin.execute("SELECT core.append_event(%s, 'run.created', 'system', %s)", (RUN, Jsonb({"tier": "T0"})))
-    await until(lambda: any(t.startswith("⏳ How many rows?") for t in api.texts(OWNER_ID)))
-    admin.execute("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, payload) "
-                  "VALUES ('cmd:77', 'tg.send', 'L1', 'gateway', %s)", (Jsonb({"chat_id": OWNER_ID, "text": "a notice"}),))
-    await until(lambda: "a notice" in api.texts(OWNER_ID))
-    beat = admin.execute("SELECT detail FROM core.heartbeats WHERE service = 'gateway'").fetchone()[0]
-    assert beat["mode"] == "owner" and set(beat["counters"]) == {"outbox_sent", "outbox_deferred", "outbox_dead"}
-    await stop(task)
+    try:
+        await started(api, task)
+        assert api.calls_to("deleteWebhook") == [{"drop_pending_updates": "false"}]          # a form value, as PTB posts it
+        assert [c["command"] for c in api.commands][:2] == ["start", "help"]
+        update = message_update("How many rows?", message_id=31)
+        api.push(update)
+        await until(lambda: commands_with(admin, f"tg:{OWNER_ID}:31") == 1)
+        admin.execute("INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, "
+                      "engines_profile) "
+                      "VALUES (%s, 'chat', 'T0', 'created', 'How many rows?', %s, 'telegram', 'redacted', 'free-proxy')",
+                      (RUN, Jsonb({"text": "How many rows?", "reply_to": {"chat_id": OWNER_ID, "message_id": 31},
+                                   "actor": f"telegram:{OWNER_ID}"})))
+        admin.execute("SELECT core.append_event(%s, 'run.created', 'system', %s)", (RUN, Jsonb({"tier": "T0"})))
+        await until(lambda: any(t.startswith("⏳ How many rows?") for t in api.texts(OWNER_ID)))
+        admin.execute("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, payload) "
+                      "VALUES ('cmd:77', 'tg.send', 'L1', 'gateway', %s)", (Jsonb({"chat_id": OWNER_ID, "text": "a notice"}),))
+        await until(lambda: "a notice" in api.texts(OWNER_ID))
+        beat = admin.execute("SELECT detail FROM core.heartbeats WHERE service = 'gateway'").fetchone()[0]
+        assert beat["mode"] == "owner" and set(beat["counters"]) == {"outbox_sent", "outbox_deferred", "outbox_dead"}
+    finally:
+        await stop(task)
     assert task.result() is None
     confirm = api.calls_to("getUpdates")[-1]
     assert (confirm["offset"], confirm["timeout"]) == (update["update_id"] + 1, 0)
     await until(lambda: connections(admin) == 0, timeout=5)
+
+
+async def test_started_means_the_polling_loop_runs_even_when_the_outbox_recovery_is_slow(admin, api, tmp_path, monkeypatch):
+    """The race behind the flaky tests: setMyCommands is answered BEFORE the outbox recovery and the polling task start."""
+    from ds_agents.gateway.outbox_consumer import OutboxConsumer
+
+    real, recovered = OutboxConsumer.recover, []
+
+    async def slow(self):
+        await asyncio.sleep(0.5)
+        recovered.append(1)
+        return await real(self)
+
+    monkeypatch.setattr(OutboxConsumer, "recover", slow)
+    task = start(api, config(tmp_path))
+    try:
+        await started(api, task)
+        assert recovered == [1] and api.calls_to("getUpdates")
+    finally:
+        await stop(task)
+    task.result()
 
 
 async def test_another_gateway_holding_the_lock_exits_3_before_any_bot_api_call(admin, api, tmp_path, pg_dsn):
@@ -150,26 +177,32 @@ async def test_a_stale_previous_heartbeat_sends_back_and_its_announcements_carry
     admin.execute("INSERT INTO core.heartbeats (service, instance, beat_at, detail) "
                   "VALUES ('gateway', 'old:1', now() - interval '10 minutes', %s)", (Jsonb(detail),))
     task = start(api, config(tmp_path))
-    await started(api, task)
-    assert "🟢 The gateway is back (last heartbeat 10 min ago)." in api.texts(OWNER_ID)
-    await until(lambda: admin.execute("SELECT count(*) FROM core.heartbeats WHERE service = 'gateway'").fetchone()[0] == 2)
-    new = admin.execute("SELECT detail FROM core.heartbeats WHERE service = 'gateway' AND instance <> 'old:1'").fetchone()[0]
-    assert new["announced_down"] == ["orchestrator"]
-    await stop(task)
+    try:
+        await started(api, task)
+        assert "🟢 The gateway is back (last heartbeat 10 min ago)." in api.texts(OWNER_ID)
+        await until(lambda: admin.execute("SELECT count(*) FROM core.heartbeats WHERE service = 'gateway'").fetchone()[0] == 2)
+        new = admin.execute("SELECT detail FROM core.heartbeats WHERE service = 'gateway' AND instance <> 'old:1'").fetchone()[0]
+        assert new["announced_down"] == ["orchestrator"]
+    finally:
+        await stop(task)
+    task.result()
 
 
 async def test_setup_mode_answers_whoami_starts_no_consumer_and_beats_as_setup(admin, api, tmp_path):
     admin.execute("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, payload) "
                   "VALUES ('cmd:1', 'tg.send', 'L1', 'gateway', %s)", (Jsonb({"chat_id": OWNER_ID, "text": "never"}),))
     task = start(api, config(tmp_path, owner=None))
-    await started(api, task)
-    api.push(command_update("whoami", user_id=STRANGER_ID))
-    await until(lambda: api.texts(STRANGER_ID))
-    assert api.texts(STRANGER_ID)[0].startswith(f"Your Telegram user id is {STRANGER_ID}. Set DSA_TELEGRAM_ALLOWED_USER_ID")
-    await asyncio.sleep(0.5)
-    assert admin.execute("SELECT status FROM core.outbox").fetchone()[0] == "pending" and "never" not in api.texts()
-    assert admin.execute("SELECT detail->>'mode' FROM core.heartbeats WHERE service = 'gateway'").fetchone()[0] == "setup"
-    await stop(task)
+    try:
+        await started(api, task)
+        api.push(command_update("whoami", user_id=STRANGER_ID))
+        await until(lambda: api.texts(STRANGER_ID))
+        assert api.texts(STRANGER_ID)[0].startswith(f"Your Telegram user id is {STRANGER_ID}. Set DSA_TELEGRAM_ALLOWED_USER_ID")
+        await asyncio.sleep(0.5)
+        assert admin.execute("SELECT status FROM core.outbox").fetchone()[0] == "pending" and "never" not in api.texts()
+        assert admin.execute("SELECT detail->>'mode' FROM core.heartbeats WHERE service = 'gateway'").fetchone()[0] == "setup"
+    finally:
+        await stop(task)
+    task.result()
 
 
 async def test_an_update_whose_handler_loses_the_database_stays_unconfirmed_and_the_next_gateway_records_it_once(
@@ -192,10 +225,13 @@ async def test_an_update_whose_handler_loses_the_database_stays_unconfirmed_and_
     assert err.value.code == 70 and api.texts(OWNER_ID).count(LOST_DB) == 1
     assert all(c.get("offset") is None or c["offset"] <= update["update_id"] for c in api.calls_to("getUpdates"))
     second = start(api, config(tmp_path))
-    await started(api, second)
     key = f"tg:{OWNER_ID}:41"
-    await until(lambda: commands_with(admin, key) == 1)
-    await stop(second)
+    try:
+        await started(api, second)
+        await until(lambda: commands_with(admin, key) == 1)
+    finally:
+        await stop(second)
+    second.result()
     assert commands_with(admin, key) == 1
 
 
@@ -210,10 +246,13 @@ async def test_another_handler_error_advances_the_offset_and_a_conflict_is_a_war
     api.push(update)
     with caplog.at_level(logging.WARNING, logger="ds_agents.gateway"):
         task = start(api, config(tmp_path))
-        await started(api, task)
-        await until(lambda: any(c.get("offset") == update["update_id"] + 1 for c in api.calls_to("getUpdates")))
-        assert not task.done()
-        await stop(task)
+        try:
+            await started(api, task)
+            await until(lambda: any(c.get("offset") == update["update_id"] + 1 for c in api.calls_to("getUpdates")))
+            assert not task.done()
+        finally:
+            await stop(task)
+        task.result()
     assert any("another poller uses this bot token" in r.message for r in caplog.records)
     assert any(r.levelno == logging.ERROR and "handler error" in r.message for r in caplog.records)
 

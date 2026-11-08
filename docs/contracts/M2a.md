@@ -57,6 +57,7 @@ Each is recorded in full in `docs/notes/M2a.md`.
 | M2a-D31 | A run is `awaiting_gate` only while none of its steps can start (today: the plan gate before the first approved revision); every other gate, question and replan proposal leaves the run's status as it is, so `running` loses `awaiting_gate` | §5.1 |
 | M2a-D32 | Scheduler gates and AskOwner questions use M3a's slot-hashed ids; every other `gate_` or `q_` id follows the contract of the milestone that opens it; nothing reads a time from them | §5.5 |
 | M2a-D33 | The golden failed run whose reason holds `Bearer abc…` uses a token of at least 16 `b64token` characters, because M1's scrubber leaves a shorter one in clear (M1 §9.6) | §8.3 |
+| M2a-D34 | **Amendment 2026-11-08 (B-46, L-70).** Transient Telegram errors never end the gateway. Each startup call (`initialize`, `start`, `delete_webhook`, `set_my_commands`) is retried without limit: `RetryAfter` waits as told, `NetworkError` and `TimedOut` back off `min(300, 5 * 3^(n-1))` s; `BadRequest` and every other error propagate; a stop during a wait ends `serve` cleanly; one ERROR after 15 min of cumulative waiting. `_poll` waits out `RetryAfter` without confirming the offset. Cause: 4 exits in 40 s on 2026-11-08 09:19Z. Rev: a startup budget after which the gateway exits 1 | §9.2 |
 
 ## 1. What M2a consumes (M1's build)
 
@@ -727,6 +728,35 @@ fake transport (§12); it is called twice, because PTB needs separate requests f
    warning, and each is retried after 5 s; `InvalidToken` exits 2. On a clean stop the loop confirms its offset with
    one `getUpdates(offset=offset, timeout=0)`. A reply that is not a command row (`/status`, `/help`) may repeat after
    a crash.
+
+   **Amended 2026-11-08 (B-46, L-70; M2a-D34).** The original text above stands for the polling loop except where this
+   block says otherwise. Seen live: `RetryAfter` in the loop, and `RetryAfter`, `NetworkError` or `TimedOut` at startup,
+   ended the gateway with exit 1 (4 exits in 40 s on 2026-11-08 09:19Z).
+   - *Startup.* `initialize()`, `start()`, `delete_webhook(drop_pending_updates=False)` and `set_my_commands` each run
+     under `_Outage.run`, in that order, one `_Outage` for all four. A step that succeeded is not repeated by a later
+     step's retry; a success resets the failure count, the waited time and the ERROR flag. Retry rules, with no retry
+     limit:
+     - `RetryAfter`: wait what Telegram says (whole seconds, at least 1, at most `MAX_DELAY_S`; `_retry_after_s`, §6.3's
+       reading), then retry.
+     - `NetworkError`, `TimedOut` included: wait `min(300, 5 * 3^(n-1))` s for the n-th failure in a row (`retry_delay_s`,
+       §6.3's backoff), then retry.
+     - A bare `TelegramError` (exactly that class; PTB's "Invalid server response" for a 2xx reply that is not JSON, e.g.
+       a captive portal) is treated like `NetworkError`, here and in the polling loop (5 s). Its subclasses are not.
+     - `BadRequest` (a `NetworkError` subclass in PTB) is a permanent refusal and propagates at startup; so does every
+       other error, which exits 1 (step 6). `InvalidToken` exits 2 with "Telegram refused the bot token
+       (DSA_TELEGRAM_BOT_TOKEN)".
+     - Each failed call logs a warning (`Telegram startup call failed (<kind>); retried in <n> s`). When the waits add up
+       to `UNREACHABLE_AFTER_S` = 900 s (15 min) one ERROR says since when (`Telegram unreachable since <HH:MM:SSZ>`);
+       it is logged once per outage.
+     - A stop (SIGTERM, SIGINT) during a wait ends `serve` cleanly (exit 0, step 6's close), before the polling loop
+       and the step 5 tasks start.
+   - *Polling loop.* `RetryAfter` is caught first: warning ("getUpdates hit Telegram's flood control (RetryAfter)"),
+     wait as told (same bounds), then `getUpdates` again with the same `offset`, so nothing is confirmed meanwhile. In the
+     loop `BadRequest` is not told apart: as a `NetworkError` it is retried after 5 s like `TimedOut`. `Conflict` (5 s)
+     and `InvalidToken` (exit 2) are as before.
+   - *Close.* The close of step 6 also shuts down the bot's requests (`app.bot.shutdown`), because `app.shutdown` does
+     nothing when `initialize` did not finish. Every close step still runs when an earlier one failed.
+   - *§6.3 is unchanged:* its classes govern the outbox's Bot API calls, not startup.
 5. Owner mode reads the freshest `gateway` heartbeat row first: its `detail.announced_down` builds the health watcher
    (§10.4) before the heartbeat task starts, and if its `beat_at` is older than `STALE_AFTER_S` the owner is sent `🟢
    The gateway is back (last heartbeat {age} ago).` directly. It then starts four tasks: the outbox consumer (§6.2),
