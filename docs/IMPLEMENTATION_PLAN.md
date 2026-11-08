@@ -271,6 +271,13 @@ tests/<area>/…                                              owned by the WP of
 
 - **Workflows:** `build-milestone {milestone: "M5"}`, then `cookbook-factory {ids: [the eight above]}`, then `review-milestone {milestone: "M5"}`.
 - **Parallel tracks:** M5-1 ∥ M5-2, then M5-3 ∥ M5-4, then M5-5 ∥ M5-6, then M5-7, then M5-8. M5-9 follows M5-7.
+- **Added 2026-11-09 (L-74, from `docs/notes/TOOL_SCOUT.md`):** kernel libraries for the eight cookbooks: `tea-tasting`
+  (`stats.ab_test`: CUPED, bootstrap, power), the ingest kit `python-calamine`, `charset-normalizer`, `frictionless`
+  (`data.ingest_files`), the derive-verify kit `z3-solver` (hash-pinned; PyPI flags a provenance inconsistency) and
+  `latex2sympy2-extended` beside sympy and mpmath; for M5-5's static reports `great_tables` and `vl-convert-python` in the
+  kernel and `weasyprint` in the host renderer (not kaleido 1.x, which needs Chrome); for the `citations_resolve` check,
+  host-side Crossref, OpenAlex and arXiv resolvers (a DOI or title leaves, never data; OpenAlex needs a free key and Crossref
+  an email, both the owner's).
 - **Exit criteria:** T2 benchmark tasks pass within budget; trap recall on the M5 subset ≥ 90%; the plan gate shows the pre-registration.
 - **Risks:**
   - Check false positives annoy the owner → `warn` vs `gate` tuned by the methodologist with goldens.
@@ -293,6 +300,9 @@ tests/<area>/…                                              owned by the WP of
 | M6-7 | Librarian service: `memory.episode`, project decisions log, memory search for `owner_context` | backend | `src/ds_agents/services/librarian.py`, `tests/services/test_librarian.py` | M6-1 | episodes stored with structured fields when the summary role is skipped | — |
 
 - **Parallel tracks:** M6-1 ∥ M6-2 ∥ M6-3 ∥ M6-4 ∥ M6-6, then M6-5 ∥ M6-7.
+- **Added 2026-11-09 (L-74, the owner):** an ARGUS inbox or namespace dedicated to the DSA bot (M6-5, M6-6), so DSA's
+  research runs and imports stay apart from the owner's own ARGUS use; a DS-agents-specific Noetrix vault (M6-3's wrapper
+  routes to it; per-agent vaults later). The citation resolvers M5 adds are reused by M6-4.
 - **Exit criteria:** routes recorded for every sub-question; every citation resolves (`/chunks/{id}`, ARGUS quote, artifact cell); ARGUS busy, down and degraded behaviours demonstrated live.
 - **Risks:**
   - Noetrix `Host` guard → ADR-0004 settings.
@@ -324,6 +334,11 @@ tests/<area>/…                                              owned by the WP of
 
 - **Parallel tracks:** M7-1 ∥ M7-8, then M7-2 ∥ M7-3 ∥ M7-4 ∥ M7-7, then M7-5a ∥ M7-5b ∥ M7-5c ∥ M7-6 ∥ M7-9 ∥ M7-10, then M7-11.
 - **Studio integration points** (frozen in `docs/contracts/M7.md`): the route entries `#/studio` and `#/studio/agent/:agent` in `app.js` (M7-4); Home mounts `mountPresenceStrip(el)` (M7-5a); the Run tab *Studio* calls `mountStudio(el, {run})` (M7-5a).
+- **Added 2026-11-09 (L-74, the owner):** `/upload` in chat answers with a deep link to M7-6's resumable upload screen for the
+  current project (session-authenticated, behind the tunnel; no link exists before M7 because it needs a public endpoint). The
+  local Bot API server (M9-5, 2 GB files in chat) moves here as an optional item: it needs the owner's `api_id`/`api_hash`
+  from my.telegram.org and a one-way `logOut` of the cloud bot. Until M7, files over 20 MB use M4b's `/inbox` drop folder
+  (Google Drive for Desktop mirror or LocalSend into `workspace\inbox\drop`).
 - **Exit criteria:** a live console on iOS, Android and Desktop; the CONSOLE_UX_BRIEF §11 QA checklist; WCAG 2.1 AA basics (axe run); the Agent Studio live table (AGENT_STUDIO §12) passed; `review-milestone` `ux` dimension clean.
 - **Risks:**
   - WebView streaming quirks → ADR-0005 fallbacks.
@@ -376,6 +391,15 @@ tests/<area>/…                                              owned by the WP of
 | M9-9 | Recipes for every catalogue cookbook (per wave), the fit guide and the template library; `typical` time and cost from `step_stats` | content | `recipes/**` | CI classification check green for all recipes | browse `#/recipes` |
 | M9-10 | Hooks: `hooks` table, scheduler and inbox watcher, `/hooks`, `#/hooks`, `hook.fired` / `hook.paused` events, per-hook caps, first run gated then digest-match auto-approval | backend | `src/ds_agents/hooks/**`, `src/ds_agents/api/static/views/hooks.js`, `tests/hooks/**` | a hook never bypasses gates, data policy or budgets; a changed plan digest stops at the gate | 🖐 a weekly scheduled forecast fires |
 
+- **Added 2026-11-09 (L-74, from `docs/notes/TOOL_SCOUT.md`):** `sqlglot` (prove an extract is read-only; `data.sql_extract`,
+  `db.sql_optimization`); `pymc-marketing` for `mkt.clv` and `mkt.mmm` (replaces `lifetimes`, unmaintained since 2020) and
+  `CausalPy` for `causal.did_synth_control`, both in `ds-py-ml` (M9-1); `metafor`, `pwrss`, `survey`, `robustbase` in `ds-r`
+  (M9-2); `de.contract_and_dq` uses pandera with frictionless or datacontract-cli instead of `soda` (Elastic License 2.0,
+  proprietary on PyPI; COOKBOOKS.md to change with that wave). **Parked for the owner:** Wolfram|Alpha (LLM API, free
+  non-commercial tier) as an off-by-default cross-check for `math.derive_verify`: its terms prohibit caching results, while
+  the journal stores and replays every call, so it is not wired until that conflict is settled; under `data_policy` it is a
+  third-party provider (`local_only` refuses it, `redacted` sends no data values). atozmath is rejected (no API; its terms
+  prohibit scraping).
 - **Exit criteria per wave:** every cookbook of the wave passes its goldens and traps with a methodologist **ship**; catalogue coverage is tracked in `docs/notes/M9-<wave>.md`.
 - **Risks:**
   - Breadth outpacing quality → a wave ships only with **ship** verdicts.
