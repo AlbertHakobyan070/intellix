@@ -878,6 +878,11 @@ M3-7 builds, per ADR-0001 items 3, 5, 6, 8, 9 and M3a §6.5, on M3-6's functions
 
 Pass: every artifact sha256 equals the original.
 
+**Amended 2026-11-08 (B-47, L-71).** The command reads its program and its CAS from options, and says what it compared:
+- `--program <module>:<factory>` (default: the production `PlanProgram` with `IntakeProgram`, as before). The factory is called with the `RuntimeDeps` the command builds, whose provider fails on any call; it must return an object with `run_step`. The string is imported, never evaluated; a module that raises while importing is exit 2. For the length of the command `ds_agents.llm.acomplete` and `llm.complete` are replaced by the same failing counter, so a program that reaches a provider through the facade instead of the passed deps is counted too (a client built any other way is not seen: a factory must build from the deps it is given, and the container holds no provider keys). The output records the program used.
+- `--cas <dir>` (default `paths().cas`, which exists only in the container view; on the host the command exits 2 and says to run `docker compose -p <project> exec orchestrator dsa replay <run> --audit ...` or to pass `--cas`).
+- The last stdout line holds: calls compared, request sha256 equal, artifacts compared, artifact sha256 equal, provider calls (counted over the attempts that replayed ok; a diverged attempt is listed as `DIFF` and counts for nothing). Before replaying, the command checks that the CAS holds the first recorded blob: a CAS without it is exit 2, not a divergence. Exit codes: **0** every comparison equal, something compared, 0 provider calls; **1** a divergence, a provider call, or nothing compared (`nothing compared` on stderr); **2** the run, the database, `--program` or the CAS cannot be used (a message, no traceback). Before this amendment, nothing compared was exit 2.
+
 ### 11.4 The 24 h leg (M3b-D35; SCHEDULE; ADR-0001; L-63)
 
 The real c7 leg on the fixture 7-step plan, in a detached container with its own compose project, in a quiet window (SCHEDULE rule 3). It never waits for a report gate to expire (L-36). **It starts when M3-7 is reviewed and the file frozen**, after the 2026-11-08 reset, about Tue 11-10 (L-63). It stays on the never-cut list. M3 signs off when it ends, and M4 follows. Only one restart fits before any re-planned date; two failures move the date (SCHEDULE).
@@ -937,7 +942,7 @@ Live rules are M2a §14's: `-p dsa-m3b-check`, the tag `dsa/core:m3b-check`, one
 | L3 | Kill -9 | lead | the 7-step fake plan, `docker kill -s KILL` at random points, including while a gate waits | it completes; no second gate card; `ok` calls come from the journal; re-issues carry `call.reissued_uncommitted` |
 | L4 | B-19 | lead | M2b's L5 again, with `/continue` during the call | no overlap between the attempts, by the database clock; `step.queued` `prior_task` once |
 | L5 | Branch-local | lead | a plan with a gate on one branch | the other branch finishes while the gate waits |
-| L6 | Replay | lead | `dsa replay <L3's run> --audit` | every sha256 equal; 0 provider calls |
+| L6 | Replay | lead | `dsa replay <L3's run> --audit` **Amended 2026-11-08 (B-47, L-71):** inside the orchestrator container of the check project, `dsa replay <L3's run> --audit --program tests.engine.substrate_child:seven_program` (L3's run is a fixture-program run). `seven_program(deps)` is a factory to be added to `tests/engine/substrate_child.py` (not yet present; a blocker for its owner) returning `FixtureProgram(lambda run: seven_plan(run, gate_timeout_s=<L3's value>), scale=<L3's value>)`; the image ships `src` only, so the check project bind-mounts `tests/` read-only and sets `PYTHONPATH=/app` (check project only). Then a second leg: `dsa replay <L1's run> --audit` with the default program. Both legs run in a container with no provider keys | every sha256 equal; 0 provider calls; each leg exits 0 with its counts line |
 | L7 | The 24 h leg | lead | §11.4 | c7 passes on a real 24 h timeout |
 
 ## 14. Open items for the lead

@@ -236,12 +236,27 @@ def seven_plan(run: str, *, gate_timeout_s: int = 86_400) -> PlanRevision:
              gate=GateSpec(when="before", kind="approve_l3", prompt="Publish?", default="reject", timeout_s=gate_timeout_s))))
 
 
+LIVE_SCALE = 0.03                                       # M3b §13 L3's time scale; L6 leg 1 replays with the same
+
+
+def live_seven_plan(run: str) -> PlanRevision:
+    """M3b §13 L3's plan: `seven_plan` behind a plan gate that auto-approve never passes."""
+    data = seven_plan(run).model_dump()
+    data |= {"goal": "L3 kill -9 live check", "policy": GatePolicy(auto_approve_max_usd=0.0).model_dump()}
+    return PlanRevision.model_validate(data)
+
+
+def seven_program(deps: RuntimeDeps) -> FixtureProgram:
+    """`dsa replay <L3's run> --audit --program tests.engine.substrate_child:seven_program` (M3b §13 L6 leg 1, B-47)."""
+    return FixtureProgram(live_seven_plan, scale=LIVE_SCALE, deps=deps)
+
+
 class FixtureProgram(PlanProgram):
     __test__ = False
 
     def __init__(self, plan_of, *, scale: float = 1.0, capacity=DEFAULT_CAPACITY, kill_after: tuple[str, int] | None = None,
-                 on_call=None) -> None:
-        super().__init__(RuntimeDeps(catalogue=NO_CONTENT), capacity=capacity)
+                 on_call=None, deps: RuntimeDeps | None = None) -> None:
+        super().__init__(deps if deps is not None else RuntimeDeps(catalogue=NO_CONTENT), capacity=capacity)
         self.plan_of, self.scale, self.kill_after, self.on_call = plan_of, scale, kill_after, on_call
 
     async def bootstrap(self, run: RunSnapshot, blobs) -> Bootstrap:

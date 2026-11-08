@@ -448,28 +448,33 @@ async def test_a_replay_ending_on_an_unknown_write_matches_only_a_failed_error_a
 
 
 def test_the_command_exits_nonzero_when_nothing_was_compared_and_2_when_the_database_is_lost(monkeypatch, capsys):
+    from types import SimpleNamespace
+
     import psycopg
 
     from ds_agents import cli_replay
 
+    seen = SimpleNamespace(calls={(1, SID, 1, 1): None}, run=SimpleNamespace(attempts=()))
+
     def audit_gives(outcome):
-        async def audit(run_id):
+        async def audit(run_id, program=None, cas=None):
             if isinstance(outcome, Exception):
                 raise outcome
-            return outcome
+            return cli_replay.Audit(outcome, seen, "p", 0)
         monkeypatch.setattr(cli_replay, "_audit", audit)
-        return cli_replay._replay(Namespace(run="run_x"))
+        return cli_replay._replay(Namespace(run="run_x", program=None, cas=None))
 
     assert audit_gives(ReplayReport((AttemptReport(1, SID, 1, True),))) == 0
     assert audit_gives(ReplayReport((AttemptReport(1, SID, 1, False, "x"),))) == 1
     capsys.readouterr()
-    assert audit_gives(ReplayReport((), skipped=3)) == 2
+    assert audit_gives(ReplayReport((), skipped=3)) == 1                          # nothing compared (B-47)
     assert "3 attempt" in capsys.readouterr().err
     assert audit_gives(psycopg.OperationalError("down")) == 2
 
 
 def test_the_command_runs_on_the_selector_loop_on_windows(monkeypatch):
     import sys
+    from types import SimpleNamespace
 
     from ds_agents import cli_replay
 
@@ -478,7 +483,8 @@ def test_the_command_runs_on_the_selector_loop_on_windows(monkeypatch):
     def run(coro, **kw):
         seen.update(kw)
         coro.close()
-        return ReplayReport((AttemptReport(1, SID, 1, True),))
+        return cli_replay.Audit(ReplayReport((AttemptReport(1, SID, 1, True),)),
+                                SimpleNamespace(calls={(1, SID, 1, 1): None}, run=SimpleNamespace(attempts=())), "p", 0)
     monkeypatch.setattr(cli_replay.asyncio, "run", run)
-    assert cli_replay._replay(Namespace(run="run_x")) == 0
+    assert cli_replay._replay(Namespace(run="run_x", program=None, cas=None)) == 0
     assert seen["loop_factory"] is (asyncio.SelectorEventLoop if sys.platform == "win32" else None)

@@ -77,11 +77,12 @@ async def test_probe_the_command_exits_1_naming_step_and_call_for_a_one_byte_dif
     (rig.tmp / "charters" / "analyst.md").write_text("You are the analyst!", encoding="utf-8")
     from ds_agents.engine.plan_program import PlanProgram
 
-    async def audit(run_id):
-        return await replay_run(PlanProgram(rig.deps(scripted())), journal, rig.blobs)
+    async def audit(run_id, program=None, cas=None):
+        report = await replay_run(PlanProgram(rig.deps(scripted())), journal, rig.blobs)
+        return cli_replay.Audit(report, journal, "p", 0)
 
     monkeypatch.setattr(cli_replay, "_audit", audit)
-    assert await asyncio.to_thread(cli_replay._replay, Namespace(run="run_x")) == 1
+    assert await asyncio.to_thread(cli_replay._replay, Namespace(run="run_x", program=None, cas=None)) == 1
     out = capsys.readouterr().out
     assert out.startswith("DIFF") and SID in out and "call 1" in out
 
@@ -144,7 +145,7 @@ async def test_the_commands_program_has_no_provider_and_a_provider_call_fails_th
         return Conn()
 
     async def load(conn, run_id):
-        return "journal"
+        return SimpleNamespace(calls={}, run=SimpleNamespace(attempts=()))
 
     async def replay(program, journal, blobs):
         seen.update(program=program, journal=journal, blobs=blobs)
@@ -157,8 +158,9 @@ async def test_the_commands_program_has_no_provider_and_a_provider_call_fails_th
     where = SimpleNamespace(cookbooks=tmp_path / "docs" / "cookbooks", cas=tmp_path / "cas")
     monkeypatch.setattr(cli_replay, "paths", lambda: where)
     monkeypatch.setattr("ds_agents.plan.catalogue.load_catalogue", lambda root: SimpleNamespace(root=root))
-    assert await cli_replay._audit("run_x") == "report" and seen["journal"] == "journal"
+    assert (await cli_replay._audit("run_x")).report == "report" and seen["journal"].calls == {}
     acomplete = seen["program"].deps.acomplete
+    assert seen["program"].intake._acomplete is acomplete
     with pytest.raises(RuntimeError, match="no provider call"):
         await acomplete("specialist.reason", [], engines=None, data_policy="cloud_ok")
 
