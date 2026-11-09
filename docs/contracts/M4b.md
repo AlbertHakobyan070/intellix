@@ -1608,3 +1608,11 @@ IANA's `application/vnd.apache.parquet` (registered 2024-02-14); Google's Drive 
 for a computer's folder (B10); how Docker Desktop's bind mount shows an NTFS junction or symlink (B10); the bind mount's
 read throughput (§13.19); that LocalSend never removes a partial file (searched, not exhaustive); the pandas memory rule of
 thumb behind the cap. Rejected: none.
+
+**Revision 9 (2026-11-09, the lead, from the M5 contract review).** §4 and §11 W0b: `src/ds_agents/plan/policy.v1.json`'s
+role allow-lists grant `sandbox.exec.*`, and `fnmatchcase("sandbox.exec", "sandbox.exec.*")` is false, so every T1
+cookbook step that grants `sandbox.exec` would fail V005. W0b owns `policy.v1.json` and adds the bare `sandbox.exec` to the
+`analyst` and `data_engineer` rows (and any other tool name M4b's T1 cookbooks grant that no row admits: W0b checks every
+grant in M4-7c's three cookbooks against the policy with the validator, and lists what it added). If a digest or golden
+pins the policy file, W0b regenerates it in the same commit and names it. Acceptance: V005 passes for a T1 plan that grants
+`sandbox.exec` to an analyst step and still refuses an ungranted tool.
