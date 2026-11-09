@@ -1377,3 +1377,13 @@ base digest, its 14-day check and the Squid resolution finding are the lead's, r
 pinned release's source or documentation; egress stays cut (compose profile `egress`) until A7's rebinding row passes
 live.
 
+**Revision 13 (2026-11-10, the lead, from the M4-4 fixes and M4-1's egress wiring).** §3.6: `aclose()` revokes every
+live grant at shutdown (fail closed); a revoke's `truncated` is 1 when part of the access log could not be read, and
+lines that do not parse count into it (the frozen shape is unchanged). §3.1 and §3.5: sandboxd calls `egress.startup()`
+only once its own §3.1 checks have passed, and calls `egress.aclose()` at shutdown only if `startup()` was reached (a
+refusal before it never touches the backend, so a `stack_mismatch` cannot revoke another stack's grants). If
+`egress.startup()` raises, sandboxd ends this stack's kernels (the kernel half of the §3.5 cleanup), logs a fixed
+`egress_startup_failed` ERROR and refuses to start with cause `egress_unavailable` (exit 2); it does not remove the
+project networks, since egress may still be attached to them. Until a backend is wired (egress is cut), both calls are
+skipped.
+
