@@ -1387,3 +1387,21 @@ refusal before it never touches the backend, so a `stack_mismatch` cannot revoke
 project networks, since egress may still be attached to them. Until a backend is wired (egress is cut), both calls are
 skipped.
 
+**Revision 14 (2026-11-10, the lead, from wave 3's build: M4-12, M4-8).** §11 M4-12: the `dsa_projects` volume is
+declared `name: ${DSA_STACK:?}_projects` with `external: true`. Compose never creates or removes it, so a check project's
+`down -v` cannot delete the owner's volume even when `.env` names the owner's stack; it is created once per stack with
+`docker volume create <stack>_projects`, a check project sets its own `DSA_STACK` and creates its own volume, and sandboxd
+still refuses to start when it is missing (`volume_missing`) or when `DSA_STACK` is not its compose project
+(`stack_mismatch`). M1's scoping test exempts only `external: true` volumes. The Docker socket's group inside a container
+on Docker Desktop was measured by the lead on 2026-11-10 (`gid=0 uid=0 mode=660`): sandboxd's `group_add` is the literal
+`["0"]`, with no new setting; a VPS host re-measures and changes that line. §9: sandboxd receives `DSA_SANDBOXD_TOKEN` by
+compose interpolation from `.env` (as the gateway receives its token) and the orchestrator from `.env.orchestrator`
+(`dsa secrets split` writes it, never prints it). Every service's `mem_limit` stands as built (postgres 2g, migrate 512m,
+gateway 512m, orchestrator 2g, sandboxd 2g, egress 256m); how those limits weigh in ADR-0008 §1.3 d's `held` term is
+sized at M4's live acceptance from measured peaks (follow-up B-53), not guessed now. sandboxd's side of the egress grants
+and log volumes is added when egress is first enabled. §11 M4-8: the row's acceptance is the whole of ADR-0008's
+"Follow-ups, M4a contract, Live checks" list plus §12's A8 list: every row gets a `live` cell in `tests/security/**`,
+including rows that A3 or A10 also check; a cell must be able to fail for the reason its row names (a positive control
+where the check could otherwise pass on nothing), and a cell that cannot be written without Docker access the suite does
+not have is a blocker the package reports, never a silent omission.
+
