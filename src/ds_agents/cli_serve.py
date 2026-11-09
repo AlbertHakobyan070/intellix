@@ -27,6 +27,8 @@ def _serve(args: argparse.Namespace) -> int:
     setup_logging(args.service)
     if args.service == "orchestrator":
         return _orchestrator()
+    if args.service == "sandboxd":
+        return _sandboxd()
     try:
         config = GatewayConfig.from_env()
         asyncio.run(serve(config), loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None)
@@ -68,7 +70,14 @@ def _orchestrator() -> int:
     return 0
 
 
+def _sandboxd() -> int:
+    """``dsa serve sandboxd`` (docs/contracts/M4a.md §3.1): 0 after a clean stop, 2 on a startup refusal (named by its cause)."""
+    from ds_agents.sandboxd.app import run
+
+    return run()
+
+
 def register(subparsers: argparse._SubParsersAction) -> None:
     p = subparsers.add_parser("serve", help="run a service")
-    p.add_argument("service", choices=["gateway", "orchestrator"])
+    p.add_argument("service", choices=["gateway", "orchestrator", "sandboxd"])
     p.set_defaults(func=_serve)
