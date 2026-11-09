@@ -1405,3 +1405,29 @@ including rows that A3 or A10 also check; a cell must be able to fail for the re
 where the check could otherwise pass on nothing), and a cell that cannot be written without Docker access the suite does
 not have is a blocker the package reports, never a silent omission.
 
+**Revision 15 (2026-11-10, the lead, from A9 and A3 on the owner's PC, and M4-8's fix rounds).** §8 (M4-11): the snapshot
+no longer runs `wsl --version`. On 2026-11-10 it timed out inside the 12 s phase deadline on a loaded PC, while the same
+values are on disk: `wsl_version` is the ProductVersion of `%ProgramFiles%\WSL\wsl.exe` (the version resource, read with
+`ctypes` and `version.dll`; measured `3.0.3.0`, equal to `wsl --version`'s line), and `wsl_kernel_version` is the first
+word of the version string of `%ProgramFiles%\WSL\tools\kernel`, read through the x86 boot protocol header (magic `HdrS` at
+0x202; the u16 at 0x20E plus 0x200 is the offset of a NUL-terminated string; measured
+`6.18.54.1-microsoft-standard-WSL2`, whose leading numeric prefix equals `/info` `KernelVersion`'s, so §3.4's comparison
+is unchanged). A missing file, a missing version resource or a bad magic leaves both null with `wsl` in `errors`.
+`dsa host snapshot --install` prints a line that runs unchanged in Windows PowerShell (`schtasks --% /create ...`; the
+cmd-style `\"` quoting split the `/tr` argument there, B-55), registering the task to run only while the owner is signed
+in (`/it`, no stored password): the owner registered it so on 2026-11-10 and A3 passed that way (11 readings in 10 min,
+gaps 46-74 s, every one with `wsl_version`). This amends ADR-0008 §1.3 f's `/np`: while the owner is signed out no reading
+is taken, the snapshot goes stale after `DSA_HOST_SNAPSHOT_FRESH_S` and creates queue `host_unknown` (fail safe; running
+kernels continue), and ADR-0008's signed-out live check reads "the snapshot goes stale and a create queues host_unknown".
+The `/it` line is unverified until the next registration. `dsa doctor`'s `wsl_memory` gives `docker info` 60 s, not 15
+(B-54: it took 18-57 s on the loaded PC; `docker version` stays at 15 s). §11 M4-8: the stale cell also checks the owner
+notice that Amendment A1 enqueues on each host-state change, by reading the queued `tg.send` row over a read-only
+query with the host's `DSA_DB_ADMIN_URL` (loaded the way `cli_db` loads it, never printed; the suite has no database
+connection today, so the cell adds one); the collect-integrity cell proves "the stored body, not a new run" with a counter the
+cell's own code increments in `/work`, which a re-issue must leave unchanged; the out-of-memory cell also asserts that
+the Engine's `oom` event for the kernel's container arrived (`docker events --since <cell start> --filter
+event=oom --filter container=<id>`), not only sandboxd's reading; the MemAvailable cell as written (room_bytes beside the
+VM's `/proc/meminfo` MemAvailable) is enough; the stale cell is run by the lead at live acceptance with the owner's
+go-ahead (it disables and re-enables `dsa-host-snapshot`), and the signed-out cell takes the owner's sign-out window from
+`DSA_SIGNOUT_FROM`/`DSA_SIGNOUT_TO`.
+
