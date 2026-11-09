@@ -9,18 +9,21 @@ Contract:
 - The database is ``DSA_DB_ADMIN_URL``, else the libpq environment (``PGHOST``); with neither, ``postgres`` only probes M0's
   default port and the checks that need a login are skipped. The Docker CLI, the database and ``.wslconfig`` are reached
   through the module's ``_docker``, ``_login``, ``_recorded``, ``_db_clock`` and ``_wslconfig_path``, which tests replace.
+- M4a §8 adds ``docker_desktop``, ``wsl`` and ``host_snapshot`` (the host gate for kernels); they also reach ``wsl`` and
+  ``schtasks`` through ``_wsl_output`` and ``_schtasks_exists``, which tests replace.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -34,8 +37,8 @@ from ds_agents.redact import _MIN_SECRET_LEN, NOT_SECRET, SECRET_NAME, scrub_tex
 __all__ = ["CHECK_NAMES", "CheckStatus", "DoctorCheck", "run_checks"]
 
 CheckStatus = Literal["ok", "warn", "fail", "skip"]
-CHECK_NAMES = ("python", "home", "engines", "docker", "postgres", "schema", "wsl_memory", "volumes", "clock", "noetrix",
-               "argus", "providers", "secrets")
+CHECK_NAMES = ("python", "home", "engines", "docker", "postgres", "schema", "wsl_memory", "volumes", "docker_desktop", "wsl",
+               "host_snapshot", "clock", "noetrix", "argus", "providers", "secrets")
 _DEFAULT_DB = "postgresql://127.0.0.1:55432"
 PG_VOLUME = "dsagents_dsa_pg"            # compose.yaml: project dsagents, volume dsa_pg
 _NO_CONNINFO = "no conninfo configured (set DSA_DB_ADMIN_URL or PGHOST)"
@@ -300,6 +303,134 @@ def _volumes() -> DoctorCheck:
     return DoctorCheck("volumes", "fail", f"{PG_VOLUME} is missing (the project's volumes: {', '.join(project) or 'none'})")
 
 
+# --- the host gate for kernels (docs/contracts/M4a.md §8; M4a-D14) -------------------------------------------------------
+# ``docker_desktop`` and ``wsl`` compare the host's versions with DSA_DOCKER_DESKTOP_MIN (4.98.0) and DSA_WSL_MIN (3.0.3): Docker
+# Desktop 4.98.0's release notes fix the AF_VSOCK bug and require WSL 3.0.3 or later. ``wsl`` also fails when DSA_WSL_VERIFIED
+# (the process environment, never .env by path) differs from the installed version, or when the numeric prefix of the VM's kernel
+# differs from ``wsl --version``'s Kernel line (the VM has not restarted onto the installed kernel). An unparseable answer is
+# ``unknown``, a failure. sandboxd refuses on the same conditions; the doctor only explains. ``host_snapshot``: the task exists,
+# ``taken_at`` is within 2 min of the host clock and the writer's sha256 is the repository's ``host_snapshot.py``.
+
+SNAPSHOT_TASK = "dsa-host-snapshot"
+SNAPSHOT_MAX_AGE_S = 120
+_NUMERIC_PREFIX = re.compile(r"\d+(?:\.\d+)*")
+_DESKTOP = re.compile(r"Docker Desktop (\d+(?:\.\d+)+)(?: .*)?")
+
+
+def _wsl_output() -> bytes:
+    return subprocess.run(["wsl", "--version"], capture_output=True, timeout=15, check=True).stdout
+
+
+def _schtasks_exists() -> bool:
+    return subprocess.run(["schtasks", "/query", "/tn", SNAPSHOT_TASK], capture_output=True, timeout=15).returncode == 0
+
+
+def _numbers(text: str) -> tuple[int, ...] | None:
+    """The leading dotted number of ``text`` without trailing zeros (so 3.0.3 equals 3.0.3.0), or None."""
+    found = _NUMERIC_PREFIX.match(text.strip())
+    if found is None:
+        return None
+    parts = [int(p) for p in found.group().split(".")]
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def _older(version: tuple[int, ...], minimum: tuple[int, ...]) -> bool:
+    width = max(len(version), len(minimum))
+    return version + (0,) * (width - len(version)) < minimum + (0,) * (width - len(minimum))
+
+
+def _docker_desktop() -> DoctorCheck:
+    minimum = os.environ.get("DSA_DOCKER_DESKTOP_MIN") or "4.98.0"
+    try:
+        name = _docker("version", "--format", "{{.Server.Platform.Name}}").strip()
+    except _DockerUnreachable as e:
+        return DoctorCheck("docker_desktop", "fail", str(e))
+    found = _DESKTOP.fullmatch(name)
+    if found is None:
+        return DoctorCheck("docker_desktop", "fail",
+                           f"unknown: the engine's platform name is not Docker Desktop's ({scrub_text(name)[:60]!r})")
+    version, wanted = _numbers(found.group(1)), _numbers(minimum)
+    if wanted is None:
+        return DoctorCheck("docker_desktop", "fail", "DSA_DOCKER_DESKTOP_MIN is not a version")
+    if _older(version, wanted):
+        return DoctorCheck("docker_desktop", "fail",
+                           f"Docker Desktop {found.group(1)} is older than {minimum}: the {minimum} release notes fix the "
+                           "AF_VSOCK bug and require WSL 3.0.3 or later; update Docker Desktop")
+    return DoctorCheck("docker_desktop", "ok", f"Docker Desktop {found.group(1)} (minimum {minimum})")
+
+
+def _wsl() -> DoctorCheck:
+    from ds_agents.host_snapshot import parse_wsl_version
+
+    minimum, verified = os.environ.get("DSA_WSL_MIN") or "3.0.3", os.environ.get("DSA_WSL_VERIFIED", "").strip()
+    try:
+        version, kernel = parse_wsl_version(_wsl_output())
+    except (OSError, subprocess.SubprocessError) as e:
+        return DoctorCheck("wsl", "fail", f"wsl --version failed ({type(e).__name__})")
+    except ValueError:
+        return DoctorCheck("wsl", "fail", "unknown: wsl --version did not give a WSL version and a Kernel version line")
+    installed, wanted = _numbers(version), _numbers(minimum)
+    if installed is None or wanted is None:
+        return DoctorCheck("wsl", "fail", f"unknown: {version!r} or the minimum {minimum!r} is not a version")
+    problems = []
+    if _older(installed, wanted):
+        problems.append(f"WSL {version} is older than {minimum} (Docker Desktop 4.98.0 requires WSL 3.0.3 or later)")
+    if not verified:
+        problems.append("DSA_WSL_VERIFIED is not set (set it to the WSL version the owner checked)")
+    elif _numbers(verified) != installed:
+        problems.append(f"DSA_WSL_VERIFIED={verified} differs from the installed WSL {version}")
+    try:
+        vm_kernel = _docker("info", "--format", "{{.KernelVersion}}").strip()
+    except _DockerUnreachable as e:
+        problems.append(f"the VM's kernel is unchecked: {e}")
+    else:
+        vm, installed_kernel = _NUMERIC_PREFIX.match(vm_kernel), _NUMERIC_PREFIX.match(kernel)
+        if vm is None or installed_kernel is None:
+            problems.append(f"unknown: the VM's kernel {scrub_text(vm_kernel)[:40]!r} or WSL's {kernel!r} has no numeric prefix")
+        elif vm.group() != installed_kernel.group():
+            problems.append(f"the VM runs kernel {vm.group()} but WSL {version} ships {installed_kernel.group()}: "
+                            "run wsl --shutdown and start Docker Desktop again")
+    if problems:
+        return DoctorCheck("wsl", "fail", "; ".join(problems))
+    return DoctorCheck("wsl", "ok", f"WSL {version}, kernel {kernel}, verified {verified}")
+
+
+def _host_snapshot() -> DoctorCheck:
+    import hashlib
+
+    from ds_agents import host_snapshot
+    from ds_agents.config import paths
+    from ds_agents.sandboxd.contract import HostSnapshot
+
+    if not _is_windows():
+        return DoctorCheck("host_snapshot", "skip", "the snapshot task runs on the Windows host")
+    try:
+        registered = _schtasks_exists()
+    except (OSError, subprocess.SubprocessError) as e:
+        return DoctorCheck("host_snapshot", "fail", f"schtasks failed ({type(e).__name__})")
+    if not registered:
+        return DoctorCheck("host_snapshot", "fail", f"the task {SNAPSHOT_TASK} is not registered "
+                           "(dsa host snapshot --install prints the schtasks line)")
+    path = paths().host / "host_snapshot.json"
+    try:
+        snap = HostSnapshot.model_validate_json(path.read_bytes())
+        age = (datetime.now(UTC) - datetime.fromisoformat(snap.taken_at)).total_seconds()
+    except OSError as e:
+        return DoctorCheck("host_snapshot", "fail", f"{path.name} cannot be read ({type(e).__name__})")
+    except ValueError:                                      # pydantic's ValidationError, a bad taken_at
+        return DoctorCheck("host_snapshot", "fail", f"{path.name} does not validate as host_snapshot.v1")
+    except TypeError:
+        return DoctorCheck("host_snapshot", "fail", f"{path.name}: taken_at has no time zone")
+    if abs(age) > SNAPSHOT_MAX_AGE_S:
+        return DoctorCheck("host_snapshot", "fail", f"taken_at is {age:.0f} s from the host clock (the task writes every minute)")
+    if snap.writer_sha256 != hashlib.sha256(Path(host_snapshot.__file__).read_bytes()).hexdigest():
+        return DoctorCheck("host_snapshot", "fail", "the writer that wrote it differs from the repository's host_snapshot.py: "
+                           "run dsa host snapshot --install, then wait a minute")
+    return DoctorCheck("host_snapshot", "ok", f"taken {age:.0f} s ago by the current writer")
+
+
 # --- the services DS Agents depends on ---------------------------------------------------------------------------------
 
 def _profile_providers():
@@ -368,7 +499,8 @@ def _secrets() -> DoctorCheck:
 
 _CHECKS: dict[str, Callable[[], DoctorCheck]] = {
     "python": _python, "home": _home, "engines": _engines, "docker": _docker_check, "postgres": _postgres, "schema": _schema,
-    "wsl_memory": _wsl_memory, "volumes": _volumes, "clock": _clock, "noetrix": _noetrix, "argus": _argus,
+    "wsl_memory": _wsl_memory, "volumes": _volumes, "docker_desktop": _docker_desktop, "wsl": _wsl,
+    "host_snapshot": _host_snapshot, "clock": _clock, "noetrix": _noetrix, "argus": _argus,
     "providers": _providers, "secrets": _secrets}
 
 

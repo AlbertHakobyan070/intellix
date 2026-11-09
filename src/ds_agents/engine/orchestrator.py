@@ -9,7 +9,8 @@ Contract:
   SIGINT or Ctrl-C: the ``Worker``; the ``CommandPump`` (standby on ``PumpLockUnavailable``,
   retried every ``poll_s``); the probes (``probe_noetrix``, ``probe_argus``, ``probe_provider`` in a thread every
   ``INTERVAL_S``, the latest results kept, so a probe never delays a beat); and the ``Heartbeater`` with the probes and
-  counters. A stop runs ``worker.stop(STOP_GRACE_S)``, stops the pump, closes everything and returns (exit 0).
+  counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). A stop runs
+  ``worker.stop(STOP_GRACE_S)``, stops the pump, closes everything and returns (exit 0).
 - A task that dies stops the process: ``OrchestratorExit(70)`` for a lost database (``psycopg.OperationalError``) or a lost
   pump lock; anything else propagates (exit 1, logged at critical by the CLI). The worker itself exits 70 through ``die`` on
   a lost lease or listener (§6.2).
@@ -17,6 +18,7 @@ Contract:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import os
 import signal
@@ -38,17 +40,27 @@ from ds_agents.engine.commands import CommandPump, PumpContext, PumpLockLost, Pu
 from ds_agents.engine.substrate import SchemaNotReady
 from ds_agents.engine.substrate_reconciler import EXIT_LEASE_LOST, STOP_GRACE_S, ReconcilerSubstrate, Worker
 from ds_agents.engines import registry
-from ds_agents.health.heartbeats import INTERVAL_S, Heartbeater
-from ds_agents.health.probes import argus_base_url, probe_argus, probe_noetrix, probe_provider
-from ds_agents.payloads import HeartbeatDetail, ProbeResult
+from ds_agents.health.heartbeats import INTERVAL_S, Heartbeater, beat
+from ds_agents.health.probes import (
+    argus_base_url,
+    host_state_of,
+    probe_argus,
+    probe_noetrix,
+    probe_provider,
+    probe_sandboxd_and_host,
+    sandboxd_url,
+)
+from ds_agents.outbox import enqueue_tg
+from ds_agents.payloads import HeartbeatDetail, ProbeResult, TgSend
 
 if TYPE_CHECKING:
+    from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
 
     from ds_agents.artifacts.cas import BlobStore
     from ds_agents.engine.program import RunProgram
 
-__all__ = ["OrchestratorConfig", "OrchestratorConfigError", "OrchestratorExit", "probe_all", "serve"]
+__all__ = ["HostNoticeHeartbeater", "OrchestratorConfig", "OrchestratorConfigError", "OrchestratorExit", "probe_all", "serve"]
 
 log = logging.getLogger("ds_agents.engine")
 
@@ -116,10 +128,96 @@ def probe_all() -> dict[str, ProbeResult]:
     used = sorted({spec.provider for b in bound for spec in (b.primary, *b.fallbacks)})
     results = {("noetrix" if len(noetrix) == 1 else f"noetrix:{n}"): probe_noetrix(cfg.providers[n]) for n in noetrix}
     results["argus"] = probe_argus(argus_base_url())
+    url, token = sandboxd_url(), os.environ.get("DSA_SANDBOXD_TOKEN", "")
+    results["sandboxd"], results["host_snapshot"] = probe_sandboxd_and_host(url, token)   # M4a §8: one GET /v1/health for both
     for name in used:
         if _lists_models(cfg.providers[name]) and not _keyless(cfg.providers[name]):
             results[f"provider:{name}"] = probe_provider(cfg.providers[name])
     return results
+
+
+_PREVIOUS_BEAT = "SELECT detail FROM core.heartbeats WHERE service = 'orchestrator' ORDER BY beat_at DESC, instance LIMIT 1"
+_BEAT_AT = "SELECT beat_at FROM core.heartbeats WHERE service = 'orchestrator' AND instance = %s"
+_HOST_NOTICE = {
+    "fresh": "Host snapshot: fresh again. New kernels can start.",
+    "stale": "Host snapshot: stale (no new reading from the PC's snapshot task). New kernels wait (host_unknown); "
+             "running kernels continue. Check the dsa-host-snapshot task.",
+    "absent": "Host snapshot: absent (no usable snapshot). New kernels wait (host_unknown); running kernels continue.",
+    "off": "Host snapshot: off (DSA_HOST_SNAPSHOT=off). Kernels on a Docker Desktop engine are refused (host_unpatched).",
+    "unknown": "Host snapshot: unknown (sandboxd does not answer). No kernel can start until it does.",
+}
+
+
+class HostNoticeHeartbeater(Heartbeater):
+    """The orchestrator's heartbeat, plus the host-state notice (docs/contracts/M4a.md §8; ADR-0008 amendment A1).
+
+    Each beat that carries the ``host_snapshot`` probe compares its state with the previous one. A change to a state other than
+    ``fresh``, or back to ``fresh``, enqueues one owner notice (``enqueue_tg``, ``run_id`` null, dedupe key
+    ``host_snapshot:<state>:<beat_at>``) in the beat's own transaction, so a beat and its notice commit together or not at all.
+    No event is appended: a host state belongs to no run. Before this process's first beat the previous state is read once from
+    the freshest ``orchestrator`` row of any instance (none, or one without the probe, counts as ``fresh``); afterwards it is the
+    state of this process's last committed beat. A beat without the probe (the first, before the probe thread answers) leaves
+    it. Every process that sees a change sends a notice (two orchestrators may send a duplicate, never zero: a gate on the pump
+    holder would lose the change if the holder died before its next beat)."""
+
+    def __init__(self, pool: AsyncConnectionPool, *, detail: Callable[[], HeartbeatDetail], owner_chat_id: int | None,
+                 instance: str | None = None, interval_s: float = INTERVAL_S) -> None:
+        super().__init__(pool, "orchestrator", detail=detail, instance=instance, interval_s=interval_s)
+        self._owner_chat_id = owner_chat_id
+        self._seen: str | None = None           # the last committed state; None until this process's first beat commits
+        self._last_probe: ProbeResult | None = None   # the last known host_snapshot probe (stored one first)
+
+    async def beat_once(self) -> None:
+        detail = self._detail()
+        if inspect.isawaitable(detail):
+            detail = await detail
+        state = host_state_of(detail.probes.get("host_snapshot"))
+        async with self._pool.connection() as conn:
+            seen = self._seen
+            if seen is None:
+                row = await (await conn.execute(_PREVIOUS_BEAT)).fetchone()
+                stored = None if row is None else _stored_probe(row[0])
+                seen = host_state_of(stored) or "fresh"
+                self._last_probe = stored
+            if state is None and self._last_probe is not None:
+                # a probe-less beat must not erase the known state from the row a restart will read (A1), however many there are
+                detail = detail.model_copy(update={"probes": {**detail.probes, "host_snapshot": self._last_probe}})
+            await beat(conn, self.service, self.instance, detail)
+            if state is not None:
+                if state != seen:
+                    await self._notify(conn, state)
+                seen = state
+        self._seen = seen
+        if state is not None:
+            self._last_probe = detail.probes["host_snapshot"]
+
+    async def _notify(self, conn: AsyncConnection, state: str) -> None:
+        beat_at = (await (await conn.execute(_BEAT_AT, (self.instance,))).fetchone())[0]
+        if self._owner_chat_id is None:
+            log.warning("host snapshot is %s, but DSA_TELEGRAM_ALLOWED_USER_ID is not set: no owner notice is sent", state)
+            return
+        text = _HOST_NOTICE.get(state, f"Host snapshot: {state}.")
+        key = f"host_snapshot:{state}:{beat_at.isoformat()}"
+        await enqueue_tg(conn, TgSend(chat_id=self._owner_chat_id, text=text), dedupe_key=key)
+
+
+def _stored_probe(raw: object) -> ProbeResult | None:
+    """The ``host_snapshot`` probe in a stored heartbeat ``detail``; None if it has none or is invalid (read as fresh)."""
+    try:
+        return HeartbeatDetail.model_validate(raw).probes.get("host_snapshot")
+    except ValueError:
+        log.warning("the previous orchestrator heartbeat does not validate; its host state is read as fresh")
+        return None
+
+
+def _owner_chat_id(env: Mapping[str, str] | None = None) -> int | None:
+    """``DSA_TELEGRAM_ALLOWED_USER_ID`` (the owner's private chat id, as the gateway reads it); None when unset."""
+    raw = (os.environ if env is None else env).get("DSA_TELEGRAM_ALLOWED_USER_ID", "").strip()
+    if not raw:
+        return None
+    if not raw.isdecimal() or int(raw) <= 0:
+        raise OrchestratorExit(2, "DSA_TELEGRAM_ALLOWED_USER_ID must be a positive integer (or unset)")
+    return int(raw)
 
 
 async def _default_program(pool: AsyncConnectionPool) -> RunProgram:
@@ -143,6 +241,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
     from ds_agents.artifacts.cas import LocalCas
     from ds_agents.plan.content import ContentError
 
+    owner_chat_id = _owner_chat_id()
     await registry.load_config()
     substrate = ReconcilerSubstrate(config.conninfo, blobs=blobs if blobs is not None else LocalCas(config.cas_root))
     try:
@@ -159,7 +258,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
         await substrate.close()
         raise OrchestratorExit(2, f"the program cannot start: {error}") from error
     worker = Worker(substrate, chosen, ledger=PgLedger(), die=die)
-    state: dict[str, object] = {"pump_active": 0, "probes": {}}
+    state: dict[str, object] = {"pump_active": 0, "probes": {}, "pump": None}
     async with pool.connection() as conn:
         started_at = (await (await conn.execute("SELECT now()")).fetchone())[0].astimezone(UTC).isoformat()
 
@@ -169,9 +268,11 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
                                            engines_profile=lambda: registry.current_config().active_profile), poll_s=pump_poll_s)
             try:
                 state["pump_active"] = 1
+                state["pump"] = each
                 await each.run()
             except PumpLockUnavailable:
                 state["pump_active"] = 0
+                state["pump"] = None
                 await asyncio.sleep(pump_poll_s)
 
     async def probe_loop() -> None:
@@ -187,7 +288,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
                                probes=dict(state["probes"]),
                                counters={**worker.counters(), "pump_active": int(state["pump_active"])})
 
-    heart = Heartbeater(pool, "orchestrator", detail=detail, interval_s=interval_s)
+    heart = HostNoticeHeartbeater(pool, detail=detail, owner_chat_id=owner_chat_id, interval_s=interval_s)
     stopping = asyncio.Event()
     restore = _on_signals(stopping)
     tasks = {asyncio.create_task(worker.run(), name="worker"), asyncio.create_task(pump(), name="pump"),

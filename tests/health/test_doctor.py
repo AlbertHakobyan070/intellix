@@ -94,6 +94,8 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(doctor, "_db_clock", lambda conninfo: datetime.now(UTC))
     monkeypatch.setattr(doctor, "_is_windows", lambda: False)
     monkeypatch.setattr(doctor, "_wslconfig_path", lambda: tmp_path / ".wslconfig")
+    for name in ("docker_desktop", "wsl", "host_snapshot"):     # M4a §8's host checks have their own tests (test_host_doctor.py)
+        monkeypatch.setitem(doctor._CHECKS, name, lambda name=name: doctor.DoctorCheck(name, "ok", "stubbed"))
     engines(monkeypatch, tmp_path)
     probes(monkeypatch)
     return tmp_path
@@ -176,7 +178,7 @@ def test_json_shape_and_exit_codes(monkeypatch, capsys):
     assert out[0].keys() == {"name", "status", "detail"} and out[0]["status"] == "fail"
     tcp(monkeypatch)
     assert cli.main(["doctor", "--only", "postgres"]) == 0                  # a warning is not a failure
-    assert capsys.readouterr().out.startswith("postgres   warn  ")
+    assert capsys.readouterr().out.startswith("postgres       warn  ")
     assert cli.main(["doctor", "--only", "nope"]) == 2
 
 
