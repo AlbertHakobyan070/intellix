@@ -44,6 +44,46 @@ pub fn decide(name: &str, project: Option<&str>, extra: &[String]) -> Decision {
     }
 }
 
+// ---------- kernel deny-list (M4a contract 13.3) ----------
+//
+// sandboxd names a kernel container `<stack>-k-<project>-<language>-<image id hex[:12]>` (kernel_id_for) and its network
+// `<stack>_sbx_<project>`; a kernel's env holds KERNEL_TOKEN. Nothing about a kernel container or network may be shown or
+// proxied. The same patterns are enforced in haproxy.cfg.template (by name) and here (by name, by label, and by ID).
+
+/// Container-name marker of a kernel: contract pattern `*-k-*`.
+pub const KERNEL_CONTAINER_MARK: &str = "-k-";
+/// Network-name marker of a project sandbox network: contract pattern `*_sbx_*`.
+pub const KERNEL_NETWORK_MARK: &str = "_sbx_";
+
+/// `*-k-*`, case-insensitive (docker names are case-sensitive, but a deny-list errs towards denying). A leading `/` is
+/// ignored: the list API reports names as `/name`.
+pub fn is_kernel_container_name(name: &str) -> bool {
+    name.trim_start_matches('/').to_ascii_lowercase().contains(KERNEL_CONTAINER_MARK)
+}
+
+/// `*_sbx_*`, case-insensitive.
+pub fn is_kernel_network_name(name: &str) -> bool {
+    name.trim_start_matches('/').to_ascii_lowercase().contains(KERNEL_NETWORK_MARK)
+}
+
+/// An entry of docker's container list is a kernel when any of its names matches `*-k-*` or it carries sandboxd's
+/// `dsa.kernel=1` label (M4a: Labels = dsa.kernel=1, dsa.stack, ...).
+pub fn is_kernel_container(c: &Value) -> bool {
+    c["Names"].as_array().into_iter().flatten().filter_map(Value::as_str).any(is_kernel_container_name)
+        || c["Labels"]["dsa.kernel"].as_str() == Some("1")
+}
+
+/// Hex-only text up to 64 characters: docker accepts such a string as a (prefix of a) container ID.
+pub fn looks_like_container_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// True when `id` (a full ID or a unique prefix, as docker resolves it) names a kernel in docker's container list.
+pub fn list_has_kernel_id(list: &Value, id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    list.as_array().into_iter().flatten().any(|c| c["Id"].as_str().is_some_and(|i| i.to_ascii_lowercase().starts_with(&id)) && is_kernel_container(c))
+}
+
 pub fn group_of(name: &str, project: Option<&str>) -> &'static str {
     let n = name.to_lowercase();
     if n.contains("dsa-m3b-leg") || n.contains("dsa-m2b-check") || n.starts_with("dsa-test") {
@@ -206,6 +246,145 @@ mod tests {
         // an allow-listed name that picks up a deny rule through a project label is still denied
         assert!(matches!(decide("dsagents-gateway-1", Some("dsa-panel"), &[]), Decision::Denied(_)));
         assert_eq!(decide("random-box", None, &[]), Decision::NotListed);
+    }
+
+    #[test]
+    fn kernel_name_patterns_match_sandboxd_naming() {
+        // sandboxd: kernel_id_for = "<stack>-k-<project>-<language>-<hex12>", network = "<stack>_sbx_<project>"
+        for n in ["dsagents-k-demo-python-0123456789ab", "dsa-m4a-check-k-p1-r-aabbccddeeff", "/dsagents-k-demo-python-0123456789ab",
+            "DSAGENTS-K-DEMO-PYTHON-0123456789AB", "dsa-test-k-denycheck"] {
+            assert!(is_kernel_container_name(n), "{n} must be a kernel container");
+        }
+        for n in ["dsagents-gateway-1", "dsagents-orchestrator-1", "dsagents-postgres-1", "dsa-panel-panel-1", "dsa-panel-dockerproxy-1",
+            "dsa-m2b-check-orchestrator-1", "freellmapi-freellmapi-1", "noetrix-ocr-gpu", "rag-docker-bundle-paddleocr-1", "kernel", "k", "-k", "a-k"] {
+            assert!(!is_kernel_container_name(n), "{n} must not be a kernel container");
+        }
+        for n in ["dsagents_sbx_demo", "dsa-m4a-check_sbx_p1", "/dsagents_sbx_demo", "DSAGENTS_SBX_DEMO"] {
+            assert!(is_kernel_network_name(n), "{n} must be a sandbox network");
+        }
+        for n in ["dsagents_dsa_core", "dsa-panel_proxynet", "dsa-panel_default", "freellmapi_default", "sbx", "_sbx", "a_sbx"] {
+            assert!(!is_kernel_network_name(n), "{n} must not be a sandbox network");
+        }
+    }
+
+    #[test]
+    fn kernel_is_recognised_in_the_container_list_by_name_or_label() {
+        let by_name = serde_json::json!({"Id": "ab12", "Names": ["/dsagents-k-demo-python-0123456789ab"], "Labels": {}});
+        let by_label = serde_json::json!({"Id": "cd34", "Names": ["/renamed"], "Labels": {"dsa.kernel": "1", "dsa.stack": "dsagents"}});
+        let normal = serde_json::json!({"Id": "ef56", "Names": ["/dsagents-gateway-1"], "Labels": {"com.docker.compose.project": "dsagents"}});
+        let not_kernel_label = serde_json::json!({"Id": "ff00", "Names": ["/x"], "Labels": {"dsa.kernel": "0"}});
+        assert!(is_kernel_container(&by_name));
+        assert!(is_kernel_container(&by_label));
+        assert!(!is_kernel_container(&normal));
+        assert!(!is_kernel_container(&not_kernel_label));
+        assert!(!is_kernel_container(&serde_json::json!({})), "no names, no labels: not a kernel");
+    }
+
+    #[test]
+    fn kernel_by_id_is_resolved_through_the_list() {
+        let full_k = "a".repeat(12) + &"1".repeat(52);
+        let full_n = "b".repeat(12) + &"2".repeat(52);
+        let list = serde_json::json!([
+            {"Id": full_k, "Names": ["/dsagents-k-demo-python-0123456789ab"], "Labels": {}},
+            {"Id": full_n, "Names": ["/dsagents-gateway-1"], "Labels": {}},
+        ]);
+        assert!(list_has_kernel_id(&list, &full_k), "full ID");
+        assert!(list_has_kernel_id(&list, &full_k[..12]), "12-character prefix, as `docker ps` prints it");
+        assert!(list_has_kernel_id(&list, "aaa"), "short prefix");
+        assert!(list_has_kernel_id(&list, &full_k.to_ascii_uppercase()), "case does not hide it");
+        assert!(!list_has_kernel_id(&list, &full_n), "a normal container by ID is not refused");
+        assert!(!list_has_kernel_id(&list, "bbb"));
+        assert!(!list_has_kernel_id(&serde_json::json!([]), &full_k));
+        assert!(!list_has_kernel_id(&serde_json::json!({"message": "x"}), &full_k), "not a list: nothing matches");
+        assert!(looks_like_container_id(&full_k) && looks_like_container_id("abc"));
+        assert!(!looks_like_container_id("") && !looks_like_container_id("dsagents-gateway-1") && !looks_like_container_id(&"a".repeat(65)));
+    }
+
+    /// `http-request` rules of the frontend section, in order, as written (comments and blank lines dropped).
+    fn frontend_rules(cfg: &str) -> Vec<&str> {
+        let mut in_frontend = false;
+        let mut rules = vec![];
+        for line in cfg.lines() {
+            let t = line.trim();
+            if !line.starts_with(char::is_whitespace) && !t.is_empty() && !t.starts_with('#') {
+                in_frontend = t.starts_with("frontend ");
+            } else if in_frontend && t.starts_with("http-request") {
+                rules.push(t);
+            }
+        }
+        rules
+    }
+
+    /// The double-quoted regex of a haproxy rule (the template uses no escaped quotes in the kernel rules).
+    fn rule_regex(rule: &str) -> regex::Regex {
+        let (_, rest) = rule.split_once("-m reg").expect("a regex match");
+        assert!(rest.trim_start().starts_with("-i "), "the kernel rules are case-insensitive: {rule}");
+        let q: Vec<&str> = rest.split('"').collect();
+        // the template writes a literal `$` as `\$` (haproxy would otherwise expand it as a variable)
+        regex::RegexBuilder::new(&q[1].replace("\\$", "$")).case_insensitive(true).build().expect("the template regex compiles")
+    }
+
+    const HAPROXY: &str = include_str!("../haproxy.cfg.template");
+
+    #[test]
+    fn proxy_template_denies_kernel_paths_before_every_allow() {
+        let rules = frontend_rules(HAPROXY);
+        let allows: Vec<usize> = rules.iter().enumerate().filter(|(_, r)| r.starts_with("http-request allow")).map(|(i, _)| i).collect();
+        // the kernel rules: container name, network name, container addressed by ID
+        let kernel: Vec<usize> = rules.iter().enumerate()
+            .filter(|(_, r)| r.contains("-k-") || r.contains("_sbx_") || r.contains("[0-9a-f]")).map(|(i, _)| i).collect();
+        assert!(!allows.is_empty(), "the template has allow rules");
+        assert_eq!(kernel.len(), 3, "container-name, network-name and container-ID rules: {kernel:?}");
+        assert!(kernel.iter().all(|k| allows.iter().all(|a| k < a)), "every kernel rule precedes every allow rule: {rules:#?}");
+        assert_eq!(kernel, [0, 1, 2], "the kernel rules are the first three http-request rules");
+        for k in &kernel {
+            let r = rules[*k];
+            assert!(r.starts_with("http-request deny") && r.contains("deny_status 403"), "{r}");
+            assert!(r.contains("path,url_dec"), "the path is URL-decoded before matching: {r}");
+            assert!(!r.contains(" if { method") && !r.contains("METH_"), "no method restriction: every method is denied: {r}");
+        }
+        // the catch-all deny still closes the section, and nothing allows after it
+        assert!(rules.last().is_some_and(|r| *r == "http-request deny"), "{rules:#?}");
+    }
+
+    #[test]
+    fn proxy_template_kernel_regexes_hit_kernel_paths_only() {
+        let rules = frontend_rules(HAPROXY);
+        let (c, n, id) = (rule_regex(rules[0]), rule_regex(rules[1]), rule_regex(rules[2]));
+        let full = "0908c3d33f029c4ae463a78a6d97e4de623b0d0659ef390027e3a29bfd85d298";
+        for p in [format!("/containers/{full}/json"), format!("/v1.43/containers/{full}/stats"), "/containers/0908c3d33f02/logs".into(),
+            "/containers/0908/json".into(), format!("/containers/{}/json", full.to_ascii_uppercase()), format!("/containers/{full}")] {
+            assert!(id.is_match(&p), "{p} (a container by ID) must be denied");
+        }
+        for p in [
+            "/containers/dsagents-k-demo-python-0123456789ab/json",
+            "/v1.43/containers/dsagents-k-demo-python-0123456789ab/logs",
+            "/containers/dsagents-k-demo-python-0123456789ab/stats",
+            "/containers/dsagents-k-demo-python-0123456789ab",
+            "/containers/dsagents-k-demo-python-0123456789ab/restart",
+            "/containers/dsagents-k-demo-python-0123456789ab/exec",
+            "/containers/dsagents-k-demo-python-0123456789ab/archive",
+            "//containers/dsagents-k-x/json",
+            "/v1.43/containers/DSAGENTS-K-X/json",
+            "/containers/dsa-test-k-denycheck/logs",
+        ] {
+            assert!(c.is_match(p), "{p} must be denied");
+        }
+        for p in ["/networks/dsagents_sbx_demo", "/v1.43/networks/dsagents_sbx_demo", "/networks/dsa-m4a-check_sbx_p1/connect", "/networks/DSAGENTS_SBX_X"] {
+            assert!(n.is_match(p), "{p} must be denied");
+        }
+        for p in [
+            "/_ping",
+            "/containers/json",
+            "/v1.43/containers/json",
+            "/containers/dsagents-gateway-1/logs",
+            "/containers/dsagents-orchestrator-1/restart",
+            "/containers/dsa-panel-panel-1/logs",
+            "/containers/dsagents-postgres-1/stats",
+            "/containers/rag-docker-bundle-paddleocr-1/stats",
+        ] {
+            assert!(!c.is_match(p) && !n.is_match(p) && !id.is_match(p), "{p} must not be matched by a kernel rule");
+        }
     }
 
     #[test]

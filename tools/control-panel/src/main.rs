@@ -15,7 +15,10 @@ use axum::{
     routing::{delete, get, post, put},
     Json, Router,
 };
-use logic::{csrf_ok, decide, group_of, preset_name_ok, rfc3339, safe_info, set_active_profile, Decision};
+use logic::{
+    csrf_ok, decide, group_of, is_kernel_container, is_kernel_container_name, is_kernel_network_name, list_has_kernel_id,
+    looks_like_container_id, preset_name_ok, rfc3339, safe_info, set_active_profile, Decision,
+};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::{
@@ -114,6 +117,26 @@ async fn docker_get(a: &App, path: &str) -> Result<Value, String> {
     r.json().await.map_err(|e| format!("docker proxy: bad JSON: {e}"))
 }
 
+/// Kernel deny-list, layer 2 (M4a contract 13.3; layer 1 is haproxy.cfg.template, which cannot map IDs to names). Every
+/// route that takes a container or network name or ID calls this first: a name matching `*-k-*` / `*_sbx_*` is refused
+/// without asking docker, and an ID (hex, full or prefix) is resolved through the container list (fail closed: when the
+/// list cannot be read, the ID is refused rather than waved through). Refusal is 403 `kernel_denied`.
+pub(crate) async fn refuse_kernel(a: &App, id: &str) -> Result<(), ApiErr> {
+    let denied = || err(StatusCode::FORBIDDEN, "kernel_denied", "kernel containers and sandbox networks are never shown or proxied");
+    if is_kernel_container_name(id) || is_kernel_network_name(id) {
+        return Err(denied());
+    }
+    if looks_like_container_id(id) {
+        let list = docker_get(a, "/containers/json?all=1").await.map_err(|m| {
+            err(StatusCode::BAD_GATEWAY, "docker_unreachable", format!("cannot rule out a kernel container for an ID while docker is unreachable: {m}"))
+        })?;
+        if list_has_kernel_id(&list, id) {
+            return Err(denied());
+        }
+    }
+    Ok(())
+}
+
 /// Err((http status, message)).
 async fn docker_restart(a: &App, name: &str) -> Result<(), (u16, String)> {
     let r = a
@@ -191,10 +214,16 @@ pub(crate) fn health_from_status(s: &str) -> String {
     .into()
 }
 
-async fn container_services(a: &App) -> Result<Vec<Value>, String> {
+/// The container services, and how many kernel containers were left out (they are counted, never described: M4a 13.3).
+async fn container_services(a: &App) -> Result<(Vec<Value>, usize), String> {
     let list = docker_get(a, "/containers/json?all=1").await?;
     let mut out = vec![];
+    let mut kernels = 0;
     for c in list.as_array().cloned().unwrap_or_default() {
+        if is_kernel_container(&c) {
+            kernels += 1;
+            continue;
+        }
         let name = c["Names"][0].as_str().unwrap_or("").trim_start_matches('/').to_string();
         if name.is_empty() {
             continue;
@@ -223,7 +252,7 @@ async fn container_services(a: &App) -> Result<Vec<Value>, String> {
         }));
     }
     out.sort_by(|x, y| x["name"].as_str().cmp(&y["name"].as_str()));
-    Ok(out)
+    Ok((out, kernels))
 }
 
 async fn status(State(a): S) -> R {
@@ -239,13 +268,13 @@ async fn status_value(a: &App) -> Value {
         probe(a, &a.cfg.argus, "/"),
         probe(a, &a.cfg.freellm, "/"),
     );
-    let mut services = match cont {
-        Ok(v) => v,
-        Err(e) => vec![json!({
+    let (mut services, kernel_containers) = match cont {
+        Ok((v, k)) => (v, Some(k)),
+        Err(e) => (vec![json!({
             "id": "docker-engine", "name": "docker (via socket proxy)", "group": "panel", "kind": "http",
             "state": "down", "health": "unknown", "detail": e, "since": null, "image": null, "project": null,
             "locked": true, "lock_reason": "the panel cannot list containers until the proxy answers", "actions": [],
-        })],
+        })], None),
     };
     // Noetrix reports its own readiness in /health; no JSON or no "ready" means unknown, not healthy.
     let nh = match na.body.as_deref().and_then(|b| serde_json::from_str::<Value>(b).ok()) {
@@ -264,13 +293,15 @@ async fn status_value(a: &App) -> Value {
         Some("ARGUS — not restartable from the panel in v0.1"), &[]));
     services.push(http_service("freellmapi-http", "FreeLLMAPI (HTTP)", "models", &a.cfg.freellm, &fl, "none",
         Some("owner's LLM proxy — never restart"), &[]));
-    json!({"at": rfc3339(logic::now_secs()), "services": services})
+    // Kernel containers are never listed; only how many were left out (null when the list could not be read).
+    json!({"at": rfc3339(logic::now_secs()), "services": services, "kernel_containers": kernel_containers})
 }
 
 async fn restart(State(a): S, Path(id): Path<String>) -> R {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')) {
         return Err(bad("bad_id", "service id has characters outside [A-Za-z0-9_.-]"));
     }
+    refuse_kernel(&a, &id).await?;
     // Resolve the compose project label (so a deny rule on the project applies) when docker is reachable.
     let project = match docker_get(&a, "/containers/json?all=1").await {
         Ok(l) => l.as_array().into_iter().flatten().find(|c| c["Names"][0].as_str().is_some_and(|n| n.trim_start_matches('/') == id))
@@ -883,6 +914,116 @@ mod tests {
     fn tmp(name: &str) -> PathBuf {
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         std::env::temp_dir().join(format!("dsa-panel-test-{}-{n}-{name}", std::process::id()))
+    }
+
+    fn test_app(docker: String) -> App {
+        let cfg = Cfg {
+            port: 8790,
+            docker,
+            noetrix_api: String::new(),
+            noetrix_console: String::new(),
+            argus: String::new(),
+            freellm: String::new(),
+            home_host: String::new(),
+            engines_host: String::new(),
+            engines_file: PathBuf::new(),
+            state_dir: PathBuf::new(),
+            workspace: PathBuf::new(),
+            static_dir: PathBuf::new(),
+            registry_dir: PathBuf::new(),
+            extra: vec![],
+        };
+        App {
+            cfg,
+            token: String::new(),
+            http: reqwest::Client::builder().timeout(Duration::from_secs(2)).build().unwrap(),
+            engines_lock: tokio::sync::Mutex::new(()),
+            staged_lock: tokio::sync::Mutex::new(()),
+            audit_lock: tokio::sync::Mutex::new(()),
+            stats_cache: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// A fake docker API on a local port: answers every request with `status` and `body`; counts the requests it saw.
+    async fn fake_docker(status: u16, body: String) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = l.accept().await else { return };
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf).await;
+                let resp = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+        (url, hits)
+    }
+
+    fn code(e: ApiErr) -> (StatusCode, &'static str) {
+        (e.0, e.1)
+    }
+
+    #[tokio::test]
+    async fn kernel_name_is_refused_without_asking_docker() {
+        let (url, hits) = fake_docker(200, "[]".into()).await;
+        let a = test_app(url);
+        for n in ["dsagents-k-demo-python-0123456789ab", "DSAGENTS-K-X", "dsa-test-k-denycheck", "dsagents_sbx_demo"] {
+            let e = refuse_kernel(&a, n).await.unwrap_err();
+            assert_eq!(code(e), (StatusCode::FORBIDDEN, "kernel_denied"), "{n}");
+        }
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "a name is decided locally");
+        // a normal name passes without a docker call too
+        assert!(refuse_kernel(&a, "dsagents-gateway-1").await.is_ok());
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn kernel_id_is_refused_through_the_container_list() {
+        let kid = "a".repeat(12) + &"1".repeat(52);
+        let nid = "b".repeat(12) + &"2".repeat(52);
+        let list = json!([
+            {"Id": kid, "Names": ["/dsagents-k-demo-python-0123456789ab"], "Labels": {"dsa.kernel": "1"}},
+            {"Id": nid, "Names": ["/dsagents-gateway-1"], "Labels": {}},
+        ]);
+        let (url, hits) = fake_docker(200, list.to_string()).await;
+        let a = test_app(url);
+        for id in [kid.as_str(), &kid[..12], "aaa"] {
+            let e = refuse_kernel(&a, id).await.unwrap_err();
+            assert_eq!(code(e), (StatusCode::FORBIDDEN, "kernel_denied"), "{id}");
+        }
+        assert!(refuse_kernel(&a, &nid).await.is_ok(), "a normal container by ID is not refused");
+        assert!(refuse_kernel(&a, &nid[..12]).await.is_ok());
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 5, "each ID was resolved through the list");
+    }
+
+    #[tokio::test]
+    async fn id_is_refused_when_docker_cannot_say_whether_it_is_a_kernel() {
+        let (url, _) = fake_docker(500, "{}".into()).await;
+        let e = refuse_kernel(&test_app(url), &"c".repeat(64)).await.unwrap_err();
+        assert_eq!(code(e), (StatusCode::BAD_GATEWAY, "docker_unreachable"), "fail closed, never waved through");
+        // nothing listening at all
+        let e = refuse_kernel(&test_app("http://127.0.0.1:1".into()), "deadbeef").await.unwrap_err();
+        assert_eq!(code(e), (StatusCode::BAD_GATEWAY, "docker_unreachable"));
+    }
+
+    #[tokio::test]
+    async fn service_list_omits_kernels_and_counts_them() {
+        let list = json!([
+            {"Id": "a1", "Names": ["/dsagents-k-demo-python-0123456789ab"], "Labels": {}, "State": "running", "Status": "Up 1 minute", "Image": "dsa/ds-py"},
+            {"Id": "a2", "Names": ["/renamed"], "Labels": {"dsa.kernel": "1"}, "State": "running", "Status": "Up 1 minute", "Image": "dsa/ds-py"},
+            {"Id": "b1", "Names": ["/dsagents-gateway-1"], "Labels": {}, "State": "running", "Status": "Up 1 hour (healthy)", "Image": "dsa/core"},
+        ]);
+        let (url, _) = fake_docker(200, list.to_string()).await;
+        let (services, kernels) = container_services(&test_app(url)).await.unwrap();
+        assert_eq!(kernels, 2);
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0]["name"], "dsagents-gateway-1");
+        assert!(!Value::Array(services).to_string().contains("-k-"), "no kernel detail anywhere in the list");
     }
 
     #[test]

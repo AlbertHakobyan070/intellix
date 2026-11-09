@@ -5,6 +5,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY src src
 COPY registry registry
+# A test in logic.rs reads the proxy template (kernel deny rules must precede every allow rule).
+COPY haproxy.cfg.template haproxy.cfg.template
 # The build fails if a test fails.
 RUN cargo test --release
 RUN cargo build --release

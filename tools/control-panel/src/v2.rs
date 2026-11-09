@@ -3,8 +3,8 @@
 //! writes are the panel's own state files under `STATE_DIR` (history.jsonl, audit.jsonl, staged.json). Staged values are
 //! desired values for the owner's notes and are NEVER applied to the system. Pure rules first, handlers below.
 
-use crate::logic::{group_of, now_secs, rfc3339};
-use crate::{bad, docker_get, err, internal, parse, status_value, App, R, S};
+use crate::logic::{group_of, is_kernel_container, now_secs, rfc3339};
+use crate::{bad, docker_get, err, internal, parse, refuse_kernel, status_value, App, R, S};
 use axum::{
     body::{to_bytes, Body},
     extract::{Path, Query, Request, State},
@@ -437,6 +437,7 @@ fn qnum(q: &HashMap<String, String>, k: &str, d: i64, min: i64, max: i64) -> Res
 // ---------- handlers: logs, stats ----------
 
 pub async fn logs(State(a): S, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> R {
+    refuse_kernel(&a, &id).await?;
     if !LOG_IDS.contains(&id.as_str()) {
         return Err(err(StatusCode::FORBIDDEN, "not_allowed", format!("logs are available only for {}", LOG_IDS.join(", "))));
     }
@@ -471,6 +472,9 @@ pub async fn stats(State(a): S) -> R {
     let list = docker_get(&a, "/containers/json").await.map_err(|m| err(StatusCode::BAD_GATEWAY, "docker_unreachable", m))?;
     let mut set = tokio::task::JoinSet::new();
     for c in list.as_array().cloned().unwrap_or_default() {
+        if is_kernel_container(&c) {
+            continue; // never asked for stats (M4a 13.3); /api/status carries the count
+        }
         let name = c["Names"][0].as_str().unwrap_or("").trim_start_matches('/').to_string();
         if name.is_empty() {
             continue;
