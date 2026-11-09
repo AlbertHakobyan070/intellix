@@ -1321,3 +1321,26 @@ command adds `--basetemp=/work/pt` (the agent's purge empties the runner's `/tmp
 `--ignore=tests/test_settings_allowlist.py` (it reads `.claude/settings.json`, which the context excludes); on wave 1's
 tree it gave 19 passed.
 
+**Revision 10 (2026-11-10, the lead, from wave 1's fix wave).** §3.4, the project quota: Revision 9's "a create answers
+`409 disk_low` while its project is over its ceiling" is **withdrawn**. With M4b's create before every `sandbox.exec` it
+locked an over-quota project out for good, since no cell could run to delete files. `409 disk_low` is the two floors'
+only. The rule is §3.4's text read literally, with no reprieve: on each pass that finds a project over either quota, its
+running cell is interrupted (`DiskQuotaExceeded`), and its kernel is stopped if no execute is in flight. A create for that
+project is admitted as any other, so its next `sandbox.exec` runs in a fresh kernel and can delete files; a cell still over
+at the next pass is interrupted again. sandboxd does not try to detect a write between executes (the bounded walk cannot
+see one past `DSA_SANDBOX_WORK_QUOTA_FILES + 1` entries); the bound on bytes and inodes stays the floors and their kill
+(M4a-D17). The reaper's idle-CPU rate divides by the span between the two stats reads (`Stat.at`), never by the pass's
+start. §4.3, masking long text: `dsa_kernel.pii` gains `spans(text) -> list[tuple[int, int, str]]` (start, end, entity
+type; M4-6), and `mask(text)` replaces the union of overlapping spans (a span that starts inside a kept one extends it;
+the merged span takes the first span's type). The agent (M4-2) masks a text longer than `MASK_CHUNK_CHARS` by scanning
+windows of the **original** text that overlap by `MASK_OVERLAP_CHARS` (4,096), mapping each window's spans to global
+offsets, merging them, and replacing once; an entity longer than the overlap is not guaranteed (a known ceiling; no
+recogniser's entity comes near it). Streams are masked once per stream name, joined, when the cell ends, never per flush;
+the joined text stays bounded by `DSA_SANDBOX_OUTPUT_BYTES` (chunks kept in a list, joined once). The agent normalises the
+cell-controlled fields of an output: an `execute_result`'s `execution_count` that is not an `int` becomes `null`, and a
+`stream` whose `name` is not `stdout` or `stderr` is dropped. An error whose `ename` does not match `ENAME` has every
+occurrence of the raw ename string in `ename`, `evalue` and `traceback` replaced by `<ename withheld>` by the agent, at
+every policy, before the answer leaves it; M4-6's filter keeps its first-line check as a second line of defence. A flagged
+aggregate key is replaced by its entity type; when two keys collide after that, the aggregate is withheld
+(`aggregate_shape`). §8: two orchestrators may each send a host-state notice for one change (a duplicate, never none).
+

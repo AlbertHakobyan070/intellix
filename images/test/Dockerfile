@@ -28,5 +28,4 @@ ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 10001:10001
-CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "kernel or posix", "--basetemp=/work/pt", \
-     "--ignore=tests/test_settings_allowlist.py"]
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "kernel or posix", "--basetemp=/work/pt", "--ignore=tests/test_settings_allowlist.py"]
