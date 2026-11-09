@@ -1362,3 +1362,18 @@ floor kill and LRU eviction treat a queue-admitted kernel that ran a cell like a
 the lead records the printed time in `docs/notes/M4a.md`. M4-2's late-import list `tests/kernel_agent/late_modules.v1.json`
 is written by the lead from an S2 run's failure message and committed with M4-2.
 
+**Revision 12 (2026-11-10, the lead, from wave 2's build: M4-3, M4-4).** §5: `.gitattributes` pins `images/** text eol=lf`
+(the lead's file), since `dsa images build` hashes the lock and the Dockerfile byte for byte and the owner's checkout has
+`core.autocrlf` true. `dsa images build` also tags each image it builds `dsa/<name>:id-<first 12 hex of the image id>`, an
+immutable per-id tag, so a rebuild that moves `dsa/<name>:<lock hash>` never leaves a pinned `allowed` id untagged and
+prunable; it still removes nothing. The final stage's lint covers what the Dockerfile adds; the base image's own `pip` and
+`apt` stay (accepted). §3.6: sandboxd finds the egress container by the labels `com.docker.compose.project=<DSA_STACK>` and
+`com.docker.compose.service=egress`, never by a global container name (M4a-D18), and refuses a grant with `500
+egress_unavailable` when none or more than one matches. `EgressBackend` gains `startup()` and `aclose()`: `Sandboxd.startup`
+calls `egress.startup()` (which revokes every grant file and disconnects egress from every project network it is attached
+to) before its own cleanup, and shutdown calls `aclose()`; M4-1 wires them in `app.py` after its polish wave. The access
+log that a revoke reads is read from its end, bounded to `log_lines` lines and a fixed byte cap, never whole. The egress
+base digest, its 14-day check and the Squid resolution finding are the lead's, recorded in `docs/notes/M4a.md` from the
+pinned release's source or documentation; egress stays cut (compose profile `egress`) until A7's rebinding row passes
+live.
+
