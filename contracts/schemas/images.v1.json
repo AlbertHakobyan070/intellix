@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "ImageAllowed": {
+      "additionalProperties": false,
+      "properties": {
+        "built_at": {
+          "title": "Built At",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "lock_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Lock Sha256",
+          "type": "string"
+        },
+        "profiler_version": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profiler Version"
+        },
+        "tag": {
+          "title": "Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tag",
+        "lock_sha256",
+        "built_at",
+        "profiler_version"
+      ],
+      "title": "ImageAllowed",
+      "type": "object"
+    },
+    "ImageCurrent": {
+      "additionalProperties": false,
+      "properties": {
+        "build_s": {
+          "minimum": 0,
+          "title": "Build S",
+          "type": "number"
+        },
+        "built_at": {
+          "title": "Built At",
+          "type": "string"
+        },
+        "dockerfile_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Dockerfile Sha256",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "lock_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Lock Sha256",
+          "type": "string"
+        },
+        "profiler_version": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profiler Version"
+        },
+        "tag": {
+          "pattern": "^dsa/[a-z][a-z0-9_-]*:[0-9a-f]{12}$",
+          "title": "Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tag",
+        "lock_sha256",
+        "dockerfile_sha256",
+        "built_at",
+        "build_s",
+        "profiler_version"
+      ],
+      "title": "ImageCurrent",
+      "type": "object"
+    },
+    "ImageEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "items": {
+            "$ref": "#/$defs/ImageAllowed"
+          },
+          "minItems": 1,
+          "title": "Allowed",
+          "type": "array"
+        },
+        "current": {
+          "$ref": "#/$defs/ImageCurrent"
+        }
+      },
+      "required": [
+        "current",
+        "allowed"
+      ],
+      "title": "ImageEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "images": {
+      "patternProperties": {
+        "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$": {
+          "$ref": "#/$defs/ImageEntry"
+        }
+      },
+      "title": "Images",
+      "type": "object"
+    },
+    "schema_v": {
+      "const": 1,
+      "title": "Schema V",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_v",
+    "images"
+  ],
+  "title": "ImagePinFile",
+  "type": "object"
+}

@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cell_chars": {
+      "minimum": 1,
+      "title": "Cell Chars",
+      "type": "integer"
+    },
+    "max_rows": {
+      "minimum": 1,
+      "title": "Max Rows",
+      "type": "integer"
+    },
+    "small_cell_n": {
+      "minimum": 0,
+      "title": "Small Cell N",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "small_cell_n",
+    "cell_chars",
+    "max_rows"
+  ],
+  "title": "ShowLimits",
+  "type": "object"
+}

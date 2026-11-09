@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "max_bytes": {
+      "minimum": 1,
+      "title": "Max Bytes",
+      "type": "integer"
+    },
+    "path": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "max_bytes"
+  ],
+  "title": "CollectItem",
+  "type": "object"
+}

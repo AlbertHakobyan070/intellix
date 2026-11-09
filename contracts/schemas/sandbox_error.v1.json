@@ -1,0 +1,75 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "enum": [
+        "profile_exceeds_budget",
+        "profile_unavailable",
+        "image_not_allowed",
+        "kernel_not_ready",
+        "disk_low",
+        "network_not_isolated",
+        "host_unpatched",
+        "egress_unavailable",
+        "egress_local_only",
+        "not_implemented",
+        "not_found",
+        "bad_request"
+      ],
+      "title": "Code",
+      "type": "string"
+    },
+    "detail": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "default": {},
+      "title": "Detail",
+      "type": "object"
+    },
+    "message": {
+      "maxLength": 300,
+      "title": "Message",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "title": "SandboxError",
+  "type": "object"
+}

@@ -1,0 +1,440 @@
+{
+  "$defs": {
+    "CollectedItem": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "enum": [
+                "not_found",
+                "not_regular",
+                "too_large",
+                "outside_work",
+                "unreadable",
+                "not_run"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256"
+        },
+        "size_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size Bytes"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "CollectedItem",
+      "type": "object"
+    },
+    "InvalidEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "maxLength": 200,
+          "title": "Field",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^[ -~]{0,64}$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "value"
+      ],
+      "title": "InvalidEntry",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "PrevExecute": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "step_id",
+        "attempt"
+      ],
+      "title": "PrevExecute",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "ADR-0008 \u00a71.3 b, every field, plus ``session``, ``image_digest``, ``setup_code`` and ``collected``.",
+  "properties": {
+    "agent_duration_ms": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Agent Duration Ms"
+    },
+    "collected": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CollectedItem"
+      },
+      "title": "Collected",
+      "type": "array"
+    },
+    "cpu_contended": {
+      "title": "Cpu Contended",
+      "type": "boolean"
+    },
+    "cpu_s": {
+      "anyOf": [
+        {
+          "exclusiveMaximum": 10000000000.0,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cpu S"
+    },
+    "cpu_s_between": {
+      "anyOf": [
+        {
+          "exclusiveMaximum": 10000000000.0,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cpu S Between"
+    },
+    "disk_write_bytes": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Disk Write Bytes"
+    },
+    "disk_write_bytes_between": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Disk Write Bytes Between"
+    },
+    "duration_ms": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Duration Ms",
+      "type": "integer"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Error"
+    },
+    "execution_count": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Execution Count"
+    },
+    "image_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Image Digest",
+      "type": "string"
+    },
+    "invalid": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/InvalidEntry"
+      },
+      "title": "Invalid",
+      "type": "array"
+    },
+    "kernel_seq": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Kernel Seq"
+    },
+    "mem_need_peak": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Mem Need Peak"
+    },
+    "mem_need_start": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Mem Need Start"
+    },
+    "mem_peak": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Mem Peak"
+    },
+    "oom_cause": {
+      "anyOf": [
+        {
+          "enum": [
+            "limit",
+            "vm",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Oom Cause"
+    },
+    "oom_killed": {
+      "title": "Oom Killed",
+      "type": "boolean"
+    },
+    "outputs": {
+      "items": {
+        "additionalProperties": {
+          "$ref": "#/$defs/Json"
+        },
+        "type": "object"
+      },
+      "title": "Outputs",
+      "type": "array"
+    },
+    "prev_execute": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PrevExecute"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "profile": {
+      "enum": [
+        "small",
+        "medium",
+        "large",
+        "gpu"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
+    "queued_ms": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Queued Ms",
+      "type": "integer"
+    },
+    "session": {
+      "title": "Session",
+      "type": "string"
+    },
+    "setup_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Setup Code"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "error",
+        "timeout",
+        "oom",
+        "interrupted",
+        "lost"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "timeout_s_used": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Timeout S Used",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "status",
+    "outputs",
+    "execution_count",
+    "session",
+    "image_digest",
+    "duration_ms",
+    "agent_duration_ms",
+    "queued_ms",
+    "timeout_s_used",
+    "mem_peak",
+    "mem_need_peak",
+    "mem_need_start",
+    "oom_killed",
+    "oom_cause",
+    "cpu_s",
+    "disk_write_bytes",
+    "cpu_contended",
+    "cpu_s_between",
+    "disk_write_bytes_between",
+    "prev_execute",
+    "kernel_seq",
+    "profile"
+  ],
+  "title": "ExecuteResponse",
+  "type": "object"
+}

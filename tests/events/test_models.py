@@ -57,6 +57,7 @@ VALID = {
     "run.planned": {"revision": 1, "digest": sha("p"), "reason": "intake"},
     "run.classified": {"tier": "T0", "confidence": 0.9},
     "service.degraded": {"service": "noetrix", "reason": "unavailable"},
+    "service.recovered": {"service": "host_snapshot", "reason": "stale"},
     # M3b (docs/contracts/M3b.md section 3)
     "gate.opened": {"gate_id": GATE, "gate_kind": "approve_l2", "revision": 1, "owner_attempt": None, "payload_sha256": sha("g"),
                     "default_action": "reject", "deadline_at": "2026-11-07T10:00:00+00:00"},

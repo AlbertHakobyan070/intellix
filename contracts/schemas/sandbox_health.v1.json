@@ -1,0 +1,571 @@
+{
+  "$defs": {
+    "DiskInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "free_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Free Bytes"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "total_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total Bytes"
+        }
+      },
+      "required": [
+        "name",
+        "total_bytes",
+        "free_bytes"
+      ],
+      "title": "DiskInfo",
+      "type": "object"
+    },
+    "GpuInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "compute_cap": {
+          "title": "Compute Cap",
+          "type": "string"
+        },
+        "driver": {
+          "title": "Driver",
+          "type": "string"
+        },
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "vram_total_bytes": {
+          "minimum": 0,
+          "title": "Vram Total Bytes",
+          "type": "integer"
+        },
+        "vram_used_bytes": {
+          "minimum": 0,
+          "title": "Vram Used Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "name",
+        "vram_total_bytes",
+        "vram_used_bytes",
+        "compute_cap",
+        "driver"
+      ],
+      "title": "GpuInfo",
+      "type": "object"
+    },
+    "HostSnapshot": {
+      "additionalProperties": false,
+      "description": "ADR-0008 \u00a71.3 f verbatim, plus the two additive fields of its 2026-11-09 amendment (A4). A field is null when its\nsource is named in ``errors``.",
+      "properties": {
+        "commit_limit_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Commit Limit Bytes"
+        },
+        "commit_used_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Commit Used Bytes"
+        },
+        "cpu_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cpu Model"
+        },
+        "disks": {
+          "items": {
+            "$ref": "#/$defs/DiskInfo"
+          },
+          "title": "Disks",
+          "type": "array"
+        },
+        "errors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "gpus": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/GpuInfo"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gpus"
+        },
+        "handles": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Handles"
+        },
+        "kernel_paged_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Kernel Paged Bytes"
+        },
+        "logical_processors": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Logical Processors"
+        },
+        "ram_available_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ram Available Bytes"
+        },
+        "ram_total_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ram Total Bytes"
+        },
+        "schema_v": {
+          "const": 1,
+          "title": "Schema V",
+          "type": "integer"
+        },
+        "taken_at": {
+          "title": "Taken At",
+          "type": "string"
+        },
+        "vm_private_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Vm Private Bytes"
+        },
+        "writer_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Writer Sha256",
+          "type": "string"
+        },
+        "wsl_kernel_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wsl Kernel Version"
+        },
+        "wsl_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wsl Version"
+        },
+        "wslconfig": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WslConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_v",
+        "taken_at",
+        "writer_sha256",
+        "cpu_model",
+        "logical_processors",
+        "ram_total_bytes",
+        "ram_available_bytes",
+        "commit_limit_bytes",
+        "commit_used_bytes",
+        "kernel_paged_bytes",
+        "handles",
+        "vm_private_bytes",
+        "wslconfig",
+        "disks",
+        "gpus",
+        "errors"
+      ],
+      "title": "HostSnapshot",
+      "type": "object"
+    },
+    "WslConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "memory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Memory"
+        },
+        "processors": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Processors"
+        },
+        "swap": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Swap"
+        }
+      },
+      "required": [
+        "memory",
+        "swap",
+        "processors"
+      ],
+      "title": "WslConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The TRD's ``{docker, kernels, mem_budget_gb, mem_reserved_gb}`` plus ADR-0008 \u00a71.3 e's fields plus M4a \u00a77's.\n\nThe TRD names the first four without types; read here as: ``docker`` the engine answers, ``kernels`` the number of live\nkernels, and the two budgets in GiB (B and K of ADR-0008 \u00a71.3 d).",
+  "properties": {
+    "disk_low": {
+      "title": "Disk Low",
+      "type": "boolean"
+    },
+    "docker": {
+      "title": "Docker",
+      "type": "boolean"
+    },
+    "egress": {
+      "enum": [
+        "available",
+        "unavailable"
+      ],
+      "title": "Egress",
+      "type": "string"
+    },
+    "host": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "host_age_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Host Age S"
+    },
+    "host_state": {
+      "enum": [
+        "fresh",
+        "stale",
+        "absent",
+        "off"
+      ],
+      "title": "Host State",
+      "type": "string"
+    },
+    "host_unpatched": {
+      "title": "Host Unpatched",
+      "type": "boolean"
+    },
+    "inodes_free_pct": {
+      "minimum": 0,
+      "title": "Inodes Free Pct",
+      "type": "number"
+    },
+    "kernels": {
+      "minimum": 0,
+      "title": "Kernels",
+      "type": "integer"
+    },
+    "mem_budget_gb": {
+      "minimum": 0,
+      "title": "Mem Budget Gb",
+      "type": "number"
+    },
+    "mem_reserved_gb": {
+      "minimum": 0,
+      "title": "Mem Reserved Gb",
+      "type": "number"
+    },
+    "platform": {
+      "title": "Platform",
+      "type": "string"
+    },
+    "room_bytes": {
+      "title": "Room Bytes",
+      "type": "integer"
+    },
+    "room_max_bytes": {
+      "title": "Room Max Bytes",
+      "type": "integer"
+    },
+    "room_reason": {
+      "enum": [
+        "sandbox_budget",
+        "host_commit",
+        "host_unknown"
+      ],
+      "title": "Room Reason",
+      "type": "string"
+    },
+    "security_options": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Security Options",
+      "type": "array"
+    },
+    "stack": {
+      "title": "Stack",
+      "type": "string"
+    },
+    "unlimited_containers": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Unlimited Containers",
+      "type": "array"
+    },
+    "vm_cap_mismatch": {
+      "title": "Vm Cap Mismatch",
+      "type": "boolean"
+    },
+    "vm_cpus": {
+      "minimum": 1,
+      "title": "Vm Cpus",
+      "type": "integer"
+    },
+    "vm_disk_free_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Vm Disk Free Bytes"
+    },
+    "vm_kernel": {
+      "title": "Vm Kernel",
+      "type": "string"
+    },
+    "vm_mem_total_bytes": {
+      "minimum": 0,
+      "title": "Vm Mem Total Bytes",
+      "type": "integer"
+    },
+    "work_quota_bytes": {
+      "minimum": 1,
+      "title": "Work Quota Bytes",
+      "type": "integer"
+    },
+    "work_quota_files": {
+      "minimum": 1,
+      "title": "Work Quota Files",
+      "type": "integer"
+    },
+    "work_used_bytes": {
+      "additionalProperties": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "title": "Work Used Bytes",
+      "type": "object"
+    },
+    "work_used_files": {
+      "additionalProperties": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "title": "Work Used Files",
+      "type": "object"
+    },
+    "wsl_kernel_snapshot": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Wsl Kernel Snapshot"
+    },
+    "wsl_snapshot": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Wsl Snapshot"
+    },
+    "wsl_verified": {
+      "title": "Wsl Verified",
+      "type": "string"
+    }
+  },
+  "required": [
+    "docker",
+    "kernels",
+    "mem_budget_gb",
+    "mem_reserved_gb",
+    "host",
+    "host_state",
+    "host_age_s",
+    "vm_mem_total_bytes",
+    "vm_cpus",
+    "vm_cap_mismatch",
+    "unlimited_containers",
+    "room_bytes",
+    "room_max_bytes",
+    "room_reason",
+    "vm_disk_free_bytes",
+    "security_options",
+    "platform",
+    "wsl_verified",
+    "wsl_snapshot",
+    "vm_kernel",
+    "wsl_kernel_snapshot",
+    "host_unpatched",
+    "stack",
+    "work_quota_bytes",
+    "work_quota_files",
+    "work_used_bytes",
+    "work_used_files",
+    "inodes_free_pct",
+    "disk_low",
+    "egress"
+  ],
+  "title": "Health",
+  "type": "object"
+}

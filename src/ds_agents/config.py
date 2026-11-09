@@ -107,6 +107,16 @@ class Paths:
         return self._by_view("runtime/cache", "cache")
 
     @property
+    def host(self) -> Path:
+        """The host snapshot folder (ADR-0008 §1.3 f; docs/contracts/M4a.md §8): ``host_snapshot.json`` and ``log/``."""
+        return self._by_view("runtime/host", "host")
+
+    @property
+    def images(self) -> Path:
+        """The image pin folder, holding ``images.v1.json`` (docs/contracts/M4a.md §5): a directory mount, never a file mount."""
+        return self._by_view("runtime/images", "images")
+
+    @property
     def cas(self) -> Path:
         return self._container_only("cas")
 

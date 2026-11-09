@@ -1280,3 +1280,16 @@ Docker Desktop's `daemon.json` log defaults; the 8.10.0 tag of `jupyter_client` 
 the original stdout reachable from a cell (neither package is in the host venv; A8's cell is the proof). Rejected: none.
 **Consistency fixes (2026-11-09):** §8 and M4-11 (the `host_snapshot` probe reads only sandboxd's health, `unknown` when it does not answer, its detail string fixed; "previous heartbeat" is the freshest `orchestrator` row of any instance before a process's first beat, with a restart test), M4-12 (no `runtime/host` mount in the orchestrator: ADR-0008 A3 withdrawn), §2 (no M4 package emits `service.recovered`), §3.4 (the `statvfs` amendment landed as ADR-0008 A6), and M4-8, A8, A10 and Revision 6 (citations moved from "ADR-0008 §8" and stale line numbers to ADR-0008 Follow-ups and section names).
 
+**Revision 8 (2026-11-09, the lead, from W0a's build).** §2 and ADR-0008 §1.3 c (amendment A7): the table CHECK is named
+`sandbox_executions_oom_cause_iff_killed`, because M1's DDL rule refuses a generated name; the migration still copies the
+ADR's `CREATE TABLE` byte for byte. §3.2 and W0a: the seccomp upstream is moby's profile as vendored into the engine tree
+since v29 (`vendor/github.com/moby/profiles/seccomp/default.json` at tag `docker-v29.9.2`, commit `0367cbeb49b9`),
+recorded in `tests/sandboxd/test_contract.py`'s `UPSTREAM_SOURCE`. §6.2: the setup cell calls
+`dsa_kernel.show.set_limits(*, small_cell_n, cell_chars, max_rows)`, which M4-6 defines (keyword-only; it sets the
+module's limits for the session). §7: `KernelCreate.image` and the pin file's image keys are `ImageNameStr`
+(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`), since `NameStr` has no hyphen and the image is `ds-py`. §3.4 and M4-1: sandboxd runs
+`check_execute_response`'s source checks on the agent's raw answer (parsed JSON) **before** validating it as
+`AgentResult`, so a lone surrogate, a NaN bundle or a negative measurement is replaced and listed in `invalid`, never a
+validation error that loses the answer. §10 and W0a: `images/test/Dockerfile.dockerignore` (W0a) keeps `tests` in the
+build context and excludes `**/.env`, `**/.env.*`, `.git`, `.venv`, `.claude` and `var`.
+

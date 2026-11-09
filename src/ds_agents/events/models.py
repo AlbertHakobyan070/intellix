@@ -49,8 +49,9 @@ __all__ = [
     "EVENT_MODELS", "ArtifactRegistered", "AttemptError", "BudgetExhausted", "BudgetReserved", "BudgetWarning80",
     "CallReissuedUncommitted", "CheckEvent", "GateCancelled", "GateDecided", "GateExpired", "GateOpened", "InjectionSuspect",
     "LlmCall", "OutputEntry", "PlanRevisionEvent", "QuestionAsked", "QuestionSettled", "RunClaimed", "RunFenced", "RunPlanned",
-    "ServiceDegraded", "StepContinued", "StepDegraded", "StepEnded", "StepQueued", "StepQuotaWait", "StepReadyEvent",
-    "StepRetry", "StepSkipped", "StepSlotAcquired", "StepStarted", "ToolCalled", "ToolRefusedEvent", "ToolResulted"]
+    "ServiceDegraded", "ServiceRecovered", "StepContinued", "StepDegraded", "StepEnded", "StepQueued", "StepQuotaWait",
+    "StepReadyEvent", "StepRetry", "StepSkipped", "StepSlotAcquired", "StepStarted", "ToolCalled", "ToolRefusedEvent",
+    "ToolResulted"]
 
 AliasStr = Annotated[str, Field(pattern=ALIAS)]
 DecimalStr = Annotated[str, Field(pattern=r"^[0-9]+(?:\.[0-9]+)?$")]          # a fixed-point quantity, never 1E-8
@@ -188,6 +189,11 @@ class RunPlanned(Frozen):            # run.planned
 class ServiceDegraded(Frozen):       # service.degraded (a run event)
     service: NameStr                 # "noetrix" in M2b
     reason: Annotated[str, Field(max_length=300)]
+
+
+class ServiceRecovered(Frozen):      # service.recovered (a run event; M4a §2: a model for M1's kind, no M4 package emits it)
+    service: NameStr
+    reason: Annotated[str, Field(max_length=300)]   # the reason it recovers from (ADR-0008 row 31)
 
 
 # --- M3b (docs/contracts/M3b.md §3) ---------------------------------------------------------------------------------------------
@@ -358,6 +364,7 @@ EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "run.planned": RunPlanned,
     "run.classified": Classification,
     "service.degraded": ServiceDegraded,
+    "service.recovered": ServiceRecovered,
     "gate.opened": GateOpened,
     "gate.decided": GateDecided,
     "gate.expired": GateExpired,

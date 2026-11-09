@@ -1,0 +1,44 @@
+{
+  "schema_v": 1,
+  "taken_at": "2026-11-09T10:15:00+00:00",
+  "writer_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "cpu_model": "Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz",
+  "logical_processors": 12,
+  "ram_total_bytes": 17179869184,
+  "ram_available_bytes": 6442450944,
+  "commit_limit_bytes": 53687091200,
+  "commit_used_bytes": 21474836480,
+  "kernel_paged_bytes": 536870912,
+  "handles": 98000,
+  "vm_private_bytes": 4294967296,
+  "wslconfig": {
+    "memory": "8GB",
+    "swap": "0",
+    "processors": null
+  },
+  "disks": [
+    {
+      "name": "A:",
+      "total_bytes": 1000000000000,
+      "free_bytes": 400000000000
+    },
+    {
+      "name": "C:",
+      "total_bytes": 500000000000,
+      "free_bytes": null
+    }
+  ],
+  "gpus": [
+    {
+      "index": 0,
+      "name": "NVIDIA GeForce GTX 1060",
+      "vram_total_bytes": 6442450944,
+      "vram_used_bytes": 536870912,
+      "compute_cap": "6.1",
+      "driver": "572.16"
+    }
+  ],
+  "errors": [],
+  "wsl_version": "3.0.3.0",
+  "wsl_kernel_version": "6.18.54.1-1"
+}

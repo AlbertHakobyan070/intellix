@@ -432,7 +432,7 @@ CREATE TABLE core.sandbox_executions (
                                                    -- M3a's applier rebuilds and checks against the step key
     inputs            jsonb NOT NULL,              -- [[name, sha256], ...] sorted; rows and columns come from these artifacts
     measured_at       timestamptz NOT NULL DEFAULT now(),
-    CHECK ((oom_cause IS NULL) = (NOT oom_killed)),
+    CONSTRAINT sandbox_executions_oom_cause_iff_killed CHECK ((oom_cause IS NULL) = (NOT oom_killed)),
     FOREIGN KEY (run_id, revision, step_id, attempt) REFERENCES core.step_attempts (run_id, revision, step_id, attempt)
 );
 ```
@@ -1965,3 +1965,11 @@ passage carries a one-line marker that points here. A1 to A6 are this amendment'
 - *No guarantee weakens.* The field's name, type, null-on-failure rule and meaning are unchanged; only the path read
   changes. M4a A10 checks both readings live against `df` and `df -i` of the filesystem that holds Docker's data root in
   the VM, and the floor fails closed as before (M4a §3.4).
+
+### A7. §1.3 c: the table CHECK is named (2026-11-09, W0a)
+
+- *What changes.* §1.3 c's table-level `CHECK ((oom_cause IS NULL) = (NOT oom_killed))` is now
+  `CONSTRAINT sandbox_executions_oom_cause_iff_killed CHECK (...)`; the predicate is unchanged.
+- *Why.* M1's DDL rule (`tests/db/test_ddl_behaviour.py`: every multi-column CHECK carries its own name) refused the
+  generated name `sandbox_executions_check`, so the verbatim copy turned the default suite red.
+- *No guarantee weakens.* The same rows are admitted and refused; only the constraint's name is fixed.

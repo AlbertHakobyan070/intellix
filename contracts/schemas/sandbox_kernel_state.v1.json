@@ -1,0 +1,109 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "idle_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Idle S"
+    },
+    "image_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Image Digest",
+      "type": "string"
+    },
+    "kernel_id": {
+      "title": "Kernel Id",
+      "type": "string"
+    },
+    "mem_limit": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Mem Limit"
+    },
+    "mem_used": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Mem Used"
+    },
+    "profile": {
+      "enum": [
+        "small",
+        "medium",
+        "large",
+        "gpu"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
+    "queue_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "sandbox_budget",
+            "host_commit",
+            "host_unknown",
+            "gpu",
+            "project_busy"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Queue Reason"
+    },
+    "sessions": {
+      "default": 0,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Sessions",
+      "type": "integer"
+    },
+    "state": {
+      "enum": [
+        "queued",
+        "starting",
+        "ready",
+        "busy",
+        "stopped",
+        "lost"
+      ],
+      "title": "State",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kernel_id",
+    "state",
+    "profile",
+    "image_digest"
+  ],
+  "title": "KernelState",
+  "type": "object"
+}

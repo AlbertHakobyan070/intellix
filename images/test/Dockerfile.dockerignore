@@ -1,0 +1,11 @@
+# Build context for images/test/Dockerfile (M4a §10, Revision 8): the S2 test runner needs tests/, unlike dsa/core.
+# Never secrets, VCS data, local venvs, agent state or runtime data.
+**/.env
+**/.env.*
+.git
+.venv
+.claude
+var
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
