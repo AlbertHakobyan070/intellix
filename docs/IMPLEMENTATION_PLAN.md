@@ -245,6 +245,11 @@ tests/<area>/…                                              owned by the WP of
 
 - **Workflows:** `build-milestone {milestone: "M4"}`. Content: `cookbook-factory {ids: ["viz.chart", "stats.hypothesis_test", "math.derive_verify"]}` after the format fix noted above. `review-milestone {milestone: "M4"}`.
 - **Parallel tracks:** M4-1 ∥ M4-2 ∥ M4-6, then M4-3 ∥ M4-4 ∥ M4-5, then M4-7 ∥ M4-8.
+- **Added 2026-11-10 (the lead, M4a Revision 12):** egress stays cut for M4. Squid 6.14 looks a granted name up separately
+  for the `dst` check and for the connect, so a DNS answer that changes between them reaches an unchecked address
+  (`docs/notes/M4a.md`). Before kernels get egress, the first milestone that needs it adds a filtering resolver (Unbound
+  `private-address:`) or a firewall in the egress container that drops the `to_blocked` ranges, as a contract change, and
+  A7's rebinding row must pass live.
 - **Exit criteria:** T1 usable; the red-team suite green; the security auditor signs off every infra WP; live checks recorded.
 - **Risks:**
   - `volume-subpath` works on the Engine measured in M0 (ADR-0004) → per-project volumes only on an Engine without it.
