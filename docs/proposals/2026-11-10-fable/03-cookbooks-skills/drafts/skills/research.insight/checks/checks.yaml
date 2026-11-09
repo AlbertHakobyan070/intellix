@@ -1,0 +1,54 @@
+# Check registry of the research.insight pack (DRAFT; COOKBOOKS.md §6.3, M5a §6.2 CheckEntry).
+# Platform-style checks that read artifact JSON only (candidates_anchored, exploratory_labelled,
+# grade_matches_table) are listed here as *proposed platform checks*: by M5-D4 a check that reads report text or
+# the plan runs in the orchestrator and is registered by code, not by a pack. They are described, not bound.
+insight.multiplicity_disclosed:
+  entry: insight_screens:multiplicity_over_candidates
+  binds:
+    p_values: "$artifact.candidates.p_values"          # {candidate_id: p}, every candidate examined
+    claimed_ids: "$artifact.insight_tests.claimed_survive_chance"
+  args: {method: benjamini_hochberg, alpha: 0.05}
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Holm 1979; Benjamini & Hochberg 1995; Gelman & Loken 2014"
+insight.simpson_screen:
+  entry: insight_screens:simpson_screen
+  binds:
+    aggregate_effect: "$artifact.insight_tests.simpson.aggregate_effect"
+    stratum_effects: "$artifact.insight_tests.simpson.stratum_effects"
+    stratum_weights: "$artifact.insight_tests.simpson.stratum_weights"
+  args: {attenuation_warn: 0.5}
+  on_fail_default: warn
+  blocking_default: false
+  skip_when: "artifact.insight_tests.simpson is null"
+  citation: "Simpson 1951; Hernan & Robins 2020 ch. 7"
+insight.rtm_screen:
+  entry: insight_screens:rtm_screen
+  binds:
+    pre: "$artifact.insight_tests.rtm.pre"
+    post: "$artifact.insight_tests.rtm.post"
+    selected: "$artifact.insight_tests.rtm.selected"
+  args: {direction: auto, z_margin: 2.0}
+  on_fail_default: warn
+  blocking_default: false
+  skip_when: "artifact.insight_tests.rtm is null"
+  citation: "Barnett, van der Pols & Dobson 2005"
+insight.practical_threshold_stated:
+  entry: insight_screens:practical_threshold
+  binds:
+    ci_low: "$artifact.insight_tests.primary.ci_low"
+    ci_high: "$artifact.insight_tests.primary.ci_high"
+    threshold: "$artifact.insight_tests.primary.practical_threshold"
+    claim: "$artifact.insight_tests.primary.claim_kind"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Lakens 2017; Altman & Bland 1995"
+# Proposed platform checks (orchestrator, M5-D4), not bound here:
+#   insight.candidates_anchored   every candidate in candidates.json names >= 1 artifact cell locator that resolves
+#                                 (reuse of report.citations_resolve over the candidates artifact)
+#   insight.exploratory_labelled  the memo's insight sections sit under a heading containing "Exploratory" or
+#                                 "Candidate", and no sentence in them uses the confirmatory verbs list
+#                                 ("proves", "confirms", "caused", "because of") unless the candidate's ladder row
+#                                 allows causal language (out.causal_language == allowed_within_design)
+#   insight.grade_matches_table   each candidate's grade in insights.json equals insight_grade.csv's out.grade for
+#                                 the recorded test results (a MethodChoice-style re-evaluation at check time)

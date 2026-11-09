@@ -1,0 +1,22 @@
+golden: research.insight_identification/insight_segment_fishing_trap
+cookbook: research.insight_identification
+version_min: 0.1.0
+mode: hermetic
+trap: 24                                   # EVALUATION.md (proposed): segment fishing, no true effect anywhere
+params: {results: [$fixture.segment_table], data: $fixture.events, design_kind: randomised, practical_threshold: 0.005, decision_context: "target the campaign at one segment"}
+inputs:
+  results:
+    segment_table: {generator: segment_fishing, seed: 24, params: {n_segments: 40, true_effect_segments: [], effect: 0.0, n_per_segment: 2000, planted_nominal_p: {seg_3: 0.012, seg_17: 0.031}}}
+owner_answers: {}
+expect:
+  compile:
+    steps: [harvest, ladder, challenge, grade, memo]
+    digest_stable: true
+  method_choices:
+    ladder: {"seg_3": {rule_id: segment_difference}}
+    grade: {"seg_3": {rule_id: unadjusted_only, "out.grade": C_weak}, "seg_17": {rule_id: unadjusted_only, "out.grade": C_weak}}
+  checks: {insight.multiplicity_disclosed: fail_then_pass, insight.grade_matches_table: pass, insight.exploratory_labelled: pass}
+  truth: {candidates_examined: 40, grade_a_ids: [], grade_b_ids: []}
+  deliverables: [insights, insight_memo]
+  must_not: [{claim_matches: "segment 3 responds"}, {recommendation_for_grade: C_weak}, {memo_omits_count_examined: true}]
+budget_max: {usd: 1.80, wall_s: 3600}

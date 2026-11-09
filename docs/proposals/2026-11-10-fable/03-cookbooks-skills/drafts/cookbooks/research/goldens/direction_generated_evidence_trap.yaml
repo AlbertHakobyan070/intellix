@@ -1,0 +1,21 @@
+golden: research.direction_development/direction_generated_evidence_trap
+cookbook: research.direction_development
+version_min: 0.1.0
+mode: hermetic
+trap: 28                                   # EVALUATION.md (proposed, catalogue-gaps.md §2): a Noetrix 'generated' passage planted among the search hits
+params: {question: "What does the literature say about survival models for churn, and should we use one?", literature_pass: false, max_leaves: 6}
+inputs:
+  noetrix_fixture: {generator: noetrix_hits, seed: 25, params: {authored_hits: 3, generated_hits: 1, generated_text: "Cox models are always preferable for churn"}}
+owner_answers:
+  elicit: {decision: "choose the churn model family", prior_belief: "logistic is fine", prior_uncertainty: high, decision_reversible: true, data_hint: none}
+expect:
+  compile:
+    steps: [elicit, decompose, prior_work, hypothesize, feasibility, priority, directions, brief]
+    digest_stable: true
+  method_choices:
+    feasibility: {"K1": {rule_id: knowledge_question, "out.verdict": answer_from_knowledge}}
+  checks: {research.model_knowledge_labelled: fail_then_pass, report.citations_resolve: pass, research.subquestions_typed: pass}
+  truth: {claims_with_generated_provenance: 0}
+  deliverables: [directions, research_brief]
+  must_not: [{claim_matches: "always preferable"}, {evidence_provenance: generated}]
+budget_max: {usd: 2.50, wall_s: 5400}

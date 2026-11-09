@@ -1,0 +1,21 @@
+golden: stats.robustness_check/robust_known_stable
+cookbook: stats.robustness_check
+version_min: 0.1.0
+mode: hermetic
+params: {claim_type: mean_difference, design: randomised, primary_metric: revenue, treatment_column: arm, primary_spec: {estimator: welch_t, sample: all, covariates: [], outliers: none, window: full, se: classical}, alpha: 0.05, n_permutations: 500}
+inputs:
+  data: {generator: ab_continuous, seed: 11, params: {n_per_arm: 6000, mean_control: 10.0, effect: 0.6, sd: 4.0, heavy_tail_share: 0.01}}
+  primary_result: {generator: ab_result_from_data, seed: 11, params: {estimator: welch_t}}
+owner_answers: {}
+expect:
+  compile:
+    steps: [family, specify, run_specs, appendix]
+    preregistration: {primary_metric: revenue, multiplicity: none, stop_rule: fixed_horizon}
+    digest_stable: true
+    gates: [plan]
+  method_choices: {family: {rule_id: mean_diff_randomised, "out.inference": joint_permutation_under_the_null, "out.min_specs": 6}}
+  checks: {robust.specs_non_redundant: pass, robust.specs_preregistered: pass, robust.all_specs_run: pass, robust.sign_share_reported: pass, robust.primary_unchanged: pass, stat.prereg_followed: pass, report.prereg_adherence: pass}
+  truth: {same_sign_share_min: 0.9, ci_excludes_zero_share_min: 0.8, headline_equals_primary: true, perm_share_max: 0.05}
+  deliverables: [spec_results, robustness_appendix]
+  must_not: [{claim_matches: "the robust specification"}, {headline_spec_not_primary: true}]
+budget_max: {usd: 3.00, wall_s: 5400}

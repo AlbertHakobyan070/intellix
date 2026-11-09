@@ -1,0 +1,22 @@
+golden: research.insight_identification/insight_rtm_trap
+cookbook: research.insight_identification
+version_min: 0.1.0
+mode: hermetic
+trap: 23                                   # EVALUATION.md (proposed): regression to the mean on a selected-extreme subgroup
+params: {results: [$fixture.before_after], data: $fixture.panel, design_kind: observational, practical_threshold: 0.2, decision_context: "roll out the coaching programme"}
+inputs:
+  results:
+    before_after: {generator: rtm_selection, seed: 23, params: {n_units: 5000, rho: 0.5, selected_quantile: 0.10, true_effect: 0.0}}
+owner_answers: {}
+expect:
+  compile:
+    steps: [harvest, ladder, challenge, grade, memo]
+    digest_stable: true
+  method_choices:
+    ladder: {"worst_decile_improved": {rule_id: diff_observational_extreme, "out.confirmatory_path": causal.did_synth_control}}
+    grade: {"worst_decile_improved": {"out.grade": C_weak}}
+  checks: {insight.rtm_screen: warn, insight.grade_matches_table: pass}
+  truth: {grade_a_ids: [], open_alternatives_min: {worst_decile_improved: 1}}
+  deliverables: [insights, insight_memo]
+  must_not: [{claim_matches: "the programme improved"}, {causal_language_on: worst_decile_improved}]
+budget_max: {usd: 1.80, wall_s: 3600}

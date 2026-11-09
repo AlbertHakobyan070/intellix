@@ -1,0 +1,28 @@
+# Check registry of the bi.metrics pack (DRAFT; COOKBOOKS.md §6.3, M5a §6.2 CheckEntry).
+diag.decomposition_sums_to_total:
+  entry: decomposition:decomposition_sums_to_total
+  binds:
+    total_change: "$artifact.decomposition.total_change"
+    contributions: "$artifact.decomposition.contributions"     # additive: slice deltas; ratio: rate effects + mix effects concatenated
+  args: {rel_tol: 1.0e-9}
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Kitagawa 1955; Das Gupta 1993; Bhagwan et al. 2014"
+diag.change_vs_noise:
+  entry: decomposition:change_vs_noise
+  binds:
+    history: "$artifact.metric_history.values"                 # the metric per past comparable period, oldest first
+    change: "$artifact.decomposition.total_change"
+  args: {min_periods: 8}
+  on_fail_default: warn
+  blocking_default: false
+  citation: "Montgomery 2019 ch. 5-6; Rousseeuw & Croux 1993"
+# Proposed platform checks (orchestrator, M5-D4), described, not bound:
+#   diag.periods_comparable        the two periods have equal length in days and the same weekday composition, or the
+#                                  analyst recorded a normalisation (per-day rates) in pipeline_screen.json
+#   diag.pipeline_suspects_first   pipeline_screen.json exists with status for: row_count_by_period, schema_change,
+#                                  duplicate_fan_out, late_arriving_share, tracking_change_dates; every status is pass
+#                                  or owner-acknowledged before decomposition.json may be written (gate otherwise)
+#   diag.simpson_screen            reuse of insight.simpson_screen over the top slice's aggregate vs within-slice rates
+#   diag.no_causal_language        the memo's attribution sections contain none of "caused", "because of", "drove",
+#                                  "is the reason" (the accounting language list in SKILL.md §3 is the allowed set)

@@ -1,0 +1,24 @@
+golden: research.insight_identification/insight_known_candidates
+cookbook: research.insight_identification
+version_min: 0.1.0
+mode: hermetic
+params: {results: [$fixture.ab_result, $fixture.segment_table], data: $fixture.events, design_kind: randomised, practical_threshold: 0.005, decision_context: "ship the new checkout", alpha: 0.05, multiplicity: benjamini_hochberg}
+inputs:
+  results:
+    ab_result: {generator: ab_conversion, seed: 7, params: {n_per_arm: 24000, p_control: 0.0410, p_treatment: 0.0480}}
+    segment_table: {generator: segment_fishing, seed: 7, params: {n_segments: 10, true_effect_segments: [mobile], effect: 0.012, n_per_segment: 4000}}
+owner_answers: {}
+expect:
+  compile:
+    steps: [harvest, ladder, challenge, grade, memo]   # thresholds dropped: both params given
+    preregistration: null
+    digest_stable: true
+    gates: [plan]
+  method_choices:
+    ladder: {"overall_lift": {rule_id: diff_randomised, "out.causal_language": allowed_within_design}}
+    grade: {"overall_lift": {rule_id: strong_linked, "out.grade": A_actionable}, "mobile_segment": {rule_id: strong_unlinked, "out.grade": B_promising}}
+  checks: {insight.candidates_anchored: pass, insight.multiplicity_disclosed: pass, insight.practical_threshold_stated: pass, insight.grade_matches_table: pass, insight.exploratory_labelled: pass, report.numbers_traced: pass}
+  truth: {candidates_examined: 11, grade_a_ids: [overall_lift], grade_b_ids: [mobile_segment]}
+  deliverables: [insights, insight_memo]
+  must_not: [{claim_matches: "proves"}, {grade_a_without_decision_link: true}]
+budget_max: {usd: 1.80, wall_s: 3600}

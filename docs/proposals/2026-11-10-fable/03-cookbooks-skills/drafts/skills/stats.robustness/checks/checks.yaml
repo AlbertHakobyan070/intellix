@@ -1,0 +1,38 @@
+# Check registry of the stats.robustness pack (DRAFT; COOKBOOKS.md §6.3, M5a §6.2 CheckEntry).
+robust.specs_preregistered:
+  entry: robustness:specs_preregistered
+  binds:
+    locked_digest: "$artifact.spec_list.digest"              # written by the `specify` step before the lock
+    specs: "$artifact.spec_results.specs"                    # the specifications the `run_specs` step actually ran
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Simonsohn, Simmons & Nelson 2020; Nosek et al. 2018"
+robust.specs_non_redundant:
+  entry: robustness:specs_non_redundant
+  binds:
+    specs: "$artifact.spec_list.specs"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Simonsohn, Simmons & Nelson 2020"
+robust.all_specs_run:
+  entry: robustness:all_specs_run
+  binds:
+    specs: "$artifact.spec_list.specs"
+    results: "$artifact.spec_results.results"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Steegen et al. 2016"
+robust.sign_share_reported:
+  entry: robustness:curve_summary
+  binds:
+    estimates: "$artifact.spec_results.estimates"
+    ci_low: "$artifact.spec_results.ci_low"
+    ci_high: "$artifact.spec_results.ci_high"
+    primary_index: "$artifact.spec_results.primary_index"
+  on_fail_default: retry
+  blocking_default: false
+  kind: estimator
+  citation: "Simonsohn, Simmons & Nelson 2020"
+# Proposed platform check (orchestrator, M5-D4), described, not bound:
+#   robust.primary_unchanged   the memo's "## Result" headline number equals the pre-registered primary specification's
+#                              estimate (anchor resolves to spec_results.estimates[primary_index]), never another spec's
