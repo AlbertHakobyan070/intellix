@@ -1293,3 +1293,31 @@ module's limits for the session). §7: `KernelCreate.image` and the pin file's i
 validation error that loses the answer. §10 and W0a: `images/test/Dockerfile.dockerignore` (W0a) keeps `tests` in the
 build context and excludes `**/.env`, `**/.env.*`, `.git`, `.venv`, `.claude` and `var`.
 
+**Revision 9 (2026-11-09, the lead, from wave 1's build: M4-1, M4-2, M4-6, M4-11).** §4.2 and §9: `AgentExecute` gains
+`timeout_grace_s: int` (1..3600), which sandboxd fills from `DSA_SANDBOX_TIMEOUT_GRACE_S` (the container env carries no
+`DSA_*`, §3.2); at `timeout_s` the agent interrupts, waits up to the grace for the cell to stop, then always shuts the
+process down and ends the session (status `timeout` either way). §4.2: the agent's non-200 answers are fixed-code bodies
+`{"error": {"code"}}` (400 `bad_request`, 401 `unauthorized`, 404 `not_found`, 413 `too_large`, 500
+`session_start_failed | masking_unavailable | purge_failed | agent_error`); sandboxd treats any non-200 answer to
+`/execute` as `lost` and stops that container. A cell that kills its kernel answers `error` with `ename` `KernelDied`; a
+failing setup cell answers `error` with `started` true, `setup_code` set and no outputs. §4.3 and §6.2: the names are
+`dsa_kernel.show.aggregate_ok(payload, limits)` (`limits` a mapping with `small_cell_n`, `cell_chars`, `max_rows`),
+`dsa_kernel.pii.scan(text, sample_rows=1)` and `dsa_kernel.pii.mask(text)`; "a string value" in §4.3 reads "a string key
+or value" (a flat mapping's keys are scanned too); under `mask_pii` a bundle's `metadata` is emptied and the spilled full
+text is the masked text. M4-2's default tests import `tests/policy/fake_pii.py` (it exists now). §6.1: a quoted literal
+keeps its quotes, `'<value>'`; `show` raises `TypeError` past `max_rows` (visible, never a silent cut); a suppressed row
+is the whole row replaced by the marker. §6.3, `profiler.profile`: non-JSON text is `[withheld: malformed_blocks]`, JSON
+that is not a `DataProfile` is `[withheld: not_a_profile]`; until M4-5a lands M4b §7's `DataProfile`, `data_policy.py`
+keeps its field-for-field copy, which M4-5a replaces with an import. M4b §5.2's error block is `<ename>: <evalue>` on its
+first line and the traceback after it (M4-5 writes that form); the filter takes the text before the first `:` as the
+ename and validates it against `ENAME` on every line it appears. §3.4: a create answers `409 disk_low` while its project
+is over its ceiling even after that project's kernel was stopped (sandboxd keeps the project's last walk result until a
+walk under the ceiling); startup checks `stack_config` before `stack_mismatch`; the `dsa.image` label is `ds-py`. §8:
+the orchestrator's host-state notice goes to `DSA_TELEGRAM_ALLOWED_USER_ID` (the owner's private chat id), which M4-12
+passes to the orchestrator; M4-12 also mounts `./contracts:/srv/dsa/contracts:ro` into sandboxd for the seccomp golden.
+§10: `tests/kernel_agent/__init__.py` exists (W0a's `test_setup.py` is now `tests.kernel_agent.test_setup`). S2's run
+is `docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /work:uid=10001,gid=10001 dsa/test:<commit>`, whose
+command adds `--basetemp=/work/pt` (the agent's purge empties the runner's `/tmp`, pytest's default base) and
+`--ignore=tests/test_settings_allowlist.py` (it reads `.claude/settings.json`, which the context excludes); on wave 1's
+tree it gave 19 passed.
+

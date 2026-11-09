@@ -6,7 +6,9 @@
 # `COPY . /repo` copies whatever the context holds, and a working tree can hold a .env.
 #   docker build -f images/test/Dockerfile -t dsa/test:<commit> <clean checkout>
 # Run it with no network and a read-only root (the lead's command):
-#   docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /work dsa/test:<commit>
+#   docker run --rm --network none --read-only --tmpfs /tmp --tmpfs /work:uid=10001,gid=10001 dsa/test:<commit>
+# (Git Bash: prefix MSYS_NO_PATHCONV=1.) pytest's temp tree lives under /work, because the kernel agent's purge empties /tmp;
+# tests/test_settings_allowlist.py is not collected, because .claude is not in the context (M4a Revision 9).
 #
 # python:3.12-slim-bookworm, the digest that images/core/Dockerfile pins (index digest verified 2026-11-03; see there for the request).
 # The contract names python:3.12-slim; the repository's verified pin is this variant of the same image.
@@ -26,4 +28,5 @@ ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER 10001:10001
-CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "kernel or posix"]
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "kernel or posix", "--basetemp=/work/pt", \
+     "--ignore=tests/test_settings_allowlist.py"]

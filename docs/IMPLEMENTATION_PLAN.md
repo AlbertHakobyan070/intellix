@@ -417,6 +417,9 @@ tests/<area>/…                                              owned by the WP of
 | M10-4 | Runbooks (start/stop, upgrades, key rotation, tunnel, quota storms, Noetrix down, disk full) | content | `docs/runbooks/**` | each runbook step executed once | — |
 | M10-5 | Stage-2 rehearsal: control plane on a VPS, workers on the PC over Tailscale, `S3Store` | infra | `deploy/vps/**`, `src/ds_agents/artifacts/s3store.py` | runs queue while the PC sleeps and drain on wake; one poller | 🖐 VPS rehearsal |
 
+- **Added 2026-11-09 (the owner):** Floci (MIT, local AWS API emulator, a LocalStack replacement; github.com/floci-io/floci)
+  as the S3 endpoint for M10-5's `S3Store` integration tests and the Stage-2 rehearsal before real AWS; not exposed beyond
+  localhost (an emulator, not hardened). Not a file-transfer route: phone uploads stay LocalSend, then M7's uploader.
 - **Workflows:** `build-milestone {milestone: "M10"}`, then `review-milestone {milestone: "M10", max_rounds: 6}`.
 - **Exit criteria:** restore < 30 min; red-team green; soak clean; Stage-2 rehearsal documented.
 - **Risks:**
