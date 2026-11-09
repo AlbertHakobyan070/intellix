@@ -88,6 +88,18 @@ VALID = {
     "plan.revision_proposed": {"revision": 2, "digest": sha("p"), "parent_revision": 1, "reason": "replan"},
     "plan.revision_applied": {"revision": 2, "digest": sha("p")},
     "plan.locked": {"revision": 2, "digest": sha("p")},
+    # M4b (docs/contracts/M4b.md section 2)
+    "sandbox.queued": {"kernel_id": None, "profile": "small", "mem": 2147483648, "reason": "project_busy"},
+    "sandbox.kernel_started": {"kernel_id": "k1", "profile": "medium", "mem": 4294967296},
+    "sandbox.oom": {"kernel_id": "k1", "profile": "small", "mem": 2147483648, "mem_peak": 2147000000, "oom_cause": "limit",
+                    "next_profile": "medium"},
+    "sandbox.timeout": {"kernel_id": "k1", "profile": "small", "timeout_s_used": 120},
+    "sandbox.measurement_invalid": {"kernel_id": "k1", "invalid": [{"field": "cpu_s", "value": "nan"}]},
+    "sandbox.cpu_unattributed": {"kernel_id": "k1", "cpu_s_between": 0.5,
+                                 "prev_execute": {"run_id": "run_00000000000000000000000001", "step_id": "viz.chart.plot",
+                                                  "attempt": 1}},
+    "step.progress": {"revision": 2, "attempt": 1, "note": "reading the data"},
+    "artifact.published": {"alias": "sales_chart", "sha256": sha("a"), "published_path": "outputs/sales_chart.png"},
 }
 KINDS = list(VALID)
 

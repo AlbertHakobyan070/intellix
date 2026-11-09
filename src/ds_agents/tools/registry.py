@@ -7,6 +7,9 @@ Contract:
   `policy_rows()` and the JSON equal.
 - `register(impl)` adds an implementation (twice raises ValueError); `implementation(tool)` finds it by TOOL_NAME. A declared tool
   with no implementation answers `not_implemented` until its milestone registers one.
+- M4b (docs/contracts/M4b.md section 4) adds the seam the sandbox tools use: `ToolImpl.hooks`, `.after` and `.prepare`, the
+  `Prepare` protocol, the extra `ToolCall` fields (`inputs`, `hooks`, `prepared`, `call_key`) and `ToolAttemptEnd`, which `after`
+  or `prepare` raises to end the attempt with a failure. The runtime (M4-5a) chains them; nothing here calls them.
 - `check_call` is pure: it returns the declaration, the implementation and the validated arguments, or the first `Refusal`
   (section 5.3). The reach of `provider:<p>` is decided from the run's pinned engines snapshot (`engines.providers`), never a live
   registry (L-34): a provider that is absent there counts as cloud.
@@ -17,7 +20,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ValidationError
 
@@ -26,12 +29,13 @@ from ds_agents.plan.ir import TOOL_NAME, SideEffect
 if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
     from ds_agents.engine.protocol import Call
+    from ds_agents.engine.substrate import CallHooks
     from ds_agents.events.models import OutputEntry
     from ds_agents.plan.catalogue import Catalogue
     from ds_agents.plan.ir import DataPolicy, Json, Step
 
-__all__ = ["DECLARED", "Reach", "Refusal", "ToolCall", "ToolDecl", "ToolImpl", "ToolOutput", "check_call", "declaration",
-           "implementation", "policy_rows", "register"]
+__all__ = ["DECLARED", "Prepare", "Reach", "Refusal", "ToolAttemptEnd", "ToolCall", "ToolDecl", "ToolImpl", "ToolOutput",
+           "check_call", "declaration", "implementation", "policy_rows", "register"]
 
 Reach = str  # "none" | "cloud" | "shared_vault" | "provider:<id>"; required (M3b-D6)
 _LEVELS = ("L0", "L1", "L2", "L3", "L4")
@@ -52,6 +56,10 @@ class ToolCall:
     args: BaseModel
     call_seq: int
     catalogue: Catalogue | None = None      # the run's content, for `tables.evaluate` (additive to the contract's three fields)
+    inputs: tuple[tuple[str, str], ...] = ()    # (input name, sha256) the step's inputs resolve to (M3b section 6.1)
+    hooks: CallHooks | None = None          # the object `ToolImpl.hooks` returned, so the thunk reads what its hooks learned
+    prepared: Json | None = None            # what `prepare` returned
+    call_key: str = ""                      # the tool's own durable call's key (ADR-0011), 64 hex
 
 
 @dataclass(frozen=True)
@@ -62,11 +70,30 @@ class ToolOutput:
     warnings: tuple[tuple[str, str], ...] = ()   # (check_id, detail): the runtime appends each as a named check.warn
 
 
+class Prepare(Protocol):
+    async def call(self, name: str, request: Json, thunk: Callable[[], Awaitable[Json]], hooks: CallHooks | None) -> Json:
+        """One durable call of kind "sandbox", L1, at the step's next call_seq: journaled, re-driven, replayed like any call."""
+        ...
+
+
+class ToolAttemptEnd(Exception):
+    """Ends the attempt: `StepResult("failed", AttemptError(failure, message))`. Raised by `ToolImpl.after`, or by `prepare` after
+    one of its calls returned (recorded or fresh), so a re-drive reaches the same outcome."""
+
+    def __init__(self, failure: Literal["timeout", "oom", "transient", "error"], message: str) -> None:
+        super().__init__(message)
+        self.failure = failure
+        self.message = message
+
+
 @dataclass(frozen=True)
 class ToolImpl:
     name: str                   # TOOL_NAME
     args_model: type[BaseModel] # extra="forbid"
     run: Callable[[ToolCall], Awaitable[ToolOutput]]
+    hooks: Callable[[ToolCall], CallHooks] | None = None    # chained inside the runtime's `_Hooks` (its `inner` chain)
+    after: Callable[[Json], None] | None = None             # pure; may raise ToolAttemptEnd; runs on the body after durable_call
+    prepare: Callable[[ToolCall, Prepare], Awaitable[Json]] | None = None   # before the tool's own call (M4b section 5.2)
 
 
 def _d(pattern: str, level: SideEffect, *, kind: Literal["tool", "sandbox", "knowledge"] = "tool", reach: Reach = "none",

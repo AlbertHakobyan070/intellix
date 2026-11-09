@@ -17,13 +17,16 @@ Contract:
 - M3b (docs/contracts/M3b.md §3) adds the gate, question, tool, check, budget, security, step and plan-revision kinds it first
   emits, wave 2's included; ``StepQueued.reason`` gains ``prior_task`` and ``RunFenced.at`` gains ``gate``, ``question``,
   ``outbox`` and ``plan``.
+- M4b (docs/contracts/M4b.md §2) adds ``sandbox.queued``, ``.kernel_started``, ``.oom``, ``.timeout``, ``.measurement_invalid``
+  and ``.cpu_unattributed``, ``step.progress`` and ``artifact.published``. ``Profile``, ``PrevExecute`` and the ``invalid``
+  entries are sandboxd's (``sandboxd.contract``; its ``InvalidEntry`` is the contract's ``InvalidValue``).
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, PositiveFloat
 
 from ds_agents.engine.state import Failure
 from ds_agents.plan.ir import (
@@ -44,14 +47,17 @@ from ds_agents.plan.ir import (
     ToolNameStr,
 )
 from ds_agents.plan.selection import Classification
+from ds_agents.sandboxd.contract import InvalidEntry as InvalidValue
+from ds_agents.sandboxd.contract import PrevExecute, Profile
 
 __all__ = [
-    "EVENT_MODELS", "ArtifactRegistered", "AttemptError", "BudgetExhausted", "BudgetReserved", "BudgetWarning80",
-    "CallReissuedUncommitted", "CheckEvent", "GateCancelled", "GateDecided", "GateExpired", "GateOpened", "InjectionSuspect",
-    "LlmCall", "OutputEntry", "PlanRevisionEvent", "QuestionAsked", "QuestionSettled", "RunClaimed", "RunFenced", "RunPlanned",
-    "ServiceDegraded", "ServiceRecovered", "StepContinued", "StepDegraded", "StepEnded", "StepQueued", "StepQuotaWait",
-    "StepReadyEvent", "StepRetry", "StepSkipped", "StepSlotAcquired", "StepStarted", "ToolCalled", "ToolRefusedEvent",
-    "ToolResulted"]
+    "EVENT_MODELS", "ArtifactPublished", "ArtifactRegistered", "AttemptError", "BudgetExhausted", "BudgetReserved",
+    "BudgetWarning80", "CallReissuedUncommitted", "CheckEvent", "GateCancelled", "GateDecided", "GateExpired", "GateOpened",
+    "InjectionSuspect", "LlmCall", "OutputEntry", "PlanRevisionEvent", "QuestionAsked", "QuestionSettled", "RunClaimed",
+    "RunFenced", "RunPlanned", "SandboxCpuUnattributed", "SandboxKernelStarted", "SandboxMeasurementInvalid", "SandboxOOM",
+    "SandboxQueued", "SandboxTimeout", "ServiceDegraded", "ServiceRecovered", "StepContinued", "StepDegraded", "StepEnded",
+    "StepProgress", "StepQueued", "StepQuotaWait", "StepReadyEvent", "StepRetry", "StepSkipped", "StepSlotAcquired",
+    "StepStarted", "ToolCalled", "ToolRefusedEvent", "ToolResulted"]
 
 AliasStr = Annotated[str, Field(pattern=ALIAS)]
 DecimalStr = Annotated[str, Field(pattern=r"^[0-9]+(?:\.[0-9]+)?$")]          # a fixed-point quantity, never 1E-8
@@ -347,6 +353,63 @@ class PlanRevisionEvent(Frozen):     # plan.revision_proposed, plan.revision_app
     reason: str = ""
 
 
+# --- M4b (docs/contracts/M4b.md section 2): sandbox, progress and publication ----------------------------------------------
+
+
+class SandboxQueued(Frozen):            # sandbox.queued, level info
+    kernel_id: str | None
+    profile: Profile
+    mem: NonNegInt                      # the profile's mem_bytes
+    reason: Literal["sandbox_budget", "host_commit", "host_unknown", "gpu", "project_busy"]   # project_busy: M4a-D3
+    host: str | None = None             # absent on the PC (the offload milestone sets it)
+
+
+class SandboxKernelStarted(Frozen):     # sandbox.kernel_started
+    kernel_id: str
+    profile: Profile
+    mem: NonNegInt
+    host: str | None = None
+
+
+class SandboxOOM(Frozen):               # sandbox.oom, level warn; in on_commit for status "oom"
+    kernel_id: str
+    profile: Profile
+    mem: NonNegInt
+    mem_peak: NonNegInt | None
+    oom_cause: Literal["limit", "vm", "unknown"]
+    next_profile: Profile | None
+    host: str | None = None
+
+
+class SandboxTimeout(Frozen):           # sandbox.timeout, level warn; in on_commit for status "timeout"
+    kernel_id: str
+    profile: Profile
+    timeout_s_used: PosInt
+
+
+class SandboxMeasurementInvalid(Frozen):   # sandbox.measurement_invalid, level warn
+    kernel_id: str
+    invalid: tuple[InvalidValue, ...]       # {field: str, value: str (ASCII, <= 64)}: sandboxd's InvalidEntry
+
+
+class SandboxCpuUnattributed(Frozen):   # sandbox.cpu_unattributed, level info
+    kernel_id: str
+    cpu_s_between: PositiveFloat
+    prev_execute: PrevExecute           # {run_id, step_id, attempt}
+
+
+class StepProgress(Frozen):             # step.progress (M1 kind): a one-line note on the progress card
+    revision: PosInt
+    attempt: PosInt
+    note: Annotated[str, Field(max_length=200)]
+
+
+class ArtifactPublished(Frozen):        # artifact.published (M1 kind)
+    alias: str
+    sha256: Sha256Str
+    published_path: str                 # relative to the workspace, "/"-separated
+
+
 EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "artifact.registered": ArtifactRegistered,
     "budget.reserved": BudgetReserved,
@@ -390,4 +453,12 @@ EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "plan.revision_proposed": PlanRevisionEvent,
     "plan.revision_applied": PlanRevisionEvent,
     "plan.locked": PlanRevisionEvent,
+    "sandbox.queued": SandboxQueued,
+    "sandbox.kernel_started": SandboxKernelStarted,
+    "sandbox.oom": SandboxOOM,
+    "sandbox.timeout": SandboxTimeout,
+    "sandbox.measurement_invalid": SandboxMeasurementInvalid,
+    "sandbox.cpu_unattributed": SandboxCpuUnattributed,
+    "step.progress": StepProgress,
+    "artifact.published": ArtifactPublished,
 }

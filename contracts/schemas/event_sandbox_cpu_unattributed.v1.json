@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "PrevExecute": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "run_id": {
+          "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "step_id",
+        "attempt"
+      ],
+      "title": "PrevExecute",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cpu_s_between": {
+      "exclusiveMinimum": 0,
+      "title": "Cpu S Between",
+      "type": "number"
+    },
+    "kernel_id": {
+      "title": "Kernel Id",
+      "type": "string"
+    },
+    "prev_execute": {
+      "$ref": "#/$defs/PrevExecute"
+    }
+  },
+  "required": [
+    "kernel_id",
+    "cpu_s_between",
+    "prev_execute"
+  ],
+  "title": "SandboxCpuUnattributed",
+  "type": "object"
+}

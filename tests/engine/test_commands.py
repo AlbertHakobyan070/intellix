@@ -537,7 +537,7 @@ async def test_start_run_creates_the_run_from_the_command_and_sends_no_notice(en
     (rid, rstatus, title, tier, origin, profile, request), = env.runs()
     assert (rid, rstatus, title, tier, origin, profile) == (expected, "created", TITLE, "T0", "telegram", "free-proxy")
     assert request == {"text": "  Analyse the sales data\nsecond line", "attachments": [], "reply_to": REPLY,
-                       "actor": "telegram:42", "command_id": cid}
+                       "actor": "telegram:42", "command_id": cid, "files": []}
     assert env.events(expected) == [("run.created", "owner:42", {"tier": "T0", "origin": "telegram", "project_id": "chat",
                                                                  "title": TITLE, "actor": "telegram:42"})]
     assert env.notices() == []

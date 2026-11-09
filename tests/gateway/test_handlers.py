@@ -432,7 +432,7 @@ async def test_a_1_mb_file_is_saved_with_its_sha256_and_an_ingest_row(h, tmp_pat
     assert row["payload"] == {
         "reply_to": {"chat_id": OWNER_ID, "message_id": 81}, "inbox_path": "2026-11-04/81_data.csv", "file_name": "data.csv",
         "size_bytes": len(data), "sha256": sha, "media_type": "text/csv", "source": "telegram", "tg_file_unique_id": "u-doc1",
-        "caption": "the churn export"}
+        "caption": "the churn export", "drop_mtime_ns": None}
     assert h.api.texts() == [f"📥 Saved to the inbox: 2026-11-04/81_data.csv (1.0 MB, sha256 {sha[:12]}…). Attaching inbox "
                              "files to a project is not built yet; the file waits in the inbox."]
 

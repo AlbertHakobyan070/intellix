@@ -8,6 +8,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from ds_agents.engine import effects
+from ds_agents.engine.program import ExternalWrite
 from ds_agents.engine.protocol import Call
 from ds_agents.plan.ir import Budget, Step, ToolGrant
 from ds_agents.plan.policy import load_policy_defaults
@@ -151,3 +153,84 @@ def test_the_first_failure_wins(impls):
     registry.register(ToolImpl("web.search", Args, noop))
     s = step(("web.search", "L0"), max_level="L0")
     assert check_call(call("web.search", x="bad"), s, LOCAL, "local_only").code == "level_above_grant"
+
+
+# --- M4b: the effects invariant (section 9) and the seam (section 4) ---------------------------------------------------------
+
+
+@pytest.fixture
+def table(monkeypatch):
+    """A private effect table, so a test's registrations never leak."""
+    private: dict = dict(effects._EFFECTS)
+    monkeypatch.setattr(effects, "_EFFECTS", private)
+    return private
+
+
+def test_the_registered_l3_and_l4_implementations_equal_the_effects_kinds(impls, table):
+    def l3_l4() -> set[str]:
+        return {name for name in registry._IMPLS if registry.declaration(name).level in ("L3", "L4")}
+
+    assert l3_l4() == set(table) == set()                                        # today both are empty
+    registry.register(ToolImpl("git.push", Args, noop))
+    assert l3_l4() != set(table)                                  # an L3 tool without an effect breaks the invariant
+    effects.register_effect("git.push", noop_effect)
+    assert l3_l4() == set(table) == {"git.push"}
+    registry.register(ToolImpl("report.render", Args, noop))                     # an L1 tool needs no effect
+    assert l3_l4() == set(table)
+
+
+def test_the_real_registered_l3_and_l4_implementations_equal_the_real_effects_kinds():
+    import ds_agents.engine.runtime  # noqa: F401  (imports every tool module, so their registrations count)
+
+    real = {n for n in registry._IMPLS if registry.declaration(n).level in ("L3", "L4")}
+    assert real == set(effects._EFFECTS)
+
+
+async def noop_effect(write):
+    return {"done": write.kind}
+
+
+async def test_effects_register_once_find_and_dispatch(table):
+    assert not effects.has("git.push")
+    effects.register_effect("git.push", noop_effect)
+    assert effects.has("git.push") and not effects.has("git.pull")
+    with pytest.raises(ValueError, match="already registered"):
+        effects.register_effect("git.push", noop_effect)
+    write = ExternalWrite("k" * 64, "git.push", "L3", "gate_x", {})
+    assert await effects.dispatch(write) == {"done": "git.push"}
+
+
+async def test_dispatching_an_unknown_kind_is_refused(table):
+    from ds_agents.engine.substrate_reconciler import ExternalWriteRefused
+
+    with pytest.raises(ExternalWriteRefused, match="no effect is registered for sql.write"):
+        await effects.dispatch(ExternalWrite("k" * 64, "sql.write", "L3", "gate_x", {}))
+
+
+def test_v005_admits_the_bare_sandbox_exec_to_the_analyst_and_the_data_engineer_and_still_refuses_an_ungranted_tool():
+    """M4b Revision 9: `fnmatchcase("sandbox.exec", "sandbox.exec.*")` is false, so the policy rows name the bare tool too."""
+    from tests.plan.test_validator import of, world
+
+    analyst = world().step("demo.analyse", tools=(ToolGrant(name="sandbox.exec", level="L1"),))
+    assert of(analyst, "V005") == []
+    assert of(analyst.step("demo.analyse", agent="data_engineer"), "V005") == []
+    for agent in ("researcher", "reporter", "critic"):                          # no row for them: still refused
+        assert [v.step for v in of(analyst.step("demo.analyse", agent=agent), "V005")] == ["demo.analyse"], agent
+    ungranted = world().step("demo.analyse", tools=(ToolGrant(name="web.search", level="L2"),), side_effect_max="L2")
+    (found,) = of(ungranted, "V005")
+    assert found.step == "demo.analyse" and "web.search" in found.message
+    agent_tools = load_policy_defaults()["agent_tools"]
+    assert "sandbox.exec" in agent_tools["analyst"] and "sandbox.exec" in agent_tools["data_engineer"]
+
+
+def test_the_seam_fields_default_to_nothing_and_a_tool_attempt_end_carries_its_failure():
+    impl = ToolImpl("math.verify", Args, noop)
+    assert impl.hooks is None and impl.after is None and impl.prepare is None
+    c = registry.ToolCall(ctx=None, args=Args(), call_seq=1)
+    assert c.inputs == () and c.hooks is None and c.prepared is None and c.call_key == ""
+    c = registry.ToolCall(ctx=None, args=Args(), call_seq=1, inputs=(("data", "a" * 64),), prepared={"kernel": 1},
+                          call_key="b" * 64)
+    assert c.inputs == (("data", "a" * 64),) and c.prepared == {"kernel": 1} and c.call_key == "b" * 64
+    for failure in ("timeout", "oom", "transient", "error"):
+        end = registry.ToolAttemptEnd(failure, "why")
+        assert isinstance(end, Exception) and (end.failure, end.message, str(end)) == (failure, "why", "why")

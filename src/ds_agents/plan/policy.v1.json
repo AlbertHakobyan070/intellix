@@ -22,6 +22,7 @@
       "ask_owner"
     ],
     "data_engineer": [
+      "sandbox.exec",
       "sandbox.exec.*",
       "artifact.*",
       "lake.write_table",
@@ -35,6 +36,7 @@
       "ask_owner"
     ],
     "analyst": [
+      "sandbox.exec",
       "sandbox.exec.*",
       "artifact.*",
       "lake.write_table",

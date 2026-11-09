@@ -1,0 +1,45 @@
+{
+  "$defs": {
+    "InvalidEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "maxLength": 200,
+          "title": "Field",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^[ -~]{0,64}$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "value"
+      ],
+      "title": "InvalidEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "invalid": {
+      "items": {
+        "$ref": "#/$defs/InvalidEntry"
+      },
+      "title": "Invalid",
+      "type": "array"
+    },
+    "kernel_id": {
+      "title": "Kernel Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kernel_id",
+    "invalid"
+  ],
+  "title": "SandboxMeasurementInvalid",
+  "type": "object"
+}

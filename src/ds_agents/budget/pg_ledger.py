@@ -146,6 +146,30 @@ class PgLedger:
         used = await self.used(conn, run_id)
         return {kind: max(_ZERO, cap - used[kind]) for kind, cap in caps.items()}
 
+    async def step_remaining(self, conn: AsyncConnection, run_id: str, step_id: str, attempt: int,
+                             caps: Mapping[str, Decimal]) -> dict[str, Decimal]:
+        """``caps`` minus this attempt's committed amounts and open reservations, per kind, never below 0 (ADR-0008 row 35).
+
+        The attempt's calls are the ``core.journal`` rows of ``(run_id, step_id, attempt)``, whatever the plan revision (the
+        signature names none); a ledger row belongs to them by ``call_key`` and ``step_id``. A kind outside ``caps`` is not
+        returned; an unknown kind raises ``UnknownLedgerKind``. No lock: a read, as ``remaining`` is."""
+        capped = quantities(self._kinds, caps)
+        if not capped:
+            return {}
+        cur = await conn.execute("""
+            SELECT kind, sum(qty) FROM (
+                SELECT l.kind, l.qty FROM core.ledger l
+                  JOIN core.journal j ON j.call_key = l.call_key AND j.run_id = l.run_id AND j.step_id = l.step_id
+                 WHERE l.phase = 'commit' AND l.run_id = %(run)s AND l.step_id = %(step)s AND j.attempt = %(attempt)s
+                   AND l.kind = ANY(%(kinds)s)
+                UNION ALL
+                SELECT o.kind, o.qty FROM core.ledger_open o
+                  JOIN core.journal j ON j.call_key = o.call_key AND j.run_id = o.run_id AND j.step_id = o.step_id
+                 WHERE o.run_id = %(run)s AND o.step_id = %(step)s AND j.attempt = %(attempt)s AND o.kind = ANY(%(kinds)s)) u
+            GROUP BY kind""", {"run": run_id, "step": step_id, "attempt": attempt, "kinds": list(capped)})
+        used = dict(await cur.fetchall())
+        return {kind: max(_ZERO, cap - used.get(kind, _ZERO)) for kind, cap in capped.items()}
+
     # --- writes: inside the caller's transaction, under the budget lock ----------------------------------------------------
 
     async def reserve(self, conn: AsyncConnection, *, run_id: str, step_id: str | None, call_key: str, issue: int,

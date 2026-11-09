@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Host"
+    },
+    "kernel_id": {
+      "title": "Kernel Id",
+      "type": "string"
+    },
+    "mem": {
+      "minimum": 0,
+      "title": "Mem",
+      "type": "integer"
+    },
+    "profile": {
+      "enum": [
+        "small",
+        "medium",
+        "large",
+        "gpu"
+      ],
+      "title": "Profile",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kernel_id",
+    "profile",
+    "mem"
+  ],
+  "title": "SandboxKernelStarted",
+  "type": "object"
+}

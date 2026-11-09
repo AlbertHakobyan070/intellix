@@ -5,6 +5,7 @@ Each file `contracts/schemas/<name>.v1.json` is the model's own schema serialise
 `DSA_WRITE_SCHEMAS=1` rewrites the files instead."""
 import json
 import os
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -233,6 +234,94 @@ def test_ingest_validators():
             _ingest(**bad)
 
 
+GOLDEN = Path(__file__).resolve().parent.parent / "contracts" / "golden"
+MTIME = 1_762_000_000_123_456_789
+
+
+def _drop(**over):
+    base = {"inbox_path": "drop/a.csv", "file_name": "a.csv", "size_bytes": 10, "sha256": SHA, "media_type": "text/csv",
+            "source": "drop", "drop_mtime_ns": MTIME, "caption": "plot sales by month"}
+    return p.Ingest(**{**base, **over})
+
+
+def _golden(name):
+    return json.loads((GOLDEN / name).read_text(encoding="utf-8"))
+
+
+def test_a_telegram_ingest_built_as_the_gateway_builds_it_validates_unchanged_and_equals_the_golden():
+    # handlers.py:298-301: Ingest(inbox_path, file_name, size_bytes, sha256, media_type, tg_file_unique_id, caption, reply_to)
+    built = p.Ingest(inbox_path="2026-11-04/12_data.csv", file_name="data.csv", size_bytes=10, sha256=SHA, media_type="text/csv",
+                     tg_file_unique_id="u1", caption="what is this", reply_to=p.TgRef(chat_id=5, message_id=12))
+    golden = _golden("command_ingest_telegram.v1.json")
+    assert built.model_dump(mode="json") == golden
+    # a row the gateway wrote before Revision 8 has no drop_mtime_ns: it still validates, to the same model
+    old = {k: v for k, v in golden.items() if k != "drop_mtime_ns"}
+    assert p.Ingest.model_validate(old) == built
+
+
+def test_the_drop_golden_validates_and_round_trips():
+    golden = _golden("command_ingest_drop.v1.json")
+    ingest = p.Ingest.model_validate(golden)
+    assert ingest.source == "drop" and ingest.tg_file_unique_id is None and ingest.drop_mtime_ns is not None
+    assert ingest.model_dump(mode="json") == golden
+
+
+def test_a_drop_ingest_may_be_5_gib_and_a_telegram_one_may_not_pass_20_mib():
+    assert _drop(size_bytes=5 * 1024**3).size_bytes == 5 * 1024**3
+    _ingest(size_bytes=p.MAX_UPLOAD)
+    with pytest.raises(ValidationError):
+        _ingest(size_bytes=p.MAX_UPLOAD + 1)
+    assert "maximum" not in p.Ingest.model_json_schema()["properties"]["size_bytes"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"source": "telegram", "inbox_path": "drop/a.csv", "tg_file_unique_id": "u1", "drop_mtime_ns": None},   # telegram + drop path
+    {"inbox_path": "2026-11-04/12_a"},                                  # drop + telegram path
+    {"tg_file_unique_id": "u1"}, {"drop_mtime_ns": None}, {"caption": ""}, {"caption": "  \n\t "}, {"caption": "x" * 1025},
+    {"drop_mtime_ns": -1}, {"source": "other"}])
+def test_the_two_ingest_forms_are_told_apart(bad):
+    with pytest.raises(ValidationError):
+        _drop(**bad)
+
+
+def test_a_telegram_ingest_refuses_a_drop_field():
+    with pytest.raises(ValidationError):
+        _ingest(drop_mtime_ns=MTIME)
+    with pytest.raises(ValidationError):
+        _ingest(tg_file_unique_id=None)
+
+
+@pytest.mark.parametrize("path", [
+    "drop/a.csv", "drop/drive/sales 2026.csv", "drop/" + "/".join("d" * 1 for _ in range(8)) + "/f.csv",      # eight directories
+    "drop/данные.csv", "drop/a..b.csv", "drop/~$x.xlsx"])
+def test_drop_path_accepts(path):
+    assert re.fullmatch(p.DROP_PATH, path)
+    _drop(inbox_path=path, file_name=path.rsplit("/", 1)[1])
+
+
+@pytest.mark.parametrize("path", [
+    "drop", "drop/", "drop/..", "drop/../x", "drop/./x", "drop/.hidden", "drop/a/.tmp.drivedownload/x", "drop/a\\b", "drop//a",
+    "drop/a/", "drop/a\x00b", "drop/a\x01b", "drop/a\nb", "/drop/a", "xdrop/a",
+    "drop/" + "/".join("d" * 1 for _ in range(9)) + "/f"])
+def test_drop_path_refuses(path):
+    assert not re.fullmatch(p.DROP_PATH, path)
+    with pytest.raises(ValidationError):
+        _drop(inbox_path=path)
+
+
+def test_an_nfd_inbox_path_comes_back_nfc():
+    ingest = _drop(inbox_path="drop/é.csv", file_name="é.csv")
+    assert ingest.inbox_path == "drop/é.csv"
+
+
+def test_drop_media_types():
+    assert p.DROP_MEDIA_TYPES == {
+        ".csv": "text/csv", ".tsv": "text/tab-separated-values",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".parquet": "application/vnd.apache.parquet", ".json": "application/json", ".txt": "text/plain",
+        ".pdf": "application/pdf"}
+
+
 def test_command_result_bounds():
     p.CommandResult(ok=True, code="applied", message="ok", run_id=RUN, candidates=(RUN,) * 5)
     for bad in ({"message": "x" * 501}, {"code": "other"}, {"run_id": "run_x"}, {"candidates": (RUN,) * 6},
@@ -267,3 +356,31 @@ def test_probe_and_heartbeat_models():
                                announced_down=("orchestrator",), counters={"outbox_sent": 3})
     assert p.HeartbeatDetail.model_validate(json.loads(detail.model_dump_json())) == detail
     assert p.HeartbeatDetail(version="0", pid=1, started_at="x").probes == {}
+
+
+# --- pg: core.inbox_drop_used (0047, Revision 8) ----------------------------------------------------------------------------
+
+
+def test_the_inbox_drop_used_view_lists_non_rejected_drop_commands_only_and_hides_the_payload_from_the_gateway(pg_dsn):
+    import psycopg
+    from psycopg import errors
+    from psycopg.types.json import Jsonb
+
+    def payload(path, source, mtime):
+        return {"inbox_path": path, "size_bytes": 10, "source": source, "drop_mtime_ns": mtime}
+
+    with psycopg.connect(pg_dsn, autocommit=True) as admin:
+        for n, status in enumerate(("new", "taken", "done", "rejected")):
+            admin.execute("INSERT INTO core.commands (kind, payload, actor, status) VALUES ('ingest', %s, 'telegram:1', %s)",
+                          (Jsonb(payload(f"drop/{status}.csv", "drop", 100 + n)), status))
+        admin.execute("INSERT INTO core.commands (kind, payload, actor) VALUES ('ingest', %s, 'telegram:1')",
+                      (Jsonb({"inbox_path": "2026-11-04/12_a.csv", "size_bytes": 10, "source": "telegram"}),))
+        admin.execute("INSERT INTO core.commands (kind, payload, actor) VALUES ('ingest', %s, 'telegram:1')",
+                      (Jsonb({"inbox_path": "2026-11-04/13_a.csv", "size_bytes": 10}),))        # a pre-Revision 8 row: no source
+        with psycopg.connect(pg_dsn, autocommit=True) as gateway:
+            gateway.execute("SET ROLE dsa_gateway")
+            rows = gateway.execute(
+                "SELECT inbox_path, size_bytes, mtime_ns FROM core.inbox_drop_used ORDER BY inbox_path").fetchall()
+            assert rows == [("drop/done.csv", 10, 102), ("drop/new.csv", 10, 100), ("drop/taken.csv", 10, 101)]
+            with pytest.raises(errors.InsufficientPrivilege):
+                gateway.execute("SELECT payload FROM core.commands")

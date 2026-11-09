@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "kernel_id": {
+      "title": "Kernel Id",
+      "type": "string"
+    },
+    "profile": {
+      "enum": [
+        "small",
+        "medium",
+        "large",
+        "gpu"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
+    "timeout_s_used": {
+      "minimum": 1,
+      "title": "Timeout S Used",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "kernel_id",
+    "profile",
+    "timeout_s_used"
+  ],
+  "title": "SandboxTimeout",
+  "type": "object"
+}

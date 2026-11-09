@@ -3927,6 +3927,7 @@
    "description": "Tools the data_engineer agent may use (patterns).",
    "type": "list",
    "current_value": [
+    "sandbox.exec",
     "sandbox.exec.*",
     "artifact.*",
     "lake.write_table",
@@ -3953,6 +3954,7 @@
    "description": "Tools the analyst agent may use (patterns).",
    "type": "list",
    "current_value": [
+    "sandbox.exec",
     "sandbox.exec.*",
     "artifact.*",
     "lake.write_table",

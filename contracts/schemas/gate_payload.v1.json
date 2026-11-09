@@ -281,6 +281,19 @@
           "title": "Diff",
           "type": "array"
         },
+        "eta_p80_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P80 S"
+        },
         "eta_s": {
           "anyOf": [
             {
@@ -293,6 +306,15 @@
           ],
           "default": null,
           "title": "Eta S"
+        },
+        "eta_source": {
+          "default": "prior",
+          "enum": [
+            "prior",
+            "history"
+          ],
+          "title": "Eta Source",
+          "type": "string"
         },
         "kind": {
           "const": "plan",

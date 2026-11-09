@@ -20,9 +20,9 @@ from ds_agents.plan.ir import Frozen, GateIdStr, Json, ProjectIdStr, RunIdStr, S
 
 __all__ = [
     "RUN_GLYPH", "RUN_LABEL", "STALE_AFTER_S", "TG_LIMIT", "AnswerCommand", "Button", "Cancel", "CommandPayload", "CommandResult",
-    "Continue", "GateDecisionCommand", "HeartbeatDetail", "Ingest", "ProbeResult", "RunCreatedData", "RunRequest",
-    "RunStatusData", "StartRun", "TgEdit", "TgRef", "TgSend", "TgTarget", "Tier", "Track", "cut_chars", "fmt_duration", "fmt_usd",
-    "short_ref", "tg_cut", "tg_len"]
+    "Continue", "DROP_MEDIA_TYPES", "DROP_PATH", "GateDecisionCommand", "HeartbeatDetail", "Ingest", "ProbeResult",
+    "RunCreatedData", "RunFile", "RunRequest", "RunStatusData", "StartRun", "TgDocument", "TgEdit", "TgRef", "TgSend", "TgTarget",
+    "Tier", "Track", "cut_chars", "fmt_duration", "fmt_usd", "short_ref", "tg_cut", "tg_len"]
 
 TG_LIMIT = 4096
 STALE_AFTER_S = 45                                      # §10.2
@@ -32,6 +32,13 @@ _CUT_MARK = "\n…(cut)"
 CALLBACK_DATA = re.compile(r"[a-z]{1,8}:[a-z_]{1,16}:[A-Za-z0-9_-]{1,40}")        # §9.5 grammar
 ACTOR = r"^(?:telegram:[0-9]+|console:[0-9]+|cli|system)$"
 INBOX_PATH = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]+_[^/\\]+$"
+# "drop/" + 1..9 components; none empty, none starting with "." (so no ".", "..", or hidden name), no "/" or "\" inside, no C0
+# control (M4b §2, Revision 8)
+DROP_PATH = r"^drop(?:/[^/\\.\x00-\x1f][^/\\\x00-\x1f]*){1,9}$"
+DROP_MEDIA_TYPES = {".csv": "text/csv", ".tsv": "text/tab-separated-values",
+                    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    ".parquet": "application/vnd.apache.parquet", ".json": "application/json", ".txt": "text/plain",
+                    ".pdf": "application/pdf"}          # by the lower-cased suffix; any other suffix: "application/octet-stream"
 
 
 def tg_len(text: str) -> int:
@@ -183,7 +190,28 @@ class TgTarget(Frozen):                    # tg_target.v1.json: (chat_id and mes
         return self
 
 
-class TgEdit(Frozen):                      # outbox_tg_edit.v1.json (outbox kind tg.edit)
+class TgDocument(Frozen):                  # outbox_tg_document.v1.json (outbox kind tg.document; M4b §2)
+    chat_id: int
+    published_path: str                    # relative to the workspace, "/"-separated
+    caption: str = Field(max_length=1024)
+    file_name: str
+    media_type: str
+    as_photo: bool = False
+    track: Track | None = None
+    reply_to_message_id: int | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> TgDocument:
+        # Telegram counts the caption in UTF-16 units; the gateway opens published_path under the workspace
+        if tg_len(self.caption) > 1024:
+            raise ValueError("a document caption is at most 1024 UTF-16 units")
+        parts = self.published_path.split("/")
+        if "\\" in self.published_path or "\x00" in self.published_path or any(s in ("", ".", "..") for s in parts):
+            raise ValueError("published_path is a relative '/'-separated path without '.' or '..' segments")
+        return self
+
+
+class TgEdit(Frozen):                     # outbox_tg_edit.v1.json (outbox kind tg.edit)
     target: TgTarget
     text: str
     buttons: tuple[tuple[Button, ...], ...] = ()
@@ -241,15 +269,38 @@ class AnswerCommand(CommandPayload):       # command_answer.v1.json (M3b §3)
     use_defaults: bool = False                  # exactly one of option, values, use_defaults
 
 
-class Ingest(CommandPayload):              # command_ingest.v1.json
-    inbox_path: str = Field(pattern=INBOX_PATH)
-    file_name: str
-    size_bytes: int = Field(ge=0, le=MAX_UPLOAD)
+class Ingest(CommandPayload):              # command_ingest.v1.json (regenerated, M4b Revision 8)
+    inbox_path: str = Field(max_length=1024, pattern=f"(?:{INBOX_PATH})|(?:{DROP_PATH})")
+    file_name: str                         # "drop": the last component of inbox_path
+    size_bytes: int = Field(ge=0)          # "telegram": <= MAX_UPLOAD (validator); "drop": the gateway's cap (M4b §8.1)
     sha256: Sha256Str
-    media_type: str
-    source: Literal["telegram"] = "telegram"
-    tg_file_unique_id: str
-    caption: str = Field(default="", max_length=1024)
+    media_type: str                        # "drop": DROP_MEDIA_TYPES
+    source: Literal["telegram", "drop"] = "telegram"
+    tg_file_unique_id: str | None = None   # required for "telegram", None for "drop"
+    drop_mtime_ns: int | None = Field(default=None, ge=0)   # required for "drop", None for "telegram": the st_mtime_ns hashed at
+    caption: str = Field(default="", max_length=1024)       # "drop": the request, 1..1024 characters after strip
+
+    @model_validator(mode="after")
+    def _of_its_source(self) -> Ingest:
+        if self.source == "telegram":
+            if re.fullmatch(INBOX_PATH, self.inbox_path) is None:
+                raise ValueError("a telegram ingest's inbox_path is <date>/<message>_<name>")
+            if self.size_bytes > MAX_UPLOAD:
+                raise ValueError(f"a telegram ingest is at most {MAX_UPLOAD} bytes")
+            if self.tg_file_unique_id is None:
+                raise ValueError("a telegram ingest needs tg_file_unique_id")
+            if self.drop_mtime_ns is not None:
+                raise ValueError("a telegram ingest has no drop_mtime_ns")
+        else:
+            if re.fullmatch(DROP_PATH, self.inbox_path) is None:
+                raise ValueError("a drop ingest's inbox_path is drop/<path>")
+            if self.tg_file_unique_id is not None:
+                raise ValueError("a drop ingest has no tg_file_unique_id")
+            if self.drop_mtime_ns is None:
+                raise ValueError("a drop ingest needs drop_mtime_ns")
+            if not 1 <= len(self.caption.strip()) <= 1024:
+                raise ValueError("a drop ingest's caption (the request) must be 1..1024 characters after strip")
+        return self
 
 
 class CommandResult(Frozen):               # command_result.v1.json (core.commands.result)
@@ -261,9 +312,17 @@ class CommandResult(Frozen):               # command_result.v1.json (core.comman
     candidates: tuple[RunIdStr, ...] = Field(default=(), max_length=5)
 
 
+class RunFile(Frozen):                     # run_file.v1.json (M4b §2): an ingested file, by identity URI
+    ref: str = Field(pattern=r"^art://[a-z0-9][a-z0-9-]{1,39}/sha256/[0-9a-f]{64}$")
+    file_name: str = Field(max_length=255)
+    media_type: str = Field(max_length=127)
+    size_bytes: int = Field(ge=0)
+
+
 class RunRequest(Frozen):                  # run_request.v1.json (core.runs.request)
     text: str
     attachments: tuple[str, ...] = ()
+    files: tuple[RunFile, ...] = ()        # M4b §2: absent from a request written before M4b
     tier_forced: Tier | None = None
     reply_to: TgRef | None = None
     actor: str = Field(pattern=ACTOR)

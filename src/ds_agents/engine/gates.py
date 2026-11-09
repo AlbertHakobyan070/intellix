@@ -92,6 +92,8 @@ class PlanBody(Frozen):
     side_effects: tuple[str, ...]                   # the L2 list (M3a-D14)
     budget_usd: NonNegFloat
     eta_s: NonNegFloat | None = None
+    eta_p80_s: NonNegFloat | None = None            # M4b §2: the sum of the steps' p80 priors; "rough estimate" (§3.2)
+    eta_source: Literal["prior", "history"] = "prior"
     critic_notes: tuple[str, ...] = ()
     diff: tuple[str, ...] = ()                      # plan_diff(parent, plan); () for revision 1
     preregistration: Json = None
