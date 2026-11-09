@@ -1344,3 +1344,21 @@ every policy, before the answer leaves it; M4-6's filter keeps its first-line ch
 aggregate key is replaced by its entity type; when two keys collide after that, the aggregate is withheld
 (`aggregate_shape`). §8: two orchestrators may each send a host-state notice for one change (a duplicate, never none).
 
+**Revision 11 (2026-11-10, the lead, from wave 1's second fix wave).** §4.3, masking streams: the spans are computed on
+each stream name's text joined in arrival order; the replacements are then applied to each adjacent run of that name by
+offset, so output order is kept, and a span that crosses runs is replaced in the run where it starts and its remainder is
+removed from the runs it reaches. **Memory under `mask_pii` is bounded:** per stream name the agent keeps at most
+`MASK_HOLD_BYTES` (64 MiB, a constant) of text until the cell ends; past it the rest is dropped and the run ends with the
+same truncation marker the unmasked path writes past `DSA_SANDBOX_OUTPUT_BYTES`, and the spilled `cell_<id>.txt` holds the
+masked kept text only. Display and execute-result bundles are shaped when they arrive (an over-size image spilled or
+dropped as before), and only their text parts are held, each within `DSA_SANDBOX_OUTPUT_BYTES`. A masking test must place
+a value across a window end (the overlap) so that removing the overlap turns it red. §6.1: `redacted_enames`' synthetic
+names are `DiskQuotaExceeded`, `DiskLow`, `KernelIsolationError`, `KernelDied` and `KernelSetupTimeout` (the agent's own
+names; none carries data). §3.3, M4-1's client: `SandboxClient.execute(kernel_id, request, *, read_timeout_s: float | None
+= None)`; `None` keeps `timeout_s + 300`, and M4b's `sandbox.exec` passes the step's remaining `wall_s + 30` (M4b §5.2).
+§3.4: a kernel stops being "pinned" when its first execute is accepted, as when its creator first sees it ready, so the
+floor kill and LRU eviction treat a queue-admitted kernel that ran a cell like any other. M4-1's walk-time test at
+`DSA_SANDBOX_WORK_QUOTA_FILES` is opt-in (`DSA_S2_WALK_TIME=1`) and S2 runs it once with `--tmpfs /work:...,nr_inodes=2m`;
+the lead records the printed time in `docs/notes/M4a.md`. M4-2's late-import list `tests/kernel_agent/late_modules.v1.json`
+is written by the lead from an S2 run's failure message and committed with M4-2.
+
