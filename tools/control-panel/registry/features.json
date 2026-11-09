@@ -15,7 +15,7 @@
   "docs/CONSOLE_UX_BRIEF.md",
   "docs/debate/CONSENSUS.md"
  ],
- "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json).",
+ "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json). Milestone snapshot 2026-11-10 (Yerevan evening): M0-M3 signed off; M4 contract frozen (L-73), M4a being closed, M4b started (W0b committed); M5 contract frozen (L-76), build not started. The Overview milestone bars are computed from the statuses here.",
  "areas": [
   {
    "id": "panel",
@@ -590,7 +590,7 @@
      "title": "Pre-registration lock at the plan gate",
      "milestone": "M5",
      "status": "planned",
-     "description": "Hypotheses, primary metric, alpha, correction, CV scheme, baselines and stop rule locked; later deviations are visible events.",
+     "description": "Hypotheses, primary metric, alpha, correction, CV scheme, baselines and stop rule locked; later deviations are visible events. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -670,7 +670,7 @@
      "title": "Deviation gates and replans",
      "milestone": "M5",
      "status": "planned",
-     "description": "A confirmatory deviation opens a gate; a replan creates a revision with a diff.",
+     "description": "A confirmatory deviation opens a gate; a replan creates a revision with a diff. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -678,7 +678,7 @@
      "title": "Owner method-choice gate",
      "milestone": "M5",
      "status": "planned",
-     "description": "When a decision table ties or degrades, the owner picks the method.",
+     "description": "When a decision table ties or degrades, the owner picks the method. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -704,8 +704,8 @@
      "id": "sandbox.sandboxd",
      "title": "sandboxd: the only Docker client",
      "milestone": "M4",
-     "status": "planned",
-     "description": "In progress: the M4 contract is split into M4a (sandboxd, kernels, egress) and M4b (T1 path), in final review and not frozen; nothing is built yet. REST service with fixed profiles, per-project networks and admission control. Needs Docker Desktop 4.98.0 with WSL 3.0.3.0 or newer (installed).",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-1 sandboxd committed (c644223: app, docker_ops, admission, reaper, staging, disk, client); its egress-lifecycle follow-up converged in review, commit pending. M4 live acceptance (needs the owner's A9) is still to run. REST service with fixed profiles, per-project networks and admission control. Needs Docker Desktop 4.98.0 with WSL 3.0.3.0 or newer (installed).",
      "setting": {
       "key": "sandbox.sandboxd_url",
       "type": "text",
@@ -717,16 +717,16 @@
      "id": "sandbox.kernel",
      "title": "Hardened per-project kernels",
      "milestone": "M4",
-     "status": "planned",
-     "description": "No network, no secrets, non-root, read-only root, capped pids and memory.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-2 kernel agent committed (2d50074); the hardened profile is applied by sandboxd (c644223). Live acceptance pending.",
      "setting": null
     },
     {
      "id": "sandbox.pids",
      "title": "Kernel pids limit",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Fork-bomb protection.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): PidsLimit is set in the sandboxd kernel profile (committed with M4-1, c644223). Live acceptance pending.",
      "setting": {
       "key": "sandbox.pids_limit",
       "type": "number",
@@ -738,8 +738,8 @@
      "id": "sandbox.reaper",
      "title": "Idle reaper",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Kernels idle past the limit are stopped.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): The idle reaper is part of sandboxd (committed, c644223). Live acceptance pending.",
      "setting": {
       "key": "sandbox.idle_reaper_min",
       "type": "number",
@@ -751,16 +751,16 @@
      "id": "sandbox.egress",
      "title": "Egress allow-list proxy and grants",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Network only per step, to approved hosts, with a TTL and every request logged.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-4 built and converged in review; commit pending a quiet-machine test rerun. Egress stays cut: Squid 6.14 can resolve a granted name twice, so a filtering resolver or an in-container firewall is needed first (docs/notes/M4a.md).",
      "setting": null
     },
     {
      "id": "sandbox.ds-py",
      "title": "ds-py image",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Pinned Python data-science image, digest recorded in the lineage.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-3 built and converged in review; commit pending a quiet-machine test rerun (the engine pg tests timed out under load).",
      "setting": null
     },
     {
@@ -768,15 +768,15 @@
      "title": "Notebook journaling",
      "milestone": "M4",
      "status": "planned",
-     "description": "Every executed cell recorded with step metadata; the notebook re-executes to the same outputs.",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: part of M4-5p (publisher), M4b.",
      "setting": null
     },
     {
      "id": "sandbox.pii-helpers",
      "title": "In-kernel PII scan and mask",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Masking runs inside the kernel so raw values never leave it.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-6 committed (63c654f): the kernel helpers dsa_kernel show and pii. Live acceptance pending.",
      "setting": null
     },
     {
@@ -784,7 +784,7 @@
      "title": "Data profiler service",
      "milestone": "M4",
      "status": "planned",
-     "description": "Outcome-blind DataProfile cached by input hash.",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: M4-7p, M4b.",
      "setting": null
     },
     {
@@ -792,7 +792,7 @@
      "title": "Security red-team suite v1",
      "milestone": "M4",
      "status": "planned",
-     "description": "Escape attempts over network, Docker socket, host mounts, capabilities and /proc.",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): Being built now (M4-8 red-team tests, M4a). Not committed.",
      "setting": null
     },
     {
@@ -828,8 +828,8 @@
      "id": "sandbox.admission",
      "title": "Admission control from WSL memory budget",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Evict idle kernels before queueing; limits from ADR-0006.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): Admission control is part of sandboxd (committed, c644223); the WSL memory-budget input comes from M4-11's host snapshot (committed, aeff1dd). Live acceptance pending.",
      "setting": {
       "key": "sandbox.max_kernels",
       "type": "number",
@@ -855,7 +855,7 @@
      "title": "Charters and tool profiles for seven agents",
      "milestone": "M5",
      "status": "planned",
-     "description": "Per-desk charters under the cached-prefix budget; tool profiles in config/agents.",
+     "description": "Per-desk charters under the cached-prefix budget; tool profiles in config/agents. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -863,7 +863,7 @@
      "title": "Charter prefix budget per desk",
      "milestone": "M5",
      "status": "planned",
-     "description": "Keeps the cached system prefix small.",
+     "description": "Keeps the cached system prefix small. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": {
       "key": "agents.desk_prefix_tokens_max",
       "type": "number",
@@ -876,7 +876,7 @@
      "title": "Planner agent",
      "milestone": "M5",
      "status": "planned",
-     "description": "plan.draft with pre-registration lock and replans.",
+     "description": "plan.draft with pre-registration lock and replans. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -884,7 +884,7 @@
      "title": "Analyst and data engineer agents",
      "milestone": "M5",
      "status": "planned",
-     "description": "Execute steps through kernels; outcomes traced to cells.",
+     "description": "Execute steps through kernels; outcomes traced to cells. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -892,7 +892,7 @@
      "title": "Independent critic: plan, results, grounding",
      "milestone": "M5",
      "status": "planned",
-     "description": "Another model family when configured; untraced numbers are cut and listed.",
+     "description": "Another model family when configured; untraced numbers are cut and listed. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -900,7 +900,7 @@
      "title": "Reporter and renderer",
      "milestone": "M5",
      "status": "planned",
-     "description": "Markdown, HTML and PDF with tap-to-verify payloads and degradation banners.",
+     "description": "Markdown, HTML and PDF with tap-to-verify payloads and degradation banners. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -971,7 +971,7 @@
      "title": "Wave 1 cookbooks",
      "milestone": "M5",
      "status": "planned",
-     "description": "Profile, A/B test, tabular classification, univariate forecast, ERD, ingest, reporting, vault answer.",
+     "description": "Profile, A/B test, tabular classification, univariate forecast, ERD, ingest, reporting, vault answer. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -979,7 +979,7 @@
      "title": "T1 cookbooks: chart, hypothesis test, derivation check",
      "milestone": "M4",
      "status": "planned",
-     "description": "In progress: part of the M4b contract (T1 path: sandbox.exec, profiler, publishing, /task, decision table for stats.hypothesis_test), in final review. Produced by the cookbook factory after the format fix.",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: M4-7c (3 cookbooks), M4b; it waits for the profiler (M4-7p). Produced by the cookbook factory after the format fix.",
      "setting": null
     },
     {
@@ -987,7 +987,7 @@
      "title": "Method selection from the data profile",
      "milestone": "M5",
      "status": "planned",
-     "description": "Each choice records the rule or rationale and the rejected alternatives.",
+     "description": "Each choice records the rule or rationale and the rejected alternatives. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -995,7 +995,7 @@
      "title": "Checks library",
      "milestone": "M5",
      "status": "planned",
-     "description": "schema, dq, stat, leak, model, report and repro checks with on_fail semantics.",
+     "description": "schema, dq, stat, leak, model, report and repro checks with on_fail semantics. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -1003,7 +1003,7 @@
      "title": "Default on_fail for new checks",
      "milestone": "M5",
      "status": "planned",
-     "description": "warn or gate; tuned by the methodologist with goldens.",
+     "description": "warn or gate; tuned by the methodologist with goldens. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": {
       "key": "checks.default_on_fail",
       "type": "select",
@@ -1020,7 +1020,7 @@
      "title": "Golden tests and trap twins",
      "milestone": "M5",
      "status": "planned",
-     "description": "Each check fires on its planted trap and stays quiet on the clean twin.",
+     "description": "Each check fires on its planted trap and stays quiet on the clean twin. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -1036,7 +1036,7 @@
      "title": "Cookbook factory workflow",
      "milestone": "M5",
      "status": "planned",
-     "description": "Generates cookbooks and skills from the catalogue with a methodologist review.",
+     "description": "Generates cookbooks and skills from the catalogue with a methodologist review. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     }
    ]
@@ -1725,16 +1725,16 @@
      "id": "policy.pii-filter",
      "title": "Data-policy filter and masking",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Planted PII is masked; redacted gives no sample rows.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-6 data-policy filter committed (63c654f). Live acceptance pending.",
      "setting": null
     },
     {
      "id": "policy.raw-rows",
      "title": "Raw rows in prompts",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Never beyond the project's policy; digests and profiles instead.",
+     "status": "partial",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): The M4-6 data-policy filter (committed, 63c654f) enforces it for sandbox output; M3-4c (vault.ingest PII scan) and the M4-7 wiring are still to build.",
      "setting": null
     },
     {
@@ -1827,7 +1827,7 @@
      "title": "Docker socket only in sandboxd",
      "milestone": "M4",
      "status": "planned",
-     "description": "No other service mounts the socket; the panel uses a read-mostly socket proxy.",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): Being built now: M4-12 compose stack (M4a). Not committed.",
      "setting": null
     },
     {
@@ -2155,7 +2155,7 @@
      "title": "T2 bench smoke",
      "milestone": "M5",
      "status": "planned",
-     "description": "A subset of the workflow suite that exits non-zero on failure.",
+     "description": "A subset of the workflow suite that exits non-zero on failure. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -2376,7 +2376,7 @@
      "title": "Publish to workspace",
      "milestone": "M4",
      "status": "planned",
-     "description": "Atomic, write-once publication of notebooks and figures.",
+     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: M4-5p, M4b.",
      "setting": null
     },
     {
@@ -2585,7 +2585,7 @@
      "title": "Recipe format and validator",
      "milestone": "M5",
      "status": "planned",
-     "description": "Fill-in prompt templates with what to attach and what you get.",
+     "description": "Fill-in prompt templates with what to attach and what you get. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
@@ -2593,7 +2593,7 @@
      "title": "Recipe classification check in CI",
      "milestone": "M5",
      "status": "planned",
-     "description": "Every example request classifies to its cookbook and tier.",
+     "description": "Every example request classifies to its cookbook and tier. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
      "setting": null
     },
     {
