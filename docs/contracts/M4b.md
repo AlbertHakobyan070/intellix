@@ -1616,3 +1616,24 @@ cookbook step that grants `sandbox.exec` would fail V005. W0b owns `policy.v1.js
 grant in M4-7c's three cookbooks against the policy with the validator, and lists what it added). If a digest or golden
 pins the policy file, W0b regenerates it in the same commit and names it. Acceptance: V005 passes for a T1 plan that grants
 `sandbox.exec` to an analyst step and still refuses an ungranted tool.
+
+**Revision 10 (2026-11-10, the lead, from M4b wave 1's build: M4-5a, M4-9).** §11 M4-5a's "M3b's suite unchanged" means
+M3b's behaviour is unchanged, not its fixtures: since M4b-D13 refuses an L3/L4 kind with no registered effect, the M3b
+fixtures that register an L3/L4 tool impl (`tests/engine/test_runtime.py`'s `writers` fixture and its confirm-L4 test,
+`tests/engine/test_substrate_dag.py`'s `write_run`) also register a no-op effect for that kind (monkeypatching
+`effects._EFFECTS`), and change nothing else; M4-5a owns that edit. §9: the effect check sits after `check_call`, the L3
+before-gate check and `ask_owner`'s refusal paths, and before the `tool_calls` count, so a no-effect call spends no
+`tool_calls` and opens no `confirm_l4` gate (kept). A prepare that skips or raises before its tool's own call spends no
+`tool_calls` either, and the call counter is restored on every exit from prepare. Two argument keys that are equal after
+NFC are a journaled `bad_args` refusal (kept: the call's identity would otherwise depend on key order). A body's
+`data.lineage[name]` that is not an object is a repairable `bad_args` result at the call, never an error in the finish
+transaction. §8 (M4-9): the gateway's one `HTTPXRequest` (`gateway/app.py`) gets `media_write_timeout =
+DSA_TELEGRAM_MEDIA_TIMEOUT_S`, and M4-9 owns that line. `question_card` carries the batch's plan revision when the batch
+has one, and `question_settled_edit` / `question_hidden_edit` receive `run_id`, `revision` and `step_id` from their callers
+in `engine/questions.py` and `engine/gates.py` (M4-9 owns those call sites), so a settled card keeps its M4b-D17 header;
+M4-9 regenerates `contracts/golden/question_card.v1.json`. `result_t1_card` shows `rev 2` (`T1_REVISION`).
+`GatewayStore.command_seen(dedupe_key)` is kept (a redelivered `/inbox use` stays silent). M4-5p passes `result_t1_card`
+text already cut with `cut_text` and without the §6.4 block, and `folder` as the display string
+`workspace\projects\<p>\runs\<run>\`; a banner renders as its reason code behind a warning glyph, once. The tg.document
+sender opens the published file without following a link and without blocking on a FIFO (`O_NOFOLLOW | O_NONBLOCK` where `os`
+defines them, as in the Linux container; then a regular-file check with `fstat` on the open descriptor, on every platform), and `cut_text` never ends a card on a bare list number.
