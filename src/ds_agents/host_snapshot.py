@@ -10,10 +10,12 @@ Contract:
 - Every source runs in its own daemon thread with a deadline. A source that raises or misses its deadline is named in
   ``errors`` and its fields are null; the snapshot is still written. The commit counters and ``vmmemWSL`` are read last, right
   after one another, just before ``taken_at`` and the write. A watchdog thread ends the process with ``os._exit`` after 30 s.
-- ``wsl --version`` is run as ``subprocess.run(["wsl", "--version"], timeout=10)`` in its own source thread; its bytes are
-  decoded as UTF-16LE when they hold NULs and as UTF-8 otherwise (the encoding is unverified, M4a §15). ``wsl_version`` and
-  ``wsl_kernel_version`` are the values of its ``WSL version`` and ``Kernel version`` lines; both are null, with ``wsl`` in
-  ``errors``, when the command fails, misses its deadline or does not parse.
+- ``wsl --version`` is not run (Revision 15: it missed the deadline on a loaded PC). ``wsl_version`` is the ProductVersion of
+  ``wsl.exe`` in the ``WSL`` folder of ``%ProgramFiles%`` (``version.dll`` through ``ctypes``); ``wsl_kernel_version`` is the
+  first word of the NUL-terminated string that the x86 boot header of ``WSL/tools/kernel`` there points to (magic ``HdrS``
+  at 0x202, the u16 at 0x20E plus 0x200 is the string's offset). A missing file, no version resource, a bad magic or no NUL
+  within 256 bytes leaves both null with ``wsl`` in ``errors``. ``parse_wsl_version`` (``wsl --version``'s text) stays for
+  ``dsa doctor``.
 - The record is ``contracts/schemas/host_snapshot.v1.json`` (``HostSnapshot``, ``schema_v`` 1).
 """
 from __future__ import annotations
@@ -115,9 +117,57 @@ def _gpus() -> dict:
                       "compute_cap": cap, "driver": driver} for i, name, total, used, cap, driver in rows]}
 
 
+def _product_version(path: Path) -> str:
+    """``path``'s string-table ProductVersion (version.dll), the text PowerShell and ``wsl --version`` show (3.0.3.0 for wsl.exe).
+
+    Not VS_FIXEDFILEINFO's dwProductVersion, which is 5.0.1.1 for wsl.exe. Raises OSError without a version resource."""
+    from ctypes import wintypes
+
+    dll = ctypes.WinDLL("version", use_last_error=True)
+    dll.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+    dll.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+    dll.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+    dll.GetFileVersionInfoW.restype = wintypes.BOOL
+    dll.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p),
+                                   ctypes.POINTER(wintypes.UINT)]
+    dll.VerQueryValueW.restype = wintypes.BOOL
+    size = dll.GetFileVersionInfoSizeW(str(path), None)
+    if not size:
+        raise ctypes.WinError(ctypes.get_last_error())
+    buf = ctypes.create_string_buffer(size)
+    if not dll.GetFileVersionInfoW(str(path), 0, size, buf):
+        raise ctypes.WinError(ctypes.get_last_error())
+    ptr, length = ctypes.c_void_p(), wintypes.UINT()
+    if not dll.VerQueryValueW(buf, r"\VarFileInfo\Translation", ctypes.byref(ptr), ctypes.byref(length)) or length.value < 4:
+        raise OSError(f"{path} has no version translation table")
+    lang, codepage = struct.unpack("<HH", ctypes.string_at(ptr.value, 4))
+    block = rf"\StringFileInfo\{lang:04x}{codepage:04x}\ProductVersion"
+    if not dll.VerQueryValueW(buf, block, ctypes.byref(ptr), ctypes.byref(length)) or not ptr.value:
+        raise OSError(f"{path} has no ProductVersion string")
+    return ctypes.wstring_at(ptr.value, length.value).rstrip(chr(0)).strip()
+
+
+def _kernel_version(path: Path) -> str:
+    """The first word of the version string in the Linux boot header of ``path`` (x86 boot protocol)."""
+    with open(path, "rb") as f:
+        head = f.read(0x210)
+        if len(head) < 0x210 or head[0x202:0x206] != b"HdrS":
+            raise ValueError(f"{path} is not a Linux kernel image (no HdrS header)")
+        f.seek(struct.unpack_from("<H", head, 0x20E)[0] + 0x200)
+        text = f.read(256)
+    end = text.find(b"\x00")
+    if end < 0:
+        raise ValueError(f"{path}: no NUL-terminated version string")
+    words = text[:end].decode("ascii", errors="replace").split()
+    if not words:
+        raise ValueError(f"{path}: the version string is empty")
+    return words[0]
+
+
 def _wsl() -> dict:
-    version, kernel = parse_wsl_version(_run_cmd(["wsl", "--version"], 10))
-    return {"wsl_version": version, "wsl_kernel_version": kernel}
+    folder = Path(os.environ["ProgramFiles"]) / "WSL"
+    return {"wsl_version": _product_version(folder / "wsl.exe"),
+            "wsl_kernel_version": _kernel_version(folder / "tools" / "kernel")}
 
 
 class _PerfInfo(ctypes.Structure):

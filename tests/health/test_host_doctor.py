@@ -29,7 +29,7 @@ def one(name: str) -> doctor.DoctorCheck:
 def docker_says(monkeypatch, platform: str | Exception = "Docker Desktop 4.98.0 (212000)", kernel: str | Exception = KERNEL):
     answers = {"version": platform, "info": kernel}
 
-    def run(*args):
+    def run(*args, **kwargs):
         value = answers[args[0]]
         if isinstance(value, Exception):
             raise doctor._DockerUnreachable(str(value))
@@ -157,9 +157,9 @@ def test_wsl_fails_when_the_vm_kernel_cannot_be_read(monkeypatch, kernel):
 
 def test_wsl_reads_the_vm_kernel_with_docker_info(monkeypatch):
     seen = []
-    monkeypatch.setattr(doctor, "_docker", lambda *a: seen.append(a) or KERNEL)
+    monkeypatch.setattr(doctor, "_docker", lambda *a, **k: seen.append((a, k)) or KERNEL)
     one("wsl")
-    assert seen == [("info", "--format", "{{.KernelVersion}}")]
+    assert seen == [(("info", "--format", "{{.KernelVersion}}"), {"timeout": 60})]
 
 
 def test_the_minimum_wsl_is_a_setting(monkeypatch):

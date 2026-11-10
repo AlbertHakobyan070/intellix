@@ -1,15 +1,17 @@
 """``dsa host snapshot [--install] [--drives X: ...]`` (docs/contracts/M4a.md §8; ADR-0008 §1.3 f).
 
 ``--install`` copies ``host_snapshot.py`` to ``runtime/host/bin/host_snapshot.py`` (``Paths.host``) through a temporary file and
-prints the ``schtasks`` line that registers the task ``dsa-host-snapshot``; the owner runs it (``/np``, elevated if ``schtasks``
-asks). Without ``--install`` it runs the installed copy once, the way the task does (the base interpreter in isolated mode),
-and prints the reading. The base interpreter is the venv's ``pyvenv.cfg`` ``home``. Exit 0 on success, 1 when nothing is
-installed or the reading is missing, the copy's own exit code when it fails.
+prints two labelled ``schtasks`` lines that register the task ``dsa-host-snapshot``, one for PowerShell (``--%`` stops its
+parsing, so the ``\\"`` quoting reaches ``schtasks`` as cmd would pass it) and one for cmd; the owner runs one. The task has
+``/it`` and no ``/ru`` or ``/np``: it runs only while the owner is signed in and stores no password; signed out, no reading is
+taken, the snapshot goes stale and creates queue ``host_unknown`` (M4a Revision 15). Without ``--install`` it runs the installed
+copy once, the way the task does (the base interpreter in isolated mode), and prints the reading. The base interpreter is
+the venv's ``pyvenv.cfg`` ``home``. Exit 0 on success, 1 when nothing is installed or the reading is missing, the copy's own
+exit code when it fails.
 """
 from __future__ import annotations
 
 import argparse
-import getpass
 import os
 import subprocess
 import sys
@@ -43,8 +45,10 @@ def _install(drives: list[str]) -> int:
     os.replace(tmp, copy)
     command = f'\\"{_base_dir() / "pythonw.exe"}\\" -I -S \\"{copy}\\" --drives {" ".join(drives)}'
     print(f"installed {copy}")
-    print("register the task (once; from an elevated prompt if schtasks asks):")
-    print(f'schtasks /create /tn {TASK} /sc minute /mo 1 /ru {getpass.getuser()} /np /tr "{command}"')
+    tail = f'/create /tn {TASK} /sc minute /mo 1 /it /tr "{command}"'
+    print("register the task (once; run it as the signed-in owner):")
+    print(f"PowerShell: schtasks --% {tail}")
+    print(f"cmd: schtasks {tail}")
     return 0
 
 

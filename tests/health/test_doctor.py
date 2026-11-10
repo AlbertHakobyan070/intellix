@@ -37,7 +37,7 @@ def one(name: str) -> doctor.DoctorCheck:
 
 def docker_outputs(monkeypatch, **out):
     """``docker <first arg>`` answers ``out[first arg]``; an Exception value is raised as unreachable."""
-    def run(*args):
+    def run(*args, timeout=15):
         value = out[args[0]]
         if isinstance(value, Exception):
             raise doctor._DockerUnreachable(str(value))
@@ -357,3 +357,25 @@ def test_secrets(monkeypatch):
     c = one("secrets")
     assert c.status == "fail" and c.detail.endswith("cannot redact them: DB_PASSWORD, SHORT_TOKEN")
     assert "abc1234" not in c.detail and "pw" not in c.detail
+
+
+def test_wsl_memory_gives_docker_info_60_s_and_docker_version_stays_at_15(monkeypatch):
+    timeouts = []
+
+    def run(argv, **k):
+        timeouts.append((argv[1], k["timeout"]))
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"MemTotal": 2**33, "Server": {"Version": "26.1.0"}}), "")
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    assert doctor._wsl_memory().status in ("ok", "warn")
+    doctor._docker_check()
+    assert timeouts == [("info", 60), ("version", 15)]
+
+
+def test_the_wsl_check_gives_docker_info_60_s(monkeypatch):
+    monkeypatch.setenv("DSA_WSL_VERIFIED", "3.0.3.0")
+    monkeypatch.setattr(doctor, "_wsl_output", lambda: b"WSL version: 3.0.3.0\r\nKernel version: 6.18.54.1-1\r\n")
+    seen = []
+    monkeypatch.setattr(doctor, "_docker", lambda *a, **k: seen.append((a[0], k.get("timeout", 15))) or "6.18.54.1-microsoft")
+    assert doctor._wsl().status == "ok"
+    assert seen == [("info", 60)]

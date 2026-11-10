@@ -58,10 +58,10 @@ class _DockerUnreachable(Exception):
 
 # --- what tests replace ------------------------------------------------------------------------------------------------
 
-def _docker(*args: str) -> str:
+def _docker(*args: str, timeout: float = 15) -> str:
     """``docker <args>``'s stdout; raises ``_DockerUnreachable``."""
     try:
-        p = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=15)
+        p = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         raise _DockerUnreachable(f"docker CLI unavailable ({type(e).__name__})") from None
     if p.returncode != 0:
@@ -274,7 +274,7 @@ def _wslconfig_memory(path: Path) -> str | None:
 
 def _wsl_memory() -> DoctorCheck:
     try:
-        info = json.loads(_docker("info", "--format", "json"))
+        info = json.loads(_docker("info", "--format", "json", timeout=60))     # 18-57 s on a loaded PC (B-54)
         mem = int(info["MemTotal"])
     except _DockerUnreachable as e:
         return DoctorCheck("wsl_memory", "fail", str(e))
@@ -382,7 +382,7 @@ def _wsl() -> DoctorCheck:
     elif _numbers(verified) != installed:
         problems.append(f"DSA_WSL_VERIFIED={verified} differs from the installed WSL {version}")
     try:
-        vm_kernel = _docker("info", "--format", "{{.KernelVersion}}").strip()
+        vm_kernel = _docker("info", "--format", "{{.KernelVersion}}", timeout=60).strip()   # B-54: a loaded PC takes 18-57 s
     except _DockerUnreachable as e:
         problems.append(f"the VM's kernel is unchecked: {e}")
     else:

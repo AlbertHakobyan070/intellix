@@ -2,20 +2,21 @@
 
 Hermetic: the writer's sources are replaced by fakes, ``wsl`` and ``nvidia-smi`` are never run, and no Docker call is made. The
 one subprocess test starts the installed copy with ``-I -S`` and an empty ``PYTHONPATH`` over the real Windows sources (local
-syscalls and registry reads only) and fakes the two commands."""
+syscalls and registry reads only), fakes ``_wsl`` and has one sleeping command (nvidia-smi)."""
 from __future__ import annotations
 
 import ast
 import hashlib
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
 import textwrap
 import threading
 import time
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from ds_agents import cli, cli_host, host_snapshot
 from ds_agents.sandboxd.contract import HostSnapshot
 
 SRC = Path(host_snapshot.__file__)
+REAL_PRODUCT_VERSION = host_snapshot._product_version
 WSL_TEXT = ("WSL version: 3.0.3.0\r\nKernel version: 6.18.54.1-1\r\nWSLg version: 1.0.71\r\nMSRDC version: 1.2.6353\r\n"
             "Direct3D version: 1.611.1-81528511\r\nDXCore version: 10.0.26100.1-240331-1435.ge-release\r\n"
             "Windows version: 10.0.26300.1\r\n")
@@ -137,14 +139,15 @@ def test_the_snapshot_is_replaced_through_a_temporary_file_in_its_own_folder(tmp
 def test_the_log_grows_by_one_line_a_run_and_files_older_than_30_days_go(tmp_path):
     log = tmp_path / "log"
     log.mkdir()
-    old = (date.today() - timedelta(days=31)).isoformat()
-    keep = (date.today() - timedelta(days=29)).isoformat()
+    utc_today = datetime.now(UTC).date()          # the writer's clock is UTC; date.today() is local and differs near midnight
+    old = (utc_today - timedelta(days=31)).isoformat()
+    keep = (utc_today - timedelta(days=29)).isoformat()
     (log / f"{old}.jsonl").write_text("x\n")
     (log / f"{keep}.jsonl").write_text("x\n")
     (log / "notes.txt").write_text("not a log file\n")
     run_main(tmp_path)
     run_main(tmp_path)
-    today = log / f"{datetime.now(UTC).date().isoformat()}.jsonl"
+    today = log / f"{utc_today.isoformat()}.jsonl"
     lines = today.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2 and json.loads(lines[1]) == snap(tmp_path)            # the same record as the snapshot file
     assert not (log / f"{old}.jsonl").exists() and (log / f"{keep}.jsonl").exists() and (log / "notes.txt").exists()
@@ -219,26 +222,84 @@ def test_an_unparseable_answer_raises(data):
         host_snapshot.parse_wsl_version(data)
 
 
-@pytest.mark.parametrize("answer", [UTF16, UTF8])
-def test_the_wsl_source_stores_both_fields(monkeypatch, answer):
+def kernel_image(version: bytes = b"6.18.54.1-microsoft-standard-WSL2 (root@build) #1 SMP", magic: bytes = b"HdrS",
+                 nul: bool = True) -> bytes:
+    """A synthetic bzImage prefix: magic at 0x202, the u16 at 0x20E giving the string's offset minus 0x200."""
+    raw = bytearray(0x400)
+    raw[0x202:0x206] = magic
+    struct.pack_into("<H", raw, 0x20E, 0x100)
+    raw[0x300:0x300 + len(version)] = version
+    if not nul:
+        raw[0x300 + len(version):] = b"x" * (len(raw) - 0x300 - len(version))
+    return bytes(raw)
+
+
+@pytest.fixture
+def wsl_dir(tmp_path, monkeypatch):
+    root = tmp_path / "Program Files"
+    (root / "WSL" / "tools").mkdir(parents=True)
+    (root / "WSL" / "wsl.exe").write_bytes(b"MZ")
+    (root / "WSL" / "tools" / "kernel").write_bytes(kernel_image())
+    monkeypatch.setenv("ProgramFiles", str(root))
     seen = []
-    monkeypatch.setattr(host_snapshot, "_run_cmd", lambda argv, timeout=10: seen.append((argv, timeout)) or answer)
-    assert host_snapshot._wsl() == {"wsl_version": "3.0.3.0", "wsl_kernel_version": "6.18.54.1-1"}
-    assert seen == [(["wsl", "--version"], 10)]
+    monkeypatch.setattr(host_snapshot, "_product_version", lambda path: seen.append(path) or "3.0.3.0")
+    return root / "WSL", seen
 
 
-@pytest.mark.parametrize("failure", [OSError("no wsl"), subprocess.TimeoutExpired("wsl", 10), b"garbage"])
-def test_a_failing_or_unparseable_wsl_gives_null_fields_and_names_wsl(tmp_path, monkeypatch, failure):
-    def run_cmd(argv, timeout=10):
-        if isinstance(failure, Exception):
-            raise failure
-        return failure
-    monkeypatch.setattr(host_snapshot, "_run_cmd", run_cmd)
+def test_the_wsl_source_reads_the_files_not_the_command(wsl_dir, monkeypatch):
+    monkeypatch.setattr(host_snapshot, "_run_cmd", lambda *a, **k: pytest.fail("wsl must not be run"))
+    folder, seen = wsl_dir
+    assert host_snapshot._wsl() == {"wsl_version": "3.0.3.0", "wsl_kernel_version": "6.18.54.1-microsoft-standard-WSL2"}
+    assert seen == [folder / "wsl.exe"]
+
+
+@pytest.mark.parametrize("breakage", ["no-kernel", "no-exe", "bad-magic", "no-nul", "no-version-resource", "short"])
+def test_a_missing_or_malformed_wsl_file_gives_null_fields_and_names_wsl(tmp_path, monkeypatch, wsl_dir, breakage):
+    folder, _ = wsl_dir
+    kernel = folder / "tools" / "kernel"
+    if breakage == "no-kernel":
+        kernel.unlink()
+    elif breakage == "no-exe":
+        monkeypatch.setattr(host_snapshot, "_product_version", REAL_PRODUCT_VERSION)
+        (folder / "wsl.exe").unlink()
+    elif breakage == "bad-magic":
+        kernel.write_bytes(kernel_image(magic=b"XXXX"))
+    elif breakage == "no-nul":
+        kernel.write_bytes(kernel_image(nul=False))
+    elif breakage == "short":
+        kernel.write_bytes(bytes(100))
+    else:
+        monkeypatch.setattr(host_snapshot, "_product_version", lambda path: (_ for _ in ()).throw(OSError("no version resource")))
     p1, p2 = good_sources()
     p1["wsl"] = host_snapshot._wsl
-    run_main(tmp_path, p1, p2)
-    raw = snap(tmp_path)
+    run_main(tmp_path / "out", p1, p2)
+    raw = snap(tmp_path / "out")
     assert raw["wsl_version"] is None and raw["wsl_kernel_version"] is None and raw["errors"] == ["wsl"]
+
+
+def test_the_real_wsl_files_parse_when_this_pc_has_wsl():
+    root = Path(os.environ.get("ProgramFiles", "")) / "WSL"
+    if not (root / "wsl.exe").is_file() or not (root / "tools" / "kernel").is_file():
+        pytest.skip("no %ProgramFiles%/WSL here")
+    got = host_snapshot._wsl()
+    assert re.fullmatch(r"\d+(\.\d+){3}", got["wsl_version"]) and got["wsl_kernel_version"][0].isdigit()
+    # the string-table ProductVersion (Revision 15's measured 3.0.3.0), read independently; the fixed dwProductVersion is 5.0.1.1
+    command = f"(Get-Item '{root / 'wsl.exe'}').VersionInfo.ProductVersion"
+    shown = subprocess.run(["powershell", "-NoProfile", "-Command", command],
+                           capture_output=True, text=True, timeout=60).stdout.strip()
+    assert got["wsl_version"] == shown
+
+
+def test_a_wsl_source_snapshot_passes_the_host_gate_with_the_verified_wsl_version(tmp_path, wsl_dir):
+    from ds_agents.sandboxd.admission import HostGate
+
+    p1, p2 = good_sources()
+    p1["wsl"] = host_snapshot._wsl
+    run_main(tmp_path / "out", p1, p2)
+    model = HostSnapshot.model_validate(snap(tmp_path / "out"))
+    gate = HostGate(mode="required", fresh_s=60, wsl_min=(3, 0, 3, 0), wsl_verified=(3, 0, 3, 0), vm_kernel=(6, 18, 54, 1))
+    gate.update(model, 1.0)
+    assert not gate.unpatched
 
 
 def test_a_command_that_exits_non_zero_is_a_failure(monkeypatch):
@@ -292,7 +353,7 @@ def test_the_process_list_parser_finds_vmmemwsl_private_bytes():
         host_snapshot._private_bytes(blob, base, "other")
 
 
-# --- the isolated run: -I -S, an empty PYTHONPATH, the installed layout, two sleeping commands
+# --- the isolated run: -I -S, an empty PYTHONPATH, the installed layout, one sleeping command (nvidia-smi), _wsl faked
 
 def test_the_installed_copy_runs_isolated_and_a_sleeping_command_still_leaves_a_snapshot_inside_the_watchdog(tmp_path):
     host = tmp_path / "host"
@@ -308,12 +369,10 @@ def test_the_installed_copy_runs_isolated_and_a_sleeping_command_still_leaves_a_
         mod = importlib.util.module_from_spec(spec)
         sys.modules["host_snapshot"] = mod
         spec.loader.exec_module(mod)
-        wsl = {UTF16!r}
         def run_cmd(argv, timeout=10):
-            if argv[0] == "nvidia-smi":
-                time.sleep(60)
-            return wsl
+            time.sleep(60)
         mod._run_cmd = run_cmd
+        mod._wsl = lambda: {{"wsl_version": "3.0.3.0", "wsl_kernel_version": "6.18.54.1-1"}}
         raise SystemExit(mod.main(["--drives", "C:"], deadline_s=2.0))
     """), encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
@@ -356,9 +415,11 @@ def test_install_copies_the_writer_and_prints_the_schtasks_line(home, tmp_path, 
     copy = home / "runtime" / "host" / "bin" / "host_snapshot.py"
     assert copy.read_bytes() == SRC.read_bytes()
     out = capsys.readouterr().out
-    line = next(x for x in out.splitlines() if x.startswith("schtasks "))
-    assert "/create /tn dsa-host-snapshot /sc minute /mo 1" in line and " /np " in line and "/ru " in line
-    assert str(base / "pythonw.exe") in line and "-I -S" in line and str(copy) in line and "--drives A: C: G:" in line
+    tail = (f'/create /tn dsa-host-snapshot /sc minute /mo 1 /it /tr "\\"{base / "pythonw.exe"}\\" -I -S \\"{copy}\\" '
+            f'--drives A: C: G:"')
+    assert f"PowerShell: schtasks --% {tail}" in out.splitlines()
+    assert f"cmd: schtasks {tail}" in out.splitlines()
+    assert "/np" not in out and "/ru" not in out
 
 
 def test_install_replaces_an_older_copy(home, tmp_path, monkeypatch):
