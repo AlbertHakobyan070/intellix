@@ -1,0 +1,29 @@
+# Five per arm, pooled G1 2.86: cont2_tiny_skew (the permutation version); delta = +1 (b second), exact p 2/252, no zero-width interval.
+golden: stats.hypothesis_test/tiny_skew5
+cookbook: stats.hypothesis_test
+version_min: 1.0.0
+mode: hermetic
+params: {paired: false, layout: long, outcome_type: continuous, arm_column: arm, outcome_column: y, outcome_name: y}
+inputs:
+  data:
+    csv: |
+      arm,y
+      a,1
+      a,2
+      a,3
+      a,4
+      a,5
+      b,6
+      b,7
+      b,8
+      b,9
+      b,40
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+  method_choices: {select: {rule_id: cont2_tiny_skew, "out.test": brunner_munzel_studentized_permutation}}
+  truth: {estimate: 1.0, p: 0.0079, tolerance: {estimate: 0.000001, p: 0.0002}}
+  checks: {stat.effect_ci_present: pass, stat.method_matches_choice: pass, stat.assumptions_logged: pass, stat.power_reported: pass}
+  deliverables: [report]
+budget_max: {usd: 0.25, wall_s: 300}

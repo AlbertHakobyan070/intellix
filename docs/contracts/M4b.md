@@ -1735,3 +1735,81 @@ first, then the content through `cookbook-factory`.
 - `--live` stays the named refusal `live_runner_unavailable` until a DB-backed runner exists. That runner needs M4-7's
   intake and params wiring, so it is the follow-up **M4-7l** (owned files: `cli_cookbook.py`'s runner and its tests),
   built after M4-7. B9 cannot pass before it.
+
+**Revision 16 (2026-11-10, the lead, closing M4-7c's content half: one cookbook-factory run, three closing rounds and a
+conformance review; L-84, L-85).** `stats.hypothesis_test`, `viz.chart` and `math.derive_verify` land `status: draft`.
+- **Grant name (M4b-D6).** An executor step grants `sandbox.exec`, the only registered name. `registry.check_call` matches
+  the called tool against the grant with `fnmatchcase`, so a grant named `sandbox.exec.py` refuses every cell
+  `not_granted`; the pure half cannot see that, because V005 accepts the name through the policy's `sandbox.exec.*` row.
+  `tests/test_cookbook_content.py` asserts the grant name over every shipped cookbook and runs `check_call` against the
+  compiled executor step of the three new ones. The M3a cookbooks (`stats.ab_test`, `ts.forecast_univariate`,
+  `ml.tabular_classification`) still grant `sandbox.exec.py`: B-60.
+- **Pack code in a kernel.** A skill pack's modules are not importable in a kernel until M5-2k delivers them (M5b §3 and
+  its open item on pack sources): the `ds-py` image holds `dsa_kernel` only, and the container mounts `/work` and
+  `/data/in`. M4-7c's content therefore states each rule in words the executor can implement with numpy, scipy and
+  pandas, and names the pack function as the reference the M5 check applies. `math.derive_verify`'s one cell imports the
+  pack's `verify`, so it cannot run live before M5-2k: it is proved by the pure half and the pack's tests, and is not in
+  B9's live set.
+- **§11.1's table, ratified deviations** (ten; each row carries its reason and source, the cookbook lists them, and a
+  test holds the list): the `out.fallback_effect_size` column; `bin2_sparse` runs `boschloo_exact` (Boschloo 1970) with no
+  fallback; `ord_tie` offers `{sign_test, median_order_statistic_ci_only}` and `count_tie` offers `{poisson_exact_test,
+  garwood_interval_only}`; `count` reports `exposure_assumed_equal`; `cont1` is a tie row; `cont2`'s effect is
+  `mean_difference` with Welch's interval and no fallback; `cont2_paired`'s is `mean_difference` with the t interval and
+  no fallback; `bin2`'s interval is Mee's 1984 score interval (`score_interval_uncorrected`, the inversion of the pooled z
+  test; Newcombe's hybrid can disagree with p) and `srm_check` leaves its report list; `contk_small_skew` and `ordk` have
+  no fallback. The rule behind them: the primary effect is the estimand the test inverts, so its interval excludes the
+  null exactly when p < alpha, and a standardized effect is a reported companion (`hedges_g_star_s` with Bonett 2008's
+  interval beside Welch, `hedges_g_av` beside the paired t); a method that answers a different question is not a fallback.
+  `constant_sample` and `non_finite_no_fallback` are named outcomes only where the table allows them, with evidence in
+  `result.json`.
+- **Params.** `null_value` (float, default null) is a locked field: a one-arm test runs against it, never against a value
+  chosen after the data is read. `outcome_name` keeps the default `primary outcome` (no binding can coalesce it with the
+  outcome column; known limit). `time_column`, `time_index` and the `time_ordered_arms` refusal are removed
+  (`ProfileArgs` is `extra="forbid"`, so every run would have ended `bad_args`); the cookbook says time-ordered arms are
+  not detected until M5b.
+- **§7, `skew_severe`:** null below 5 values (the comment said 3; Dalén's bound makes `|G1| > 2` unreachable at n <= 4).
+  The pooled rule stands in this revision and the cookbook states its limitation; ADR-0013 replaces it (Revision 17).
+- **Checks** (`skills/stats.test_selection/checks/hypothesis_checks.py`): the p-statement detector accepts `_`, `.`,
+  U+2010 to U+2013 between `p` and the value, and the adjusted-p names; the CI-stated pattern accepts Unicode minus and
+  hyphen ranges, `is`/`was` and bounds with units; a significance verdict has its own regex and failure name;
+  `clopper_pearson_conditional_ci` prints its nominal level, exactly 1 - alpha; an order-statistic interval prints its
+  achieved coverage (`ci_level_not_achieved_coverage` with `ci_level_expected` in the details), and when none reaches
+  1 - alpha a limitation line says so and that the test cannot reject at alpha.
+- **Goldens.** §11.1's three missing ones are added (`ord2_small` with a finite p; `count2_paired`, p = 0.1654;
+  `headers_free.csv`). COOKBOOKS §8.1 gains `expect.checks.<check_id>: ask_owner` beside `pass` and `fail`; any other
+  value is `golden_invalid`. A critic verdict (`plan.review: revise`, trap 14) is not a check expectation; M5 adds its
+  own assertion.
+- **Charters.** `analyst.md` holds the general rules; the desks are `analyst.statistics.md`, `analyst.visualisation.md`
+  and `analyst.maths.md`, each within `est_tokens(charter + desk) <= 6000` (tested).
+- **CLI** (`cli_cookbook.py`): the pure half validates each `kind: tool` step's args against the tool's argument model
+  (`tool_args_invalid:<step>`, `tool_unknown:<step>`); the live half's `LiveResult` gains `owner_question_check`.
+- **Content test.** `tests/test_cookbook_content.py` asserts M4-7c's structural rules over every shipped cookbook, with a
+  `KNOWN_GAPS` dict for other owners' cookbooks (B-60) and a test that fails when a listed gap stops failing.
+- **Edits outside M4-7c's files, kept (L-84):** `plan/catalogue.py` also reads `contracts/schemas/*.json` (M3a amended;
+  without it no real cookbook compiles: V010 on `tabular.v1`), with `tests/plan/test_catalogue_real_tree.py`; `sympy`
+  and `mpmath` join the `checks` extra (the `ds-py` image already pins sympy). `tests/plan/test_loader.py`'s shipped-pack
+  test requires tables only of a pack that has a `tables/` folder: `math.verify` makes no method choice and ships none.
+- **Known limits, recorded and not built:** B-61 (the plan gate does not refuse a one-arm tie resolved to a test that
+  needs a null value while `null_value` is null; the run stops at `stat.method_matches_choice` and asks the owner);
+  B-62 (a `json` param has no `max_items`, so `math.derive_verify`'s 8-claim cap is the cell's); a one-sample question
+  in the long layout needs an `arm_column` holding one constant label.
+
+**Revision 17 (2026-11-10, the lead: M4-7's build split and ADR-0013; L-86).**
+- **§11's M4-7 is built as three sub-packages with disjoint files.** **M4-7a ingest:** `engine/ingest.py`,
+  `tests/engine/test_ingest.py`; §3.4 with Revision 8, `register(cas, disk_floor_bytes=…)`; §11.2's M4-7 items except
+  `kind_for` and the planted-PII flow. **M4-7b intake and revisions:** `agents/intake.py`, `agents/charters/intake.md`,
+  `engine/plan_program.py` (`PlanSnapshot.proposal`), `engine/plan_reviser.py`, `engine/gates.py` (the ETA lines),
+  `tests/agents/test_intake_t1.py`, `tests/engine/test_plan_reviser.py`; §3.1, §3.2, §3.3, §3.5 on `FakeSubstrate` and
+  pure functions. `input_name` and `kind_for` are pure functions in `agents/intake.py`, and `kind_for`'s mapping of
+  `DROP_MEDIA_TYPES` is tested there. **M4-7w wiring**, after both, with the security review: `engine/orchestrator.py`,
+  `tests/engine/test_t1_flow.py`; `production_deps`, `serve()`'s registrations (publisher, ingest, reviser, effects),
+  every `pg` item of the M4-7 rows and the planted-PII flows. Then M4-7l, M4-7r and M4-10 as frozen.
+- **Tests and draft cookbooks.** §3.1 lists only `stable` cookbooks and the shipped T1 ones are `draft` until B9's
+  commit, so a test that needs a stable T1 cookbook builds its catalogue from fixtures or from a copy with the status set.
+- **`null_value_required` is not M4-7's:** B-61 (Revision 16).
+- **ADR-0013 is accepted:** the unpaired `skew_severe` becomes `|G1_w| > 2`, the pooled within-arm skewness, invariant to
+  an additive shift of any arm. Package **M4-7s**, after M4-7c's commit, owns the change the ADR's Consequences list:
+  `images/ds-py/dsa_kernel/design.py` and `profile.py` (`__version__` 1.1.0), `tests/services/test_profiler.py`, two
+  goldens, and the `within-arm skew` wording in SKILL §1, the cookbook, the check and the statistics desk. D18's and §7's
+  text change in the revision that lands it; until then they stand. The lead rebuilds and re-pins `ds-py` before the
+  live table.

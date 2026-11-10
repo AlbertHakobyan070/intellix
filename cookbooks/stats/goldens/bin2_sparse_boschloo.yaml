@@ -1,0 +1,39 @@
+# 0/10 against 4/10 (smallest expected count 2): Fisher p = 0.087 sits beside a Newcombe interval 0.04 to 0.69 that excludes 0. The sparse row
+# uses Boschloo's unconditional test, which agrees with the interval here and is uniformly more powerful than Fisher's.
+golden: stats.hypothesis_test/bin2_sparse_boschloo
+cookbook: stats.hypothesis_test
+version_min: 1.2.0
+mode: hermetic
+params: {paired: false, layout: long, outcome_type: binary, arm_column: arm, outcome_column: y, outcome_name: y}
+inputs:
+  data:
+    csv: |
+      arm,y
+      a,0
+      a,0
+      a,0
+      a,0
+      a,0
+      a,0
+      a,0
+      a,0
+      a,0
+      a,0
+      b,1
+      b,1
+      b,1
+      b,1
+      b,0
+      b,0
+      b,0
+      b,0
+      b,0
+      b,0
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+  method_choices: {select: {rule_id: bin2_sparse, "out.test": boschloo_exact, "out.fallback": none}}
+  must_not: [{method_used: fisher_exact}]
+  deliverables: [report]
+budget_max: {usd: 0.25, wall_s: 300}

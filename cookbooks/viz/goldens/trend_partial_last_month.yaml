@@ -1,0 +1,33 @@
+# Trap: weekly Monday rows end on 2025-12-15 (verified: viz_checks.partial_periods gives [2025-12]), so December holds half a month: its sum plots as a fall. a correct executor lists 2025-12 in
+# partial_periods and names it in report.md; a result.json with [] fails (unit test test_partial_last_month_must_be_listed_and_named_in_the_report).
+golden: viz.chart/trend_partial_last_month
+cookbook: viz.chart
+version_min: 1.0.3
+mode: hermetic
+params: {question_kind: trend, x_column: day, y_column: sales, agg: sum, time_grain: month, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      day,sales
+      2025-10-06,10
+      2025-10-13,10
+      2025-10-20,10
+      2025-10-27,10
+      2025-11-03,10
+      2025-11-10,10
+      2025-11-17,10
+      2025-11-24,10
+      2025-12-01,10
+      2025-12-08,10
+      2025-12-15,10
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.partial_periods_marked: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, tie: false}
+  truth: {n_points: 3, y_min: 30, y_max: 40, y_last: 30, tolerance: {n_points: 0, y_min: 0, y_max: 0, y_last: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

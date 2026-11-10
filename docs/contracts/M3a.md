@@ -562,14 +562,14 @@ class Catalogue:
     packs: Mapping[str, LoadedPack]              # by pack id
     tables: Mapping[str, DecisionTable]          # by key
     checks: Mapping[str, CheckInfo]              # by check id, over every loaded pack
-    schema_ids: frozenset[str]                   # contracts/*.json whose stem is a SCHEMA_ID, plus every pack's schema_ids
+    schema_ids: frozenset[str]                   # contracts/*.json and contracts/schemas/*.json whose stem is a SCHEMA_ID, plus every pack's schema_ids
     issues: tuple[ContentIssue, ...]             # everything that did not load, sorted
 
 def load_catalogue(root: Path) -> Catalogue: ...
 ```
 
 `load_catalogue` reads `root/cookbooks/<area>/*.md` (not `goldens/`), every `root/skills/<pack>/` except `_shared`,
-and the top level of `root/contracts/`. It visits areas, files and pack directories in sorted code-point order. If
+and `root/contracts/` (its top level and its `schemas/` directory, where the pydantic-generated schemas live). It visits areas, files and pack directories in sorted code-point order. If
 `root/cookbooks`, `root/skills` or `root/contracts` is not a directory, it raises `ContentError` (L005).
 
 A cookbook with issues is left out and its issues are kept. A pack with any issue is left out whole, with its tables,

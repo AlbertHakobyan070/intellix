@@ -1,0 +1,25 @@
+# A pie of 'revenue by region' with four regions is kept (rule pie_ok): 2 to 5 slices of one whole.
+golden: viz.chart/pie_four_slices
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: composition, x_column: region, y_column: revenue, agg: sum, requested_chart: pie, category_count: 4}
+inputs:
+  dataset:
+    csv: |
+      region,revenue
+      north,400
+      south,300
+      east,200
+      west,100
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.composition_nonnegative: pass, viz.marks_readable: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: pie_ok, out.chart: pie, out.order: value_desc, out.override_reason: none, tie: false}
+  truth: {n_points: 4, y_first: 400, y_last: 100, y_max: 400, y_min: 100, order_violations: 0, tolerance: {n_points: 0, y_first: 0, y_last: 0, y_max: 0, y_min: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

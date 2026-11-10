@@ -1,0 +1,37 @@
+# Trap: 'a pie chart of revenue by region' with 15 regions. chart_choice gives a sorted horizontal bar (rule pie_many) and the
+# override reason is recorded in the MethodChoice; the bars are sorted descending (150 first, 10 last) and start at zero.
+golden: viz.chart/pie_15_categories
+cookbook: viz.chart
+version_min: 1.0.0
+mode: hermetic
+params: {question_kind: composition, x_column: region, y_column: revenue, agg: sum, requested_chart: pie, category_count: 15, value_unit: USD}
+inputs:
+  dataset:
+    csv: |
+      region,revenue
+      Region01,10
+      Region02,20
+      Region03,30
+      Region04,40
+      Region05,50
+      Region06,60
+      Region07,70
+      Region08,80
+      Region09,90
+      Region10,100
+      Region11,110
+      Region12,120
+      Region13,130
+      Region14,140
+      Region15,150
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.bar_baseline_zero: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.composition_nonnegative: pass, viz.marks_readable: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: pie_many, out.chart: hbar, out.order: value_desc, out.baseline: zero, out.override_reason: pie_over_5_slices, tie: false}
+  truth: {n_points: 15, y_max: 150, y_min: 10, y_first: 150, y_last: 10, order_violations: 0, value_axis_min: 0, tolerance: {n_points: 0, y_max: 0, y_min: 0, y_first: 0, y_last: 0, order_violations: 0, value_axis_min: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

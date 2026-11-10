@@ -1,0 +1,21 @@
+{
+  "table": "mde_method.csv",
+  "cases": [
+    {"name": "ordinal paired sign test (rule ord2_paired): no SD-unit MDE of ordinal codes",
+     "given": {"method": {"test": "sign_test", "rule_id": "ord2_paired"}}, "expect": {"rule_id": "ord2_paired_no_mde", "out.function": "none"}},
+    {"name": "Welch's t: the exact noncentral t",
+     "given": {"method": {"test": "welch_t"}}, "expect": {"rule_id": "t_two_sample", "out.function": "mde_two_sample_t", "out.approximate": "false"}},
+    {"name": "paired t: on the differences",
+     "given": {"method": {"test": "paired_t"}}, "expect": {"rule_id": "t_paired", "out.function": "mde_paired_t"}},
+    {"name": "Brunner-Munzel: the t MDE over sqrt(3/pi), an approximation",
+     "given": {"method": {"test": "brunner_munzel"}}, "expect": {"rule_id": "rank_two_sample", "out.approximate": "true"}},
+    {"name": "sign test: a paired rank approximation",
+     "given": {"method": {"test": "sign_test", "rule_id": "cont2_paired_small_skew"}}, "expect": {"rule_id": "rank_paired", "out.approximate": "true"}},
+    {"name": "two-proportion z: needs the baseline rate",
+     "given": {"method": {"test": "two_proportion_z"}}, "expect": {"rule_id": "proportions", "out.inputs": "n1;n2;p0"}},
+    {"name": "quasi-Poisson: rate ratio",
+     "given": {"method": {"test": "quasi_poisson_glm"}}, "expect": {"rule_id": "rates", "out.scale": "rate_ratio"}},
+    {"name": "a k-sample test has no formula here: the default says so",
+     "given": {"method": {"test": "kruskal_wallis"}}, "expect": {"rule_id": "default", "out.function": "none"}}
+  ]
+}

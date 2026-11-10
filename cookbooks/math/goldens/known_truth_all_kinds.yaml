@@ -1,0 +1,16 @@
+golden: math.derive_verify/known_truth_all_kinds
+cookbook: math.derive_verify
+version_min: 1.0.0
+mode: hermetic
+params:
+  claims: [{id: k1, kind: derivative, expr: "x**2*sin(x)", claimed: "2*x*sin(x) + x**2*cos(x)", domain: {x: [-3, 3]}}, {id: k2, kind: antiderivative, integrand: "2*x*exp(x**2)", claimed: "exp(x**2)", domain: {x: [-1, 1]}}, {id: k3, kind: definite_integral, integrand: "x**2", lower: "0", upper: "3", claimed: "9"}, {id: k4, kind: limit, expr: "sin(x)/x", point: "0", claimed: "1"}, {id: k5, kind: series, expr: "exp(x)", point: "0", order: 4, claimed: "1 + x + x**2/2 + x**3/6"}, {id: k6, kind: ode, equation: "diff(y(x), x, 2) + y(x)", claimed: "C1*sin(x) + C2*cos(x)", function: y}, {id: k7, kind: identity, lhs: "sin(x)**2 + cos(x)**2", rhs: "1"}, {id: k8, kind: inequality, lhs: "x**2 + 1", op: ">", rhs: "0", domain: {x: [-3, 3]}}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 8, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)\bk\d[^\n]*verdict:\s*(refuted|unverifiable|inconclusive)'}]
+budget_max: {usd: 0.30, wall_s: 420}

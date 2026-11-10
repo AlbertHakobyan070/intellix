@@ -1,0 +1,104 @@
+# Trap: a zero-inflated variable (70 zeros, then 1 to 10; n = 80, IQR 0). numpy's bins='fd' draws one bin; the pack computes the
+# bin count first (Sturges fallback: ceil(log2 80 + 1) = 8 bins), records bins_rule sturges_iqr0 (a text value, so not a truth key:
+# the report must name it) and names it in the report. The bins must cover all 80 values (viz.histogram_matches_source).
+# Before this revision the data was 60 zeros + 1..20, whose IQR is 0.25 and whose fd rule gave 173 bins (capped), not 8.
+golden: viz.chart/distribution_zero_inflated
+cookbook: viz.chart
+version_min: 1.0.1
+mode: hermetic
+params: {question_kind: distribution, x_column: value, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      value
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      1
+      2
+      3
+      4
+      5
+      6
+      7
+      8
+      9
+      10
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.bar_baseline_zero: pass, viz.histogram_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: distribution, out.chart: histogram, out.order: bins_fd, out.baseline: zero, tie: false}
+  truth: {n_bins: 8, bin_count_total: 80, value_axis_min: 0, tolerance: {n_bins: 0, bin_count_total: 0, value_axis_min: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

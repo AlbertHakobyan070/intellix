@@ -1,0 +1,16 @@
+golden: math.derive_verify/trap_never_raises
+cookbook: math.derive_verify
+version_min: 1.1.0
+mode: hermetic
+params:
+  claims: [{"id": "o1", "kind": "ode", "equation": "diff(y(x),x) - y(x)", "claimed": "y(x)", "function": "y"}, {"id": "s1", "kind": "series", "expr": "1/(1+x)", "point": "oo", "order": 3, "claimed": "1/x - 1/x**2"}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 0, n_refuted: 0, n_unverifiable: 2, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)[os]1[^\n]*verdict:\s*verified'}]
+budget_max: {usd: 0.30, wall_s: 420}

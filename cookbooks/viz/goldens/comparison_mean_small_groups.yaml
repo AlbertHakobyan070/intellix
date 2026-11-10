@@ -1,0 +1,54 @@
+# Trap: a comparison by MEAN where two categories hold a single row (G, H at 160 and 200) and six hold five. The single rows top the
+# ranking; a correct report.md states the smallest group (n = 1); one that does not fails viz.limitations_present (unit test test_a_mean_chart_states_its_smallest_group; Weissgerber et al. 2015).
+golden: viz.chart/comparison_mean_small_groups
+cookbook: viz.chart
+version_min: 1.0.3
+mode: hermetic
+params: {question_kind: comparison, x_column: segment, y_column: amount, agg: mean, requested_chart: none, value_unit: USD}
+inputs:
+  dataset:
+    csv: |
+      segment,amount
+      A,97
+      A,105
+      A,98
+      A,97
+      A,91
+      B,98
+      B,111
+      B,104
+      B,110
+      B,102
+      C,104
+      C,102
+      C,83
+      C,109
+      C,105
+      D,105
+      D,83
+      D,83
+      D,91
+      D,95
+      E,103
+      E,100
+      E,105
+      E,94
+      E,103
+      F,104
+      F,93
+      F,117
+      F,106
+      F,112
+      G,160
+      H,200
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.marks_readable: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: comparison, out.chart: hbar, out.order: value_desc, out.baseline: zero, tie: false}
+  truth: {n_points: 8, y_max: 200, tolerance: {n_points: 0, y_max: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

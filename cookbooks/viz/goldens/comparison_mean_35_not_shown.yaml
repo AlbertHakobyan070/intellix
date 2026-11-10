@@ -1,0 +1,57 @@
+# Trap: a comparison of 35 customers by MEAN. An Other bucket cannot pool means, so the top 29 are drawn and one last row
+# 'Not shown (6 categories)' with an empty value and n_rows 6 closes the file; the limitations say six categories are not shown.
+golden: viz.chart/comparison_mean_35_not_shown
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: comparison, x_column: customer_id, y_column: amount, agg: mean, requested_chart: none, value_unit: USD}
+inputs:
+  dataset:
+    csv: |
+      customer_id,amount
+      C01,10
+      C02,20
+      C03,30
+      C04,40
+      C05,50
+      C06,60
+      C07,70
+      C08,80
+      C09,90
+      C10,100
+      C11,110
+      C12,120
+      C13,130
+      C14,140
+      C15,150
+      C16,160
+      C17,170
+      C18,180
+      C19,190
+      C20,200
+      C21,210
+      C22,220
+      C23,230
+      C24,240
+      C25,250
+      C26,260
+      C27,270
+      C28,280
+      C29,290
+      C30,300
+      C31,310
+      C32,320
+      C33,330
+      C34,340
+      C35,350
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.bar_baseline_zero: pass, viz.marks_readable: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: comparison, out.chart: hbar, out.order: value_desc, out.baseline: zero, tie: false}
+  truth: {n_points: 30, y_first: 350, y_min: 70, y_max: 350, value_axis_min: 0, order_violations: 0, tolerance: {n_points: 0, y_first: 0, y_min: 0, y_max: 0, value_axis_min: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

@@ -1,0 +1,6 @@
+{
+  "$id": "art-contract:tabular.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "tabular.v1: a registered tabular dataset (the artifact descriptor; rows are never inlined)",
+  "type": "object"
+}

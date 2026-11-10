@@ -92,6 +92,11 @@ def g1_or_none(values: Any) -> float | None:
 
 
 def _skew_severe(values: Any) -> bool | None:
+    """None below 5 values: for n <= 4 the sample skewness is bounded by (n - 2)/sqrt(n - 1) (Dalen 1987), so |G1| > 2 is
+    unreachable and a False would read "not skewed" where the gate cannot see; the table's skew_severe cells then fail to match
+    and the method_inputs_missing banner names the gap."""
+    if np.asarray(values).size < 5:
+        return None
     g = g1_or_none(values)
     return None if g is None else abs(g) > _SKEW_CUT
 

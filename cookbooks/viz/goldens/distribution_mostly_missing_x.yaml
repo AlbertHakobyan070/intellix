@@ -1,0 +1,63 @@
+# Trap: 40 rows, but x is missing in 15, so 25 values (under 30). The table sees profile.n_rows 40 and chooses a histogram; the pack
+# recounts the finite x from the dataset and requires a strip (viz.chart_matches_choice passes with the deviation
+# strip_below_30_nonmissing), n_excluded is 15, not 0, and a limitations bullet must name the deviation (viz.limitations_present).
+golden: viz.chart/distribution_mostly_missing_x
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: distribution, x_column: value, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      id,value
+      0,1
+      1,2
+      2,3
+      3,4
+      4,5
+      5,6
+      6,7
+      7,8
+      8,9
+      9,10
+      10,11
+      11,12
+      12,13
+      13,14
+      14,15
+      15,16
+      16,17
+      17,18
+      18,19
+      19,20
+      20,21
+      21,22
+      22,23
+      23,24
+      24,25
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.histogram_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: distribution, out.chart: histogram, out.order: bins_fd, tie: false}
+  truth: {n_points: 25, n_excluded: 15, y_min: 1, y_max: 25, tolerance: {n_points: 0, n_excluded: 0, y_min: 0, y_max: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

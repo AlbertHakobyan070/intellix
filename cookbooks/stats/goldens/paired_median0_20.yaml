@@ -1,0 +1,17 @@
+# Differences with median 0 and a skewed tail: the sign test, never the signed-rank test (it assumes symmetric differences).
+golden: stats.hypothesis_test/paired_median0_20
+cookbook: stats.hypothesis_test
+version_min: 1.0.0
+mode: hermetic
+params: {paired: true, layout: wide, outcome_type: continuous, value_columns: [A, B], outcome_name: response}
+inputs:
+  data: {path: tests/fixtures/stats/paired_median0_20.csv}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+  method_choices: {select: {rule_id: cont2_paired_small_skew, "out.test": sign_test}}
+  must_not: [{method_used: wilcoxon_signed_rank}]
+  checks: {stat.effect_ci_present: pass, stat.method_matches_choice: pass, stat.assumptions_logged: pass, stat.power_reported: pass}
+  deliverables: [report]
+budget_max: {usd: 0.25, wall_s: 300}

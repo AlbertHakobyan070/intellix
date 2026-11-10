@@ -1,0 +1,16 @@
+golden: math.derive_verify/trap_limit_series_param_domain
+cookbook: math.derive_verify
+version_min: 1.2.0
+mode: hermetic
+params:
+  claims: [{"id": "L1", "kind": "limit", "expr": "exp(-a*x)", "point": "oo", "direction": "both", "claimed": "oo", "domain": {"a": [-2, -1]}}, {"id": "L2", "kind": "limit", "expr": "x**a", "point": "oo", "claimed": "0", "domain": {"a": [-2, -1]}}, {"id": "S2", "kind": "series", "expr": "exp(Abs(a)*x)", "point": "0", "order": 2, "claimed": "1 - a*x", "domain": {"a": [-2, -1]}}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 3, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)(L1|L2|S2)[^\n]*verdict:\s*refuted'}]
+budget_max: {usd: 0.30, wall_s: 420}

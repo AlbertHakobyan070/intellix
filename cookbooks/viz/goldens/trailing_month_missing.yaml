@@ -1,0 +1,33 @@
+# Trap: sales for 2025 end in November, and the owner's range is the whole year. December is a visible gap row (12 marks, 1 gap
+# row, value null), never a series that simply ends in November; the report says December has no data.
+golden: viz.chart/trailing_month_missing
+cookbook: viz.chart
+version_min: 1.0.1
+mode: hermetic
+params: {question_kind: trend, x_column: month, y_column: sales, agg: sum, time_grain: month, requested_chart: none, period_start: "2025-01-01", period_end: "2025-12-31"}
+inputs:
+  dataset:
+    csv: |
+      month,sales
+      2025-01,100
+      2025-02,200
+      2025-03,300
+      2025-04,400
+      2025-05,500
+      2025-06,600
+      2025-07,700
+      2025-08,800
+      2025-09,900
+      2025-10,1000
+      2025-11,1100
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, tie: false}
+  truth: {n_points: 12, gap_rows: 1, y_min: 100, y_max: 1100, y_first: 100, order_violations: 0, tolerance: {n_points: 0, gap_rows: 0, y_min: 0, y_max: 0, y_first: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

@@ -11,21 +11,39 @@ stat.srm:
   on_fail_default: gate
   blocking_default: true
   citation: "Fabijan et al. 2019; Kohavi, Tang & Xu 2020 ch. 21"
-stat.two_sample.welch_t:
+stat.two_sample_welch_t:
   entry: two_sample:welch_t
   binds: {x: "$artifact.analysis_input.x", y: "$artifact.analysis_input.y"}
   args: {alpha: 0.05, alternative: two-sided}
   on_fail_default: retry
   kind: estimator                                        # produces the result; status pass/warn/error
-stat.two_sample.two_proportions:
+stat.two_sample_two_proportions:
   entry: two_sample:two_proportions
   binds: {x1: "$artifact.analysis_input.x1", n1: "$artifact.analysis_input.n1", x2: "$artifact.analysis_input.x2", n2: "$artifact.analysis_input.n2"}
   args: {alpha: 0.05, alternative: two-sided}
   on_fail_default: retry
   kind: estimator
-stat.two_sample.mann_whitney_cliffs:
+stat.two_sample_mann_whitney_cliffs:
   entry: two_sample:mann_whitney_cliffs
   binds: {x: "$artifact.analysis_input.x", y: "$artifact.analysis_input.y"}
   args: {alpha: 0.05, alternative: two-sided, n_boot: 2000, seed: "$run.seed"}
   on_fail_default: retry
   kind: estimator
+stat.effect_ci_present:
+  entry: hypothesis_checks:effect_ci_present
+  binds: {result: "$artifact.result", choice: "$args.choice", alpha: "$args.alpha", null_value: "$args.null_value"}   # choice: $steps.select.method; alpha: $params.alpha; null_value: $params.null_value
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Wasserstein & Lazar 2016; Cumming 2014; Phipson & Smyth 2010"
+stat.method_matches_choice:
+  entry: hypothesis_checks:method_matches_choice
+  binds: {result: "$artifact.result", choice: "$args.choice", null_value: "$args.null_value"}   # choice: $steps.select.method; null_value: $params.null_value
+  on_fail_default: retry
+  blocking_default: true
+  citation: "M4b section 6.4; Zimmerman 2004; Rasch, Kubinger & Moder 2011"
+stat.assumptions_logged:
+  entry: hypothesis_checks:assumptions_logged
+  binds: {report: "$artifact.report", result: "$artifact.result", unit_column: "$args.unit_column", choice: "$args.choice"}   # unit_column: $params.unit_column; choice: $steps.select.method
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Wasserstein & Lazar 2016; Kish 1965"

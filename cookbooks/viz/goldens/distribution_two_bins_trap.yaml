@@ -1,0 +1,53 @@
+# Trap: 25 zeros and 1 to 5 (n = 30, IQR 0). The bin rule gives ceil(log2 30 + 1) = 6 sturges_iqr0 bins; a correct executor draws the 6 equal-width
+# bins; 2 bins, or unequal edges, hide the shape and fail viz.histogram_matches_source (unit tests test_histogram_bin_rule_is_enforced,
+# test_histogram_edges_must_be_equal_width).
+golden: viz.chart/distribution_two_bins_trap
+cookbook: viz.chart
+version_min: 1.0.3
+mode: hermetic
+params: {question_kind: distribution, x_column: value, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      value
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      0
+      1
+      2
+      3
+      4
+      5
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.bar_baseline_zero: pass, viz.histogram_matches_source: pass, viz.result_matches_chart_data: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: distribution, out.chart: histogram, out.order: bins_fd, out.baseline: zero, tie: false}
+  truth: {n_bins: 6, bin_count_total: 30, value_axis_min: 0, tolerance: {n_bins: 0, bin_count_total: 0, value_axis_min: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

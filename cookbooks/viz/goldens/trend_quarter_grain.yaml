@@ -1,0 +1,24 @@
+# A quarterly trend: 2024Q4 to 2025Q3 with 2025Q1 absent: a gap row, labels like 2025Q1.
+golden: viz.chart/trend_quarter_grain
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: trend, x_column: day, y_column: revenue, agg: sum, time_grain: quarter, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      day,revenue
+      2024-11-15,100
+      2025-05-10,300
+      2025-08-20,400
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, tie: false}
+  truth: {n_points: 4, gap_rows: 1, y_min: 100, y_max: 400, order_violations: 0, tolerance: {n_points: 0, gap_rows: 0, y_min: 0, y_max: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

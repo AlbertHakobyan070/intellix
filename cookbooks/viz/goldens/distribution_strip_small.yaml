@@ -1,0 +1,33 @@
+# Twelve values (under 30): individual points on a strip, never a histogram; no value is dropped (sum of n_rows 12, n_excluded 0).
+golden: viz.chart/distribution_strip_small
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: distribution, x_column: value, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      value
+      3
+      7
+      7
+      8
+      9
+      12
+      12
+      13
+      15
+      21
+      22
+      40
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.histogram_matches_source: pass, viz.bar_baseline_zero: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: distribution_small, out.chart: strip, out.order: value_asc, tie: false}
+  truth: {n_points: 12, y_min: 3, y_max: 40, order_violations: 0, tolerance: {n_points: 0, y_min: 0, y_max: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

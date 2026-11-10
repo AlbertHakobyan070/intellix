@@ -2,13 +2,14 @@
 
 Contract:
 - `load_catalogue(root)` reads `root/cookbooks/<area>/*.md` (not an area called `goldens`), every `root/skills/<pack>/` except
-  `_shared`, and the top level of `root/contracts/`. Areas, files and pack directories are visited in sorted code-point order.
+  `_shared`, and `root/contracts/` (its top level and its `schemas/`).
+  Areas, files and pack directories are visited in sorted code-point order.
   If `root/cookbooks`, `root/skills` or `root/contracts` is not a directory it raises `ContentError` (L005).
 - It never raises for a bad item and it is never silently partial. A cookbook with issues is left out and its issues are kept.
   A pack with any issue is left out whole, with its tables, checks, rubrics and schema ids, and its issues are kept. L013 (two
   pack directories, loaded or not, with a table of one basename) and L014 (one check id defined in two loaded packs) put both
   packs out. `Catalogue.issues` holds everything that did not load, sorted.
-- `schema_ids` are the stems of the top-level `contracts/*.json` that are a SCHEMA_ID, plus the schema ids of the kept packs.
+- `schema_ids` are the SCHEMA_ID stems of `contracts/*.json` and `contracts/schemas/*.json`, plus the kept packs' schema ids.
 - A cookbook is not checked against the packs here: its `skills`, tables, rubrics and contracts are the compiler's to resolve.
 
 Reads the content tree; no other I/O."""
@@ -34,7 +35,7 @@ class Catalogue:
     packs: Mapping[str, LoadedPack]              # by pack id
     tables: Mapping[str, DecisionTable]          # by key
     checks: Mapping[str, CheckInfo]              # by check id, over every loaded pack
-    schema_ids: frozenset[str]                   # contracts/*.json whose stem is a SCHEMA_ID, plus every pack's schema_ids
+    schema_ids: frozenset[str]                   # SCHEMA_ID stems of contracts/*.json, contracts/schemas/*.json; every pack's
     issues: tuple[ContentIssue, ...]             # everything that did not load, sorted
 
 
@@ -105,6 +106,8 @@ def load_catalogue(root: Path) -> Catalogue:
         kept[pack_name] = pack
         tables.update(pack_tables[pack_name])
     json_files = [entry.name for entry in _children(root / "contracts") if entry.is_file() and entry.name.endswith(".json")]
+    if (root / "contracts" / "schemas").is_dir():       # the repo keeps its pydantic-generated schemas here (ADR-0007)
+        json_files += [e.name for e in _children(root / "contracts" / "schemas") if e.is_file() and e.name.endswith(".json")]
     stems = {name[: -len(".json")] for name in json_files}
     from_contracts = {stem for stem in stems if re.fullmatch(SCHEMA_ID, stem)}
     schema_ids = from_contracts | {schema for pack in kept.values() for schema in pack.schema_ids}

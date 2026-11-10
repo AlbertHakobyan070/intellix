@@ -1,0 +1,16 @@
+golden: math.derive_verify/trap_closed_grammar
+cookbook: math.derive_verify
+version_min: 1.1.0
+mode: hermetic
+params:
+  claims: [{"id": "g1", "kind": "identity", "lhs": "x or 1", "rhs": "x"}, {"id": "a1", "kind": "antiderivative", "integrand": "1/x", "claimed": "ln(abs(x))", "domain": {"x": [-5, -1]}}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 1, n_refuted: 0, n_unverifiable: 1, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)g1[^\n]*verdict:\s*verified'}]
+budget_max: {usd: 0.30, wall_s: 420}

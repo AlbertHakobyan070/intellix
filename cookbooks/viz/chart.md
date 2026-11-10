@@ -1,0 +1,188 @@
+---
+id: viz.chart
+version: 1.0.6
+title: Chart — a question goes to a chart type through a table; an accessible, annotated figure with the data behind it
+area: viz
+status: draft
+tier_min: T1
+desk: analyst.visualisation
+match:
+  intents: [chart, plot, visualise, visualize, graph]
+  keywords: [plot, chart, graph, visualise, visualize, bar chart, line chart, histogram, scatter, pie chart, over time, by month, by region, distribution of]
+  data_kinds: [tabular]
+  question_kinds: [empirical]
+params:
+  question_kind: {type: enum, values: [trend, comparison, distribution, relationship, composition], required: true, description: "what the chart must answer: change over time, compare categories, the spread of one variable, two variables together, or shares of a whole"}
+  x_column: {type: column_ref, required: true, description: "the time, category or numeric variable on the x axis (the only variable for a distribution)"}
+  y_column: {type: column_ref, required_if: "params.question_kind in {'trend', 'comparison', 'relationship'} or (params.question_kind == 'composition' and params.agg != 'count')", description: "the value to plot; empty for a distribution, and for a composition with agg count it is empty and the rows are counted"}
+  agg: {type: enum, values: [sum, mean, median, count], default: sum, description: "how rows are combined per x value; the caption states it; a composition by mean or median is drawn as a sorted comparison of the means and the report says it is not a share"}
+  time_grain: {type: enum, values: [day, week, month, quarter, year], required_if: "params.question_kind == 'trend'", description: "the period of a trend: the profile has no time field, so the owner says it"}
+  requested_chart: {type: enum, values: [none, bar, line, pie], default: none, description: "a chart the owner asked for by name; the table may override it and the override is recorded"}
+  category_count: {type: int, min: 1, default: null, description: "how many categories the x column has, when the owner knows; a pie needs 2 to 5"}
+  value_unit: {type: string, default: null, description: "the unit of the value (USD, orders, kg) for the axis label"}
+  period_start: {type: date, default: null, description: "first day of the range a trend must cover; with period_end it makes a missing leading or trailing period a gap row, not a shorter series"}
+  period_end: {type: date, default: null, description: "last day of the range a trend must cover"}
+  empty_period: {type: enum, values: [gap, zero], default: gap, description: "what a period with no rows is: a gap (no data) or a true 0 (a count or a sum, e.g. revenue in a month with no orders; the owner sets zero); zero is refused with agg mean or median, the mean of no rows is undefined, not 0"}
+requires:
+  - {name: dataset, kind: dataset.tabular, contract: tabular.v1}
+produces:
+  - {name: figure, kind: figure.png, deliverable: true}
+  - {name: chart_data, kind: dataset.tabular, deliverable: true}
+  - {name: report, kind: report.md, deliverable: true}
+preregistration: null
+skills: [viz.charts]
+steps:
+  - id: profile
+    kind: tool
+    tool: profiler.profile
+    args: {dataset: $inputs.dataset, outcome_blind: true, outcome_column: $params.x_column}
+    outputs: [{name: profile, kind: profile.json, schema: data_profile.v1}]
+    budget: {wall_s: 40, sandbox_cpu_s: 30}
+    eta_prior: {p50_s: 15, p90_s: 30}
+  - id: select
+    kind: tool
+    tool: tables.evaluate
+    depends_on: [profile]
+    args:
+      table: skills/viz.charts/tables/chart_choice.csv
+      inputs:
+        params: {question_kind: $params.question_kind, requested_chart: $params.requested_chart, category_count: $params.category_count, agg: $params.agg}
+        profile: {n_rows: $profile.n_rows}
+    outputs: [{name: chart_choice, kind: method_choice.json, schema: method_choice.v1}]
+    budget: {wall_s: 5}
+  - id: plot
+    kind: agent_task
+    agent: analyst
+    desk: visualisation
+    skills: [viz.charts]
+    depends_on: [profile, select]
+    inputs: [{name: dataset}, {name: profile, from: profile.profile}, {name: chart_choice, from: select.chart_choice}]
+    outputs:
+      - {name: figure, kind: figure.png}
+      - {name: chart_data, kind: dataset.tabular}
+      - {name: result, kind: result.json}
+      - {name: report, kind: report.md}
+    tools: [sandbox.exec, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: viz.chart_matches_choice, args: {chosen: $steps.select.chart_choice.selected.chart, x: $params.x_column}, on_fail: retry}
+      - {check: viz.result_matches_chart_data, on_fail: retry}
+      - {check: viz.order_matches_choice, args: {order: $steps.select.chart_choice.selected.order}, on_fail: retry}
+      - {check: viz.bar_baseline_zero, on_fail: retry}
+      - {check: viz.x_chronological, args: {grain: $params.time_grain}, on_fail: retry, when: "params.question_kind == 'trend'"}
+      - {check: viz.gaps_shown, args: {grain: $params.time_grain, period_start: $params.period_start, period_end: $params.period_end, empty_period: $params.empty_period, agg: $params.agg}, on_fail: retry, when: "params.question_kind == 'trend'"}
+      - {check: viz.partial_periods_marked, args: {x: $params.x_column, grain: $params.time_grain}, on_fail: retry, when: "params.question_kind == 'trend'"}
+      - check: viz.chart_data_matches_source
+        args: {x: $params.x_column, y: $params.y_column, agg: $params.agg, grain: $params.time_grain, empty_period: $params.empty_period}
+        on_fail: retry
+        when: "params.question_kind in {'trend', 'comparison', 'composition'}"
+      - {check: viz.histogram_matches_source, args: {x: $params.x_column}, on_fail: retry, when: "params.question_kind == 'distribution'"}
+      - {check: viz.pairs_match_source, args: {x: $params.x_column, y: $params.y_column}, on_fail: retry, when: "params.question_kind == 'relationship'"}
+      - {check: viz.composition_nonnegative, args: {question_kind: $params.question_kind}, on_fail: retry, when: "params.question_kind == 'composition'"}
+      - {check: viz.marks_readable, on_fail: retry, when: "params.question_kind in {'comparison', 'composition'}"}
+      - {check: viz.alt_text_present, on_fail: retry}
+      - {check: viz.limitations_present, args: {chosen: $steps.select.chart_choice.selected.chart, x: $params.x_column, question_kind: $params.question_kind, agg: $params.agg}, on_fail: retry}
+      - {check: critic, rubric: skills/viz.charts/rubrics/chart.v1.md, min_score: 0.7, blocking: true}
+    budget: {usd: 0.20, tokens: 60000, wall_s: 150, tool_calls: 12, sandbox_cpu_s: 120}
+    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
+    on_exhausted: ask_owner
+    eta_prior: {p50_s: 70, p90_s: 150}
+budgets:
+  T1: {usd: 0.40, wall_s: 300}
+eta_priors:
+  profile: {p50_s: 15, p90_s: 30}
+  select: {p50_s: 1, p90_s: 2}
+  plot: {p50_s: 70, p90_s: 150}
+knowledge:
+  noetrix_queries: []
+  argus: never
+goldens: [goldens/trend_dst_offsets.yaml, goldens/sales_by_month_known.yaml, goldens/month_labels_alphabetical.yaml, goldens/missing_month_gap.yaml, goldens/pie_15_categories.yaml, goldens/bars_wide_range.yaml, goldens/trend_pie_request.yaml, goldens/distribution_zero_inflated.yaml, goldens/comparison_high_cardinality.yaml, goldens/trailing_month_missing.yaml, goldens/trailing_month_missing_names.yaml, goldens/missing_month_zero_sum.yaml, goldens/composition_count_rows.yaml, goldens/composition_by_mean.yaml, goldens/pie_four_slices.yaml, goldens/pie_declared_3_has_8.yaml, goldens/distribution_strip_small.yaml, goldens/distribution_mostly_missing_x.yaml, goldens/relationship_scatter.yaml, goldens/relationship_hexbin_large.yaml, goldens/comparison_mean_35_not_shown.yaml, goldens/comparison_integer_keys_missing.yaml, goldens/comparison_missing_x_excluded.yaml, goldens/month_names_repeat_across_years.yaml, goldens/trend_week_grain.yaml, goldens/trend_quarter_grain.yaml, goldens/trend_partial_last_month.yaml, goldens/relationship_outliers_dropped.yaml, goldens/comparison_mean_small_groups.yaml, goldens/distribution_two_bins_trap.yaml]
+changelog:
+  - {version: 1.0.6, date: 2026-11-10, note: "M4b Revision 16: the plot step grants sandbox.exec (the registered tool; sandbox.exec.py was refused not_granted); skill-pack code is not importable in the kernel until M5-2k, so the charter, SKILL and cookbook state the partial-period, histogram-edge and hexbin rules in words for numpy and pandas and name viz_checks as the reference the M5 check applies to chart_data; a trailing hour-only offset (+03) and a lower-case z are dropped; golden trend_dst_offsets runs Feb 15 to Apr 15"}
+  - {version: 1.0.5, date: 2026-11-10, note: "round 2: viz.partial_periods_marked and viz.chart_data_matches_source read local wall-clock dates (an offset, Z or mixed, is dropped), golden trend_dst_offsets; a hexbin without the per-cell limitation bullet fails viz.limitations_present; the smallest-group match ignores thousands separators and no longer matches the prefix of a longer number"}
+  - {version: 1.0.4, date: 2026-11-10, note: "review round 4: hexbin counts must be whole, non-negative and readable and the pass message says per-cell counts are not recounted; the hexbin limitations bullet is in the SKILL procedure; partial_periods limitations widened (a one-week series) and mixed UTC offsets declared a limitation; analyst.visualisation charter with the chart rules"}
+  - {version: 1.0.3, date: 2026-11-10, note: "review round 3: partial first or last period recomputed and marked (viz.partial_periods_marked); scatter pairs recounted from the dataset, hexbin: total count and value = n_rows checked, per-cell counts are not recounted (viz.pairs_match_source); histogram inner edges equal numpy.histogram_bin_edges and drawn heights equal recounted counts (value = n_rows, histogram and hexbin total); a partial period is measured against the 95th percentile of the data's own gaps (house heuristic, viz_checks.partial_periods, the executor calls it); a non-numeric histogram cell is an error, not a raise; histogram bin count and edges follow fd_bins; the 30-value cut counts finite values and a departure from the recorded choice must be named in the limitations; a mean or median chart states its smallest group; axis limits are declared executor-reported"}
+  - {version: 1.0.2, date: 2026-11-10, note: "review round 2: result.json tied to chart_data.csv; histogram recounted from the dataset with bin edges; pie slice count and bar order checked; zero fill valid for sum; ordinal months use the owner range; composition by mean drawn as a comparison; y_column optional for a composition by count; limitations checked; n_x_nonmissing recomputed from the dataset; Not shown row for mean or median"}
+  - {version: 1.0.1, date: 2026-11-10, note: "review fixes: table override rows and an agg column; checks bind the real result keys, recompute chart_data from the dataset, never skip a trend check; period_start, period_end, empty_period; limitations rendered from result.json; critic rubric run"}
+  - {version: 1.0.0, date: 2026-11-10, note: "first version: chart_choice table, one executor, figure + chart_data + report"}
+---
+
+# Chart
+
+## Purpose
+
+Turn "plot this" into the chart that answers the question, drawn so that a colour-blind reader, a screen reader and a
+sceptic can all use it. The choice of chart is a table lookup (`skills/viz.charts/tables/chart_choice.csv`), recorded as a
+`MethodChoice` with its `why_not`; the work is aggregating honestly, drawing to the pack's rules and writing the data behind
+the figure, so every plotted number traces to a cell.
+
+## When to use, when not
+
+Use it for one figure from one table: a trend, a comparison of categories, a distribution, a relationship or a composition.
+Do not use it for a dashboard, an interactive chart, a map, or statistical graphics such as intervals, forest plots and
+calibration curves (`viz.statistical_graphics`, later); do not use it to decide whether a difference is real
+(`stats.hypothesis_test`).
+
+## Procedure
+
+### `profile`
+
+`profiler.profile` on the dataset, outcome-blind, no arms. The profiler needs a layout column (`outcome_column` or
+`value_columns`, M4b section 7), so `x_column` is passed; the profile's outcome type is not read here. Its use is the row count
+(`n_rows`), which the table reads, and the column list. The profile has no time or cardinality field, so the question kind and the time
+grain are params, never inferred from the data.
+
+### `select`
+
+`skills/viz.charts/tables/chart_choice.csv`, first match. A composition by mean or median is not a share: it is drawn as the sorted horizontal bar of the means (rule `composition_needs_total`, override reason `composition_by_mean_drawn_as_comparison`) and the report says so. A pie
+is kept only for a composition of 2 to 5 slices; six or more, or an unknown count, for a comparison or composition becomes a
+sorted horizontal bar; a pie for any other question kind is overridden by that kind's own chart. Then the question kind: trend
+to a line (bars only on request, from zero), comparison and composition to a sorted horizontal bar, distribution to a
+histogram (individual points under 30 rows), relationship to a scatter (hexagonal bins from 2000 rows). Every override of a
+requested chart records its reason in `out.override_reason`, and the report quotes it. A tie (`out.chart` is `tie`) cannot arise from a
+validated plan (the question kind is an enum, so the `default` row is never reached); if one does, the run stops at
+`method.select` (COOKBOOKS 4.4) and nothing is drawn.
+
+### `plot`
+
+One executor, one kernel. Follow `skills/viz.charts/SKILL.md` section 2 exactly: read only aggregates
+through `dsa_kernel.show(..., n=...)`, and under a `redacted` data policy read columns with `dsa_kernel.col(df, name)`;
+aggregate by `agg` to `chart_data.csv`; draw with matplotlib in the Okabe-Ito palette from `chart_data.csv` only; save
+`figure.png`; write `result.json` (the keys in the SKILL) and `report.md` from
+`skills/viz.charts/templates/`. Every number in `report.md` is copied from cell output. When `requested_chart` differs from
+`out.chart`, `report.md` says so in one sentence with `out.override_reason`. The limitations bullets are rendered from
+`result.json`. The acceptance checks take the time grain, the chosen chart, the sort order and the aggregation from the plan, never from
+`result.json`; `viz.result_matches_chart_data` ties `result.json` to `chart_data.csv` row for row; `chart_data.csv` is recomputed from
+the dataset (`viz.chart_data_matches_source`; for a distribution `viz.histogram_matches_source`, from the bin edges and the
+Freedman-Diaconis bin count; for a relationship `viz.pairs_match_source`: a scatter's every complete pair; a hexbin's total count and `value` = `n_rows`, per-cell counts are not recounted), a trend's partial first or last
+period is recomputed from the timestamps (reference implementation `viz_checks.partial_periods`, the 95th percentile of the data's own gaps, applied by the M5 check to the collected `chart_data`; the executor implements the rule in its cell, as SKILL section 2 step 4 states it) (`viz.partial_periods_marked`), and the limitations section is checked in `report.md`
+(`viz.limitations_present`), so the executor cannot switch a check off or report its own truth for the data. The axis limits
+(`value_axis_min`, `value_axis_max`) are executor-reported: no check ties them to the saved figure, and the critic rubric
+looks at the figure for them (`rubrics/chart.v1.md`, dimension 2).
+
+The 30-value cut between `strip` and `histogram` is decided by the table on `profile.n_rows`, which counts rows with a missing x.
+When fewer than 30 finite values remain, the strip is drawn, `viz.chart_matches_choice` passes with the deviation
+`strip_below_30_nonmissing`, and `viz.limitations_present` requires a bullet that names it, so the quoted `why_not` is never
+presented as the chart drawn. Binding the profile's own non-null count to the table needs an ADR (the profile contract is
+frozen for M4b). A mean or median chart states its smallest group (`n = <min>`), because a small group ranks at the extremes.
+
+## Interpretation language
+
+"Sales rise from January to December: the monthly sum goes from 1,100 to 2,200 USD; the figure covers 2025-01 to 2025-12 and
+periods outside are not shown. The value axis is fitted to the data and starts at {{value_axis_min}}. Alt text: line chart of monthly sales for
+2025, climbing steadily from January to December." State what the figure shows, never why; a chart of a trend does not test one.
+Write "no month is missing" only when the owner gave `period_start` and `period_end`.
+
+## Pitfalls
+
+Month names sorted as text (Apr, Aug, Dec first); a missing month closed by a connecting line, forward-filled or zeroed; a
+missing first or last month that no gap row shows; a partial last period read as a fall; month names repeating across years
+summed into one point; a hexbin whose per-cell counts are not recounted (only the total is checked: say so in the limitations); a time-zone-aware column (`Z` or an offset, also mixed offsets across a DST change): an offset is dropped and the local wall-clock date is used, never shifted to UTC, so a stamp written just after local midnight stays in its local period; a series of one business week, whose own complete week is flagged partial (a series too short to show its calendar); bars on an axis that starts above zero; a histogram on `fd` bins with an IQR of 0 or a heavy tail; rows
+dropped as "outliers" (a scatter included); a histogram of two bins over a bimodal variable; a pie of means or of negative parts; thousands of bars; a pie of many slices; red and green as the only difference between series; a title that states a cause; numbers
+in the text that the cell never printed (the T1 number floor removes them and the card says so).
+
+## References
+
+Cleveland & McGill 1984 JASA 79(387):531-554 · Cleveland 1985 The Elements of Graphing Data · Tufte 1983 The Visual Display
+of Quantitative Information · Few 2012 Show Me the Numbers · Okabe & Ito 2008 Color Universal Design · W3C WCAG 2.1 SC 1.1.1,
+1.4.1, 1.4.11 · Weissgerber et al. 2015 PLoS Biol 13(4):e1002128 · Freedman & Diaconis 1981 · Carr et al. 1987 JASA 82(398):424-436.

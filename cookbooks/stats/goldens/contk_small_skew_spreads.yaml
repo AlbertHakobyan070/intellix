@@ -1,0 +1,18 @@
+# 3 groups of 12, equal medians, log-scale sds 1, 1 and 4 (lognormal, skewed). Kruskal-Wallis is liberal for equal medians under unequal
+# spreads (Fagerland & Sandvik 2009): the row's report lists variance_ratio and iqr_by_group, it has no fallback, and a run must carry a
+# limitation line containing 'equal spreads' (stat.assumptions_logged).
+golden: stats.hypothesis_test/contk_small_skew_spreads
+cookbook: stats.hypothesis_test
+version_min: 1.2.0
+mode: hermetic
+params: {paired: false, layout: long, outcome_type: continuous, arm_column: arm, outcome_column: y, outcome_name: y}
+inputs:
+  data: {path: tests/fixtures/stats/contk_spreads.csv}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+  method_choices: {select: {rule_id: contk_small_skew, "out.test": kruskal_wallis, "out.report": "rank_plots;group_sizes;variance_ratio;iqr_by_group", "out.fallback": none}}
+  checks: {stat.assumptions_logged: pass}
+  deliverables: [report]
+budget_max: {usd: 0.25, wall_s: 300}

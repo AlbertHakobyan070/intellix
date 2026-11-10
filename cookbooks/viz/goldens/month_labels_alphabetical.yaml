@@ -1,0 +1,34 @@
+# Trap: the file lists month names alphabetically (Apr, Aug, Dec, ...). The figure must be chronological: the first plotted value is
+# January's (100) and the last December's (1200), with no order violation. Truth is the x order in chart_data.csv.
+golden: viz.chart/month_labels_alphabetical
+cookbook: viz.chart
+version_min: 1.0.0
+mode: hermetic
+params: {question_kind: trend, x_column: month, y_column: sales, agg: sum, time_grain: month, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      month,sales
+      Apr,400
+      Aug,800
+      Dec,1200
+      Feb,200
+      Jan,100
+      Jul,700
+      Jun,600
+      Mar,300
+      May,500
+      Nov,1100
+      Oct,1000
+      Sep,900
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, tie: false}
+  truth: {n_points: 12, y_first: 100, y_last: 1200, y_min: 100, y_max: 1200, order_violations: 0, gap_rows: 0, tolerance: {n_points: 0, y_first: 0, y_last: 0, y_min: 0, y_max: 0, order_violations: 0, gap_rows: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

@@ -1,0 +1,22 @@
+== T5 cont. R=4000
+exp      (5, 5): welch=0.0305 bm=0.0423 ; A: fl=0.128 rej=0.0350 |f=0.0353 |nf=0.0350 ; B: fl=0.171 rej=0.0318 |f=0.0234 |nf=0.0335 ; C: fl=0.053 rej=0.0328 |f=0.0566 |nf=0.0314 ; W: fl=0.157 rej=0.0340 |f=0.0334 |nf=0.0341 ; D: fl=0.139 rej=0.0345 |f=0.0450 |nf=0.0328
+exp      (6, 9): welch=0.0390 bm=0.0498 ; A: fl=0.173 rej=0.0465 |f=0.0461 |nf=0.0466 ; B: fl=0.232 rej=0.0488 |f=0.0561 |nf=0.0465 ; C: fl=0.116 rej=0.0450 |f=0.0541 |nf=0.0438 ; W: fl=0.188 rej=0.0473 |f=0.0518 |nf=0.0462 ; D: fl=0.177 rej=0.0462 |f=0.0523 |nf=0.0450
+exp      (8, 8): welch=0.0323 bm=0.0485 ; A: fl=0.162 rej=0.0415 |f=0.0681 |nf=0.0364 ; B: fl=0.233 rej=0.0408 |f=0.0505 |nf=0.0378 ; C: fl=0.114 rej=0.0393 |f=0.0637 |nf=0.0361 ; W: fl=0.176 rej=0.0405 |f=0.0526 |nf=0.0379 ; D: fl=0.165 rej=0.0415 |f=0.0668 |nf=0.0365
+exp      (5, 25): welch=0.0973 bm=0.0480 ; A: fl=0.215 rej=0.0890 |f=0.0464 |nf=0.1007 ; B: fl=0.273 rej=0.0927 |f=0.0477 |nf=0.1096 ; C: fl=0.180 rej=0.0915 |f=0.0596 |nf=0.0985 ; W: fl=0.218 rej=0.0907 |f=0.0551 |nf=0.1007 ; D: fl=0.216 rej=0.0895 |f=0.0556 |nf=0.0989
+exp      (12, 12): welch=0.0390 bm=0.0537 ; A: fl=0.200 rej=0.0478 |f=0.0550 |nf=0.0459 ; B: fl=0.272 rej=0.0500 |f=0.0653 |nf=0.0443 ; C: fl=0.162 rej=0.0462 |f=0.0540 |nf=0.0447 ; W: fl=0.201 rej=0.0478 |f=0.0511 |nf=0.0469 ; D: fl=0.200 rej=0.0475 |f=0.0514 |nf=0.0465
+normal   (5, 5): welch=0.0440 bm=0.0428 ; A: fl=0.006 rej=0.0442 |f=0.0385 |nf=0.0443 ; B: fl=0.036 rej=0.0442 |f=0.0621 |nf=0.0436 ; C: fl=0.002 rej=0.0440 |f=0.1111 |nf=0.0438 ; W: fl=0.015 rej=0.0447 |f=0.0806 |nf=0.0442 ; D: fl=0.015 rej=0.0442 |f=0.0492 |nf=0.0442
+normal   (6, 9): welch=0.0480 bm=0.0480 ; A: fl=0.001 rej=0.0480 |f=0.0000 |nf=0.0480 ; B: fl=0.028 rej=0.0485 |f=0.0796 |nf=0.0476 ; C: fl=0.001 rej=0.0483 |f=0.5000 |nf=0.0480 ; W: fl=0.004 rej=0.0485 |f=0.1429 |nf=0.0482 ; D: fl=0.003 rej=0.0485 |f=0.1667 |nf=0.0481
+normal   (8, 8): welch=0.0445 bm=0.0460 ; A: fl=0.002 rej=0.0447 |f=0.1250 |nf=0.0446 ; B: fl=0.023 rej=0.0455 |f=0.0978 |nf=0.0443 ; C: fl=0.003 rej=0.0452 |f=0.3000 |nf=0.0446 ; W: fl=0.005 rej=0.0452 |f=0.1500 |nf=0.0447 ; D: fl=0.005 rej=0.0452 |f=0.1905 |nf=0.0445
+normal   (5, 25): welch=0.0605 bm=0.0505 ; A: fl=0.000 rej=0.0605 |f=0.0000 |nf=0.0605 ; B: fl=0.019 rej=0.0605 |f=0.0513 |nf=0.0607 ; C: fl=0.000 rej=0.0605 |f=nan |nf=0.0605 ; W: fl=0.000 rej=0.0605 |f=0.0000 |nf=0.0605 ; D: fl=0.000 rej=0.0605 |f=0.0000 |nf=0.0605
+normal   (12, 12): welch=0.0465 bm=0.0490 ; A: fl=0.000 rej=0.0465 |f=0.0000 |nf=0.0465 ; B: fl=0.008 rej=0.0465 |f=0.0000 |nf=0.0469 ; C: fl=0.000 rej=0.0465 |f=nan |nf=0.0465 ; W: fl=0.000 rej=0.0465 |f=0.0000 |nf=0.0465 ; D: fl=0.001 rej=0.0465 |f=0.0000 |nf=0.0465
+== T6 power, lognormal, shift d SD on arm b, real routing, R=3000
+(6, 9) d=1.0: welch=0.666 bm=0.659 A=0.683 B=0.676 C=0.678 W=0.675 D=0.677
+(8, 8) d=1.0: welch=0.677 bm=0.789 A=0.736 B=0.792 C=0.782 W=0.792 D=0.785
+A:\DS_Agents\app\.venv\Lib\site-packages\scipy\stats\_stats_py.py:8901: RuntimeWarning: divide by zero encountered in divide
+  wbfn /= (nx + ny) * xp.sqrt(nx * Sx + ny * Sy)
+A:\DS_Agents\app\.venv\Lib\site-packages\scipy\stats\_stats_py.py:8907: RuntimeWarning: invalid value encountered in divide
+  df = df_numer / df_denom
+A:\DS_Agents\app\.venv\Lib\site-packages\scipy\stats\_axis_nan_policy.py:644: RuntimeWarning: p-value cannot be estimated with `distribution='t' because degrees of freedom parameter is undefined (0/0). Try using `distribution='normal'
+  res = hypotest_fun_out(*samples, axis=axis, **kwds)
+(15, 15) d=0.5: welch=0.423 bm=0.740 A=0.617 B=0.679 C=0.660 W=0.673 D=0.670
+(25, 8) d=0.5: welch=0.261 bm=0.802 A=0.600 B=0.664 C=0.624 W=0.652 D=0.654

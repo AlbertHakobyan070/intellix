@@ -568,3 +568,63 @@ def test_compile_gates_is_equality_so_an_unexpected_step_gate_fails() -> None:
     assert check(plan(None), ("plan",)) == "pass"
     assert check(plan("approve_l3"), ("plan",)) == "fail"
     assert check(plan("approve_l3"), ("plan", "approve_l3")) == "pass"
+
+
+# --- M4b Revision 16: a tool step's args are validated as the runtime's check_call does --------------------------------------
+
+
+def test_a_profile_step_with_an_argument_profileargs_lacks_fails_every_golden(tree: Path, capsys) -> None:
+    old = "      paired: $params.paired\n    outputs: [{name: profile"
+    edit_book(tree, old, old.replace("\n    outputs", "\n      bogus: 1\n    outputs"))
+    code, doc, err = run(capsys, ID, "--root", str(tree))
+    assert code == 1
+    assert all("tool_args_invalid:stats.mini_test.profile" in failed(g) for g in doc["goldens"])
+    assert "tool_args_invalid:stats.mini_test.profile: " in err and "bogus" in err
+
+
+def test_valid_tool_args_add_a_passing_assertion(capsys) -> None:
+    code, doc, _ = run(capsys, ID, "--root", str(ROOT))
+    assert code == 0
+    for g in doc["goldens"]:
+        names = {a["name"]: a["status"] for a in g["assertions"]}
+        assert names["tool_args.stats.mini_test.profile"] == "pass" and names["tool_args.stats.mini_test.select"] == "pass"
+
+
+def test_an_unregistered_tool_step_is_tool_unknown(tree: Path, capsys) -> None:
+    edit_book(tree, "    tool: tables.evaluate\n", "    tool: math.verify\n")
+    code, doc, _ = run(capsys, ID, "--root", str(tree))
+    assert code == 1
+    assert any(n.startswith("tool_unknown:stats.mini_test.select") for g in doc["goldens"] for n in failed(g))
+
+
+# --- expect.checks: pass | fail | ask_owner (M4b Revision 16, item 8) ----------------------------------------
+
+
+def test_an_unknown_check_expectation_is_golden_invalid(tree: Path, capsys) -> None:
+    edit(tree, "trap_long.yaml", "stat.effect_ci_present: pass", "stat.effect_ci_present: maybe")
+    code, _, err = run(capsys, ID, "--root", str(tree))
+    assert code == 2 and err.startswith("golden_invalid: ") and "maybe" in err
+
+
+def test_ask_owner_is_allowed_and_unprovable_in_the_pure_half(tree: Path, capsys) -> None:
+    edit(tree, "trap_long.yaml", "stat.effect_ci_present: pass", "stat.effect_ci_present: ask_owner")
+    code, doc, _ = run(capsys, ID, "--root", str(tree))
+    (check,) = [a for a in by_golden(doc)["trap_long"]["assertions"] if a["name"] == "check.stat.effect_ci_present"]
+    assert code == 0 and check["status"] == UNPROVABLE
+
+
+def ask_tree(tree: Path) -> Path:
+    edit(tree, "trap_long.yaml", "stat.effect_ci_present: pass", "stat.effect_ci_present: ask_owner")
+    return tree
+
+
+async def test_live_ask_owner_needs_the_run_to_end_in_that_checks_question(tree: Path) -> None:
+    root = ask_tree(tree)
+    ok = LiveResult("awaiting_owner", choices=GOOD["trap_long"].choices, owner_question_check="stat.effect_ci_present")
+    assert (await live(FakeRunner({**GOOD, "trap_long": ok}), root))["trap_long"].status == "pass"
+    for bad in (LiveResult("completed", choices=GOOD["trap_long"].choices, result=GOOD["trap_long"].result),
+                LiveResult("awaiting_owner", choices=GOOD["trap_long"].choices,
+                           owner_question_check="stat.method_matches_choice"),
+                LiveResult("awaiting_owner", choices=GOOD["trap_long"].choices)):
+        report = (await live(FakeRunner({**GOOD, "trap_long": bad}), root))["trap_long"]
+        assert [a["name"] for a in report.assertions if a["status"] == "fail"] == ["check.stat.effect_ci_present"]

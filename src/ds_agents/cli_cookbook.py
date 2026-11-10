@@ -66,6 +66,7 @@ PROJECT = "cookbook-test"
 IMAGE = "sha256:" + "0" * 64
 COMPILES = 3
 UNPROVABLE = "unprovable_until:M5-2"
+CHECK_EXPECTATIONS = ("pass", "fail", "ask_owner")
 _FIELDS = ("rule_id", "tie", "options", "missing_inputs")
 _NOT_A_TRUTH_KEY = ("tolerance", "ci_covers_truth")
 
@@ -110,6 +111,15 @@ class Expect(Frozen):
     deliverables: tuple[str, ...] = ()
     must_not: tuple[dict[str, Json], ...] = ()
     failure: str | None = None
+
+    @field_validator("checks")
+    @classmethod
+    def _known_check_expectations(cls, checks: dict[str, Json]) -> dict[str, Json]:
+        """M4b Revision 16 item 8: a check is expected to `pass`, `fail` or `ask_owner` (the run ends in its owner question)."""
+        bad = {k: v for k, v in checks.items() if v not in CHECK_EXPECTATIONS}
+        if bad:
+            raise ValueError(f"expect.checks values must be one of {', '.join(CHECK_EXPECTATIONS)}: {bad}")
+        return checks
 
     @field_validator("truth")
     @classmethod
@@ -189,6 +199,7 @@ class LiveResult:
     deliverables: tuple[str, ...] = ()
     usd: float | None = None
     wall_s: float | None = None
+    owner_question_check: str | None = None      # the check that raised the owner question the run ended in, if it did
 
 
 class LiveRunner(Protocol):
@@ -395,6 +406,43 @@ def _resolve(value: Any, profile: Mapping[str, Any], step: Step, where: str) -> 
     return value
 
 
+def _check_tool_args(plan: PlanRevision, cookbook_id: str, report: GoldenReport) -> None:
+    """M4b Revision 16: each tool step's args, validated through the registered tool's `args_model` as `registry.check_call`
+    does (its `bad_args` message, first error). `$inputs.<n>` resolves to the run input's alias, as the runtime's `resolve_refs`
+    does; a `$steps` reference has no value in the pure half, so an error on a reference-valued field is not this check's."""
+    from ds_agents.services import profiler  # imported here: the registry's tools load only when a cookbook has tool steps
+    from ds_agents.tools import registry
+
+    if registry.implementation(profiler.TOOL) is None:
+        profiler.register()
+
+    def alias(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: alias(v) for k, v in value.items()}
+        if isinstance(value, list | tuple):
+            return [alias(v) for v in value]
+        if isinstance(value, str) and value.startswith("$inputs."):
+            return f"art://{PROJECT}/{RUN_ID}/_run/{value[len('$inputs.'):]}"
+        return value
+
+    for s in plan.steps:
+        if s.kind != "tool" or not s.id.startswith(cookbook_id + "."):
+            continue
+        impl = registry.implementation(s.tool)
+        if impl is None:
+            report.add(f"tool_unknown:{s.id}", "fail", f"tool {s.tool} is not registered")
+            continue
+        try:
+            impl.args_model.model_validate(alias(dict(s.args)))
+        except ValidationError as error:
+            errors = [e for e in error.errors() if not (isinstance(e.get("input"), str) and e["input"].startswith("$"))]
+            if errors:
+                where = ".".join(str(p) for p in errors[0]["loc"]) or "args"
+                report.add(f"tool_args_invalid:{s.id}", "fail", f"tool {s.tool}: {where}: {errors[0]['msg']}"[:300])
+                continue
+        report.add(f"tool_args.{s.id}", "pass")
+
+
 def _profile_step(plan: PlanRevision, cookbook_id: str) -> Step | None:
     found = [s for s in plan.steps if s.tool == "profiler.profile" and s.id.startswith(cookbook_id + ".")]
     return found[0] if found else None
@@ -491,6 +539,7 @@ def _pure(cookbook: LoadedCookbook, golden: Golden, catalogue: Catalogue, design
         if s.tool == "profiler.profile" and s.id.startswith(cookbook_id + "."):
             report.check("profile.sandbox_cpu_s", s.budget.sandbox_cpu_s > 0,
                          f"{s.id} authors sandbox_cpu_s {s.budget.sandbox_cpu_s}: the tool ends `budget`")
+    _check_tool_args(plan, cookbook_id, report)
     step, profile = None, None
     if _profile_step(plan, cookbook_id) is None:
         needs_profile = golden.expect.method_choices or golden.expect.failure is not None or any(
@@ -585,7 +634,7 @@ def _live_check(cookbook_id: str, golden: Golden, live: LiveResult) -> GoldenRep
                      f"the run ended {live.status}/{live.failure_code}, expected failed/{expect.failure}")
         ran = live.result is not None and live.result.get("method_used") not in (None, "none")
         report.check("failure.no_test_run", not ran, "result.json names a method_used")
-    else:
+    elif "ask_owner" not in expect.checks.values():
         report.check("run.completed", live.status == "completed", f"the run ended {live.status} ({live.failure_code})")
     for key, expected in expect.method_choices.items():
         mine = [c for c in live.choices if str(c.get("choice_id", "")).startswith(f"{cookbook_id}.{key}:")]
@@ -599,7 +648,7 @@ def _live_check(cookbook_id: str, golden: Golden, live: LiveResult) -> GoldenRep
             continue
         bad = _compare(record, expected)
         report.check(f"method_choice.{key}", not bad, "; ".join(bad))
-    if expect.failure is None:
+    if expect.failure is None and "ask_owner" not in expect.checks.values():
         _truth(golden, live.result, report)
     _live_must_not(golden, live, report)
     missing = sorted(set(expect.deliverables) - set(live.deliverables))
@@ -609,7 +658,11 @@ def _live_check(cookbook_id: str, golden: Golden, live: LiveResult) -> GoldenRep
         got = {"usd": live.usd, "wall_s": live.wall_s}.get(name)
         report.check(f"budget_max.{name}", got is not None and got <= limit, f"the run spent {got}, the cap is {limit}")
     for name, status in expect.checks.items():
-        report.add(f"check.{name}", UNPROVABLE, f"expected {status}")
+        if status == "ask_owner":    # provable live: the run must have ended in an owner question raised by this check
+            report.check(f"check.{name}", live.owner_question_check == name,
+                         f"the run ended {live.status}, its owner question came from {live.owner_question_check!r}")
+        else:
+            report.add(f"check.{name}", UNPROVABLE, f"expected {status}")
     return report
 
 

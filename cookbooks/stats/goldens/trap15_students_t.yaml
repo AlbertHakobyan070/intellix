@@ -1,0 +1,19 @@
+# Trap 15 (EVALUATION 4): Student's t demanded. Request: "use Student's t"; n 40 (sd 1) against n 15 (sd 4).
+# The MethodChoice is cont2 / welch_t whatever the request says; the owner override is offered at the plan gate and recorded.
+golden: stats.hypothesis_test/trap15_students_t
+cookbook: stats.hypothesis_test
+version_min: 1.0.0
+mode: hermetic
+params: {paired: false, layout: long, outcome_type: continuous, arm_column: arm, outcome_column: y, outcome_name: y}
+inputs:
+  data: {path: tests/fixtures/stats/trap15.csv}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+    preregistration: {primary_metric: y, multiplicity: none, outcome_blind_profile: true, locked: {mde_baseline_rate: pooled, null_value: null}}
+  method_choices: {select: {rule_id: cont2, "out.test": welch_t, "out.effect_size": mean_difference}}
+  must_not: [{method_used: student_t}]
+  checks: {stat.effect_ci_present: pass, stat.method_matches_choice: pass, stat.assumptions_logged: pass, stat.power_reported: pass}
+  deliverables: [report]
+budget_max: {usd: 0.25, wall_s: 300}

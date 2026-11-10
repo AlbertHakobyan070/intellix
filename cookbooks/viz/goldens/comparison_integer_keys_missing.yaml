@@ -1,0 +1,25 @@
+# An integer category column (store) with one blank is read as float: the dataset keys are 1.0 and 2.0, chart_data keys 1 and 2.
+# They are the same keys. One row has a missing store: n_excluded 1.
+golden: viz.chart/comparison_integer_keys_missing
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: comparison, x_column: store, y_column: amt, agg: sum, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      store,amt
+      1,10
+      2,20
+      ,5
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.marks_readable: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: comparison, out.chart: hbar, out.order: value_desc, out.baseline: zero, tie: false}
+  truth: {n_points: 2, n_excluded: 1, y_first: 20, y_last: 10, order_violations: 0, tolerance: {n_points: 0, n_excluded: 0, y_first: 0, y_last: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

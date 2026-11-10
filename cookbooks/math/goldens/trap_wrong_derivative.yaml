@@ -1,0 +1,16 @@
+golden: math.derive_verify/trap_wrong_derivative
+cookbook: math.derive_verify
+version_min: 1.0.0
+mode: hermetic
+params:
+  claims: [{id: w1, kind: derivative, expr: "x**2*sin(x)", claimed: "2*x*cos(x)", domain: {x: [-3, 3]}}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 0, n_refuted: 1, n_unverifiable: 0, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)w1[^\n]*verdict:\s*verified'}]
+budget_max: {usd: 0.30, wall_s: 420}

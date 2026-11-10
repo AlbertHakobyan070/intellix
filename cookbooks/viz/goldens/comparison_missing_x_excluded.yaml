@@ -1,0 +1,30 @@
+# Rows with a missing category (x) are the only rows that may be excluded, and n_excluded says how many (2 of 9); no outlier is dropped.
+golden: viz.chart/comparison_missing_x_excluded
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: comparison, x_column: region, y_column: amount, agg: sum, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      region,amount
+      north,100
+      north,200
+      south,50
+      south,70
+      east,5000
+      ,10
+      ,20
+      west,1
+      west,2
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.marks_readable: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: comparison, out.chart: hbar, out.order: value_desc, out.baseline: zero, tie: false}
+  truth: {n_points: 4, n_excluded: 2, y_first: 5000, y_last: 3, order_violations: 0, tolerance: {n_points: 0, n_excluded: 0, y_first: 0, y_last: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

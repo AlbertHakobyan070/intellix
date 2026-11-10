@@ -108,6 +108,47 @@ def test_hedges_g_borenstein_example():
     assert d["effect_size_name"] == "hedges_g"
 
 
+def test_g_star_s_agrees_with_welch_where_pooled_g_contradicts_it():
+    # Revision 16: x ~ N(0, 1) x 40 against y ~ N(0.9, 6) x 8. Welch p 0.160 (interval includes 0), but the pooled-SD g
+    # interval [-1.907, -0.347] excludes 0. The unpooled g*s (Delacre et al. 2021) with Bonett's 2008 interval agrees with Welch.
+    rng = np.random.default_rng(1)
+    x = rng.normal(0, 1, 40)
+    y = rng.normal(0.9, 6, 8)
+    d = welch_t(y, x)["details"]
+    assert d["p_value"] == pytest.approx(0.160, abs=5e-4)
+    assert d["ci_difference"][0] < 0 < d["ci_difference"][1]
+    assert d["ci_hedges_g"][1] < 0                      # the pooled interval's self-contradiction, kept for student_t overrides
+    lo, hi = d["ci_hedges_g_star_s"]
+    assert lo < 0 < hi
+    # g*s = J(df) * diff / sqrt((v1 + v2) / 2)
+    s_star = math.sqrt((d["var_x"] + d["var_y"]) / 2)
+    j = hedges_correction(d["df"])
+    assert d["hedges_g_star_s"] == pytest.approx(j * d["mean_difference"] / s_star, rel=1e-12)
+    assert lo < d["hedges_g_star_s"] < hi
+
+
+def test_g_star_s_equals_g_for_equal_variances_and_sizes():
+    x, y = _sample(50, 103.0, 5.0), _sample(50, 100.0, 5.0)
+    d = welch_t(x, y)["details"]
+    assert d["hedges_g_star_s"] == pytest.approx(d["hedges_g"], rel=1e-2)
+
+
+def test_g_star_s_interval_covers_the_true_standardized_difference():
+    # Bonett 2008: the interval is for delta* = (mu1 - mu2) / sqrt((s1^2 + s2^2) / 2). 1,500 draws, unequal spreads and sizes:
+    # coverage near 0.95 (a loose band: the interval is asymptotic and J shrinks the limits slightly).
+    rng = np.random.default_rng(11)
+    s1, s2, shift = 1.0, 3.0, 1.5
+    truth = shift / math.sqrt((s1**2 + s2**2) / 2)
+    hits = 0
+    reps = 1500
+    for _ in range(reps):
+        a = rng.normal(shift, s1, 30)
+        b = rng.normal(0.0, s2, 12)
+        lo, hi = welch_t(a, b)["details"]["ci_hedges_g_star_s"]
+        hits += lo <= truth <= hi
+    assert 0.92 <= hits / reps <= 0.975, hits / reps
+
+
 def test_hedges_correction_properties():
     assert hedges_correction(4) == pytest.approx(0.7979, abs=5e-4)        # Γ(2) / (√2 · Γ(1.5))
     for m in (10, 30, 100, 1000):
