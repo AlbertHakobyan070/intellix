@@ -4,6 +4,11 @@ Contract (the sections below are the definitions; this docstring lists where eac
 - §3.1 auth and startup: every route needs ``Authorization: Bearer <DSA_SANDBOXD_TOKEN>`` (``hmac.compare_digest``; a miss is
   ``401`` with no body); ``Sandboxd.startup`` makes the refusals of §3.1 in order, each a ``SandboxdStartupError`` naming its
   ``cause`` (exit 2), and then the §3.5 restart cleanup of this stack's kernels and networks (M4a-D7).
+- Revision 12: with an ``EgressBackend``, ``egress.startup()`` runs after the refusals and before that cleanup; if it raises,
+  sandboxd logs a fixed ``egress_startup_failed`` ERROR and refuses to start (``egress_unavailable``: a backend that could not
+  revoke may still be attached to a project network), after ending this stack's kernels.
+  Shutdown runs ``egress.aclose()`` once, before the clients close, and only
+  if startup reached the egress step; with no backend both are skipped.
 - §3.2 and §3.3: the kernel container and its routes. Every create body is ``kernel_create_body``; the project network is
   ``project_network_body``, inspected after creation and refused with ``500 network_not_isolated`` unless internal and
   ``isolated``.
@@ -194,6 +199,8 @@ class EgressBackend(Protocol):
 
     async def grant(self, project: str, request: c.EgressGrantRequest) -> c.EgressGrant: ...
     async def revoke(self, grant_id: str) -> dict[str, Any]: ...
+    async def startup(self) -> None: ...      # revokes every grant file, disconnects egress from every project network
+    async def aclose(self) -> None: ...       # revokes every live grant
 
 
 def bind_address(self_inspect: dict[str, Any], stack: str) -> str:
@@ -308,6 +315,7 @@ class Sandboxd:
         self.os: OsLayer = os_layer or RealOs()
         self.cas = cas
         self.egress = egress
+        self._egress_owned: EgressBackend | None = None  # set by _egress_startup only: a refused start never touches a backend
         self.agent = httpx.AsyncClient(transport=agent_transport, timeout=None)
         self.boot_id = secrets.token_hex(8)                          # not a secret (M4a §4.2): keeps out_dirs of processes apart
         self.kernels: dict[str, Kernel] = {}
@@ -372,12 +380,32 @@ class Sandboxd:
         except (OSError, ValueError):
             raise SandboxdStartupError("seccomp_profile",
             "contracts/golden/seccomp_kernel.v1.json cannot be read (M4a-D13)") from None
+        await self._egress_startup()
         await self._cleanup()
         self.gate = HostGate(mode=cfg.host_snapshot, fresh_s=cfg.host_snapshot_fresh_s, wsl_min=version_tuple(cfg.wsl_min,
         strict=True),
                              wsl_verified=version_tuple(cfg.wsl_verified, strict=True),             # type: ignore[arg-type]
                              vm_kernel=version_tuple(str(info.get("KernelVersion", ""))))
         log.info("sandboxd_started stack=%s boot=%s platform=%s", cfg.stack, self.boot_id, self.platform)
+
+    async def _egress_startup(self) -> None:
+        """Revision 12: the backend revokes every grant before cleanup removes networks. A failure fails closed: a backend
+        that could not revoke may still be attached to a project network with a stale allow-list, so sandboxd refuses to
+        start (``egress_unavailable``) after ending this stack's kernels (their grant timers died with the old process);
+        shutdown still calls ``aclose`` because ``_egress_owned`` is already set."""
+        self._egress_owned = self.egress
+        if self.egress is None:
+            return
+        try:
+            await self.egress.startup()
+        except Exception:  # noqa: BLE001 - fail closed with a fixed message; the cause may carry paths
+            log.error("egress_startup_failed: egress could not revoke every grant, so sandboxd does not start")
+            try:                           # their grant timers died with the old process: no kernel may outlive a refused start
+                await self._end_kernels()
+            except DockerError as docker_error:
+                log.warning("egress_refusal_cleanup kernels not all ended status=%s", docker_error.status)
+            raise SandboxdStartupError("egress_unavailable",
+                                       "the egress backend could not revoke every grant at startup") from None
 
     def _check_host_patch(self) -> None:
         """M4a-D14 (a): Docker Desktop at or above the minimum and an owner acknowledgement of the WSL version."""
@@ -403,12 +431,16 @@ class Sandboxd:
         except ValidationError:
             raise SandboxdStartupError("pin_file", "the image pin file fails images.v1") from None
 
+    async def _end_kernels(self) -> None:
+        """The kernel half of §3.5: end every kernel container of this stack. A DockerError is logged (status only)."""
+        for item in await self.ops.list_containers(["dsa.kernel=1", f"dsa.stack={self.cfg.stack}"], all=True):
+            log.info("startup_cleanup removed kernel=%s", (item.get("Names") or ["?"])[0].lstrip("/"))
+            await self.ops.end_container(item["Id"])
+
     async def _cleanup(self) -> None:
         """§3.5: stop and remove this stack's kernels, then its project networks (after disconnecting itself). Names only."""
         stack = self.cfg.stack
-        for item in await self.ops.list_containers(["dsa.kernel=1", f"dsa.stack={stack}"], all=True):
-            log.info("startup_cleanup removed kernel=%s", (item.get("Names") or ["?"])[0].lstrip("/"))
-            await self.ops.end_container(item["Id"])
+        await self._end_kernels()
         for net in await self.ops.networks([f"dsa.stack={stack}", "dsa.project"]):
             if self.self_id in (net.get("Containers") or {}):
                 await self.ops.network_disconnect(net["Name"], self.self_id)
@@ -1235,8 +1267,13 @@ class Sandboxd:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await self.agent.aclose()
-        await self.ops.aclose()
+        egress, self._egress_owned = self._egress_owned, None          # once, even if aclose is called twice
+        try:
+            if egress is not None:
+                await egress.aclose()                                  # first: a backend shares self.ops to revoke
+        finally:
+            await self.agent.aclose()
+            await self.ops.aclose()
 
     # --- HTTP -------------------------------------------------------------------------------------------------------------------
 

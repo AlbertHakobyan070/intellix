@@ -181,9 +181,10 @@ class Harness:
             self.engine.add_container("sandboxd", labels={"com.docker.compose.project": label} if label else {}, id=SELF_ID,
                                       body={"HostConfig": {"Memory": 512 * 2**20}})
 
-    def build(self) -> Sandboxd:
+    def build(self, **kw: Any) -> Sandboxd:
         ops = DockerOps(transport=self.engine.transport)
-        self.sd = Sandboxd(self.cfg, ops=ops, agent_transport=self.agent.transport, clock=self.clock, os_layer=self.os, cas=self.cas)
+        self.sd = Sandboxd(self.cfg, ops=ops, agent_transport=self.agent.transport, clock=self.clock, os_layer=self.os, cas=self.cas,
+                           **kw)
         return self.sd
 
     async def start(self, *, host: bool = True, pin: bool = True) -> Harness:
@@ -1027,3 +1028,110 @@ async def test_a_dequeued_execute_is_not_sent_to_a_kernel_that_ended_while_it_wa
         await h.execute(state.kernel_id, execute_request("c1"))
     assert box.get("deleted") and error.value.status == 404
     assert [p["cell_id"] for p in h.agent.executes()] == [], "the ended kernel got the execute anyway"
+
+
+# --- egress backend lifecycle (M4a Revision 12) ---------------------------------------------------------------------------------
+
+
+class FakeEgress:
+    def __init__(self, engine: Any, *, fail: bool = False) -> None:
+        self.engine, self.fail, self.events = engine, fail, []
+        self.seen_at_startup: list[tuple[str, str]] = []
+
+    async def startup(self) -> None:
+        self.seen_at_startup = list(self.engine.calls)
+        self.events.append("startup")
+        if self.fail:
+            raise RuntimeError("secret-looking detail")
+
+    async def aclose(self) -> None:
+        self.events.append("aclose")
+
+    async def grant(self, project, request):
+        raise AssertionError("no grant is served in these tests")
+
+    async def revoke(self, grant_id):
+        raise AssertionError("unused")
+
+
+async def test_egress_startup_runs_before_cleanup_and_aclose_runs_once_at_shutdown(tmp_path):
+    harness = Harness(tmp_path)
+    harness.prepare_engine()
+    harness.write_pin()
+    fake = FakeEgress(harness.engine)
+    sd = harness.build(egress=fake)
+    await sd.startup()
+    assert fake.events == ["startup"]
+    assert not [x for x in fake.seen_at_startup if "containers/json" in x[1] and "dsa.kernel" in x[1]], "cleanup had not begun"
+    assert harness.engine.calls_matching(r"GET .*containers/json.*dsa\.kernel"), "cleanup ran after it"
+    await sd.aclose()
+    await sd.aclose()
+    assert fake.events == ["startup", "aclose"]
+
+
+async def test_a_raising_egress_startup_refuses_to_start_but_still_revokes_at_shutdown(tmp_path, caplog):
+    harness = Harness(tmp_path)
+    harness.prepare_engine()
+    harness.write_pin()
+    fake = FakeEgress(harness.engine, fail=True)
+    sd = harness.build(egress=fake)
+    with caplog.at_level(logging.ERROR, logger=app_module.log.name), pytest.raises(SandboxdStartupError) as error:
+        await sd.startup()
+    assert error.value.cause == "egress_unavailable" and "secret-looking" not in str(error.value)
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR] == [
+        "egress_startup_failed: egress could not revoke every grant, so sandboxd does not start"]
+    assert "secret-looking" not in caplog.text
+    await sd.aclose()
+    assert fake.events == ["startup", "aclose"], "live grants are still revoked at shutdown"
+
+
+async def test_a_refused_egress_start_still_ends_the_old_kernels_of_this_stack(tmp_path):
+    h = await Harness(tmp_path).start()
+    await h.create()
+    assert len(h.kernel_containers()) == 1
+    fake = FakeEgress(h.engine, fail=True)
+    sd2 = Sandboxd(h.cfg, ops=DockerOps(transport=h.engine.transport), agent_transport=h.agent.transport, clock=h.clock,
+                   os_layer=h.os, cas=h.cas, egress=fake)
+    with pytest.raises(SandboxdStartupError) as error:
+        await sd2.startup()
+    assert error.value.cause == "egress_unavailable"
+    assert h.kernel_containers() == [], "a kernel whose grant timer died must not outlive a refused start"
+    assert h.engine.calls_matching(r"POST .*/kill") or h.engine.calls_matching(r"DELETE .*force=")
+    await sd2.aclose()
+    assert fake.events == ["startup", "aclose"]
+
+
+async def test_a_refusal_before_the_egress_step_never_touches_the_backend(tmp_path):
+    harness = Harness(tmp_path)
+    harness.prepare_engine(label="other-stack")
+    harness.write_pin()
+    fake = FakeEgress(harness.engine)
+    sd = harness.build(egress=fake)
+    with pytest.raises(SandboxdStartupError) as error:
+        await sd.startup()
+    assert error.value.cause == "stack_mismatch"
+    await sd.aclose()
+    assert fake.events == [], "another stack had its grants revoked"
+
+
+async def test_aclose_revokes_before_the_clients_close_and_closes_them_even_if_the_backend_raises(tmp_path):
+    harness = Harness(tmp_path)
+    harness.prepare_engine()
+    harness.write_pin()
+    fake = FakeEgress(harness.engine)
+    sd = harness.build(egress=fake)
+    order: list[str] = []
+
+    async def egress_aclose() -> None:
+        order.append("egress")
+        raise RuntimeError("boom")
+
+    async def ops_aclose() -> None:
+        order.append("ops")
+
+    fake.aclose = egress_aclose                                    # type: ignore[method-assign]
+    sd.ops.aclose = ops_aclose                                     # type: ignore[method-assign]
+    await sd.startup()
+    with pytest.raises(RuntimeError):
+        await sd.aclose()
+    assert order == ["egress", "ops"]
