@@ -6,11 +6,13 @@ Contract:
   each under `SET ROLE dsa_gateway`.
 - `insert_command` is `INSERT ... ON CONFLICT (dedupe_key) DO NOTHING` and reads the row count, never `RETURNING`: the gateway may
   not read the payload back. It returns False for a redelivered update (the key exists), and the handler then replies nothing.
+- `used_drop_files` reads the view `core.inbox_drop_used` (M4b Revision 8): the drop files an ingest command already used.
 - Timestamps and ages come from the database clock (`now()`), never from Python.
 - `GatewayStore` is what the handlers need, so their tests run on an in-memory fake; `PgGatewayStore` implements it over a pool.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
@@ -47,6 +49,8 @@ class GatewayStore(Protocol):
     async def tracked_card(self, chat_id: int, message_id: int) -> TrackedCard | None: ...
     async def gate_row(self, gate_id: str) -> GateCardRow | None: ...
     async def question_row(self, question_id: str) -> QuestionCardRow | None: ...
+    async def used_drop_files(self, paths: Sequence[str]) -> set[tuple[str, int, int]]: ...
+    async def command_seen(self, dedupe_key: str) -> bool: ...
 
 
 async def outbox_dead_count(conn: AsyncConnection) -> int:
@@ -95,6 +99,23 @@ class PgGatewayStore:
     async def outbox_dead_count(self) -> int:
         async with self._pool.connection() as conn:
             return await outbox_dead_count(conn)
+
+    async def used_drop_files(self, paths: Sequence[str]) -> set[tuple[str, int, int]]:
+        """The `(inbox_path, size_bytes, mtime_ns)` of each of `paths` that a drop `ingest` command (not a rejected one) already
+        used (M4b §8.1): one query on the view `core.inbox_drop_used`, which is all of `core.commands` the gateway may read."""
+        if not paths:
+            return set()
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT inbox_path, size_bytes, mtime_ns FROM core.inbox_drop_used WHERE inbox_path = ANY(%s)", (list(paths),))
+            return {(path, int(size), int(mtime)) for path, size, mtime in await cur.fetchall()}
+
+    async def command_seen(self, dedupe_key: str) -> bool:
+        """Whether a command with this `dedupe_key` exists (the gateway may read that column): `/inbox use` asks before it
+        scans, so that a redelivered update, whose file the first delivery already used, is answered with nothing."""
+        async with self._pool.connection() as conn:
+            cur = await conn.execute("SELECT 1 FROM core.commands WHERE dedupe_key = %s", (dedupe_key,))
+            return await cur.fetchone() is not None
 
     async def tracked_card(self, chat_id: int, message_id: int) -> TrackedCard | None:
         async with self._pool.connection() as conn:

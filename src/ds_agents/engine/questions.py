@@ -123,6 +123,13 @@ async def chat_of(conn: AsyncConnection, run_id: str) -> TgRef | None:
     return None if row is None or row[0] is None else TgRef.model_validate(row[0])
 
 
+async def _revision_of(conn: AsyncConnection, run_id: str) -> int | None:
+    """The run's current plan revision (None before the first approval): the `rev` of a question card's header."""
+    cur = await conn.execute("SELECT current_revision FROM core.runs WHERE id = %s", (run_id,))
+    row = await cur.fetchone()
+    return None if row is None else row[0]
+
+
 async def _no_chat(conn: AsyncConnection, run_id: str) -> None:
     await append_event(conn, run_id, "service.degraded", actor=ORCHESTRATOR, level="warn",
                        data={"service": "gateway_cards", "reason": "gate_card_no_chat"})
@@ -136,7 +143,8 @@ async def _edit_card(conn: AsyncConnection, run_id: str, rows: Sequence[_Row], s
     """Edit a batch's card after a settlement (`seq` is the last settlement event's)."""
     if await chat_of(conn, run_id) is None:
         return
-    edit = gate_cards.question_settled_edit(rows[0].batch_id, [r.item() for r in rows], _answers(rows))
+    edit = gate_cards.question_settled_edit(rows[0].batch_id, [r.item() for r in rows], _answers(rows), run_id=run_id,
+                                            revision=await _revision_of(conn, run_id), step_id=rows[0].step_id)
     await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:notice:{seq}", run_id=run_id)
 
 
@@ -144,7 +152,7 @@ async def _edit_card(conn: AsyncConnection, run_id: str, rows: Sequence[_Row], s
 
 
 async def open_batch(conn: AsyncConnection, *, run_id: str, batch: QuestionBatch, step_id: str | None,
-                     owner_attempt: int | None) -> list[str]:
+                     owner_attempt: int | None, revision: int | None = None) -> list[str]:
     """Insert the batch's questions once; the ids of the rows this call inserted. One `question.asked` per inserted row and one
     card for the batch when any was inserted (§9.1)."""
     inserted: list[str] = []
@@ -175,6 +183,7 @@ async def open_batch(conn: AsyncConnection, *, run_id: str, batch: QuestionBatch
         else:
             card = gate_cards.question_card(chat.chat_id, batch.batch_id, sorted(batch.items, key=lambda i: i.question_id),
                                             deadline_at=deadline, reply_to_message_id=chat.message_id, run_id=run_id,
+                                            revision=revision if revision is not None else await _revision_of(conn, run_id),
                                             step_id=step_id)
             await enqueue_tg(conn, card, dedupe_key=f"{run_id}:question:{first_seq}", run_id=run_id)
     return inserted
@@ -194,13 +203,14 @@ async def open_params(conn: AsyncConnection, run_id: str, questions: Sequence[Pa
             options=q.options, default_option=default,
             consequence="" if default is None else f"Default: {default}"))
     batch = QuestionBatch(batch_id(run_id, f"{revision}:_run:params"), tuple(items), timeout_s)
-    return await open_batch(conn, run_id=run_id, batch=batch, step_id=None, owner_attempt=None)
+    return await open_batch(conn, run_id=run_id, batch=batch, step_id=None, owner_attempt=None, revision=revision)
 
 
 async def restore_card(conn: AsyncConnection, run_id: str, batch: str, dedupe_key: str) -> None:
     """Edit a batch's card back to its open form (it was hidden, its key returned)."""
     rows = await _batch(conn, batch)
-    edit = gate_cards.question_settled_edit(batch, [r.item() for r in rows], _answers(rows))
+    edit = gate_cards.question_settled_edit(batch, [r.item() for r in rows], _answers(rows), run_id=run_id,
+                                            revision=await _revision_of(conn, run_id), step_id=rows[0].step_id if rows else None)
     await enqueue_tg(conn, edit, dedupe_key=dedupe_key, run_id=run_id)
 
 
@@ -352,7 +362,9 @@ async def cancel_where(conn: AsyncConnection, run_id: str, reason: str, *, step_
                                       data={"question_id": r.id, "batch_id": batch, "reason": reason[:140]})
             count += 1
         if last is not None and chat is not None:
-            edit = gate_cards.question_hidden_edit(batch, [r.item() for r in rows], note=f"Cancelled: {reason[:100]}")
+            edit = gate_cards.question_hidden_edit(batch, [r.item() for r in rows], note=f"Cancelled: {reason[:100]}",
+                                                   run_id=run_id, revision=await _revision_of(conn, run_id),
+                                                   step_id=rows[0].step_id)
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:notice:{last}", run_id=run_id)
     return count
 

@@ -1,0 +1,89 @@
+{
+ "source": "docs/contracts/M4b.md section 8. The result card of a T1 run (report text, folder, banners; local_only without text; not yet published) and the accepted notice. Written by DSA_WRITE_SCHEMAS=1 from gateway/cards.py and read through against section 8.",
+ "cases": [
+  {
+   "name": "with_report_folder_and_banners",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T1",
+    "status": "completed"
+   },
+   "args": {
+    "text": "Result: B is higher by 1.64 (p = 0.027).",
+    "folder": "workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\",
+    "degradations": [
+     "checks_not_run:repro.seeded,stat.effect_ci_present",
+     "numbers_untraced:1"
+    ]
+   },
+   "text": "#QX7Q2K \u00b7 rev 2\n\u2705 Is the mean of A different from B \u00b7 T1 \u00b7 done\n\nResult: B is higher by 1.64 (p = 0.027).\n\nFiles: workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\\n\u26a0\ufe0f checks_not_run:repro.seeded,stat.effect_ci_present\n\u26a0\ufe0f numbers_untraced:1",
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "local_only_no_text",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T1",
+    "status": "completed"
+   },
+   "args": {
+    "text": null,
+    "folder": "workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\",
+    "degradations": [
+     "not_reviewed"
+    ]
+   },
+   "text": "#QX7Q2K \u00b7 rev 2\n\u2705 Is the mean of A different from B \u00b7 T1 \u00b7 done\n\nFiles: workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\\n\u26a0\ufe0f not_reviewed",
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "not_published_yet",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T1",
+    "status": "completed"
+   },
+   "args": {
+    "text": "Result: see below.",
+    "folder": null,
+    "degradations": [
+     "publish_failing"
+    ]
+   },
+   "text": "#QX7Q2K \u00b7 rev 2\n\u2705 Is the mean of A different from B \u00b7 T1 \u00b7 done\n\nResult: see below.\n\nFiles: not published yet\n\u26a0\ufe0f publish_failing",
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "accepted",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T1",
+    "status": "running"
+   },
+   "args": {
+    "cookbook": "stats.hypothesis_test",
+    "budget_usd": 0.25,
+    "eta_p50_s": 120,
+    "eta_p80_s": 300
+   },
+   "text": "#QX7Q2K \u00b7 rev 2\n\ud83d\udd04 Is the mean of A different from B\nQuick task: stats.hypothesis_test\nETA ~2 min\u20135 min (rough estimate, cookbook prior)\nBudget cap $0.25",
+   "track": {
+    "kind": "notice",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  }
+ ]
+}

@@ -18,7 +18,7 @@
     }
    ],
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\u2753 Question\n1. Step stats.ab_test.fit failed (budget). Retry, skip or abort?\n   Options: retry, skip, abort\n   Default: abort (Default: abort)\nDefaults apply at 2026-11-08 12:00 UTC.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 Question\n1. Step stats.ab_test.fit failed (budget). Retry, skip or abort?\n   Options: retry, skip, abort\n   Default: abort (Default: abort)\nDefaults apply at 2026-11-08 12:00 UTC.",
    "buttons": [
     [
      {
@@ -49,7 +49,7 @@
    },
    "settled": {
     "answered": "q_73T46K5DQGW7R5GPZVH29Y69AN",
-    "text": "\u2753 Question\n1. Step stats.ab_test.fit failed (budget). Retry, skip or abort?\n   \u2192 abort (defaulted)\n\u2705 Settled.",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 Question\n1. Step stats.ab_test.fit failed (budget). Retry, skip or abort?\n   \u2192 abort (defaulted)\n\u2705 Settled.",
     "buttons": []
    }
   },
@@ -83,7 +83,7 @@
     }
    ],
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\u2753 3 questions\n1. stats.ab_test.holdout: Holdout column\n   No default: waiting for you.\n2. stats.ab_test.alpha: Significance level\n   Default: 0.05 (Default: 0.05)\n3. stats.ab_test.metric: Which metric?\n   Options: auc, f1\n   Default: auc (Default: auc)\nReply to this card with name=value lines (a number works for an item with no name).\nDefaults apply at 2026-11-08 12:00 UTC.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 3 questions\n1. stats.ab_test.holdout: Holdout column\n   No default: waiting for you.\n2. stats.ab_test.alpha: Significance level\n   Default: 0.05 (Default: 0.05)\n3. stats.ab_test.metric: Which metric?\n   Options: auc, f1\n   Default: auc (Default: auc)\nReply to this card with name=value lines (a number works for an item with no name).\nDefaults apply at 2026-11-08 12:00 UTC.",
    "buttons": [
     [
      {
@@ -110,7 +110,7 @@
    },
    "settled": {
     "answered": "q_70R3C3H04FG4N9DPYEHAGEA9BD",
-    "text": "\u2753 3 questions\n1. stats.ab_test.holdout: Holdout column\n   No default: waiting for you.\n2. stats.ab_test.alpha: Significance level\n   Default: 0.05 (Default: 0.05)\n3. stats.ab_test.metric: Which metric?\n   \u2192 auc (defaulted)",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 3 questions\n1. stats.ab_test.holdout: Holdout column\n   No default: waiting for you.\n2. stats.ab_test.alpha: Significance level\n   Default: 0.05 (Default: 0.05)\n3. stats.ab_test.metric: Which metric?\n   \u2192 auc (defaulted)",
     "buttons": [
      [
       {

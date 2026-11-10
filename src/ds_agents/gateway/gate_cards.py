@@ -5,6 +5,9 @@ Contract:
   ("Default at <UTC time>: reject": the builder has no clock, so it names the instant, not a countdown), except the report card
   (L-36: no countdown, no default line) and `confirm_l4` ("Reject if unanswered"). Text is plain, scrubbed of secret-shaped
   strings (pattern redaction only, so no environment read) and cut with `tg_cut`.
+- Every card about a run opens with `run_header(run_id, revision, step_id)` (M4b-D17, B-49): `#<last 6 of the run id> · rev <n> ·
+  <step_id>`. A gate card, its settled and restored edits take it from the payload; a question card and its edits take the run,
+  revision and step they are given and have none without a run.
 - Callback data follows M2a §9.5: `gate:<approve|reject|edit>:<26 of gate_id>-<sha8>`, `gate:choose:<26>-<sha8>-<i>`,
   `q:opt:<26 of question_id>-<i>` and `q:default:<26 of batch_id>`; at most 53 bytes. `sha8` is the first 8 hex digits of the
   gate's `payload_sha256`.
@@ -56,7 +59,7 @@ if TYPE_CHECKING:
 __all__ = ["AssignmentSyntax", "GateCardRow", "QuestionCardRow", "TrackedCard", "gate_card", "gate_restored_edit",
            "gate_settled_edit", "item_name",
            "on_card_reply", "parse_assignments", "question_card", "question_hidden_edit", "question_settled_edit",
-           "read_gate_row", "read_question_row", "read_tracked_card", "register"]
+           "read_gate_row", "read_question_row", "read_tracked_card", "register", "run_header"]
 
 HIDDEN_NOTE = "No longer needed: the plan changed"
 STALE = "This card is out of date"
@@ -78,8 +81,23 @@ _MAX_BUTTON_ROWS = 7                         # one row of eight is kept for "Use
 # --- rendering ---------------------------------------------------------------------------------------------------------------
 
 
+def run_header(run_id: str, revision: int | None, step_id: str | None = None) -> str:
+    """The first line of every card about a run (M4b-D17, B-49): `#<run tag> · rev <revision> · <step_id>`. The tag is the last
+    6 characters of the run id (random in a ULID), so two runs with one goal are told apart. A part that is None is left out."""
+    parts = [f"#{run_id[-6:]}"]
+    if revision is not None:
+        parts.append(f"rev {revision}")
+    if step_id:
+        parts.append(step_id)
+    return " · ".join(parts)
+
+
 def _money(usd: float) -> str:
     return fmt_usd(Decimal(str(usd))) or "$0"
+
+
+def _header(payload: GatePayload) -> str:
+    return run_header(payload.run_id, payload.revision, payload.step_id)
 
 
 def _fit(text: str) -> str:
@@ -174,7 +192,7 @@ def _gate_buttons(gate_id: str, payload: GatePayload, sha: str, *, confirmable: 
 def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: str, *, default_action: str,
               deadline_at: datetime | None, reply_to_message_id: int | None = None) -> TgSend:
     """The card of an open gate: prompt, body, the timeout's consequence, and the buttons of its kind."""
-    lines = [f"{_GLYPH[payload.kind]} {payload.title}", payload.prompt, *_body_lines(payload)]
+    lines = [_header(payload), f"{_GLYPH[payload.kind]} {payload.title}", payload.prompt, *_body_lines(payload)]
     if payload.kind == "method_choice" and (len(payload.body.options) + 1) // 2 > _MAX_BUTTON_ROWS:
         lines.append(CHOICE_REPLY)                                  # no option buttons fit: the reply route is the way to choose
     if (default := _default_line(payload, default_action, deadline_at)) is not None:
@@ -184,7 +202,7 @@ def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: 
     text, confirmable = _fit(full), True
     if payload.kind == "confirm_l4" and text != scrub_text(full, secrets={}):       # the list was cut: never offer Confirm (D17)
         notice = "The list of objects is too long for one card, so it cannot be confirmed here. Reject it, or ask for fewer."
-        text, confirmable = _fit("\n".join([lines[0], notice, *lines[1:]])), False
+        text, confirmable = _fit("\n".join([*lines[:2], notice, *lines[2:]])), False
     return TgSend(chat_id=chat_id, text=text, buttons=_gate_buttons(gate_id, payload, payload_sha256, confirmable=confirmable),
                   track=track, reply_to_message_id=reply_to_message_id)
 
@@ -201,7 +219,7 @@ def gate_settled_edit(gate_id: str, payload: GatePayload, status: str, decided_b
     if status not in _STATUS_LINE:
         raise ValueError(f"unknown gate status {status!r}")
     outcome = _STATUS_LINE[status] + (f" by {decided_by}" if decided_by and status != "hidden" else "")
-    lines = [f"{_GLYPH[payload.kind]} {payload.title}", outcome + (f". {note}" if note else "")]
+    lines = [_header(payload), f"{_GLYPH[payload.kind]} {payload.title}", outcome + (f". {note}" if note else "")]
     return TgEdit(target=TgTarget(kind="gate", gate_id=gate_id), text=_fit("\n".join(lines)))
 
 
@@ -245,10 +263,12 @@ def _defaults_row(batch_id: str, items: Sequence[QuestionItem], answered: set[st
 
 
 def question_card(chat_id: int, batch_id: str, items: Sequence[QuestionItem], *, deadline_at: datetime | None,
-                  reply_to_message_id: int | None = None, run_id: str | None = None, step_id: str | None = None) -> TgSend:
+                  reply_to_message_id: int | None = None, run_id: str | None = None, revision: int | None = None,
+                  step_id: str | None = None) -> TgSend:
     """One card for a batch: each question with its options and default, a button per option and "Use defaults". `run_id` and
-    `step_id` (not in §10.1's signature) fill the `Track`."""
-    lines = ["❓ " + ("Question" if len(items) == 1 else f"{len(items)} questions")]
+    `step_id` (not in §10.1's signature) fill the `Track` and the run header; `revision` is the batch's plan revision, if any."""
+    lines = [run_header(run_id, revision, step_id)] if run_id is not None else []
+    lines.append("❓ " + ("Question" if len(items) == 1 else f"{len(items)} questions"))
     for n, item in enumerate(items, 1):
         lines += _item_lines(n, item, None)
     buttons = _question_buttons(items, set())
@@ -262,10 +282,13 @@ def question_card(chat_id: int, batch_id: str, items: Sequence[QuestionItem], *,
                   reply_to_message_id=reply_to_message_id)
 
 
-def question_settled_edit(batch_id: str, items: Sequence[QuestionItem], answers: Sequence[QuestionAnswer]) -> TgEdit:
-    """The batch card after some questions were settled: the answers shown, buttons only for what is still open."""
+def question_settled_edit(batch_id: str, items: Sequence[QuestionItem], answers: Sequence[QuestionAnswer], *,
+                          run_id: str | None = None, revision: int | None = None, step_id: str | None = None) -> TgEdit:
+    """The batch card after some questions were settled: the answers shown, buttons only for what is still open. With `run_id`
+    the edit keeps the B-49 run header, as `question_card` has it (the edit replaces the whole text)."""
     done = {a.question_id: a for a in answers}
-    lines = ["❓ " + ("Question" if len(items) == 1 else f"{len(items)} questions")]
+    lines = [run_header(run_id, revision, step_id)] if run_id is not None else []
+    lines += ["❓ " + ("Question" if len(items) == 1 else f"{len(items)} questions")]
     for n, item in enumerate(items, 1):
         lines += _item_lines(n, item, done.get(item.question_id))
     if len(done) == len(items):
@@ -278,10 +301,12 @@ def question_settled_edit(batch_id: str, items: Sequence[QuestionItem], answers:
     return TgEdit(target=TgTarget(kind="question", batch_id=batch_id), text=_fit("\n".join(lines)), buttons=rows)
 
 
-def question_hidden_edit(batch_id: str, items: Sequence[QuestionItem], note: str = HIDDEN_NOTE) -> TgEdit:
+def question_hidden_edit(batch_id: str, items: Sequence[QuestionItem], note: str = HIDDEN_NOTE, *,
+                         run_id: str | None = None, revision: int | None = None, step_id: str | None = None) -> TgEdit:
     """A question card with no buttons and a note: a scheduler question the plan no longer derives (its row stays open), or a
-    cancelled one."""
-    text = "❓ " + " / ".join(cut_chars(i.text, 60) for i in items) + "\n➖ " + note
+    cancelled one. With `run_id` it keeps the B-49 run header."""
+    head = run_header(run_id, revision, step_id) + "\n" if run_id is not None else ""
+    text = head + "❓ " + " / ".join(cut_chars(i.text, 60) for i in items) + "\n➖ " + note
     return TgEdit(target=TgTarget(kind="question", batch_id=batch_id), text=_fit(text))
 
 

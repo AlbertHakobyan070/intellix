@@ -43,11 +43,13 @@ from ds_agents.gateway.gate_cards import (
     QuestionCardRow,
     TrackedCard,
     gate_card,
+    gate_restored_edit,
     gate_settled_edit,
     parse_assignments,
     question_card,
     question_hidden_edit,
     question_settled_edit,
+    run_header,
 )
 from ds_agents.gateway.handlers import Deps, register
 from ds_agents.payloads import CALLBACK_DATA, TG_LIMIT, tg_len
@@ -129,9 +131,10 @@ def question_cases() -> list[dict]:
     for name, items in question_items().items():
         batch = "b_" + items[0].question_id[2:]
         card = question_card(CHAT, batch, sorted(items, key=lambda i: i.question_id), deadline_at=DEADLINE, reply_to_message_id=7,
-                             run_id=RUN, step_id="stats.ab_test.fit")
+                             run_id=RUN, revision=2, step_id="stats.ab_test.fit")
         answers = [QuestionAnswer(items[0].question_id, "defaulted", items[0].default_option, items[0].default_option)]
-        edit = question_settled_edit(batch, sorted(items, key=lambda i: i.question_id), answers)
+        edit = question_settled_edit(batch, sorted(items, key=lambda i: i.question_id), answers, run_id=RUN, revision=2,
+                                     step_id="stats.ab_test.fit")
         out.append({"name": name, "batch_id": batch, "items": [i.__dict__ | {"options": list(i.options)} for i in items],
                     "deadline_at": DEADLINE.isoformat(), "text": card.text, "buttons": dump(card.buttons),
                     "track": card.track.model_dump(mode="json", exclude_none=True),
@@ -156,8 +159,9 @@ def test_the_goldens_are_the_builders_output():
     if os.environ.get("DSA_WRITE_SCHEMAS") == "1":
         _write(GOLDEN_GATES, GATE_SOURCE, [gate_case(k) for k in samples()])
         _write(GOLDEN_QUESTIONS, QUESTION_SOURCE, question_cases())
-    for path, fresh in ((GOLDEN_GATES, [gate_case(k) for k in samples()]), (GOLDEN_QUESTIONS, question_cases())):
-        assert json.loads(path.read_text(encoding="utf-8"))["cases"] == json.loads(json.dumps(fresh))
+    assert json.loads(GOLDEN_GATES.read_text(encoding="utf-8"))["cases"] == json.loads(
+        json.dumps([gate_case(k) for k in samples()]))
+    assert json.loads(GOLDEN_QUESTIONS.read_text(encoding="utf-8"))["cases"] == json.loads(json.dumps(question_cases()))
 
 
 def test_the_gate_golden_holds_one_case_per_kind():
@@ -323,6 +327,16 @@ def test_question_edits_show_answers_and_keep_buttons_only_for_what_is_open():
     assert "Settled" in done.text and done.buttons == ()
     hidden = question_hidden_edit("b_x", items)
     assert "No longer needed: the plan changed" in hidden.text and hidden.buttons == ()
+
+
+def test_question_edits_keep_the_run_header_when_given_the_run():
+    items = sorted(question_items()["params"], key=lambda i: i.question_id)
+    run = "run_01JD0000000000000000000009"
+    settled = question_settled_edit("b_x", items, [], run_id=run, revision=2, step_id="s1")
+    hidden = question_hidden_edit("b_x", items, run_id=run, revision=2, step_id="s1")
+    head = gate_cards.run_header(run, 2, "s1")
+    assert settled.text.startswith(head + "\n") and hidden.text.startswith(head + "\n")
+    assert not question_settled_edit("b_x", items, []).text.startswith("#")
 
 
 def test_item_names_come_from_a_leading_name_and_colon():
@@ -626,3 +640,55 @@ async def test_a_reply_to_a_method_choice_card_chooses_the_named_option(bot):
     for text in ("choice=nope", "x=1"):                                  # not an option, not the route: nothing is written
         await bot.feed(reply_update(text, 60, message_id=62))
     assert len(bot.store.rows) == 1 and "choice=<option id>" in bot.api.texts()[-1]
+
+
+# --- the header (M4b-D17, B-49) ---------------------------------------------------------------------------------------------
+
+
+def test_run_header_is_the_last_six_characters_of_the_run_id_its_revision_and_its_step():
+    assert run_header(RUN, 2, "viz.chart.plot") == "#Y3A1BD · rev 2 · viz.chart.plot"
+    assert run_header(RUN, 2) == "#Y3A1BD · rev 2"
+    assert run_header(RUN, None, "viz.chart.plot") == "#Y3A1BD · viz.chart.plot"
+    assert run_header(RUN, None) == "#Y3A1BD"
+
+
+@pytest.mark.parametrize("kind", list(samples()))
+def test_every_gate_card_kind_opens_with_the_run_header(kind):
+    payload, default = samples()[kind]
+    want = run_header(RUN, payload.revision, payload.step_id)
+    assert want.startswith("#Y3A1BD · rev 2")
+    card = gate_card(CHAT, _gid(kind), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+    assert card.text.splitlines()[0] == want
+    settled = gate_settled_edit(_gid(kind), payload, "approved", "owner:4242")
+    assert settled.text.splitlines()[0] == want
+    restored = gate_restored_edit(_gid(kind), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+    assert restored.text.splitlines()[0] == want and restored.text == card.text
+
+
+def test_two_runs_with_the_same_goal_get_different_headers_on_their_cards():
+    """B-49: the plan cards of two runs that carry the same title and prompt are told apart by their first line."""
+    payload, default = samples()["plan"]
+    other_run = "run_01JCX8Z4M6Q9R2T5V7W0Y3A2QK"
+    other = payload.model_copy(update={"run_id": other_run})
+    first = gate_card(CHAT, _gid("plan"), payload, payload_sha256(payload), default_action=default, deadline_at=None)
+    second = gate_card(CHAT, gate_id(other_run, "card:plan"), other, payload_sha256(other), default_action=default,
+                       deadline_at=None)
+    assert first.text.splitlines()[0] == "#Y3A1BD · rev 2" and second.text.splitlines()[0] == "#Y3A2QK · rev 2"
+    assert first.text.splitlines()[1:] == second.text.splitlines()[1:]
+
+
+def test_a_question_card_with_a_run_opens_with_the_header_and_one_without_has_none():
+    items = question_items()["ask_owner"]
+    with_run = question_card(CHAT, "b_x", items, deadline_at=None, run_id=RUN, step_id="stats.ab_test.fit")
+    assert with_run.text.splitlines()[0] == run_header(RUN, None, "stats.ab_test.fit") == "#Y3A1BD · stats.ab_test.fit"
+    revised = question_card(CHAT, "b_x", items, deadline_at=None, run_id=RUN, revision=2)
+    assert revised.text.splitlines()[0] == "#Y3A1BD · rev 2"
+    assert with_run.text.splitlines()[1].startswith("❓")
+    assert question_card(CHAT, "b_x", items, deadline_at=None).text.startswith("❓")
+
+
+def test_a_header_is_never_cut_off_by_a_long_card():
+    payload, default = samples()["approve_l2"]
+    long = payload.model_copy(update={"prompt": "x" * 6000})
+    card = gate_card(CHAT, _gid("approve_l2"), long, "a" * 64, default_action=default, deadline_at=DEADLINE)
+    assert card.text.splitlines()[0] == "#Y3A1BD · rev 2 · stats.ab_test.fit" and tg_len(card.text) <= TG_LIMIT

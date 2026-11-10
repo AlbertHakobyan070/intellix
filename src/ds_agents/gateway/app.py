@@ -39,7 +39,14 @@ from telegram.request import BaseRequest, HTTPXRequest
 
 from ds_agents.db.pool import connect, conninfo_from_env, make_pool
 from ds_agents.gateway.handlers import COMMANDS, Deps, register
-from ds_agents.gateway.outbox_consumer import CardFollower, ChatGate, OutboxConsumer, _retry_after_s, retry_delay_s
+from ds_agents.gateway.outbox_consumer import (
+    CardFollower,
+    ChatGate,
+    OutboxConsumer,
+    _retry_after_s,
+    media_timeout_s,
+    retry_delay_s,
+)
 from ds_agents.gateway.store import PgGatewayStore, outbox_dead_count
 from ds_agents.health.heartbeats import Heartbeater
 from ds_agents.health.status import read_health, render_status
@@ -74,7 +81,8 @@ class ServeExit(Exception):  # noqa: N818 - an exit, not an error: 2 a refused t
 
 
 def _request() -> HTTPXRequest:
-    return HTTPXRequest(connect_timeout=10, read_timeout=30, write_timeout=30, pool_timeout=10)
+    return HTTPXRequest(connect_timeout=10, read_timeout=30, write_timeout=30, pool_timeout=10,
+                        media_write_timeout=media_timeout_s())
 
 
 def _on_signals(stopping: asyncio.Event) -> Callable[[], None]:

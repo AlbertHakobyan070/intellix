@@ -4,6 +4,9 @@ Every statement the consumer runs goes through a pool whose connections `SET ROL
 "wait" moves `next_attempt_at` back to now (the database clock) and the chat gate's clock forward."""
 import asyncio
 import logging
+import os
+import stat
+import subprocess
 
 import psycopg
 import pytest
@@ -11,10 +14,11 @@ from psycopg_pool import AsyncConnectionPool
 
 from ds_agents.db.pool import connect
 from ds_agents.gateway.cards import card_sha
-from ds_agents.gateway.outbox_consumer import ChatGate, OutboxConsumer, edit_text, retry_delay_s
+from ds_agents.gateway.config import GatewayConfigError
+from ds_agents.gateway.outbox_consumer import ChatGate, OutboxConsumer, edit_text, media_timeout_s, retry_delay_s
 from ds_agents.outbox import enqueue_tg
-from ds_agents.payloads import Button, TgEdit, TgSend, TgTarget, Track
-from tests.gateway.fakebot import OWNER_ID, STRANGER_ID, FakeBotApi, make_bot
+from ds_agents.payloads import Button, TgDocument, TgEdit, TgSend, TgTarget, Track
+from tests.gateway.fakebot import OWNER_ID, STRANGER_ID, FakeBotApi, _ok, make_bot
 
 RUN = "run_01JE0000000000000000000001"
 
@@ -330,3 +334,173 @@ async def test_the_consumer_wakes_on_wake_and_its_counters_feed_the_heartbeat(co
         assert consumer.counters["outbox_sent"] == 1
     finally:
         task.cancel()
+
+
+# --- tg.document (M4b §8; M4-9) -----------------------------------------------------------------------------------------------
+
+
+class DocumentApi(FakeBotApi):
+    """The fake Bot API does not know the upload methods: this one records each upload's raw multipart body and timeout."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.uploads: list[dict] = []
+
+    async def _handle(self, request):
+        await request.aread()
+        method = request.url.path.rsplit("/", 1)[-1]
+        if method in ("sendDocument", "sendPhoto"):
+            self.uploads.append({"method": method, "body": request.content, "timeout": dict(request.extensions["timeout"])})
+        return await super()._handle(request)
+
+    async def _m_sendDocument(self, params):
+        return self._upload_reply()
+
+    async def _m_sendPhoto(self, params):
+        return self._upload_reply()
+
+    def _upload_reply(self):
+        return _ok(self._message(OWNER_ID, "(upload)"))
+
+
+@pytest.fixture
+def doc_api():
+    return DocumentApi()
+
+
+@pytest.fixture
+async def doc_bot(doc_api):
+    async with make_bot(doc_api) as bot:
+        yield bot
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    folder = tmp_path / "workspace"
+    (folder / "projects" / "chat" / "runs" / RUN).mkdir(parents=True)
+    return folder
+
+
+def document(path="projects/chat/runs/" + RUN + "/report.md", **kw):
+    return TgDocument(chat_id=kw.pop("chat_id", OWNER_ID), published_path=path, caption=kw.pop("caption", "the report"),
+                      file_name=kw.pop("file_name", "report.md"), media_type=kw.pop("media_type", "text/markdown"), **kw)
+
+
+def doc_consumer(pool, doc_bot, workspace, clock, **kw):
+    return OutboxConsumer(pool, doc_bot, owner_id=OWNER_ID, gate=ChatGate(clock), workspace=workspace, **kw)
+
+
+async def test_a_document_is_sent_from_its_path_with_the_media_timeout_and_tracked(pool, doc_bot, doc_api, workspace, clock,
+                                                                                    enqueue, admin):
+    consumer = doc_consumer(pool, doc_bot, workspace, clock, media_timeout_s=1800.0)
+    (workspace / "projects" / "chat" / "runs" / RUN / "report.md").write_bytes(b"# Report\nB wins by 1.64")
+    row = await enqueue(document(reply_to_message_id=7, track=Track(kind="result", run_id=RUN)), f"{RUN}:doc:aaaa", run_id=RUN)
+    assert await consumer.run_once() == 1
+    (upload,) = doc_api.uploads
+    assert upload["method"] == "sendDocument" and b"# Report\nB wins by 1.64" in upload["body"]
+    assert b'filename="report.md"' in upload["body"] and b"the report" in upload["body"]
+    assert upload["timeout"]["write"] == 1800.0                          # the media timeout, not PTB's 20 s default
+    status, _, result, *_ = state(admin, row)
+    assert status == "done" and result["message_id"] > 0
+    tracked = admin.execute("SELECT kind, run_id FROM core.tg_messages WHERE message_id = %s", (result["message_id"],)).fetchone()
+    assert tracked == ("result", RUN) and consumer.counters["outbox_sent"] == 1
+
+
+async def test_a_figure_goes_as_a_photo(pool, doc_bot, doc_api, workspace, clock, enqueue, admin):
+    consumer = doc_consumer(pool, doc_bot, workspace, clock, media_timeout_s=30.0)
+    (workspace / "projects" / "chat" / "runs" / RUN / "chart.png").write_bytes(b"\x89PNG-bytes")
+    row = await enqueue(document("projects/chat/runs/" + RUN + "/chart.png", file_name="chart.png", media_type="image/png",
+                                 as_photo=True, caption=""), f"{RUN}:doc:bbbb", run_id=RUN)
+    await consumer.run_once()
+    (upload,) = doc_api.uploads
+    assert upload["method"] == "sendPhoto" and b"\x89PNG-bytes" in upload["body"] and upload["timeout"]["write"] == 30.0
+    assert doc_api.calls_to("sendDocument") == [] and state(admin, row)[0] == "done"
+
+
+async def test_a_missing_file_settles_failed_with_no_retry(pool, doc_bot, doc_api, workspace, clock, enqueue, admin):
+    consumer = doc_consumer(pool, doc_bot, workspace, clock)
+    row = await enqueue(document("projects/chat/runs/" + RUN + "/gone.md"), f"{RUN}:doc:cccc", run_id=RUN)
+    await consumer.run_once()
+    status, _, result, never_again, done, _ = state(admin, row)
+    assert (status, never_again, done, result["error"]["type"]) == ("failed", True, True, "FileNotFoundError")
+    assert doc_api.uploads == [] and consumer.counters["outbox_dead"] == 1
+    make_due(admin)
+    assert await consumer.run_once() == 0 and doc_api.uploads == []
+
+
+async def test_a_document_for_another_chat_is_refused_and_a_bad_request_is_dead(pool, doc_bot, doc_api, workspace, clock, enqueue,
+                                                                                 admin):
+    consumer = doc_consumer(pool, doc_bot, workspace, clock)
+    (workspace / "projects" / "chat" / "runs" / RUN / "report.md").write_bytes(b"x")
+    stranger = await enqueue(document(chat_id=STRANGER_ID), f"{RUN}:doc:dddd", run_id=RUN)
+    bad = await enqueue(document(), f"{RUN}:doc:eeee", run_id=RUN)
+    doc_api.fail("sendDocument", "bad_request", description="wrong file identifier")
+    await consumer.run_once()
+    assert state(admin, stranger)[2] == {"error": "refused: not the owner's chat"}
+    assert state(admin, bad)[0] == "failed" and state(admin, bad)[2]["error"]["type"] == "BadRequest"
+    make_due(admin)
+    assert await consumer.run_once() == 0 and len(doc_api.uploads) == 1
+
+
+async def test_a_network_error_on_an_upload_is_retried_and_then_sent(pool, doc_bot, doc_api, workspace, clock, enqueue, admin):
+    consumer = doc_consumer(pool, doc_bot, workspace, clock)
+    (workspace / "projects" / "chat" / "runs" / RUN / "report.md").write_bytes(b"x")
+    row = await enqueue(document(), f"{RUN}:doc:ffff", run_id=RUN)
+    doc_api.fail("sendDocument", "timeout")
+    await consumer.run_once()
+    assert state(admin, row)[:2] == ("failed", 1) and state(admin, row)[2]["error"]["type"] in ("NetworkError", "TimedOut")
+    make_due(admin)
+    await consumer.run_once()
+    assert state(admin, row)[0] == "done"
+
+
+async def test_a_path_that_leaves_the_workspace_through_a_link_is_refused(pool, doc_bot, doc_api, workspace, clock, enqueue,
+                                                                           admin, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_bytes(b"not for telegram")
+    link = workspace / "projects" / "link"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:                                          # Windows without the privilege: a junction needs none
+        if os.name != "nt":
+            raise
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], check=True, capture_output=True)
+    consumer = doc_consumer(pool, doc_bot, workspace, clock)
+    row = await enqueue(document("projects/link/secret.txt", file_name="secret.txt"), f"{RUN}:doc:gggg", run_id=RUN)
+    await consumer.run_once()
+    assert state(admin, row)[0] == "failed" and doc_api.uploads == []
+    assert "outside the workspace" in state(admin, row)[2]["error"]["message"]
+
+
+def test_a_published_file_is_opened_without_following_a_link_or_blocking_and_only_if_regular(monkeypatch, tmp_path):
+    from ds_agents.gateway import outbox_consumer as oc
+    plain = tmp_path / "a.md"
+    plain.write_bytes(b"x")
+    wanted = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    seen = []
+    real_open = os.open
+    monkeypatch.setattr(os, "open", lambda path, flags, *a: seen.append(flags) or real_open(path, flags, *a))
+    with oc.open_published(str(plain)) as handle:
+        assert handle.read() == b"x"
+    assert seen[0] & wanted == wanted
+    fds = []
+    monkeypatch.setattr(os, "open", lambda path, flags, *a: fds.append(real_open(path, flags, *a)) or fds[-1])
+    monkeypatch.setattr(os, "fstat", lambda fd: os.stat_result((stat.S_IFIFO | 0o600,) + (0,) * 9))
+    with pytest.raises(oc.NotRegularFile):
+        oc.open_published(str(plain))
+    with pytest.raises(OSError):                                    # the descriptor was closed by the refusal
+        os.close(fds[0])
+
+
+def test_a_bad_media_timeout_stops_the_consumer_at_construction_not_at_the_first_send(monkeypatch):
+    monkeypatch.setenv("DSA_TELEGRAM_MEDIA_TIMEOUT_S", "30min")
+    with pytest.raises(GatewayConfigError, match="DSA_TELEGRAM_MEDIA_TIMEOUT_S"):
+        OutboxConsumer(None, None, owner_id=OWNER_ID, gate=ChatGate())
+
+
+def test_the_media_timeout_is_read_from_its_variable_and_a_bad_value_names_it():
+    assert media_timeout_s({}) == 1800.0 and media_timeout_s({"DSA_TELEGRAM_MEDIA_TIMEOUT_S": "90"}) == 90.0
+    for bad in ("0", "-5", "soon", "nan", "inf"):
+        with pytest.raises(GatewayConfigError, match="DSA_TELEGRAM_MEDIA_TIMEOUT_S"):
+            media_timeout_s({"DSA_TELEGRAM_MEDIA_TIMEOUT_S": bad})

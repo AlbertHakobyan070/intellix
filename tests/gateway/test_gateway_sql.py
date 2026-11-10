@@ -3,6 +3,7 @@
 These tests need the throwaway PostgreSQL server of M1 §3.3 (the `pg` marker): `pg_dsn` is a database cloned from a template
 migrated to the latest version, so migrations 0010-0012 are applied. Each store call goes through a pool whose connections
 `SET ROLE dsa_gateway` first, so a statement the role may not run fails here, as it would in the service."""
+import json
 from decimal import Decimal
 
 import psycopg
@@ -123,6 +124,36 @@ async def test_the_dead_count_covers_the_last_24_hours_of_gateway_chat_rows(pool
     admin.execute("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, payload, status) "
                   "VALUES ('retrying', 'tg.send', 'L1', 'gateway', '{}', 'failed')")
     assert await store.outbox_dead_count() == 2
+
+
+async def test_used_drop_files_reads_the_view_as_the_gateway_and_skips_rejected_and_telegram_commands(pool, admin):
+    def ingest(key, path, size, mtime, *, source="drop", status="new"):
+        payload = {"inbox_path": path, "size_bytes": size, "source": source}
+        if mtime is not None:
+            payload["drop_mtime_ns"] = mtime
+        admin.execute("INSERT INTO core.commands (kind, payload, actor, dedupe_key, status) VALUES ('ingest', %s::jsonb, "
+                      "'telegram:1', %s, %s)", (json.dumps(payload), key, status))
+
+    ingest("k1", "drop/a.csv", 10, 111, status="new")
+    ingest("k2", "drop/b.csv", 20, 222, status="taken")
+    ingest("k3", "drop/c.csv", 30, 333, status="done")
+    ingest("k4", "drop/d.csv", 40, 444, status="rejected")
+    ingest("k5", "2026-11-04/1_e.csv", 50, None, source="telegram", status="done")
+    ingest("k6", "drop/big.csv", 4 * 1024**3, 1762000000123456789, status="done")
+    store = PgGatewayStore(pool)
+    paths = ["drop/a.csv", "drop/b.csv", "drop/c.csv", "drop/d.csv", "drop/big.csv", "drop/never.csv", "2026-11-04/1_e.csv"]
+    assert await store.used_drop_files(paths) == {
+        ("drop/a.csv", 10, 111), ("drop/b.csv", 20, 222), ("drop/c.csv", 30, 333),
+        ("drop/big.csv", 4 * 1024**3, 1762000000123456789)}
+    assert await store.used_drop_files(["drop/a.csv"]) == {("drop/a.csv", 10, 111)}
+    assert await store.used_drop_files([]) == set()
+
+
+async def test_command_seen_reads_only_the_dedupe_key_as_the_gateway(pool):
+    store = PgGatewayStore(pool)
+    assert await store.command_seen("tg:1:2") is False
+    await store.insert_command("start_run", {"text": "x"}, actor="telegram:1", run_id=None, dedupe_key="tg:1:2")
+    assert await store.command_seen("tg:1:2") is True and await store.command_seen("tg:1:3") is False
 
 
 async def test_the_gateway_has_no_other_access_to_the_outbox(pool):

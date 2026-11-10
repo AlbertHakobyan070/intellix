@@ -40,6 +40,13 @@ def config(tmp_path, owner=OWNER_ID):
     return GatewayConfig(bot_token=TOKEN, owner_id=owner, console_url=None, inbox=tmp_path)
 
 
+def test_the_gateway_http_client_has_the_media_write_timeout(monkeypatch):
+    monkeypatch.setenv("DSA_TELEGRAM_MEDIA_TIMEOUT_S", "123")
+    request = gateway_app._request()
+    assert request._client_kwargs["timeout"].write == 30           # the ordinary write timeout stays
+    assert request._media_write_timeout == 123.0
+
+
 async def until(condition, timeout=15.0):
     for _ in range(int(timeout / 0.05)):
         if condition():

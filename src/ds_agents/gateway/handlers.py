@@ -12,6 +12,9 @@ Contract:
   `tg:<chat>:<message>` or `cb:<query>`), and the reply follows the row: nothing when it was a redelivery or when the orchestrator
   beats, the "Queued" warning when it is absent or announced down (§9.5). The pump's notice or the progress card is the answer.
 - Texts are plain text (M2a-D2); a reply is cut to Telegram's limit.
+- `/task <request>` is `/ask`'s path with `tier="T1"` (M4b-D16). `/inbox` lists the files dropped into `workspace\\inbox\\drop`
+  (scan, settle, scan again, minus the used ones) and `/inbox use <ref> <request>` hashes one and writes an `ingest` command with
+  `source="drop"` (M4b §8.1); the gateway reads a drop file only to hash it.
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 
 import psycopg
 from telegram import BotCommand, CallbackQuery, LinkPreviewOptions, Message, Update
@@ -36,12 +40,26 @@ from telegram.ext import (
     filters,
 )
 
+from ds_agents.artifacts.cas import UnsafeSource
 from ds_agents.gateway import gate_cards
 from ds_agents.gateway.callbacks import parse_callback
 from ds_agents.gateway.config import GatewayConfig
-from ds_agents.gateway.inbox import MAX_DOWNLOAD, InboxConflict, fmt_bytes, save_attachment
+from ds_agents.gateway.inbox import (
+    MAX_DOWNLOAD,
+    DropChanged,
+    DropFile,
+    DropScan,
+    InboxConflict,
+    fmt_bytes,
+    hash_drop,
+    recheck_drop,
+    render_inbox,
+    save_attachment,
+    scan_drop,
+)
 from ds_agents.gateway.store import GatewayStore
 from ds_agents.payloads import (
+    DROP_MEDIA_TYPES,
     RUN_GLYPH,
     RUN_LABEL,
     Cancel,
@@ -49,6 +67,7 @@ from ds_agents.payloads import (
     Ingest,
     StartRun,
     TgRef,
+    Tier,
     cut_chars,
     fmt_duration,
     fmt_usd,
@@ -66,6 +85,8 @@ COMMANDS: tuple[BotCommand, ...] = (
     BotCommand("start", "Introduction and the command guide"),
     BotCommand("help", "The command guide"),
     BotCommand("ask", "Ask a quick question (an answer with its source)"),
+    BotCommand("task", "Run a quick data task and get its result with its files"),
+    BotCommand("inbox", "Files you dropped into workspace\\inbox\\drop on the PC"),
     BotCommand("status", "Health of every component"),
     BotCommand("runs", "Recent runs with status and spend"),
     BotCommand("cancel", "Cancel a run: running steps finish, state is kept"),
@@ -76,8 +97,14 @@ GUIDE = "\n".join(f"/{c.command} — {c.description}" for c in COMMANDS)
 START_TEXT = "DS Agents: your data-science team.\nSend a question or a request as a message, or use a command:\n" + GUIDE
 UNSUPPORTED = "I understand text messages, documents and photos for now."
 INVALID_BUTTON = "This button is no longer valid."
+INBOX_USAGE = "Usage: /inbox use <ref> <what to do with it>"
 _NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 _RUN = re.compile(RUN_ID)
+
+
+async def _settle_wait(seconds: float) -> None:
+    """`/inbox`'s pause between its two reads (a seam: the tests replace it)."""
+    await asyncio.sleep(seconds)
 
 
 @dataclass
@@ -209,14 +236,101 @@ class _Handlers:
             lines.append(line)
         await _send(context.bot, update.effective_chat.id, scrub_text("\n".join(lines), secrets={}))
 
-    async def ask(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def _forced(self, update: Update, context: ContextTypes.DEFAULT_TYPE, tier: Tier, usage: str) -> None:
         message = update.effective_message
         parts = (message.text or "").split(maxsplit=1)
-        question = parts[1].strip() if len(parts) > 1 else ""
-        if not question:
-            await _send(context.bot, message.chat_id, "Usage: /ask <question>")
+        request = parts[1].strip() if len(parts) > 1 else ""
+        if not request:
+            await _send(context.bot, message.chat_id, usage)
             return
-        await self._record(message, "start_run", StartRun(text=question, tier="T0", reply_to=self._ref(message)))
+        await self._record(message, "start_run", StartRun(text=request, tier=tier, reply_to=self._ref(message)))
+
+    async def ask(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self._forced(update, context, "T0", "Usage: /ask <question>")
+
+    async def task(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """`/task <request>` is `/ask`'s path with `tier="T1"` (M4b-D16)."""
+        await self._forced(update, context, "T1", "Usage: /task <request>")
+
+    async def inbox(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """`/inbox` lists the files dropped into `workspace\\inbox\\drop`; `/inbox use <ref> <request>` ingests one (M4b §8.1)."""
+        message = update.effective_message
+        parts = (message.text or "").split(maxsplit=1)
+        args = parts[1].strip() if len(parts) > 1 else ""
+        if not args:
+            await self._inbox_list(message)
+        elif args.split(maxsplit=1)[0].lower() == "use":
+            await self._inbox_use(message)
+        else:
+            await _send(message.get_bot(), message.chat_id, INBOX_USAGE)
+
+    async def _inbox_scan(self, *, settle: bool) -> tuple[DropScan, tuple[DropFile, ...], dict[str, int]]:
+        """Scan once; with `settle`, wait and read again (a changed file is `arriving`); then drop the used ones. Returns
+        the scan, the files still unused and ready, and the counts of everything not listed."""
+        config = self.deps.config
+        scan = await asyncio.to_thread(scan_drop, config.inbox, max_bytes=config.inbox_max_bytes)
+        ready, arriving = scan.files, 0
+        if settle and scan.files:
+            await _settle_wait(config.inbox_settle_s)
+            ready, arriving = await asyncio.to_thread(recheck_drop, config.inbox, scan.files)
+        used = await self.deps.store.used_drop_files([f.inbox_path for f in ready]) if ready else set()
+        unused = tuple(f for f in ready if (f.inbox_path, f.size_bytes, f.mtime_ns) not in used)
+        counts = {**scan.skipped, "arriving": arriving, "used": len(ready) - len(unused)}
+        return scan, unused, counts
+
+    async def _inbox_list(self, message: Message) -> None:
+        scan, unused, counts = await self._inbox_scan(settle=True)
+        config = self.deps.config
+        await _send(message.get_bot(), message.chat_id,
+                    render_inbox(unused, counts, max_bytes=config.inbox_max_bytes, folder_exists=scan.folder_exists))
+
+    async def _inbox_use(self, message: Message) -> None:
+        bot, chat_id = message.get_bot(), message.chat_id
+        parts = (message.text or "").split(maxsplit=3)                    # /inbox use <ref> <request>
+        ref = parts[2] if len(parts) > 2 else ""
+        request = parts[3].strip() if len(parts) > 3 else ""
+        if re.fullmatch(r"[0-9a-f]{6}", ref) is None or not 1 <= len(request) <= 1024:
+            await _send(bot, chat_id, INBOX_USAGE)
+            return
+        if await self.deps.store.command_seen(f"tg:{chat_id}:{message.message_id}"):
+            return                                                        # a redelivered update: its file is already used
+        _, unused, _ = await self._inbox_scan(settle=False)              # a file matching the ref kept its size and mtime
+        matches = [f for f in unused if f.ref == ref]
+        if not matches:
+            await _send(bot, chat_id, f"No ready file {ref} in workspace\\inbox\\drop: it changed, was used, or is still "
+                                      "arriving. Send /inbox again.")
+            return
+        if len(matches) > 1:
+            await _send(bot, chat_id, f"Two files share {ref}; send /inbox again.")
+            return
+        (file,) = matches
+        await _send(bot, chat_id, f"📥 Reading {file.inbox_path} ({fmt_bytes(file.size_bytes)})…")
+        config = self.deps.config
+        try:
+            sha256, size = await asyncio.to_thread(hash_drop, config.inbox, file)
+        except (DropChanged, FileNotFoundError):
+            await _send(bot, chat_id, f"{file.inbox_path} changed while it was read; send /inbox again.")
+            return
+        except (UnsafeSource, OSError) as error:
+            reason = ("it is a link, lies under one, or is not a regular file" if isinstance(error, UnsafeSource)
+                      else error.strerror or type(error).__name__)                  # never the host path
+            log.error("could not read the drop file of message %s in chat %s: %s", message.message_id, chat_id, reason)
+            await _send(bot, chat_id, f"⚠️ Could not read {file.inbox_path} ({reason}).")
+            return
+        name = file.inbox_path.rsplit("/", 1)[-1]
+        payload = Ingest(
+            inbox_path=file.inbox_path, file_name=name, size_bytes=size, sha256=sha256,
+            media_type=DROP_MEDIA_TYPES.get(PurePosixPath(name).suffix.lower(), "application/octet-stream"), source="drop",
+            drop_mtime_ns=file.mtime_ns, caption=request, reply_to=self._ref(message))
+        inserted = await self.deps.store.insert_command(
+            "ingest", payload.model_dump(mode="json"), actor=f"telegram:{message.from_user.id}", run_id=None,
+            dedupe_key=f"tg:{chat_id}:{message.message_id}")
+        if not inserted:
+            return                                                        # a redelivered update: nothing more
+        reply = f"📥 Using {file.inbox_path} ({fmt_bytes(size)}, sha256 {sha256[:12]}…)."
+        if warning := await _queued_warning(self.deps):
+            reply += "\n" + warning
+        await _send(bot, chat_id, reply)
 
     async def text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
@@ -268,8 +382,8 @@ class _Handlers:
             name, mime = f"photo_{media.file_unique_id}.jpg", "image/jpeg"
 
         def too_big(size: str) -> str:
-            return (f"This file is {size}; the bot can receive at most 20 MB. "
-                    "Put it in the workspace\\inbox folder on the PC instead.")
+            return (f"This file is {size}; the bot can receive at most 20 MB. Drop it into workspace\\inbox\\drop on the PC "
+                    "(LocalSend or a Google Drive for desktop folder), then send /inbox.")
 
         declared = media.file_size
         if declared is not None and declared > MAX_DOWNLOAD:
@@ -304,8 +418,7 @@ class _Handlers:
             dedupe_key=f"tg:{chat_id}:{message.message_id}")
         if not inserted:
             return
-        reply = (f"📥 Saved to the inbox: {saved.inbox_path} ({fmt_bytes(saved.size_bytes)}, sha256 {saved.sha256[:12]}…). "
-                 "Attaching inbox files to a project is not built yet; the file waits in the inbox.")
+        reply = f"📥 Saved to the inbox: {saved.inbox_path} ({fmt_bytes(saved.size_bytes)}, sha256 {saved.sha256[:12]}…)."
         if warning := await _queued_warning(self.deps):
             reply += "\n" + warning
         await _send(context.bot, chat_id, reply)
@@ -321,7 +434,8 @@ def register(app: Application, deps: Deps) -> None:
     handlers = _Handlers(deps)
     app.add_handler(TypeHandler(Update, handlers.access), group=-1)
     for name, callback in (("start", handlers.start), ("help", handlers.help), ("whoami", handlers.whoami),
-                           ("ask", handlers.ask), ("status", handlers.status), ("runs", handlers.runs),
+                           ("ask", handlers.ask), ("task", handlers.task), ("inbox", handlers.inbox),
+                           ("status", handlers.status), ("runs", handlers.runs),
                            ("cancel", handlers.cancel), ("continue", handlers.continue_)):
         app.add_handler(CommandHandler(name, callback))
     app.add_handler(MessageHandler(filters.COMMAND, handlers.unknown))

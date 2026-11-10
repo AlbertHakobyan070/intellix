@@ -1,18 +1,26 @@
 """Handler tests (docs/contracts/M2a.md §9.1, §9.3-§9.6): a real PTB `Application` over the fake Bot API, a fake store."""
 import hashlib
+import json
 import logging
+import os
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import psycopg
 import pytest
 from telegram import BotCommand, Update
 from telegram.ext import Application
 
+from ds_agents.artifacts.cas import UnsafeSource
 from ds_agents.gateway import handlers
+from ds_agents.gateway import inbox as inbox_module
 from ds_agents.gateway.config import GatewayConfig, GatewayConfigError
 from ds_agents.gateway.handlers import COMMANDS, Deps, register
+from ds_agents.gateway.inbox import drop_ref, fmt_bytes
 from ds_agents.gateway.store import RunLine
+from ds_agents.payloads import Ingest, tg_len
 from tests.gateway.fakebot import (
     OWNER_ID,
     STRANGER_ID,
@@ -28,6 +36,7 @@ from tests.gateway.fakebot import (
     voice_update,
 )
 
+ROOT = Path(__file__).resolve().parents[2]
 RUN1 = "run_01JC0000000000000000K7Q2ZX"
 RUN2 = "run_01JC0000000000000000AAAAAA"
 SETUP_WHOAMI = (f"Your Telegram user id is {STRANGER_ID}. Set DSA_TELEGRAM_ALLOWED_USER_ID={STRANGER_ID} in .env and restart "
@@ -36,6 +45,8 @@ QUEUED_NEVER = "⏳ Queued. The orchestrator is not running (no heartbeat yet), 
 GUIDE = """/start — Introduction and the command guide
 /help — The command guide
 /ask — Ask a quick question (an answer with its source)
+/task — Run a quick data task and get its result with its files
+/inbox — Files you dropped into workspace\\inbox\\drop on the PC
 /status — Health of every component
 /runs — Recent runs with status and spend
 /cancel — Cancel a run: running steps finish, state is kept
@@ -50,6 +61,15 @@ class FakeStore:
         self.runs: list[RunLine] = []
         self.ages: dict[str, float | None] = {"orchestrator": 5.0}
         self.error: BaseException | None = None
+        self.used: set[tuple[str, int, int]] = set()
+        self.used_queries: list[list[str]] = []
+
+    async def command_seen(self, dedupe_key):
+        return dedupe_key in self.keys
+
+    async def used_drop_files(self, paths):
+        self.used_queries.append(list(paths))
+        return {t for t in self.used if t[0] in paths}
 
     async def insert_command(self, kind, payload, *, actor, run_id, dedupe_key):
         if self.error is not None:
@@ -85,9 +105,10 @@ class Harness:
 async def make_harness(tmp_path):
     started = []
 
-    async def make(*, owner_id: int | None = OWNER_ID, announced=frozenset(), console_url=None) -> Harness:
+    async def make(*, owner_id: int | None = OWNER_ID, announced=frozenset(), console_url=None, **inbox_settings) -> Harness:
         api, store = FakeBotApi(), FakeStore()
-        config = GatewayConfig(bot_token=api.token, owner_id=owner_id, console_url=console_url, inbox=tmp_path / "inbox")
+        config = GatewayConfig(bot_token=api.token, owner_id=owner_id, console_url=console_url, inbox=tmp_path / "inbox",
+                               **inbox_settings)
         deps = Deps(config=config, store=store, status=_status, announced_down=lambda: announced)
         app = Application.builder().bot(make_bot(api)).updater(None).build()
         register(app, deps)
@@ -121,6 +142,16 @@ def test_config_reads_the_environment(tmp_path, monkeypatch):
     assert config.inbox == tmp_path / "workspace" / "inbox"
 
 
+def test_the_inbox_settings_default_to_4_gib_and_5_seconds_and_read_their_variables():
+    base = {"DSA_TELEGRAM_BOT_TOKEN": "tok"}
+    config = GatewayConfig.from_env(base)
+    assert (config.inbox_max_bytes, config.inbox_settle_s) == (4294967296, 5)
+    config = GatewayConfig.from_env(base | {"DSA_INBOX_MAX_BYTES": " 1000 ", "DSA_INBOX_SETTLE_S": "2"})
+    assert (config.inbox_max_bytes, config.inbox_settle_s) == (1000, 2)
+    config = GatewayConfig.from_env(base | {"DSA_INBOX_MAX_BYTES": "", "DSA_INBOX_SETTLE_S": " "})
+    assert (config.inbox_max_bytes, config.inbox_settle_s) == (4294967296, 5)
+
+
 @pytest.mark.parametrize("owner", [None, "", "  "])
 def test_config_without_an_owner_is_setup_mode(owner, monkeypatch):
     env = {"DSA_TELEGRAM_BOT_TOKEN": "tok"} | ({"DSA_TELEGRAM_ALLOWED_USER_ID": owner} if owner is not None else {})
@@ -138,6 +169,12 @@ def test_config_without_an_owner_is_setup_mode(owner, monkeypatch):
     ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DS_WEBAPP_PUBLIC_URL": "http://console.example.org"}, "DS_WEBAPP_PUBLIC_URL"),
     ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DS_WEBAPP_PUBLIC_URL": "https://console.example.org/"}, "DS_WEBAPP_PUBLIC_URL"),
     ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DS_WEBAPP_PUBLIC_URL": "console.example.org"}, "DS_WEBAPP_PUBLIC_URL"),
+    ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_MAX_BYTES": "0"}, "DSA_INBOX_MAX_BYTES"),
+    ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_MAX_BYTES": "-4"}, "DSA_INBOX_MAX_BYTES"),
+    ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_MAX_BYTES": "4GiB"}, "DSA_INBOX_MAX_BYTES"),
+    ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_SETTLE_S": "x"}, "DSA_INBOX_SETTLE_S"),
+    ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_SETTLE_S": "0"}, "DSA_INBOX_SETTLE_S"),
+    ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_SETTLE_S": "1.5"}, "DSA_INBOX_SETTLE_S"),
 ])
 def test_config_errors_name_the_variable_and_never_its_value(env, variable):
     with pytest.raises(GatewayConfigError) as caught:
@@ -213,8 +250,14 @@ async def test_a_failing_leave_is_logged_and_does_not_stop_the_update_pipeline(h
 
 def test_the_command_list_is_ready_for_setmycommands():
     assert all(isinstance(c, BotCommand) for c in COMMANDS)
-    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "status", "runs", "cancel", "continue", "whoami"]
+    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "task", "inbox", "status", "runs", "cancel", "continue",
+                                             "whoami"]
     assert all(1 <= len(c.description) <= 256 for c in COMMANDS)
+    inbox = [c.description for c in COMMANDS if c.command == "inbox"]
+    assert inbox == ["Files you dropped into workspace\\inbox\\drop on the PC"]
+    assert all(f"/{c.command} — {c.description}" in GUIDE for c in COMMANDS)          # /task and /inbox are in the guide
+    for not_built in ("plan", "project", "budget"):                                    # M4b-D16: no command without a handler
+        assert not_built not in [c.command for c in COMMANDS]
 
 
 async def test_the_command_list_is_accepted_by_the_bot_api(h):
@@ -249,6 +292,25 @@ async def test_ask_without_text_shows_usage(h):
     await h.feed(command_update("ask"))
     await h.feed(command_update("ask", "   "))
     assert h.api.texts() == ["Usage: /ask <question>"] * 2 and not h.store.rows
+
+
+async def test_task_writes_start_run_with_tier_t1_and_keeps_the_whole_request(h):
+    await h.feed(command_update("task", "plot sales\nby month", message_id=33))
+    [row] = h.store.rows
+    assert row["kind"] == "start_run" and row["run_id"] is None and row["dedupe_key"] == f"tg:{OWNER_ID}:33"
+    assert row["actor"] == f"telegram:{OWNER_ID}"
+    assert row["payload"] == {"reply_to": {"chat_id": OWNER_ID, "message_id": 33}, "text": "plot sales\nby month", "tier": "T1",
+                              "project_id": None, "attachments": []}
+    assert not h.api.calls
+
+
+async def test_task_without_a_request_shows_usage_and_a_task_before_the_orchestrator_beats_is_warned_about(h):
+    await h.feed(command_update("task"))
+    await h.feed(command_update("task", "   "))
+    assert h.api.texts() == ["Usage: /task <request>"] * 2 and not h.store.rows
+    h.store.ages["orchestrator"] = None
+    await h.feed(command_update("task@ds_test_bot", "derive x^2 sin x", message_id=34))
+    assert h.api.texts()[-1] == QUEUED_NEVER and h.store.rows[0]["payload"]["tier"] == "T1"
 
 
 async def test_status_replies_with_the_status_text(h):
@@ -398,7 +460,8 @@ async def test_another_service_announced_down_does_not_warn(make_harness):
 
 # --- attachments (§9.6) -----------------------------------------------------------------------------------------------------
 
-GUIDANCE = "the bot can receive at most 20 MB. Put it in the workspace\\inbox folder on the PC instead."
+GUIDANCE = ("the bot can receive at most 20 MB. Drop it into workspace\\inbox\\drop on the PC (LocalSend or a Google Drive for "
+            "desktop folder), then send /inbox.")
 
 
 async def test_a_25_mb_file_is_refused_with_guidance_and_not_downloaded(h):
@@ -433,8 +496,7 @@ async def test_a_1_mb_file_is_saved_with_its_sha256_and_an_ingest_row(h, tmp_pat
         "reply_to": {"chat_id": OWNER_ID, "message_id": 81}, "inbox_path": "2026-11-04/81_data.csv", "file_name": "data.csv",
         "size_bytes": len(data), "sha256": sha, "media_type": "text/csv", "source": "telegram", "tg_file_unique_id": "u-doc1",
         "caption": "the churn export", "drop_mtime_ns": None}
-    assert h.api.texts() == [f"📥 Saved to the inbox: 2026-11-04/81_data.csv (1.0 MB, sha256 {sha[:12]}…). Attaching inbox "
-                             "files to a project is not built yet; the file waits in the inbox."]
+    assert h.api.texts() == [f"📥 Saved to the inbox: 2026-11-04/81_data.csv (1.0 MB, sha256 {sha[:12]}…)."]
 
 
 async def test_a_hostile_file_name_is_made_safe(h, tmp_path):
@@ -477,6 +539,284 @@ async def test_the_stale_orchestrator_line_follows_the_saved_reply(h):
     await h.feed(document_update("a.csv", "doc5", size=1, message_id=86))
     [text] = h.api.texts()
     assert text.startswith("📥 Saved to the inbox: ") and text.endswith("\n" + QUEUED_NEVER)
+
+
+# --- /inbox (M4b §8.1) ------------------------------------------------------------------------------------------------------
+
+NOON = int(datetime(2026, 11, 4, 12, 0, tzinfo=UTC).timestamp()) * 10**9          # whole seconds: every file system keeps them
+HALF_PAST_ELEVEN = NOON - 30 * 60 * 10**9
+
+
+def drop_file(tmp_path, rel, data=b"a,b\n1,2\n", mtime_ns=NOON):
+    path = tmp_path / "inbox" / "drop" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    os.utime(path, ns=(mtime_ns, mtime_ns))
+    return path
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    """The settle pause does nothing; a test that wants something to happen during it replaces `handlers._settle_wait`."""
+    waits = []
+
+    async def wait(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(handlers, "_settle_wait", wait)
+    return waits
+
+
+async def test_inbox_without_a_drop_folder_says_to_create_it_and_creates_nothing(h, tmp_path, no_wait):
+    await h.feed(command_update("inbox"))
+    assert h.api.texts() == ["Create the folder workspace\\inbox\\drop on the PC first."]
+    assert not (tmp_path / "inbox").exists() and not h.store.rows
+
+
+async def test_inbox_with_an_empty_folder_says_so_and_names_the_two_ways_to_put_a_file_there(h, tmp_path, no_wait):
+    (tmp_path / "inbox" / "drop").mkdir(parents=True)
+    await h.feed(command_update("inbox"))
+    assert h.api.texts() == ["📂 workspace\\inbox\\drop has no file ready. Put one there with LocalSend or a Google Drive for "
+                             "desktop folder, then send /inbox."]
+    assert no_wait == []                                                           # nothing to read twice
+
+
+async def test_inbox_lists_the_files_newest_first_with_their_refs_and_waits_the_settle_time(h, tmp_path, no_wait):
+    older = drop_file(tmp_path, "drive/Sales 2026.csv", b"x" * 1024, HALF_PAST_ELEVEN)
+    newer = drop_file(tmp_path, "local/data.parquet", b"y" * 2048, NOON)
+    await h.feed(command_update("inbox"))
+    r_new = drop_ref("drop/local/data.parquet", 2048, NOON)
+    r_old = drop_ref("drop/drive/Sales 2026.csv", 1024, HALF_PAST_ELEVEN)
+    assert h.api.texts() == [
+        "📂 workspace\\inbox\\drop: 2 file(s) ready\n"
+        f"1. {r_new}  local/data.parquet  2.0 KB  2026-11-04 12:00 UTC\n"
+        f"2. {r_old}  drive/Sales 2026.csv  1.0 KB  2026-11-04 11:30 UTC\n"
+        "To use one: /inbox use <ref> <what to do with it>"]
+    assert no_wait == [5] and not h.store.rows and older.exists() and newer.exists()      # DSA_INBOX_SETTLE_S, 5 by default
+    assert h.store.used_queries == [["drop/local/data.parquet", "drop/drive/Sales 2026.csv"]]    # one query, the candidates
+
+
+async def test_inbox_shows_only_the_nonzero_parts_of_its_not_listed_line(h, tmp_path, no_wait):
+    drop_file(tmp_path, "a.csv")
+    drop_file(tmp_path, "x.tmp")
+    drop_file(tmp_path, ".hidden.csv")
+    drop_file(tmp_path, "empty.csv", b"")
+    await h.feed(command_update("inbox"))
+    [text] = h.api.texts()
+    assert text.splitlines()[-1] == "Not listed: 2 temporary or hidden, 1 empty" and "1 file(s) ready" in text
+    assert "arriving" not in text and "used" not in text and "cap" not in text
+
+
+async def test_inbox_without_a_ready_file_still_shows_the_not_listed_line(h, tmp_path, no_wait):
+    drop_file(tmp_path, "empty.csv", b"")
+    await h.feed(command_update("inbox"))
+    assert h.api.texts()[0].splitlines() == [
+        "📂 workspace\\inbox\\drop has no file ready. Put one there with LocalSend or a Google Drive for desktop folder, then "
+        "send /inbox.", "Not listed: 1 empty"]
+
+
+async def test_inbox_does_not_list_a_file_still_growing_nor_one_rewritten_with_the_same_size(h, tmp_path, monkeypatch):
+    growing = drop_file(tmp_path, "growing.csv", b"a" * 10)
+    rewritten = drop_file(tmp_path, "rewritten.csv", b"b" * 10, HALF_PAST_ELEVEN)
+    steady = drop_file(tmp_path, "steady.csv", b"c" * 10)
+
+    async def during_the_wait(seconds):                                            # the transfer goes on while /inbox waits
+        with open(growing, "ab") as f:
+            f.write(b"more bytes")
+        rewritten.write_bytes(b"B" * 10)                                           # equal size
+        os.utime(rewritten, ns=(NOON + 10**9, NOON + 10**9))                       # a new mtime
+
+    monkeypatch.setattr(handlers, "_settle_wait", during_the_wait)
+    await h.feed(command_update("inbox"))
+    [text] = h.api.texts()
+    assert "1 file(s) ready" in text and "steady.csv" in text and "growing.csv" not in text and "rewritten.csv" not in text
+    assert text.splitlines()[-1] == "Not listed: 2 still arriving" and steady.exists()
+
+
+async def test_inbox_does_not_list_a_file_that_vanished_during_the_wait(h, tmp_path, monkeypatch):
+    gone = drop_file(tmp_path, "gone.csv")
+    drop_file(tmp_path, "kept.csv")
+
+    async def during_the_wait(seconds):
+        gone.unlink()
+
+    monkeypatch.setattr(handlers, "_settle_wait", during_the_wait)
+    await h.feed(command_update("inbox"))
+    assert "gone.csv" not in h.api.texts()[0] and "1 still arriving" in h.api.texts()[0]
+
+
+async def test_inbox_leaves_out_a_file_over_the_cap_and_names_the_cap(make_harness, tmp_path, no_wait):
+    h = await make_harness(inbox_max_bytes=1000)
+    drop_file(tmp_path, "exact.csv", b"x" * 1000)
+    over = drop_file(tmp_path, "over.csv", b"x" * 1001)
+    await h.feed(command_update("inbox"))
+    [text] = h.api.texts()
+    assert "exact.csv" in text and "over.csv" not in text and text.splitlines()[-1] == "Not listed: 1 over the 1000 B cap"
+    ref = drop_ref("drop/over.csv", 1001, over.stat().st_mtime_ns)
+    await h.feed(command_update("inbox", f"use {ref} look at it", message_id=300))
+    assert h.api.texts()[-1].startswith(f"No ready file {ref} in workspace") and not h.store.rows
+
+
+async def test_inbox_does_not_list_a_file_that_was_used_until_it_is_rewritten(h, tmp_path, no_wait):
+    path = drop_file(tmp_path, "used.csv", b"x" * 10)
+    h.store.used.add(("drop/used.csv", 10, NOON))
+    await h.feed(command_update("inbox"))
+    assert h.api.texts()[-1].splitlines() == [
+        "📂 workspace\\inbox\\drop has no file ready. Put one there with LocalSend or a Google Drive for desktop folder, then "
+        "send /inbox.", "Not listed: 1 already used"]
+    os.utime(path, ns=(NOON + 10**9, NOON + 10**9))                                 # rewritten: a new mtime
+    await h.feed(command_update("inbox"))
+    assert "1 file(s) ready" in h.api.texts()[-1] and "used.csv" in h.api.texts()[-1]
+
+
+async def test_inbox_lists_twenty_files_and_counts_the_rest(h, tmp_path, no_wait):
+    for i in range(25):
+        drop_file(tmp_path, f"f{i:02d}.csv", b"x", NOON + i * 10**9)
+    await h.feed(command_update("inbox"))
+    lines = h.api.texts()[0].splitlines()
+    assert lines[0] == "📂 workspace\\inbox\\drop: 25 file(s) ready" and lines[1].split("  ")[1] == "f24.csv"
+    assert lines[20].startswith("20. ") and lines[21] == "… and 5 more" and len(lines) == 23
+    assert tg_len(h.api.texts()[0]) <= 4096
+
+
+async def test_inbox_card_with_long_names_and_many_skips_stays_within_telegrams_limit(h, tmp_path, no_wait):
+    for i in range(20):
+        drop_file(tmp_path, f"{'😀' * 60}{i}.csv", b"x", NOON + i * 10**9)
+    for i in range(500):
+        drop_file(tmp_path, f"tmp/x{i}.tmp", b"x")
+    await h.feed(command_update("inbox"))
+    assert 0 < tg_len(h.api.texts()[0]) <= 4096
+
+
+@pytest.mark.parametrize("args", ["use", "use abcdef", "use abcdef   ", "use ABCDEF do it", "use abc123x do it",
+                                  "use 12345 do it", "use xyzxyz do it", "frobnicate", "abcdef", "use abcdef " + "q" * 1025])
+async def test_inbox_use_without_a_valid_ref_and_request_shows_usage_and_writes_nothing(h, tmp_path, no_wait, args):
+    drop_file(tmp_path, "a.csv")
+    await h.feed(command_update("inbox", args))
+    assert h.api.texts() == ["Usage: /inbox use <ref> <what to do with it>"] and not h.store.rows
+
+
+async def test_inbox_use_accepts_a_request_of_1024_characters_and_keeps_its_lines(h, tmp_path, no_wait):
+    path = drop_file(tmp_path, "a.csv")
+    ref = drop_ref("drop/a.csv", path.stat().st_size, NOON)
+    request = "first line\nsecond line " + "q" * 1001
+    assert len(request) == 1024
+    await h.feed(command_update("inbox", f"use {ref} {request}", message_id=301))
+    assert h.store.rows[0]["payload"]["caption"] == request
+
+
+async def test_inbox_use_with_the_wrong_ref_answers_no_ready_file_and_writes_nothing(h, tmp_path, no_wait):
+    drop_file(tmp_path, "a.csv")
+    await h.feed(command_update("inbox", "use 000000 is A different from B", message_id=302))
+    assert h.api.texts() == ["No ready file 000000 in workspace\\inbox\\drop: it changed, was used, or is still arriving. "
+                             "Send /inbox again."] and not h.store.rows
+
+
+async def test_inbox_use_with_a_ref_two_files_share_is_ambiguous_and_never_a_guess(h, tmp_path, no_wait, monkeypatch):
+    drop_file(tmp_path, "a.csv")
+    drop_file(tmp_path, "b.csv", b"other")
+    monkeypatch.setattr(inbox_module, "drop_ref", lambda *args: "abcdef")
+    await h.feed(command_update("inbox", "use abcdef do it", message_id=303))
+    assert h.api.texts() == ["Two files share abcdef; send /inbox again."] and not h.store.rows
+
+
+async def test_inbox_use_writes_one_drop_ingest_row_shaped_like_the_golden_and_answers_before_and_after(h, tmp_path, no_wait):
+    data = bytes(range(256)) * 400
+    path = drop_file(tmp_path, "drive/sales 2026.CSV", data)
+    ref = drop_ref("drop/drive/sales 2026.CSV", len(data), NOON)
+    await h.feed(command_update("inbox", f"use {ref} is the mean of A different from B", message_id=304))
+    sha = hashlib.sha256(data).hexdigest()
+    [row] = h.store.rows
+    assert (row["kind"], row["run_id"], row["actor"], row["dedupe_key"]) == (
+        "ingest", None, f"telegram:{OWNER_ID}", f"tg:{OWNER_ID}:304")
+    golden = json.loads((ROOT / "contracts" / "golden" / "command_ingest_drop.v1.json").read_text(encoding="utf-8"))
+    assert set(row["payload"]) == set(golden)
+    assert row["payload"] == {
+        "reply_to": {"chat_id": OWNER_ID, "message_id": 304}, "inbox_path": "drop/drive/sales 2026.CSV",
+        "file_name": "sales 2026.CSV", "size_bytes": len(data), "sha256": sha, "media_type": "text/csv", "source": "drop",
+        "tg_file_unique_id": None, "drop_mtime_ns": NOON, "caption": "is the mean of A different from B"}
+    Ingest.model_validate(row["payload"])
+    assert h.api.texts() == [f"📥 Reading drop/drive/sales 2026.CSV ({fmt_bytes(len(data))})…",
+                             f"📥 Using drop/drive/sales 2026.CSV ({fmt_bytes(len(data))}, sha256 {sha[:12]}…)."]
+    assert path.read_bytes() == data and no_wait == []                                  # `use` does not wait
+
+
+@pytest.mark.parametrize("name,media", [("a.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                                         ("a.parquet", "application/vnd.apache.parquet"), ("a.tsv", "text/tab-separated-values"),
+                                         ("a.bin", "application/octet-stream"), ("noext", "application/octet-stream")])
+async def test_inbox_use_gives_the_media_type_of_the_suffix(h, tmp_path, no_wait, name, media):
+    drop_file(tmp_path, name, b"x")
+    await h.feed(command_update("inbox", f"use {drop_ref(f'drop/{name}', 1, NOON)} go", message_id=305))
+    assert h.store.rows[0]["payload"]["media_type"] == media
+
+
+async def test_inbox_use_adds_the_queued_warning_while_the_orchestrator_is_down(h, tmp_path, no_wait):
+    h.store.ages["orchestrator"] = None
+    drop_file(tmp_path, "a.csv", b"x")
+    await h.feed(command_update("inbox", f"use {drop_ref('drop/a.csv', 1, NOON)} go", message_id=306))
+    assert h.api.texts()[-1].endswith("…).\n" + QUEUED_NEVER)
+
+
+async def test_inbox_use_of_a_file_changed_after_the_card_no_longer_matches_its_ref(h, tmp_path, no_wait):
+    path = drop_file(tmp_path, "a.csv", b"x" * 10)
+    old_ref = drop_ref("drop/a.csv", 10, NOON)
+    path.write_bytes(b"y" * 10)                                                          # same size, new mtime
+    os.utime(path, ns=(NOON + 5 * 10**9, NOON + 5 * 10**9))
+    await h.feed(command_update("inbox", f"use {old_ref} go", message_id=307))
+    assert h.api.texts() == [f"No ready file {old_ref} in workspace\\inbox\\drop: it changed, was used, or is still arriving. "
+                             "Send /inbox again."] and not h.store.rows
+
+
+async def test_inbox_use_of_a_file_changed_during_the_hash_writes_no_command(h, tmp_path, no_wait, monkeypatch):
+    path = drop_file(tmp_path, "a.csv", b"x" * 100)
+    real = inbox_module.hash_stream
+
+    def grow_while_hashing(source):
+        digest = real(source)
+        with open(path, "ab") as f:
+            f.write(b"late bytes")
+        return digest
+
+    monkeypatch.setattr(inbox_module, "hash_stream", grow_while_hashing)
+    await h.feed(command_update("inbox", f"use {drop_ref('drop/a.csv', 100, NOON)} go", message_id=308))
+    assert h.api.texts() == ["📥 Reading drop/a.csv (100 B)…", "drop/a.csv changed while it was read; send /inbox again."]
+    assert not h.store.rows
+
+
+async def test_inbox_use_never_hashes_through_a_link_that_replaced_the_file(h, tmp_path, no_wait, monkeypatch):
+    drop_file(tmp_path, "a.csv", b"x" * 10)
+    ref = drop_ref("drop/a.csv", 10, NOON)
+
+    def refuse(path):
+        raise UnsafeSource(path, "it is a link or lies under one")
+
+    monkeypatch.setattr(inbox_module, "open_source", refuse)
+    await h.feed(command_update("inbox", f"use {ref} go", message_id=309))
+    assert h.api.texts()[-1] == "⚠️ Could not read drop/a.csv (it is a link, lies under one, or is not a regular file)."
+    assert str(tmp_path) not in h.api.texts()[-1] and not h.store.rows
+
+
+async def test_a_redelivered_inbox_use_inserts_one_row_and_sends_nothing_more(h, tmp_path, no_wait):
+    drop_file(tmp_path, "a.csv", b"x" * 10)
+    update = command_update("inbox", f"use {drop_ref('drop/a.csv', 10, NOON)} go", message_id=310)
+    await h.feed(update)
+    first = list(h.api.texts())
+    h.store.used.add(("drop/a.csv", 10, NOON))                                          # what the real store now reports
+    await h.feed(update)
+    assert len(h.store.rows) == 1 and h.api.texts() == first and len(first) == 2
+
+
+async def test_a_redelivery_that_reaches_the_insert_sends_no_using_reply(h, tmp_path, no_wait, monkeypatch):
+    drop_file(tmp_path, "a.csv", b"x" * 10)
+
+    async def never_seen(key):                                                          # the insert itself reports the repeat
+        return False
+
+    monkeypatch.setattr(h.store, "command_seen", never_seen)
+    update = command_update("inbox", f"use {drop_ref('drop/a.csv', 10, NOON)} go", message_id=311)
+    await h.feed(update)
+    await h.feed(update)
+    assert len(h.store.rows) == 1 and len([t for t in h.api.texts() if t.startswith("📥 Using")]) == 1
 
 
 # --- errors -----------------------------------------------------------------------------------------------------------------

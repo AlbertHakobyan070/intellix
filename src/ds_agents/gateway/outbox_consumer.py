@@ -5,6 +5,10 @@ Contract:
   again, at least once). ``run_once()`` takes up to 20 rows (``core.outbox_take``, 120 s lease) in a transaction of its own and
   sends them chat by chat, serially within a chat in id order, chats concurrently; each settlement is its own transaction.
   ``run()`` loops, woken by ``wake()`` (the ``outbox`` NOTIFY) or every ``poll_s``.
+- ``tg.document`` (M4b §8): ``send_document`` (``send_photo`` when ``as_photo``) from ``workspace / published_path``, opened
+  read-only, with ``read_timeout`` and ``write_timeout`` set to ``media_timeout_s()`` (``DSA_TELEGRAM_MEDIA_TIMEOUT_S``, default
+  1800). A missing file, or a path that leaves the workspace through a link, settles ``dead`` with no retry, as a ``BadRequest``
+  does; the Bot API's errors are sorted as for ``tg.send``. A track is recorded like a ``tg.send``'s.
 - Owner only: a row for another chat is settled ``dead`` ``{"error": "refused: not the owner's chat"}`` and never sent.
 - ``tg.send`` with ``track`` records a ``core.tg_messages`` row in the transaction that settles it ``done``, in a savepoint: a
   track the database refuses (an ``IntegrityError``) is logged and the row still settles ``done`` with ``track_error`` in its
@@ -27,12 +31,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
+import stat
 import time
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 import psycopg
 from psycopg.rows import dict_row
@@ -42,10 +49,12 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOpti
 from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError, TimedOut
 from telegram.warnings import PTBDeprecationWarning
 
+from ds_agents.config import paths
 from ds_agents.engine.lifecycle import TERMINAL
 from ds_agents.events.listen import read_events
 from ds_agents.gateway.cards import CardEvent, CardState, RunView, card_sha, fold, render_progress
-from ds_agents.payloads import Button, TgEdit, TgSend, cut_chars
+from ds_agents.gateway.config import GatewayConfigError
+from ds_agents.payloads import Button, TgDocument, TgEdit, TgSend, cut_chars
 from ds_agents.redact import scrub_text
 
 if TYPE_CHECKING:
@@ -60,7 +69,54 @@ log = logging.getLogger("ds_agents.gateway")
 _NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 _REFUSED = {"error": "refused: not the owner's chat"}
 TAKE, LEASE_S, POLL_S, EDIT_WINDOW_S, TARGET_WAIT_S = 20, 120, 5.0, 3.0, 5
+DEFAULT_MEDIA_TIMEOUT_S = 1800.0                        # F-06 (ARGUS's value)
 MAX_DELAY_S = 86400                                     # outbox_settle refuses a longer delay (22023)
+
+
+class OutsideWorkspace(OSError):
+    """A document path that, with its links followed, is not under the workspace."""
+
+
+class NotRegularFile(OSError):
+    """A document path whose open descriptor is not a regular file (a FIFO, a device, a directory)."""
+
+
+_DOC_FLAGS = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+
+def open_published(real: str) -> BinaryIO:
+    """`real` opened read-only without following a final link and without blocking on a FIFO (`O_NOFOLLOW | O_NONBLOCK` where
+    `os` defines them), then checked with `fstat` on the open descriptor: only a regular file is returned (M4b Revision 10)."""
+    fd = os.open(real, _DOC_FLAGS)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise NotRegularFile("not a regular file")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _inside(real: str, root: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.normcase(real), os.path.normcase(root)]) == os.path.normcase(root)
+    except ValueError:                                  # another drive
+        return False
+
+
+def media_timeout_s(env: Mapping[str, str] | None = None) -> float:
+    """`DSA_TELEGRAM_MEDIA_TIMEOUT_S` (F-06; default 1800): how long an upload may take. A value that is not a positive finite
+    number raises `GatewayConfigError` naming the variable."""
+    raw = (os.environ if env is None else env).get("DSA_TELEGRAM_MEDIA_TIMEOUT_S", "").strip()
+    if not raw:
+        return DEFAULT_MEDIA_TIMEOUT_S
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not (math.isfinite(value) and value > 0):
+        raise GatewayConfigError("DSA_TELEGRAM_MEDIA_TIMEOUT_S must be a positive number of seconds")
+    return value
 
 
 def retry_delay_s(attempts: int) -> int:
@@ -134,8 +190,12 @@ _GONE = "UPDATE core.tg_messages SET gone_at = now() WHERE chat_id = %s AND mess
 
 
 class OutboxConsumer:
-    def __init__(self, pool: AsyncConnectionPool, bot: Bot, *, owner_id: int, gate: ChatGate, poll_s: float = POLL_S) -> None:
+    def __init__(self, pool: AsyncConnectionPool, bot: Bot, *, owner_id: int, gate: ChatGate, poll_s: float = POLL_S,
+                 workspace: Path | None = None, media_timeout_s: float | None = None) -> None:
         self._pool, self._bot, self._owner, self._gate, self._poll_s = pool, bot, owner_id, gate, poll_s
+        self._workspace = workspace                      # None: paths().workspace when a document is sent
+        # a bad DSA_TELEGRAM_MEDIA_TIMEOUT_S fails here, at startup (the parameter shadows the function: go through globals)
+        self._media_timeout_s = media_timeout_s if media_timeout_s is not None else globals()["media_timeout_s"]()
         self._wake = asyncio.Event()
         self.counters = {"outbox_sent": 0, "outbox_deferred": 0, "outbox_dead": 0}
 
@@ -203,13 +263,16 @@ class OutboxConsumer:
             await self._settle(row, "defer", row["result"], math.ceil(wait))
             return
         try:
-            message = {"tg.send": TgSend, "tg.edit": TgEdit}[row["kind"]].model_validate(row["payload"])
+            model = {"tg.send": TgSend, "tg.edit": TgEdit, "tg.document": TgDocument}[row["kind"]]
+            message = model.model_validate(row["payload"])
         except (KeyError, ValidationError) as err:
             log.error("outbox row %s (%s) is not a valid chat message: %s", row["id"], row["kind"], type(err).__name__)
             await self._settle(row, "dead", _error(err))
             return
         if isinstance(message, TgSend):
             await self._send(row, message)
+        elif isinstance(message, TgDocument):
+            await self._send_document(row, message)
         else:
             await self._edit(row, message)
 
@@ -226,21 +289,59 @@ class OutboxConsumer:
         except Exception as err:  # noqa: BLE001 - sorted by §6.3
             await self._failed(row, msg.chat_id, err)
             return
-        track = msg.track
+        await self._settle(row, "done", {"message_id": sent.message_id},
+                           before=self._recorder(row, msg.chat_id, sent.message_id, msg.track, card_sha(msg.text, msg.buttons)))
 
+    def _recorder(self, row: dict, chat_id: int, message_id: int, track, sha: str):
         async def record(conn: AsyncConnection) -> dict | None:
             if track is None:
                 return None
             try:                                           # a savepoint: Telegram has the message, the row settles done anyway
                 async with conn.transaction():
-                    await conn.execute(_TRACK, (msg.chat_id, sent.message_id, track.kind, track.run_id, track.gate_id,
-                                                track.batch_id, track.step_id, track.revision, card_sha(msg.text, msg.buttons)))
+                    await conn.execute(_TRACK, (chat_id, message_id, track.kind, track.run_id, track.gate_id,
+                                                track.batch_id, track.step_id, track.revision, sha))
             except psycopg.IntegrityError as err:
                 log.error("outbox row %s was sent but its track could not be recorded: %s", row["id"], _error(err)["error"])
                 return {"track_error": _error(err)["error"]}
             return None
 
-        await self._settle(row, "done", {"message_id": sent.message_id}, before=record)
+        return record
+
+    async def _send_document(self, row: dict, msg: TgDocument) -> None:
+        """`tg.document` (M4b §8): `send_document`, or `send_photo` when `as_photo`, from `workspace / published_path` opened
+        read-only, with the media write timeout. A file that is missing, or that resolves outside the workspace, settles `dead`
+        at once (never retried, like a `BadRequest`); the Bot API's errors are sorted as for `tg.send` (§6.3)."""
+        if msg.chat_id != self._owner:
+            log.error("outbox row %s refused: chat %s is not the owner's", row["id"], msg.chat_id)
+            await self._settle(row, "dead", _REFUSED)
+            return
+        workspace = self._workspace if self._workspace is not None else paths().workspace
+        target = workspace / msg.published_path
+        reply = (ReplyParameters(message_id=msg.reply_to_message_id, allow_sending_without_reply=True)
+                 if msg.reply_to_message_id is not None else None)
+        timeout = self._media_timeout_s
+        try:
+            real = os.path.realpath(target)
+            if not _inside(real, os.path.realpath(workspace)):
+                raise OutsideWorkspace(f"{msg.published_path} resolves outside the workspace")
+            with open_published(real) as handle:
+                send = self._bot.send_photo if msg.as_photo else self._bot.send_document
+                kind = {"photo": handle} if msg.as_photo else {"document": handle}
+                sent = await send(msg.chat_id, caption=msg.caption or None, reply_parameters=reply, filename=msg.file_name,
+                                  read_timeout=timeout, write_timeout=timeout, **kind)
+        except OSError as err:                             # no file, no retry: it will not appear by waiting
+            log.error("outbox row %s dead: %s", row["id"], type(err).__name__)
+            detail = str(err) if isinstance(err, OutsideWorkspace | NotRegularFile) else "cannot be read"
+            # never the OSError text: it holds an absolute path
+            await self._settle(row, "dead", {"error": {"type": type(err).__name__,
+                                                       "message": f"{msg.published_path}: {detail}"}})
+            return
+        except Exception as err:  # noqa: BLE001 - sorted by §6.3
+            await self._failed(row, msg.chat_id, err)
+            return
+        sha = card_sha(f"{msg.file_name}\n{msg.caption}", ())
+        await self._settle(row, "done", {"message_id": sent.message_id},
+                           before=self._recorder(row, msg.chat_id, sent.message_id, msg.track, sha))
 
     async def _edit(self, row: dict, msg: TgEdit) -> None:
         t = msg.target

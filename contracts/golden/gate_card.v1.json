@@ -51,7 +51,7 @@
    "payload_sha256": "ad471a0b1aa074a093cd2564c58323439a667b0d7fd9de8916c4a378f5d7e4a9",
    "default_action": "reject",
    "deadline_at": null,
-   "text": "\ud83d\udccb Plan: compare the arms\nPrompt of the plan gate\nSteps:\n \u2022 stats.ab_test.profile: Profile (L1, $0.05, ~2 min)\n \u2022 stats.ab_test.fit: Fit (L2, $1.50)\nBudget $2.00 \u00b7 ~10 min\nSide effects:\n \u2022 L2 stats.ab_test.fit: sandbox.exec\nCritic notes:\n \u2022 alpha is unusually loose\nChanged since the last revision:\n \u2022 param stats.ab_test.alpha: 0.05 -> 0.01\nEditable parameters of: stats.ab_test\nNo deadline: this waits for you.",
+   "text": "#Y3A1BD \u00b7 rev 2\n\ud83d\udccb Plan: compare the arms\nPrompt of the plan gate\nSteps:\n \u2022 stats.ab_test.profile: Profile (L1, $0.05, ~2 min)\n \u2022 stats.ab_test.fit: Fit (L2, $1.50)\nBudget $2.00 \u00b7 ~10 min\nSide effects:\n \u2022 L2 stats.ab_test.fit: sandbox.exec\nCritic notes:\n \u2022 alpha is unusually loose\nChanged since the last revision:\n \u2022 param stats.ab_test.alpha: 0.05 -> 0.01\nEditable parameters of: stats.ab_test\nNo deadline: this waits for you.",
    "buttons": [
     [
      {
@@ -75,7 +75,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\ud83d\udccb Plan: compare the arms\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2\n\ud83d\udccb Plan: compare the arms\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_32Z3F5K25D9RZHVBRXHBQAKX1G"
@@ -102,7 +102,7 @@
    "payload_sha256": "f7951ff4ff13fe985ec1d8399389ab536368734b68d4c8c847f0853076a30e3d",
    "default_action": "reject",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\ud83d\udd10 Fit the model\nPrompt of the approve_l2 gate\nTarget: Noetrix lookup\nPurpose: Fetch two sources\nCost: $0.20\nDefault at 2026-11-08 12:00 UTC: reject.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd10 Fit the model\nPrompt of the approve_l2 gate\nTarget: Noetrix lookup\nPurpose: Fetch two sources\nCost: $0.20\nDefault at 2026-11-08 12:00 UTC: reject.",
    "buttons": [
     [
      {
@@ -123,7 +123,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\ud83d\udd10 Fit the model\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd10 Fit the model\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_0GQ0CV7T7BAR6MR423D60Q147A"
@@ -159,7 +159,7 @@
    "payload_sha256": "d1781f2a5db307c3c11377647a81d7e13370289cf3949382a2da70d93caac821",
    "default_action": "reject",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\ud83d\udd10 Fit the model\nPrompt of the approve_l3 gate\nWrites:\n \u2022 warehouse.sales, 1200 rows\n \u2022 reports/q3.md, 1 files\nDefault at 2026-11-08 12:00 UTC: reject.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd10 Fit the model\nPrompt of the approve_l3 gate\nWrites:\n \u2022 warehouse.sales, 1200 rows\n \u2022 reports/q3.md, 1 files\nDefault at 2026-11-08 12:00 UTC: reject.",
    "buttons": [
     [
      {
@@ -180,7 +180,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\ud83d\udd10 Fit the model\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd10 Fit the model\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_3BZ4JDRK8C8WMYAG3RANND56B6"
@@ -208,7 +208,7 @@
    "payload_sha256": "901e90edeab29fddd3bb40a7a3d421306ce0cbb56f3de5fc9db3d739baca7248",
    "default_action": "reject",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\u26d4 Fit the model\nPrompt of the confirm_l4 gate\nThis will affect, exactly:\n \u2022 DROP TABLE warehouse.sales_2025\n \u2022 TRUNCATE staging.events\nReject if unanswered.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u26d4 Fit the model\nPrompt of the confirm_l4 gate\nThis will affect, exactly:\n \u2022 DROP TABLE warehouse.sales_2025\n \u2022 TRUNCATE staging.events\nReject if unanswered.",
    "buttons": [
     [
      {
@@ -229,7 +229,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\u26d4 Fit the model\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u26d4 Fit the model\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_0HC5F7AVGNX4F9BH9MFDTXPR5Q"
@@ -254,7 +254,7 @@
    "payload_sha256": "05d239a5e8980faacec7255039afe312200239844486eb052342d581f6e779cb",
    "default_action": "approve",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\ud83d\udd0e Fit the model\nPrompt of the review gate\nDefault at 2026-11-08 12:00 UTC: approve.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd0e Fit the model\nPrompt of the review gate\nDefault at 2026-11-08 12:00 UTC: approve.",
    "buttons": [
     [
      {
@@ -275,7 +275,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\ud83d\udd0e Fit the model\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd0e Fit the model\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_5KKVGVEN6139GABXNJ57DEFP4M"
@@ -306,7 +306,7 @@
    "payload_sha256": "c77a35f54cf85400e2e80c94795e34737109fcfb4e34b2309e4ad9f23f0f8e06",
    "default_action": "reject",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\u26a0\ufe0f Fit the model\nPrompt of the deviation gate\nLocked: {\"alpha\": 0.05}\nProposed: {\"alpha\": 0.1}\nReason: power too low\nDefault at 2026-11-08 12:00 UTC: reject.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u26a0\ufe0f Fit the model\nPrompt of the deviation gate\nLocked: {\"alpha\": 0.05}\nProposed: {\"alpha\": 0.1}\nReason: power too low\nDefault at 2026-11-08 12:00 UTC: reject.",
    "buttons": [
     [
      {
@@ -327,7 +327,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\u26a0\ufe0f Fit the model\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u26a0\ufe0f Fit the model\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_7PEAH1TJ28CKHV2W0E4MR8FW70"
@@ -364,7 +364,7 @@
    "payload_sha256": "3dce6b63b857b33c02bcf8cb7fe3ab4d1105a36e38066c93558689a20ef5300f",
    "default_action": "choose_default",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "\ud83d\udd00 Fit the model\nPrompt of the method_choice gate\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U (not chosen automatically: ties are frequent)\nDefault at 2026-11-08 12:00 UTC: choose welch.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd00 Fit the model\nPrompt of the method_choice gate\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U (not chosen automatically: ties are frequent)\nDefault at 2026-11-08 12:00 UTC: choose welch.",
    "buttons": [
     [
      {
@@ -391,7 +391,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\ud83d\udd00 Fit the model\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd00 Fit the model\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_6SAD4TJ5R947SP33449K5HYRV0"
@@ -420,7 +420,7 @@
    "payload_sha256": "48f1d5439ff013173e18080bf9151aa918a6e3a042fa6951ea6b989d0f0969c1",
    "default_action": "approve",
    "deadline_at": null,
-   "text": "\ud83d\udcc4 Report\nPrompt of the report gate\nArm B wins by 3.1 points\nNumbers cut for lack of a source:\n \u2022 a p-value with no source",
+   "text": "#Y3A1BD \u00b7 rev 2\n\ud83d\udcc4 Report\nPrompt of the report gate\nArm B wins by 3.1 points\nNumbers cut for lack of a source:\n \u2022 a p-value with no source",
    "buttons": [
     [
      {
@@ -440,7 +440,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\ud83d\udcc4 Report\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2\n\ud83d\udcc4 Report\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_2W280SQHQCXHAWRN304MA23N6C"
@@ -466,7 +466,7 @@
    "payload_sha256": "2c7b76af74767bc3d91a707bce5df4b3781fcbf0b7690aec6a532f39cf15304e",
    "default_action": "approve",
    "deadline_at": null,
-   "text": "\ud83d\udea6 Fit the model\nPrompt of the phase gate\nExploration is done\nNext: confirmatory analysis\nNo deadline: this waits for you.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udea6 Fit the model\nPrompt of the phase gate\nExploration is done\nNext: confirmatory analysis\nNo deadline: this waits for you.",
    "buttons": [
     [
      {
@@ -487,7 +487,7 @@
     "revision": 2
    },
    "settled": {
-    "text": "\ud83d\udea6 Fit the model\n\u2705 Approved by owner:4242",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udea6 Fit the model\n\u2705 Approved by owner:4242",
     "target": {
      "kind": "gate",
      "gate_id": "gate_360RJ7ZEZ4NRJ1NYPJZDH9A704"

@@ -808,15 +808,16 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
                                                  deadline_at=row.deadline_at)
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:{plan.revision}", run_id=run_id,
                              gate_id=row.gate_id)
-    cur = await conn.execute("SELECT id, batch_id FROM core.questions WHERE run_id = %s AND status = 'open' "
+    cur = await conn.execute("SELECT id, batch_id, step_id FROM core.questions WHERE run_id = %s AND status = 'open' "
                              "AND owner_attempt IS NULL AND step_id IS NOT NULL ORDER BY id", (run_id,))
-    for qid, batch in await cur.fetchall():
+    for qid, batch, q_step in await cur.fetchall():
         if qid not in keep:
             hidden.append(qid)
             if chat is not None:
                 items = [QuestionItem(qid, text) for (text,) in await (await conn.execute(
                     "SELECT question FROM core.questions WHERE id = %s", (qid,))).fetchall()]
-                await enqueue_tg(conn, gate_cards.question_hidden_edit(batch, items),
+                edit = gate_cards.question_hidden_edit(batch, items, run_id=run_id, revision=plan.revision, step_id=q_step)
+                await enqueue_tg(conn, edit,
                                  dedupe_key=f"{run_id}:hide:{qid}:{plan.revision}", run_id=run_id)
         elif chat is not None and await _is_hidden(conn, run_id, qid):
             await questions.restore_card(conn, run_id, batch, f"{run_id}:unhide:{qid}:{plan.revision}")
