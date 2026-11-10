@@ -1,0 +1,27 @@
+# ds-py package list: the TRD's `ds-py` line, in full (docs/contracts/M4a.md section 5). Direct requirements only;
+# requirements.lock is the closure. Regenerate (M4-3 is the one step that may touch PyPI):
+#   uv pip compile images/ds-py/requirements.in --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --only-binary :all: --exclude-newer 2026-10-26 -o images/ds-py/requirements.lock
+# --exclude-newer is 14 days before the lock date (L-02 rule). The lock is for the image: linux x86_64, wheels only (the build
+# stage has no compiler).
+numpy
+pandas
+polars
+pyarrow
+duckdb
+scipy
+statsmodels
+scikit-learn
+pingouin
+lifelines
+sympy
+matplotlib
+seaborn
+plotly
+altair
+pandera[pandas]
+presidio-analyzer
+jupyter_client
+ipykernel
+nbformat
+# presidio's NLP model, installed at build from a hashed wheel, never downloaded at runtime (M4a section 5). spaCy 3.8.x matches 3.8.0.
+en_core_web_lg @ https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl
