@@ -82,6 +82,27 @@ async def test_a_bad_body_or_an_unreadable_refusal_is_a_protocol_error_with_no_s
     assert str(caught.value) == "sandbox_error protocol" and SENTINEL not in str(caught.value)
 
 
+@pytest.mark.parametrize("response, status", [
+    (httpx.Response(200, content=b"not json"), 200),
+    (httpx.Response(200, json={"status": "ok"}), 200),                  # a 200 that fails check_execute_response
+    (httpx.Response(502, content=b"<html>bad gateway</html>"), 502),   # a non-2xx without a SandboxError body
+    (httpx.Response(401), 401),
+])
+async def test_a_protocol_error_carries_the_http_status_of_the_answer_that_failed(response, status):
+    with pytest.raises(c.SandboxProtocolError) as caught:
+        await client_for(lambda r: response).execute("k1", request())
+    assert caught.value.status == status
+
+
+async def test_a_protocol_error_from_the_other_calls_carries_its_status_and_a_bare_one_has_none():
+    cl = client_for(lambda r: httpx.Response(200, json={"staged": "x", "interrupted": 3}))
+    for call in (cl.stage("p1", []), cl.interrupt("k1", SESSION)):
+        with pytest.raises(c.SandboxProtocolError) as caught:
+            await call
+        assert caught.value.status == 200
+    assert c.SandboxProtocolError().status is None
+
+
 async def test_the_other_calls_parse_their_models_and_a_202_is_a_queued_state():
     state = {"kernel_id": "k1", "state": "queued", "queue_reason": "sandbox_budget", "profile": "small", "image_digest": "sha256:" + "a" * 64}
 

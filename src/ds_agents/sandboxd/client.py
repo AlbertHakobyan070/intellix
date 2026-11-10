@@ -5,7 +5,8 @@ Contract:
   ``PoolTimeout``, since nothing reached sandboxd; True for any other, after which the cell may have run); a non-2xx answer with
   a ``SandboxError`` body is ``SandboxRefused`` (body kept on the exception); any other bad answer, an unparseable body, a body
   that fails its model (``check_execute_response`` for an execute) or a non-2xx without a ``SandboxError``, is
-  ``SandboxProtocolError``. Nothing else escapes. Each error's ``str()`` is exactly ``sandbox_error <code>``.
+  ``SandboxProtocolError`` (its ``status`` is the HTTP status of the answer, never None here).
+  Nothing else escapes. Each error's ``str()`` is exactly ``sandbox_error <code>``.
 - The bearer token is sent on every call and never put in an error or a log.
 """
 from __future__ import annotations
@@ -55,7 +56,7 @@ class SandboxClient:
         try:
             body = SandboxError.model_validate(r.json())
         except (ValueError, ValidationError):
-            raise SandboxProtocolError from None
+            raise SandboxProtocolError(r.status_code) from None
         raise SandboxRefused(body)
 
     @staticmethod
@@ -63,21 +64,22 @@ class SandboxClient:
         try:
             return r.json()
         except ValueError:
-            raise SandboxProtocolError from None
+            raise SandboxProtocolError(r.status_code) from None
 
     @staticmethod
-    def _model(model: Any, data: Any) -> Any:
+    def _model(model: Any, r: httpx.Response) -> Any:
+        data = SandboxClient._json(r)
         try:
             return model.model_validate(data)
         except ValidationError:
-            raise SandboxProtocolError from None
+            raise SandboxProtocolError(r.status_code) from None
 
     async def create_kernel(self, request: KernelCreate) -> KernelState:
         r = await self._request("POST", "/v1/kernels", ok=(200, 202), json=request.model_dump(mode="json"))
-        return self._model(KernelState, self._json(r))
+        return self._model(KernelState, r)
 
     async def get_kernel(self, kernel_id: str) -> KernelState:
-        return self._model(KernelState, self._json(await self._request("GET", f"/v1/kernels/{kernel_id}")))
+        return self._model(KernelState, await self._request("GET", f"/v1/kernels/{kernel_id}"))
 
     async def delete_kernel(self, kernel_id: str) -> None:
         await self._request("DELETE", f"/v1/kernels/{kernel_id}", ok=(204,))
@@ -86,19 +88,24 @@ class SandboxClient:
         """``read_timeout_s`` None keeps ``timeout_s + 300``; M4b's sandbox.exec passes the step's remaining wall_s + 30."""
         r = await self._request("POST", f"/v1/kernels/{kernel_id}/execute", json=request.model_dump(mode="json"),
                                 read_timeout=read_timeout_s if read_timeout_s is not None else request.timeout_s + 300.0)
-        return check_execute_response(self._json(r))
+        try:
+            return check_execute_response(self._json(r))
+        except SandboxProtocolError:
+            raise SandboxProtocolError(r.status_code) from None
 
     async def interrupt(self, kernel_id: str, session: str) -> bool:
-        data = self._json(await self._request("POST", f"/v1/kernels/{kernel_id}/interrupt", json={"session": session}))
+        r = await self._request("POST", f"/v1/kernels/{kernel_id}/interrupt", json={"session": session})
+        data = self._json(r)
         if not isinstance(data, dict) or not isinstance(data.get("interrupted"), bool):
-            raise SandboxProtocolError
+            raise SandboxProtocolError(r.status_code)
         return data["interrupted"]
 
     async def stage(self, project: str, inputs: list[str]) -> list[dict[str, Any]]:
-        data = self._json(await self._request("POST", f"/v1/projects/{project}/stage", json={"inputs": inputs}))
+        r = await self._request("POST", f"/v1/projects/{project}/stage", json={"inputs": inputs})
+        data = self._json(r)
         if not isinstance(data, dict) or not isinstance(data.get("staged"), list):
-            raise SandboxProtocolError
+            raise SandboxProtocolError(r.status_code)
         return data["staged"]
 
     async def health(self) -> Health:
-        return self._model(Health, self._json(await self._request("GET", "/v1/health")))
+        return self._model(Health, await self._request("GET", "/v1/health"))

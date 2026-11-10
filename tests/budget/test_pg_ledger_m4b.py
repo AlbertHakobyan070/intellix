@@ -1,8 +1,8 @@
-"""`PgLedger.step_remaining` on a real PostgreSQL (docs/contracts/M4b.md section 5.4; ADR-0008 row 35).
+"""`PgLedger.step_remaining` on a real PostgreSQL (docs/contracts/M4b.md section 5.4, Revision 11; ADR-0008 row 35).
 
-`step_remaining(conn, run_id, step_id, attempt, caps)` is `caps` minus what that attempt's calls committed and still hold
-reserved, per kind, never below 0. An attempt's calls are the journal rows of `(run_id, step_id, attempt)`; the ledger rows
-are matched to them by `call_key`. Each test runs on its own database cloned from the migrated template (M1 section 3.3).
+`step_remaining(conn, run_id, step_id, attempt, caps)` is `caps` minus what every attempt of the step committed and still
+holds reserved, per kind, never below 0 (as `reserve`'s step caps do; `attempt` is kept for the signature).
+Each test runs on its own database cloned from the migrated template (M1 section 3.3).
 """
 from decimal import Decimal
 
@@ -33,7 +33,7 @@ async def journal(conn, run: str, step: str, n: int, seq: int, label: str) -> st
     return key
 
 
-async def test_step_remaining_is_the_caps_less_this_attempts_commits_and_open_reservations(pg_conn, ledger, run):
+async def test_step_remaining_is_the_caps_less_every_attempts_commits_and_open_reservations(pg_conn, ledger, run):
     for step, n in ((STEP, 1), (STEP, 2), (OTHER, 1)):
         await attempt(pg_conn, run, step, n)
     committed = await journal(pg_conn, run, STEP, 1, 1, "committed")
@@ -47,15 +47,16 @@ async def test_step_remaining_is_the_caps_less_this_attempts_commits_and_open_re
     await put_row(pg_conn, run, "sandbox_seconds", "reserve", 25, key=reserved, step=STEP)          # open: counts in full
     await put_row(pg_conn, run, "sandbox_seconds", "reserve", 30, key=released, step=STEP)
     await put_row(pg_conn, run, "sandbox_seconds", "release", 30, key=released, step=STEP)         # closed with nothing used
-    await put_row(pg_conn, run, "sandbox_seconds", "commit", 500, key=earlier, step=STEP)          # attempt 2: not this one
+    await put_row(pg_conn, run, "sandbox_seconds", "commit", 50, key=earlier, step=STEP)           # attempt 2: counts too
     await put_row(pg_conn, run, "sandbox_seconds", "commit", 70, key=sibling, step=OTHER)          # another step
     await put_row(pg_conn, run, "tool_calls", "commit", 3, key=committed, step=STEP)
     await pg_conn.commit()
     caps = {"sandbox_seconds": D(200), "tool_calls": D(10), "llm_usd": D("0.5")}
     left = await ledger.step_remaining(pg_conn, run, STEP, 1, caps)
-    assert left == {"sandbox_seconds": D(135), "tool_calls": D(7), "llm_usd": D("0.5")}
-    assert await ledger.step_remaining(pg_conn, run, STEP, 2, caps) == {
-        "sandbox_seconds": D(0), "tool_calls": D(10), "llm_usd": D("0.5")}                  # 500 used of 200: never below 0
+    assert left == {"sandbox_seconds": D(85), "tool_calls": D(7), "llm_usd": D("0.5")}
+    assert await ledger.step_remaining(pg_conn, run, STEP, 2, caps) == left                  # attempt 2 sees attempt 1's spend
+    tight = await ledger.step_remaining(pg_conn, run, STEP, 2, {"sandbox_seconds": D(60)})
+    assert tight["sandbox_seconds"] == D(0)                                                  # 115 used of 60: never below 0
     assert (await ledger.step_remaining(pg_conn, run, OTHER, 1, caps))["sandbox_seconds"] == D(130)
 
 

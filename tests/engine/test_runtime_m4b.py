@@ -635,3 +635,92 @@ def test_input_kind_of_a_binding_not_in_the_plan_raises():
     for source in ("run.nope", "nostep.out"):
         with pytest.raises(runtime.MissingRef):
             runtime._Attempt.input_kind(SimpleNamespace(plan=plan), SimpleNamespace(source=source, name="x"))
+
+
+# --- M4b Revision 11: per-name write meta, grounding under redacted ----------------------------------------------------------
+
+
+def test_write_meta_reads_the_entry_own_name_from_data_meta_and_falls_back_to_the_pair():
+    body = {"data": {"media_type": "text/csv", "size": 5,
+                     "meta": {"a": {"media_type": "image/png", "size": 9}, "b": {"media_type": "application/json", "size": 2}}}}
+    meta = runtime._Attempt.write_meta
+    assert meta(body, {"name": "a"}) == ("image/png", 9)
+    assert meta(body, {"name": "b"}) == ("application/json", 2)
+    assert meta(body, {"name": "c"}) == ("text/csv", 5)                          # not in meta: the old pair
+    assert meta({"data": {}}, {"name": "c"}) == ("application/octet-stream", 0)
+    assert meta({"data": {"meta": {"a": "x"}}}, {"name": "a"}) == ("application/octet-stream", 0)
+
+
+async def test_a_grounding_provider_that_trains_on_prompts_is_refused_under_redacted(make, monkeypatch):
+    from ds_agents.engines.schema import GroundingSpec, ProviderSpec
+    roles = dict(m3b.ENGINES.roles)
+    roles["specialist.reason"] = roles["specialist.reason"].model_copy(update={"grounding": GroundingSpec(provider="nx")})
+    engines = m3b.EnginesSnapshot(profile="test", resolved_at="", roles=roles)
+    monkeypatch.setattr(runtime.llm.registry, "provider",
+                        lambda name: ProviderSpec(name=name, base_url="http://x", trains_on_prompts=True))
+    rig = make(engines=engines, data_policy="redacted")
+    result = await rig.go(Fake(write(), submit()), ground=lambda **k: pytest.fail("no call"))
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    assert [d for d in rig.kinds("service.degraded") if d["reason"] == "grounding_refused"]
+    rig = make(engines=engines, data_policy="cloud_ok")                           # the same provider under cloud_ok is asked
+    seen = []
+
+    async def ground(*, spec, query, data_policy):
+        seen.append(spec.provider)
+        return {"status": "ok", "text": "[E1] x"}
+    assert (await rig.go(Fake(write(), submit()), ground=ground)).status == "succeeded" and seen == ["nx"]
+
+
+def _grounded(**spec: Any):
+    from ds_agents.engines.schema import GroundingSpec
+    roles = dict(m3b.ENGINES.roles)
+    roles["specialist.reason"] = roles["specialist.reason"].model_copy(update={"grounding": GroundingSpec(provider="nx", **spec)})
+    return m3b.EnginesSnapshot(profile="test", resolved_at="", roles=roles)
+
+
+def _trains(monkeypatch, flag: dict):
+    from ds_agents.engines.schema import ProviderSpec
+    monkeypatch.setattr(runtime.llm.registry, "provider",
+                        lambda name: ProviderSpec(name=name, base_url="http://x", trains_on_prompts=flag["on"]))
+
+
+async def test_a_required_grounding_on_a_training_provider_under_redacted_fails_the_attempt(make, monkeypatch):
+    _trains(monkeypatch, {"on": True})
+    rig = make(engines=_grounded(required=True), data_policy="redacted")
+    result = await rig.go(Fake(write(), submit()), ground=lambda **k: pytest.fail("no call"))
+    assert result.status == "failed" and "GroundingUnavailable" in str(result.error)
+
+
+async def test_flipping_trains_on_prompts_between_a_crash_and_the_redrive_does_not_diverge(make, monkeypatch):
+    flag = {"on": False}
+    _trains(monkeypatch, flag)
+    rig = make(engines=_grounded(), data_policy="redacted")
+
+    async def ground(*, spec, query, data_policy):
+        return {"status": "ok", "text": "[E1] x"}
+
+    class Crash(Fake):
+        async def __call__(self, role, messages, **kw):
+            if len(self.calls) == 1:                                    # grounding is journaled; the second turn dies
+                rig.sub.crash()
+                await asyncio.sleep(0)
+            return await super().__call__(role, messages, **kw)
+
+    ctx = rig.ctx()
+    task = asyncio.create_task(runtime.run_step(ctx, rig.deps(Crash(write(), submit()), ground=ground)))
+    await asyncio.wait([task])
+    assert task.cancelled()
+    flag["on"] = True                                                   # the owner changed the flag meanwhile
+    result = await runtime.run_step(ctx.redrive(), rig.deps(Fake(write(), submit()), ground=ground))
+    assert result.status == "succeeded", result.error
+
+
+def test_the_noetrix_client_refuses_a_training_provider_under_redacted(test_config):
+    from ds_agents.engines.noetrix_client import NoetrixClient, NoetrixError
+    nx = test_config.providers["nx"].model_copy(update={"trains_on_prompts": True})
+    with pytest.raises(NoetrixError) as e:
+        NoetrixClient.from_provider(nx, data_policy="redacted")
+    assert e.value.kind == "config" and "trains on prompts" in str(e.value)
+    assert NoetrixClient.from_provider(nx, data_policy="cloud_ok").base_url
+    assert NoetrixClient.from_provider(nx.model_copy(update={"trains_on_prompts": False}), data_policy="redacted").base_url

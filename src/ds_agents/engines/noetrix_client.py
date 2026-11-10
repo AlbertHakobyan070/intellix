@@ -124,9 +124,12 @@ class NoetrixClient:
     @classmethod
     def from_provider(cls, prov: ProviderSpec, *, data_policy: DataPolicy,
                       transport: httpx.BaseTransport | None = None) -> NoetrixClient:
-        """``data_policy`` has no default (L-34): under ``local_only`` a provider that is not ``locality: local`` is refused."""
+        """``data_policy`` has no default (L-34): under ``local_only`` a provider that is not ``locality: local`` is
+        refused, under ``redacted`` one that ``trains_on_prompts`` is (L-50)."""
         if data_policy == "local_only" and prov.locality != "local":
             raise NoetrixError(f"refused by data policy local_only: provider {prov.name} is {prov.locality}", kind="config")
+        if data_policy == "redacted" and prov.trains_on_prompts:
+            raise NoetrixError(f"refused by data policy redacted: provider {prov.name} trains on prompts", kind="config")
         from . import registry  # lazy: registry imports schema, not this module
         return cls(registry.base_url(prov), token=registry.api_key(prov) if prov.api_key_env else "",
                    timeout_s=prov.timeout_s, transport=transport)

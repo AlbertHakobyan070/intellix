@@ -418,10 +418,12 @@ class SandboxUnavailable(SandboxClientError):
 
 
 class SandboxProtocolError(SandboxClientError):
-    """An answer that fails its model, ``check_execute_response`` included."""
+    """An answer that fails its model, ``check_execute_response`` included. ``status`` is the HTTP status when an answer
+    arrived (the client sets it) and None when none did or the check ran outside a client (M4b Revision 11)."""
 
-    def __init__(self) -> None:
+    def __init__(self, status: int | None = None) -> None:
         super().__init__("protocol")
+        self.status = status
 
 
 class SandboxRefused(SandboxClientError):

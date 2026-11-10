@@ -808,9 +808,18 @@ class _Attempt:
 
         def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
             async def thunk() -> Json:
+                if self.snap.data_policy == "redacted":     # the live registry's flag (L-50), read only here: journaled (M3b-D34)
+                    trains = llm.grounding_refusal(spec_g.provider, "redacted")
+                    if trains is not None:
+                        return {"status": "refused", "reason": trains}
                 return await ground(spec=spec_g, query=query, data_policy=self.snap.data_policy)
             return thunk, _Hooks(self)
         reply = await self.durable(spec, make)
+        if reply.get("status") == "refused":
+            if spec_g.required:
+                raise GroundingUnavailable(str(reply.get("reason", "refused")))
+            self.degrade("grounding_refused")
+            return None
         if reply.get("status") != "ok":
             self.degrade("grounding_" + str(reply.get("status", "unavailable")))
             return None
@@ -1119,7 +1128,12 @@ class _Attempt:
 
     @staticmethod
     def write_meta(body: Mapping[str, Any], entry: Mapping[str, Any]) -> tuple[str, int]:
+        """(media_type, size) of one written entry: `data.meta[<name>]` when the body has it (M4b Revision 11: a cell that
+        collects several files), else the body's single `data.media_type` / `data.size`."""
         data = body.get("data") or {}
+        meta = (data.get("meta") or {}).get(entry["name"])
+        if isinstance(meta, Mapping):
+            data = {**data, **meta}
         return str(data.get("media_type", "application/octet-stream")), int(data.get("size", 0))
 
     def tool_events(self, call: Call, seq: int, decl: tools.ToolDecl, result: Json) -> list[Event]:
