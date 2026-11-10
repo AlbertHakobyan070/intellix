@@ -1,3 +1,5 @@
 # Image build inputs are hashed byte for byte (dsa images build: the tag is the lock's sha256, the pin file records the
 # Dockerfile's), so a checkout must not rewrite their line endings (M4a §5; core.autocrlf is true on the owner's PC).
 images/** text eol=lf
+# The Mac job scripts are piped over SSH to zsh (docs/MAC_DEV_HOST.md), so they keep LF on the PC too.
+tools/mac/** text eol=lf

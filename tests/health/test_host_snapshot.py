@@ -419,7 +419,8 @@ def test_install_copies_the_writer_and_prints_the_schtasks_line(home, tmp_path, 
             f'--drives A: C: G:"')
     assert f"PowerShell: schtasks --% {tail}" in out.splitlines()
     assert f"cmd: schtasks {tail}" in out.splitlines()
-    assert "/np" not in out and "/ru" not in out
+    # whole switches only: a tmp path such as .../runtime/... contains "/ru" (found on the Mac host, ADR-0012)
+    assert not re.search(r"(?<!\S)/(np|ru)(?!\S)", out)
 
 
 def test_install_replaces_an_older_copy(home, tmp_path, monkeypatch):
