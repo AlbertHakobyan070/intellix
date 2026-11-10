@@ -1637,3 +1637,23 @@ text already cut with `cut_text` and without the §6.4 block, and `folder` as th
 `workspace\projects\<p>\runs\<run>\`; a banner renders as its reason code behind a warning glyph, once. The tg.document
 sender opens the published file without following a link and without blocking on a FIFO (`O_NOFOLLOW | O_NONBLOCK` where `os`
 defines them, as in the Linux container; then a regular-file check with `fstat` on the open descriptor, on every platform), and `cut_text` never ends a card on a bare list number.
+
+**Revision 11 (2026-11-10, the lead, from M4b wave 2's build: M4-5, M3-4c).** §5.2 (M4-5): a `sandbox.exec` body that writes
+several collected files carries `data.meta[<name>] = {media_type, size}` per written name, and `runtime.write_meta` reads
+it by the entry's name, falling back to `data.media_type`/`data.size` (so two collects never share the first one's type
+and size); the M4-5 fix owns that function in `engine/runtime.py`. `SandboxProtocolError` (`sandboxd/contract.py`)
+carries `status: int | None` (the HTTP status when an answer arrived, None when none did); `on_error` commits the
+reservation as `estimated` only when the execute was sent and either no answer arrived or a 200 failed the model check,
+and releases it for any non-200 answer and for any failure before the execute was sent (a stage failure sends nothing);
+the M4-5 fix owns that class and `sandboxd/client.py`'s raise sites. §5.4: `PgLedger.step_remaining` sums every attempt
+of the step, as `reserve`'s step caps and `runtime._ToolLedger` do (an attempt-2 reservation is clamped by what attempt 1
+spent); the M4-5 fix owns that method, with a `pg` test. Accepted additions: every `sandbox.kernel` body carries
+`oom_retry` (bool) so §5.2's refusal table maps the same live and on a re-drive; `CellRecord` carries `run_id`, `revision`
+and `inputs` for the notebook metadata; a prepare may end the attempt (`ToolAttemptEnd`) before any call. M3-4c:
+`ProviderSpec.trains_on_prompts` (default false) is set for `freellmapi`, `gemini` and `openrouter` (free tiers or routed
+free models; the owner may unset `gemini` if the key is on a paid tier, which does not train), and a `redacted` project's
+call refuses such a provider as a recorded attempt. Projects default to `cloud_ok` (0001), so this binds only `redacted`
+projects. The same refusal also covers grounding through `StepRuntime.ground` and `NoetrixClient.from_provider`; the M4-5
+fix carries it (it already owns `runtime.py` in this round; `engines/noetrix_client.py`'s `from_provider` is granted). `strict`
+stays a keyword of `llm.complete` that defaults to false: no surface sets it (L-50, M3b-D16), and its carriers (a
+`core.projects` setting, the plan IR field, the runtime passing it) come with the data-policy ADR the M6 contract drafts.
