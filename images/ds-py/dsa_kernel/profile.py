@@ -32,7 +32,7 @@ import pandas as pd
 
 from dsa_kernel import design, pii
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 PROFILER = f"dsa_kernel.profile {__version__}"
 PROFILE_MAX_COLUMNS = 2000
 _PARQUET_MAGIC = b"PAR1"

@@ -491,7 +491,7 @@ def test_r16_pooled_skew_rules_carry_a_limitation_line():
     choice = {"rule_id": "cont2_small_skew", "tie": False, "selected": {"test": "brunner_munzel"}}
     ran = {"method_used": "brunner_munzel", "n": {"a": 27, "b": 3}}
     assert assumptions_logged(base, ran, None, choice)["status"] == "fail"
-    said = base + "\n- the skew rule reads the pooled skew, which a shift between unequal arms can move (M4b-D18 limitation)"
+    said = base + "\n- the skew rule reads the within-arm skew, which unequal spreads can move (ADR-0013 limitation)"
     assert assumptions_logged(said, ran, None, choice)["status"] == "pass"
     assert assumptions_logged(base, {**ran, "n": {"a": 15, "b": 15}}, None, choice)["status"] == "pass"  # equal arms
     assert assumptions_logged(base, ran, None, {**choice, "rule_id": "cont2_tiny_skew"})["status"] == "fail"
@@ -543,10 +543,10 @@ def test_r16_3_contk_small_skew_and_equal_arms():
     base = OK + "Unit of analysis: one row is one device; rows are assumed independent.\n- small sample"
     choice = {"rule_id": "contk_small_skew", "tie": False, "selected": {"test": "kruskal_wallis"}}
     spreads = base + "\n- equal spreads are assumed"
-    ran = {"method_used": "kruskal_wallis", "n": {"a": 10, "b": 10, "c": 10}}  # equal arms still move the pooled skew
+    ran = {"method_used": "kruskal_wallis", "n": {"a": 10, "b": 10, "c": 10}}  # equal arms still move the within-arm skew
     got = assumptions_logged(spreads, ran, None, choice)
-    assert got["status"] == "fail" and any("pooled skew" in m for m in got["details"]["missing"])
-    assert assumptions_logged(spreads + "\n- the pooled skew can move with the effect", ran, None, choice)["status"] == "pass"
+    assert got["status"] == "fail" and any("within-arm skew" in m for m in got["details"]["missing"])
+    assert assumptions_logged(spreads + "\n- the within-arm skew can move with the spread", ran, None, choice)["status"] == "pass"
 
 
 def test_r16_3_estimate_first_needs_a_stated_interval():

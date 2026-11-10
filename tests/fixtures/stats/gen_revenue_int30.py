@@ -1,5 +1,5 @@
 """Writes revenue_int30.csv: long `arm,y`, arms a and b of 15 each, y = round(default_rng(2).lognormal(4, 1.2, 30)) as integers.
-Pooled G1 2.96."""
+Pooled G1 2.96; within-arm G1 3.13."""
 # ruff: noqa: E501
 from pathlib import Path
 

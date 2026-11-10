@@ -72,7 +72,7 @@ when they apply: `ci_not_estimable`, `not_run_reason`, `fallback_reason`, `prima
 - A `sign_test` under `cont2_paired_small_skew` states that its estimand is the median difference. Under `ord2_paired` it compares
   P(B > A) with P(B < A), zero differences dropped, and reports `matched_pairs_dominance`, never a median difference.
 - A `cont2_small_skew` or `cont2_tiny_skew` run with arms of unequal size, or any `contk_small_skew` run, carries a limitation line
-  containing `pooled skew`: the skew rule reads the pooled outcome, which a location shift can move (M4b-D18 limitation).
+  containing `within-arm skew`: the skew rule reads within-arm shape, which a scale or spread difference can still move (ADR-0013).
 - A `contk_small_skew` run prints `variance_ratio` and `iqr_by_group` and carries a limitation line containing `equal spreads`:
   Kruskal-Wallis answers a location question only when the spreads are alike.
 - Power is the minimum detectable effect; the unit of analysis and independence are stated; an interval that includes 0 is "no

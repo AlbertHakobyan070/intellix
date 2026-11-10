@@ -62,7 +62,7 @@ COMPANION = {"welch_t": "hedges_g_star_s", "paired_t": "hedges_g_av"}  # Delacre
 INVERTING_CI = {"welch_t_interval", "t_interval_on_mean_difference", "score_interval_uncorrected"}
 # tie options that estimate and test nothing: they produce no p
 ESTIMATE_ONLY = {"wilson_interval_only", "median_order_statistic_ci_only", "garwood_interval_only"}
-# the skew rule reads the pooled outcome, so the effect can move the choice (M4b-D18 limitation); with 3+ arms equal sizes too
+# the skew rule reads within-arm skewness: a scale or spread difference can still move it (ADR-0013); 3+ arms equal sizes too
 POOLED_SKEW_RULES = {"cont2_small_skew", "cont2_tiny_skew", "contk_small_skew"}
 # a resolved tie's sign test or median-only option uses an order-statistic interval, which prints its achievable level
 # (Conover 1999 sec. 3.4); a sign_test of a non-tie row (ord2_paired: Newcombe's score interval) must be at 1 - alpha
@@ -319,7 +319,8 @@ def assumptions_logged(
     ``Unit of analysis:`` line (saying 'independent' when ``unit_column`` is null) and a '- ' limitation bullet; a first line of
     ``## Result`` that is an estimate with its interval (a bare p-value, or a test run without 'CI' or 'not estimable', fails);
     a limitation containing 'equal spreads' when the choice's rule is a ``SPREADS_RULES`` exception and a test ran; a limitation
-    containing 'pooled skew' when the rule is in ``POOLED_SKEW_RULES``, a test ran and the arms differ in size (3+ arms: always);
+    containing 'within-arm skew' when the rule is in ``POOLED_SKEW_RULES``, a test ran and the arms differ in size
+    (3+ arms: always);
     and no p statement of any form when no test ran or the method is ``ESTIMATE_ONLY``.
     The first line of ``## Result`` leads with the estimate: a p statement before the CI, or 'CI not reported', fails.
     The detector runs on the NFKC-normalised report (so a mathematical italic p or a small
@@ -359,9 +360,9 @@ def assumptions_logged(
         and ran_test(result)
         and isinstance(ns, Mapping)
         and (len(ns) > 2 or len(set(ns.values())) > 1)
-        and not any(ln.startswith("- ") and "pooled skew" in ln.lower() for ln in section)
+        and not any(ln.startswith("- ") and "within-arm skew" in ln.lower() for ln in section)
     ):
-        missing.append("a limitation line containing 'pooled skew' (M4b-D18 limitation)")
+        missing.append("a limitation line containing 'within-arm skew' (ADR-0013 limitation)")
     no_p = isinstance(result, Mapping) and result.get("method_used") in ("none", *ESTIMATE_ONLY)
     if no_p and _P_STATEMENT.search(report):
         missing.append("no p-value when no test ran")

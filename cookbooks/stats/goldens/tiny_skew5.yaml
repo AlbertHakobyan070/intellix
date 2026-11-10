@@ -1,4 +1,4 @@
-# Five per arm, pooled G1 2.86: cont2_tiny_skew (the permutation version); delta = +1 (b second), exact p 2/252, no zero-width interval.
+# Five per arm, within-arm G1 3.06: cont2_tiny_skew (the permutation version); delta = +1 (b second), exact p 2/252, no zero-width interval.
 golden: stats.hypothesis_test/tiny_skew5
 cookbook: stats.hypothesis_test
 version_min: 1.0.0

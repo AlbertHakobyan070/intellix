@@ -146,7 +146,8 @@ def test_the_fixtures_have_the_contracts_statistics():
 def test_a_regenerated_fixture_is_the_committed_bytes(tmp_path):
     """Each generator writes next to itself; run one against a copy and compare with the committed CSV."""
     for gen, names in (("gen_paired12.py", ("paired12.csv", "paired12_long.csv")), ("gen_revenue_int30.py", ("revenue_int30.csv",)),
-                       ("gen_clustered_null.py", ("clustered_null.csv",)), ("gen_paired_const12.py", ("paired_const12.csv",))):
+                       ("gen_clustered_null.py", ("clustered_null.csv",)), ("gen_paired_const12.py", ("paired_const12.csv",)),
+                       ("gen_revenue_int30_shifted.py", ("revenue_int30_shifted.csv",))):
         copy = tmp_path / gen
         copy.write_text((FIX / gen).read_text(encoding="utf-8"), encoding="utf-8")
         spec = importlib.util.spec_from_file_location(gen[:-3], copy)
@@ -154,6 +155,86 @@ def test_a_regenerated_fixture_is_the_committed_bytes(tmp_path):
         spec.loader.exec_module(importlib.util.module_from_spec(spec))
         for name in names:
             assert (tmp_path / name).read_bytes() == (FIX / name).read_bytes(), name
+
+
+# --- ADR-0013: the within-arm skew ----------------------------------------------------------------------------------------------
+
+
+def tiny_skew5() -> pd.DataFrame:
+    return pd.DataFrame({"arm": ["a"] * 5 + ["b"] * 5, "y": [1, 2, 3, 4, 5, 6, 7, 8, 9, 40]})
+
+
+def flag_and_arms(frame: pd.DataFrame, **args: Any) -> tuple[Any, Any]:
+    outcome, arms = design.outcome_and_arms(frame, {**LONG, **args})
+    return outcome["skew_severe"], arms
+
+
+@pytest.mark.parametrize("name", ["revenue_int30", "hetero_null55", "contk_spreads", "tiny_skew5"])
+@pytest.mark.parametrize("c", [1e-3, 50, 1000])
+def test_skew_severe_and_arms_do_not_move_when_a_constant_is_added_to_one_arm(name, c):
+    frame = tiny_skew5() if name == "tiny_skew5" else csv(name)
+    base = flag_and_arms(frame)
+    assert base[0] is not None
+    for level in frame.arm.unique():
+        shifted = frame.assign(y=frame.y.astype(float) + np.where(frame.arm == level, c, 0.0))
+        assert flag_and_arms(shifted) == base, (name, level, c)
+
+
+def test_the_shift_that_moved_the_pooled_flag_does_not_move_the_within_arm_flag():
+    a, b = np.linspace(-1, 1, 80), np.linspace(-1, 1, 10)
+    for c in (0, 10):
+        frame = pd.DataFrame({"arm": ["a"] * 80 + ["b"] * 10, "y": np.r_[a, b + c]})
+        assert flag_and_arms(frame)[0] is False
+        assert abs(g1(frame.y)) > 2 or c == 0                       # the pooled G1 does cross the cut at c = 10
+
+
+def test_one_level_arm_column_flags_a_near_constant_offset_sample_like_no_arm_column():
+    y = 1e6 + np.array([0, 1, 2, 3, 40]) * 1e-5               # g1_or_none calls it constant; g1_within's centred test does not
+    one_level = pd.DataFrame({"arm": ["a"] * 5, "y": y})
+    assert flag_and_arms(one_level)[0] is None
+    assert design.outcome_and_arms(one_level[["y"]], {**LONG, "arm_column": None})[0]["skew_severe"] is None
+
+
+def test_one_arm_g1_within_is_g1_or_none_even_under_a_large_offset():
+    y = np.random.default_rng(20261110).lognormal(0, 1, 30)
+    for offset in (0.0, 1e6):
+        assert design.g1_within([y + offset]) == pytest.approx(design.g1_or_none(y + offset), abs=1e-6)
+    assert design.g1_within([y + 1e6]) == pytest.approx(design.g1_within([y]), abs=1e-6)       # raw kstat gives 218 here
+
+
+def test_unpaired_wide_skew_severe_uses_the_within_arm_g1_not_the_pooled_skew():
+    # two symmetric arms far apart: pooled skew is large, within-arm G1_w is ~0 (ADR-0013 Decision 1)
+    a = np.linspace(-1, 1, 80)
+    b = np.append(np.linspace(-1, 1, 10) + 10, np.full(70, np.nan))
+    wide = pd.DataFrame({"A": a, "B": b})
+    assert design.outcome_and_arms(wide, {"value_columns": ["A", "B"]})[0]["skew_severe"] is False
+    long = pd.DataFrame({"arm": ["A"] * 80 + ["B"] * 10, "y": np.concatenate([a, b[:10]])})
+    assert flag_and_arms(long)[0] is False
+
+
+def test_a_string_outcome_with_arms_gives_a_null_skew_in_long_and_wide():
+    frame = pd.DataFrame({"arm": ["a"] * 4 + ["b"] * 4, "y": list("pqrstuvw")})
+    assert flag_and_arms(frame)[0] is None
+    wide = pd.DataFrame({"A": list("pqrs"), "B": list("tuvw")})
+    assert design.outcome_and_arms(wide, {"value_columns": ["A", "B"]})[0]["skew_severe"] is None
+
+
+def test_arms_constant_but_different_give_a_null_skew():
+    frame = pd.DataFrame({"arm": ["a"] * 3 + ["b"] * 4, "y": [1, 1, 1, 2, 2, 2, 2]})
+    assert flag_and_arms(frame)[0] is None
+
+
+def test_arms_of_2_2_and_4_values_give_a_null_skew_as_only_4_values_are_eligible():
+    frame = pd.DataFrame({"arm": ["a"] * 2 + ["b"] * 2 + ["c"] * 4, "y": [1, 50, 2, 60, 1, 2, 3, 100]})
+    assert flag_and_arms(frame)[0] is None
+    assert flag_and_arms(frame)[1]["counts"] == {"a": 2, "b": 2, "c": 4}
+
+
+def test_the_dominant_arm_case_at_k5_is_severe_a_documented_limit():
+    dominant = 10 * np.array([0, 1, 2, 3, 4, 6, 9, 14.0])
+    y = np.r_[dominant, *[np.linspace(-0.01, 0.01, 8)] * 4]
+    frame = pd.DataFrame({"arm": np.repeat(list("abcde"), 8), "y": y})
+    assert round(design.g1_within(np.split(y, 5)), 3) == 2.614 and flag_and_arms(frame)[0] is True
 
 
 # --- design: skew, n_min, type -------------------------------------------------------------------------------------------------
@@ -184,7 +265,7 @@ def test_a_constant_paired_difference_gives_a_null_skew(tmp_path):
     assert of("paired_const12", tmp_path, paired=True, **WIDE)["outcome"]["skew_severe"] is None
 
 
-def test_revenue_int30_is_whole_numbers_so_type_none_and_the_pooled_skew_is_severe_for_int_and_float(tmp_path):
+def test_revenue_int30_is_whole_numbers_so_type_none_and_the_within_arm_skew_is_severe_for_int_and_float(tmp_path):
     p = of("revenue_int30", tmp_path, **LONG)
     assert p["outcome"]["type"] is None and p["outcome"]["skew_severe"] is True
     floats = tmp_path / "f.csv"
@@ -462,7 +543,7 @@ def test_the_profile_is_deterministic_and_validates_as_the_filters_copy(tmp_path
     assert (tmp_path / "profile.json").read_bytes() == a
     validate_profile(first)
     assert first["sha256"] == hashlib.sha256((FIX / "trap15.csv").read_bytes()).hexdigest() and first["media_type"] == "text/csv"
-    assert first["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.0.0" and first["image_digest"] == DIGEST
+    assert first["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.1.0" and first["image_digest"] == DIGEST
     assert re.search(r'^__version__ = "(\d+\.\d+\.\d+)"$', (ROOT / "images/ds-py/dsa_kernel/profile.py").read_text(), re.M)   # the CLI's regex
 
 
@@ -563,7 +644,7 @@ def world(make, monkeypatch):  # noqa: F811
 
     async def sample_rows(conn):
         return state["rows"]
-    pf.configure(sample_rows=sample_rows, pins=lambda: pins((IMAGE_DIGEST, "1.0.0")))
+    pf.configure(sample_rows=sample_rows, pins=lambda: pins((IMAGE_DIGEST, "1.1.0")))
     w.state = state
     yield w
     pf.reset()
@@ -604,7 +685,7 @@ async def test_the_tool_returns_the_profile_as_text_writes_it_under_the_declared
     assert result.status == "succeeded" and [o.name for o in result.outputs] == ["profile"]
     body = profiler_body(rig)
     assert body["text"] == raw.decode() and body["written"][0]["sha256"] == hashlib.sha256(raw).hexdigest()
-    assert body["data"]["expected"] == {"input": "events", "sha256": sha, "image_digest": IMAGE_DIGEST, "profiler": "dsa_kernel.profile 1.0.0"}
+    assert body["data"]["expected"] == {"input": "events", "sha256": sha, "image_digest": IMAGE_DIGEST, "profiler": "dsa_kernel.profile 1.1.0"}
     (request,) = world.sd.requests
     assert request["code"] == body["data"]["code"] and request["collect"] == [{"path": "profile.json", "max_bytes": st.COLLECT_ASK_BYTES}]
     assert request["inputs"] == [["events", sha]] and request["cell_id"] == body["data"]["lineage"]["profile"]["cells"][0]
@@ -702,7 +783,7 @@ async def test_a_profile_that_fails_the_model_is_refused(world, tmp_path):
 
 async def test_the_expected_profiler_comes_from_the_pin_entry_of_the_steps_pinned_id(world, tmp_path):
     newer = "sha256:" + "9" * 64
-    pf.configure(pins=lambda: pins((IMAGE_DIGEST, "0.9.0"), (newer, "1.0.0")))               # the run is pinned to the older id
+    pf.configure(pins=lambda: pins((IMAGE_DIGEST, "0.9.0"), (newer, "1.1.0")))               # the run is pinned to the older id
     rig, _, _ = prepare_world(world, tmp_path, edit=lambda p: p.update({"profiler": "dsa_kernel.profile 0.9.0"}))
     assert (await go(world, rig)).status == "succeeded"
     rig2, _, _ = prepare_world(world, tmp_path)                                            # the newer id's version is not this run's
@@ -717,7 +798,7 @@ async def test_a_pin_entry_with_no_profiler_version_ends_profiler_unavailable_be
     result = await go(world, rig)
     assert result.status == "failed" and result.error.failure == "error" and result.error.message == "profiler_unavailable"
     assert world.sd.requests == [] and world.sd.count("/v1/kernels") == 0
-    pf.configure(pins=lambda: pins(("sha256:" + "9" * 64, "1.0.0")))                          # no entry for the pinned id at all
+    pf.configure(pins=lambda: pins(("sha256:" + "9" * 64, "1.1.0")))                          # no entry for the pinned id at all
     world.sd.stored.clear()
     assert (await go(world, prepare_world(world, tmp_path)[0])).error.message == "profiler_unavailable"
 

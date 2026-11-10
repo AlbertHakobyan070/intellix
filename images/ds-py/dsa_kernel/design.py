@@ -9,8 +9,11 @@ Contract:
   loads by path (``cli_cookbook``) as well as by package (``dsa_kernel.profile``).
 - Every refusal is a ``ValueError`` whose text starts with its code: ``profile_args``, ``clustered_units``,
   ``outcome_type_mismatch`` or ``outcome_constant``. Texts hold counts and 8-hex hashes, never a data value.
-- Outcome-blind (M4b-D18): no field is a statistic of the outcome by arm. ``skew_severe`` is Fisher's bias-adjusted G1 on the
-  pooled values, or on the within-unit differences of complete pairs for a paired two-arm design (the one allowed contrast).
+- Outcome-blind (M4b-D18): no field is a statistic of the outcome by arm. ``skew_severe`` is ``|G1_w| > 2``, the pooled within-arm
+  skewness of centred per-arm k-statistics (ADR-0013; Fisher's G1 with one arm), invariant to an additive shift of any arm, or
+  ``|G1| > 2`` on the within-unit differences of complete pairs for a paired two-arm design (the one allowed
+  contrast). Only the boolean leaves. One arm level keeps the 1.0.0 rule, whose constancy guard is relative to ``max |value|``:
+  a sample whose range is at most 1e-9 of its magnitude is null there, the one case a shift can move (M4b Revision 19).
 """
 from __future__ import annotations
 
@@ -91,6 +94,25 @@ def g1_or_none(values: Any) -> float | None:
     return g if math.isfinite(g) else None
 
 
+def g1_within(groups: Any) -> float | None:
+    """ADR-0013: the pooled within-arm skewness G1_w of the arms with at least 3 values, from each arm's own mean-centred values
+    (centred first: raw power sums cancel catastrophically under a large offset). None below 5 eligible values, for a numerically
+    zero within-arm variance or a non-finite result. One arm gives Fisher's G1."""
+    arms = [np.asarray(g, dtype=float) for g in groups]
+    arms = [a for a in arms if a.size >= 3]
+    n_total = sum(a.size for a in arms)
+    if n_total < 5 or not all(np.isfinite(a).all() for a in arms):
+        return None
+    d = [a - a.mean() for a in arms]
+    n = [a.size for a in arms]
+    k2 = sum(m * float(np.mean(x**2)) for m, x in zip(n, d, strict=True)) / (n_total - len(arms))  # sum (n-1) k2_i = n mean(d^2)
+    k3 = sum(m**2 / (m - 1) * float(np.mean(x**3)) for m, x in zip(n, d, strict=True)) / sum(m - 2 for m in n)
+    if k2 <= (_CONST_TOL * max(1.0, max(float(np.abs(x).max()) for x in d))) ** 2:
+        return None
+    g = k3 / k2**1.5
+    return g if math.isfinite(g) else None
+
+
 def _skew_severe(values: Any) -> bool | None:
     """None below 5 values: for n <= 4 the sample skewness is bounded by (n - 2)/sqrt(n - 1) (Dalen 1987), so |G1| > 2 is
     unreachable and a False would read "not skewed" where the gate cannot see; the table's skew_severe cells then fail to match
@@ -135,6 +157,16 @@ def _min_expected(y: pd.Series, counts: Mapping[Any, int]) -> float:
     return float(min(counts.values()) * min(p, 1.0 - p))
 
 
+def _skew_flag(sample: Any) -> bool | None:
+    """A tuple of arrays is the unpaired per-arm sample (G1_w); anything else is one sample (differences, or all values)."""
+    if isinstance(sample, tuple) and len(sample) == 1:
+        return _skew_severe(sample[0])                      # one arm is exactly today's rule (ADR-0013 item 2)
+    if isinstance(sample, tuple):
+        g = g1_within(sample)
+        return None if g is None else abs(g) > _SKEW_CUT
+    return _skew_severe(sample)
+
+
 def _outcome(column: str, y: pd.Series, counts: Mapping[Any, int], declared: str | None, sample: Any) -> dict[str, Any]:
     _check_declared(y, declared)
     distinct = int(y.nunique())
@@ -147,7 +179,7 @@ def _outcome(column: str, y: pd.Series, counts: Mapping[Any, int], declared: str
         kind = "continuous"
     else:
         kind = None
-    skewed = _skew_severe(sample) if num and distinct > 2 else None
+    skewed = _skew_flag(sample) if num and distinct > 2 else None
     expected = _min_expected(y, counts) if kind == "binary" or declared == "binary" else None
     return {"column": column, "type": kind, "skew_severe": skewed, "min_expected_count": expected}
 
@@ -184,7 +216,7 @@ def _wide(frame: pd.DataFrame, args: Any) -> tuple[dict[str, Any], dict[str, Any
     paired = bool(_get(args, "paired"))
     complete = block.dropna()
     n_min = len(complete) if paired else min(counts.values())
-    sample: Any = pooled
+    sample: Any = tuple(block[c].dropna().to_numpy() for c in cols) if numeric else ()   # numeric guard
     if paired:                                  # the differences (second minus first) of complete pairs; nothing for k > 2
         sample = (complete[cols[1]] - complete[cols[0]]).to_numpy() if len(cols) == 2 and numeric else []
     outcome = _outcome(WIDE, pooled, counts, _get(args, "declared_outcome_type"), sample)
@@ -220,7 +252,7 @@ def _long(frame: pd.DataFrame, args: Any) -> tuple[dict[str, Any], dict[str, Any
     if len(set(names.values())) != len(levels):
         raise ValueError("profile_args: two arm labels are the same text")
     counts = {names[lv]: int((arms == lv).sum()) for lv in levels}
-    sample: Any = y.to_numpy()
+    sample: Any = tuple(y[arms == lv].to_numpy(dtype=float) for lv in levels) if _numeric(y) else ()
     if paired:
         table = pd.DataFrame({"u": frame.loc[keep, ucol], "a": arms, "y": y}).dropna(subset=["u"])
         dup = table.duplicated(["u", "a"], keep=False)

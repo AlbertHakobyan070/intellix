@@ -40,4 +40,5 @@ def test_every_cookbook_loads_and_every_named_schema_resolves():
 
 def test_method_choice_schema_is_the_models_own():
     expected = (json.dumps(MethodChoice.model_json_schema(), indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
-    assert (ROOT / "contracts" / "schemas" / "method_choice.v1.json").read_bytes() == expected
+    # a Windows checkout writes CRLF (core.autocrlf); the sibling schema tests compare the same way
+    assert (ROOT / "contracts" / "schemas" / "method_choice.v1.json").read_bytes().replace(b"\r\n", b"\n") == expected
