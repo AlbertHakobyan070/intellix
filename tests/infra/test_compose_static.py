@@ -63,6 +63,7 @@ def test_migrate_service_matches_section_10_3():
         "pull_policy": "build",                    # M1-D42: docker.io/dsa/core is someone else's
         "command": ["dsa", "db", "migrate"],
         "restart": "no",
+        "mem_limit": "512m",                       # M4a M4-12: every service has one (ADR-0008 §1.3 d)
         "environment": {
             "DS_AGENTS_HOME": "/srv/dsa",
             "DSA_PATHS_VIEW": "container",
@@ -99,7 +100,12 @@ def test_everything_is_scoped_to_the_project_so_a_check_project_cannot_reach_the
     # `-p dsa-m1-check ... down -v` deletes that project's volumes: a fixed volume, network or container name would be the owner's
     for section in ("volumes", "networks"):
         for name, spec in COMPOSE[section].items():
-            assert not (spec or {}).keys() & {"name", "external"}, f"{section}.{name} must be named by its project"
+            spec = spec or {}
+            if section == "volumes" and spec.get("external") is True:
+                # M4a Revision 14: an external volume (dsa_projects) is never created or removed by compose, so `down -v`
+                # cannot delete it; sandboxd refuses a stack whose DSA_STACK is not its own compose project (stack_mismatch)
+                continue
+            assert not spec.keys() & {"name", "external"}, f"{section}.{name} must be named by its project"
     assert not [s for s, spec in COMPOSE["services"].items() if "container_name" in spec]
 
 
@@ -151,7 +157,9 @@ def test_the_gateway_service_matches_section_10_1():
         "PGPORT": "5432", "PGDATABASE": "dsa", "PGUSER": "dsa_gateway", "PGPASSWORD": "${DSA_DB_GATEWAY_PASSWORD:?}",
         "PGAPPNAME": "dsa-gateway", "DSA_TELEGRAM_BOT_TOKEN": "${DSA_TELEGRAM_BOT_TOKEN:?}",
         "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"}
-    assert GATEWAY["volumes"] == ["${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox"]   # rw
+    assert GATEWAY["volumes"] == ["${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox",   # rw
+                                  # M4a M4-12: M4b's documents, read-only
+                                  "${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro"]
     assert "env_file" not in GATEWAY
 
 
@@ -161,10 +169,15 @@ def test_the_orchestrator_service_matches_section_10_1():
     assert ORCH["environment"] == {
         "DS_AGENTS_HOME": "/srv/dsa", "DSA_PATHS_VIEW": "container", "DSA_LOG_FORMAT": "json",
         "DS_AGENTS_ENGINES_FILE": "/srv/dsa/config/ds_agents_engines.json", "ARGUS_API_URL": "http://host.docker.internal:8787",
-        "FREELLMAPI_BASE_URL": "http://host.docker.internal:3001/v1", "NOETRIX_BASE_URL": "http://host.docker.internal:8051"}
+        "FREELLMAPI_BASE_URL": "http://host.docker.internal:3001/v1", "NOETRIX_BASE_URL": "http://host.docker.internal:8051",
+        # M4a M4-12 (§8, §9): sandboxd's address and the owner's chat id for the host-state notice
+        "DSA_SANDBOXD_URL": "http://sandboxd:8791", "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"}
     assert ORCH["volumes"] == ["./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro",
                                "./cookbooks:/srv/dsa/cookbooks:ro", "./skills:/srv/dsa/skills:ro",
-                               "./contracts:/srv/dsa/contracts:ro", "dsa_cas:/srv/dsa/cas"]
+                               "./contracts:/srv/dsa/contracts:ro", "dsa_cas:/srv/dsa/cas",
+                               # M4a M4-12: the workspace rw and the image pin folder ro
+                               "${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace:/srv/dsa/workspace",
+                               "${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/runtime/images:/srv/dsa/images:ro"]
     assert ORCH["extra_hosts"] == ["host.docker.internal:host-gateway"]                    # ADR-0004
     assert "dsa_cas" in COMPOSE["volumes"]
     for mount in ORCH["volumes"][:4]:                                           # the image copies none of them (§16)

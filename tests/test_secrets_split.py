@@ -29,6 +29,7 @@ VALUES = {
     "P1_KEY": "sk-p1-key-p1p1",
     "RAG_API_TOKEN": "rag-token-r4g",
     "ARGUS_LINK_TOKEN": "argus-token-4rgus",
+    "DSA_SANDBOXD_TOKEN": "sbx-token-s4ndb0x",
     "UNRELATED": "unrelated-value-un",
 }
 FIXED = {"PGHOST": "postgres", "PGPORT": "5432", "PGDATABASE": "dsa", "PGUSER": "dsa_orchestrator"}
@@ -70,7 +71,8 @@ def test_split_writes_exactly_the_allow_listed_names_and_prints_no_value(tmp_pat
     assert code == 0
     written = dotenv_values(out)
     assert written == {**FIXED, "PGPASSWORD": VALUES["DSA_DB_ORCHESTRATOR_PASSWORD"], "P1_KEY": VALUES["P1_KEY"],
-                       "RAG_API_TOKEN": VALUES["RAG_API_TOKEN"], "ARGUS_LINK_TOKEN": VALUES["ARGUS_LINK_TOKEN"]}
+                       "RAG_API_TOKEN": VALUES["RAG_API_TOKEN"], "ARGUS_LINK_TOKEN": VALUES["ARGUS_LINK_TOKEN"],
+                       "DSA_SANDBOXD_TOKEN": VALUES["DSA_SANDBOXD_TOKEN"]}   # M4a §9
     printed = capsys.readouterr()
     assert all(v not in printed.out + printed.err for v in VALUES.values())     # names only, never a value
     assert all(name in printed.out for name in written)
@@ -79,12 +81,20 @@ def test_split_writes_exactly_the_allow_listed_names_and_prints_no_value(tmp_pat
 def test_split_leaves_out_what_is_not_set_and_never_writes_the_telegram_token(tmp_path, engines):
     engines({"tg": {"name": "tg", "base_url": "http://tg.invalid/v1", "api_key_env": "DSA_TELEGRAM_BOT_TOKEN",
                     "models_endpoint": False, "known_models": ["t"]}})          # even when an engine names it
-    values = {k: v for k, v in VALUES.items() if k not in ("RAG_API_TOKEN", "ARGUS_LINK_TOKEN")}
+    values = {k: v for k, v in VALUES.items() if k not in ("RAG_API_TOKEN", "ARGUS_LINK_TOKEN", "DSA_SANDBOXD_TOKEN")}
     code, out = split(tmp_path, values)
     assert code == 0
     written = dotenv_values(out)
     assert set(written) == {*FIXED, "PGPASSWORD", "P1_KEY"}
     assert VALUES["DSA_TELEGRAM_BOT_TOKEN"] not in out.read_text(encoding="utf-8")
+
+
+def test_split_warns_naming_the_sandboxd_token_when_it_is_absent(tmp_path, engines, capsys):
+    engines()
+    code, _ = split(tmp_path, {k: v for k, v in VALUES.items() if k != "DSA_SANDBOXD_TOKEN"})
+    assert code == 0
+    err = capsys.readouterr().err
+    assert "DSA_SANDBOXD_TOKEN" in err and VALUES["P1_KEY"] not in err
 
 
 def test_split_without_the_orchestrator_password_exits_2_naming_it_and_writes_nothing(tmp_path, engines, capsys):

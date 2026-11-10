@@ -4,6 +4,7 @@ services:
     # pgvector/pgvector:0.8.7-pg17 pulled 2026-11-01; digest sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
     image: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
     restart: unless-stopped
+    mem_limit: 2g                      # M4a §11 M4-12: every service has one (ADR-0008 §1.3 d); generous, a limit turns overgrowth into an OOM kill here
     environment:
       POSTGRES_DB: dsa
       POSTGRES_USER: dsa_admin
@@ -24,6 +25,7 @@ services:
     pull_policy: build                 # M1-D42: never pulled; docker.io/dsa/core is not ours
     command: ["dsa", "db", "migrate"]
     restart: "no"
+    mem_limit: 512m
     environment:
       DS_AGENTS_HOME: /srv/dsa
       DSA_PATHS_VIEW: container
@@ -47,6 +49,7 @@ services:
     pull_policy: build
     command: ["dsa", "serve", "gateway"]
     restart: unless-stopped
+    mem_limit: 512m
     environment:
       DS_AGENTS_HOME: /srv/dsa
       DSA_PATHS_VIEW: container
@@ -61,6 +64,7 @@ services:
       DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
     volumes:
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro   # M4b's documents
     depends_on: {postgres: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "dsa", "healthcheck", "gateway"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
     networks: [dsa_core]
@@ -74,6 +78,7 @@ services:
     command: ["dsa", "serve", "orchestrator"]
     restart: unless-stopped
     stop_grace_period: 120s
+    mem_limit: 2g
     env_file: [.env.orchestrator]
     environment:
       DS_AGENTS_HOME: /srv/dsa
@@ -83,12 +88,19 @@ services:
       ARGUS_API_URL: http://host.docker.internal:8787
       FREELLMAPI_BASE_URL: http://host.docker.internal:3001/v1
       NOETRIX_BASE_URL: http://host.docker.internal:8051
+      # M4a §8, §9: sandboxd's address (its token comes from .env.orchestrator) and the owner's chat id for the host-state notice
+      DSA_SANDBOXD_URL: http://sandboxd:8791
+      DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
     volumes:
       - ./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro
       - ./cookbooks:/srv/dsa/cookbooks:ro
       - ./skills:/srv/dsa/skills:ro
       - ./contracts:/srv/dsa/contracts:ro
       - dsa_cas:/srv/dsa/cas
+      # M4a M4-12: workspace rw (inbox included) and the image pin folder ro. dsa_projects and runtime/host are not mounted here:
+      # the host-state probe reads sandboxd's health (ADR-0008 A3 withdrawn)
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace:/srv/dsa/workspace
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/runtime/images:/srv/dsa/images:ro
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: {postgres: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "dsa", "healthcheck", "orchestrator"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
@@ -96,8 +108,100 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+  # M4a (docs/contracts/M4a.md §3.1, §11 M4-12): the only service with the Docker socket; no published port (the orchestrator
+  # reaches it as http://sandboxd:8791 on dsa_core). Needs DSA_STACK (the compose project's name, `dsagents` on the owner's stack)
+  # and DSA_SANDBOXD_TOKEN in .env; to start it also needs DSA_SANDBOX_MEM_BUDGET_GB and DSA_WSL_VERIFIED, and it refuses to
+  # start naming whichever is missing (§3.1), so the other services still come up.
+  # mem_limit 2g covers sandboxd's own sum (M4a §3.4, Revisions 6 and 7): 285 MiB (the key set at EXECUTE_KEEP_KEYS, as tuples)
+  # + 64 MiB (EXECUTE_KEEP_BYTES) + 144 MiB (one bounded 9 MiB answer for each of 16 live kernels) + 256 MiB (one
+  # DSA_SANDBOX_COLLECT_MAX_BYTES) = 749 MiB; the rest is the interpreter, aiohttp and the disk walk's worker thread.
+  sandboxd:
+    image: dsa/core:${DSA_VERSION:-dev}
+    build: {context: ., dockerfile: images/core/Dockerfile}
+    pull_policy: build
+    command: ["dsa", "serve", "sandboxd"]
+    restart: unless-stopped
+    mem_limit: 2g
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+      DSA_STACK: "${DSA_STACK:?}"
+      DSA_PROJECTS_VOLUME: "${DSA_STACK:?}_projects"
+      DSA_SANDBOXD_TOKEN: "${DSA_SANDBOXD_TOKEN:?}"
+      DSA_WSL_VERIFIED: "${DSA_WSL_VERIFIED:-}"
+      DSA_SANDBOX_MEM_BUDGET_GB: "${DSA_SANDBOX_MEM_BUDGET_GB:-}"
+      # M4a §9: every other sandboxd setting, forwarded one by one (never env_file: that would hand the socket holder every secret).
+      # An empty value means "the §9 default" for numbers; the three below must carry theirs (sandboxd rejects or misreads "").
+      DSA_HOST_SNAPSHOT: "${DSA_HOST_SNAPSHOT:-required}"
+      DSA_DOCKER_DESKTOP_MIN: "${DSA_DOCKER_DESKTOP_MIN:-4.98.0}"
+      DSA_WSL_MIN: "${DSA_WSL_MIN:-3.0.3}"
+      DSA_SANDBOXD_PORT: "${DSA_SANDBOXD_PORT:-}"
+      DSA_HOST_COMMIT_FLOOR_GB: "${DSA_HOST_COMMIT_FLOOR_GB:-}"
+      DSA_HOST_SNAPSHOT_READ_S: "${DSA_HOST_SNAPSHOT_READ_S:-}"
+      DSA_HOST_SNAPSHOT_FRESH_S: "${DSA_HOST_SNAPSHOT_FRESH_S:-}"
+      DSA_SANDBOX_IDLE_REAP_S: "${DSA_SANDBOX_IDLE_REAP_S:-}"
+      DSA_SANDBOX_REAP_EVERY_S: "${DSA_SANDBOX_REAP_EVERY_S:-}"
+      DSA_SANDBOX_IDLE_CPU_RATE: "${DSA_SANDBOX_IDLE_CPU_RATE:-}"
+      DSA_SANDBOX_SESSION_IDLE_S: "${DSA_SANDBOX_SESSION_IDLE_S:-}"
+      DSA_SANDBOX_OUTPUT_BYTES: "${DSA_SANDBOX_OUTPUT_BYTES:-}"
+      DSA_SANDBOX_IMAGE_BYTES: "${DSA_SANDBOX_IMAGE_BYTES:-}"
+      DSA_SANDBOX_RESULT_BYTES: "${DSA_SANDBOX_RESULT_BYTES:-}"
+      DSA_SANDBOX_COLLECT_MAX_BYTES: "${DSA_SANDBOX_COLLECT_MAX_BYTES:-}"
+      DSA_SANDBOX_TIMEOUT_GRACE_S: "${DSA_SANDBOX_TIMEOUT_GRACE_S:-}"
+      DSA_SANDBOX_AGENT_SLACK_S: "${DSA_SANDBOX_AGENT_SLACK_S:-}"
+      DSA_SANDBOX_QUEUE_POLL_TTL_S: "${DSA_SANDBOX_QUEUE_POLL_TTL_S:-}"
+      DSA_SANDBOX_WORK_QUOTA_BYTES: "${DSA_SANDBOX_WORK_QUOTA_BYTES:-}"
+      DSA_SANDBOX_WORK_QUOTA_FILES: "${DSA_SANDBOX_WORK_QUOTA_FILES:-}"
+      DSA_SANDBOX_DISK_FLOOR_GIB: "${DSA_SANDBOX_DISK_FLOOR_GIB:-}"
+      DSA_SANDBOX_INODE_FLOOR_PCT: "${DSA_SANDBOX_INODE_FLOOR_PCT:-}"
+      DSA_SANDBOX_DISK_CHECK_S: "${DSA_SANDBOX_DISK_CHECK_S:-}"
+      DSA_EGRESS_MAX_TTL_S: "${DSA_EGRESS_MAX_TTL_S:-}"
+      DSA_EGRESS_LOG_LINES: "${DSA_EGRESS_LOG_LINES:-}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - dsa_cas:/srv/dsa/cas
+      - dsa_projects:/srv/dsa/projects
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/runtime/host:/srv/dsa/host:ro
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/runtime/images:/srv/dsa/images:ro
+      - ./contracts:/srv/dsa/contracts:ro            # the seccomp golden (Revision 9)
+    # The socket's group inside a container on Docker Desktop, measured 2026-11-10 (M4a Revision 14): gid=0 uid=0 mode=660.
+    # A VPS host's docker group differs; re-measure there and change this line.
+    group_add: ["0"]
+    networks: [dsa_core]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  # M4a §3.6 (M4-4): Squid. CUT: behind the profile `egress` until A7's rebinding row passes live (docs/notes/M4a.md); without it
+  # every grant answers 409 egress_unavailable. mem_limit 256m: Squid with an empty cache and a handful of kernels' CONNECTs.
+  # The grants and log volumes are shared with sandboxd (it writes the grants and reads the log); sandboxd's side of them is wired
+  # when egress is first enabled, since app.py does not construct M4-4's backend yet.
+  egress:
+    profiles: [egress]
+    image: dsa/egress:${DSA_VERSION:-dev}
+    build: {context: ., dockerfile: images/egress/Dockerfile}
+    pull_policy: build
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      DSA_EGRESS_DNS: "${DSA_EGRESS_DNS:-1.1.1.1 9.9.9.9}"
+    volumes:
+      - dsa_egress_grants:/etc/squid/grants:ro
+      - dsa_egress_log:/var/log/squid
+    networks: [dsa_core]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   dsa_pg:
   dsa_cas:
+  # M4a-D18: named by the stack. External (M4a Revision 14): compose never creates or removes it, so a check project's
+  # `down -v` cannot delete the owner's volume; create it once per stack with `docker volume create <stack>_projects`.
+  # sandboxd refuses to start when it is missing (volume_missing) or when DSA_STACK is not its compose project (stack_mismatch).
+  dsa_projects:
+    name: ${DSA_STACK:?}_projects
+    external: true
+  dsa_egress_grants:
+  dsa_egress_log:
 networks:
   dsa_core:

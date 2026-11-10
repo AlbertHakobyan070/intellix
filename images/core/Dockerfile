@@ -33,8 +33,9 @@ FROM python:3.12-slim-bookworm@sha256:e697c81897302a4c4333bade000d98038fbb21eb06
 # user and group dsa, uid and gid 10001, no home, no shell
 RUN groupadd --gid 10001 dsa \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin dsa
-# the named volume dsa_cas takes this directory's owner when first mounted; left to root, the service user cannot write a blob (L-62)
-RUN mkdir -p /srv/dsa/cas && chown 10001:10001 /srv/dsa/cas
+# the named volumes dsa_cas and dsa_projects take their directory's owner when first mounted; left to root, the service user cannot
+# write a blob (L-62) or a project's files (docs/contracts/M4a.md §3.2, M4-12)
+RUN mkdir -p /srv/dsa/cas /srv/dsa/projects && chown 10001:10001 /srv/dsa/cas /srv/dsa/projects
 COPY --from=build /opt/dsa/venv /opt/dsa/venv
 ENV PATH=/opt/dsa/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \

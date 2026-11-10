@@ -170,7 +170,8 @@ def test_runtime_stage_runs_as_the_dsa_user_from_the_copied_venv():
     assert env["PATH"] in {"/opt/dsa/venv/bin:$PATH", "/opt/dsa/venv/bin:${PATH}"}
     assert env["PYTHONUNBUFFERED"] == "1" and env["PYTHONDONTWRITEBYTECODE"] == "1"
     # the CAS volume's mount point belongs to the service user: found live, every T0 run failed on its first blob (L-62)
-    assert shell_command(steps, "chown")[-2:] == ["10001:10001", "/srv/dsa/cas"]
+    # M4a M4-12: and the projects volume's mount point, on the same line
+    assert shell_command(steps, "chown")[-3:] == ["10001:10001", "/srv/dsa/cas", "/srv/dsa/projects"]
     # USER comes after everything that needs root, and nothing returns to root
     assert [a for c, a in steps if c == "USER"] == ["10001:10001"]
     assert index_of(steps, "USER", "") > max(i for i, (c, _) in enumerate(steps) if c in ("RUN", "COPY"))
