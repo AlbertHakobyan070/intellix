@@ -27,7 +27,7 @@ from pydantic import BaseModel
 from ds_agents import llm
 from ds_agents.budget.pg_ledger import PgLedger
 from ds_agents.db.pool import connect
-from ds_agents.engine import lifecycle
+from ds_agents.engine import effects, lifecycle
 from ds_agents.engine.actions import (
     AskOwner,
     CancelAttempt,
@@ -958,11 +958,16 @@ def agent_write(**args) -> Step:
                 retry=RetryPolicy(max_attempts=3), on_exhausted="abort")
 
 
+async def _noop_effect(write):
+    return {"written": True}
+
+
 async def runtime_write(env, tmp_path, monkeypatch, fake: Fake, plan_of) -> tuple[str, object, PlanProgram]:
     """A running run whose agent_task has `data.sql_write` granted, and the real `PlanProgram` over `fake`."""
     table = dict(tools._IMPLS)
     monkeypatch.setattr(tools, "_IMPLS", table)
     table["data.sql_write"] = tools.ToolImpl("data.sql_write", SqlWrite, Counting().run)
+    monkeypatch.setattr(effects, "_EFFECTS", {"data.sql_write": _noop_effect})  # M4b-D13
     (tmp_path / "charters").mkdir()
     (tmp_path / "charters" / "analyst.md").write_text("You are the analyst.", encoding="utf-8")
     run, plan = await env.plan_run(1, plan_of, notify=False)

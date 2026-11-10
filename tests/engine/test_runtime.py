@@ -20,7 +20,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from ds_agents import llm
-from ds_agents.engine import runtime
+from ds_agents.engine import effects, runtime
 from ds_agents.engine.program import AttemptRow, RunSnapshot, StepResult
 from ds_agents.engine.protocol import PROTOCOL_TEXT, ProtocolError, Submit, parse_action
 from ds_agents.engine.runtime import (
@@ -954,10 +954,15 @@ async def test_a_missing_charter_is_named_not_replaced_by_a_default(make):
 # --- L3 and L4 ---------------------------------------------------------------------------------------------------------------
 
 
+async def _noop(write):
+    return {"written": True}
+
+
 @pytest.fixture
 def writers(monkeypatch):
     table = dict(tools._IMPLS)
     monkeypatch.setattr(tools, "_IMPLS", table)
+    monkeypatch.setattr(effects, "_EFFECTS", {"data.sql_write": _noop, "data.sql_ddl_drop": _noop})   # M4b-D13
     for name in ("data.sql_write", "data.sql_ddl_drop"):
         table[name] = tools.ToolImpl(name, AnyArgs, Counting().run)
 
@@ -1380,6 +1385,7 @@ async def test_a_confirm_l4_gate_lists_every_object_verbatim(make, monkeypatch):
     table = dict(tools._IMPLS)
     monkeypatch.setattr(tools, "_IMPLS", table)
     table["data.sql_ddl_drop"] = tools.ToolImpl("data.sql_ddl_drop", Drop, Counting().run)
+    monkeypatch.setattr(effects, "_EFFECTS", {"data.sql_ddl_drop": _noop})
     grants = (*GRANTS, ToolGrant(name="data.sql_ddl_drop", level="L4"))
     rig = make(mk_step(tools=grants, side_effect_max="L4"))
     names = [f"prod.table_{i:04d}" for i in range(200)]

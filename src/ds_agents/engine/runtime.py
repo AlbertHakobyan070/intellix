@@ -20,6 +20,12 @@ Contract:
 - Failures are `StepResult("failed", ...)` with section 6.8's classes; `on_exhausted` is `schedule()`'s, never applied here.
   `QuotaExhausted` never ends an attempt; `pause_quota` is never called. `StepCancelled`, `Fenced`, `WorkerStopping`,
   `LeaseLost` and `psycopg.OperationalError` are never caught here: this module catches only the errors it names.
+- The M4b seam (docs/contracts/M4b.md sections 4 and 9): a tool's own `hooks` are chained inside the runtime's (`_Chain` after
+  `_ToolLedger`, one fenced transaction); `ToolImpl.prepare` makes durable `sandbox` calls (`_PrepareCalls`) that take consecutive
+  call_seqs before the tool's own call, which takes the next one; the wall rule (`wall_s`) is checked before each of them for
+  every step kind; `ToolImpl.after` runs on the body, recorded or fresh; `ToolAttemptEnd` ends the attempt; a written entry's
+  `data.lineage` reaches `register_artifact`; an L3/L4 call whose kind has no registered effect is a journaled `not_implemented`
+  before `ctx.external_write`, and its payload is `{"tool", "args"}` with the validated args in NFC.
 - Events of the attempt that are not tied to a call phase (`check.*`, `budget.exhausted`, `service.degraded`) go to the finish
   transaction with the artifact registrations.
 """
@@ -31,8 +37,9 @@ import importlib
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -40,6 +47,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from ds_agents import llm
 from ds_agents.artifacts.registry import AliasRef, IdentityRef, identity, parse_ref
 from ds_agents.artifacts.registry import register as register_artifact
+from ds_agents.engine import effects
 from ds_agents.engine.program import (
     ExternalWrite,
     GateRequest,
@@ -92,6 +100,7 @@ QUOTA_WAIT_S = 120.0
 L4_TIMEOUT_S = 86_400
 PREVIEW_CHARS = 600
 WITHHELD = "[withheld: egress_filter_missing]"
+RULE_MISSING = "[withheld: egress_rule_missing:"
 INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ignore_instructions", re.compile(r"(?i)\bignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+"
                                        r"(?:instructions?|prompts?|messages?)")),
@@ -113,6 +122,10 @@ class StepKindUnavailable(RuntimeError):
 
 class MissingRef(LookupError):
     """A `$steps`, `$inputs`, `$run` or `$prereg` reference has no value at run time: failure `error`."""
+
+
+class NfcKeyCollision(ValueError):
+    """Two keys of an external write's arguments are the same string after NFC normalisation (M4b-D14): the write is refused."""
 
 
 class HistoryMutated(RuntimeError):
@@ -489,6 +502,30 @@ class _ToolLedger:
         await self.ledger.release(conn, call_key=spec.call_key, issue=issue)
 
 
+class _Chain:
+    """`CallHooks` that run several hook sets, each phase in the order given (M4b section 4: the runtime's ledger, then the tool's
+    own), inside the one fenced transaction of the phase."""
+
+    def __init__(self, *chain: CallHooks) -> None:
+        self.chain = chain
+
+    async def on_issue(self, conn: AsyncConnection | None, spec: CallSpec, issue: int) -> None:
+        for hook in self.chain:
+            await hook.on_issue(conn, spec, issue)
+
+    async def on_reissue(self, conn: AsyncConnection | None, spec: CallSpec, prior_issue: int, uncommitted: bool) -> None:
+        for hook in self.chain:
+            await hook.on_reissue(conn, spec, prior_issue, uncommitted)
+
+    async def on_commit(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, result: Json) -> None:
+        for hook in self.chain:
+            await hook.on_commit(conn, spec, issue, result)
+
+    async def on_error(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, exc: Exception) -> None:
+        for hook in self.chain:
+            await hook.on_error(conn, spec, issue, exc)
+
+
 async def _notice_card(conn: AsyncConnection | None, run_id: str, seq: int, text: str) -> None:
     """One owner notice per attempt for a quota wait (M3b-D14): a card in the run's chat, when it has one."""
     questions = importlib.import_module("ds_agents.engine.questions")
@@ -516,6 +553,7 @@ class _Written:
     entry: OutputEntry
     media_type: str
     size: int
+    lineage: Mapping[str, Json] | None = None
 
 
 class _Attempt:
@@ -624,7 +662,8 @@ class _Attempt:
         except JournalDivergence as error:
             return self.failed("error", f"JournalDivergence: {error}")
 
-    def failed(self, failure: Literal["transient", "acceptance_failed", "budget", "error"], message: str) -> StepResult:
+    def failed(self, failure: Literal["transient", "acceptance_failed", "budget", "error", "timeout", "oom"],
+               message: str) -> StepResult:
         return StepResult("failed", error=AttemptError(failure=failure, message=_msg(message)), finish=self.finisher(()))
 
     def finisher(self, outputs: tuple[OutputEntry, ...]) -> Callable[[AsyncConnection, int], Awaitable[None]]:
@@ -642,7 +681,7 @@ class _Attempt:
                 await register_artifact(conn, alias=entry.alias, sha256=entry.sha256, kind=c.kind, media_type=w.media_type,
                                         size_bytes=w.size, revision=ctx.plan.revision, attempt=ctx.attempt, storage="cas",
                                         location=f"sha256/{entry.sha256[:2]}/{entry.sha256[2:4]}/{entry.sha256}",
-                                        contract=c.schema_id, actor=self.actor)
+                                        contract=c.schema_id, lineage=w.lineage, actor=self.actor)
             for kind, data, level in events:
                 await append_event(conn, ctx.run.run_id, kind, actor=self.actor, data=data, step_id=ctx.step.id,  # type: ignore[arg-type]
                                    attempt=ctx.attempt, level=level)  # type: ignore[arg-type]
@@ -706,7 +745,34 @@ class _Attempt:
         if self.deps.egress_filter is None:
             self.degrade("egress_filter_missing")
             return WITHHELD
-        return scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=source))
+        shown = scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=source))
+        self.note_withheld(shown)
+        return shown
+
+    def note_withheld(self, shown: str) -> None:
+        """A filtered text that is the filter's own `egress_rule_missing` withholding is a named degradation (M4b section 4)."""
+        if shown.startswith(RULE_MISSING):
+            self.degrade("egress_rule_missing")
+
+    def input_kind(self, binding: Any) -> str:
+        """The kind of the artifact bound to `binding`: the `RunInput`'s, or the producing step's `OutputContract`'s."""
+        head, _, name = binding.source.rpartition(".")
+        if head == "run":
+            hit = next((i for i in self.plan.inputs if i.name == name), None)
+            if hit is None:
+                raise MissingRef(f"input {binding.source}: the run has no input named {name}")
+            return hit.kind
+        producer = next((s for s in self.plan.steps if s.id == head), None)
+        contract = next((c for c in producer.outputs if c.name == name), None) if producer is not None else None
+        if contract is None:
+            raise MissingRef(f"input {binding.source}: no step output of that name in the plan")
+        return contract.kind
+
+    def tool_inputs(self) -> tuple[tuple[str, str], ...]:
+        """(input name, sha256) the step's inputs resolve to: the resolution the contract message uses (M3b section 6.1)."""
+        bound = resolve_inputs(self.ctx)
+        ordered = sorted(self.step.inputs, key=lambda b: b.name)
+        return tuple((b.name, bound[b.source].sha256) for b in ordered if b.source in bound)
 
     async def input_summaries(self) -> list[_InputSummary]:
         bound = resolve_inputs(self.ctx)
@@ -716,7 +782,8 @@ class _Attempt:
             if item is None:
                 continue
             data = await self.ctx.blobs.get_bytes(item.sha256)
-            preview = self.filtered(data.decode("utf-8", errors="replace")[:PREVIEW_CHARS], f"input:{binding.name}")
+            preview = self.filtered(data.decode("utf-8", errors="replace")[:PREVIEW_CHARS],
+                                    f"input:{self.input_kind(binding)}:{binding.name}")
             self.suspect(preview, "input.preview", max(self.seq, 1))
             preview = _neutral(preview)
             out.append(_InputSummary(binding.name, binding.source, item.alias, item.sha256, preview))
@@ -802,6 +869,14 @@ class _Attempt:
                 self.exhausted = ("wall_s", float(wall), float(budget.wall_s))
         if self.exhausted is not None:
             raise _End(self.failed("budget", f"budget {self.exhausted[0]}: {self.exhausted[1]:g} used of {self.exhausted[2]:g}"))
+
+    async def wall_rule(self, seq: int) -> None:
+        """M4b section 4: before each `Prepare.call` and before a tool's own call, for every step kind, the wall term alone
+        (a `tool` step's token budget can be zero): `call_seconds(seq) >= wall_s` ends the attempt `budget`."""
+        wall = await self.ctx.call_seconds(seq)
+        if wall >= self.step.budget.wall_s:
+            self.exhausted = ("wall_s", float(wall), float(self.step.budget.wall_s))
+            raise _End(self.failed("budget", f"budget wall_s: {wall:g} used of {self.step.budget.wall_s:g}"))
 
     def maybe_continue(self) -> None:
         assert self.history is not None
@@ -930,18 +1005,48 @@ class _Attempt:
                                               f"tool {call.tool}: L3 needs an approve_l3 before-gate on the step")
         if call.tool == "ask_owner":
             return await self.ask_owner(call, seq, args)
+        if decl.level in ("L3", "L4") and not effects.has(call.tool):     # M4b-D13: no ctx.external_write, no confirm gate
+            return await self.journal_refusal(call, seq, "not_implemented",
+                                              f"tool {call.tool}: no effect is registered for it, so it cannot write (M4b-D13)")
+        norm: Any = None
+        if decl.level in ("L3", "L4"):
+            try:
+                norm = _nfc(args.model_dump(mode="json"))     # M4b-D14: the one form the gate shows and the effect receives
+            except NfcKeyCollision as error:                  # refused before the count, like every other refusal
+                return await self.journal_refusal(call, seq, "bad_args", f"tool {call.tool}: {error}")
         if self.tool_calls >= step.budget.tool_calls:
             self.exhausted = ("tool_calls", float(self.tool_calls), float(step.budget.tool_calls))
             raise _End(self.failed("budget", f"budget tool_calls: {self.tool_calls} used of {step.budget.tool_calls}"))
-        self.tool_calls += 1
         request: Json = {"tool": call.tool, "args": _plain(call.args), "call_id": call.id}
         if decl.level in ("L3", "L4"):
-            return await self.external(call, seq, decl, request)
+            self.tool_calls += 1
+            return await self.external(call, seq, decl, norm)
+        inputs = self.tool_inputs()
+        prepared: Json | None = None
+        if impl.prepare is not None:
+            try:
+                prepared, seq = await self.prepare(impl, tools.ToolCall(ctx, args, seq, self.deps.catalogue, inputs=inputs), seq)
+            except _TOOL_ERRORS as error:
+                return self.error_result(decl, call, seq, _tool_failure_text(error))
+            if isinstance(prepared, dict) and "skip" in prepared:       # no tool call: the skip is the result
+                skip = prepared["skip"]
+                if not isinstance(skip, dict) or skip.get("status") != "error" or not isinstance(skip.get("text"), str):
+                    raise StepKindUnavailable(f"prepare of {call.tool} returned a skip that is not {{text, status: error}}")
+                return self.error_result(decl, call, seq, skip["text"])
+        self.tool_calls += 1                                # a skip or a prepare error made no tool call: it spends none
+        if impl.prepare is not None or step.kind == "tool":
+            await self.wall_rule(seq)                       # a tool step skips `stop_rule`: the wall term applies to it too
         spec = self.spec(seq, decl.kind, call.tool, decl.level, request)  # type: ignore[arg-type]
 
         def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
+            own_call = tools.ToolCall(ctx, args, seq, self.deps.catalogue, inputs=inputs, prepared=prepared,
+                                      call_key=spec.call_key)
+            own = impl.hooks(own_call) if impl.hooks is not None else None
+            if own is not None:
+                own_call = replace(own_call, hooks=own)
+
             async def thunk() -> Json:
-                out = await impl.run(tools.ToolCall(ctx, args, seq, self.deps.catalogue))
+                out = await impl.run(own_call)
                 return {"text": out.text, "data": out.data, "written": [e.model_dump(mode="json") for e in out.written],
                         "warnings": [list(w) for w in out.warnings]}
 
@@ -951,7 +1056,8 @@ class _Attempt:
             async def on_error(exc: Exception, issue: int) -> Sequence[Event]:
                 return [("tool.result", {**self.base(seq), "tool": call.tool, "status": "error", "output_sha256": None,
                                          "digested": False}, "info")]
-            hooks = _Hooks(self, _ToolLedger(ctx.ledger, step.budget.tool_calls),
+            ledger = _ToolLedger(ctx.ledger, step.budget.tool_calls)
+            hooks = _Hooks(self, ledger if own is None else _Chain(ledger, own),
                            at_issue=[("tool.call", {**self.base(seq), "tool": call.tool, "level": decl.level,
                                                     "args_sha256": digest(request["args"])}, "info")],  # type: ignore[index]
                            on_commit=on_commit, on_error=on_error)
@@ -959,21 +1065,57 @@ class _Attempt:
         try:
             body = await self.durable(spec, make)
         except _TOOL_ERRORS as error:
-            text = _tool_failure_text(error)    # the journal's own text: the same on a re-drive
-            if decl.data_derived:
-                text = self.peek_filtered(decl, text, call.tool)
-                if text == WITHHELD:
-                    self.degrade("egress_filter_missing")
-            self.suspect(text, call.tool, seq)
-            return _Result("error", _neutral(text))
+            return self.error_result(decl, call, seq, _tool_failure_text(error))     # the journal's own text: same on a re-drive
+        if impl.after is not None:                          # pure, on the body, recorded or fresh alike (M4b section 4)
+            try:
+                impl.after(body)
+            except tools.ToolAttemptEnd as end:
+                raise _End(self.failed(end.failure, end.message)) from None
         self.last_body = body
         for check_id, detail in body.get("warnings") or ():
             self.check_event("check.warn", check_id, detail)
+        lineage = (body.get("data") or {}).get("lineage") if isinstance(body.get("data"), dict) else None
+        if isinstance(lineage, dict):
+            for w in body.get("written") or ():
+                if lineage.get(w["name"]) is not None and not isinstance(lineage[w["name"]], dict):
+                    return self.error_result(
+                        decl, call, seq, f"bad_args: tool {call.tool}: data.lineage[{w['name']!r}] is not an object")
         for w in body.get("written") or ():
-            self.written[w["alias"]] = _Written(OutputEntry.model_validate(w), *self.write_meta(body, w))
+            entry_lineage = lineage.get(w["name"]) if isinstance(lineage, dict) else None
+            self.written[w["alias"]] = _Written(OutputEntry.model_validate(w), *self.write_meta(body, w), entry_lineage)
         if not self.model_reads:
             return _Result("ok", str(body["text"]))
         return await self.digest_for_history(call, seq, decl, str(body["text"]))
+
+    def error_result(self, decl: tools.ToolDecl, call: Call, seq: int, text: str) -> _Result:
+        """A repairable tool error as the model reads it: filtered when the tool's result can carry rows, scanned, neutralised."""
+        if decl.data_derived:
+            text = self.peek_filtered(decl, text, call.tool)
+            if text == WITHHELD:
+                self.degrade("egress_filter_missing")
+            else:
+                self.note_withheld(text)
+        self.suspect(text, call.tool, seq)
+        return _Result("error", _neutral(text))
+
+    async def prepare(self, impl: tools.ToolImpl, call: tools.ToolCall, seq: int) -> tuple[Json, int]:
+        """`ToolImpl.prepare` (M4b section 4): its calls take consecutive call_seqs from this call's own slot, and the tool's own
+        call takes the next one, so every call's `call_seconds` counts what the calls before it spent. Returns (what prepare
+        returned, the tool's own call_seq). `ToolAttemptEnd` ends the attempt."""
+        assert impl.prepare is not None and seq == self.seq
+        self.seq = seq - 1
+        try:
+            prepared = await impl.prepare(call, _PrepareCalls(self))
+        except tools.ToolAttemptEnd as end:
+            self.seq = max(self.seq, seq)
+            raise _End(self.failed(end.failure, end.message)) from None
+        except BaseException:
+            self.seq = max(self.seq, seq)                   # no own call: the slot stays taken
+            raise
+        if isinstance(prepared, dict) and "skip" in prepared:
+            self.seq = max(self.seq, seq)                   # the slot stays taken: nothing later reuses it
+            return prepared, seq
+        return prepared, self.next_seq()
 
     @staticmethod
     def write_meta(body: Mapping[str, Any], entry: Mapping[str, Any]) -> tuple[str, int]:
@@ -1022,11 +1164,11 @@ class _Attempt:
         shown = _neutral(scrub_text(json.dumps(body, sort_keys=True)))
         return _Result("ok", f'<data source="tool:ask_owner" provenance="{call.id}">{shown}</data>')
 
-    async def external(self, call: Call, seq: int, decl: tools.ToolDecl, request: Json) -> _Result:
+    async def external(self, call: Call, seq: int, decl: tools.ToolDecl, norm: Any) -> _Result:
         ctx, step, run = self.ctx, self.step, self.snap
         if decl.level == "L4":
             gates = importlib.import_module("ds_agents.engine.gates")
-            objects = _l4_objects(call.tool, _plain(call.args))
+            objects = _l4_objects(call.tool, norm)
             payload = gates.GatePayload(kind="confirm_l4", title=f"Confirm {call.tool}"[:200],
                                         prompt=f"Step {step.id} asks to run {call.tool}, which cannot be undone.",
                                         run_id=run.run_id, revision=self.plan.revision, step_id=step.id,
@@ -1038,7 +1180,8 @@ class _Attempt:
         else:
             gid = gate_id(run.run_id, f"{step.id}:{ctx.step_key}:before:approve_l3")
         key = make_call_key(run_id=run.run_id, step_key=ctx.step_key, attempt=ctx.attempt, call_seq=seq)
-        done = await ctx.external_write(ExternalWrite(key, call.tool, decl.level, gid, request))  # type: ignore[arg-type]
+        payload: Json = {"tool": call.tool, "args": norm}
+        done = await ctx.external_write(ExternalWrite(key, call.tool, decl.level, gid, payload))  # type: ignore[arg-type]
         text = scrub_text(json.dumps(done, sort_keys=True))
         self.last_body = {"text": text, "data": done, "written": []}
         return await self.digest_for_history(call, seq, decl, text)
@@ -1053,6 +1196,7 @@ class _Attempt:
             status, shown = "refused", WITHHELD
         else:
             shown = self.peek_filtered(decl, text, call.tool)
+            self.note_withheld(shown)
         digested = False
         if status == "ok" and est_tokens(shown) > DIGEST_ABOVE_TOKENS:
             shown, digested = await self.digest_output(call, shown, ref), True
@@ -1234,6 +1378,34 @@ class _Attempt:
             return self.failed("error", f"tool step {step.id}: {tool} wrote no output {', '.join(missing)}")
         self.outputs = tuple(outputs)
         return StepResult("succeeded", outputs=self.outputs, finish=self.finisher(self.outputs))
+
+
+class _PrepareCalls:
+    """`tools.Prepare` for one call: each `call` is one durable call of kind `sandbox`, L1, at the step's next call_seq, after the
+    wall rule (M4b section 4). Journaled, re-driven and replayed like any call: a re-drive meets the recorded ones first."""
+
+    def __init__(self, attempt: _Attempt) -> None:
+        self.attempt = attempt
+
+    async def call(self, name: str, request: Json, thunk: Callable[[], Awaitable[Json]], hooks: CallHooks | None) -> Json:
+        a = self.attempt
+        seq = a.next_seq()
+        await a.wall_rule(seq)
+        return await a.ctx.durable_call(a.spec(seq, "sandbox", name, "L1", request), thunk, hooks=hooks)
+
+
+def _nfc(value: Any) -> Any:
+    """`value` with `unicodedata.normalize("NFC", ...)` applied to every string, keys included (M4b-D14)."""
+    if isinstance(value, str):
+        return unicodedata.normalize("NFC", value)
+    if isinstance(value, Mapping):
+        out = {_nfc(k): _nfc(v) for k, v in value.items()}
+        if len(out) != len(value):
+            raise NfcKeyCollision("two argument keys are the same after NFC normalisation")
+        return out
+    if isinstance(value, list | tuple):
+        return [_nfc(v) for v in value]
+    return value
 
 
 def _l4_objects(tool: str, args: Any) -> tuple[str, ...]:
