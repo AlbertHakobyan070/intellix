@@ -42,7 +42,6 @@
     },
     "gemini": {
       "name": "gemini",
-      "trains_on_prompts": true,
       "kind": "openai_compatible",
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
       "api_key_env": "GEMINI_API_KEY",

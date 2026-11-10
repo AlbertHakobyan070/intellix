@@ -197,8 +197,10 @@ def test_trains_on_prompts_is_an_optional_flag_off_by_default():
 
 def test_the_shipped_file_flags_the_free_tier_providers():
     cfg = registry.load_config_sync([SHIPPED])
-    assert {n for n, p in cfg.providers.items() if p.trains_on_prompts} == {"freellmapi", "gemini", "openrouter"}
+    assert {n for n, p in cfg.providers.items() if p.trains_on_prompts} == {"freellmapi", "openrouter"}
     assert not cfg.providers["anthropic"].trains_on_prompts and not cfg.providers["ollama"].trains_on_prompts
+    # 2026-11-10: the owner confirmed GEMINI_API_KEY's Cloud project is linked to an active billing account (paid tier)
+    assert not cfg.providers["gemini"].trains_on_prompts
 
 
 def test_the_shipped_file_still_loads_with_the_engines_schema_at_head():
