@@ -56,8 +56,8 @@ if TYPE_CHECKING:
     from ds_agents.plan.ir import Json
 
 __all__ = ["KINDS", "Applied", "CommandPump", "CommandRow", "Handler", "PumpContext", "PumpLockLost", "PumpLockUnavailable",
-           "Resolution", "cancel_result", "normalise_ref", "notice_text", "origin_of", "register_handler", "resolve_run",
-           "resume_result", "title_of"]
+           "Resolution", "cancel_result", "handler_for", "normalise_ref", "notice_text", "origin_of", "reconcile_nudge",
+           "register_handler", "resolve_run", "resume_result", "title_of"]
 
 log = logging.getLogger("ds_agents.engine")
 
@@ -235,6 +235,9 @@ def _reconcile_nudge(run_id: str) -> Callable[[RunSubstrate], Awaitable[None]]:
     return nudge
 
 
+reconcile_nudge = _reconcile_nudge
+
+
 def _cancel_nudge(ref: str, reason: str) -> Callable[[RunSubstrate], Awaitable[None]]:
     async def nudge(substrate: RunSubstrate) -> None:
         await substrate.cancel_step(ref, reason)
@@ -297,6 +300,12 @@ def register_handler(kind: str, handler: Handler, payload_model: type[BaseModel]
     if kind in _HANDLERS:
         raise ValueError(f"a handler for {kind!r} is already registered")
     _HANDLERS[kind] = (handler, payload_model)
+
+
+def handler_for(kind: str) -> Handler | None:
+    """The handler registered for a command kind, or None."""
+    held = _HANDLERS.get(kind)
+    return None if held is None else held[0]
 
 
 # --- the pump (§4.4) --------------------------------------------------------------------------------------------------
@@ -408,8 +417,8 @@ class CommandPump:
             return Applied(CommandResult(ok=False, code="internal_error", message=message))
 
     async def _notify(self, conn: AsyncConnection, row: CommandRow, result: CommandResult) -> None:
-        if row.kind == "start_run" and result.ok:
-            return                                              # its progress card is the answer
+        if result.ok and (row.kind == "start_run" or (row.kind == "ingest" and result.run_id is not None)):
+            return                                              # the progress card is the answer
         try:
             reply_to = TgRef.model_validate(row.payload.get("reply_to")) if isinstance(row.payload, dict) else None
         except ValidationError:

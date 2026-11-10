@@ -191,7 +191,7 @@ async def test_bootstrap_digest_is_stable_across_resolved_at_and_the_revision_is
         "intake.t0", "agent_task", "intake", "interactive", "L2")
     assert (step.retry.max_attempts, step.on_exhausted) == (1, "abort")
     assert [(o.name, o.kind, o.deliverable) for o in step.outputs] == [
-        ("classification", "spec.json", False), ("answer", "report.md", True)]
+        ("classification", "spec.json", False), ("answer", "report.md", True), ("selection", "spec.json", False)]
     assert step.outputs[0].schema_id == "classification.v1"
 
 

@@ -6,6 +6,7 @@ no database.
 from __future__ import annotations
 
 import asyncio
+import json
 import unicodedata
 from typing import Any
 
@@ -418,6 +419,197 @@ async def test_previews_pass_the_artifact_kind_and_the_binding_name_as_the_filte
     result = await runtime.run_step(rig.ctx(), rig.deps(Fake(write(), submit()), egress_filter=flt))
     assert result.status == "succeeded"
     assert [source for source, _ in flt.seen] == ["input:dataset.tabular:d", "input:profile.json:p"]
+
+
+class Marking:
+    """Records what the filter is handed and prefixes its answer, so a cut before the filter shows in the preview."""
+
+    def __init__(self) -> None:
+        self.texts: list[tuple[str, str]] = []
+
+    def filter_text(self, text: str, *, data_policy: str, source: str) -> str:
+        self.texts.append((source, text))
+        return "F:" + text
+
+
+async def preview_rig(make, kind: str, body: str | bytes, flt, policy: str = "cloud_ok"):
+    """Runs a one-input step whose input is `body` of `kind`; returns (text of the analyst's first message, the rig)."""
+    seed = make().blobs
+    sha = await seed.put_bytes(body.encode() if isinstance(body, str) else body)
+    step = mk_step(inputs=(InputBinding(name="d", source="run.data"),))
+    run_input = RunInput(name="data", kind=kind, sha256=sha, alias=f"art://{PROJECT}/{RUN}/_run/data")
+    rig = make(step, plan=plan_of(step, inputs=(run_input,), data_policy=policy), data_policy=policy)
+    rig.blobs.blobs.update(seed.blobs)
+    fake = Fake(write(), submit())
+    result = await runtime.run_step(rig.ctx(), rig.deps(fake, egress_filter=flt))
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    return "\n".join(str(m["content"]) for m in fake.turn_calls[0].messages), rig
+
+
+async def preview_run(make, kind: str, body: str | bytes, flt) -> str:
+    """Runs a one-input step whose input is `body` of `kind`; returns the text of the analyst's first message."""
+    return (await preview_rig(make, kind, body, flt))[0]
+
+
+async def test_the_filter_gets_the_whole_input_and_the_cut_comes_after_it(make):
+    body = "a" * 2000
+    flt = Marking()
+    message = await preview_run(make, "dataset.tabular", body, flt)
+    assert flt.texts == [("input:dataset.tabular:d", body)] and len(body) > runtime.PREVIEW_CHARS    # whole, not a 600-char cut
+    cap = runtime.PREVIEW_CHARS
+    assert "F:" + "a" * (cap - 2) in message and "a" * (cap - 1) not in message                    # the FILTERED text is cut
+
+
+async def test_the_filter_sees_a_bounded_window_of_a_huge_input_and_a_profile_whole(make):
+    window = runtime.FILTER_WINDOW_CHARS
+    assert window == 16 * runtime.PREVIEW_CHARS
+    flt = Marking()
+    await preview_run(make, "dataset.tabular", "a" * (window + 5000), flt)
+    assert flt.texts == [("input:dataset.tabular:d", "a" * window)]
+    flt = Marking()
+    await preview_run(make, "profile.json", "p" * (window + 5000), flt)
+    assert flt.texts == [("input:profile.json:d", "p" * (window + 5000))]
+
+
+async def test_a_profile_json_input_of_about_3000_chars_comes_through_whole(make):
+    body = '{"columns": [' + ", ".join(f'{{"name": "col{i:03d}", "n": {i}}}' for i in range(120)) + "]}"
+    assert 2500 < len(body) < runtime.PROFILE_PREVIEW_CHARS
+    message = await preview_run(make, "profile.json", body, Marking())
+    assert "F:" + body in message
+
+
+async def test_a_profile_json_longer_than_its_cap_is_cut_at_the_cap(make):
+    body = "p" * (runtime.PROFILE_PREVIEW_CHARS + 500)
+    message, rig = await preview_rig(make, "profile.json", body, Marking())
+    marker = "\n[… cut at the profile preview cap …]"
+    assert "F:" + "p" * 100 in message and marker in message and "p" * runtime.PROFILE_PREVIEW_CHARS not in message
+    shown = message[message.index("F:p"):]
+    assert shown.index(marker) + len(marker) <= runtime.PROFILE_PREVIEW_CHARS
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_preview_cut"]
+    assert runtime.PROFILE_PREVIEW_CHARS == 24000
+
+
+def wide_profile(n: int) -> dict:
+    num = {"q25": 1.0, "q50": 2.0, "q75": 3.0, "mean": 2.0, "std": 1.0, "min": 0.5, "max": 99.0}
+    col = lambda i: {"name": f"column_{i:04d}", "dtype": "float", "role": "numeric", "n_non_null": 50, "n_null": 0,   # noqa: E731
+                     "n_unique": 50, "numeric": num, "pii": []}
+    return {"schema_v": 1, "input": "data", "sha256": "0" * 64, "media_type": "text/csv", "n_rows": 50,
+            "columns": [col(i) for i in range(n)], "outcome_blind": True,
+            "outcome": {"column": "column_0000", "type": "continuous", "skew_severe": False, "min_expected_count": None},
+            "arms": {"column": "column_0001", "k": 2, "counts": {"a": 25, "b": 25}, "n_min": 25},
+            "profiler": "dsa_kernel.profile 1.0.0", "image_digest": "sha256:" + "1" * 64}
+
+
+def preview_json(message: str) -> dict:
+    """The profile preview inside the analyst's message: the one JSON object in it."""
+    start = message.index('{"arms"') if '{"arms"' in message else message.index('{"schema_v"')    # local_only: the raw text
+    return json.JSONDecoder().raw_decode(message[start:])[0]
+
+
+class Same:
+    def filter_text(self, text: str, *, data_policy: str, source: str) -> str:
+        return text
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "redacted", "local_only"])
+async def test_a_wide_profile_is_fitted_by_structure_and_degrades_by_name(make, policy):
+    from ds_agents.policy.data_policy import DataPolicyFilter
+    message, rig = await preview_rig(make, "profile.json", json.dumps(wide_profile(200)), DataPolicyFilter(), policy)
+    shown = preview_json(message)
+    assert shown["n_rows"] == 50 and shown["outcome"]["column"] == "column_0000" and shown["arms"]["k"] == 2
+    assert shown["columns_omitted"] > 0 and len(shown["columns"]) + shown["columns_omitted"] == 200
+    assert len(runtime.jcs(shown).decode()) <= runtime.PROFILE_PREVIEW_CHARS
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_preview_cut"]
+
+
+async def test_the_fitted_columns_are_the_longest_prefix_in_order_and_the_degrade_is_from_step_runtime(make):
+    from ds_agents.policy.data_policy import DataPolicyFilter
+    message, rig = await preview_rig(make, "profile.json", json.dumps(wide_profile(200)), DataPolicyFilter())
+    shown = preview_json(message)
+    k = len(shown["columns"])
+    assert [c["name"] for c in shown["columns"]] == [f"column_{i:04d}" for i in range(k)]
+    full = wide_profile(200)
+    nxt = {**shown, "columns": full["columns"][:k + 1], "columns_omitted": shown["columns_omitted"] - 1}
+    assert len(runtime.jcs(nxt).decode()) > runtime.PROFILE_PREVIEW_CHARS               # one more column would not fit
+    start = message.index('{"arms"')
+    _, end = json.JSONDecoder().raw_decode(message[start:])
+    assert end <= runtime.PROFILE_PREVIEW_CHARS                    # the text as shown, not a re-serialisation
+    assert [d["service"] for d in rig.kinds("service.degraded")] == ["step_runtime"]
+
+
+async def test_a_local_only_profile_with_a_value_jcs_refuses_is_head_cut_by_name(make):
+    from ds_agents.policy.data_policy import DataPolicyFilter
+    profile = wide_profile(200)
+    profile["columns"][150]["numeric"]["std"] = float("nan")
+    message, rig = await preview_rig(make, "profile.json", json.dumps(profile), DataPolicyFilter(), "local_only")
+    assert "[… cut at the profile preview cap …]" in message
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_preview_cut"]
+
+
+async def test_a_local_only_profile_with_an_over_i_json_integer_is_head_cut_by_name(make):
+    profile = wide_profile(200)
+    profile["columns"][0]["n_unique"] = 2**60
+    message, rig = await preview_rig(make, "profile.json", json.dumps(profile), Same(), "local_only")
+    assert "[… cut at the profile preview cap …]" in message
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_preview_cut"]
+
+
+async def test_a_local_only_deeply_nested_profile_text_is_head_cut_by_name(make):
+    from ds_agents.policy.data_policy import DataPolicyFilter
+    message, rig = await preview_rig(make, "profile.json", "[" * 30000, DataPolicyFilter(), "local_only")
+    assert "[… cut at the profile preview cap …]" in message
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_preview_cut"]
+
+
+async def test_a_local_only_profile_with_a_column_nested_deeper_than_jcs_walks_is_head_cut_by_name(make):
+    body = '{"columns":[' + "[" * 1200 + "]" * 1200 + ',{"name":"' + "x" * 30000 + '"}],"n_rows":5}'
+    json.loads(body)                                               # the C scanner parses it; the canonicaliser overflows
+    message, rig = await preview_rig(make, "profile.json", body, Same(), "local_only")
+    assert "[… cut at the profile preview cap …]" in message
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_preview_cut"]
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "redacted", "local_only"])
+async def test_a_profile_that_fits_passes_unchanged(make, policy):
+    from ds_agents.policy.data_policy import DataPolicyFilter
+    message, rig = await preview_rig(make, "profile.json", json.dumps(wide_profile(30)), DataPolicyFilter(), policy)
+    shown = preview_json(message)
+    assert len(shown["columns"]) == 30 and "columns_omitted" not in shown
+    assert not rig.kinds("service.degraded")
+
+
+async def test_a_2000_column_profile_is_fitted_in_one_pass(make):
+    from ds_agents.policy.data_policy import DataPolicyFilter
+    message, _ = await preview_rig(make, "profile.json", json.dumps(wide_profile(2000)), DataPolicyFilter())
+    shown = preview_json(message)
+    assert len(shown["columns"]) + shown["columns_omitted"] == 2000 and shown["columns_omitted"] > 0
+    assert len(runtime.jcs(shown).decode()) <= runtime.PROFILE_PREVIEW_CHARS
+
+
+async def test_a_profile_that_does_not_fit_even_with_zero_columns_is_cut_with_the_marker(make):
+    profile = wide_profile(3)
+    profile["arms"]["counts"] = {f"label_{i:05d}": 1 for i in range(2500)}
+    message, rig = await preview_rig(make, "profile.json", json.dumps(profile), Same())
+    assert "[… cut at the profile preview cap …]" in message
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_preview_cut"]
+
+
+async def test_a_profile_blob_over_the_byte_bound_is_withheld_and_never_reaches_the_filter(make):
+    assert runtime.PROFILE_MAX_BYTES == 4 * 1024 * 1024
+    flt = Marking()
+    message, rig = await preview_rig(make, "profile.json", b"x" * (runtime.PROFILE_MAX_BYTES + 1), flt)
+    assert flt.texts == [] and "[withheld: profile_too_large]" in message
+    assert [d["reason"] for d in rig.kinds("service.degraded")] == ["profile_too_large"]
+
+
+async def test_the_byte_window_of_a_non_profile_input_never_splits_a_character_and_invalid_bytes_do_not_raise(make):
+    window = runtime.FILTER_WINDOW_CHARS
+    flt = Marking()
+    await preview_run(make, "dataset.tabular", "a" + "\U0001F600" * (window + 10), flt)
+    assert flt.texts == [("input:dataset.tabular:d", "a" + "\U0001F600" * (window - 1))]
+    assert "�" not in flt.texts[0][1]
+    await preview_run(make, "dataset.tabular", b"\xff" * (4 * window + 7), Marking())
 
 
 class Missing:

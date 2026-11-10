@@ -388,6 +388,21 @@ async def test_an_ok_start_run_gets_no_notice(code):
     assert conn.executed == []
 
 
+@pytest.mark.parametrize("code", ["applied", "already"])
+async def test_an_ok_ingest_with_a_run_gets_no_notice_the_progress_card_answers(code):
+    conn = RecordingConn()
+    run_id = ids.run_id_for_command(1, 1_793_793_600_501)
+    await pump_of()._notify(conn, command("ingest"), CommandResult(ok=True, code=code, message="Created …000001.", run_id=run_id))
+    assert conn.executed == []
+
+
+async def test_an_ok_ingest_without_a_run_gets_one_notice_under_cmd_key():
+    conn = RecordingConn()
+    await pump_of()._notify(conn, command("ingest", id=8), CommandResult(ok=True, code="applied", message="Saved a.csv (abc)."))
+    assert len(conn.executed) == 1 and conn.executed[0][1][:3] == ("cmd:8", "tg.send", None)
+    assert conn.executed[0][1][4].obj["text"] == "Saved a.csv (abc)."
+
+
 async def test_a_rejected_start_run_gets_a_notice():
     conn = RecordingConn()
     await pump_of()._notify(conn, command("start_run"), CommandResult(ok=False, code="not_found", message='No project "x".'))
@@ -891,3 +906,12 @@ async def test_a_failing_cancel_step_in_the_sweep_is_logged_and_the_pump_goes_on
     with caplog.at_level(logging.ERROR, logger="ds_agents.engine"):
         assert await env.pump().run_once() == 0
     assert any(run in r.getMessage() for r in caplog.records)
+
+
+def test_handler_for_names_the_holder_of_a_kind_or_none():
+    assert "handler_for" in commands.__all__ and commands.handler_for("cancel") is commands._HANDLERS["cancel"][0]
+    assert commands.handler_for("no_such_kind") is None
+
+
+def test_reconcile_nudge_is_a_public_export():
+    assert "reconcile_nudge" in commands.__all__ and commands.reconcile_nudge is commands._reconcile_nudge

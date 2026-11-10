@@ -6,6 +6,8 @@ Contract:
 - Two hooks beside the `RunProgram` protocol, which the driver calls when a program has them: `load_state(conn, run, ledger,
   blobs)` returns a `PlanSnapshot` (the run with its `state`), and `check_resume(run, plan, action)` rebuilds the inputs of a
   re-driven attempt from its own revision and raises `StepKeyMismatch` when they do not give its step key.
+- For an intake revision `load_state` also sets `PlanSnapshot.proposal` (M4b §3.3): `gated` or `rejected` when the run's
+  highest-numbered revision above the intake one has that status, else `none`.
 - `state.replan_pending` is the applier's record: a revision proposed on this one (`parent_revision`) that is still `draft` or
   `gated`.
 - A revision with the reason `intake` (M2b section 8.1) belongs to `intake`, the T0 program, when one is given: bootstrap,
@@ -17,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from ds_agents.engine import runtime
 from ds_agents.engine.schedule import _dependencies, schedule
@@ -63,6 +65,7 @@ _REPLAN_PENDING = ("SELECT EXISTS (SELECT 1 FROM core.plan_revisions WHERE run_i
 _QUESTIONS_DUE = ("SELECT EXISTS (SELECT 1 FROM core.questions WHERE run_id = %s AND status = 'open' "
                   "AND default_option IS NOT NULL AND deadline_at <= now())")
 _FORK_OF = "SELECT fork_of FROM core.runs WHERE id = %s"
+_PROPOSAL = ("SELECT status FROM core.plan_revisions WHERE run_id = %s AND revision > %s ORDER BY revision DESC LIMIT 1")
 _SUCCEEDED = ("SELECT step_id, attempt, step_key, outputs, substrate_ref FROM core.step_attempts "
               "WHERE run_id = %s AND status = 'succeeded'")
 
@@ -79,6 +82,8 @@ class NoPlanSource(SubstrateError):
 class PlanSnapshot(RunSnapshot):
     state: RunState | None = None        # None for a run with no approved revision, or a T0 revision
     questions_due: bool = False          # an open question with a default is past its deadline (M3b-D26)
+    proposal: Literal["none", "gated", "rejected"] = "none"
+        # an intake revision only (M4b §3.3): the status of the run's highest-numbered revision above it, `gated` or `rejected`
 
 
 def _base(plan: PlanRevision) -> int:
@@ -196,8 +201,11 @@ class PlanProgram:
         """The run as `PlanSnapshot`; in the driver's read transaction (repeatable read)."""
         base = {f.name: getattr(run, f.name) for f in fields(RunSnapshot)}
         plan = run.revision
-        if plan is None or self._t0(plan):
+        if plan is None:
             return PlanSnapshot(**base)
+        if self._t0(plan):
+            row = await (await conn.execute(_PROPOSAL, (run.run_id, plan.revision))).fetchone()
+            return PlanSnapshot(**base, proposal=row[0] if row is not None and row[0] in ("gated", "rejected") else "none")
         steps: dict[str, list[Attempt]] = {}
         rows = await (await conn.execute(_ATTEMPTS, (run.run_id,))).fetchall()
         rows.sort(key=lambda r: (r[0], r[2]))

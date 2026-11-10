@@ -22,10 +22,12 @@ from ds_agents import cli_serve
 from ds_agents.agents.intake import IntakeProgram
 from ds_agents.config import Paths
 from ds_agents.db.pool import connect
+from ds_agents.engine import commands, gates, ingest
 from ds_agents.engine.commands import CommandPump
 from ds_agents.engine.orchestrator import OrchestratorConfig, OrchestratorConfigError, OrchestratorExit, serve
 from ds_agents.engine.substrate_reconciler import Worker
 from ds_agents.payloads import ProbeResult
+from ds_agents.tools import registry as tools
 from tests.agents.test_intake import Fake, ok
 from tests.conftest import TEST_CONFIG
 from tests.engine.substrate_child import TestProgram
@@ -37,6 +39,15 @@ PUMP_HOLDER = ("SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid = 
 
 
 # --- fixtures and helpers -------------------------------------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def registrations_put_back(monkeypatch):
+    """`serve()` registers the ingest handler, the plan reviser and two tools process-wide: each test gets its own copy."""
+    monkeypatch.setattr(commands, "_HANDLERS", {k: v for k, v in commands._HANDLERS.items() if k != "ingest"})
+    monkeypatch.setattr(ingest, "_state", None)
+    monkeypatch.setattr(gates, "_REVISER", gates._REVISER)
+    monkeypatch.setattr(tools, "_IMPLS", dict(tools._IMPLS))
+
 
 @pytest.fixture
 def engines(tmp_path, monkeypatch):

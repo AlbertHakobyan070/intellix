@@ -3,13 +3,25 @@
 Contract:
 - ``OrchestratorConfig.from_env`` reads ``DSA_DB_URL`` (or libpq's ``PG*``, M1 §5.1) and the CAS root ``paths().cas`` (the
   container view). A missing or invalid setting raises ``OrchestratorConfigError``, which names the variable, never its value.
+- ``production_deps(catalogue=..., acomplete=..., question_timeout_s=...)`` (M4b section 11, M4-7) is the one place the runtime's
+  production dependencies are built: the real ``DataPolicyFilter`` as the egress filter, and the ``sandbox.exec`` and
+  ``profiler.profile`` tools registered once per process, each behind the registry's own check (a second call registers
+  nothing). It does no I/O and builds no ``SandboxClient`` (the tools build theirs lazily). No effect is registered: M4b ships no
+  L3 or L4 write.
 - ``serve`` loads the engines config, launches a ``ReconcilerSubstrate`` over a ``LocalCas`` (``SchemaNotReady`` exits 2), builds
-  its program (``_default_program``: ``PlanProgram`` over the catalogue, with T0 revisions going to ``IntakeProgram``, and the
-  setting ``questions.timeout_s`` in its ``RuntimeDeps``; content that does not load exits 2), then runs four tasks until SIGTERM,
-  SIGINT or Ctrl-C: the ``Worker``; the ``CommandPump`` (standby on ``PumpLockUnavailable``,
-  retried every ``poll_s``); the probes (``probe_noetrix``, ``probe_argus``, ``probe_provider`` in a thread every
-  ``INTERVAL_S``, the latest results kept, so a probe never delays a beat); and the ``Heartbeater`` with the probes and
-  counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). A stop runs
+  its program (``_default_program``: ``PlanProgram`` over ``production_deps``, with revisions of the intake step going to an
+  ``IntakeProgram`` that carries the T1 wiring (``T1Support``: the catalogue, the policy context with the engines config's
+  provider localities, the pin file's current image ids, and the settings ``questions.timeout_s`` and ``t1.none_timeout_s``);
+  content that does not load exits 2). When it builds the program it also registers the plan reviser (M4b section 3.5;
+  ``production_deps`` has neither the CAS nor the policy) and runs the publisher (section 6.2). It calls ``ingest.register``
+  (the ``ingest`` handler over the CAS) with the disk floor
+  ``DSA_SANDBOX_DISK_FLOOR_GIB`` (default 10 GiB), before the pump runs, and gives the ``Worker`` ``effects.dispatch``
+  (section 9). It then runs the tasks until SIGTERM, SIGINT or Ctrl-C: the ``Worker``; the ``CommandPump`` (standby on
+  ``PumpLockUnavailable``, retried every ``poll_s``); the publisher (an error of its loop is logged and the loop restarted
+  after ``poll_s``; the third consecutive failed run also tells the owner, once per failing streak, as the host notice does; a
+  lost database ends the process); the probes (``probe_noetrix``, ``probe_argus``, ``probe_provider`` in a
+  thread every ``INTERVAL_S``, the latest results kept, so a probe never delays a beat); and the ``Heartbeater`` with the
+  probes and counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). A stop runs
   ``worker.stop(STOP_GRACE_S)``, stops the pump, closes everything and returns (exit 0).
 - A task that dies stops the process: ``OrchestratorExit(70)`` for a lost database (``psycopg.OperationalError``) or a lost
   pump lock; anything else propagates (exit 1, logged at critical by the CLI). The worker itself exits 70 through ``die`` on
@@ -23,7 +35,7 @@ import logging
 import os
 import signal
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC
 from importlib import metadata
@@ -32,10 +44,18 @@ from typing import TYPE_CHECKING, NoReturn
 
 import psycopg
 
+from ds_agents import llm
 from ds_agents.budget.pg_ledger import PgLedger
 from ds_agents.config import DEFAULT_HOME, Paths, PathUnavailable, paths
 from ds_agents.db.pool import DbConfigError, conninfo_from_env, make_pool
-from ds_agents.engine import gates, questions  # noqa: F401 - importing them registers the gate_decision and answer handlers
+from ds_agents.engine import (  # noqa: F401 - importing gates and questions registers the gate_decision and answer handlers
+    commands,
+    effects,
+    gates,
+    ingest,
+    plan_reviser,
+    questions,
+)
 from ds_agents.engine.commands import CommandPump, PumpContext, PumpLockLost, PumpLockUnavailable
 from ds_agents.engine.substrate import SchemaNotReady
 from ds_agents.engine.substrate_reconciler import EXIT_LEASE_LOST, STOP_GRACE_S, ReconcilerSubstrate, Worker
@@ -52,15 +72,21 @@ from ds_agents.health.probes import (
 )
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import HeartbeatDetail, ProbeResult, TgSend
+from ds_agents.policy.data_policy import DataPolicyFilter
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
 
+    from ds_agents.agents.intake import T1Support
     from ds_agents.artifacts.cas import BlobStore
     from ds_agents.engine.program import RunProgram
+    from ds_agents.engine.runtime import RuntimeDeps
+    from ds_agents.plan.catalogue import Catalogue
+    from ds_agents.plan.policy import PolicyContext
 
-__all__ = ["HostNoticeHeartbeater", "OrchestratorConfig", "OrchestratorConfigError", "OrchestratorExit", "probe_all", "serve"]
+__all__ = ["HostNoticeHeartbeater", "OrchestratorConfig", "OrchestratorConfigError", "OrchestratorExit", "probe_all",
+           "production_deps", "serve"]
 
 log = logging.getLogger("ds_agents.engine")
 
@@ -147,6 +173,10 @@ _HOST_NOTICE = {
     "unknown": "Host snapshot: unknown (sandboxd does not answer). No kernel can start until it does.",
 }
 
+PUBLISHER_FAILURES_BEFORE_NOTICE = 3
+_PUBLISHER_NOTICE = ("The publisher (the task that writes finished files to the project folder) failed several times in a "
+                     "row and keeps being restarted. Finished runs may not be published; check the orchestrator log.")
+
 
 class HostNoticeHeartbeater(Heartbeater):
     """The orchestrator's heartbeat, plus the host-state notice (docs/contracts/M4a.md §8; ADR-0008 amendment A1).
@@ -220,18 +250,90 @@ def _owner_chat_id(env: Mapping[str, str] | None = None) -> int | None:
     return int(raw)
 
 
-async def _default_program(pool: AsyncConnectionPool) -> RunProgram:
-    """M3b §11.1's wiring: no `Replanner` (M3b-D32), no effect for L3+ writes (no such tool ships in M3b)."""
+def production_deps(*, catalogue: Catalogue, acomplete: Callable[..., Awaitable[llm.LLMResult]] = llm.acomplete,
+                    question_timeout_s: int = 14400) -> RuntimeDeps:
+    """The runtime's production dependencies (M4b section 11, M4-7): the real egress filter, and the tools registered once."""
+    from ds_agents.engine.runtime import RuntimeDeps
+    from ds_agents.services import profiler
+    from ds_agents.tools import registry as tool_registry
+    from ds_agents.tools import sandbox_tools
+
+    for name, register in (("sandbox.exec", sandbox_tools.register), ("profiler.profile", profiler.register)):
+        if tool_registry.implementation(name) is None:      # per tool: a registration that failed midway is retried, not doubled
+            register()
+    return RuntimeDeps(catalogue=catalogue, acomplete=acomplete, egress_filter=DataPolicyFilter(),
+                       question_timeout_s=question_timeout_s)
+
+
+async def _setting_int(pool: AsyncConnectionPool, key: str) -> int | None:
+    async with pool.connection() as conn:
+        row = await (await conn.execute("SELECT value FROM core.settings WHERE key = %s", (key,))).fetchone()
+    return None if row is None else int(row[0])
+
+
+def _current_images() -> dict[str, str]:
+    """The pin file's current image id of every image (read when a T1 compile starts, never at import)."""
+    from ds_agents.sandboxd.contract import ImagePinFile
+    from ds_agents.services.profiler import PIN_FILE
+
+    pins = ImagePinFile.model_validate_json((paths().images / PIN_FILE).read_text(encoding="utf-8"))
+    return {name: entry.current.id for name, entry in pins.images.items()}
+
+
+def _policy_context() -> PolicyContext:
+    """As ``cli_plan._context`` builds it, with the engines config's provider localities. ``gate_policy`` is the CLI's default
+    (no USD ceiling): a T1 plan up to L1 is auto-approved by tier (``gates.auto_ok``); the setting ``gates.auto_approve`` is
+    M5a's. ``no_retention`` is True for every T1 compile and for the reviser (V016, fail closed): a T1 plan never binds a
+    model that needs retention. Reading the project's own flag needs it on the run snapshot and is deferred (known limit B-65)."""
+    from ds_agents.budget.kinds import load_ledger_kinds
+    from ds_agents.plan.ir import GatePolicy
+    from ds_agents.plan.policy import PolicyContext, load_policy_defaults, load_tier_caps
+
+    fields = load_policy_defaults()
+    wall_caps = fields.pop("wall_caps")
+    fields.update(no_retention=True, gate_policy=GatePolicy(auto_approve_max_usd=0),
+                  caps=load_tier_caps(load_ledger_kinds(), wall_caps),
+                  provider_locality={name: spec.locality for name, spec in registry.current_config().providers.items()})
+    return PolicyContext(**fields)
+
+
+async def _t1_support(pool: AsyncConnectionPool, catalogue: Catalogue) -> T1Support:
+    from ds_agents.agents.intake import T1Support
+
+    asked = await _setting_int(pool, "questions.timeout_s")
+    none = await _setting_int(pool, "t1.none_timeout_s")
+    more: dict[str, int] = {}                                    # a missing setting leaves the field's default, the seeded value
+    if asked is not None:
+        more["params_timeout_s"] = asked
+    if none is not None:
+        more["none_timeout_s"] = none
+    return T1Support(catalogue=catalogue, policy=_policy_context(), images=_current_images, **more)
+
+
+async def _default_program(pool: AsyncConnectionPool, blobs: BlobStore | None = None) -> RunProgram:
+    """M4b section 11's wiring: ``PlanProgram`` over ``production_deps``, its intake step the T1-aware ``IntakeProgram``. With
+    ``blobs`` (the CAS) it also registers the plan reviser (section 3.5). No `Replanner` (M4b-D24)."""
     from ds_agents.agents.intake import IntakeProgram
     from ds_agents.engine.plan_program import PlanProgram
-    from ds_agents.engine.runtime import RuntimeDeps
     from ds_agents.plan import catalogue
 
-    async with pool.connection() as conn:
-        row = await (await conn.execute("SELECT value FROM core.settings WHERE key = 'questions.timeout_s'")).fetchone()
-    timeout = {} if row is None else {"question_timeout_s": int(row[0])}       # the field's default is the seeded 14400
-    deps = RuntimeDeps(catalogue=catalogue.load_catalogue(paths().cookbooks.parent), **timeout)
-    return PlanProgram(deps, intake=IntakeProgram())
+    loaded = catalogue.load_catalogue(paths().cookbooks.parent)
+    t1 = await _t1_support(pool, loaded)
+    deps = production_deps(catalogue=loaded, question_timeout_s=t1.params_timeout_s)
+    if blobs is not None:
+        gates.register_plan_reviser(plan_reviser.reviser(catalogue=loaded, policy=t1.policy, blobs=blobs))
+    return PlanProgram(deps, intake=IntakeProgram(acomplete=deps.acomplete, t1=t1))
+
+
+def _disk_floor_bytes(env: Mapping[str, str] | None = None) -> int:
+    raw = (os.environ if env is None else env).get("DSA_SANDBOX_DISK_FLOOR_GIB", "").strip() or "10"
+    try:
+        gib = float(raw)
+    except ValueError:
+        gib = -1.0
+    if not 0 <= gib < 1 << 30:
+        raise OrchestratorExit(2, "DSA_SANDBOX_DISK_FLOOR_GIB must be a number of GiB, zero or more (or unset)")
+    return int(gib * (1 << 30))
 
 
 async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None, blobs: BlobStore | None = None,
@@ -242,8 +344,10 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
     from ds_agents.plan.content import ContentError
 
     owner_chat_id = _owner_chat_id()
+    floor_bytes = _disk_floor_bytes()
     await registry.load_config()
-    substrate = ReconcilerSubstrate(config.conninfo, blobs=blobs if blobs is not None else LocalCas(config.cas_root))
+    cas = blobs if blobs is not None else LocalCas(config.cas_root)
+    substrate = ReconcilerSubstrate(config.conninfo, blobs=cas)
     try:
         await substrate.launch()
     except SchemaNotReady as error:
@@ -252,12 +356,13 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
     pool = make_pool(config.conninfo, name="dsa-orchestrator", max_size=2)
     await pool.open()
     try:
-        chosen = program if program is not None else await _default_program(pool)
+        chosen = program if program is not None else await _default_program(pool, cas)
     except (ContentError, TypeError, ValueError) as error:
         await pool.close()
         await substrate.close()
         raise OrchestratorExit(2, f"the program cannot start: {error}") from error
-    worker = Worker(substrate, chosen, ledger=PgLedger(), die=die)
+    ingest.register(cas, disk_floor_bytes=floor_bytes)      # before the pump runs: an ingest row waits for its handler
+    worker = Worker(substrate, chosen, ledger=PgLedger(), die=die, effect=effects.dispatch)
     state: dict[str, object] = {"pump_active": 0, "probes": {}, "pump": None}
     async with pool.connection() as conn:
         started_at = (await (await conn.execute("SELECT now()")).fetchone())[0].astimezone(UTC).isoformat()
@@ -274,6 +379,53 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
                 state["pump_active"] = 0
                 state["pump"] = None
                 await asyncio.sleep(pump_poll_s)
+
+    async def tell_owner_publisher_is_failing() -> None:
+        """The host notice's path (``enqueue_tg``, ``run_id`` null), keyed by the database clock: one per failing streak."""
+        if owner_chat_id is None:
+            log.warning("the publisher keeps failing, but DSA_TELEGRAM_ALLOWED_USER_ID is not set: no owner notice is sent")
+            return
+        async with pool.connection() as conn:
+            now = (await (await conn.execute("SELECT now()")).fetchone())[0]
+            await enqueue_tg(conn, TgSend(chat_id=owner_chat_id, text=_PUBLISHER_NOTICE),
+                             dedupe_key=f"publisher_failing:{now.isoformat()}")
+
+    async def publish() -> None:
+        """§6.2: the publisher's loop; an error of the loop itself is logged and the loop restarted, a lost database ends it.
+        After ``PUBLISHER_FAILURES_BEFORE_NOTICE`` consecutive failed runs the owner is told once;
+        a loop run that completed two passes before it broke resets the streak."""
+        from ds_agents.artifacts.publisher import Publisher
+        from ds_agents.artifacts.store import LocalStore
+
+        publisher = Publisher(config.conninfo, store=LocalStore(cas, paths().projects), cas=cas,
+                              tables=chosen.deps.catalogue.tables)
+        failed = 0
+        passes = 0
+        run_once = publisher.run_once
+
+        async def counted_run_once() -> int:
+            nonlocal passes
+            done = await run_once()
+            passes += 1
+            return done
+
+        publisher.run_once = counted_run_once
+        while True:
+            passes = 0
+            try:
+                await publisher.serve(asyncio.Event())
+            except psycopg.OperationalError:
+                raise
+            except Exception:  # noqa: BLE001 - the contract's supervisor: log the failed loop, wait, restart it
+                # serve() reads its settings after the first run_once, so one pass proves nothing: a loop run is healthy
+                # only when it got past its first iteration (two passes) before it broke
+                if passes >= 2:
+                    failed = 0
+                failed += 1
+                log.error("the publisher loop failed; restarting it", exc_info=True)
+                if failed == PUBLISHER_FAILURES_BEFORE_NOTICE:
+                    await tell_owner_publisher_is_failing()
+            await asyncio.sleep(pump_poll_s)
 
     async def probe_loop() -> None:
         while True:
@@ -293,6 +445,8 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
     restore = _on_signals(stopping)
     tasks = {asyncio.create_task(worker.run(), name="worker"), asyncio.create_task(pump(), name="pump"),
              asyncio.create_task(probe_loop(), name="probes"), asyncio.create_task(heart.run(), name="heartbeat")}
+    if program is None:                                 # an injected program (a test's) has no catalogue to publish with
+        tasks.add(asyncio.create_task(publish(), name="publisher"))
     stop = asyncio.create_task(stopping.wait())
     try:
         done, _ = await asyncio.wait({*tasks, stop}, return_when=asyncio.FIRST_COMPLETED)

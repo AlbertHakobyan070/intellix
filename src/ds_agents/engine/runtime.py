@@ -65,8 +65,8 @@ from ds_agents.engines.schema import EnginesSnapshot
 from ds_agents.events.append import append_event
 from ds_agents.events.calls import CallCollector, LedgerEventHooks
 from ds_agents.events.models import AttemptError, OutputEntry
+from ds_agents.plan.canonical import CanonicalizationError, digest, jcs
 from ds_agents.plan.canonical import call_key as make_call_key
-from ds_agents.plan.canonical import digest, jcs
 from ds_agents.plan.catalogue import Catalogue
 from ds_agents.plan.ir import (
     CheckSpec,
@@ -99,6 +99,10 @@ MAX_FIX_ROUNDS = 2
 QUOTA_WAIT_S = 120.0
 L4_TIMEOUT_S = 86_400
 PREVIEW_CHARS = 600
+PROFILE_PREVIEW_CHARS = 24000           # a filtered profile.json is the analyst's view of the data (M4-7y/7z, Revision 20)
+PROFILE_MAX_BYTES = 4 * 1024 * 1024     # a larger profile blob is neither decoded nor filtered (M4-7z)
+PROFILE_CUT_MARKER = "\n[… cut at the profile preview cap …]"
+FILTER_WINDOW_CHARS = 16 * PREVIEW_CHARS    # what the egress filter sees of an input that is not a profile (Revision 20)
 WITHHELD = "[withheld: egress_filter_missing]"
 RULE_MISSING = "[withheld: egress_rule_missing:"
 INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -202,6 +206,40 @@ def estimate_usd(role: str, messages: Sequence[Mapping[str, Any]], max_tokens: i
     primary = engines.roles[role].primary
     prompt = sum(est_tokens(_text_of(m)) for m in messages)
     return llm.price(primary.provider, primary.model or "", {"prompt_tokens": prompt, "completion_tokens": max_tokens})
+
+
+def _fit_profile(text: str) -> str:
+    """`text` itself when it fits `PROFILE_PREVIEW_CHARS`; else a profile object keeping every key whole and the longest prefix of
+    `columns` that fits, with `columns_omitted`; else (not such an object, or no fit) its head and `PROFILE_CUT_MARKER`."""
+    cap = PROFILE_PREVIEW_CHARS
+    if len(text) <= cap:
+        return text
+    cut = text[:cap - len(PROFILE_CUT_MARKER)] + PROFILE_CUT_MARKER
+    try:
+        obj = json.loads(text)
+    except (ValueError, RecursionError):
+        return cut
+    if not isinstance(obj, dict) or not isinstance(obj.get("columns"), list):
+        return cut
+    columns = obj["columns"]
+    total = len(columns)
+
+    def render(k: int) -> str:
+        return jcs({**obj, "columns": columns[:k], "columns_omitted": total - k}).decode("utf-8")
+
+    try:                                              # a value jcs refuses though json parsed it (NaN, huge int): the head cut
+        k, size = 0, len(render(0))                   # with "columns": [] and the omitted count of all of them
+        for col in columns:                           # one pass: each column serialised once
+            size += len(jcs(col).decode("utf-8")) + (1 if k else 0)
+            if size - len(str(total)) + len(str(total - k - 1)) > cap:
+                break
+            k += 1
+        while k > 0 and len(render(k)) > cap:         # the arithmetic above ignores nothing but guard it anyway
+            k -= 1
+        fitted = render(k)
+    except (CanonicalizationError, RecursionError):    # or nests deeper than jcs can walk
+        return cut
+    return fitted if len(fitted) <= cap else cut
 
 
 def _msg(error: BaseException | str) -> str:
@@ -782,8 +820,24 @@ class _Attempt:
             if item is None:
                 continue
             data = await self.ctx.blobs.get_bytes(item.sha256)
-            preview = self.filtered(data.decode("utf-8", errors="replace")[:PREVIEW_CHARS],
-                                    f"input:{self.input_kind(binding)}:{binding.name}")
+            kind = self.input_kind(binding)
+            profile = kind == "profile.json"
+            source = f"input:{kind}:{binding.name}"
+            # The filter runs before the cut. It sees a profile whole (its rule parses the JSON) and, of any other kind, a
+            # window far wider than the cut: a value that starts inside the preview is whole when its rule runs, and a huge
+            # input is neither decoded nor scanned on the event loop.
+            if profile and len(data) > PROFILE_MAX_BYTES:
+                self.degrade("profile_too_large")
+                preview = "[withheld: profile_too_large]"
+            elif profile:
+                shown = self.filtered(data.decode("utf-8", errors="replace"), source)
+                fitted = _fit_profile(shown)
+                if fitted is not shown:
+                    self.degrade("profile_preview_cut")
+                preview = fitted
+            else:
+                text = data[:4 * FILTER_WINDOW_CHARS].decode("utf-8", errors="replace")
+                preview = self.filtered(text[:FILTER_WINDOW_CHARS], source)[:PREVIEW_CHARS]
             self.suspect(preview, "input.preview", max(self.seq, 1))
             preview = _neutral(preview)
             out.append(_InputSummary(binding.name, binding.source, item.alias, item.sha256, preview))

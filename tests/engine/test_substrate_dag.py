@@ -1684,10 +1684,12 @@ async def test_a_forks_memo_takes_its_parents_results_except_at_step_and_its_des
 # --- the wiring (engine/orchestrator.py) ----------------------------------------------------------------------------------------
 
 
-async def test_the_wiring_reads_questions_timeout_s_into_the_deps(rh, monkeypatch):
+async def test_the_wiring_reads_questions_timeout_s_into_the_deps(rh, monkeypatch, test_config):
     from ds_agents.db.pool import make_pool
     from ds_agents.engine import orchestrator
+    from ds_agents.tools import registry as tools
 
+    monkeypatch.setattr(tools, "_IMPLS", dict(tools._IMPLS))   # production_deps registers two tools: not into later tests
     monkeypatch.setattr("ds_agents.plan.catalogue.load_catalogue", lambda root: NO_CONTENT)
     await rh.sql("UPDATE core.settings SET value = '7200' WHERE key = 'questions.timeout_s'")
     pool = make_pool(rh.dsn, name="t", max_size=1)

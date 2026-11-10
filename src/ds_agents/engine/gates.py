@@ -67,9 +67,9 @@ if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
 
 __all__ = [
-    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "apply_lock_revision", "auto_ok", "cancel_all", "cancel_owned",
-    "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate", "open_plan_gate",
-    "plan_diff", "plan_gate_payload", "register_plan_reviser", "run_gate_step", "scheduler_payload"]
+    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "apply_lock_revision", "auto_ok", "cancel_all",
+    "cancel_owned", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
+    "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "run_gate_step", "scheduler_payload"]
 
 ORCHESTRATOR = "service:orchestrator"
 AUTO_APPROVER = "auto:gates.auto_approve"
@@ -447,14 +447,20 @@ def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None) -> GatePa
     lines = tuple(PlanStepLine(id=s.id, title=s.title, level=s.side_effect_max, usd=s.budget.usd,
                                eta_s=None if s.eta_prior is None else s.eta_prior.p50_s) for s in plan.steps)
     etas = [s.eta_prior.p50_s for s in plan.steps if s.eta_prior is not None]
+    eta80s = [s.eta_prior.p80_s for s in plan.steps if s.eta_prior is not None]       # §3.2: sums, "rough estimate"
     side_effects = tuple(f"{g.level} {s.id}: {g.name}" for s in plan.steps for g in s.tools if _LEVELS[g.level] >= 2)
     prereg = plan.preregistration
     body = PlanBody(steps=lines, side_effects=side_effects, budget_usd=plan.budgets.usd, eta_s=sum(etas) if etas else None,
-                    diff=plan_diff(parent, plan), preregistration=None if prereg is None else prereg.model_dump(mode="json"),
+                    eta_p80_s=sum(eta80s) if eta80s else None, eta_source="prior", diff=plan_diff(parent, plan),
+                    preregistration=None if prereg is None else prereg.model_dump(mode="json"),
                     cookbooks=tuple(sorted(plan.params)))
     return GatePayload(kind="plan", title=cut_chars(f"Plan: {plan.goal}", 200) if plan.goal else "Plan",
                        prompt=f"Revision {plan.revision} of the plan awaits your approval ({plan.reason}).",
                        run_id=plan.run_id, revision=plan.revision, step_id=None, body=body)
+
+
+class PlanReviserError(Exception):
+    """Base of the reviser's typed refusals (a moved catalogue, no recorded selection); an edit settles `invalid_state`."""
 
 
 class PlanReviser(Protocol):
@@ -618,7 +624,10 @@ async def _edit_plan(conn: AsyncConnection, row: GateRow,
                        and all(p in parent.params[c] for p in v) for c, v in params.items())):
         return _refuse("invalid_payload", 'Edit with {"params": {cookbook: {param: value}}} naming existing parameters.',
                        row.run_id)
-    result = await _REVISER(conn, row.run_id, parent, changes)
+    try:
+        result = await _REVISER(conn, row.run_id, parent, changes)
+    except PlanReviserError as exc:
+        return _refuse("invalid_state", str(exc), row.run_id)
     if not isinstance(result, Compiled):
         found = result.violations if result.status == "invalid" else result.questions
         text = "; ".join(getattr(v, "message", None) or f"{v.cookbook}.{v.param}" for v in found)

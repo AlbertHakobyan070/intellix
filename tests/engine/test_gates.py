@@ -20,6 +20,7 @@ from ds_agents.engine import commands, gates, questions
 from ds_agents.engine.actions import AskOwner, OpenGate, StartStep
 from ds_agents.engine.commands import CommandPump, CommandRow, PumpContext
 from ds_agents.engine.gates import GateDiverged, GatePayload, PlanBody
+from ds_agents.engine.plan_reviser import CataloguePinChanged, NoRecordedSelection
 from ds_agents.engine.program import QuestionBatch, QuestionItem, RunSnapshot
 from ds_agents.engine.schedule import schedule
 from ds_agents.engine.state import Fact, gate_id, question_id
@@ -779,6 +780,20 @@ async def test_an_edit_the_reviser_refuses_writes_nothing_and_says_why(env, verd
     assert env.events("gate.decided") == [] and env.events("plan.revision_proposed") == []
 
 
+@pytest.mark.parametrize("exc", [CataloguePinChanged("stats.x 1 (abc) is not in the catalogue as the plan pinned it"),
+                                 NoRecordedSelection("run r has no selection")])
+async def test_an_edit_after_the_catalogue_moved_is_invalid_state_with_the_text_not_internal_error(env, exc):
+    async def moved(conn, run_id, parent, changes):
+        raise exc
+    gates.register_plan_reviser(moved)
+    env.sql("UPDATE core.runs SET status = 'planning'")
+    await open_plan(env, gated_plan())
+    gid, sha = plan_gate_of(env, 1)
+    result = await env.decide(gid, "edit", sha, changes={"params": {"c.one": {"alpha": 0.01}}})
+    assert result["code"] == "invalid_state" and result["message"] == str(exc)
+    assert env.gate(gid)[0] == "open" and len(revisions(env)) == 1
+
+
 async def test_a_plan_edit_makes_a_new_revision_gate_and_card(env):
     calls = []
     gates.register_plan_reviser(reviser(calls=calls))
@@ -1283,3 +1298,38 @@ async def test_the_card_states_what_expire_will_do(env, kind):
     assert env.one("SELECT default_action FROM core.gates WHERE id = %s", (row.gate_id,)) == "reject"
     opened = [d for k, _, d in env.events("gate.opened") if d["gate_id"] == row.gate_id]
     assert opened[0]["default_action"] == "reject"
+
+
+async def test_the_real_reviser_refusing_an_edit_settles_invalid_state_not_internal_error(env):
+    from ds_agents.engine import plan_reviser
+    from ds_agents.plan.catalogue import Catalogue
+    empty = Catalogue(cookbooks={}, packs={}, tables={}, checks={}, schema_ids=frozenset(), issues=())
+    gates.register_plan_reviser(plan_reviser.reviser(catalogue=empty, policy=None, blobs=MemoryBlobs()))
+    env.sql("UPDATE core.runs SET status = 'planning'")
+    await open_plan(env, gated_plan())
+    gid, sha = plan_gate_of(env, 1)
+    result = await env.decide(gid, "edit", sha, changes={"params": {"c.one": {"alpha": 0.01}}})
+    assert result["code"] == "invalid_state" and result["message"].startswith("run ") and "has no art://" in result["message"]
+    assert env.gate(gid)[0] == "open" and len(revisions(env)) == 1
+
+
+async def test_the_real_reviser_refusing_a_changed_catalogue_pin_settles_invalid_state_not_internal_error(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from ds_agents.engine import plan_reviser
+    from ds_agents.plan.catalogue import Catalogue
+    monkeypatch.setattr(gates, "_REVISER", None)
+    pinned = "a" * 64
+    other = SimpleNamespace(digest="b" * 64, spec=SimpleNamespace(version="1.0.0"))       # the same cookbook at ANOTHER digest
+    catalogue = Catalogue(cookbooks={"c.one": other}, packs={}, tables={}, checks={}, schema_ids=frozenset(), issues=())
+    gates.register_plan_reviser(plan_reviser.reviser(catalogue=catalogue, policy=None, blobs=MemoryBlobs()))
+    base = gated_plan()
+    pins = {**base.pins.model_dump(), "cookbooks": (("c.one", "1.0.0", pinned),)}
+    plan = PlanRevision.model_validate({**base.model_dump(), "pins": pins})
+    env.sql("UPDATE core.runs SET status = 'planning'")
+    await open_plan(env, plan)
+    gid, sha = plan_gate_of(env, 1)
+    result = await env.decide(gid, "edit", sha, changes={"params": {"c.one": {"alpha": 0.01}}})
+    assert result["code"] == "invalid_state" and result["code"] != "internal_error"
+    assert "c.one 1.0.0 (aaaaaaaaaaaa) is not in the catalogue as the plan pinned it" in result["message"]
+    assert env.gate(gid)[0] == "open" and len(revisions(env)) == 1

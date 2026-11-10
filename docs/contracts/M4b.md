@@ -1011,6 +1011,7 @@ the tool-call cap.
 | **M3-4c** (lead's call, M3b-D16) | as M3b §12's row | before M4-7 merges | as M3b §12, minus the `vault.ingest` item (M4b-D19) |
 | **M4-5p publisher** | `artifacts/publisher.py`, `artifacts/numbers.py`; `tests/artifacts/test_publisher.py`, `test_numbers.py` | M4-5 (`build_notebook`), M4-9 (builders) | claim once under concurrency (two loops, `pg`); the row is never `in_flight`, and `_OVERDUE`'s query over a completed run with a pending, failed or done `publish` row selects nothing (`pg`); write-once (same bytes no-op, other bytes `PublishConflict` named); synced-folder refusal; manifest digest stable; cards and documents deduped; T0 runs skipped; a crash mid-run re-publishes idempotently; **`trace_numbers`**: a collected `result.json` `{'p': 0.0268, 'g': 0.6912}` and a report "p = 0.027, Hedges g = 0.71" give `untraced == ("0.71",)`, keep "p = 0.027", and the card carries `numbers_untraced:1`; with `{'p': 0.0268}`, "p = .027" is kept, and with `{'p': 0.27}`, "p < .001" is removed; "p < 0.001" with a `result.json` `{'p': 3e-9}` is kept, and with `{'p': 0.0}` (an analytic underflow) kept; **primary binding:** `{'p': 0.31, 'srm_p': 0.0004}` and "the difference is significant (p < 0.001)" give `untraced == ("0.001",)`; **exponents:** `{'p': 0.03}` and "p = 2.1e-8" give `untraced == ("2.1e-8",)`, `{'p': 2.06e-8}` keeps it, and `{'p': 0.27}` with "p = 3e-9" removes `3e-9`; **phrasings:** with the param `alpha` 0.05 and `{'p': 0.0012}`, each of "p-value: 0.05", "p of 0.05" and "p ≈ 0.05" removes `0.05`; `{'p': 0.27, 't': -1.1}` and a report "p < 0.001" give `untraced == ("0.001",)`; **p binding:** a cell printing `{'p': 0.27, 'rate_b': 0.0004}` (with `result.json` `{'p': 0.27}`) and a report "p < 0.001" remove `0.001`, and a `result.json` `{'p': 0.0012}` with the param `alpha` 0.05 and a report "p > 0.05" remove `0.05`; a source 2.675 and a report "2.68" keep it; a cell printing `ci_level` 0.95 and `[-0.0007, 0.0077]` and a report "95 % CI −0.0007 to +0.0077" (U+2212) remove nothing; sources `rd` 0.0035, CI `[-0.0007, 0.0077]` and a cell printing `ci_level` 0.95, and a report "B converted 0.35 pp more than A (95 % CI −0.07 to +0.77 pp)" give `untraced == ()`, and "0.35 percentage points" is kept; sources 0.12 and 0.45 and a report "CI 0.12-0.45" give `untraced == ()`; a mean quoted from `display(df.describe())`'s `text/plain` is kept; **the documented limit:** a `result.json` `{'p': 0.0268, 'g': 0.6912}` and a report "Hedges g = 0.03, p = 0.7" remove `0.7` only (`g = 0.03` is traced by the value 0.0268: values, not labels, outside p tokens, §13); ISO dates, list markers and URIs are untouched; the alias `art://<p>/<run>/<step>/report_published` registers against the real `core.artifacts.alias` CHECK (`pg`); **idempotency:** three failures after a partial write of `report.md` and `manifest.json`, then a success, give no `PublishConflict`, and neither file holds a `publisher` reason; a run with a `MethodChoice` whose `tie` is true gets `method_tie:<choice_id>` and, with `method_used: none`, no other method reason, and a non-tie choice whose `out.fallback` is `none` and whose `method_used` is `none` (wide ordinal pairs A = 1,2,3,1,2,3 and B = A, every difference 0, `ord2_paired`; Revision 7) gets `method_not_run:<choice_id>` only, never `method_fallback` (Revision 6), one with `missing_inputs` gets `method_inputs_missing:…`, one whose only gap is a null `skew_severe` that blocked `cont2_small_skew` gets `method_inputs_missing:<choice_id>:profile.skew_severe`, a `question.defaulted` of the selected cookbook's `t1_params:<cookbook_id>` batch gets `params_defaulted:<names>` and one of another candidate's batch does not, and a report without `## Assumptions and limitations` gets `limitations_missing`, as does, in a run with a `profiler.profile` step, one whose section has no `Unit of analysis:` line; a profiler step gets a notebook holding its fixed cell; **degradations**: a run whose step lists `stat.effect_ci_present` and `repro.seeded` with no runner gives `checks_not_run:repro.seeded,stat.effect_ci_present` on the card, in the manifest and at the top of the report; a critic without a runner gives `not_reviewed`; a `local_only` run enqueues zero `tg.document` rows and no report text in any card; a third consecutive failure appends `publish_failing` once and sends the card without files once; **the SAVEPOINT (`pg`):** a CHECK violation injected while registering an alias leaves the row `failed` with `attempts` 1 and `next_attempt_at` moved, the third such failure appends `publish_failing` once, and an `OSError` after step 3's first `artifact.published` followed by a success leaves exactly one `artifact.published` per file |
 | **M4-7 T1 wiring** | (Revision 8 adds §11.2's row) `agents/intake.py`, `agents/charters/intake.md`; `engine/plan_program.py` (`PlanSnapshot.proposal`); `engine/plan_reviser.py`; `engine/ingest.py`; `engine/orchestrator.py` (`def production_deps(*, catalogue: Catalogue, acomplete: Callable[..., Awaitable[llm.LLMResult]] = llm.acomplete, question_timeout_s: int = 14400) -> RuntimeDeps`, frozen: it builds the `DataPolicyFilter` and runs the tool, effect and reviser registrations behind a module-level once-guard, so a second call registers nothing (`register_effect` raises on a repeat); it does no I/O and builds no `SandboxClient` (the tools build their client lazily); `serve()` reads `questions.timeout_s` through its pool, passes it in, and wires the publisher and ingest; `probe_all` and the heartbeat's host notice stay as M4-11 left them); `engine/gates.py` (`plan_gate_payload`'s ETA lines only); `tests/agents/test_intake_t1.py`, `tests/engine/test_ingest.py`, `test_plan_reviser.py`, `test_t1_flow.py` | everything above; M4a M4-11 (`orchestrator.py` passes M4-11 → M4-7, §11) | §3 end to end on `FakeSubstrate` and on `pg`: T0 unchanged and a forced T0 makes no classify call; forced T1 classified for candidates; with `stats.ab_test` listed first and `stats.hypothesis_test` second the plan uses `stats.hypothesis_test` and the rationale records `stats.ab_test:<code>`; a fixture cookbook that returns `NeedsAnswers` and then `Invalid` after the answers, listed before `stats.hypothesis_test`, gives a plan that uses `stats.hypothesis_test` with `<fixture id>:<code>` in the rationale, after a second question card (its own `t1_params:stats.hypothesis_test` batch, asking `paired`) is sent and its answers, not the fixture's, reach the plan, even when the fixture also asks a param named `paired`, and the fixture alone opens the `t1_none` card; `input_name` gives `f_2024_sales` for `2024 sales.csv` and `file` for `данные.csv`, both valid `RunInput`s; with only `ab_test` listed the run opens the `t1_none` card, `cancel` ends it `cancelled`/`no_t1_cookbook` and `ask` answers at T0, and no V-code ever fails the run; params batch once across a crash, and an unanswered `paired` (its item has options `true`, `false`, `not_sure` and default `not_sure`) defaults at the batch's timeout through the real `questions.expire_due` and fails `t1_params_unanswered` (`pg`), as does an owner who picks `not_sure`; auto → revision 2 approved, `current_revision` 2, the notice; gated → status `running`, intake waits, approve runs it, reject → `plan_rejected`; an edit after a params answer keeps that answer and recompiles; ingest with and without caption fills `files`; **a CSV with a planted email column produces `pii: ["EMAIL_ADDRESS"]` in the profile before the first `sandbox.exec`, and under `redacted` the analyst's contract message shows that column as `col_<hash>`**; **§12's planted-PII flow under `cloud_ok`, `redacted` and `local_only` (the fake cloud drivers' call count 0 under `local_only`), plus M4a M4-6's sentinel golden under `redacted`, in `tests/engine/test_t1_flow.py`**; `DataPolicyFilter` injected (no `egress_filter_missing` under any policy); `Worker` gets `effects.dispatch`; `production_deps` does no I/O, builds no `SandboxClient`, and a second call registers nothing twice |
+| **M4-7l live runner** | `src/ds_agents/cli_cookbook.py`, live half only: the module docstring's `--live` lines, `LiveResult` (+ `run_id`, `plan_mismatch`), `LiveRunner` (+ optional `prepare`), `DbLiveRunner`, `default_live_runner(cas=None)`, `run_live` (calls `prepare` when present, skips a golden whose pure half failed, copies `run_id`, `spend_exceeded`), `_live_check` (`live.plan`, every `expect.checks` entry `unprovable_until:M5-2`), `GoldenReport.run_id`, `_cookbook_test`'s `--live` branch (selector loop on win32), `register`'s `--cas`; `tests/test_cli_cookbook.py` (live tests only; replaces the `live_runner_unavailable` test); `tests/test_cli_cookbook_live.py` (new, `pg`) | M4-7w (closed fix rounds; the `pg` tests import test_t1_flow's `stack` fixture and helpers, which monkeypatch the private `tools._IMPLS`, `commands._HANDLERS`, `ingest._state`, `gates._REVISER`; re-check those names when M4-7w closes), M4-7c, M4-7s | §"The live runner (M4-7l)" point by point. **No database:** every `prepare` refusal happens before a connection or file write (`cookbook_not_stable`, `live_inputs_unsupported`, `caption_too_long`, `cas_unavailable` for host-view `paths().cas`, a missing `--cas` and a synced `--cas`, with no traceback; `db_unconfigured` for no DSN and for `INVALID_CONNINFO`; `db_unavailable` with the password sentinel in neither stdout, stderr nor any caplog record at DEBUG); the drop path fullmatches `DROP_PATH`, `input_name` gives the golden's input key, and `Ingest` validates; the failure-code parser; `FakeRunner`: `live.plan`, `ask_owner` checks reported unprovable, `spend_exceeded` stops the next golden, a pure-half failure never reaches `runner.run`, M4-7c's zero-argument `default_live_runner` lambda test stays green on the draft fixture; a cancel insert that raises gives `cancel_unconfirmed` naming the run. **`pg`** (test_t1_flow's `stack`, `DbLiveRunner` called directly with an injected `inbox` and `timeout_s`): one golden end to end (one `ingest` row by `cli`, no `answer`, `gate_decision` or `tg.*` row, the drop file gone, `runs.project_id` `cookbook-test`); `cookbook_mismatch`, `params_mismatch`, `owner_question:intake.t0`, `gate_open:plan`, `timeout`, each with exactly one confirmed `cancel` and `wall_s` not None; `clustered_null` fails `clustered_units`; `not_a_test_stack` and `too_privileged` write nothing; `ingest_rejected`, the late-settling `ingest_not_applied` (cancels and names the run), `cas_mismatch`, `catalogue_mismatch` |
 | **M4-7r replay wiring** | `cli_replay.py` (`_audit`'s `RuntimeDeps` construction and `_default_program` only); `tests/engine/test_cli_replay_m4b.py` | B-47 merged, M4-7 | `_audit` builds `production_deps(catalogue=…, acomplete=counted)` and passes it to both `_default_program` and `_load_program`; a recorded T1 run with a `data_derived` `sandbox.exec` result and a `sandbox.kernel` call replays ok with zero provider calls through the default program **and through `--program`** (a fixture program spec), with no `[withheld: egress_filter_missing]` in either history |
 | **M4-10 replay re-execution** (cut line) | `engine/replay.py` (the `--cells` path only), `cli_replay.py` (the flag only), `tests/engine/test_replay_cells.py` | M4-7r; M4-5 | §5.5 on a fake kernel; a crash-reset session (`kernel_seq` 0 mid-attempt) replays to equal outputs; **Revision 7:** a fake live run's execute between the replay's calls 2 and 3 makes call 3 `replay_interrupted` (not an output mismatch) and the replay restarts once from the last `kernel_seq` 0 call; a journaled `sandbox.exec` error with no `ExecuteResponse` is not sent, and the next call, whose `kernel_seq` then disagrees, is `unreplayable` |
 
@@ -1859,3 +1860,167 @@ item 2 says, and its constancy guard is relative to `max |value|`, so a sample w
 magnitude is null there while the same values beside an ineligible second arm are judged on their centred spread. That
 near-constant sample at a large offset is the one case in which a shift moves the flag; `design.py`'s docstring names it
 and a test pins it. The invariance D18 states is for designs with two or more arm levels.
+
+**Revision 20 (2026-11-11, the lead, closing M4-7: the reviews of waves 5b and 5c; L-89).**
+- **§4, previews (M4-5a's `input_summaries`).** The egress filter runs **before** the cut. A `profile.json` input reaches
+  the filter whole, because its rule parses the whole JSON (cut first, every real profile was
+  `[withheld: malformed_blocks]`) and the profile is the analyst's view of the data. A filtered profile longer than
+  `PROFILE_PREVIEW_CHARS` (24000) is **fitted by structure, never cut as a string**: its text is canonical JSON with
+  sorted keys, so a cut inside `columns` would lose `n_rows` and `outcome`. Every other key is kept, the longest prefix
+  of `columns` that fits is kept, `columns_omitted` holds the number dropped, and the step records the named degradation
+  `profile_preview_cut`. A too-long text that is not such an object, that does not fit even with no column, or that
+  the canonicaliser cannot write (a NaN, an integer outside I-JSON, nesting deeper than it walks; reachable only
+  under `local_only`, where the profile rule is skipped) is cut and ends with
+  `[… cut at the profile preview cap …]`, with the same degradation; no such input fails the step. A profile blob over `PROFILE_MAX_BYTES` (4 MiB) is
+  neither decoded nor filtered: its preview is `[withheld: profile_too_large]`, with the degradation `profile_too_large`.
+  Of any other kind the filter sees the first `FILTER_WINDOW_CHARS` (16 × `PREVIEW_CHARS`) characters and the filtered
+  text is cut at `PREVIEW_CHARS`: a value that starts inside the preview is whole when its rule runs, and a huge input is
+  neither decoded nor scanned on the event loop. A value longer than the window that starts inside the preview is the
+  one residual case (it reaches only a local engine: under `cloud_ok` and `redacted` such an input is metadata only).
+- **§3.4.** `ingest.register` is repeatable for its own handler (a repeat replaces the CAS and the floor) and raises only
+  when another handler holds the kind; `commands.handler_for(kind)` is the public way to ask. `serve()` calls
+  `ingest.register` directly. **Step 3 is amended, and Revision 18's sentence with it:** a run's `origin` is
+  `commands.origin_of(row.actor)`, so a drop sent by the `cli` actor (M4-7l) is a run of origin `cli`, and Telegram's is
+  `telegram` as before.
+- **§11, the M4-7 row.** `production_deps` registers the two tools (`sandbox.exec`, `profiler.profile`), each behind the
+  registry's own check, and does no I/O; the plan reviser is registered in `serve()`/`_default_program`, because
+  `production_deps` has neither the CAS nor the policy. This replaces "the tool, effect and reviser registrations behind
+  a module-level once-guard". `_default_program` reads the engines config and raises when none is loaded (no fallback).
+- **T1 policy.** `no_retention` is true for every T1 compile and for the reviser: a T1 plan never binds a model that
+  needs retention (V016, fail closed). Reading the project's own flag needs it on the run snapshot: known limit **B-65**
+  (with the `claude-fable` engines profile a project that allows retention still gets no Fable binding in a T1 plan).
+  `gate_policy` is `GatePolicy(auto_approve_max_usd=0)`; a T1 plan up to L1 is approved by tier. Under `local_only` with
+  no local engine the owner gets the `t1_none` card naming the reason.
+- **§6.2, the publisher's supervisor.** A loop run that fails is logged and restarted after `pump_poll_s`. After 3
+  consecutive failed runs (`PUBLISHER_FAILURES_BEFORE_NOTICE`) the owner is told once, through the path the heartbeat's
+  host notice uses (dedupe key `publisher_failing:<database now>`); a run that completed two passes before it broke
+  resets the streak (the loop reads its settings after the first pass, so one pass proves nothing). A lost database
+  still ends the process with exit 70. No new event kind, table or setting.
+- **Tests.** `tests/engine/test_orchestrator.py` puts `serve()`'s process-wide registrations back after each test (the
+  ingest handler, the reviser, the tool table); without it `test_commands.py` failed when it ran after that file.
+
+**Revision 21 (2026-11-11, the lead: the contract of M4-7l, from a design round of two proposals, one draft, a code-fit
+review and a security review; L-89).** The row is in §11's table and the section follows. The lead's rulings on its open
+questions: inside `cli_cookbook.py` the package owns the live half named in its row; **every `expect.checks` entry,
+`ask_owner` included, is reported `unprovable_until:M5-2` in a live run in M4** (no check runs before M5-2, and
+`viz.chart`'s plot step grants no `ask_owner`), which supersedes Revision 16's "provable live" wording; B9 goes through
+the real classifier, so a wrong cookbook or a missed parameter is a named failure and never a pass, and a field that
+forces the cookbook would need an ADR; the project `cookbook-test` is `redacted`; no dedicated database role in M4 (the
+check stack has its own database, and `not_a_test_stack` and `too_privileged` keep the runner off the owner's stack);
+`images/test/Dockerfile` is not edited (its bytes are pinned), and this revision records that B9's one-off container is
+the one case in which a `dsa/test` image joins a stack's network; with Revision 20's origin rule the `pg` end-to-end
+test also asserts `runs.origin == 'cli'`. B9 runs every `stats.hypothesis_test` and `viz.chart` golden; before it
+starts the lead tells the owner the expected spend, and the check stack's database password is its own, in an env file
+outside the repository.
+
+### The live runner (M4-7l; Revision 21)
+
+`dsa cookbook test <id> --live` runs each golden as one T1 run on a running **check stack**. It sends the command that
+`/inbox use` sends (`gateway/handlers.py:287-327`), with actor `cli` and no `reply_to`, so nothing reaches Telegram. It never
+talks to Docker, never answers a question and never decides a gate. The only thing it deletes is its own drop file.
+
+**Runner.** `DbLiveRunner(*, conninfo, cas, inbox, timeout_s=900, poll_s=2.0)`. `default_live_runner(cas: str | None = None)`
+builds it from `conninfo_from_env("DSA_DB_URL")`, `LocalCas(--cas or paths().cas)` (the `dsa replay` rule, L-71) and
+`paths().inbox`. `run_live` calls `await runner.prepare(cookbook, goldens)` when the runner has that method (`FakeRunner` does
+not), then calls `runner.run` once per golden, one golden at a time, in file order. A golden whose pure half failed is not run,
+and its `live.skipped` assertion fails. `_cookbook_test` runs the loop with `asyncio.SelectorEventLoop` on win32. Database
+imports stay inside the runner.
+
+**`prepare`, before any write.** It refuses with:
+- `cookbook_not_stable`: the `--root` catalogue lists the cookbook as `draft` (intake lists only stable cookbooks, §3.1).
+- `live_inputs_unsupported`: a golden that does not have exactly one input. This covers `math.derive_verify` (Revision 16).
+- `caption_too_long`: a caption over 1024 characters.
+- `cas_unavailable`: `paths().cas` in the host view (`PathUnavailable`), a missing `--cas` directory, or `SyncedFolderError`.
+- `db_unconfigured`: no DSN, or `describe(conninfo) == INVALID_CONNINFO`. The runner never connects in that case; the password
+  must be percent-encoded.
+- `db_unavailable`: the connect failed. The message gives the error's type name and `describe` only, never the DSN.
+- `too_privileged`: the login has INSERT on `core.outbox` (`dsa_orchestrator`, `dsa_admin`). The runner needs `dsa_api`'s grants.
+- `not_a_test_stack`: the `core.settings` value `projects.default` is not `"cookbook-test"`. The owner's stack defaults to
+  `chat` (0012), so the runner cannot start runs there.
+
+It then writes one stderr line, `live: tag <tag> project cookbook-test data_policy <policy>`. `<tag>` is `secrets.token_hex(6)`.
+
+**One golden, one run.**
+1. The input bytes go to `<inbox>/drop/cookbook-test/<tag>/<n>/<input>.csv`, created exclusively. `<n>` is the golden's index
+   and `<input>` its input key, so `input_name` maps the file back to the cookbook's `requires` name. The mtime is truncated to
+   a whole second. `size_bytes` and `drop_mtime_ns` come from `os.lstat`, and `sha256` from `hashlib`.
+2. The runner inserts one row: `INSERT INTO core.commands (kind, payload, actor, dedupe_key) ... RETURNING id`, with kind
+   `ingest`, a validated `Ingest(source="drop", media_type=DROP_MEDIA_TYPES[".csv"], reply_to=None, ...)`, actor `cli` and
+   dedupe key `cookbook-test:<tag>:<golden>`. The caption is a pure function of the golden: `cookbook test <golden>: use the
+   cookbook <id> with exactly these parameters: <JSON of {**params, **owner_answers}, sorted keys>`.
+3. The runner polls the row every `poll_s` for 60 s.
+   - `done`: the result gives the run id.
+   - `rejected`: refusal `ingest_rejected`, with the handler's code and message.
+   - Still unsettled: the runner removes the drop file and polls another 60 s, because the pump takes, handles and settles a
+     row inside one transaction (`commands.py:380-392`). If the row then settles `done`, the runner cancels that run and
+     refuses `ingest_not_applied`, naming the run. Otherwise `ingest_not_applied` says the row is still pending.
+4. `runs.project_id` must be `cookbook-test`, and the CAS must hold the input's sha256 (else refusal `cas_mismatch`).
+
+Intake's classifier is an LLM call, so no command can force the cookbook. The runner checks the plan afterwards.
+
+**Plan check.** At the run's first approved revision above 1 (found with the publisher's `_PLAN` query, copied), the runner
+compiles the golden once with this file's `_request`, `_context`, `_snapshot` and `compile_plan`. It checks, in this order:
+1. `{s.origin.cookbook for s in steps if s.origin is not None}` must be exactly `{<id>}`. Otherwise: `cookbook_mismatch:<ids>`.
+2. `pins.cookbooks`, `pins.skills` and `pins.tables` must equal the compile's. Otherwise: refusal `catalogue_mismatch`.
+3. `params[<id>]` must equal the compile's, with defaults filled. Otherwise: `params_mismatch:<names>`.
+
+The mismatch reasons from checks 1 and 3 go into `plan_mismatch`. Every mismatch cancels the run and sets the status to
+`cancelled`. A run that ends without such a revision gets `plan_mismatch = "no_plan"`.
+
+**Waiting.** The runner polls one connection every `poll_s`, uses the database clock and never uses LISTEN. The timeout is
+`now() - runs.created_at > timeout_s`: 900 s, three times every golden's `budget_max.wall_s`, with no flag to change it.
+- A status in `lifecycle.TERMINAL`: the runner reads the result.
+- An open `core.gates` row: status `awaiting_owner`, with `failure_code` `gate_open:<kind>`.
+- An open `core.questions` row: status `awaiting_owner`, with `owner_question:<step_id>`. The question text never enters the
+  result.
+- The timeout: status `timeout`.
+- An interrupt or task cancellation: the runner sends a cancel in `finally`, then re-raises the exception.
+
+Every non-terminal end inserts one `Cancel(run_ref=<run>, mode="now")`, with actor `cli` and dedupe key
+`cookbook-test:<tag>:<golden>:cancel`, and waits up to 30 s for it to settle. The cancel counts as confirmed when it settles
+`done`, or `rejected` with the run already terminal. In every other case (the insert fails, the cancel is rejected for another
+reason, or it never settles), the runner writes `cancel_unconfirmed: <run_id> ...` to stderr and the command exits 2.
+
+For a `failed` run, the step `S` comes from the `run.failed` reason (`replan_failed:S`, `abort:S:...`, `lock_failed:S:...` or
+`owner_abort:S`). `failure_code` is the leading `[a-z][a-z0-9_]*` token of `error.message` on S's latest failed
+`core.step_attempts` row. Without such a row, it is the reason's leading token.
+
+**Reading the result.** Every read is keyed by this run's id. The chosen attempt of a step is its latest succeeded one, as in
+the publisher's `_ATTEMPTS` and `_chosen`.
+- `choices`: a dict keyed by `choice_id`. `plan.choices` go in first; each `tables.evaluate` step's first output wins over them.
+- `result`: the CAS bytes of the single chosen output of a `<id>.*` step whose contract kind is `result.json`.
+- `report`: the same for kind `report.md`. Both are None when there is not exactly one such output, and neither is ever
+  `<alias>_published`.
+- `deliverables`: the contracts with `deliverable: true` that have an output in a chosen attempt.
+- `usd`: from `core.run_spend`, 0 when there is no row.
+- `wall_s`: `extract(epoch FROM coalesce(finished_at, now()) - created_at)`.
+
+`LiveResult` gains `run_id` and `plan_mismatch`. `owner_question_check` stays None. `GoldenReport.as_json` gains `run_id`,
+which is null in the pure half.
+
+**`_live_check`.** `live.plan` comes first and passes only when `plan_mismatch` is None. `run.completed`, `budget_max` and the
+other assertions work as they do now. Every `expect.checks` entry, `ask_owner` included, is reported `unprovable_until:M5-2`
+(M4b-D29), for two reasons: no check runner exists before M5-2 (`runtime.py:1322-1326`), and `viz.chart.plot` does not grant
+`ask_owner`. A golden with an `ask_owner` check still skips `run.completed` and truth, as it does today. When a golden's `usd`
+exceeds its `budget_max.usd`, the command refuses `spend_exceeded` before the next golden.
+
+**Isolation (B9 preconditions, set by the lead).**
+- The check stack runs with `DS_AGENTS_HOME_HOST` pointing at a scratch home, never `A:/DS_Agents`.
+- The check stack's setup creates the project `cookbook-test` (`redacted`) and sets `projects.default` to it.
+- B9 runs from a one-off `dsa/test:<candidate>` container joined only to that compose project's `dsa_core` network, with
+  `--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges`. It gets no Docker socket and no stack `env_file`.
+- Mounts: `dsa_cas` read-only at `/srv/dsa/cas`, and `<scratch>/workspace/inbox/drop/cookbook-test` read-write at its container
+  path. Nothing else is mounted read-write.
+- Settings: `DSA_PATHS_VIEW=container`, `DS_AGENTS_HOME=/srv/dsa` and `--root /repo`. The DSN comes through `--env-file` from a
+  file outside the repository, never through `-e` with a value.
+
+What stays behind: runs, rows, blobs, published folders and command rows (B8 may replay a run by its `run_id`). Nothing that
+belongs to the owner is touched.
+
+**Exit codes** stay as they are: 0 pass, 1 an assertion failed, 2 a named refusal (`code: message` on stderr). A refusal raised
+after the first write names `<tag>` and every `run_id` created so far. Anything the stack did wrong within one golden is an
+assertion failure, not a refusal.
+
+**Not done:** answering, deciding or forcing a cookbook (an ADR question); parallel runs or retries; goldens with several inputs
+or none; check attribution (M5-2); waiting for publish or reading the manifest (B2, B8); timeout or DSN flags; deleting runs;
+any Docker call; any private `src` import outside this file.
