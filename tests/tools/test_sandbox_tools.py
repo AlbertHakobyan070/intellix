@@ -25,7 +25,7 @@ from ds_agents.plan.canonical import step_seed
 from ds_agents.plan.ir import Budget, InputBinding, Pins, RunInput, ToolGrant
 from ds_agents.policy.data_policy import DataPolicyFilter
 from ds_agents.sandboxd.client import SandboxClient
-from ds_agents.sandboxd.contract import SandboxProtocolError, SandboxRefused, SandboxUnavailable
+from ds_agents.sandboxd.contract import ExecuteResponse, SandboxProtocolError, SandboxRefused, SandboxUnavailable
 from ds_agents.tools import registry as tools
 from ds_agents.tools import sandbox_tools as st
 from tests.engine import test_runtime as m3b
@@ -1282,3 +1282,10 @@ async def test_a_stage_404_on_sandbox_exec_ends_the_attempt_input_missing_not_th
     assert result.status == "failed" and result.error.failure == "error" and result.error.message.startswith("input_missing")
     assert world.sd.count("/execute") == 0 and len(fake.turn_calls) == 1               # the model was never told "not_found"
     assert len(rig.ledger.kinds("release")) >= 1
+
+
+@pytest.mark.parametrize(("seq", "shown"), [(None, "unknown"), (0, "0"), (4, "4")])
+def test_the_header_names_a_null_kernel_seq_unknown_never_zero(seq, shown):
+    # M4b Revision 12: 0 means a fresh kernel, so a null kernel_seq must not print as 0; the filter accepts "unknown".
+    text = st.build_text(ExecuteResponse.model_validate(response(kernel_seq=seq)), code="x = 1", collect=(), recreated=False)
+    assert f'kernel_seq="{shown}"' in text.split("\n", 1)[0]

@@ -179,8 +179,8 @@ def _hash8(s: str) -> str:
 # --- block parser (M4b §5.2) -------------------------------------------------------------------------------------------------
 
 _NAME = r"[a-z][a-z0-9_]*"
-_HEADER = re.compile(r'<exec status="(ok|error|timeout|oom|interrupted|lost|refused)" count="\d{1,12}" kernel_seq="(\d{1,12})" '
-                     r'duration_ms="\d{1,12}" mem_peak="[^"<>\n]{0,32}"/>')
+_HEADER = re.compile(r'<exec status="(ok|error|timeout|oom|interrupted|lost|refused)" count="\d{1,12}" '
+                     r'kernel_seq="(\d{1,12}|unknown)" duration_ms="\d{1,12}" mem_peak="[^"<>\n]{0,32}"/>')
 _OUTPUT = re.compile(r'<output n="(\d{1,12})" kind="(stream|display|result|error)" '
                      r'mime="(text/plain|application/vnd\.dsa\.aggregate\+json|image/png)" chars="(\d{1,12})">([^<>]*)</output>')
 _WRITTEN = re.compile(rf'<written name="({_NAME})" sha256="[0-9a-f]{{64}}" size="\d{{1,15}}"/>')

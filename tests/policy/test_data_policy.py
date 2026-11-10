@@ -487,3 +487,10 @@ def test_profile_redacted_salary_50_rows_validates():
     got = _p(p, "redacted")
     assert got["columns"][0]["numeric"]["min"] is None and got["columns"][0]["numeric"]["max"] is None
     dp.validate_profile(got)
+
+
+def test_a_null_kernel_seq_header_says_unknown_and_parses_under_every_policy():
+    # M4b Revision 12: sandbox_tools writes kernel_seq="unknown" when the response's kernel_seq is null (never a false 0).
+    text = res(blk("stream", "hi"), head=header(seq="unknown"))
+    assert run(text, "redacted").startswith('<exec status="ok" kernel_seq="unknown"/>')
+    assert "malformed" not in run(text, "cloud_ok")

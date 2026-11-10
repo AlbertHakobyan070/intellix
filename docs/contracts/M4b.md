@@ -1657,3 +1657,12 @@ projects. The same refusal also covers grounding through `StepRuntime.ground` an
 fix carries it (it already owns `runtime.py` in this round; `engines/noetrix_client.py`'s `from_provider` is granted). `strict`
 stays a keyword of `llm.complete` that defaults to false: no surface sets it (L-50, M3b-D16), and its carriers (a
 `core.projects` setting, the plan IR field, the runtime passing it) come with the data-policy ADR the M6 contract drafts.
+
+**Revision 12 (2026-11-10, the lead, after M4-5 landed).** §5.2: when the execute response's `kernel_seq` is null (a
+field the model check nulled, M4a §3), the header says `kernel_seq="unknown"`, never `0`, since `0` means a fresh kernel;
+M4a §6.3's header grammar accepts `unknown` there, and under `redacted` the rebuilt header keeps it (lead fix, test-first,
+in `tools/sandbox_tools.py` and `policy/data_policy.py`). §5.1 records what M4-5 built: a stage answer `404` (a CAS blob
+of the call's inputs is missing) is `data = {"refused": "input_missing"}` with the text `input_missing: an input blob is
+not in sandboxd's store; no retry can fix it`, for `sandbox.exec` and `profiler.profile` alike, and ends the attempt
+`error`; the kernel's own `404` stays `not_found` (transient, the next call recreates). Under Revision 11 (corrected by
+fc7b60e, L-77's sibling): `gemini` no longer carries `trains_on_prompts`, since the owner's key is on a paid tier.

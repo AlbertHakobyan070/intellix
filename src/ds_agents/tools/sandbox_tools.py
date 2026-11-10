@@ -607,7 +607,8 @@ def build_text(response: ExecuteResponse, *, code: str, collect: Sequence[Collec
     """Section 5.2's blocks: the header, one block per kept output, `<written>`/`<collect_failed>` per item, the notes."""
     failed = [(c, i) for c, i in zip(collect, response.collected, strict=True) if i.error is not None]
     status = "error" if response.status == "ok" and failed else response.status
-    lines = [f'<exec status="{status}" count="{response.execution_count or 0}" kernel_seq="{response.kernel_seq or 0}" '
+    seq = "unknown" if response.kernel_seq is None else response.kernel_seq     # 0 means a fresh kernel (M4b Revision 12)
+    lines = [f'<exec status="{status}" count="{response.execution_count or 0}" kernel_seq="{seq}" '
              f'duration_ms="{response.duration_ms}" mem_peak="{_human(response.mem_peak)}"/>']
     n = 0
 
