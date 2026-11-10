@@ -178,6 +178,7 @@ _MD_NUDGE = "Reply with only the complete markdown text."
 _DRIVERS: dict[str, Any] = {"openai_compatible": OpenAICompatDriver(), "anthropic": AnthropicDriver(),
                             "noetrix": NoetrixDriver()}
 _sleep = time.sleep
+_NO_TRAINING_POLICIES = ("redacted",)  # L-50: these never reach a provider that trains on prompts
 _CLOUD_SUFFIXES = (":cloud", "-cloud")      # a model id that a local server forwards to a cloud (L-34)
 
 
@@ -231,12 +232,15 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
              json_mode: bool | None = None, expect_json: bool | None = None,
              validate: Callable[[str], Any] | None = None, item: str = "",
              run_id: str = "", step_id: str = "", grounding_query: str | None = None,
-             sub_questions: list[str] | None = None, data_policy: DataPolicy,
+             sub_questions: list[str] | None = None, data_policy: DataPolicy, strict: bool = False,
              observer: Callable[[CallRecord], None] | None = None, skip_grounding: bool = False) -> LLMResult:
     """Whatever a provider answers, this raises only ``EngineError`` (or its
     subclasses, by policy), never a provider's own exception; ``ValueError``
     only for an unknown or unbound role, malformed messages or an unknown data
     policy; and ``GroundingUnavailable`` when a ``required`` grounding step fails.
+
+    ``strict`` is the project's L-50 setting beside ``data_policy`` (not a fourth value): like ``redacted`` it refuses
+    a provider that trains on prompts, a recorded attempt, and a grounding provider that does.
 
     ``data_policy`` is the project's (docs/TRD.md §Data policy): under
     ``local_only`` every engine whose provider is not ``locality: local`` is
@@ -257,7 +261,7 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     msgs = normalize_messages(messages)
     grounding_info = None
     if binding.grounding is not None and not skip_grounding:
-        refusal = grounding_refusal(binding.grounding.provider, data_policy)
+        refusal = grounding_refusal(binding.grounding.provider, data_policy, strict=strict)
         if refusal is not None:                     # the policy first, before any request to Noetrix
             if binding.grounding.required:
                 raise GroundingUnavailable(refusal)
@@ -279,7 +283,7 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     chain = [binding.primary, *binding.fallbacks]
     ctx = _Ctx(role=role, binding=binding, profile=engines.profile, records=records, out_of_quota=out_of_quota,
                item=item, run_id=run_id, step_id=step_id, grounding=grounding_info, observer=observer,
-               data_policy=data_policy)
+               data_policy=data_policy, strict=strict)
     for rank, engine in enumerate(chain):
         result = _on_engine(ctx, engine, rank, msgs, temperature=temperature, max_tokens=max_tokens,
                             json_mode=json_mode, expect_json=expect_json, validate=validate)
@@ -301,10 +305,11 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     raise EngineError(msg, role=role, attempts=records)
 
 
-async def acomplete(role: str, messages: Iterable[Any], *, data_policy: DataPolicy, **kwargs: Any) -> LLMResult:
+async def acomplete(role: str, messages: Iterable[Any], *, data_policy: DataPolicy, strict: bool = False,
+                    **kwargs: Any) -> LLMResult:
     """``complete`` in a worker thread, for async graph nodes and handlers; ``data_policy`` is required, as there."""
     msgs = list(messages)
-    return await asyncio.to_thread(lambda: complete(role, msgs, data_policy=data_policy, **kwargs))
+    return await asyncio.to_thread(lambda: complete(role, msgs, data_policy=data_policy, strict=strict, **kwargs))
 
 
 @dataclass
@@ -320,6 +325,7 @@ class _Ctx:
     grounding: dict | None
     observer: Callable[[CallRecord], None] | None
     data_policy: str = "cloud_ok"
+    strict: bool = False
 
 
 def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *,
@@ -359,6 +365,10 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
     if ctx.data_policy == "local_only" and (engine.model or "").endswith(_CLOUD_SUFFIXES):
         emit(record(ok=False, error=f"refused by data policy local_only: model {engine.model} on provider {provider.name} "
                                     "runs in the cloud"))
+        return None
+    if (ctx.strict or ctx.data_policy in _NO_TRAINING_POLICIES) and provider.trains_on_prompts:
+        cause = "strict" if ctx.strict else ctx.data_policy
+        emit(record(ok=False, error=f"refused by data policy {cause}: provider {provider.name} trains on prompts"))
         return None
     if provider.kind != "anthropic":                 # only Claude takes the content blocks of a replayed turn (M3b section 7)
         messages = [_text_projection(m) for m in messages]
@@ -461,17 +471,23 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
                          stream_unmerged=bool(resp.extra.get("stream_unmerged")))
 
 
-def grounding_refusal(provider_name: str, data_policy: str) -> str | None:
+def grounding_refusal(provider_name: str, data_policy: str, strict: bool = False) -> str | None:
     """Why ``data_policy`` refuses grounding through ``provider_name``, else None. An unconfigured provider counts as cloud."""
-    if data_policy != "local_only":
+    if data_policy == "cloud_ok" and not strict:
         return None
     try:
-        locality = registry.provider(provider_name).locality
+        prov = registry.provider(provider_name)
+        locality, trains = prov.locality, prov.trains_on_prompts
     except EngineConfigError:
-        locality = "cloud"
-    if locality == "local":
-        return None
-    return f"refused by data policy local_only: grounding provider {provider_name} is {locality}"
+        locality, trains = "cloud", False
+    if data_policy == "local_only":
+        if locality == "local":
+            return None
+        return f"refused by data policy local_only: grounding provider {provider_name} is {locality}"
+    if trains:
+        cause = "strict" if strict else data_policy
+        return f"refused by data policy {cause}: grounding provider {provider_name} trains on prompts"
+    return None
 
 
 def _text_projection(message: dict) -> dict:

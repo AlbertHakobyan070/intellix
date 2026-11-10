@@ -186,3 +186,97 @@ def test_final_catalogue_matches_consensus():
     assert "design.schema" in roles.MUST_RAISE_ROLES and "design.schema" in roles.JSON_ROLES
     assert registry.default_policy("method.select") == "degrade"
     assert "eval.judge" in registry.JUDGE_ROLES and "design.schema" in registry.WRITER_ROLES
+
+
+# --- M3-4c (L-50, M3b-D16): redacted refuses a provider that trains on prompts ---------------------------------
+
+def test_trains_on_prompts_is_an_optional_flag_off_by_default():
+    assert ProviderSpec(name="x", base_url="http://x").trains_on_prompts is False
+    assert ProviderSpec(name="x", base_url="http://x", trains_on_prompts=True).trains_on_prompts is True
+
+
+def test_the_shipped_file_flags_the_free_tier_providers():
+    cfg = registry.load_config_sync([SHIPPED])
+    assert {n for n, p in cfg.providers.items() if p.trains_on_prompts} == {"freellmapi", "gemini", "openrouter"}
+    assert not cfg.providers["anthropic"].trains_on_prompts and not cfg.providers["ollama"].trains_on_prompts
+
+
+def test_the_shipped_file_still_loads_with_the_engines_schema_at_head():
+    """The running orchestrator mounts the file with the old parser: the new key must be one it ignores (no extra=forbid)."""
+    assert ProviderSpec.model_config.get("extra") != "forbid"
+    old = {k: v for k, v in json.loads(SHIPPED.read_text(encoding="utf-8"))["providers"]["freellmapi"].items()
+           if k != "trains_on_prompts"}
+    assert ProviderSpec.model_validate(old).trains_on_prompts is False
+
+
+class _Rec:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def complete(self, engine, provider, messages, *, temperature, max_tokens, json_mode):
+        from ds_agents.engines.drivers.base import DriverResponse, usage
+        self.calls.append(provider.name)
+        return DriverResponse(text="ok", served_model=engine.model, routed_via="", finish_reason="stop", usage=usage(1, 1),
+                              headers={}, raw=None)
+
+
+MSGS = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
+
+
+@pytest.mark.parametrize(("policy", "strict"), [("redacted", False), ("cloud_ok", True)])
+async def test_a_training_provider_is_refused_as_a_recorded_attempt(snapshot, test_config, monkeypatch, policy, strict):
+    from ds_agents import llm
+    rec = _Rec()
+    monkeypatch.setitem(llm._DRIVERS, "openai_compatible", rec)
+    for name in ("p1", "p2"):                                        # chat.answer falls back from p1 to p2
+        test_config.providers[name] = test_config.providers[name].model_copy(update={"trains_on_prompts": True})
+    seen = []
+    with pytest.raises(llm.EngineError) as e:
+        llm.complete("chat.answer", MSGS, engines=snapshot, data_policy=policy, strict=strict, observer=seen.append)
+    assert rec.calls == []                                           # no request left
+    cause = "strict" if strict else policy
+    assert seen and all(not r.ok and f"refused by data policy {cause}" in r.error and "trains on prompts" in r.error
+                        for r in seen)
+    assert e.value.attempts == seen
+    assert llm.complete("chat.answer", MSGS, engines=snapshot, data_policy="cloud_ok").text == "ok"   # the policy refuses
+
+
+async def test_acomplete_passes_strict_and_a_non_training_provider_is_served_under_strict(snapshot, monkeypatch):
+    from ds_agents import llm
+    rec = _Rec()
+    monkeypatch.setitem(llm._DRIVERS, "openai_compatible", rec)
+    assert (await llm.acomplete("chat.answer", MSGS, engines=snapshot, data_policy="cloud_ok", strict=True)).text == "ok"
+
+
+def test_strict_refuses_grounding_through_a_training_provider(test_config):
+    from ds_agents import llm
+    test_config.providers["nx"] = test_config.providers["nx"].model_copy(update={"trains_on_prompts": True})
+    assert "strict" in llm.grounding_refusal("nx", "cloud_ok", strict=True)
+    assert llm.grounding_refusal("nx", "cloud_ok") is None
+
+
+def test_strict_is_not_a_data_policy_value_yet():
+    """L-50: strict is a project setting beside data_policy, not a fourth value of it (the frozen literal has three)."""
+    from ds_agents import llm
+    from ds_agents.engines import schema
+    from ds_agents.plan import ir
+    assert schema.DataPolicy.__args__ == ir.DataPolicy.__args__
+    assert llm._NO_TRAINING_POLICIES == ("redacted",)
+    with pytest.raises(ValueError, match="unknown data policy"):
+        llm.complete("chat.answer", MSGS, engines=None, data_policy="strict")  # type: ignore[arg-type]
+
+
+async def test_a_non_training_provider_is_served_under_redacted(snapshot, monkeypatch):
+    from ds_agents import llm
+    rec = _Rec()
+    monkeypatch.setitem(llm._DRIVERS, "openai_compatible", rec)
+    assert llm.complete("chat.answer", MSGS, engines=snapshot, data_policy="redacted").text == "ok"
+    assert rec.calls
+
+
+def test_grounding_through_a_training_provider_is_refused_under_redacted(test_config):
+    from ds_agents import llm
+    assert llm.grounding_refusal("nx", "redacted") is None
+    test_config.providers["nx"] = test_config.providers["nx"].model_copy(update={"trains_on_prompts": True})
+    assert "trains on prompts" in llm.grounding_refusal("nx", "redacted")
+    assert llm.grounding_refusal("nx", "cloud_ok") is None

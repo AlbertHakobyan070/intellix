@@ -49,6 +49,7 @@ class ProviderSpec(BaseModel):
     base_url: str                                                    # may be overridden by base_url_env
     base_url_env: str | None = None
     api_key_env: str | None = None                                   # env var NAME; None for keyless local servers
+    trains_on_prompts: bool = False                                  # the provider may train on prompts: refused under redacted (L-50)
     api_key_optional: bool = False                                   # a blank key is allowed (sent as no auth)
     headers: dict[str, str] = {}                                     # e.g. OpenRouter HTTP-Referer / X-Title
     extra_body: dict = {}                                            # provider-level request fields; EngineSpec.extra_body merges over it
