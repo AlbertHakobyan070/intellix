@@ -1712,3 +1712,26 @@ does not parse (or nests past the parser) is no number source and gives the reas
 the pass publishes. Failing the pass would retry forever on bytes that never change, and losing a source can only remove
 numbers. §11 M4-7c is built in two halves (L-82): the CLI (`cli_cookbook.py`, its tests and `tests/fixtures/cookbooks/**`)
 first, then the content through `cookbook-factory`.
+
+**Revision 15 (2026-11-10, the lead, from M4b wave 4a: the M4-7c CLI half).** `dsa cookbook test <id>`:
+- The pure half resolves every reference exactly as the runtime's `_descend` does: a missing key, or a path below a
+  null node, fails the golden with `reference_missing:<ref>`; it never evaluates the table on a None.
+- The digest assertion is mandatory (M4b-D29): every golden run asserts three compiles give one digest, and a golden
+  carrying the removed `digest_stable` field is `golden_invalid`.
+- The golden's CSV is read as the kernel reads it, so a parse error is `profile_unreadable: <ExceptionType>`.
+- `expect.truth` is typed at load: finite numbers, and a `tolerance` map with an entry for every truth key
+  (COOKBOOKS §8.1); anything else is `golden_invalid` (exit 2).
+- Golden format, ratified (COOKBOOKS §8.1 gains these): `expect.failure: <code>` for a refusal golden;
+  `inputs.<name>` is `{path: <below the checkout>}` or `{csv: <inline text>}`; `ci_covers_truth` reads `result.json`'s
+  top-level `ci` as `[low, high]`; `gates: [plan]` is always present (the plan gate is not a plan step);
+  `must_not.claim_matches` is a regex over `report.md`, live only; `expect.compile.steps` is set equality of step ids
+  plus an order that respects `depends_on`.
+- `expect.compile.gates` is equality: the expected kinds equal `{plan}` plus the kinds of the plan's gate steps, so an
+  unexpected `approve_l3`, `confirm_l4` or review gate fails the golden. Golden names are unique within a cookbook
+  (`golden_invalid` otherwise); references inside lists and tuples resolve as `runtime.resolve_refs` does.
+- Exit codes: 0 pass, 1 an assertion failed, 2 a named refusal (`code: message` on stderr); `--checkout DIR` (default
+  the package's checkout) names where `images/ds-py/dsa_kernel/design.py` is read from. Pandas is imported lazily, so
+  every other `dsa` command works without the `checks` extra.
+- `--live` stays the named refusal `live_runner_unavailable` until a DB-backed runner exists. That runner needs M4-7's
+  intake and params wiring, so it is the follow-up **M4-7l** (owned files: `cli_cookbook.py`'s runner and its tests),
+  built after M4-7. B9 cannot pass before it.

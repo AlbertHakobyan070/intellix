@@ -1,0 +1,5 @@
+rule_id,profile.outcome.type,design.groups,design.paired,profile.n_min,profile.skew_severe,out.test,out.effect_size,out.tie,out.options,why_not,source
+cont2_paired,continuous,2,true,*,*,paired_t,mean_difference,false,*,"welch_t ignores the pairing",S1
+cont2,continuous,2,false,*,*,welch_t,mean_difference,false,*,"student_t assumes equal variances",S2
+ord2,ordinal,2,false,*,*,brunner_munzel,cliffs_delta,false,*,"welch_t treats codes as interval-scaled",S3
+default,*,*,*,*,*,tie,none,true,"{welch_t,brunner_munzel}","no row fits: the owner picks",-
