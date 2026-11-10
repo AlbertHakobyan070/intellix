@@ -341,6 +341,7 @@ tests/<area>/…                                              owned by the WP of
 
 - **Parallel tracks:** M7-1 ∥ M7-8, then M7-2 ∥ M7-3 ∥ M7-4 ∥ M7-7, then M7-5a ∥ M7-5b ∥ M7-5c ∥ M7-6 ∥ M7-9 ∥ M7-10, then M7-11.
 - **Studio integration points** (frozen in `docs/contracts/M7.md`): the route entries `#/studio` and `#/studio/agent/:agent` in `app.js` (M7-4); Home mounts `mountPresenceStrip(el)` (M7-5a); the Run tab *Studio* calls `mountStudio(el, {run})` (M7-5a).
+- **Added 2026-11-10 (L-78, the owner):** the Studio's design references ([`AGENT_STUDIO.md`](AGENT_STUDIO.md) §14a): two x.com workspace videos (the zoomed-out one is the owner's favourite) and two MIT Hermes 3D projects. M7-10 views them first and makes the zoomed-out framing the default camera; ideas only, no copied look.
 - **Added 2026-11-09 (L-74, the owner):** `/upload` in chat answers with a deep link to M7-6's resumable upload screen for the
   current project (session-authenticated, behind the tunnel; no link exists before M7 because it needs a public endpoint). The
   local Bot API server (M9-5, 2 GB files in chat) moves here as an optional item: it needs the owner's `api_id`/`api_hash`

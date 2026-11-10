@@ -1373,6 +1373,8 @@ The progress card, gate keyboards, Markdown fallback and attach-on-action are po
 | 2 | Hybrid | `postgres`, `gateway`, `api` and `cloudflared` on a small VPS; `orchestrator`, `sandboxd` and kernels on the PC, reaching Postgres over Tailscale. Runs queue while the PC sleeps; published artifacts move to S3-compatible storage (`S3Store`); the webhook option becomes available |
 | 3 | AWS | EKS (orchestrator; kernel pods on a gVisor or Kata node pool via RuntimeClass) or ECS for the stateless services; RDS Postgres 17; S3 for the CAS; Secrets Manager; ALB; Noetrix read replicas per `NOETRIX_INTEGRATION.md` §7 |
 
+Dev/test host, not a stage (ADR-0012, accepted 2026-11-10): the owner's MacBook (arm64) runs hermetic suites, the S2 kernel/posix container and arm64 image builds from a named sha, driven over SSH by the PC, with code moving only by git (a bare repo on the Mac). It never serves production or fails over, starts no sandboxd and no kernels (a declared no-kernels mode, until M10-5a's Linux-engine host gate in an arm64 VM), holds owner project data only under ADR-0012 §5 (the owner allows `local_only` data in the DSA work root), no production token and no copy of the PC's `.env`, and never uses the Mac's own (outdated) Noetrix or ARGUS, and its results are advisory: the PC's x86_64 runs stay the run of record.
+
 Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_period 120 s`), and on restart a worker takes the run lease and re-drives from rows; completed calls come back from the journal (ADR-0001, item 7).
 
 ## CLI
@@ -1431,5 +1433,6 @@ These are decided by measurement (CONSENSUS §6), not by this document:
 - ADR-0005 (proposed): SSE through the tunnel. Android run passed rules 1-3 on 2026-11-03. Open: the iOS and Desktop runs.
 - ADR-0006 (proposed): WSL2 memory budget. Idle, postgres and noetrix are measured once each, across two sessions (963c423, 7f60852). Open: same-session repeats, the kernel-load reading, and the Noetrix reserve `R` (the owner picks it).
 - ADR-0007 (proposed): language policy. Python/R/Rmd/Jupyter for the DS crew; Rust only where it has no negative trade-off (candidates: a Tauri desktop shell, `sandboxd`, profiled hot paths). From M1, every frozen contract also ships a JSON Schema and golden JSON fixtures, so a component can be reimplemented without changing its callers.
+- ADR-0012 (accepted 2026-11-10): the MacBook as a dev and test host (arm64), never production; 30 GiB DSA allocation. Open: the owner's decisions 4–11 and phase 0 (runbook, bare repo, first hermetic run).
 - M8: Monte Carlo vs plain critical path for ETA.
 - M0 facts this TRD depends on: Docker Engine ≥ 26 for `volume-subpath`: verified (29.9.2); DBOS signatures (`SetWorkflowID`, queue registration, `recv`, `send`, `cancel_workflow`): exercised by the M0 prototype within the pinned range (Pinned versions), and relevant only if plan B is invoked (ADR-0001).

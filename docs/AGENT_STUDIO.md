@@ -555,6 +555,24 @@ paths disjoint from M7-1…M7-7.
 
 The production client follows §8, not the prototype's code.
 
+## 14a. Design references (owner, 2026-11-10)
+
+The owner pointed at three references for the Studio's look and motion. They inform M7-10 and M7-11; none is copied.
+
+| Reference | What to take | Status |
+|---|---|---|
+| x.com/0xRafy/status/2117722379514200479 (video) | the owner's favourite: a zoomed-out view of the whole agent workspace, every agent visible at once | not yet viewed (x.com video); M7-10 starts by viewing it |
+| x.com/0xRafy/status/2117294167135010985 (video) | an animated Telegram Mini App agent workspace, closer in | not yet viewed |
+| github.com/iamlukethedev/Hermes3D (MIT) | an open-source 3D engine for Hermes agents: scene, agent rigs, how events drive motion | licence verified MIT on 2026-11-10; code not read yet |
+| github.com/oslook/hermes-desktop-plugin-office-3d (MIT) | an isometric office where each profile is a person at a desk, with live session, token and cost stats | licence verified MIT on 2026-11-10; code not read yet |
+
+Rules for using them:
+- Take ideas (camera framing, isometric layout, desk metaphor, live stats on a desk), not assets or a recognisable look.
+  Any code or asset that is copied keeps its MIT notice in `static/studio/vendor/` and is listed in the licence file.
+- The zoomed-out framing becomes the Studio's default camera; §3's room and §9's choreography stay the source of truth.
+- Live stats on a desk come only from the presence projector (§6) and the budget ledger, never from the client guessing.
+- M7-10 records what it took from each reference in its WP report.
+
 ## 15. Open questions
 
 | Question | Decided by |
