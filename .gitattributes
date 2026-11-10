@@ -3,3 +3,5 @@
 images/** text eol=lf
 # The Mac job scripts are piped over SSH to zsh (docs/MAC_DEV_HOST.md), so they keep LF on the PC too.
 tools/mac/** text eol=lf
+# M4-7p seeded fixtures are pinned as bytes (their sha256 is the profiled input; M4b section 11): never convert line endings.
+tests/fixtures/stats/** -text

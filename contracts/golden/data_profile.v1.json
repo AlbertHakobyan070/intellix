@@ -1,0 +1,103 @@
+{
+  "arms": {
+    "column": "variant",
+    "counts": {
+      "control": 3,
+      "treatment": 2
+    },
+    "k": 2,
+    "n_min": 2
+  },
+  "columns": [
+    {
+      "dtype": "int",
+      "n_non_null": 6,
+      "n_null": 0,
+      "n_unique": 6,
+      "name": "user_id",
+      "numeric": {
+        "max": null,
+        "mean": 3.5,
+        "min": null,
+        "q25": 2.25,
+        "q50": 3.5,
+        "q75": 4.75,
+        "std": 1.8708286933869707
+      },
+      "pii": [],
+      "role": "id"
+    },
+    {
+      "dtype": "string",
+      "n_non_null": 6,
+      "n_null": 0,
+      "n_unique": 2,
+      "name": "variant",
+      "numeric": null,
+      "pii": [],
+      "role": "categorical"
+    },
+    {
+      "dtype": "float",
+      "n_non_null": 5,
+      "n_null": 1,
+      "n_unique": 5,
+      "name": "revenue (USD)",
+      "numeric": {
+        "max": null,
+        "mean": 12.7,
+        "min": null,
+        "q25": 10.5,
+        "q50": 12.0,
+        "q75": 15.25,
+        "std": 3.2
+      },
+      "pii": [],
+      "role": "numeric"
+    },
+    {
+      "dtype": "float",
+      "n_non_null": 1,
+      "n_null": 5,
+      "n_unique": 1,
+      "name": "referral",
+      "numeric": {
+        "max": null,
+        "mean": 4.0,
+        "min": null,
+        "q25": 4.0,
+        "q50": 4.0,
+        "q75": 4.0,
+        "std": null
+      },
+      "pii": [],
+      "role": "numeric"
+    },
+    {
+      "dtype": "string",
+      "n_non_null": 6,
+      "n_null": 0,
+      "n_unique": 6,
+      "name": "email",
+      "numeric": null,
+      "pii": [
+        "EMAIL_ADDRESS"
+      ],
+      "role": "id"
+    }
+  ],
+  "image_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "input": "events",
+  "media_type": "text/csv",
+  "n_rows": 6,
+  "outcome": {
+    "column": "revenue (USD)",
+    "min_expected_count": null,
+    "skew_severe": false,
+    "type": "continuous"
+  },
+  "outcome_blind": true,
+  "profiler": "dsa_kernel.profile 1.0.0",
+  "schema_v": 1,
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

@@ -1666,3 +1666,38 @@ of the call's inputs is missing) is `data = {"refused": "input_missing"}` with t
 not in sandboxd's store; no retry can fix it`, for `sandbox.exec` and `profiler.profile` alike, and ends the attempt
 `error`; the kernel's own `404` stays `not_found` (transient, the next call recreates). Under Revision 11 (corrected by
 fc7b60e, L-77's sibling): `gemini` no longer carries `trains_on_prompts`, since the owner's key is on a paid tier.
+
+**Revision 13 (2026-11-10, the lead, from M4b wave 3's build: M4-7p, M4-5p).** Accepted readings and rulings:
+- §7 (M4-7p) `image_digest`: the tool passes the step's pinned digest as one extra key of the cell's JCS args, and the
+  profile echoes it. The provenance check that counts is the tool's comparison of `ExecuteResponse.image_digest` with the
+  pin (the kernel has no independent source of its digest).
+- §7 `ProfileArgs.dataset`: a `NameStr` **or** the artifact alias of one of the step's run inputs (refs are resolved
+  before `check_call`); `prepare` maps an alias to its input name, and an alias that names no input of the step is `bad_args`.
+- §7 `dtype`: in v1 the family comes from the pandas dtype (and, for an object column, the type of its first non-null
+  value), not from pyarrow, which the host venv lacks (M5b §13). An all-empty CSV column is `float`. A list- or struct-
+  valued column is `other` with `n_unique` null, never a crash. The Parquet branch is checked in the image at live
+  acceptance (B9), not on the host.
+- §7 layout: `arm_column`, `outcome_column` and `unit_column` must be pairwise distinct, else `profile_args`.
+- §7 budget: a `profiler.profile` tool step must author `sandbox_cpu_s` above 0, as free steps granted `sandbox.exec*`
+  already must. M4-7c adds it to `cookbooks/stats/ab_test.md`'s profile step, and its cookbook test checks every
+  shipped `profiler.profile` step. With 0 the tool ends `budget`, as it does today.
+- §5.4 for the profiler: a collected blob that cannot be read after a 200 (`BlobNotFound`, `BlobCorrupt`) counts as a
+  cell that ran. The reservation is committed `estimated` and the execution row written, as for a 200 that failed the
+  model check (Revision 11).
+- Under `mask_pii` the agent may alter a refusal's `evalue`; the tool maps by the fixed code prefix. Live row A11 checks the
+  real presidio path. The memo item stays tested by `step_key` plus a fork of a profile-shaped step; a fork of the
+  registered tool is a live row of M4-7.
+- §6.3 (M4-5p) `number_sources` and §6.4 `degradations` are pure, keyword-only functions over facts the publisher loads
+  (the frozen `(run)` forms are the publisher's own loading step). The grammar keeps the implementer's additions:
+  `<=`/`>=`, separators `-`, `_`, space, U+2010 and U+2011 (at most 3), an optional verb before the operator, Markdown
+  emphasis and ellipses blanked before tokenising, and an `https?://` URL mask (link text stays checked). Two changes:
+  the time mask hides only ISO times (`HH:MM` or `HH:MM:SS` with hour 00–23, minute and second 00–59), so `40:15` is
+  checked; and **a number is never cut inside its mantissa**: a token followed by a word character (`2.5x`, `1.5M`,
+  `1.96σ`) is not a token at all, whole.
+- §6.4 reasons: a conflict's reason is exactly `publish_conflict` (the path goes in the event's data and the manifest),
+  and a differing table digest gives `method_inputs_unchecked:<choice_id>` **instead of** `method_inputs_missing`.
+- §8: the card quotes the first report.md that was **published** (written and in the manifest); a skipped one is not quoted.
+- §11 M4-5p row: the `method_not_run` case uses a table row whose `out.fallback` is `none`; the shipped `ord2_paired`
+  falls back to `sign_test`, so that row's named data is only an example of a zero-difference pair.
+- `artifacts/__init__.py`'s docstring is granted to M4-5p (the package now holds a module that opens a connection).
+- `tests/fixtures/stats/**` is `-text` in `.gitattributes` (lead).

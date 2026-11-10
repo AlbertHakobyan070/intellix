@@ -1,0 +1,348 @@
+{
+  "$defs": {
+    "ArmsProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "counts": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxProperties": 20,
+          "propertyNames": {
+            "maxLength": 64
+          },
+          "title": "Counts",
+          "type": "object"
+        },
+        "k": {
+          "minimum": 1,
+          "title": "K",
+          "type": "integer"
+        },
+        "n_min": {
+          "minimum": 0,
+          "title": "N Min",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "column",
+        "k",
+        "counts",
+        "n_min"
+      ],
+      "title": "ArmsProfile",
+      "type": "object"
+    },
+    "ColumnProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "dtype": {
+          "enum": [
+            "bool",
+            "int",
+            "float",
+            "decimal",
+            "string",
+            "binary",
+            "date",
+            "time",
+            "timestamp",
+            "duration",
+            "dictionary",
+            "null",
+            "other"
+          ],
+          "title": "Dtype",
+          "type": "string"
+        },
+        "n_non_null": {
+          "minimum": 0,
+          "title": "N Non Null",
+          "type": "integer"
+        },
+        "n_null": {
+          "minimum": 0,
+          "title": "N Null",
+          "type": "integer"
+        },
+        "n_unique": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "N Unique"
+        },
+        "name": {
+          "maxLength": 256,
+          "title": "Name",
+          "type": "string"
+        },
+        "numeric": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumericSummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pii": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Pii",
+          "type": "array"
+        },
+        "role": {
+          "enum": [
+            "id",
+            "time",
+            "numeric",
+            "categorical",
+            "text",
+            "bool",
+            "other"
+          ],
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "dtype",
+        "role",
+        "n_non_null",
+        "n_null",
+        "n_unique",
+        "numeric"
+      ],
+      "title": "ColumnProfile",
+      "type": "object"
+    },
+    "NumericSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        },
+        "mean": {
+          "title": "Mean",
+          "type": "number"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "q25": {
+          "title": "Q25",
+          "type": "number"
+        },
+        "q50": {
+          "title": "Q50",
+          "type": "number"
+        },
+        "q75": {
+          "title": "Q75",
+          "type": "number"
+        },
+        "std": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Std"
+        }
+      },
+      "required": [
+        "q25",
+        "q50",
+        "q75",
+        "mean",
+        "std"
+      ],
+      "title": "NumericSummary",
+      "type": "object"
+    },
+    "OutcomeProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "min_expected_count": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Min Expected Count"
+        },
+        "skew_severe": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Skew Severe"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "continuous",
+                "ordinal",
+                "binary",
+                "count",
+                "time_to_event"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Type"
+        }
+      },
+      "required": [
+        "column",
+        "type",
+        "skew_severe",
+        "min_expected_count"
+      ],
+      "title": "OutcomeProfile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "arms": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ArmsProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "columns": {
+      "items": {
+        "$ref": "#/$defs/ColumnProfile"
+      },
+      "maxItems": 2000,
+      "title": "Columns",
+      "type": "array"
+    },
+    "image_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Image Digest",
+      "type": "string"
+    },
+    "input": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Input",
+      "type": "string"
+    },
+    "media_type": {
+      "pattern": "^[a-z0-9.+-]{1,63}/[a-z0-9.+-]{1,63}$",
+      "title": "Media Type",
+      "type": "string"
+    },
+    "n_rows": {
+      "minimum": 0,
+      "title": "N Rows",
+      "type": "integer"
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OutcomeProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "outcome_blind": {
+      "const": true,
+      "default": true,
+      "title": "Outcome Blind",
+      "type": "boolean"
+    },
+    "profiler": {
+      "pattern": "^dsa_kernel\\.profile \\d+\\.\\d+\\.\\d+$",
+      "title": "Profiler",
+      "type": "string"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "input",
+    "sha256",
+    "media_type",
+    "n_rows",
+    "columns",
+    "profiler",
+    "image_digest"
+  ],
+  "title": "DataProfile",
+  "type": "object"
+}
