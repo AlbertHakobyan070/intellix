@@ -6,6 +6,9 @@
   over `core.artifacts`.
 - `store`: `ArtifactStore`, `LocalStore` (CAS and lake) and `S3Store` (interface only, Stage 2).
 
+- `numbers`, `publisher`: the T1 number floor and the publisher.
+
 Every function that touches the database takes the caller's connection and runs inside the caller's (fenced) transaction;
-nothing here opens a connection or commits.
+nothing here opens a connection or commits, except `publisher.Publisher`, which opens its own connections (a claim/publish
+connection per pass and a LISTEN connection in `serve`) and commits per run.
 """

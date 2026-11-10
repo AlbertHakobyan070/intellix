@@ -1701,3 +1701,14 @@ fc7b60e, L-77's sibling): `gemini` no longer carries `trains_on_prompts`, since 
   falls back to `sign_test`, so that row's named data is only an example of a zero-difference pair.
 - `artifacts/__init__.py`'s docstring is granted to M4-5p (the package now holds a module that opens a connection).
 - `tests/fixtures/stats/**` is `-text` in `.gitattributes` (lead).
+
+**Revision 14 (2026-11-10, the lead, closing M4-5p after four fix rounds; lead fixes test-first).** §6.3: the date and
+time masks may follow a dot that is not a decimal point (`sales.2026-11-10.csv`); an ISO time may carry a zone designator
+(`14:05Z`, `14:05+04:00`) and may be followed by a sentence colon (only `:` plus a digit continues it); the list-marker
+mask reads the raw text only (`**42.**` is checked prose); a nonzero number that underflows the double range is
+untraced, never 0. The exponent has no length limit (the frozen grammar); a run too long to evaluate is untraced, and no
+input can raise out of `trace_numbers` or `number_sources` (property-tested). §6.2/§6.4: a collected JSON artifact that
+does not parse (or nests past the parser) is no number source and gives the reason `collected_unreadable:<step>/<name>`;
+the pass publishes. Failing the pass would retry forever on bytes that never change, and losing a source can only remove
+numbers. §11 M4-7c is built in two halves (L-82): the CLI (`cli_cookbook.py`, its tests and `tests/fixtures/cookbooks/**`)
+first, then the content through `cookbook-factory`.
