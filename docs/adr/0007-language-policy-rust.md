@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed (owner direction, 2026-11-01); the rules in "Decision → now" apply from M1 |
+| Status | **Accepted 2026-11-09** by the owner (cockpit decision `adr-0007`, choice A "Accept"; recorded by the lead on 2026-11-11 as `docs/notes/DECISIONS.md` L-92). Proposed 2026-11-01 (owner direction); the rules in "Decision → now" apply from M1 |
 | Date | 2026-11-01 |
 | Decides | the implementation language of platform components and future apps; no CONSENSUS decision changes |
 
