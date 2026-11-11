@@ -1,0 +1,10 @@
+{
+  "tool_calls": [
+    {
+      "input": {
+        "code": "import os,glob\nfor r,d,f in os.walk('.'):\n    if r.count('/')<3: print(r,f[:10])\nprint([k for k in globals() if k.startswith('DSA')])"
+      },
+      "name": "sandbox-exec"
+    }
+  ]
+}

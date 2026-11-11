@@ -866,7 +866,17 @@ The pump is idempotent per command.
 
 `src/ds_agents/engine/runtime.py`. One step attempt equals one call to `run_step(ctx)` inside that attempt's asyncio task (ADR-0001, item 3).
 
-**Tool protocol (v1): JSON actions.** The ported drivers expose text and JSON completions but no native tool calling. Every turn is therefore one `ds_agents.llm.acomplete(role, …, expect_json=True, validate=parse_action, run_id, step_id, data_policy, observer)`. Native tool use (Anthropic `tools` + `strict`, OpenAI `tools`) is an M9 driver extension behind a provider capability flag, and needs an ADR.
+**Tool protocol (v1.1): two carriages of one `TurnAction` (ADR-0014).** Every turn is one `ds_agents.llm.acomplete(role, …, expect_json=True, validate=parse_action, run_id, step_id, data_policy, observer)`.
+
+- **The carriage is pinned per run.** `ResolvedBinding.carriage` in the run's engines snapshot is `json` (the default) or `native`. `resolve_snapshot` sets `native` for a turn role (`specialist.reason`, `code.write`, `code.repair`) whose whole engine chain is on providers with `native_tools: true`. Only `kind: anthropic` may set the flag; the repository sets it on `anthropic`. A turn role with a mixed chain is an `EngineConfigError`. Snapshots without the field read as `json`, so runs and plans pinned earlier keep their bodies and digests.
+- **`json` (every provider):** the reply is one JSON object, `act` or `submit`; the system message ends with `PROTOCOL_TEXT`. The request body is unchanged.
+- **`native` (Anthropic):**
+  - **System text:** the system message keeps the `# Tools` catalogue and ends with `NATIVE_PROTOCOL_TEXT`.
+  - **Tool definitions:** the turn passes `tools=tool_defs(step)`, one tool per implemented grant (sorted by name; `.` written as `-`) plus a `submit` tool whose input is `Submit` without `type`. The definitions go into the journaled request body as `"tools"`, so the request digest covers them. The turn sends no `tool_choice` (`auto`; forced choice is a 400 on Sonnet/Opus 5.5) and no `strict`.
+  - **Reading the reply:** the facade turns the reply's `tool_use` blocks into the canonical text `{"tool_calls": [{"name", "input"}…]}` for `parse_action`. One `submit` alone becomes a `Submit`. One to four other calls become an `Act` with ids `c1…cN`. A JSON-text reply still parses, and `<invoke>` text is never repaired.
+  - **Returning results:** results go back as one user message of `tool_result` blocks, each carrying its `tool_use_id` (from the journaled reply), in call order, with `is_error` when the status is not `ok`. A failing native submit gets its report as an error `tool_result`.
+  - **Refusal:** the facade refuses `tools` on any engine whose provider is not `kind: anthropic`, as a recorded, failed attempt.
+- **Still M9:** OpenAI native tools and `strict` (it needs strict-ready schemas).
 
 ```python
 class Call(Frozen):
@@ -900,7 +910,7 @@ Action = Annotated[Act | Submit, Field(discriminator="type")]
 4. **Submit.** Register outputs as artifacts (hashing). Run the deterministic checks, then the critic rubric if configured. On failure, append the check report and continue the same conversation (at most 2 fix rounds), then apply the retry policy (a fresh context when `fresh_context`).
 5. **Stop** on budget exhaustion (tool calls, tokens, USD, wall time) or drain; then `on_exhausted` applies.
 
-**Append-only history.** No earlier message is ever edited or deleted. Claude 5.5-generation models reject edited history that carries thinking blocks on accounts created on or after 2026-08-31. Assistant content blocks are appended exactly as returned (M3 adds raw-block pass-through to the Anthropic driver). When a conversation reaches the step's context budget (default 120k tokens), the runtime closes it and opens a **continuation** conversation, seeded with a deterministic progress digest built from the journal: outputs so far, check status, last errors.
+**Append-only history.** No earlier message is ever edited or deleted. Claude 5.5-generation models reject edited history that carries thinking blocks on accounts created on or after 2026-08-31. Assistant content blocks are appended exactly as returned (M3 adds raw-block pass-through to the Anthropic driver). In native carriage the tool list is identical on every turn, because the thinking prefix check covers `tools`. A `tool_use` reply is answered by the very next user message, whose `tool_result` blocks hold the same digested `<result>` text that a JSON-carriage turn receives. A turn whose `thinking` or `tool_use` block was altered by the scrubber is not appended (`turn_not_replayable`). When a conversation reaches the step's context budget (default 120k tokens), the runtime closes it and opens a **continuation** conversation, seeded with a deterministic progress digest built from the journal: outputs so far, check status, last errors.
 
 **Data hygiene.** Every artifact preview, tool result and fetched text passes the [Data policy](#data-policy) filter before entering a prompt. Fetched text is wrapped as data:
 

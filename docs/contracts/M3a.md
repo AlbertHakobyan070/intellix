@@ -1696,6 +1696,10 @@ content: list[dict] | None = None   # the API's content blocks, JSON-safe and in
    the attribute; on a plain `Message` the field, when sent, lives in the model's extras, and `to_dict` covers both.)
 4. These behave exactly as today: `text` (the joined text blocks), usage, finish reasons, refusals, error mapping,
    streaming above 16000, the beta namespace, system hoisting and the first-user-message rule.
+   **Revision 1 (ADR-0014 §5):** `request` and `complete` gain the keyword `tools: list[dict] | None = None`, and add
+   `kwargs["tools"] = tools` when it is given. Still no `tool_choice`, no `thinking` key (adaptive by default on Sonnet 5.5)
+   and no `strict`. The response path already returns `tool_use` blocks in `content`, maps `stop_reason` `tool_use`, and
+   merges `input_json_delta` when streaming. The other drivers and the `Driver` Protocol are untouched.
 5. Messages with list content already pass through unchanged. The test proves it by feeding `content` back in as
    `{"role": "assistant", "content": blocks}` and comparing the two requests as canonical JSON (RFC 8785). `to_dict`
    writes keys in the SDK's field order, so the values and the block order are the API's, but the key order may not
@@ -1712,7 +1716,8 @@ content: list[dict] | None = None   # the API's content blocks, JSON-safe and in
    - M3-4 never replays such a turn verbatim; it handles the turn under a named degradation.
 
 **Left to M3-4 (M3b),** frozen here as shapes:
-- `normalize_messages` accepts `content: list[dict]` for role `assistant` only, unchanged;
+- `normalize_messages` accepts `content: list[dict]` for role `assistant` only, unchanged (**Revision 1:** and, for role
+  `user`, a list of `tool_result` blocks optionally followed by `text` blocks; M3b §7);
 - `LLMResult.content` comes from the successful attempt;
 - a non-Anthropic engine in the chain gets a text projection: the concatenated `text` blocks;
 - replayed blocks are exempt from NFC. M3-4 replays the blocks `durable_call` returns, scrubbed as M1 §9.2 says, and
@@ -1725,6 +1730,28 @@ content: list[dict] | None = None   # the API's content blocks, JSON-safe and in
 
 The seven existing tests keep their assertions. Their shared `message()` fixture changes from `SimpleNamespace` to
 SDK objects, because `to_dict` is an SDK method.
+
+**The facade root (Revision 1).** The facade's signature is M3b §7's: `complete` and `acomplete` gain `tools: list[dict] |
+None = None`, refuse it on an engine whose provider `kind` is not `anthropic` (a recorded, failed attempt, no request),
+give `validate` the canonical `{"tool_calls"}` text for a `tool_use` reply with `strip_*` skipped, and nudge with
+`_TOOL_NUDGE`. Without `tools` nothing changes.
+
+### 7.1 Engines: native tool carriage (Frozen; Revision 1, ADR-0014 §2)
+
+Additive to the engines contract (`engines/schema.py`, `engines/roles.py`, `engines/registry.py`, `ds_agents_engines.json`):
+
+| Where | Contract |
+|---|---|
+| `ProviderSpec.native_tools: bool = False` | The provider carries step turns as native tool use. A validator allows `true` only when `kind == "anthropic"`; on any other kind the config is invalid (OpenAI native tools stay M9). `ds_agents_engines.json` sets it on `anthropic`; setting it to `false` is the kill switch: snapshots resolved after the change are `json`, and runs already pinned are untouched |
+| `ResolvedBinding.carriage: Literal["json", "native"] = "json"` | How the role's step turns travel (M3b §6.3). The runtime reads it only from the run's pinned snapshot blob; a blob without the field reads as `json` |
+| `roles.TURN_ROLES = frozenset({"specialist.reason", "code.write", "code.repair"})` | The step-runtime turn roles, a subset of `MUST_RAISE_ROLES`. No role, tier, JSON flag, policy class or degradation changes (M1 §1), so `contracts/golden/roles.v1.json` is unchanged |
+| `registry.resolve_snapshot` | Sets `carriage="native"` for a role in `TURN_ROLES` when its primary and every surviving fallback are on providers with `native_tools`; every other binding stays `json` |
+| Mixed chain | A role in `TURN_ROLES` whose resolved chain mixes native and non-native providers raises `EngineConfigError("role R: a turn role's engines must all be native-tools providers or none")`. It surfaces in `/engines` and at run start, never mid-run. A cross-family fallback for a turn role on Anthropic is therefore a named config error, never a silent switch |
+
+**Digests.** `engines_pin` and the plan pins dump with `exclude_defaults=True` (`plan/validator.py:57`, `plan/canonical.py:213`,
+`agents/intake.py:320`), and `EnginesSnapshot` holds no `ProviderSpec`, so every `json` snapshot keeps its digest. A new
+snapshot whose turn roles are on Anthropic gets a new pin: its input changed, so "same inputs, same digest" holds.
+Snapshots, plans and runs pinned before this revision are never re-pinned.
 
 ## 8. `dsa plan compile` (Frozen; `cli_plan.py`, M3-2)
 
@@ -1839,3 +1866,16 @@ revision continues its parent instead, M3a-D41). It also runs the whole suite, `
 | Lead (open, from M3-8's review) | **Unreported transformations:** `input_transformations` (§7 rule 3) is reported only under the beta `thinking-binding-controls-2026-08-01`, and no entry of `ds_agents_engines.json` sends it, so the server's transformations stay unreported. That file is outside M3a. (The other item, stream fidelity, was decided as M3a-D51, §7 rule 6) |
 | Lead / M1 | Every item is decided: `docs/notes/DECISIONS.md` L-30 to L-41, on `milestone/M0` at `bf904c4`. The amendments they need are in this contract (M3a-D19, D21, D22, D25, D31, D38 and D46-D48) and in M1's and M2a's own amendment commits and SCHEDULE's `content-m3a` row (L-40) |
 | Docs keeper (close) | the TRD's Compiler and validator section (V017-V021, `PlanViolation`, `PolicyContext.tool_forwards_to`, the schema path) and its Scheduling section (`RunState`, the action list, the state table, gate slots, gate-kind steps); TRD Data policy: a V020 bullet beside V015 and V016; TRD Gates' report row: no deadline until M5 (L-36); TRD Journal, replay, fork: a fork compiles the whole plan with the edited params and its parent's goal, success criteria and pinned content (§4.7), and reuses by step key every step outside `fork_of.at_step` and its descendants (§6.1), so an edit that changes an upstream step's key re-runs that step (L-35) |
+
+## 13. Revisions
+
+**Revision 1 (2026-11-11, the lead, ADR-0014: Anthropic step turns travel as native tool use, pinned per run; L-96).** Accepted
+by the owner on 2026-11-11 (proposed by the lead under the owner's delegation). §7 rule 4: the Anthropic driver's `tools=` keyword
+(no `tool_choice`, `thinking` or `strict`). §7 "Left to M3-4": `normalize_messages` also accepts user `tool_result` lists.
+§7: the facade root points at M3b §7 Revision 1 (the `tools` keyword, the non-`anthropic` refusal, the canonical validate
+text, `_TOOL_NUDGE`). New §7.1: `ProviderSpec.native_tools` with its `kind == "anthropic"` validator,
+`ResolvedBinding.carriage`, `TURN_ROLES`, `resolve_snapshot`'s carriage rule and the mixed-chain `EngineConfigError`. The
+step-runtime side is M3b Revision 1. Re-pinned: the generated `contracts/schemas/compile_request.v1.json` gains
+`$defs.ResolvedBinding.properties.carriage` (`enum ["json", "native"]`, default `"json"`), because `CompileRequest` embeds
+`ResolvedBinding`; regenerated with `DSA_WRITE_SCHEMAS=1` through `test_the_compile_request_schema_is_the_generated_one`.
+Nothing else in this file changes.

@@ -1212,6 +1212,48 @@ def test_estimate_usd_is_the_primary_engines_price_over_input_and_max_tokens():
     assert est_tokens("") == 0 and est_tokens("abcde") == 2 and est_tokens("é") == 1
 
 
+def test_estimate_usd_counts_the_declared_tools(test_config):
+    messages = [{"role": "user", "content": "x" * 400}]
+    defs = [{"name": "artifact-read", "description": "d", "input_schema": {"type": "object"}}]
+    usd = runtime.estimate_usd("specialist.reason", messages, 1000, ENGINES, tools=defs)
+    tools_tokens = est_tokens(json.dumps(defs, sort_keys=True))
+    assert usd == llm.price("p1", "m1", {"prompt_tokens": 100 + tools_tokens, "completion_tokens": 1000}) > 0
+    assert runtime.estimate_usd("specialist.reason", messages, 1000, ENGINES, tools=None) == \
+        runtime.estimate_usd("specialist.reason", messages, 1000, ENGINES)
+
+
+# --- ADR-0014: JSON carriage is byte-identical; History takes tool_result lists ----------------------------------------------
+
+# The request sha256 of a JSON-mode run (write, then submit) on the code before ADR-0014: the llm body has no "tools" key and
+# the system message ends with PROTOCOL_TEXT. A change here is a JournalDivergence for every in-flight JSON run.
+JSON_GOLDEN = ("9e109e77e7ca5ffa62d38211b5a64f610a5f11c1f5fa0bfc52b705b6f1f14a5b",
+               "15577271a52a6d1ec6565c8f8356c66b60fab789c72c934928584275571c9b8c",
+               "779d7ae0ecd7dffadd357952709b237cbf789857b70e9dbbf7552201f8c53e58")
+
+
+async def test_a_json_mode_turn_body_equals_the_pre_change_golden(make):
+    rig = make()
+    fake = Fake(write(), submit())
+    result = await rig.go(fake, egress_filter=Passthrough())
+    assert result.status == "succeeded"
+    rows = [rig.sub.journal[call_key(run_id=RUN, step_key=KEY, attempt=1, call_seq=n)] for n in (1, 2, 3)]
+    assert tuple(r.request_sha256 for r in rows) == JSON_GOLDEN
+    assert "tools" not in json.loads(rows[0].request) and all("tools" not in c.kw for c in fake.calls)
+    assert fake.turn_calls[0].messages[0]["content"].endswith(PROTOCOL_TEXT)
+
+
+def test_history_appends_a_tool_result_list_as_a_copy():
+    h = History("sys", "contract")
+    blocks = [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "<result/>", "is_error": False}]
+    h.append_user(blocks)
+    blocks[0]["content"] = "mutated"
+    m = h.messages()
+    assert m[2] == {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "<result/>",
+                                                 "is_error": False}]}
+    m[2]["content"].append({"type": "text", "text": "x"})
+    assert len(h.messages()[2]["content"]) == 1
+
+
 # --- review fixes: replay-identical tool errors, egress, scrubbing, wrapper, stop rule, quota, L3/L4, choices ------------------
 
 

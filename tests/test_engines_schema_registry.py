@@ -282,3 +282,77 @@ def test_grounding_through_a_training_provider_is_refused_under_redacted(test_co
     test_config.providers["nx"] = test_config.providers["nx"].model_copy(update={"trains_on_prompts": True})
     assert "trains on prompts" in llm.grounding_refusal("nx", "redacted")
     assert llm.grounding_refusal("nx", "cloud_ok") is None
+
+
+# --- ADR-0014: native_tools and the pinned carriage ------------------------------------------------------------------------
+
+def test_native_tools_is_allowed_only_for_the_anthropic_kind():
+    ProviderSpec(name="a", kind="anthropic", base_url="http://x", models_endpoint=False, native_tools=True)
+    for kind, extra in (("openai_compatible", {}), ("noetrix", {"models_endpoint": False})):
+        with pytest.raises(ValidationError, match="native_tools is an anthropic feature"):
+            ProviderSpec(name="n", kind=kind, base_url="http://x", native_tools=True, **{"models_endpoint": False, **extra})
+    assert ProviderSpec(name="n", base_url="http://x").native_tools is False
+
+
+def test_turn_roles_are_a_subset_of_the_must_raise_roles():
+    assert roles.TURN_ROLES == {"specialist.reason", "code.write", "code.repair"}
+    assert roles.TURN_ROLES <= roles.MUST_RAISE_ROLES
+
+
+def _native_config(native: bool, *, fallback: str | None = None) -> dict:
+    data = json.loads(json.dumps(TEST_CONFIG))
+    data["providers"]["cl"] = {"name": "cl", "kind": "anthropic", "base_url": "http://cl.invalid", "models_endpoint": False,
+                               "known_models": ["c1"], "native_tools": native}
+    fb = [{"provider": fallback, "model": "m1" if fallback == "p1" else "c1"}] if fallback else []
+    data["profiles"]["test"]["roles"]["code.write"] = {"primary": {"provider": "cl", "model": "c1"}, "fallbacks": fb}
+    return data
+
+
+def _snap(tmp_path, data):
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return registry.resolve_snapshot(registry.load_config_sync([path]), "test")
+
+
+async def test_carriage_is_native_for_a_turn_role_on_native_tools_providers_and_json_otherwise(tmp_path, monkeypatch):
+    monkeypatch.setenv("P1_KEY", "k")
+    snap = await _snap(tmp_path, _native_config(True))
+    assert snap.roles["code.write"].carriage == "native"
+    assert snap.roles["specialist.reason"].carriage == "json"      # on p1, not a native-tools provider
+    assert snap.roles["chat.answer"].carriage == "json"            # not a turn role
+    snap = await _snap(tmp_path, _native_config(True, fallback="cl"))
+    assert snap.roles["code.write"].carriage == "native"
+    snap = await _snap(tmp_path, _native_config(False))             # the kill switch
+    assert snap.roles["code.write"].carriage == "json"
+
+
+async def test_a_mixed_chain_on_a_turn_role_is_an_engine_config_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("P1_KEY", "k")
+    msg = r"role code\.write: a turn role's engines must all be native-tools providers or none"
+    with pytest.raises(EngineConfigError, match=msg):
+        await _snap(tmp_path, _native_config(True, fallback="p1"))
+
+
+async def test_a_json_bindings_engines_pin_is_unchanged_by_the_new_fields(snapshot):
+    from ds_agents.plan.validator import engines_pin
+    dumped = snapshot.model_dump(mode="json", exclude={"resolved_at"}, exclude_defaults=True)
+    assert all("carriage" not in b for b in dumped["roles"].values())
+    assert engines_pin(snapshot) == GOLDEN_JSON_PIN
+
+
+async def test_a_blob_without_carriage_reads_as_json(snapshot):
+    from ds_agents.engines.schema import EnginesSnapshot
+    blob = snapshot.model_dump(mode="json")
+    for b in blob["roles"].values():
+        b.pop("carriage")
+    assert all(b.carriage == "json" for b in EnginesSnapshot.model_validate(blob).roles.values())
+
+
+async def test_the_shipped_anthropic_provider_has_native_tools_and_turn_roles_resolve_native(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    cfg = registry.load_config_sync([SHIPPED])
+    assert cfg.providers["anthropic"].native_tools is True
+    snap = await registry.resolve_snapshot(cfg, "claude-max")
+    assert {r: snap.roles[r].carriage for r in roles.TURN_ROLES} == dict.fromkeys(roles.TURN_ROLES, "native")
+# all-json test config; carriage is dropped as a default
+GOLDEN_JSON_PIN = "c975842afde4fb812eaf41ceb1cbb51ee73c174cf23d74edfffd2aa89473c41b"

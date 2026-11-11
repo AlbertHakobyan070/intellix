@@ -48,7 +48,7 @@ import httpx
 from pydantic import ValidationError
 
 from ..config import _PROJECT_ROOT  # importing ds_agents.config also loads .env
-from .roles import DEGRADABLE_ROLES, ROLE_TIERS, ROLES, SKIPPABLE_ROLES
+from .roles import DEGRADABLE_ROLES, ROLE_TIERS, ROLES, SKIPPABLE_ROLES, TURN_ROLES
 from .schema import (
     EnginesConfig,
     EngineSpec,
@@ -339,9 +339,15 @@ async def resolve_snapshot(cfg: EnginesConfig, profile: str) -> EnginesSnapshot:
                 fallbacks.append(await resolve(fb))
             except EngineConfigError as e:
                 warnings.append(f"role {role}: fallback {i} ({fb.provider}) dropped — {e}")
+        carriage = "json"
+        if role in TURN_ROLES:                      # ADR-0014: all native-tools providers or none, never a mix
+            flags = {cfg.providers[e.provider].native_tools for e in (primary, *fallbacks)}
+            if len(flags) > 1:
+                raise EngineConfigError(f"role {role}: a turn role's engines must all be native-tools providers or none")
+            carriage = "native" if flags == {True} else "json"
         roles[role] = ResolvedBinding(role=role, tier=tier, primary=primary, fallbacks=fallbacks,
                                       on_exhausted=b.on_exhausted, retry_on_truncation=b.retry_on_truncation,
-                                      grounding=b.grounding)
+                                      grounding=b.grounding, carriage=carriage)
     return EnginesSnapshot(profile=profile, resolved_at=datetime.now(UTC).isoformat(timespec="seconds"),
                            roles=roles, warnings=warnings)
 

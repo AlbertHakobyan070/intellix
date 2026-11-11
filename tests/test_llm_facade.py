@@ -245,3 +245,139 @@ async def test_skip_grounding_makes_no_noetrix_request_and_records_no_grounding(
     drv = fake({("p1", "m1"): ["answer"]})
     res = llm.complete("knowledge.synthesize", MSGS, engines=snapshot, data_policy="cloud_ok", skip_grounding=True)
     assert res.grounding is None and len(drv.calls[0]["messages"]) == len(MSGS)
+
+
+# --- ADR-0014: native tool carriage through the real facade and the real Anthropic driver ------------------------------------
+
+def _claude(monkeypatch, test_config, msg):
+    """p1 becomes an anthropic provider served by the real AnthropicDriver over the SDK FakeAPI seam."""
+    from types import SimpleNamespace
+
+    from ds_agents.engines.drivers import AnthropicDriver
+    from tests.test_anthropic_driver import FakeAPI
+    test_config.providers["p1"] = test_config.providers["p1"].model_copy(update={"kind": "anthropic"})
+    drv = AnthropicDriver()
+    api = FakeAPI(msg)
+    monkeypatch.setattr(drv, "_client", lambda provider: SimpleNamespace(messages=api, beta=SimpleNamespace(messages=api)))
+    monkeypatch.setitem(llm._DRIVERS, "anthropic", drv)
+    return api
+
+
+def _fixture(name):
+    from tests.test_anthropic_driver import fixture_message
+    return fixture_message(name)
+
+
+TOOLS = [{"name": "sandbox-exec", "description": "d", "input_schema": {"type": "object"}}]
+P3_CODE = ("import os,glob\nfor r,d,f in os.walk('.'):\n    if r.count('/')<3: print(r,f[:10])\n"
+           "print([k for k in globals() if k.startswith('DSA')])")
+
+
+async def test_a_tool_use_reply_gives_the_canonical_text_and_skips_the_strip_helpers(snapshot, test_config, monkeypatch):
+    api = _claude(monkeypatch, test_config, _fixture("p3_tool_use.json"))
+    monkeypatch.setattr(llm, "strip_reasoning", lambda t: pytest.fail("strip_reasoning ran on a tool_use reply"))
+    monkeypatch.setattr(llm, "strip_fence", lambda t: pytest.fail("strip_fence ran on a tool_use reply"))
+    seen = []
+    res = llm.complete("code.write", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, validate=seen.append)
+    expected = json.dumps({"tool_calls": [{"name": "sandbox_exec", "input": {"code": P3_CODE}}]}, sort_keys=True,
+                          ensure_ascii=False)
+    assert res.text == expected and seen == [expected] and res.record.finish_reason == "tool_use"
+    assert [b["type"] for b in res.content] == ["thinking", "tool_use"]
+    assert api.created[0]["tools"] == TOOLS and "tool_choice" not in api.created[0]
+
+
+async def test_a_text_reply_under_tools_takes_the_text_path(snapshot, test_config, monkeypatch):
+    from tests.test_anthropic_driver import message
+    _claude(monkeypatch, test_config, message('```json\n{"type": "submit"}\n```'))
+    res = llm.complete("code.write", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, expect_json=True,
+                       validate=json.loads)
+    assert res.parsed == {"type": "submit"}
+
+
+async def test_the_b9_invoke_text_fails_after_the_tool_nudge_into_engine_error(snapshot, test_config, monkeypatch):
+    api = _claude(monkeypatch, test_config, _fixture("b9_invoke_text.json"))
+    with pytest.raises(llm.EngineError) as e:
+        llm.complete("code.write", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, expect_json=True,
+                     validate=json.loads)
+    assert len(api.created) == 2
+    assert api.created[1]["messages"][-1] == {"role": "user", "content": llm._TOOL_NUDGE}
+    assert llm._TOOL_NUDGE == "Reply by calling the declared tools; to finish, call submit."
+    assert api.created[1]["messages"][:-1] == api.created[0]["messages"]       # the rejected reply is not appended
+    assert [r.retry_reason for r in e.value.attempts] == ["", "unparseable"]
+
+
+async def test_tools_on_a_non_anthropic_engine_are_a_recorded_refusal_with_no_request(snapshot, fake):
+    drv = fake({("p1", "m1"): ["x"], ("p2", "m2"): ["x"]})
+    seen = []
+    with pytest.raises(llm.EngineError) as e:
+        llm.complete("chat.answer", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, observer=seen.append)
+    assert drv.calls == []
+    assert [r.error for r in seen] == [
+        "refused: native tool carriage needs an anthropic provider: provider p1",
+        "refused: native tool carriage needs an anthropic provider: provider p2"]
+    assert not any(r.ok for r in e.value.attempts)
+
+
+async def test_a_truncated_tool_use_gets_the_8192_retry(snapshot, test_config, monkeypatch):
+    from anthropic.types import Message
+
+    from tests.test_anthropic_driver import sdk, usage_json
+    cut = sdk(Message, [{"type": "tool_use", "id": "t", "name": "submit", "input": {}, "caller": {"type": "direct"}}],
+              "max_tokens", usage=usage_json())
+    api = _claude(monkeypatch, test_config, cut)
+    replies = [_fixture("p3_tool_use.json")]
+    orig = api.with_raw_response.create
+
+    def create(**kw):
+        if api.created:                 # the second request is answered by the next reply (parse() reads api.msg lazily)
+            api.msg = replies.pop(0)
+        return orig(**kw)
+    api.with_raw_response.create = create
+    res = llm.complete("code.write", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, max_tokens=4096,
+                       expect_json=True, validate=json.loads)
+    assert [c["max_tokens"] for c in api.created] == [4096, 8192]
+    assert json.loads(res.text)["tool_calls"][0]["name"] == "sandbox_exec"
+
+
+async def test_a_tool_use_still_cut_off_after_the_retry_is_never_an_act(snapshot, test_config, monkeypatch):
+    from anthropic.types import Message
+
+    from ds_agents.engine.protocol import parse_action
+    from tests.test_anthropic_driver import sdk, usage_json
+    cut = sdk(Message, [{"type": "tool_use", "id": "t", "name": "artifact-write", "input": {"text": "The p-value is 0.0"},
+                         "caller": {"type": "direct"}}], "max_tokens", usage=usage_json())
+    api = _claude(monkeypatch, test_config, cut)
+    seen = []
+    with pytest.raises(llm.EngineError) as e:
+        llm.complete("code.write", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, max_tokens=4096,
+                     expect_json=True, validate=lambda t: seen.append(parse_action(t)))
+    assert seen == [] and [c["max_tokens"] for c in api.created] == [4096, 8192, 8192]
+    assert api.created[2]["messages"][-1] == {"role": "user", "content": llm._TOOL_NUDGE}
+    assert [r.error for r in e.value.attempts][1:] == ["unparseable: ValueError: truncated tool_use (finish_reason=length)"] * 2
+
+
+async def test_the_p3_reply_with_its_dash_name_parses_to_an_act_with_sandbox_exec(snapshot, test_config, monkeypatch):
+    from ds_agents.engine.protocol import Act, parse_action
+    msg = _fixture("p3_tool_use.json")
+    msg.content[1].name = "sandbox-exec"         # P3 was measured with '_' names; ADR-0014 section 3 sends '-' (wire_name)
+    _claude(monkeypatch, test_config, msg)
+    res = llm.complete("code.write", MSGS, engines=snapshot, data_policy="cloud_ok", tools=TOOLS, expect_json=True,
+                       validate=parse_action)
+    assert isinstance(res.parsed, Act) and [(c.id, c.tool, c.args) for c in res.parsed.calls] == [
+        ("c1", "sandbox.exec", {"code": P3_CODE})]
+
+
+def test_user_tool_result_lists_are_accepted_and_other_user_lists_rejected():
+    from ds_agents.engines.drivers.base import normalize_messages
+    result = {"type": "tool_result", "tool_use_id": "toolu_1", "content": "<result>ok</result>"}
+    err = {"type": "tool_result", "tool_use_id": "toolu_2", "content": "bad", "is_error": True}
+    text = {"type": "text", "text": "note"}
+    for good in ([result], [result, err], [result, err, text]):
+        assert normalize_messages([{"role": "user", "content": good}])[0]["content"] is good
+    for bad in ([], [text], [text, result], [{"type": "thinking", "thinking": ""}], [result, {"type": "image"}],
+                [{"type": "tool_result", "tool_use_id": 1, "content": "x"}], [{"type": "tool_result", "tool_use_id": "t"}],
+                [{**result, "is_error": "yes"}], [1]):
+        with pytest.raises(ValueError):
+            normalize_messages([{"role": "user", "content": bad}])
+    with pytest.raises(ValueError):
+        normalize_messages([{"role": "system", "content": [result]}])

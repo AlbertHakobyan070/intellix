@@ -26,6 +26,12 @@ Contract:
   every step kind; `ToolImpl.after` runs on the body, recorded or fresh; `ToolAttemptEnd` ends the attempt; a written entry's
   `data.lineage` reaches `register_artifact`; an L3/L4 call whose kind has no registered effect is a journaled `not_implemented`
   before `ctx.external_write`, and its payload is `{"tool", "args"}` with the validated args in NFC.
+- Native carriage (ADR-0014, M3b Revision 1), read only from the role's binding in the run's pinned engines snapshot: the
+  system message ends with `NATIVE_PROTOCOL_TEXT`; `tool_defs(step)` is computed once per attempt, sent as `tools=` and frozen
+  in the llm body (a json body has no `tools` key and is byte-identical to before). A reply with `tool_use` blocks is answered
+  by one user message of `tool_result` blocks paired by the journaled ids (`zip(strict=True)`, `is_error` when the status is
+  not ok; a failing native submit gets its report as an error result); any other reply keeps the `<tool_results>` string. A
+  `tool_use` the scrubber altered makes the turn `turn_not_replayable`.
 - Events of the attempt that are not tied to a call phase (`check.*`, `budget.exhausted`, `service.degraded`) go to the finish
   transaction with the artifact registrations.
 """
@@ -56,7 +62,17 @@ from ds_agents.engine.program import (
     StepContext,
     StepResult,
 )
-from ds_agents.engine.protocol import PROTOCOL_TEXT, Act, Call, ProtocolError, Submit, parse_action
+from ds_agents.engine.protocol import (
+    NATIVE_PROTOCOL_TEXT,
+    PROTOCOL_TEXT,
+    Act,
+    Call,
+    ProtocolError,
+    StepKindUnavailable,
+    Submit,
+    parse_action,
+    tool_defs,
+)
 from ds_agents.engine.state import gate_id, question_id
 from ds_agents.engine.substrate import CallSpec, JournalDivergence, RecordedCallError, _failure
 from ds_agents.engines.grounding import GroundingUnavailable
@@ -117,11 +133,6 @@ _CLOSER = re.compile(r"(?i)<(?=\s*/\s*(?:data|result|tool_results)\b)")
 _MARKER = re.compile(r"\[redacted(?::[A-Za-z0-9_]+)?\]")
 _THINKING = ("thinking", "redacted_thinking")
 _TOOL_ERRORS = (RecordedCallError, ValueError, LookupError, OSError, TypeError, ArithmeticError)
-
-
-class StepKindUnavailable(RuntimeError):
-    """The step cannot run in this milestone (a `map` or `knowledge` step, a charter or skill pack that is missing, a retry that
-    asks for a context the runtime does not seed): failure `error`, never a silent fallback (M3b-D17)."""
 
 
 class MissingRef(LookupError):
@@ -201,10 +212,14 @@ def _text_of(message: Mapping[str, Any]) -> str:
     return content if isinstance(content, str) else json.dumps(content, sort_keys=True)
 
 
-def estimate_usd(role: str, messages: Sequence[Mapping[str, Any]], max_tokens: int, engines: Any) -> float:
-    """Estimated input plus `max_tokens` of output at the primary engine's price (0.0 for an unpriced model)."""
+def estimate_usd(role: str, messages: Sequence[Mapping[str, Any]], max_tokens: int, engines: Any,
+                 tools: list[dict] | None = None) -> float:
+    """Estimated input (the declared native tools included) plus `max_tokens` of output at the primary engine's price (0.0 for
+    an unpriced model)."""
     primary = engines.roles[role].primary
     prompt = sum(est_tokens(_text_of(m)) for m in messages)
+    if tools:
+        prompt += est_tokens(json.dumps(tools, sort_keys=True))
     return llm.price(primary.provider, primary.model or "", {"prompt_tokens": prompt, "completion_tokens": max_tokens})
 
 
@@ -261,11 +276,22 @@ def _attr(value: str) -> str:
 
 
 def _is_not_replayable(reply: Mapping[str, Any]) -> bool:
-    """A thinking block the scrubber altered, or a streamed block the driver could not merge (M3b-D10)."""
+    """A thinking or tool_use block the scrubber altered, or a streamed block the driver could not merge (M3b-D10, ADR-0014)."""
     if reply.get("stream_unmerged"):
         return True
-    return any(isinstance(b, dict) and b.get("type") in _THINKING and _MARKER.search(json.dumps(b)) is not None
+    return any(isinstance(b, dict) and b.get("type") in (*_THINKING, "tool_use") and _MARKER.search(json.dumps(b)) is not None
                for b in reply.get("content") or ())
+
+
+def _tool_use_ids(reply: Mapping[str, Any]) -> list[str]:
+    """The ids of the journaled reply's tool_use blocks, in content order."""
+    return [b["id"] for b in reply.get("content") or () if isinstance(b, dict) and b.get("type") == "tool_use"]
+
+
+def _tool_results(ids: Sequence[str], results: Sequence[tuple[str, str]]) -> list[dict[str, Any]]:
+    """One tool_result per tool_use, paired by position (M3b section 6.3 Act item 5, Revision 1)."""
+    return [{"type": "tool_result", "tool_use_id": uid, "content": text, "is_error": status != "ok"}
+            for uid, (text, status) in zip(ids, results, strict=True)]
 
 
 # --- history ----------------------------------------------------------------------------------------------------------------
@@ -281,8 +307,8 @@ class History:
         content = reply.get("content")
         self._store.append({"role": "assistant", "content": copy.deepcopy(content) if content else reply["text"]})
 
-    def append_user(self, text: str) -> None:
-        self._store.append({"role": "user", "content": text})
+    def append_user(self, content: str | list[dict]) -> None:
+        self._store.append({"role": "user", "content": copy.deepcopy(content)})
 
     def messages(self) -> list[dict[str, Any]]:
         return copy.deepcopy(self._store)
@@ -401,15 +427,16 @@ def _tool_catalogue(step: Step) -> str:
     return "\n".join(lines)
 
 
-def build_system(*, step: Step, charter: str, desk_text: str, skill_bodies: Mapping[str, str]) -> str:
-    """Charter, desk text, skill bodies sorted by pack id and verbatim, the tool catalogue sorted by name, then the protocol.
-    Nothing varies between attempts."""
+def build_system(*, step: Step, charter: str, desk_text: str, skill_bodies: Mapping[str, str],
+                 carriage: Literal["json", "native"] = "json") -> str:
+    """Charter, desk text, skill bodies sorted by pack id and verbatim, the tool catalogue sorted by name, then the protocol of
+    the carriage (`PROTOCOL_TEXT`, or `NATIVE_PROTOCOL_TEXT` for native). Nothing varies between attempts."""
     parts = [charter]
     if desk_text:
         parts.append(desk_text)
     parts.extend(skill_bodies[pack] for pack in sorted(skill_bodies))
     parts.append(_tool_catalogue(step))
-    parts.append(PROTOCOL_TEXT)
+    parts.append(NATIVE_PROTOCOL_TEXT if carriage == "native" else PROTOCOL_TEXT)
     return "\n\n".join(p for p in parts if p)
 
 
@@ -603,6 +630,7 @@ class _Attempt:
         self.engines: Any = None
         self.history: History | None = None
         self.system = self.contract = ""
+        self.tools: list[dict] | None = None          # native carriage: tool_defs(step), once per attempt (ADR-0014)
         self.role = ""
         self.conv = 1
         self.tokens_used = 0
@@ -896,7 +924,11 @@ class _Attempt:
         if binding.grounding is not None:
             self.grounding_text = await self.ground(binding)
         charter, desk_text = self.charter_text()
-        self.system = build_system(step=step, charter=charter, desk_text=desk_text, skill_bodies=self.skill_bodies())
+        carriage = binding.carriage                  # from the run's pinned snapshot only; a blob without it reads as json
+        if carriage == "native":
+            self.tools = tool_defs(step)
+        self.system = build_system(step=step, charter=charter, desk_text=desk_text, skill_bodies=self.skill_bodies(),
+                                   carriage=carriage)
         self.contract = build_contract(plan=self.plan, step=step, section=self.section(), inputs=await self.input_summaries(),
                                        grounding=self.grounding_text)
         self.history = History(self.system, self.contract)
@@ -910,16 +942,19 @@ class _Attempt:
                 self.history.append_assistant(reply)
             else:
                 self.pending_reason = "turn_not_replayable"
+            ids = _tool_use_ids(reply)                    # a native reply: each tool_use is answered by the next message
+            message: str | list[dict]
             if isinstance(action, Act):
-                message = await self.act(action)
-                if replayable:
-                    self.history.append_user(message)
+                results = await self.act(action)
+                message = (_tool_results(ids, results) if ids
+                           else "<tool_results>" + "".join(text for text, _ in results) + "</tool_results>")
             else:
                 outcome = await self.submit(action)
                 if isinstance(outcome, StepResult):
                     return outcome
-                if replayable:
-                    self.history.append_user(outcome)
+                message = _tool_results(ids, [(outcome, "error")]) if ids else outcome
+            if replayable:
+                self.history.append_user(message)
 
     async def stop_rule(self, seq: int) -> None:
         """Before the call `seq`, from recorded data only (the calls before it): tokens or wall over budget end the attempt."""
@@ -991,8 +1026,10 @@ class _Attempt:
         max_tokens = max(1, min(TURN_MAX_TOKENS, left))
         request = {"role": self.role, "messages": messages, "profile": engines.profile, "data_policy": run.data_policy,
                    "max_tokens": max_tokens, "conversation": self.conv}
+        native: dict[str, Any] = {} if self.tools is None else {"tools": self.tools}    # json carriage: byte-identical body
+        request.update(native)
         spec = self.spec(seq, "llm", self.role, "L2", request, retryable=(llm.QuotaExhausted,))
-        estimate = estimate_usd(self.role, messages, max_tokens, engines)
+        estimate = estimate_usd(self.role, messages, max_tokens, engines, tools=self.tools)
         at_issue, self.at_issue = list(self.at_issue), []
 
         def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
@@ -1001,7 +1038,8 @@ class _Attempt:
             async def thunk() -> Json:
                 result = await self.deps.acomplete(
                     self.role, messages, engines=engines, expect_json=True, validate=parse_action, run_id=run.run_id,
-                    step_id=step.id, data_policy=run.data_policy, observer=collector, max_tokens=max_tokens, skip_grounding=True)
+                    step_id=step.id, data_policy=run.data_policy, observer=collector, max_tokens=max_tokens, skip_grounding=True,
+                    **native)
                 parsed = result.parsed if isinstance(result.parsed, Act | Submit) else parse_action(result.text)
                 rec = result.record
                 usage = {k: getattr(rec, k) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens",
@@ -1028,7 +1066,8 @@ class _Attempt:
 
     # --- act ------------------------------------------------------------------------------------------------------------------
 
-    async def act(self, action: Act) -> str:
+    async def act(self, action: Act) -> list[tuple[str, str]]:
+        """(the `<result …>…</result>` string, its status) per call, in `calls` order, refused ones included."""
         results = []
         for call in action.calls:
             seq = self.next_seq()
@@ -1036,10 +1075,10 @@ class _Attempt:
             attrs = f'id="{call.id}" tool="{_attr(call.tool)}" status="{result.status}"'
             if result.ref:
                 attrs += f' ref="{result.ref}" sha256="{result.sha}" digested="{"true" if result.digested else "false"}"'
-            results.append(f"<result {attrs}>{result.text}</result>")
+            results.append((f"<result {attrs}>{result.text}</result>", result.status))
             if result.status != "ok":
                 self.errors.append(f"{call.tool}: {result.text[:160]}")
-        return "<tool_results>" + "".join(results) + "</tool_results>"
+        return results
 
     async def journal_refusal(self, call: Call, seq: int, code: str, message: str) -> _Result:
         """A refusal is journaled as an ok L0 row, never executed, uncharged, with `tool.refused` at issue 1 (M3b-D4)."""

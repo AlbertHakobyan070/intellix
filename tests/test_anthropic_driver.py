@@ -389,3 +389,36 @@ def test_the_merged_table_matches_the_sdk_accumulator(beta, merged):
             snap = feed(snap, bufs, {"type": "content_block_delta", "index": 0, "delta": {"type": dtype, **delta}})
             changed = snap.content[0].to_dict(mode="json", warnings=False) != before
             assert changed == ((btype, dtype) in merged), (beta, btype, dtype)
+
+
+# --- ADR-0014: native tools --------------------------------------------------------------------------------------------------
+
+FIXTURES = __import__("pathlib").Path(__file__).parent / "fixtures" / "anthropic"
+TOOLS = [{"name": "sandbox-exec", "description": "d", "input_schema": {"type": "object", "properties": {}}}]
+
+
+def fixture_message(name, cls=Message):
+    return construct_type_unchecked(value=json.loads((FIXTURES / name).read_text(encoding="utf-8")), type_=cls)
+
+
+@pytest.mark.parametrize("beta", [False, True])
+def test_tools_go_in_kwargs_only_when_given_and_never_tool_choice_thinking_or_strict(driver, beta):
+    drv, plain, betaapi = driver
+    eng = BETA_ENG if beta else ENG
+    api = betaapi if beta else plain
+    drv.complete(eng, PROV, MSGS, temperature=None, max_tokens=100, json_mode=False)
+    assert "tools" not in api.created[0]
+    drv.complete(eng, PROV, MSGS, temperature=None, max_tokens=100, json_mode=False, tools=TOOLS)
+    kw = api.created[1]
+    assert kw["tools"] == TOOLS
+    assert not {"tool_choice", "thinking", "strict"} & kw.keys()
+    assert all("strict" not in t for t in kw["tools"])
+
+
+def test_the_p3_fixture_comes_back_as_tool_use_content(driver):
+    drv, plain, _ = driver
+    plain.msg = fixture_message("p3_tool_use.json")
+    resp = drv.complete(ENG, PROV, MSGS, temperature=None, max_tokens=100, json_mode=False, tools=TOOLS)
+    assert resp.finish_reason == "tool_use" and resp.text == ""
+    assert [b["type"] for b in resp.content] == ["thinking", "tool_use"]
+    assert resp.content[1]["name"] == "sandbox_exec" and resp.usage["reasoning_tokens"] == 42

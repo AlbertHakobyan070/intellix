@@ -763,6 +763,15 @@
     },
     "ResolvedBinding": {
       "properties": {
+        "carriage": {
+          "default": "json",
+          "enum": [
+            "json",
+            "native"
+          ],
+          "title": "Carriage",
+          "type": "string"
+        },
         "fallbacks": {
           "items": {
             "$ref": "#/$defs/EngineSpec"

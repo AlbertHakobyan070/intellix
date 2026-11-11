@@ -18,6 +18,8 @@ Rules (from the Claude API reference, cached 2026-10-06):
 - On the stream path the driver reads the events too: a delta the SDK accumulator does not merge (a block type
   it does not know) is named in ``extra["stream_unmerged"]`` as ``{"index", "type"}`` per block, never with its
   text (M3a-D51).
+- ``tools`` (ADR-0014) is sent as the ``tools`` kwarg only when given; ``tool_choice``, ``thinking`` and ``strict`` are
+  never sent.
 - JSON mode has no schema-free Messages-API switch; JSON roles rely on the
   facade's validate hook and its one "reply with only the JSON" nudge.
 - System messages become the top-level ``system`` string; the first remaining
@@ -102,7 +104,7 @@ class AnthropicDriver:
         return client
 
     def request(self, engine: EngineSpec, provider: ProviderSpec, messages: list[dict], *,
-                max_tokens: int | None) -> tuple[Any, dict, bool]:
+                max_tokens: int | None, tools: list[dict] | None = None) -> tuple[Any, dict, bool]:
         """The request kwargs, the API namespace's beta list, and whether it streams."""
         system, msgs = split_system(provider, messages)
         budget = max_tokens or engine.max_tokens or provider.default_max_tokens or DEFAULT_MAX_TOKENS
@@ -114,6 +116,8 @@ class AnthropicDriver:
         kwargs: dict[str, Any] = {"model": engine.model, "max_tokens": budget, "messages": msgs}
         if system:
             kwargs["system"] = system
+        if tools:                       # ADR-0014: never tool_choice, thinking or strict
+            kwargs["tools"] = tools
         if output_config:
             kwargs["output_config"] = output_config
         if betas:
@@ -123,10 +127,11 @@ class AnthropicDriver:
         return betas, kwargs, budget > STREAM_ABOVE
 
     def complete(self, engine: EngineSpec, provider: ProviderSpec, messages: list[dict], *,
-                 temperature: float | None, max_tokens: int | None, json_mode: bool) -> DriverResponse:
+                 temperature: float | None, max_tokens: int | None, json_mode: bool,
+                 tools: list[dict] | None = None) -> DriverResponse:
         if not engine.model:
             raise DriverError(f"provider {provider.name}: no model resolved for this engine", kind="config")
-        betas, kwargs, streams = self.request(engine, provider, messages, max_tokens=max_tokens)
+        betas, kwargs, streams = self.request(engine, provider, messages, max_tokens=max_tokens, tools=tools)
         client = self._client(provider)
         api = client.beta.messages if betas else client.messages
         headers: Any = {}
