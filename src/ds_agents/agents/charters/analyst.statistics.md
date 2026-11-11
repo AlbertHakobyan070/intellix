@@ -63,12 +63,22 @@ when they apply: `ci_not_estimable`, `not_run_reason`, `fallback_reason`, `prima
   p < alpha); `estimate` equals `mean_difference`. The standardized effect goes in `companion_effect`: `hedges_g_star_s` for Welch
   (`two_sample.welch_t`, Bonett 2008 interval), `hedges_g_av` for the paired t. The pooled `hedges_g` belongs only to a `student_t`
   override the owner chose at the gate. Both companions are required, `hedges_g_star_s` with a finite interval containing it.
-- `bin2` (`two_proportion_z`): the interval is `two_proportions`' `ci_risk_difference_score` (Mee 1984, `ci_method`
-  `score_interval_uncorrected`), not its Newcombe `ci_risk_difference`; write the choice's `ci_method` in `result.json`.
+- `bin2` (`two_proportion_z`): the interval is Mee's score interval (below; `ci_method` `score_interval_uncorrected`, the pack's
+  `ci_risk_difference_score`), not Newcombe's; write the choice's `ci_method` in `result.json`.
 - An interval that inverts its test (`welch_t_interval`, `t_interval_on_mean_difference`, `score_interval_uncorrected`) excludes the
   null exactly when p < alpha; if yours does not, the p or the interval is wrong: recompute, do not write a limitation.
-- Cliff's delta is P(second > first) minus P(second < first): use the pack's `cliffs_delta(second, first)`, or 2p-1 from
-  `brunnermunzel(first, second)` and map the interval from that same call.
+- Cliff's delta is P(second > first) minus P(second < first). The pack's functions are the reference the checks apply, not code
+  you can import, so the cell computes these three (x the first arm, y the second, sizes n1 and n2):
+  - **`brunner_munzel_ci_for_delta`:** R the midranks of x and y pooled, r the midranks within each arm; p = (mean R_y - mean
+    R_x)/(n1 + n2) + 1/2; S_x = sum((R_x - r_x - mean R_x + mean r_x)^2)/(n1 - 1), S_y likewise; SE = sqrt(n1 S_x + n2 S_y)/(n1 n2);
+    df = (n1 S_x + n2 S_y)^2/((n1 S_x)^2/(n1 - 1) + (n2 S_y)^2/(n2 - 1)); the interval p +- t(1 - alpha/2, df) SE, clipped to
+    [0, 1]; delta = 2p - 1 and its interval 2 lo - 1, 2 hi - 1. (p - 1/2)/SE is `scipy.stats.brunnermunzel(x, y)`'s statistic.
+  - **`score_interval_uncorrected` (Mee):** d = p_y - p_x; the interval is every d0 with |(d - d0)/sqrt(q_x(1 - q_x)/n1 +
+    q_y(1 - q_y)/n2)| <= z(1 - alpha/2), where (q_x, q_y = q_x + d0) maximise the two binomial likelihoods under that constraint
+    (`scipy.optimize.minimize_scalar`, bounded); find each end with `scipy.optimize.brentq` (an end that does not cross is -1 or 1).
+  - **`hedges_g_star_s` (Bonett 2008):** s2 = (v_x + v_y)/2, d* = (mean y - mean x)/sqrt(s2), V = d*^2 (v_x^2/(n1 - 1) + v_y^2/(n2 -
+    1))/(8 s2^2) + (v_x/(n1 - 1) + v_y/(n2 - 1))/s2; J = exp(lgamma(m/2) - log(m/2)/2 - lgamma((m - 1)/2)) at m the Welch df;
+    g = J d* with the interval J (d* +- z(1 - alpha/2) sqrt(V)).
 - A `sign_test` under `cont2_paired_small_skew` states that its estimand is the median difference. Under `ord2_paired` it compares
   P(B > A) with P(B < A), zero differences dropped, and reports `matched_pairs_dominance`, never a median difference.
 - A `cont2_small_skew` or `cont2_tiny_skew` run with arms of unequal size, or any `contk_small_skew` run, carries a limitation line

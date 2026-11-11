@@ -474,7 +474,9 @@ bound to its source, and `$prereg.<k>…` from the pre-registration field `<k>`,
   the role's `ResolvedBinding.carriage` read from the run's pinned engines snapshot (§6.3).
 - **Contract message** (user, second): goal; the cookbook's `sections[origin.step]` verbatim for a cookbook step; inputs as artifact
   summaries, previews through the egress filter; required outputs and contracts; checks; the budget; the pre-registration excerpt for a
-  confirmatory step; grounding, when the role's binding has one (below).
+  confirmatory step; grounding, when the role's binding has one (below). **Revision 2:** when the step grants `sandbox.exec*`, each
+  required-output line ends with `; submit as art://{plan.project}/{plan.run_id}/{step.id}/{name}`, the alias `run_cell` gives a file
+  collected under that name (M4b §5.2 step 3) and `submit` resolves; every other step's contract message is byte-identical.
 - `plan.params` is never shown; prompts use only what the step key covers (M3a §12). Pinning the system-message sources stays M5's (M3a §12).
 - **Role:** M3b-D11. **Grounding:** if the role's binding has `grounding`, conversation start makes one durable call
   (`kind="knowledge"`, `name="noetrix.grounding"`, L0), `data_policy` checked first, and every turn passes `skip_grounding=True`. Its text
@@ -1101,3 +1103,14 @@ their bodies and digests, and are never re-pinned (that would break the plan-gat
 contract: `contracts/schemas/tool_calls.v1.json` with a golden fixture (ADR-0007). Work packages: ADR-0014's table (WP1 engines and
 facade, WP2 protocol and runtime, in parallel; WP3 the live gate). If WP3's step 1 fails with `NATIVE_PROTOCOL_TEXT` and passes with
 `PROTOCOL_TEXT`, that one-constant change lands as the next revision of this file.
+
+**Revision 2 (2026-11-11, the lead: the contract message names a collected output's alias; L-97).** Cause: B9's second live run (candidate
+c8a7ca6, native carriage working) found that an executor had no reference it could see for a file it collected: under `redacted` the
+`<written/>` line keeps only the name (M4a-D11), the result wrapper's `ref=` names the cell's output text, and `NATIVE_PROTOCOL_TEXT`
+says outputs come from `artifact.write`. Amended in place, marked "Revision 2": **§6.2**'s contract message adds
+`; submit as art://{project}/{run_id}/{step_id}/{name}` to each required-output line when the step grants `sandbox.exec*` (the same
+predicate as the role choice, M3b-D11). `build_contract` stays pure. Unchanged: `PROTOCOL_TEXT`, `NATIVE_PROTOCOL_TEXT` and the submit tool
+(their `artifact.write` sentence predates M4b's collect path; correcting it moves `TOOL_DEFS_SHA256` and needs an ADR-0014 amendment,
+deferred to M5), `JSON_GOLDEN` (its step grants no `sandbox.exec`), the egress filter. Requests of an executor step change bytes, so
+the journaled request sha of a re-driven turn differs: a run with an open executor attempt (one waiting on `ask_owner` included) when
+this revision is deployed is restarted as a new run, never re-driven; deploy on a drained stack.

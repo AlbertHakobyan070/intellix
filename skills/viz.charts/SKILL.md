@@ -1,6 +1,6 @@
 ---
 name: viz.charts
-version: 1.0.4
+version: 1.0.5
 description: Choose a chart type from the question kind through a decision table, then draw an accessible, annotated figure with matplotlib and write the aggregated data behind it, so every plotted number traces to a cell.
 provides:
   tables: [tables/chart_choice.csv]
@@ -34,9 +34,11 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
 
 ## 2. Procedure for the executor (one kernel, one pass)
 
-1. **See only aggregates.** Read the data into a frame. Print `df.shape`, dtypes and aggregates through
-   `dsa_kernel.show(<aggregate frame>, n=<rows>)`; never print raw rows beyond the project's `data_policy`. Under `redacted`,
-   a column known only as `col_<hash>` is read with `dsa_kernel.col(df, name)`.
+1. **See only aggregates.** Read the data from `DSA_INPUTS["<name>"]` into a frame and see it only through `dsa_kernel.show`
+   in the analyst rules' two shapes: aggregates as a table whose every row has an integer column `n`, with no `n=` argument (a
+   group under the small-cell limit shows as `<` and the limit); to show `chart_data` (step 2), pass
+   `chart_data.rename(columns={"n_rows": "n"})`. Never print raw rows beyond the project's `data_policy`. Under
+   `redacted`, a column known only as `col_<hash>` is read with `dsa_kernel.col(df, name)`.
 2. **Aggregate to `chart_data.csv`.** One row per plotted mark, with the columns `key` (the period key or the category), `label`
    (human), `value` and `n_rows` (source rows in the mark). Aggregation is the param `agg` (sum, mean, median, count). A trend is
    grouped to `time_grain`; a comparison or composition to the category (with `agg` count and no `y_column`, the rows are

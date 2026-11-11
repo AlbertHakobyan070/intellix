@@ -463,10 +463,12 @@ def build_contract(*, plan: PlanRevision, step: Step, section: str | None, input
             lines.append(f'<data source="artifact:{item.name}" provenance="input" sha256="{item.sha256}">\n'
                          f"{item.preview}\n</data>")
         out.append("\n".join(lines))
+    collects = any(fnmatchcase(g.name, "sandbox.exec*") for g in step.tools)   # M3b Revision 2: the alias a collected file gets
     lines = ["# Required outputs"]
     for contract in step.outputs:
         lines.append(f"- {contract.name}: kind {contract.kind}" + (f", schema {contract.schema_id}" if contract.schema_id else "")
-                     + (", optional" if contract.optional else ""))
+                     + (", optional" if contract.optional else "")
+                     + (f"; submit as art://{plan.project}/{plan.run_id}/{step.id}/{contract.name}" if collects else ""))
     out.append("\n".join(lines) if step.outputs else "# Required outputs\n(none)")
     checks = [f"- {c.id}" for c in step.checks] + ([f"- critic: {step.critic.rubric}"] if step.critic is not None else [])
     if checks:

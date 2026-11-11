@@ -1148,6 +1148,38 @@ async def test_the_system_and_contract_messages_hold_only_what_the_step_key_cove
     assert build_contract(plan=rig.plan, step=step, section=cookbook.sections["work"], inputs=[], grounding=None) == contract
 
 
+def test_the_contract_message_names_the_submit_alias_only_for_a_step_that_collects() -> None:
+    """M3b Revision 2: a step granting sandbox.exec* is told the alias run_cell gives a collected file (sandbox_tools.run_cell:
+    art://{project}/{run}/{step}/{collect name}); any other step's contract message keeps its bytes."""
+    report = ArtifactContract(name="report", kind="report.md")
+    collecting = mk_step(outputs=(RESULT, report), tools=GRANTS + (ToolGrant(name="sandbox.exec", level="L1"),))
+    plan = plan_of(collecting)
+    text = build_contract(plan=plan, step=collecting, section=None, inputs=[], grounding=None)
+    assert f"- result: kind result.json; submit as art://{PROJECT}/{RUN}/{SID}/result\n" in text
+    assert f"- report: kind report.md; submit as art://{PROJECT}/{RUN}/{SID}/report" in text
+    assert build_contract(plan=plan, step=collecting, section=None, inputs=[], grounding=None) == text       # pure
+    plain = mk_step(outputs=(RESULT, report))
+    assert "submit as" not in build_contract(plan=plan_of(plain), step=plain, section=None, inputs=[], grounding=None)
+
+
+async def test_the_advertised_alias_is_no_output_until_this_attempt_writes_it(make):
+    """M3b Revision 2, red team: the contract line hands the model a predictable alias before anything exists; submit resolves it
+    only through this attempt's written map (the map a sandbox.exec collect fills; its alias is pinned in test_sandbox_tools)."""
+    alias = f"{STEP_REF}/result"
+    collecting = mk_step(tools=GRANTS + (ToolGrant(name="sandbox.exec", level="L1"),))
+    assert f"submit as {alias}\n" in build_contract(plan=plan_of(collecting), step=collecting, section=None, inputs=[],
+                                                     grounding=None)
+    early = {"type": "submit", "outputs": [{"name": "result", "ref": alias}]}
+    fake = Fake(early, early, early)
+    result = await make().go(fake)
+    assert result.status == "failed" and result.error.failure == "acceptance_failed"
+    reports = [m["content"] for m in fake.turn_calls[-1].messages
+               if m["role"] == "user" and m["content"].startswith("Submit rejected")]
+    assert reports and all("is not an artifact written by this attempt" in r for r in reports)
+    result = await make().go(Fake(write(), early))
+    assert result.status == "succeeded" and result.outputs[0].alias == alias
+
+
 async def test_grounding_is_one_durable_knowledge_call_and_its_text_is_data_never_a_claim_source(make):
     roles = dict(ENGINES.roles)
     from ds_agents.engines.schema import GroundingSpec

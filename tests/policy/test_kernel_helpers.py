@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +30,23 @@ def shown(monkeypatch):
 
 def limits(n=10, chars=64, rows=50):
     ksh.set_limits(small_cell_n=n, cell_chars=chars, max_rows=rows)
+
+
+def test_the_charters_show_shapes_display_and_run_1s_shapes_raise(shown):
+    """L-97: the analyst charter's two shapes are the ones show accepts; the six calls B9's second live run made all raise."""
+    limits()
+    df = pd.DataFrame({"arm": ["a"] * 40 + ["b"] * 15, "y": [float(i) for i in range(55)]})
+    charter = (ROOT / "src" / "ds_agents" / "agents" / "charters" / "analyst.md").read_text(encoding="utf-8")
+    example = re.search(r"`(dsa_kernel\.show\(df\.groupby.*?\))`", charter, re.S)
+    assert example, "the analyst charter lost its shape (b) example"
+    eval(" ".join(example.group(1).split()), {"dsa_kernel": dsa_kernel, "df": df})          # the charter's own text, evaluated
+    dsa_kernel.show({"estimate": 1.5, "ci_low": 0.2, "ci_high": 2.8}, n=55)
+    assert len(shown) == 2
+    for args, kwargs in [(([1, 2],), {"n": 100}), (("text",), {}), ((pd.DataFrame({"r": [1]}),), {"n": 200}),
+                         (({"a": 1.0},), {"n": 5}), ((1,), {}), ((1,), {"n": 3})]:
+        with pytest.raises(TypeError):
+            dsa_kernel.show(*args, **kwargs)
+    assert len(shown) == 2
 
 
 def test_set_limits_is_keyword_only():

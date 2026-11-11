@@ -371,6 +371,21 @@ def test_the_analyst_charter_is_general_and_the_hypothesis_rules_live_in_the_sta
         assert fact not in general, f"{fact} is a hypothesis-test rule: it belongs in analyst.statistics.md"
 
 
+def test_the_charter_says_how_a_cell_reads_its_inputs_writes_its_outputs_and_what_reaches_the_model() -> None:
+    """L-97: in B9's second live run the executor was never told DSA_INPUTS, DSA_OUT, the collect base or show's two shapes, and
+    searched the filesystem until its budget or the cell timeout ran out (M4b Revision 24)."""
+    general = CHARTER.read_text(encoding="utf-8")
+    for fact in ('DSA_INPUTS["<name>"]', "never search the filesystem", "PAR1", "`DSA_OUT`", "relative to `DSA_OUT`",
+                 "not importable", "collects nothing", "`ref=`", "integer column `n`", "no `n=` argument", "small-cell limit",
+                 "never an error"):
+        assert fact in general, fact
+    viz = (ROOT / "skills" / "viz.charts" / "SKILL.md").read_text(encoding="utf-8") + (
+        CHARTERS / "analyst.visualisation.md").read_text(encoding="utf-8")
+    for wrong in ("show(<aggregate frame>, n=", "print `df.shape`", "show(..., n=...)"):   # a table refuses n=; a tuple is none
+        assert wrong not in viz, wrong
+    assert "show(..., n=...)" not in general
+
+
 @pytest.mark.parametrize("fact", CHARTER_FACTS)
 def test_the_statistics_desk_and_charter_state(fact: str) -> None:
     assert fact in DESK.read_text(encoding="utf-8") + CHARTER.read_text(encoding="utf-8"), fact

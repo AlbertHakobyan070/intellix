@@ -2107,3 +2107,46 @@ any Docker call; any private `src` import outside this file.
   the field, both digests, both sizes and the first differing offset, never a value; a row that is not the expected shape is
   `unreplayable` naming step, attempt and call, never an exception; `--cells` sends cell code only to the sandboxd in
   `DSA_SANDBOXD_URL`, the one the live tools use, so a `local_only` project's code goes nowhere it has not already been.
+
+**Revision 24 (2026-11-11, the lead: B9's second live run; the executor is told how files move in the kernel; L-97).**
+Cause: with native carriage working (ADR-0014), both `stats.hypothesis_test` goldens run (trap15, trap20) failed in `analyze`.
+Nothing the executor saw named `DSA_INPUTS`, `DSA_OUT` or the collect base, so it searched the filesystem until the step's
+`llm_usd` cap (13 cells) or a 100 s cell timeout (a recursive glob of `/`); the charter's generic `show(..., n=...)` fits only a
+scalar or a mapping and gave no shape for a table, and under `redacted` the model sees no `print` output, error message or
+traceback, so it could not learn them. The review of the fix found that the statistics desk named pack functions the kernel cannot
+import (`cliffs_delta`, `two_proportions`, `two_sample.welch_t`) with no formula for three intervals.
+No frozen rule was broken: M4a §4.2 binds the globals and §11.1 below lists no I/O rule (a contract gap). Amended:
+- **§11.1 charter rules:** `agents/charters/analyst.md`'s first bullet becomes three: **Inputs** (`DSA_INPUTS["<name>"]`, a
+  `Path` with no extension; Parquet by its `PAR1` magic, else CSV; `.json` kinds by `json.load`; a `MethodChoice`'s `selected`
+  values are strings, `tie` and `chosen` are top level; never search the filesystem; skill-pack code is not importable, as
+  Revision 16 ruled), **Outputs** (write into `DSA_OUT`; collect in the same call with `name` the output's name, `kind` from
+  `# Required outputs`, `path` relative to `DSA_OUT`; a cell that raises collects nothing; submit a collected file by the alias
+  the contract message gives, M3b Revision 2, never the result's `ref=`), **What reaches you** (`show` output of the right shape
+  within a per-result limit, masked; `show` carries only statistics over its rows, never an error message, a `str`/`repr`, a
+  listing, one row's value, a minimum or maximum or text from the data; its two shapes, with the example
+  `show(df.groupby("arm")["y"].agg(n="size", mean="mean"), title="by arm")`; the group labels of an aggregate table are allowed).
+  No number of FILTER_V1 is restated.
+- **Statistics desk formulas:** `analyst.statistics.md` states `brunner_munzel_ci_for_delta` (placements, scipy's statistic and
+  df, the interval of p mapped to delta = 2p - 1), Mee's `score_interval_uncorrected` (restricted MLE by bounded 1-D maximisation,
+  ends by `brentq`) and Bonett's `hedges_g_star_s` interval (exact J at the Welch df), each checked numerically by the lead against
+  the reference (40 of 40 each: Brunner-Munzel's statistic equals scipy's and its interval excludes 0 exactly when p < 0.05; Mee
+  within 1.5e-8 of `two_sample.score_interval_mee`; Bonett within 2e-13 of `two_sample.welch_t`). The desk is not in the plan pins.
+- **Cookbooks:** `stats.hypothesis_test` 1.8.2 and `viz.chart` 1.0.8 point their `show` sentence at the charter's two shapes
+  (their `show(..., n=...)` is wrong for a table and reached the model verbatim in `# Procedure`); plan digests change.
+- **viz.charts 1.0.5:** §2 step 1 reads the frame from `DSA_INPUTS` and shows aggregates as a table with an integer `n` per row
+  and no `n=` (1.0.4's `show(<aggregate frame>, n=<rows>)` always raised); the size show is not mandated, since several viz
+  goldens have fewer rows than the small-cell limit; `chart_data` is shown with `n_rows` renamed to `n`. `analyst.visualisation.md`
+  line 10 likewise. The pack digest, so a viz.chart plan digest, changes; compilation stays deterministic.
+- **Tests:** the charter's facts and the absence of the wrong show calls (`tests/test_cookbook_content.py`); the charter's own
+  example text, evaluated, and both shapes display while run 1's six calls raise (`tests/policy/test_kernel_helpers.py`); the alias
+  line, and a red-team case that the advertised alias is refused until this attempt writes it (`tests/engine/test_runtime.py`;
+  `run_cell`'s alias is pinned in `tests/tools/test_sandbox_tools.py`).
+- **Deploy rule:** charter and contract bytes enter the journaled request of every executor turn, so a re-driven turn diverges
+  loudly (never re-issued or re-charged). Deploy on a drained stack: no run with an open executor attempt (one waiting on
+  `ask_owner` included) and no locked, unstarted viz.chart plan; such runs are restarted as new runs. `dsa replay --audit` of
+  executor runs recorded before this revision reports request divergence, as expected while system-message pinning is M5's.
+- **Deferred (named):** the kernel's PII mask also masks a builtin `ename`, so M4a §6.3's repair from the ename fails whenever
+  presidio tags the name (all 16 errors of B9's run 1 arrived as `<ORGANIZATION>`) (B-67; a change to masking: an M4a §4.3
+  revision reviewed by the security auditor, with a red-team test that a user-defined class named like a builtin still masks its
+  `evalue`); a `.tsv` or `.xlsx` upload is a `dataset.tabular` staged with its own bytes, which the charter's Parquet-else-CSV rule
+  and `dsa_kernel.profile` both misread (B-68); the `artifact.write` sentence of the protocol texts (M3b Revision 2).
