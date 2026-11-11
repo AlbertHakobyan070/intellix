@@ -1,6 +1,6 @@
 ---
 id: viz.chart
-version: 1.0.7
+version: 1.0.8
 title: Chart — a question goes to a chart type through a table; an accessible, annotated figure with the data behind it
 area: viz
 status: stable
@@ -99,6 +99,7 @@ knowledge:
 goldens: [goldens/trend_dst_offsets.yaml, goldens/sales_by_month_known.yaml, goldens/month_labels_alphabetical.yaml, goldens/missing_month_gap.yaml, goldens/pie_15_categories.yaml, goldens/bars_wide_range.yaml, goldens/trend_pie_request.yaml, goldens/distribution_zero_inflated.yaml, goldens/comparison_high_cardinality.yaml, goldens/trailing_month_missing.yaml, goldens/trailing_month_missing_names.yaml, goldens/missing_month_zero_sum.yaml, goldens/composition_count_rows.yaml, goldens/composition_by_mean.yaml, goldens/pie_four_slices.yaml, goldens/pie_declared_3_has_8.yaml, goldens/distribution_strip_small.yaml, goldens/distribution_mostly_missing_x.yaml, goldens/relationship_scatter.yaml, goldens/relationship_hexbin_large.yaml, goldens/comparison_mean_35_not_shown.yaml, goldens/comparison_integer_keys_missing.yaml, goldens/comparison_missing_x_excluded.yaml, goldens/month_names_repeat_across_years.yaml, goldens/trend_week_grain.yaml, goldens/trend_quarter_grain.yaml, goldens/trend_partial_last_month.yaml, goldens/relationship_outliers_dropped.yaml, goldens/comparison_mean_small_groups.yaml, goldens/distribution_two_bins_trap.yaml]
 changelog:
   - {version: 1.0.7, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
+  - {version: 1.0.8, date: 2026-11-11, note: "B9 live, second run (L-97): the plot procedure's show sentence points at the analyst rules' two shapes (an aggregate table carries an integer n per row and takes no n=; the old generic call always raised for a table); viz.charts 1.0.5 says the same"}
   - {version: 1.0.6, date: 2026-11-10, note: "M4b Revision 16: the plot step grants sandbox.exec (the registered tool; sandbox.exec.py was refused not_granted); skill-pack code is not importable in the kernel until M5-2k, so the charter, SKILL and cookbook state the partial-period, histogram-edge and hexbin rules in words for numpy and pandas and name viz_checks as the reference the M5 check applies to chart_data; a trailing hour-only offset (+03) and a lower-case z are dropped; golden trend_dst_offsets runs Feb 15 to Apr 15"}
   - {version: 1.0.5, date: 2026-11-10, note: "round 2: viz.partial_periods_marked and viz.chart_data_matches_source read local wall-clock dates (an offset, Z or mixed, is dropped), golden trend_dst_offsets; a hexbin without the per-cell limitation bullet fails viz.limitations_present; the smallest-group match ignores thousands separators and no longer matches the prefix of a longer number"}
   - {version: 1.0.4, date: 2026-11-10, note: "review round 4: hexbin counts must be whole, non-negative and readable and the pass message says per-cell counts are not recounted; the hexbin limitations bullet is in the SKILL procedure; partial_periods limitations widened (a one-week series) and mixed UTC offsets declared a limitation; analyst.visualisation charter with the chart rules"}
@@ -147,7 +148,7 @@ validated plan (the question kind is an enum, so the `default` row is never reac
 ### `plot`
 
 One executor, one kernel. Follow `skills/viz.charts/SKILL.md` section 2 exactly: read only aggregates
-through `dsa_kernel.show(..., n=...)`, and under a `redacted` data policy read columns with `dsa_kernel.col(df, name)`;
+through `dsa_kernel.show` in the analyst rules' two shapes, and under a `redacted` data policy read columns with `dsa_kernel.col(df, name)`;
 aggregate by `agg` to `chart_data.csv`; draw with matplotlib in the Okabe-Ito palette from `chart_data.csv` only; save
 `figure.png`; write `result.json` (the keys in the SKILL) and `report.md` from
 `skills/viz.charts/templates/`. Every number in `report.md` is copied from cell output. When `requested_chart` differs from
