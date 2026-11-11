@@ -86,7 +86,7 @@ if TYPE_CHECKING:
     from ds_agents.plan.policy import PolicyContext
 
 __all__ = ["HostNoticeHeartbeater", "OrchestratorConfig", "OrchestratorConfigError", "OrchestratorExit", "probe_all",
-           "production_deps", "serve"]
+           "production_deps", "serve", "t1_support"]
 
 log = logging.getLogger("ds_agents.engine")
 
@@ -297,17 +297,23 @@ def _policy_context() -> PolicyContext:
     return PolicyContext(**fields)
 
 
-async def _t1_support(pool: AsyncConnectionPool, catalogue: Catalogue) -> T1Support:
+def t1_support(catalogue: Catalogue, *, params_timeout_s: int | None = None, none_timeout_s: int | None = None) -> T1Support:
+    """The T1 wiring (no database): production and ``dsa replay --audit`` both build it here. A ``None`` timeout leaves the
+    field's default, the seeded value."""
     from ds_agents.agents.intake import T1Support
 
+    more: dict[str, int] = {}
+    if params_timeout_s is not None:
+        more["params_timeout_s"] = params_timeout_s
+    if none_timeout_s is not None:
+        more["none_timeout_s"] = none_timeout_s
+    return T1Support(catalogue=catalogue, policy=_policy_context(), images=_current_images, **more)
+
+
+async def _t1_support(pool: AsyncConnectionPool, catalogue: Catalogue) -> T1Support:
     asked = await _setting_int(pool, "questions.timeout_s")
     none = await _setting_int(pool, "t1.none_timeout_s")
-    more: dict[str, int] = {}                                    # a missing setting leaves the field's default, the seeded value
-    if asked is not None:
-        more["params_timeout_s"] = asked
-    if none is not None:
-        more["none_timeout_s"] = none
-    return T1Support(catalogue=catalogue, policy=_policy_context(), images=_current_images, **more)
+    return t1_support(catalogue, params_timeout_s=asked, none_timeout_s=none)
 
 
 async def _default_program(pool: AsyncConnectionPool, blobs: BlobStore | None = None) -> RunProgram:

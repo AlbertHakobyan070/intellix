@@ -73,7 +73,24 @@ def _default_program(deps):
     from ds_agents.agents.intake import IntakeProgram
     from ds_agents.engine.plan_program import PlanProgram
 
-    return PlanProgram(deps, intake=IntakeProgram(acomplete=deps.acomplete))
+    return PlanProgram(deps, intake=IntakeProgram(acomplete=deps.acomplete, t1=_t1_support(deps)))
+
+
+def _t1_support(deps):
+    """The T1 wiring production records with (``orchestrator._default_program``): without it the intake classify request lacks the
+    catalogue block and no recorded run replays. The question timeouts are left at their defaults: a replay serves recorded
+    answers and never compares a batch's timeout."""
+    from ds_agents.engine import orchestrator
+    from ds_agents.engines import registry
+
+    try:
+        registry.current_config()
+    except registry.EngineConfigError:
+        try:
+            registry.load_config_sync()                          # the audit runs outside the worker: the policy needs the config
+        except registry.EngineConfigError as error:
+            raise AuditSetupError(f"the engines config cannot be loaded: {error}") from error
+    return orchestrator.t1_support(deps.catalogue)
 
 
 def _cas(cas_dir: str | None):
@@ -97,7 +114,7 @@ def _cas(cas_dir: str | None):
 
 
 async def _audit(run_id: str, program_spec: str | None = None, cas_dir: str | None = None) -> Audit:
-    from ds_agents.engine.runtime import RuntimeDeps
+    from ds_agents.engine import orchestrator
     from ds_agents.plan.catalogue import load_catalogue
 
     provider_calls = 0
@@ -112,7 +129,8 @@ async def _audit(run_id: str, program_spec: str | None = None, cas_dir: str | No
         provider_calls += 1
         raise RuntimeError("a replay issues no provider call")
 
-    deps = RuntimeDeps(catalogue=load_catalogue(paths().cookbooks.parent), acomplete=counted)
+    # the production deps (the real egress filter, the tools registered): a replay builds the run's history (M4b section 11)
+    deps = orchestrator.production_deps(catalogue=load_catalogue(paths().cookbooks.parent), acomplete=counted)
     # the facade is counted too, so a program that builds its own client instead of using `deps` is still caught
     with ExitStack() as stack:
         stack.enter_context(mock.patch("ds_agents.llm.acomplete", counted))

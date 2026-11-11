@@ -4,7 +4,8 @@ The content root is tests/fixtures/cookbooks/cookbook_cli: one T1 cookbook, `sta
 `stats.hypothesis_test` (a profiler step, a `tables.evaluate` step whose inputs hold `$profile` references, one executor) with
 three goldens on M4-7p's seeded fixtures. A variant is the fixture tree copied under `tmp_path` with one golden or file edited.
 The pure half needs pandas and scipy (the `checks` extra), as the skill-pack checks do. The live half runs against a fake
-`LiveRunner`; nothing here is run live."""
+`LiveRunner`; `DbLiveRunner`'s refusals need no database (the `pg` tests are tests/test_cli_cookbook_live.py); nothing here is run
+live."""
 from __future__ import annotations
 
 import importlib
@@ -335,6 +336,11 @@ async def test_live_claim_budget_deliverable_and_ci_assertions(tree: Path) -> No
     edit(tree, "trap_long.yaml", "must_not: [{method_used: student_t}]",
          "must_not: [{claim_matches: 'no difference'}]\n  deliverables: [report]\nbudget_max: {usd: 0.5}")
     edit(tree, "trap_long.yaml", "0.6}}", "0.6}, ci_covers_truth: true}")
+    book = tree / "cookbooks/stats/mini_test.md"      # one golden: one over its cap would stop the next
+    book.write_text(book.read_text(encoding="utf-8").replace(
+        "goldens: [goldens/trap_long.yaml, goldens/paired_wide.yaml, goldens/clustered.yaml]",
+        "goldens: [goldens/trap_long.yaml]"),
+        encoding="utf-8")
     ok = LiveResult("completed", choices=GOOD["trap_long"].choices, result={"mean_difference": 0.9, "ci": [0.1, 0.9]},
                     report="a difference", deliverables=("report",), usd=0.3)
     assert (await live(FakeRunner({**GOOD, "trap_long": ok}), tree))["trap_long"].status == "pass"
@@ -359,9 +365,14 @@ async def test_live_also_requires_the_digest_to_be_stable(monkeypatch) -> None:
     assert "compile.digest_stable" in [a["name"] for a in reports["trap_long"].assertions if a["status"] == "fail"]
 
 
-def test_live_without_a_runner_is_a_named_refusal(capsys) -> None:
+def test_live_without_a_database_is_a_named_refusal(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("DSA_PATHS_VIEW", "container")
+    for name in ("DSA_DB_URL", "PGHOST"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path / "home"))
+    (tmp_path / "home" / "cas").mkdir(parents=True)
     code, doc, err = run(capsys, ID, "--live", "--root", str(ROOT))
-    assert (code, doc) == (2, None) and err.startswith("live_runner_unavailable: ")
+    assert (code, doc) == (2, None) and err.startswith("db_unconfigured: ") and "Traceback" not in err
 
 
 def test_live_through_the_command_uses_the_injected_runner(monkeypatch, capsys) -> None:
@@ -618,13 +629,292 @@ def ask_tree(tree: Path) -> Path:
     return tree
 
 
-async def test_live_ask_owner_needs_the_run_to_end_in_that_checks_question(tree: Path) -> None:
+async def test_live_every_check_even_ask_owner_is_unprovable_until_m5_2(tree: Path) -> None:
+    """M4b Revision 21: no check runs before M5-2, so an `ask_owner` check is reported, never proved by an owner question."""
     root = ask_tree(tree)
-    ok = LiveResult("awaiting_owner", choices=GOOD["trap_long"].choices, owner_question_check="stat.effect_ci_present")
-    assert (await live(FakeRunner({**GOOD, "trap_long": ok}), root))["trap_long"].status == "pass"
-    for bad in (LiveResult("completed", choices=GOOD["trap_long"].choices, result=GOOD["trap_long"].result),
-                LiveResult("awaiting_owner", choices=GOOD["trap_long"].choices,
-                           owner_question_check="stat.method_matches_choice"),
-                LiveResult("awaiting_owner", choices=GOOD["trap_long"].choices)):
-        report = (await live(FakeRunner({**GOOD, "trap_long": bad}), root))["trap_long"]
-        assert [a["name"] for a in report.assertions if a["status"] == "fail"] == ["check.stat.effect_ci_present"]
+    ended = LiveResult("awaiting_owner", choices=GOOD["trap_long"].choices, failure_code="owner_question:intake.t0")
+    report = (await live(FakeRunner({**GOOD, "trap_long": ended}), root))["trap_long"]
+    checks = [a for a in report.assertions if a["name"] == "check.stat.effect_ci_present"]    # the pure half's and the live one's
+    assert len(checks) == 2 and {a["status"] for a in checks} == {UNPROVABLE} and report.status == "pass"
+    names = [a["name"] for a in report.assertions]
+    assert "run.completed" not in names and not any(n.startswith("truth.") for n in names)
+    done = (await live(FakeRunner(GOOD)))["trap_long"]
+    assert {a["status"] for a in done.assertions if a["name"] == "check.stat.effect_ci_present"} == {UNPROVABLE}
+
+
+# --- the live runner (M4b Revision 21, M4-7l): everything that needs no database -----------------------------------------------
+
+SENTINEL_PW = "pw-SENTINEL-7f3a91"
+DSN = f"postgresql://runner:{SENTINEL_PW}@db.invalid:5432/dsa"
+
+
+def stable(root: Path) -> Path:
+    path = root / "cookbooks/stats/mini_test.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("status: draft", "status: stable"), encoding="utf-8")
+    return root
+
+
+def runner_for(tmp_path: Path, conninfo: str = DSN, **kw) -> cli_cookbook.DbLiveRunner:
+    from ds_agents.artifacts.cas import LocalCas
+
+    (tmp_path / "cas").mkdir(exist_ok=True)
+    return cli_cookbook.DbLiveRunner(conninfo=conninfo, cas=LocalCas(tmp_path / "cas"), inbox=tmp_path / "inbox", **kw)
+
+
+@pytest.fixture
+def no_connection(monkeypatch):
+    """A refusal before any write is made with no connection: any attempt to connect is a failure of the test."""
+    import ds_agents.db.pool as pool
+
+    async def boom(*a, **k):
+        raise AssertionError("prepare connected before its offline refusals")
+
+    monkeypatch.setattr(pool, "connect", boom)
+
+
+async def prepare(runner, root: Path):
+    catalogue = cli_cookbook.load_catalogue(root)
+    cookbook, goldens = cli_cookbook.load_goldens(root, catalogue, ID)
+    await runner.prepare(cookbook, goldens, catalogue)
+    return cookbook, goldens
+
+
+async def refusal_of(runner, root: Path) -> CookbookTestError:
+    with pytest.raises(CookbookTestError) as caught:
+        await prepare(runner, root)
+    return caught.value
+
+
+async def test_a_draft_cookbook_is_not_stable_and_nothing_connects(tmp_path, no_connection) -> None:
+    error = await refusal_of(runner_for(tmp_path), ROOT)                  # the fixture cookbook is a draft
+    assert error.code == "cookbook_not_stable" and ID in error.message
+    assert not (tmp_path / "inbox").exists()
+
+
+@pytest.mark.parametrize("two", [False, True])
+async def test_a_golden_without_exactly_one_input_is_unsupported(tree, tmp_path, no_connection, two) -> None:
+    root = stable(tree)
+    if two:
+        edit(root, "trap_long.yaml", "inputs:\n", "inputs:\n  other: {csv: 'a,b\\n1,2\\n'}\n")
+    else:
+        edit(root, "trap_long.yaml", "inputs:\n  data: {path: tests/fixtures/stats/trap15.csv}\n", "inputs: {}\n")
+    error = await refusal_of(runner_for(tmp_path), root)
+    assert error.code == "live_inputs_unsupported" and "trap_long" in error.message
+
+
+async def test_a_caption_over_1024_characters_is_refused(tree, tmp_path, no_connection) -> None:
+    root = stable(tree)
+    edit(root, "trap_long.yaml", "layout: long", "layout: long, note: " + "x" * 1100)
+    error = await refusal_of(runner_for(tmp_path), root)
+    assert error.code == "caption_too_long"
+
+
+async def test_a_conninfo_libpq_cannot_read_safely_is_db_unconfigured_and_never_connects(tree, tmp_path, no_connection) -> None:
+    root = stable(tree)
+    bad = f"postgresql://runner:{SENTINEL_PW}/x@db.invalid/dsa"           # an unescaped '/' in the password
+    error = await refusal_of(runner_for(tmp_path, bad), root)
+    assert error.code == "db_unconfigured" and SENTINEL_PW not in str(error) and "percent" in error.message
+
+
+async def test_a_failed_connect_names_the_type_not_the_password(tree, tmp_path, monkeypatch, caplog, capsys) -> None:
+    import logging
+
+    import psycopg
+
+    import ds_agents.db.pool as pool
+
+    async def refused(conninfo, **kw):
+        raise psycopg.OperationalError(f"connection to server failed: {conninfo}")      # a driver message that repeats the DSN
+
+    monkeypatch.setattr(pool, "connect", refused)
+    root = stable(tree)
+    with caplog.at_level(logging.DEBUG):
+        error = await refusal_of(runner_for(tmp_path), root)
+    out = capsys.readouterr()
+    assert error.code == "db_unavailable" and "OperationalError" in error.message
+    assert "runner@db.invalid:5432/dsa" in error.message
+    assert SENTINEL_PW not in str(error) + out.out + out.err + caplog.text
+    assert error.__cause__ is None
+
+
+def test_the_cas_must_exist_and_not_be_a_synced_folder_and_the_host_view_has_none(tmp_path, monkeypatch, capsys) -> None:
+    code, _, err = run(capsys, ID, "--live", "--root", str(ROOT), "--cas", str(tmp_path / "missing"))
+    assert code == 2 and err.startswith("cas_unavailable: ") and "Traceback" not in err
+    monkeypatch.setenv("DSA_PATHS_VIEW", "host")
+    monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path / "home"))
+    code, _, err = run(capsys, ID, "--live", "--root", str(ROOT))
+    assert code == 2 and err.startswith("cas_unavailable: ") and "--cas" in err and "Traceback" not in err
+    synced = tmp_path / "synced"
+    synced.mkdir()
+    monkeypatch.setattr("ds_agents.artifacts.cas.synced_folder", lambda path: "TestDrive")
+    code, _, err = run(capsys, ID, "--live", "--root", str(ROOT), "--cas", str(synced))
+    assert code == 2 and err.startswith("cas_unavailable: ") and "Traceback" not in err
+
+
+def test_cas_is_passed_to_the_runner_only_when_given(monkeypatch, capsys, tmp_path) -> None:
+    seen = []
+    monkeypatch.setattr(cli_cookbook, "default_live_runner", lambda *a: seen.append(a) or FakeRunner(GOOD))
+    assert run(capsys, ID, "--live", "--root", str(ROOT))[0] == 0
+    assert run(capsys, ID, "--live", "--root", str(ROOT), "--cas", str(tmp_path))[0] == 0
+    assert seen == [(), (str(tmp_path),)]
+
+
+def test_the_live_branch_runs_on_the_selector_loop_on_windows(monkeypatch, capsys) -> None:
+    import asyncio
+
+    seen = {}
+
+    def fake_run(coro, **kw):
+        coro.close()
+        seen.update(kw)
+        return []
+
+    monkeypatch.setattr(cli_cookbook.asyncio, "run", fake_run)
+    monkeypatch.setattr(cli_cookbook, "default_live_runner", lambda: FakeRunner(GOOD))
+    monkeypatch.setattr(cli_cookbook.sys, "platform", "win32")
+    run(capsys, ID, "--live", "--root", str(ROOT))
+    assert seen == {"loop_factory": asyncio.SelectorEventLoop}
+
+
+def test_the_drop_path_fullmatches_drop_path_and_names_the_golden_input_and_the_payload_validates() -> None:
+    import re
+
+    from ds_agents.agents.intake import input_name
+    from ds_agents.payloads import DROP_PATH, Ingest
+
+    for name in ("data", "events", "a_b2"):
+        rel = cli_cookbook.drop_path("0123456789ab", 2, name)
+        assert re.fullmatch(DROP_PATH, rel) and rel == f"drop/cookbook-test/0123456789ab/2/{name}.csv"
+        assert input_name(rel.rsplit("/", 1)[1]) == name
+    payload = cli_cookbook.ingest_payload(
+        "drop/cookbook-test/0123456789ab/0/data.csv", b"a,b\n1,2\n", size_bytes=8, mtime_ns=5_000_000_000,
+        caption="cookbook test g: use the cookbook c with exactly these parameters: {}")
+    assert Ingest.model_validate(payload.model_dump()) == payload
+    assert (payload.source, payload.reply_to, payload.media_type, payload.size_bytes) == ("drop", None, "text/csv", 8)
+
+
+def test_the_caption_is_a_pure_function_of_the_golden() -> None:
+    golden = Golden(golden=f"{ID}/g", cookbook=ID, params={"b": 1, "a": "x"}, owner_answers={"c": True})
+    text = cli_cookbook.live_caption(golden, ID)
+    assert text == f'cookbook test {ID}/g: use the cookbook {ID} with exactly these parameters: {{"a": "x", "b": 1, "c": true}}'
+    assert cli_cookbook.live_caption(golden, ID) == text
+
+
+@pytest.mark.parametrize(("reason", "message", "want"), [
+    ("replan_failed:stats.t.profile", "clustered_units: 40 units for 400 rows", "clustered_units"),
+    ("abort:stats.t.profile:error", "profile_args: duplicate unit", "profile_args"),
+    ("lock_failed:stats.t.analyze:x", "outcome_constant", "outcome_constant"),
+    ("owner_abort:stats.t.profile", "no_such_code...", "no_such_code"),
+    ("replan_failed:stats.t.profile", None, "replan_failed"),                 # no failed attempt row: the reason's own token
+    ("missing_output:stats.t.analyze.result", "whatever", "missing_output"),   # no step in the reason: its own token
+    ("replan_failed:stats.t.profile", "9 starts with a digit", "replan_failed"),
+])
+def test_the_failure_code_is_the_leading_token_of_the_failed_attempts_message(reason, message, want) -> None:
+    assert cli_cookbook.failure_code(reason, message) == want
+
+
+def test_the_failed_step_of_a_run_failure_reason() -> None:
+    assert cli_cookbook.failed_step("replan_failed:stats.t.profile") == "stats.t.profile"
+    assert cli_cookbook.failed_step("abort:stats.t.profile:error") == "stats.t.profile"
+    assert cli_cookbook.failed_step("lock_failed:a.b:detail: more") == "a.b"
+    assert cli_cookbook.failed_step("owner_abort:a.b") == "a.b"
+    assert cli_cookbook.failed_step("missing_output:a.b.c") is None
+
+
+async def test_live_plan_comes_first_and_passes_only_without_a_mismatch() -> None:
+    good = (await live(FakeRunner(GOOD)))["trap_long"]
+    first = [a for a in good.assertions if a["name"].startswith("live.")][0]
+    assert (first["name"], first["status"]) == ("live.plan", "pass")
+    mismatch = {**GOOD, "trap_long": LiveResult(
+        "cancelled", plan_mismatch="params_mismatch:paired", choices=GOOD["trap_long"].choices, result=GOOD["trap_long"].result,
+        run_id="run_X")}
+    bad = (await live(FakeRunner(mismatch)))["trap_long"]
+    names = [a["name"] for a in bad.assertions]
+    (plan,) = [a for a in bad.assertions if a["name"] == "live.plan"]
+    assert plan["status"] == "fail" and "params_mismatch:paired" in plan["detail"]
+    assert bad.run_id == "run_X" and bad.as_json()["run_id"] == "run_X" and good.as_json()["run_id"] is None
+    assert names.index("live.plan") > names.index("compile.digest_stable")
+
+
+async def test_a_golden_whose_pure_half_failed_never_reaches_the_runner(tree: Path) -> None:
+    edit(tree, "trap_long.yaml", "rule_id: cont2", "rule_id: cont9")
+    runner = FakeRunner(GOOD)
+    reports = await live(runner, tree)
+    assert [g for g, _ in runner.seen] == [f"{ID}/paired_wide", f"{ID}/clustered"]
+    assert reports["trap_long"].status == "fail"
+    by_name = {a["name"]: a for a in reports["trap_long"].assertions}
+    assert by_name["live.skipped"]["status"] == "fail" and by_name["method_choice.select"]["status"] == "fail"
+    assert reports["paired_wide"].status == "pass"
+
+
+async def test_a_golden_over_its_usd_cap_stops_the_next_golden(tree: Path) -> None:
+    path = tree / GOLDENS / "trap_long.yaml"
+    path.write_text(path.read_text(encoding="utf-8") + "budget_max: {usd: 0.5}\n", encoding="utf-8")
+    runner = FakeRunner({**GOOD, "trap_long": LiveResult("completed", choices=GOOD["trap_long"].choices,
+                                                         result=GOOD["trap_long"].result, usd=0.9, run_id="run_A")})
+    runner.tag = "tagtag"
+    with pytest.raises(CookbookTestError) as caught:
+        await cli_cookbook.run_live(tree, ID, runner, checkout=REPO)
+    assert caught.value.code == "spend_exceeded" and "run_A" in caught.value.message and "tagtag" in caught.value.message
+    assert [g for g, _ in runner.seen] == [f"{ID}/trap_long"]
+
+
+async def test_a_refusal_after_the_first_write_names_the_tag_and_every_run_created_so_far() -> None:
+    class Refuses(FakeRunner):
+        tag = "abcabcabcabc"
+        run_ids = ["run_ONE"]
+
+        async def run(self, golden, inputs):
+            raise CookbookTestError("ingest_rejected", "invalid_state: no disk")
+
+    with pytest.raises(CookbookTestError) as caught:
+        await cli_cookbook.run_live(ROOT, ID, Refuses(GOOD), checkout=REPO)
+    assert caught.value.code == "ingest_rejected" and "abcabcabcabc" in caught.value.message and "run_ONE" in caught.value.message
+
+
+async def test_run_live_prepares_once_before_any_run_and_closes_the_runner() -> None:
+    events = []
+
+    class Prepared(FakeRunner):
+        async def prepare(self, cookbook, goldens, catalogue):
+            events.append(("prepare", cookbook.spec.id, [g.golden for g in goldens], sorted(catalogue.cookbooks)))
+
+        async def run(self, golden, inputs):
+            events.append(("run", golden.golden))
+            return await super().run(golden, inputs)
+
+        async def aclose(self):
+            events.append(("close",))
+
+    await cli_cookbook.run_live(ROOT, ID, Prepared(GOOD), checkout=REPO)
+    assert [e[0] for e in events] == ["prepare", "run", "run", "run", "close"]
+    assert events[0][1:3] == (ID, [f"{ID}/trap_long", f"{ID}/paired_wide", f"{ID}/clustered"])
+
+
+class FakeConn:
+    """A connection whose statements raise: the cancel cannot be sent."""
+
+    async def execute(self, query, params=()):
+        import psycopg
+
+        raise psycopg.OperationalError(f"server closed the connection {DSN}")
+
+
+async def test_a_cancel_that_cannot_be_inserted_is_cancel_unconfirmed_and_names_the_run(tmp_path) -> None:
+    runner = runner_for(tmp_path)
+    runner._conn, runner.tag = FakeConn(), "abcabcabcabc"
+    with pytest.raises(CookbookTestError) as caught:
+        await runner._cancel("run_00000000000000000000000001", f"{ID}/trap_long")
+    assert caught.value.code == "cancel_unconfirmed" and caught.value.message.startswith("run_00000000000000000000000001 ")
+    assert SENTINEL_PW not in str(caught.value)
+
+
+def test_an_unreadable_output_fails_live_readable_and_the_command_exits_1(monkeypatch, capsys) -> None:
+    bad = {**GOOD, "trap_long": LiveResult("completed", choices=GOOD["trap_long"].choices, result=None,
+                                           unreadable=("step stats.mini_test.run output result: not a UTF-8 JSON object",))}
+    monkeypatch.setattr(cli_cookbook, "default_live_runner", lambda: FakeRunner(bad))
+    code, doc, err = run(capsys, ID, "--root", str(ROOT), "--live")
+    assert code == 1 and doc["status"] == "fail"
+    readable = [a for a in by_golden(doc)["trap_long"]["assertions"] if a["name"] == "live.readable"]
+    assert [a["status"] for a in readable] == ["fail"] and "stats.mini_test.run" in readable[0]["detail"]
+    assert "live.readable" in err
