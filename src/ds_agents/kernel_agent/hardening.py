@@ -3,7 +3,8 @@
 Contract:
 - The agent is PID 1 of its container. ``startup`` (before the server binds) sets every catchable signal except ``SIGCHLD``
   to ``SIG_IGN`` (a namespace member can deliver to PID 1 only the signals it handles; CPython handles ``SIGINT`` from
-  start-up), installs a ``SIGCHLD`` handler that only wakes a reaper thread, calls ``prctl(PR_SET_DUMPABLE, 0)`` and starts
+  start-up), installs a ``SIGCHLD`` handler that only wakes a reaper thread (through ``signal.set_wakeup_fd``; the Python
+  handler takes no lock, L-94), calls ``prctl(PR_SET_DUMPABLE, 0)`` and starts
   the reaper (``waitpid(-1, WNOHANG)``).
 - ``purge`` runs before a session starts and after one ends: ``kill(-1, SIGKILL)`` (every process the agent may signal but
   itself), reap until ``/proc`` lists no process but the agent's own, then remove every entry under ``/tmp`` and recreate
@@ -14,10 +15,13 @@ Contract:
 """
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
+import select
 import shutil
 import signal
+import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -141,17 +145,27 @@ def reset_signals(signal_mod: Any = signal) -> list[int]:
     return _set_all(signal_mod, signal_mod.SIG_DFL, {signal_mod.SIGKILL, signal_mod.SIGSTOP})
 
 
+def _no_op(signum: int, frame: Any) -> None:
+    """The Python-level ``SIGCHLD`` handler. It must take no lock: a second signal can land inside it (L-94)."""
+
+
 class Reaper:
-    """``SIGCHLD`` sets an event; one thread does the ``waitpid(-1, WNOHANG)`` loop, so a flood of signals costs nothing."""
+    """``SIGCHLD`` wakes one thread through ``signal.set_wakeup_fd``: the C-level handler writes a byte to a non-blocking socket,
+    with no Python lock, and the Python handler does nothing. That thread does the ``waitpid(-1, WNOHANG)`` loop, so a flood of
+    signals costs nothing. (An ``Event.set`` in the handler deadlocked PID 1's main thread under a ``SIGCHLD`` flood, L-94.) A
+    socket pair, not a pipe, because ``select`` and ``set_wakeup_fd`` take only sockets on the Windows host the tests run on."""
 
     def __init__(self, ops: HostOps, *, signal_mod: Any = signal, poll_s: float = 1.0) -> None:
         self.ops, self.signal_mod, self.poll_s = ops, signal_mod, poll_s
-        self.wake = threading.Event()
+        self._r, self._w = socket.socketpair()
+        self._r.setblocking(False)
+        self._w.setblocking(False)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def install(self) -> None:
-        self.signal_mod.signal(self.signal_mod.SIGCHLD, lambda signum, frame: self.wake.set())
+        self.signal_mod.signal(self.signal_mod.SIGCHLD, _no_op)
+        self.signal_mod.set_wakeup_fd(self._w.fileno(), warn_on_full_buffer=False)   # a full buffer drops the byte, not the wake
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="reaper", daemon=True)
@@ -159,14 +173,17 @@ class Reaper:
 
     def stop(self) -> None:
         self._stop.set()
-        self.wake.set()
+        with contextlib.suppress(BlockingIOError):
+            self._w.send(b"\0")
         if self._thread is not None:
             self._thread.join(5)
 
     def _loop(self) -> None:
         while not self._stop.is_set():
-            self.wake.wait(self.poll_s)         # the timeout also covers a child that exited before the handler was installed
-            self.wake.clear()
+            select.select([self._r], [], [], self.poll_s)   # the timeout also covers a child that exited before install
+            with contextlib.suppress(BlockingIOError):
+                while self._r.recv(4096):
+                    pass
             self.ops.reap()
 
 

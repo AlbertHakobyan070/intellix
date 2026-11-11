@@ -10,6 +10,7 @@ import threading
 
 import pytest
 
+from ds_agents.kernel_agent import hardening
 from ds_agents.kernel_agent.hardening import (
     HostOps,
     PurgeError,
@@ -42,6 +43,10 @@ class FakeSignal:
 
     def getsignal(self, sig):
         return self.table.get(sig, self.SIG_DFL)
+
+    def set_wakeup_fd(self, fd, *, warn_on_full_buffer=True):
+        self.wakeup = (fd, warn_on_full_buffer)
+        return -1
 
 
 def test_every_catchable_signal_but_sigchld_is_ignored_and_only_sigchld_has_a_handler():
@@ -79,31 +84,72 @@ def test_a_reserved_realtime_signal_that_the_libc_refuses_is_tolerated_but_a_nor
         ignore_signals(sig)
 
 
-def test_the_sigchld_handler_only_wakes_the_reaper():
+def test_the_sigchld_wake_up_goes_through_set_wakeup_fd_and_the_python_handler_does_nothing():
+    # L-94: an Event.set in the handler deadlocked PID 1 under a SIGCHLD flood (a second signal inside the first handler).
     sig, world = FakeSignal(), World()
-    ops = RecordingOps(world)
-    reaper = Reaper(ops, signal_mod=sig)
+    reaper = Reaper(RecordingOps(world), signal_mod=sig)
     reaper.install()
+    fd, warn = sig.wakeup
+    assert fd == reaper._w.fileno() and warn is False and reaper._w.getblocking() is False
     handler = sig.table[sig.SIGCHLD]
+    assert handler is hardening._no_op
     before = list(world.events)
     for _ in range(1000):
-        handler(sig.SIGCHLD, None)
-    assert world.events == before                    # the handler itself reaps nothing
-    assert reaper.wake.is_set()
+        assert handler(sig.SIGCHLD, None) is None
+    assert world.events == before                    # the handler reaps nothing and takes no lock
+    reaper.stop()
 
 
-def test_the_reaper_thread_reaps_after_a_wake_up():
+def test_the_reaper_thread_reaps_after_a_byte_on_the_wakeup_socket():
     sig, world = FakeSignal(), World()
-    reaper = Reaper(RecordingOps(world), signal_mod=sig, poll_s=0.01)
+    reaper = Reaper(RecordingOps(world), signal_mod=sig, poll_s=30.0)    # the poll cannot be what reaps
     reaper.install()
     reaper.start()
-    sig.table[sig.SIGCHLD](sig.SIGCHLD, None)
+    reaper._w.send(b"\x11")                           # what the C-level handler writes for SIGCHLD
     for _ in range(200):
         if "reap" in world.events:
             break
         threading.Event().wait(0.01)
     reaper.stop()
     assert "reap" in world.events
+
+
+FLOOD = r"""
+import os, signal, sys, threading, time
+from ds_agents.kernel_agent.hardening import HostOps, Reaper, ignore_signals
+ignore_signals(signal)
+reaper = Reaper(HostOps(), poll_s=0.05)
+reaper.install()
+reaper.start()
+child = os.fork()
+if child == 0:
+    for _ in range(10000):
+        os.kill(os.getppid(), signal.SIGCHLD)
+    os._exit(0)
+deadline = time.monotonic() + 20
+while time.monotonic() < deadline:             # the main thread keeps working through the flood, as serve_forever does
+    threading.Event().set()
+    try:
+        if os.waitpid(child, os.WNOHANG)[0]:
+            break
+    except ChildProcessError:                  # the reaper got there first
+        break
+time.sleep(0.2)
+threading.Thread(target=lambda: None).start()  # a new thread still starts: no lock is held by a stuck handler
+reaper.stop()
+print("alive")
+"""
+
+
+@pytest.mark.posix
+def test_a_sigchld_flood_does_not_wedge_the_main_thread():
+    """A8 (test_every_signal_sent_to_pid_1_leaves_the_agent_answering) found the main thread deadlocked after 10,000 SIGCHLDs."""
+    import subprocess
+    import sys
+
+    assert sys.platform == "linux", "posix tests run on Linux only (M4a §10)"
+    done = subprocess.run([sys.executable, "-c", FLOOD], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and done.stdout.strip() == "alive", (done.returncode, done.stdout, done.stderr[-2000:])
 
 
 def test_purge_kills_all_then_reaps_until_only_the_agent_remains_then_wipes_tmp():

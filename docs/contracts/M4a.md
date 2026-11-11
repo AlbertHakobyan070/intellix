@@ -428,7 +428,7 @@ as any component of `out_root`, Revision 6), which makes the setup cell fail the
 agent ignore `PYTHON*` variables and leave the current directory off `sys.path`; it passes its environment, with
 `PYTHONHASHSEED` and **without `KERNEL_TOKEN`**, to the kernels it starts. **Self-protection** (M4a-D10): the agent is PID 1
 (§3.2), reaps every child (`waitpid(-1, WNOHANG)` in a reaper thread; its `SIGCHLD` handler only sets a wake-up, through
-`signal.set_wakeup_fd` or an `Event`, so a flood of `SIGCHLD`s costs nothing), and calls `prctl(PR_SET_DUMPABLE, 0)` through
+`signal.set_wakeup_fd` and a Python handler that takes no lock, so a flood of `SIGCHLD`s costs nothing; Revision 16), and calls `prctl(PR_SET_DUMPABLE, 0)` through
 `ctypes` before it serves. **Before it serves it sets every catchable signal except `SIGCHLD` to `SIG_IGN`** (every number
 in `signal.valid_signals()` but `SIGKILL`, `SIGSTOP` and `SIGCHLD`; `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1` and
 `SIGUSR2` among them), because a namespace member can deliver to PID 1 exactly the signals it handles, and CPython handles
@@ -1431,3 +1431,13 @@ VM's `/proc/meminfo` MemAvailable) is enough; the stale cell is run by the lead 
 go-ahead (it disables and re-enables `dsa-host-snapshot`), and the signed-out cell takes the owner's sign-out window from
 `DSA_SIGNOUT_FROM`/`DSA_SIGNOUT_TO`.
 
+**Revision 16 (2026-11-11, the lead, from A8 on the check stack).** §4.1: the reaper's wake-up goes through
+`signal.set_wakeup_fd` only (the C-level handler writes a byte to a non-blocking socket pair; the Python-level handler
+is a no-op). The `Event` route this section also allowed is struck: CPython runs a Python signal handler in the main
+thread between bytecodes, so a second `SIGCHLD` landing inside the first handler's `Event.set()` waits forever on the
+Event's own non-reentrant lock, and the agent's main thread (the `serve_forever` loop) never accepts another request.
+A8's `test_every_signal_sent_to_pid_1_leaves_the_agent_answering` found it: after a cell sent PID 1 10,000
+`SIGCHLD`s, the next execute ended `lost` (sandboxd `why=deadline`); the five catchable signals alone are harmless
+(`SIG_IGN`). A posix test in M4-2's suite floods a real `Reaper` from a forked child and fails on the old code
+(the subprocess times out) and passes on the new one. The fix changes the ds-py image, so its id, and every row that
+pins it, is re-run on the fixed commit (L-94).

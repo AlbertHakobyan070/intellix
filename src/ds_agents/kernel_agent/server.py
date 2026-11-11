@@ -113,7 +113,8 @@ def main() -> int:
         return 2
     ops = HostOps()
     sessions = SessionManager(ops=ops)
-    server = startup(ops=ops, signal_mod=signal, prctl=libc_prctl(), reaper=Reaper(ops),
+    reaper = Reaper(ops)        # a local for the life of serve_forever: the process-wide wakeup fd names its socket (L-94)
+    server = startup(ops=ops, signal_mod=signal, prctl=libc_prctl(), reaper=reaper,
                      bind=lambda: ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(Agent(sessions, token))))
 
     def reap_idle() -> None:
