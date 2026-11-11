@@ -213,14 +213,17 @@ def _text_of(message: Mapping[str, Any]) -> str:
 
 
 def estimate_usd(role: str, messages: Sequence[Mapping[str, Any]], max_tokens: int, engines: Any,
-                 tools: list[dict] | None = None) -> float:
+                 tools: list[dict] | None = None, cached: int = 0) -> float:
     """Estimated input (the declared native tools included) plus `max_tokens` of output at the primary engine's price (0.0 for
-    an unpriced model)."""
+    an unpriced model). M3b Revision 3: with `cached` > 0 the first `cached` messages and the tools are the prefix the provider
+    already holds (sent on the previous turn, digest-checked) and are priced as cache reads; the rest as cache writes."""
     primary = engines.roles[role].primary
-    prompt = sum(est_tokens(_text_of(m)) for m in messages)
-    if tools:
-        prompt += est_tokens(json.dumps(tools, sort_keys=True))
-    return llm.price(primary.provider, primary.model or "", {"prompt_tokens": prompt, "completion_tokens": max_tokens})
+    tool_tokens = est_tokens(json.dumps(tools, sort_keys=True)) if tools else 0
+    head = sum(est_tokens(_text_of(m)) for m in messages[:cached])
+    tail = sum(est_tokens(_text_of(m)) for m in messages[cached:])
+    usage = ({"cache_read_tokens": tool_tokens + head, "cache_write_tokens": tail, "completion_tokens": max_tokens} if cached
+             else {"prompt_tokens": tool_tokens + head + tail, "completion_tokens": max_tokens})
+    return llm.price(primary.provider, primary.model or "", usage)
 
 
 def _fit_profile(text: str) -> str:
@@ -641,6 +644,7 @@ class _Attempt:
         self.context_used: int | None = None
         self.counted_n = 0
         self.sent: tuple[int, str] | None = None
+        self.cache_seen = False        # the previous reply reported cache reads or writes: its prefix is held (M3b Revision 3)
         self.pending_reason: str | None = None
         self.at_issue: list[Event] = []
         self.finish_events: list[Event] = []
@@ -1031,7 +1035,8 @@ class _Attempt:
         native: dict[str, Any] = {} if self.tools is None else {"tools": self.tools}    # json carriage: byte-identical body
         request.update(native)
         spec = self.spec(seq, "llm", self.role, "L2", request, retryable=(llm.QuotaExhausted,))
-        estimate = estimate_usd(self.role, messages, max_tokens, engines, tools=self.tools)
+        cached = self.sent[0] if self.sent is not None and self.cache_seen else 0
+        estimate = estimate_usd(self.role, messages, max_tokens, engines, tools=self.tools, cached=cached)
         at_issue, self.at_issue = list(self.at_issue), []
 
         def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
@@ -1063,6 +1068,7 @@ class _Attempt:
         reported = sum(u.values())                   # the five kinds: Claude reports a cached prompt apart from prompt_tokens
         self.context_used = reported if reported else sum(est_tokens(_text_of(m)) for m in messages) + est_tokens(reply["text"])
         self.sent = (len(messages), digest(messages))
+        self.cache_seen = u["cache_read_tokens"] + u["cache_write_tokens"] > 0
         self.counted_n = len(messages) + 1           # the reply is counted by its completion tokens
         return reply, action
 

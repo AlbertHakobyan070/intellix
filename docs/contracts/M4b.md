@@ -2150,3 +2150,24 @@ No frozen rule was broken: M4a §4.2 binds the globals and §11.1 below lists no
   revision reviewed by the security auditor, with a red-team test that a user-defined class named like a builtin still masks its
   `evalue`); a `.tsv` or `.xlsx` upload is a `dataset.tabular` staged with its own bytes, which the charter's Parquet-else-CSV rule
   and `dsa_kernel.profile` both misread (B-68); the `artifact.write` sentence of the protocol texts (M3b Revision 2).
+
+**Revision 25 (2026-11-12, the lead: B9's third live run; the executor writes in one cell and the desk states the k-arm effects;
+L-98).** Cause: B9 r3 (candidate 78824aa) passed 27 of 37 `stats.hypothesis_test` goldens. Eight failed on the `analyze` step's
+`llm_usd` cap: the executor spent turns trying to see numbers under `redacted` (five goldens with fewer than 10 rows), lost
+aggregates to keys presidio masked alike, guessed a `ci_method` it never read, or had its submit turn refused by the reservation
+(M3b Revision 3). The model also forged `n` to pass the small-cell gate, which the security auditor ruled a breach of the
+`redacted` guarantee (M4a Revision 17, L-99). Two refusal goldens failed only on a stray `deliverables` line (fixed in the goldens).
+- **Charter (`analyst.md`):** a new **One cell, then submit** rule (branch on the method choice in code, copy every name, compute,
+  write and collect in one call, no `show`/`assert`/`sys.exit` in that cell, no `number` claim without a number seen); What reaches
+  you: output is assumed withheld, `n` is computed on exactly the rows behind a value and a group's value carries the group's `n`, a
+  `<10` or a refused show is the answer, a step with fewer than `small_cell_n` rows (or arm) is blind, and these rules are guidance,
+  the platform's checks are the control.
+- **Desk (`analyst.statistics.md`):** `out.test` is the pre-registered `family`; the fallback rule is for `count` with two arms; a
+  Brunner-Munzel permutation test that is `out.test` is the test; k-arm zero totals give `non_finite_no_fallback`; the t-based MDE
+  (verified against `power.py`, 42 cases, to 5.12e-13); the k-arm effects `omega_squared` (N form, Kirk 1996), `epsilon_squared`,
+  `partial_eta_squared` with the Greenhouse-Geisser p, `kendalls_w`, `cramers_v` and the `bootstrap_percentile` recipe on
+  `DSA_RNG`, each verified by the methodologist against scipy or an independent computation on three seeds, with the warning that
+  the bounded effects' intervals almost never hold 0 under the null. A degenerate-resample rule (`ci_not_estimable:
+  degenerate_resamples`) is deferred: it needs the result schema's enum and the check's `NOT_ESTIMABLE` (B-69).
+- **Tests:** the new facts are pinned in `tests/test_cookbook_content.py`, the stated limit read from `FILTER_V1`.
+- **Deploy rule:** as Revision 24 (charter bytes enter every executor request): a drained stack only.

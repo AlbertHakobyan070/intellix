@@ -386,6 +386,27 @@ def test_the_charter_says_how_a_cell_reads_its_inputs_writes_its_outputs_and_wha
     assert "show(..., n=...)" not in general
 
 
+def test_the_charter_keeps_the_executor_to_one_cell_a_computed_n_and_fixed_keys() -> None:
+    """L-98: in B9's third live run the executor spent its turns trying to see under redacted, lost files to a show in the writing
+    cell, forged n to pass the small-cell gate, and lost aggregates to masked keys (M4b Revision 25)."""
+    from ds_agents.policy.data_policy import FILTER_V1
+
+    general = CHARTER.read_text(encoding="utf-8")
+    for fact in ("**One cell, then submit.**", "never guess one", "never call `dsa_kernel.show`, `assert` or `sys.exit`",
+                 "never added to, scaled or", "mapping under the total `n`", "is the answer, not an",
+                 "a record of the plan", "fixed identifier",
+                 "never shortened", "no claim of kind `number`", "can both come back as"):
+        assert fact in general, fact
+    # the stated limit is FILTER_V1's, so a FILTER change must update the charter (M4a-D20)
+    assert f"the small-cell limit is {FILTER_V1.small_cell_n}" in general and f"`<{FILTER_V1.small_cell_n}`" in general
+    assert f"smallest arm has fewer than {FILTER_V1.small_cell_n} rows shows" in general        # M4a Revision 17's blind step
+    desk = DESK.read_text(encoding="utf-8")
+    for fact in ("`not_run_reason: non_finite_no_fallback`, `primary_statistic: null`", "it is the test, not a fallback",
+                 "a nan `nct.cdf` counted as 0", "the plan's target power", "`count` with two arms", "is the `family` under",
+                 "never Welch's df2", "almost never holds 0", "`paired=True`: whole subjects"):
+        assert fact in desk, fact
+
+
 @pytest.mark.parametrize("fact", CHARTER_FACTS)
 def test_the_statistics_desk_and_charter_state(fact: str) -> None:
     assert fact in DESK.read_text(encoding="utf-8") + CHARTER.read_text(encoding="utf-8"), fact

@@ -1254,6 +1254,33 @@ def test_estimate_usd_counts_the_declared_tools(test_config):
         runtime.estimate_usd("specialist.reason", messages, 1000, ENGINES)
 
 
+def test_estimate_usd_prices_the_held_prefix_as_cache_reads(test_config):
+    # M3b Revision 3 (B9 r3): every turn reserved its whole input at the uncached rate, about 3x a cached turn's real cost, and
+    # the reservation refused the submit turn of steps that had written their outputs.
+    messages = [{"role": "system", "content": "x" * 4000}, {"role": "user", "content": "y" * 400}]
+    defs = [{"name": "artifact-read", "description": "d", "input_schema": {"type": "object"}}]
+    tools_tokens = est_tokens(json.dumps(defs, sort_keys=True))
+    usd = runtime.estimate_usd("specialist.reason", messages, 1000, ENGINES, tools=defs, cached=1)
+    assert usd == llm.price("p1", "m1", {"cache_read_tokens": tools_tokens + 1000, "cache_write_tokens": 100,
+                                          "completion_tokens": 1000})
+    assert usd < runtime.estimate_usd("specialist.reason", messages, 1000, ENGINES, tools=defs, cached=0)
+
+
+@pytest.mark.parametrize("cached", [None, "cache_read", "cache_write"])
+async def test_a_turn_reserves_its_held_prefix_at_the_cache_rate_only_after_a_cached_reply(make, cached):
+    rig = make()
+    first = Turn(write(), **({cached: 500} if cached else {}))
+    fake = Fake(first, Turn(submit()))
+    await rig.go(fake)
+    turns = [kw["estimate"]["llm_usd"] for kw in rig.ledger.kinds("reserve") if kw["estimate"].get("llm_calls") == 1
+             and "llm_usd" in kw["estimate"]]
+    sent, second = fake.turn_calls[0].messages, fake.turn_calls[1].messages
+    assert second[:len(sent)] == sent
+    full = runtime.estimate_usd("specialist.reason", second, runtime.TURN_MAX_TOKENS, ENGINES)
+    held = runtime.estimate_usd("specialist.reason", second, runtime.TURN_MAX_TOKENS, ENGINES, cached=len(sent))
+    assert turns[1] == (held if cached else full) and held < full
+
+
 # --- ADR-0014: JSON carriage is byte-identical; History takes tool_result lists ----------------------------------------------
 
 # The request sha256 of a JSON-mode run (write, then submit) on the code before ADR-0014: the llm body has no "tools" key and

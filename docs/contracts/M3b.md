@@ -675,7 +675,7 @@ A non-replayable turn appends neither the reply nor its results, so no `tool_use
 ```python
 TURN_MAX_TOKENS = 4096
 def est_tokens(text: str) -> int: ...          # ceil(len(text.encode()) / 4)
-def estimate_usd(role, messages, max_tokens, engines, tools=None) -> float: ...   # est input + max_tokens at the primary engine's llm.price
+def estimate_usd(role, messages, max_tokens, engines, tools=None, cached=0) -> float: ...   # est input + max_tokens at the primary engine's llm.price
 ```
 
 - **Revision 1 (ADR-0014 §6-§7).** With `tools`, the input estimate adds `est_tokens(json.dumps(tools, sort_keys=True))`, so the `llm_usd`
@@ -684,6 +684,12 @@ def estimate_usd(role, messages, max_tokens, engines, tools=None) -> float: ... 
   "Always ≤ `output_tokens`"), so `_tokens_used` (`completion + reasoning`) and `context_used` (the five kinds) count thinking twice. That
   is conservative (budgets and continuations end early, never late) and is not changed, because `tokens_used` feeds `max_tokens` in the
   frozen bodies of in-flight runs; a later ADR pins an accounting version first. USD is correct: `llm.price` uses completion tokens only.
+- **Revision 3 (L-98).** With `cached` > 0 the first `cached` messages and the tools are priced as cache reads and the rest as cache
+  writes (`llm.price` with `cache_read_tokens`, `cache_write_tokens`, `completion_tokens`); with 0, as before. A turn passes
+  `cached = len(the previous turn's messages)` only when that prefix is the one it sent (the digest check above) and the previous reply
+  reported cache reads or writes; the first turn, a continuation's first turn and a turn re-driven after a crash pass 0. **Residual:** a
+  provider cache miss (eviction inside the 5-minute window) bills the prefix at the input rate, so that turn's commit exceeds its
+  reservation by at most the prefix's input-minus-cache-read price; the commit records the real cost and the next reservation sees it.
 
 - `max_tokens = min(TURN_MAX_TOKENS, tokens left)`. The facade's truncation retry (`_TRUNCATION_CAP`) stays as is.
 - `LedgerEventHooks(estimate={"llm_usd": estimate_usd(...), "llm_calls": 1}, step_caps={"llm_usd": budget.usd})` replaces M2b-D23's constants for
@@ -1114,3 +1120,12 @@ predicate as the role choice, M3b-D11). `build_contract` stays pure. Unchanged: 
 deferred to M5), `JSON_GOLDEN` (its step grants no `sandbox.exec`), the egress filter. Requests of an executor step change bytes, so
 the journaled request sha of a re-driven turn differs: a run with an open executor attempt (one waiting on `ask_owner` included) when
 this revision is deployed is restarted as a new run, never re-driven; deploy on a drained stack.
+
+**Revision 3 (2026-11-12, the lead: a turn reserves its held prefix at the cache rate; L-98).** Cause: B9's third live run (candidate
+78824aa). Each turn reserved its whole input at the uncached rate plus `TURN_MAX_TOKENS` (about $0.075), while a cached turn cost
+$0.007-0.03, so the reservation refused the submit turn of steps that had already collected their outputs (3 of 8 budget failures),
+and the step cap cannot be raised (V011 holds the steps at 0.85 x the T1 `llm_usd` cap of CONSENSUS D8). Amended in place, marked
+"Revision 3": **§6.7**'s `estimate_usd` gains `cached`. Still one deterministic estimate per turn (M3b-D3): it is a function of the
+messages and the previous reply's recorded usage. Unchanged: request bodies and their digests, `TURN_MAX_TOKENS`, `_tokens_used`,
+`context_used`, the stop rule, T0's estimate, the second call site (the grounding call). No deploy constraint: the estimate is not
+journaled.
