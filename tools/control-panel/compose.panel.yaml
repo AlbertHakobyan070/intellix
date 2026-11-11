@@ -23,7 +23,7 @@ services:
       context: .
       args:
         GIT_COMMIT: ${GIT_COMMIT:-}
-    image: dsa-panel:0.2.0
+    image: dsa-panel:0.2.1
     restart: unless-stopped
     depends_on: [dockerproxy]
     ports:

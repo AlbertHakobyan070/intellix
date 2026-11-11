@@ -86,7 +86,8 @@ pub fn list_has_kernel_id(list: &Value, id: &str) -> bool {
 
 pub fn group_of(name: &str, project: Option<&str>) -> &'static str {
     let n = name.to_lowercase();
-    if n.contains("dsa-m3b-leg") || n.contains("dsa-m2b-check") || n.starts_with("dsa-test") {
+    // dsa-m4a-check, dsa-m4b-check: the disposable check stacks of the M4 live acceptance (M4a section 12; M4b live-acceptance note)
+    if n.contains("dsa-m3b-leg") || n.contains("dsa-m2b-check") || n.contains("dsa-m4a-check") || n.contains("dsa-m4b-check") || n.starts_with("dsa-test") {
         "tests"
     } else if n.contains("postgres") || n.contains("-pg") {
         "database"
@@ -246,6 +247,13 @@ mod tests {
         // an allow-listed name that picks up a deny rule through a project label is still denied
         assert!(matches!(decide("dsagents-gateway-1", Some("dsa-panel"), &[]), Decision::Denied(_)));
         assert_eq!(decide("random-box", None, &[]), Decision::NotListed);
+    }
+
+    #[test]
+    fn check_stack_containers_are_grouped_as_tests() {
+        assert_eq!(group_of("dsa-m4a-check-gateway-1", Some("dsa-m4a-check")), "tests");
+        assert_eq!(group_of("dsa-m4b-check-postgres-1", Some("dsa-m4b-check")), "tests");
+        assert_eq!(group_of("dsagents-sandboxd-1", Some("dsagents")), "bot");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "dsa-panel"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "DS Agents operator control panel (v0.2: safe actions only)"
 publish = false

@@ -13,7 +13,7 @@ export function mount(root) {
     const head = h("p", { class: "faint-s" }, "Root on the host: ", h("code", { text: d.root_host || "unknown" }), " ",
       d.root_host ? h("button", { type: "button", class: "ib", "aria-label": "Copy deliverables root", "data-tip": "Copy path", onclick: () => copy(d.root_host, "Root path") }, ic("copy")) : null);
     if (!projects.length) {
-      return h("div", null, head, empty("files", "No deliverables yet", "Deliverables appear here once T2 analyses run (M4/M5). Until then the folder stays empty by design.",
+      return h("div", null, head, empty("files", "No deliverables yet", "Deliverables appear here when a finished task is published (T1 tasks from M4, T2 analyses from M5). Until then the folder stays empty by design.",
         d.note ? h("p", { class: "faint-s", text: d.note }) : null));
     }
     return h("div", null, head, projects.map((p) => h("article", { class: "dproj" },

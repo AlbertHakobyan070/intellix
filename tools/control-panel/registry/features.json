@@ -15,7 +15,7 @@
   "docs/CONSOLE_UX_BRIEF.md",
   "docs/debate/CONSENSUS.md"
  ],
- "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json). Milestone snapshot 2026-11-10 (Yerevan evening): M0-M3 signed off; M4 contract frozen (L-73), M4a being closed, M4b started (W0b committed); M5 contract frozen (L-76), build not started. The Overview milestone bars are computed from the statuses here.",
+ "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json). Milestone snapshot 2026-11-11 (Yerevan morning): M0-M3 signed off; M4 code complete (sandbox and the first data-task path), its live acceptance has started and the Telegram rows need the owner; M5 contract frozen (L-76), build waits for M4 to close. Docs: docs/IMPLEMENTATION_PLAN.md and docs/notes/DECISIONS.md hold the live status. The Overview milestone bars are computed from the statuses here.",
  "areas": [
   {
    "id": "panel",
@@ -103,6 +103,13 @@
      "status": "live",
      "description": "Allow-listed restarts only, each behind a confirm dialog; a deny-list always wins.",
      "setting": null
+    },
+    {
+     "id": "panel.kernel-deny",
+     "title": "Kernel containers are never shown or proxied",
+     "milestone": "M4",
+     "status": "partial",
+     "description": "As of 2026-11-11: sandbox kernel containers and their networks are refused by the Docker proxy and by the panel, and only counted in the status. A kernel's environment holds its token, so this is a required safety control (M4a section 13 item 3). The live acceptance row A2 checks it against a real kernel."
     },
     {
      "id": "panel.engine-switch",
@@ -291,11 +298,18 @@
      "setting": null
     },
     {
+     "id": "bot.task-inbox",
+     "title": "/task and /inbox (T1 from Telegram)",
+     "milestone": "M4",
+     "status": "partial",
+     "description": "As of 2026-11-11: /task runs one quick data task and sends back its result with files. /inbox lists files you copied into workspace/inbox/drop (Google Drive for desktop or LocalSend) and '/inbox use' starts a run on one; this is how files over 20 MB get in before M7. Built (M4-9, M4-7); the Telegram rows of the live acceptance need the owner. The running bot shows them after the M4 deploy."
+    },
+    {
      "id": "bot.force-tier",
      "title": "Tier override commands",
      "milestone": "M7",
      "status": "planned",
-     "description": "/task, /plan and /project force a tier next to /ask.",
+     "description": "/task is built (see below). /plan forces T2 and waits for M5; /project waits for M7.",
      "setting": null
     },
     {
@@ -496,7 +510,7 @@
      "title": "Outbox for L3+ external writes",
      "milestone": "M3",
      "status": "done",
-     "description": "At most once, claimed in one fenced transaction with a dedupe key. Open B-48: orchestrator.serve() wires no L3 effect yet; settled in the M4 contract.",
+     "description": "At most once, claimed in one fenced transaction with a dedupe key. Open item B-48 is settled in M4: an effect dispatcher is wired (M4b-D13) and stays unreachable until an L3 tool exists.",
      "setting": null
     },
     {
@@ -598,7 +612,7 @@
      "title": "Plan gate with diff, critic notes and budget",
      "milestone": "M3",
      "status": "live",
-     "description": "Approve, edit or reject; every edit makes a new revision. Open B-49: plan cards need a distinct header (run tag and revision); planned in M4.",
+     "description": "Approve, edit or reject; every edit makes a new revision. Open item B-49 is built in M4: every plan card opens with a header (run tag and revision). The owner's running bot shows it after the M4 deploy.",
      "setting": null
     },
     {
@@ -705,7 +719,7 @@
      "title": "sandboxd: the only Docker client",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-1 sandboxd committed (c644223: app, docker_ops, admission, reaper, staging, disk, client); its egress-lifecycle follow-up converged in review, commit pending. M4 live acceptance (needs the owner's A9) is still to run. REST service with fixed profiles, per-project networks and admission control. Needs Docker Desktop 4.98.0 with WSL 3.0.3.0 or newer (installed).",
+     "description": "As of 2026-11-11: built and committed (M4-1, plus its egress lifecycle and the M4-12 compose services). A REST service with fixed profiles, per-project networks and admission control, and the only service that holds the Docker socket. Needs the minimum Docker Desktop and WSL versions that sandboxd checks (DSA_DOCKER_DESKTOP_MIN, DSA_WSL_MIN; M4a-D14); the WSL check (A9) passed. Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": {
       "key": "sandbox.sandboxd_url",
       "type": "text",
@@ -718,7 +732,7 @@
      "title": "Hardened per-project kernels",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-2 kernel agent committed (2d50074); the hardened profile is applied by sandboxd (c644223). Live acceptance pending.",
+     "description": "As of 2026-11-11: the kernel agent (M4-2) and the hardened kernel profile are built and committed. Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": null
     },
     {
@@ -726,7 +740,7 @@
      "title": "Kernel pids limit",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): PidsLimit is set in the sandboxd kernel profile (committed with M4-1, c644223). Live acceptance pending.",
+     "description": "As of 2026-11-11: the process limit is part of sandboxd's kernel profile (built with M4-1). The fork-bomb row of the red-team suite proves it live.",
      "setting": {
       "key": "sandbox.pids_limit",
       "type": "number",
@@ -739,7 +753,7 @@
      "title": "Idle reaper",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): The idle reaper is part of sandboxd (committed, c644223). Live acceptance pending.",
+     "description": "As of 2026-11-11: the idle reaper is part of sandboxd (built with M4-1). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": {
       "key": "sandbox.idle_reaper_min",
       "type": "number",
@@ -752,7 +766,7 @@
      "title": "Egress allow-list proxy and grants",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-4 built and converged in review; commit pending a quiet-machine test rerun. Egress stays cut: Squid 6.14 can resolve a granted name twice, so a filtering resolver or an in-container firewall is needed first (docs/notes/M4a.md).",
+     "description": "As of 2026-11-11: the egress proxy and grants are built (M4-4) but stay cut on purpose: the compose profile 'egress' is off, so every grant is refused. Squid can look a granted name up twice, so a filtering resolver or a firewall must close that first (docs/notes/M4a.md).",
      "setting": null
     },
     {
@@ -760,15 +774,15 @@
      "title": "ds-py image",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-3 built and converged in review; commit pending a quiet-machine test rerun (the engine pg tests timed out under load).",
+     "description": "As of 2026-11-11: the ds-py kernel image and its lock file are built and committed (M4-3); the image was built on the PC on 2026-11-11. The ML, GPU and R images are planned for M9.",
      "setting": null
     },
     {
      "id": "sandbox.notebook",
      "title": "Notebook journaling",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: part of M4-5p (publisher), M4b.",
+     "status": "partial",
+     "description": "As of 2026-11-11: notebook journaling is built: the publisher writes one notebook per run from the recorded cells (M4-5 and M4-5p). Replay can re-execute those cells (M4-10). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": null
     },
     {
@@ -776,23 +790,23 @@
      "title": "In-kernel PII scan and mask",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-6 committed (63c654f): the kernel helpers dsa_kernel show and pii. Live acceptance pending.",
+     "description": "As of 2026-11-11: the in-kernel helpers dsa_kernel show and pii are built and committed (M4-6). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": null
     },
     {
      "id": "sandbox.profiler",
      "title": "Data profiler service",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: M4-7p, M4b.",
+     "status": "partial",
+     "description": "As of 2026-11-11: the outcome-blind data profiler is built (M4-7p), with its within-arm skew flag (ADR-0013). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": null
     },
     {
      "id": "sandbox.redteam1",
      "title": "Security red-team suite v1",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): Being built now (M4-8 red-team tests, M4a). Not committed.",
+     "status": "partial",
+     "description": "As of 2026-11-11: the red-team suite v1 is written and committed (M4-8: escape attempts against network, Docker socket, mounts, capabilities, fork and memory bombs). It must still be run live on the PC.",
      "setting": null
     },
     {
@@ -829,7 +843,7 @@
      "title": "Admission control from WSL memory budget",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): Admission control is part of sandboxd (committed, c644223); the WSL memory-budget input comes from M4-11's host snapshot (committed, aeff1dd). Live acceptance pending.",
+     "description": "As of 2026-11-11: admission control is part of sandboxd; the memory budget comes from the host snapshot (M4-11). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": {
       "key": "sandbox.max_kernels",
       "type": "number",
@@ -978,8 +992,8 @@
      "id": "cookbooks.m4-cookbooks",
      "title": "T1 cookbooks: chart, hypothesis test, derivation check",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: M4-7c (3 cookbooks), M4b; it waits for the profiler (M4-7p). Produced by the cookbook factory after the format fix.",
+     "status": "partial",
+     "description": "As of 2026-11-11: the T1 cookbooks (chart, hypothesis test, derivation check) are committed as drafts with their goldens (M4-7c). They become stable only after the live golden runs (acceptance row B9).",
      "setting": null
     },
     {
@@ -1726,7 +1740,7 @@
      "title": "Data-policy filter and masking",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): M4-6 data-policy filter committed (63c654f). Live acceptance pending.",
+     "description": "As of 2026-11-11: the data-policy filter and masking are built and committed (M4-6). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": null
     },
     {
@@ -1734,7 +1748,7 @@
      "title": "Raw rows in prompts",
      "milestone": "M4",
      "status": "partial",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): The M4-6 data-policy filter (committed, 63c654f) enforces it for sandbox output; M3-4c (vault.ingest PII scan) and the M4-7 wiring are still to build.",
+     "description": "As of 2026-11-11: the M4-6 filter enforces it for sandbox output, M3-4c is committed, and the M4-7 wiring is closed. It is proven live on the owner's stack after the M4 deploy.",
      "setting": null
     },
     {
@@ -1826,8 +1840,8 @@
      "id": "security.docker-socket",
      "title": "Docker socket only in sandboxd",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): Being built now: M4-12 compose stack (M4a). Not committed.",
+     "status": "partial",
+     "description": "As of 2026-11-11: the compose stack gives the Docker socket to sandboxd only (M4-12, committed). The red-team suite and the panel's kernel deny-list check it live.",
      "setting": null
     },
     {
@@ -2326,7 +2340,7 @@
      "title": "Workspace and inbox",
      "milestone": "M1",
      "status": "done",
-     "description": "Published results under workspace/projects/<id>; inbox for chat files.",
+     "description": "Published results under workspace/projects/<id>; inbox for chat files; inbox/drop for large files you copy in yourself (M4). runtime/images and runtime/host (M4) hold the kernel image pins and the PC's host snapshot.",
      "setting": {
       "key": "paths.workspace",
       "type": "path",
@@ -2375,8 +2389,8 @@
      "id": "storage.publish",
      "title": "Publish to workspace",
      "milestone": "M4",
-     "status": "planned",
-     "description": "Snapshot 2026-11-10 (Yerevan evening): Not started: M4-5p, M4b.",
+     "status": "partial",
+     "description": "As of 2026-11-11: the publisher is built (M4-5p): files appear under workspace/projects/<id>, written once, never overwritten. Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
      "setting": null
     },
     {

@@ -1,7 +1,7 @@
 {
  "version": 1,
  "generated": "2026-11-07",
- "note": "Read from the repo (src, migrations, compose.yaml, docs, ds_agents_engines.json). current_value is present only where the repo states it; value_source names where. Secrets are names only. A 'where_changed' of 'compose.yaml' is an addition to the lead's list for compose-defined values; list-valued settings may hold an object keyed by tier/name. Constants marked stageable have no settings key yet; 'applies_when' says what would make them real.",
+ "note": "Read from the repo (src, migrations, compose.yaml, docs, ds_agents_engines.json). current_value is present only where the repo states it; value_source names where. Secrets are names only. A 'where_changed' of 'compose.yaml' is an addition to the lead's list for compose-defined values; list-valued settings may hold an object keyed by tier/name. Constants marked stageable have no settings key yet; 'applies_when' says what would make them real. Refreshed 2026-11-11: the sandbox area (M4a section 9 and M4b section 10), the drop-folder and T1 command entries, the commands' handler lines and the data-policy, storage and security entries that M4 changed. Settings of other areas are as of the first generation date.",
  "areas": [
   "data_policy",
   "gates",
@@ -709,7 +709,7 @@
    "area": "telegram",
    "group": "Files and inbox",
    "label": "Largest accepted upload",
-   "description": "Documents and photos above this are refused with a pointer to the inbox folder (the cloud Bot API's getFile limit).",
+   "description": "Documents and photos above this are refused with a pointer to the drop folder (/inbox). The cloud Bot API's getFile limit is 20 MB.",
    "type": "number",
    "current_value": 20,
    "value_source": "code src/ds_agents/gateway/inbox.py:25 (MAX_DOWNLOAD) and src/ds_agents/payloads.py:29",
@@ -843,22 +843,24 @@
    "area": "telegram",
    "group": "Mini App and extras",
    "label": "Command menu",
-   "description": "The command list registered with Telegram at gateway start.",
+   "description": "The command list the gateway registers with Telegram at start. /task and /inbox are in the code now; the owner's running bot shows them after the M4 deploy.",
    "type": "list",
    "current_value": [
     "start",
     "help",
     "ask",
+    "task",
+    "inbox",
     "status",
     "runs",
     "cancel",
     "continue",
     "whoami"
    ],
-   "value_source": "code src/ds_agents/gateway/handlers.py:65-74; set at gateway/app.py:238",
+   "value_source": "code src/ds_agents/gateway/handlers.py COMMANDS (lines 84-95); set at gateway start",
    "where_changed": "code",
    "state": "read-only",
-   "milestone": "M2"
+   "milestone": "M2 (task, inbox: M4)"
   },
   {
    "key": "intake.default_tier",
@@ -884,7 +886,7 @@
    "area": "intake",
    "group": "Tier selection",
    "label": "Highest tier that runs",
-   "description": "Intake refuses a request above T0 with 'tier_unavailable' and /ask guidance.",
+   "description": "Intake runs T0 and, since M4, T1 (it is on when the T1 support is wired in). The owner's live bot runs this only after the M4 deploy; T2 comes with M5.",
    "type": "select",
    "options": [
     "T0",
@@ -892,8 +894,8 @@
     "T2",
     "T3"
    ],
-   "current_value": "T0",
-   "value_source": "code src/ds_agents/agents/intake.py:212-213",
+   "current_value": "T1",
+   "value_source": "code src/ds_agents/agents/intake.py (module docstring: T1 is on when IntakeProgram gets T1Support; wired by M4-7)",
    "where_changed": "code",
    "state": "read-only",
    "milestone": "M2b (T1 at M4, T2 at M5)"
@@ -1014,16 +1016,16 @@
    "area": "intake",
    "group": "Forced tiers",
    "label": "Forced-tier commands",
-   "description": "/ask forces T0 today; /task forces T1 and /plan forces T2 once those tiers run.",
+   "description": "/ask forces T0. /task forces T1 (built in M4). /plan forces T2 once M5 runs.",
    "type": "map",
    "current_value": {
     "/ask": "T0",
-    "/task": "T1 (planned)",
-    "/plan": "T2 (planned)"
+    "/task": "T1 (built in M4; live after the M4 deploy)",
+    "/plan": "T2 (planned, M5)"
    },
-   "value_source": "code src/ds_agents/gateway/handlers.py:219; docs/PRD.md section 6",
+   "value_source": "code src/ds_agents/gateway/handlers.py (ask, task); docs/contracts/M4b.md M4b-D16",
    "where_changed": "code",
-   "state": "planned",
+   "state": "read-only",
    "milestone": "M4/M5"
   },
   {
@@ -1839,10 +1841,10 @@
    "area": "data_policy",
    "group": "Enforcement",
    "label": "Egress filter on prompts",
-   "description": "Filter in front of data-derived prompt content; none installed yet, so data content is withheld.",
+   "description": "Filter in front of data-derived prompt content. Built in M4-6 (committed). The owner's live stack runs the pre-M4 image, so data content stays withheld there until the M4 deploy.",
    "type": "text",
    "current_value": "[withheld: egress_filter_missing]",
-   "value_source": "code src/ds_agents/engine/runtime.py:94 (fails closed; filter lands in M4-6)",
+   "value_source": "code src/ds_agents/policy/data_policy.py (M4-6); docs/contracts/M4a.md section 6",
    "where_changed": "code",
    "state": "read-only",
    "milestone": "M4"
@@ -1855,9 +1857,9 @@
    "description": "cloud_ok: up to 20 rows, PII masked, values cut to 64 chars; redacted: none (synthetic look-alikes); local_only: local engines only.",
    "type": "text",
    "current_value": null,
-   "value_source": "docs/TRD.md Data policy table",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "code src/ds_agents/policy/data_policy.py FILTER_V1 (M4-6): a versioned constant, never a live setting (M4a-D20)",
+   "where_changed": "code",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -1868,9 +1870,9 @@
    "description": "Cells with n < 10 are suppressed under redacted.",
    "type": "number",
    "current_value": 10,
-   "value_source": "docs/TRD.md Data policy table",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "code src/ds_agents/policy/data_policy.py FILTER_V1 (M4-6): a versioned constant, never a live setting (M4a-D20)",
+   "where_changed": "code",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -3244,12 +3246,12 @@
    "area": "sandbox",
    "group": "sandboxd",
    "label": "sandboxd service",
-   "description": "Only process with the Docker socket; aiohttp on :8791, bearer token DSA_SANDBOXD_TOKEN.",
+   "description": "Defined in compose.yaml: the only service with the Docker socket, on port 8791 of the internal network (no published port). Whether it runs on the owner's live stack depends on the M4 deploy; the Services screen shows the real state.",
    "type": "switch",
    "current_value": null,
-   "value_source": "docs/TRD.md Sandbox",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "compose.yaml services.sandboxd (M4-12); docs/contracts/M4a.md section 9",
+   "where_changed": "compose.yaml",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -3257,12 +3259,12 @@
    "area": "sandbox",
    "group": "sandboxd",
    "label": "sandboxd token variable",
-   "description": "Variable holding the bearer token.",
+   "description": "Variable holding sandboxd's bearer token. It is split into the sandboxd and orchestrator env only; a kernel never sees it.",
    "type": "secret-name",
    "current_value": "DSA_SANDBOXD_TOKEN",
-   "value_source": "docs/TRD.md Sandbox",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "compose.yaml sandboxd.environment; docs/contracts/M4a.md section 9",
+   "where_changed": "env",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -3270,7 +3272,7 @@
    "area": "sandbox",
    "group": "Kernel profiles",
    "label": "Kernel size profiles",
-   "description": "small 2 CPU / 4 GB, medium 4 / 8, large 6 / 16, gpu = large plus device.",
+   "description": "small 2 CPU / 4 GB, medium 4 / 8, large 6 / 16, gpu = one GPU slot. The sizes are a golden file, not a setting.",
    "type": "map",
    "current_value": {
     "small": "2 CPU, 4 GB",
@@ -3278,9 +3280,9 @@
     "large": "6 CPU, 16 GB",
     "gpu": "large + GPU gate"
    },
-   "value_source": "docs/TRD.md Sandbox",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "contracts/golden/profiles.v1.json (M4a section 3.2)",
+   "where_changed": "code",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -3288,17 +3290,14 @@
    "area": "sandbox",
    "group": "Kernel profiles",
    "label": "Kernel images",
-   "description": "ds-py, ds-py-ml, ds-py-gpu, ds-r.",
+   "description": "ds-py is the built kernel image (M4). ds-py-ml, ds-py-gpu and ds-r are planned for M9. The allow-list is a pin file written by dsa images build.",
    "type": "list",
    "current_value": [
-    "ds-py",
-    "ds-py-ml",
-    "ds-py-gpu",
-    "ds-r"
+    "ds-py"
    ],
-   "value_source": "docs/TRD.md Sandbox",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "images/ (ds-py, core, egress, test); docs/IMPLEMENTATION_PLAN.md M4-3 and M9; M4a section 5",
+   "where_changed": "code",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -3306,26 +3305,26 @@
    "area": "sandbox",
    "group": "Admission",
    "label": "Kernel memory budget (GB)",
-   "description": "Sum of kernel memory limits; idle kernels stop (LRU) then requests queue.",
+   "description": "Sum of kernel memory limits; idle kernels stop (LRU) first, then requests queue. Required: sandboxd refuses to start without it.",
    "type": "number",
-   "current_value": null,
-   "value_source": "docs/TRD.md (DSA_SANDBOX_MEM_BUDGET_GB, ADR-0006)",
-   "where_changed": "planned",
+   "current_value": 8,
+   "value_source": "docs/contracts/M4a.md section 9 (8 on this PC, L-53); compose.yaml sandboxd.environment",
+   "where_changed": "env",
    "state": "stageable",
    "milestone": "M4",
-   "applies_when": "sandboxd exists (M4); staged intent only"
+   "applies_when": "you set DSA_SANDBOX_MEM_BUDGET_GB in .env and recreate sandboxd; the panel only records the intent"
   },
   {
    "key": "sandbox.egress",
    "area": "sandbox",
    "group": "Egress",
    "label": "Kernel egress",
-   "description": "None by default; an approved L2 grant attaches an allow-list for a TTL.",
+   "description": "None. The egress proxy is built but stays cut (compose profile 'egress') for M4: every grant answers egress_unavailable. It is enabled only after a filtering resolver or firewall closes the DNS-rebinding window.",
    "type": "text",
    "current_value": "none",
-   "value_source": "docs/TRD.md Sandbox; CLAUDE.md guarantees",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "compose.yaml services.egress; docs/notes/M4a.md; docs/IMPLEMENTATION_PLAN.md M4 (egress stays cut)",
+   "where_changed": "compose.yaml",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -3350,12 +3349,12 @@
    "area": "sandbox",
    "group": "Execution",
    "label": "Text output cut",
-   "description": "Text outputs of a cell are truncated to 64 KB; full text in /work.",
+   "description": "Text outputs of a cell are cut at 64 KB (DSA_SANDBOX_OUTPUT_BYTES, default 65536 bytes); the full text stays in /work.",
    "type": "number",
    "current_value": 64,
-   "value_source": "docs/TRD.md Sandbox",
-   "where_changed": "planned",
-   "state": "planned",
+   "value_source": "docs/contracts/M4a.md section 9 (DSA_SANDBOX_OUTPUT_BYTES); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
    "milestone": "M4"
   },
   {
@@ -3772,7 +3771,7 @@
    "area": "security",
    "group": "Containers",
    "label": "Service hardening",
-   "description": "read_only root, cap_drop ALL, no-new-privileges on gateway, orchestrator and migrate.",
+   "description": "read_only root, cap_drop ALL, no-new-privileges on gateway, orchestrator, migrate and sandboxd. The egress proxy (profile egress, cut) has cap_drop and no-new-privileges.",
    "type": "switch",
    "current_value": true,
    "value_source": "compose.yaml",
@@ -3785,10 +3784,10 @@
    "area": "security",
    "group": "Secrets",
    "label": "Per-service secrets",
-   "description": "The gateway gets only the token and its DB password; the orchestrator gets provider keys from .env.orchestrator, never the bot token.",
+   "description": "The gateway gets only the token and its DB password; the orchestrator gets provider keys from .env.orchestrator, never the bot token. sandboxd gets its own token and settings one by one, never an env file.",
    "type": "switch",
    "current_value": true,
-   "value_source": "compose.yaml header; src/ds_agents/cli_secrets.py:25 (NEVER)",
+   "value_source": "compose.yaml header and sandboxd comments; src/ds_agents/cli_secrets.py (NEVER)",
    "where_changed": "code",
    "state": "read-only",
    "milestone": "M2"
@@ -4117,10 +4116,10 @@
    "area": "security",
    "group": "Run engine",
    "label": "Docker reach of the panel",
-   "description": "The panel restarts only the gateway and orchestrator through a locked-down proxy; everything else is 403.",
+   "description": "The panel restarts only the gateway and orchestrator through a locked-down proxy; everything else is 403. Kernel containers and sandbox networks are refused outright (their env holds a token).",
    "type": "text",
    "current_value": null,
-   "value_source": "tools/control-panel compose.panel.yaml / haproxy.cfg.template",
+   "value_source": "tools/control-panel compose.panel.yaml / haproxy.cfg.template (kernel deny-list, M4a section 13 item 3)",
    "where_changed": "compose.yaml",
    "state": "read-only",
    "milestone": "M2"
@@ -4192,13 +4191,611 @@
    "where_changed": "planned",
    "state": "planned",
    "milestone": "panel v0.2"
+  },
+  {
+   "key": "sandbox.url",
+   "area": "sandbox",
+   "group": "sandboxd",
+   "label": "sandboxd address (for the orchestrator)",
+   "description": "Where the orchestrator reaches sandboxd on the internal network. Variable DSA_SANDBOXD_URL; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": "http://sandboxd:8791",
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOXD_URL default; set in compose.yaml orchestrator.environment",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.port",
+   "area": "sandbox",
+   "group": "sandboxd",
+   "label": "sandboxd port",
+   "description": "Port sandboxd listens on. Variable DSA_SANDBOXD_PORT; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 8791,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOXD_PORT default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.stack",
+   "area": "sandbox",
+   "group": "sandboxd",
+   "label": "Stack name",
+   "description": "The compose project name; names kernels and their networks. 'dsagents' on the owner's stack, the check project's name on a check stack. Variable DSA_STACK; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": "dsagents",
+   "value_source": "docs/contracts/M4a.md section 9: DSA_STACK (required); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.projects_volume",
+   "area": "sandbox",
+   "group": "sandboxd",
+   "label": "Projects volume",
+   "description": "The external Docker volume holding every project's /work; created once per stack, never by compose. Variable DSA_PROJECTS_VOLUME; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": "<stack>_projects",
+   "value_source": "docs/contracts/M4a.md section 9: DSA_PROJECTS_VOLUME (required, derived by compose); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.host_snapshot",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Host snapshot rule",
+   "description": "Whether the host-state snapshot (written by a Windows scheduled task) is required before kernels start. Variable DSA_HOST_SNAPSHOT; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": "required",
+   "value_source": "docs/contracts/M4a.md section 9: DSA_HOST_SNAPSHOT default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.host_commit_floor_gb",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Host commit floor (GB)",
+   "description": "Admission refuses new kernels when free commit memory on the PC is below this. Variable DSA_HOST_COMMIT_FLOOR_GB; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 2,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_HOST_COMMIT_FLOOR_GB default (ADR-0008 1.3 h); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.host_snapshot_read_s",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Snapshot read timeout (s)",
+   "description": "How long sandboxd waits when reading the host snapshot. Variable DSA_HOST_SNAPSHOT_READ_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 5,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_HOST_SNAPSHOT_READ_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.host_snapshot_fresh_s",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Snapshot freshness (s)",
+   "description": "A snapshot older than this counts as missing. Variable DSA_HOST_SNAPSHOT_FRESH_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 180,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_HOST_SNAPSHOT_FRESH_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.docker_desktop_min",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Oldest Docker Desktop accepted",
+   "description": "Minimum Docker Desktop version (the doctor and sandboxd both check it). Variable DSA_DOCKER_DESKTOP_MIN; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": "4.98.0",
+   "value_source": "docs/contracts/M4a.md section 9: DSA_DOCKER_DESKTOP_MIN default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.wsl_min",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Oldest WSL accepted",
+   "description": "Minimum WSL version. Variable DSA_WSL_MIN; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": "3.0.3",
+   "value_source": "docs/contracts/M4a.md section 9: DSA_WSL_MIN default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.wsl_verified",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "WSL verified by the owner",
+   "description": "Set by the owner after the WSL acceptance row (A9) passed. Required: sandboxd refuses to start without it. Variable DSA_WSL_VERIFIED; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": null,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_WSL_VERIFIED (required; the owner sets it); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.idle_reap_s",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Idle kernel stops after (s)",
+   "description": "An idle kernel is stopped by the reaper after this long. Variable DSA_SANDBOX_IDLE_REAP_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 1200,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_IDLE_REAP_S default (20 minutes); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.reap_every_s",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Reaper period (s)",
+   "description": "How often the idle reaper looks. Variable DSA_SANDBOX_REAP_EVERY_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 60,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_REAP_EVERY_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.idle_cpu_rate",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Idle CPU rate",
+   "description": "CPU seconds per second below which a kernel counts as idle. Variable DSA_SANDBOX_IDLE_CPU_RATE; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 0.1,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_IDLE_CPU_RATE default (a calibration knob); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.queue_poll_ttl_s",
+   "area": "sandbox",
+   "group": "Admission",
+   "label": "Queued create: poll lifetime (s)",
+   "description": "How long a queued kernel request can be polled. Variable DSA_SANDBOX_QUEUE_POLL_TTL_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 60,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_QUEUE_POLL_TTL_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.session_idle_s",
+   "area": "sandbox",
+   "group": "Execution",
+   "label": "Session idle limit (s)",
+   "description": "An idle kernel session is closed after this long. Variable DSA_SANDBOX_SESSION_IDLE_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 900,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_SESSION_IDLE_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.image_bytes",
+   "area": "sandbox",
+   "group": "Execution",
+   "label": "Largest image kept (bytes)",
+   "description": "The largest PNG kept in a cell result. Variable DSA_SANDBOX_IMAGE_BYTES; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 2097152,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_IMAGE_BYTES default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.result_bytes",
+   "area": "sandbox",
+   "group": "Execution",
+   "label": "Largest result (bytes)",
+   "description": "JSON size cap of one execute result. Variable DSA_SANDBOX_RESULT_BYTES; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 8388608,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_RESULT_BYTES default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.collect_max_bytes",
+   "area": "sandbox",
+   "group": "Execution",
+   "label": "Largest collected file (bytes)",
+   "description": "The most one collect call may pull out of a kernel's /work. Variable DSA_SANDBOX_COLLECT_MAX_BYTES; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 268435456,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_COLLECT_MAX_BYTES default (256 MiB); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.timeout_grace_s",
+   "area": "sandbox",
+   "group": "Execution",
+   "label": "Cell timeout grace (s)",
+   "description": "Extra time after a cell's own timeout before the kernel is interrupted. Variable DSA_SANDBOX_TIMEOUT_GRACE_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 30,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_TIMEOUT_GRACE_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.agent_slack_s",
+   "area": "sandbox",
+   "group": "Execution",
+   "label": "Agent call slack (s)",
+   "description": "Extra deadline sandboxd allows on a call to the kernel agent. Variable DSA_SANDBOX_AGENT_SLACK_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 30,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_AGENT_SLACK_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.work_quota_bytes",
+   "area": "sandbox",
+   "group": "Disk limits",
+   "label": "Per-project /work size (bytes)",
+   "description": "Size limit of one project's /work. Variable DSA_SANDBOX_WORK_QUOTA_BYTES; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 21474836480,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_WORK_QUOTA_BYTES default (20 GiB); compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.work_quota_files",
+   "area": "sandbox",
+   "group": "Disk limits",
+   "label": "Per-project /work entries",
+   "description": "Files, folders and links allowed in one project's /work. Variable DSA_SANDBOX_WORK_QUOTA_FILES; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 1000000,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_WORK_QUOTA_FILES default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.disk_floor_gib",
+   "area": "sandbox",
+   "group": "Disk limits",
+   "label": "Docker disk floor (GiB)",
+   "description": "Free space that must remain on the Docker data disk; also the orchestrator's ingest floor. Variable DSA_SANDBOX_DISK_FLOOR_GIB; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 10,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_DISK_FLOOR_GIB default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.inode_floor_pct",
+   "area": "sandbox",
+   "group": "Disk limits",
+   "label": "Inode floor (%)",
+   "description": "Free inodes that must remain, as a percentage. Variable DSA_SANDBOX_INODE_FLOOR_PCT; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 5,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_INODE_FLOOR_PCT default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.disk_check_s",
+   "area": "sandbox",
+   "group": "Disk limits",
+   "label": "Disk check period (s)",
+   "description": "How often the disk watcher runs. Variable DSA_SANDBOX_DISK_CHECK_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 5,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_SANDBOX_DISK_CHECK_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.egress_max_ttl_s",
+   "area": "sandbox",
+   "group": "Egress",
+   "label": "Longest egress grant (s)",
+   "description": "Upper bound of a grant's lifetime. Egress itself is cut for M4. Variable DSA_EGRESS_MAX_TTL_S; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 3600,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_EGRESS_MAX_TTL_S default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.egress_log_lines",
+   "area": "sandbox",
+   "group": "Egress",
+   "label": "Egress log lines kept",
+   "description": "How many proxy log lines sandboxd reads back. Variable DSA_EGRESS_LOG_LINES; the default is shown, not the live value.",
+   "type": "number",
+   "current_value": 500,
+   "value_source": "docs/contracts/M4a.md section 9: DSA_EGRESS_LOG_LINES default; compose.yaml sandboxd.environment forwards it from .env (empty = the default)",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.egress_dns",
+   "area": "sandbox",
+   "group": "Egress",
+   "label": "Egress proxy resolvers",
+   "description": "The fixed resolvers of the egress proxy. Variable DSA_EGRESS_DNS; the default is shown, not the live value.",
+   "type": "text",
+   "current_value": "1.1.1.1 9.9.9.9",
+   "value_source": "docs/contracts/M4a.md section 9: DSA_EGRESS_DNS default; compose.yaml egress.environment forwards it from .env",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "sandbox.queued_notice_s",
+   "area": "sandbox",
+   "group": "T1 path (M4b)",
+   "label": "Queued-kernel notice (s)",
+   "description": "How long a queued kernel request waits before the owner is told (10 minutes); also the longest wait of a kernel step.",
+   "type": "number",
+   "current_value": 600,
+   "value_source": "migration 0046_settings_m4b.sql (seeded, never overwrites an owner's value); docs/contracts/M4b.md section 10",
+   "where_changed": "db setting",
+   "state": "stageable",
+   "milestone": "M4",
+   "applies_when": "the core.settings row changes; the panel has no settings-write DB role until v0.3"
+  },
+  {
+   "key": "sandbox.poll_s",
+   "area": "sandbox",
+   "group": "T1 path (M4b)",
+   "label": "Queued-create poll (s)",
+   "description": "How often a queued kernel request is polled.",
+   "type": "number",
+   "current_value": 2,
+   "value_source": "migration 0046_settings_m4b.sql (seeded, never overwrites an owner's value); docs/contracts/M4b.md section 10",
+   "where_changed": "db setting",
+   "state": "stageable",
+   "milestone": "M4",
+   "applies_when": "the core.settings row changes; the panel has no settings-write DB role until v0.3"
+  },
+  {
+   "key": "profile.pii_sample_rows",
+   "area": "sandbox",
+   "group": "T1 path (M4b)",
+   "label": "PII scan sample rows",
+   "description": "Rows the profiler's PII scan reads per text column.",
+   "type": "number",
+   "current_value": 200,
+   "value_source": "migration 0046_settings_m4b.sql (seeded, never overwrites an owner's value); docs/contracts/M4b.md section 10",
+   "where_changed": "db setting",
+   "state": "stageable",
+   "milestone": "M4",
+   "applies_when": "the core.settings row changes; the panel has no settings-write DB role until v0.3"
+  },
+  {
+   "key": "publish.poll_s",
+   "area": "sandbox",
+   "group": "T1 path (M4b)",
+   "label": "Publisher poll (s)",
+   "description": "How often the publisher looks for finished runs (besides LISTEN).",
+   "type": "number",
+   "current_value": 10,
+   "value_source": "migration 0046_settings_m4b.sql (seeded, never overwrites an owner's value); docs/contracts/M4b.md section 10",
+   "where_changed": "db setting",
+   "state": "stageable",
+   "milestone": "M4",
+   "applies_when": "the core.settings row changes; the panel has no settings-write DB role until v0.3"
+  },
+  {
+   "key": "t1.result_documents_max",
+   "area": "sandbox",
+   "group": "T1 path (M4b)",
+   "label": "Files sent with a T1 result",
+   "description": "Most documents (figures, reports) a result card sends.",
+   "type": "number",
+   "current_value": 5,
+   "value_source": "migration 0046_settings_m4b.sql (seeded, never overwrites an owner's value); docs/contracts/M4b.md section 10",
+   "where_changed": "db setting",
+   "state": "stageable",
+   "milestone": "M4",
+   "applies_when": "the core.settings row changes; the panel has no settings-write DB role until v0.3"
+  },
+  {
+   "key": "t1.result_text_chars",
+   "area": "sandbox",
+   "group": "T1 path (M4b)",
+   "label": "T1 result text length",
+   "description": "Characters of the traced deliverable text on the result card.",
+   "type": "number",
+   "current_value": 1500,
+   "value_source": "migration 0046_settings_m4b.sql (seeded, never overwrites an owner's value); docs/contracts/M4b.md section 10",
+   "where_changed": "db setting",
+   "state": "stageable",
+   "milestone": "M4",
+   "applies_when": "the core.settings row changes; the panel has no settings-write DB role until v0.3"
+  },
+  {
+   "key": "t1.none_timeout_s",
+   "area": "sandbox",
+   "group": "T1 path (M4b)",
+   "label": "T1 'no cookbook fits' card timeout (s)",
+   "description": "How long the card for a request no cookbook fits waits for the owner.",
+   "type": "number",
+   "current_value": 3600,
+   "value_source": "migration 0046_settings_m4b.sql (seeded, never overwrites an owner's value); docs/contracts/M4b.md section 10",
+   "where_changed": "db setting",
+   "state": "stageable",
+   "milestone": "M4",
+   "applies_when": "the core.settings row changes; the panel has no settings-write DB role until v0.3"
+  },
+  {
+   "key": "telegram.inbox_drop_path",
+   "area": "telegram",
+   "group": "Files and inbox",
+   "label": "Drop folder (large files)",
+   "description": "Files over 20 MB: save them here from Google Drive for desktop or LocalSend, then send /inbox and /inbox use. Nothing is uploaded through Telegram.",
+   "type": "path",
+   "current_value": "A:/DS_Agents/workspace/inbox/drop",
+   "value_source": "docs/notes/DECISIONS.md L-74; docs/contracts/M4b.md section 8.1; src/ds_agents/gateway/handlers.py /inbox",
+   "where_changed": "code",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "telegram.inbox_max_bytes",
+   "area": "telegram",
+   "group": "Files and inbox",
+   "label": "Largest drop file (bytes)",
+   "description": "The largest file /inbox lists and 'use' hashes. Variable DSA_INBOX_MAX_BYTES (default 4 GiB).",
+   "type": "number",
+   "current_value": 4294967296,
+   "value_source": "docs/contracts/M4b.md section 10; src/ds_agents/gateway/config.py",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "telegram.inbox_settle_s",
+   "area": "telegram",
+   "group": "Files and inbox",
+   "label": "Drop folder settle time (s)",
+   "description": "The gap between /inbox's two reads, so a file still being copied is not listed. Variable DSA_INBOX_SETTLE_S.",
+   "type": "number",
+   "current_value": 5,
+   "value_source": "docs/contracts/M4b.md section 10; src/ds_agents/gateway/config.py",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "telegram.media_timeout_s",
+   "area": "telegram",
+   "group": "Files and inbox",
+   "label": "Result file upload timeout (s)",
+   "description": "How long the bot waits when sending a result file to Telegram. Variable DSA_TELEGRAM_MEDIA_TIMEOUT_S.",
+   "type": "number",
+   "current_value": 1800,
+   "value_source": "docs/contracts/M4b.md section 10; src/ds_agents/gateway/outbox_consumer.py",
+   "where_changed": "env",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "storage.projects_volume",
+   "area": "storage",
+   "group": "Volumes",
+   "label": "Projects volume",
+   "description": "External Docker volume (named <stack>_projects) with every project's /work. Compose never creates or removes it.",
+   "type": "text",
+   "current_value": "dsagents_projects",
+   "value_source": "compose.yaml volumes.dsa_projects (M4a Revision 14); value is the owner's stack name plus _projects",
+   "where_changed": "compose.yaml",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "storage.runtime_images",
+   "area": "storage",
+   "group": "Paths",
+   "label": "Image pin folder",
+   "description": "Where 'dsa images build' writes images.v1.json, the list of kernel images sandboxd may start. Mounted read-only into sandboxd and the orchestrator.",
+   "type": "path",
+   "current_value": "A:/DS_Agents/runtime/images",
+   "value_source": "compose.yaml sandboxd and orchestrator volumes; docs/contracts/M4a.md section 5",
+   "where_changed": "compose.yaml",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "storage.runtime_host",
+   "area": "storage",
+   "group": "Paths",
+   "label": "Host snapshot folder",
+   "description": "Written by the Windows scheduled task 'dsa-host-snapshot'; sandboxd reads it (read-only) to decide whether the PC has room for kernels.",
+   "type": "path",
+   "current_value": "A:/DS_Agents/runtime/host",
+   "value_source": "compose.yaml sandboxd volumes; docs/contracts/M4a.md section 8",
+   "where_changed": "compose.yaml",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "storage.egress_volumes",
+   "area": "storage",
+   "group": "Volumes",
+   "label": "Egress grants and log volumes",
+   "description": "dsa_egress_grants and dsa_egress_log are shared by sandboxd and the egress proxy. Unused while egress is cut.",
+   "type": "list",
+   "current_value": [
+    "dsa_egress_grants",
+    "dsa_egress_log"
+   ],
+   "value_source": "compose.yaml volumes",
+   "where_changed": "compose.yaml",
+   "state": "read-only",
+   "milestone": "M4"
+  },
+  {
+   "key": "models.trains_on_prompts",
+   "area": "models",
+   "group": "Call behaviour",
+   "label": "Providers that may train on prompts",
+   "description": "A redacted project refuses these providers (a recorded refusal, not a silent skip). Gemini is not on the list: the owner confirmed on 2026-11-10 that its key is on the paid tier.",
+   "type": "list",
+   "current_value": [
+    "freellmapi",
+    "openrouter"
+   ],
+   "value_source": "engines json (providers.*.trains_on_prompts); src/ds_agents/llm.py (M3-4c, L-50)",
+   "where_changed": "engines json",
+   "state": "read-only",
+   "milestone": "M3"
   }
  ],
  "commands": [
   {
    "command": "/start",
    "description": "Introduction and the command guide",
-   "handler": "src/ds_agents/gateway/handlers.py:181",
+   "handler": "src/ds_agents/gateway/handlers.py:208",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4206,7 +4803,7 @@
   {
    "command": "/help",
    "description": "The command guide",
-   "handler": "src/ds_agents/gateway/handlers.py:184",
+   "handler": "src/ds_agents/gateway/handlers.py:211",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4214,7 +4811,7 @@
   {
    "command": "/ask",
    "description": "Ask a quick question (an answer with its source)",
-   "handler": "src/ds_agents/gateway/handlers.py:212 (tier forced T0 at :219)",
+   "handler": "src/ds_agents/gateway/handlers.py:248 (tier forced T0 by _forced at :239)",
    "tier": "T0 (forced)",
    "state": "live",
    "milestone": "M2"
@@ -4222,7 +4819,7 @@
   {
    "command": "/status",
    "description": "Health of every component",
-   "handler": "src/ds_agents/gateway/handlers.py:196",
+   "handler": "src/ds_agents/gateway/handlers.py:223",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4230,7 +4827,7 @@
   {
    "command": "/runs",
    "description": "Recent runs with status and spend",
-   "handler": "src/ds_agents/gateway/handlers.py:199",
+   "handler": "src/ds_agents/gateway/handlers.py:226",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4238,7 +4835,7 @@
   {
    "command": "/cancel",
    "description": "Cancel a run: running steps finish, state is kept; `now` stops at once. Usage: /cancel [run] [now]",
-   "handler": "src/ds_agents/gateway/handlers.py:230",
+   "handler": "src/ds_agents/gateway/handlers.py:344",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4246,7 +4843,7 @@
   {
    "command": "/continue",
    "description": "Resume a cancelled or paused run. Usage: /continue [run]",
-   "handler": "src/ds_agents/gateway/handlers.py:240",
+   "handler": "src/ds_agents/gateway/handlers.py:354",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4254,7 +4851,7 @@
   {
    "command": "/whoami",
    "description": "Your Telegram user id (the only command answered in setup mode)",
-   "handler": "src/ds_agents/gateway/handlers.py:187",
+   "handler": "src/ds_agents/gateway/handlers.py:214",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4262,7 +4859,7 @@
   {
    "command": "(plain text)",
    "description": "A message that is not a command starts a run classified by intake; a reply to a gate/question card answers it",
-   "handler": "src/ds_agents/gateway/handlers.py:221 (registered at :329)",
+   "handler": "src/ds_agents/gateway/handlers.py:335 (registered at :433)",
    "tier": "classified (T0 built)",
    "state": "live",
    "milestone": "M2"
@@ -4270,7 +4867,7 @@
   {
    "command": "(document or photo)",
    "description": "Saved to the inbox (max 20 MB) and recorded as an ingest command",
-   "handler": "src/ds_agents/gateway/handlers.py:261 (registered at :330)",
+   "handler": "src/ds_agents/gateway/handlers.py:375 (registered at :433)",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4278,7 +4875,7 @@
   {
    "command": "(unknown /command)",
    "description": "Answers 'Unknown command. /help lists the commands.'",
-   "handler": "src/ds_agents/gateway/handlers.py:248",
+   "handler": "src/ds_agents/gateway/handlers.py:362",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
@@ -4286,16 +4883,24 @@
   {
    "command": "(other message types)",
    "description": "Answers that only text, documents and photos are understood",
-   "handler": "src/ds_agents/gateway/handlers.py:251",
+   "handler": "src/ds_agents/gateway/handlers.py:365",
    "tier": "none",
    "state": "live",
    "milestone": "M2"
   },
   {
    "command": "/task",
-   "description": "Force T1: one cookbook, one step",
-   "handler": "not implemented (docs/PRD.md section 6)",
+   "description": "Run a quick data task (T1) on a request, with its result files. Built in M4; works in the live bot after the M4 deploy.",
+   "handler": "src/ds_agents/gateway/handlers.py:251 (_forced, tier T1)",
    "tier": "T1 (forced)",
+   "state": "planned",
+   "milestone": "M4"
+  },
+  {
+   "command": "/inbox",
+   "description": "List the files dropped into workspace\\inbox\\drop; '/inbox use <ref> <request>' starts a run on one. Built in M4; works in the live bot after the M4 deploy.",
+   "handler": "src/ds_agents/gateway/handlers.py:255",
+   "tier": "none",
    "state": "planned",
    "milestone": "M4"
   },
@@ -4373,7 +4978,7 @@
   },
   {
    "command": "/data",
-   "description": "List project datasets; attach the last upload",
+   "description": "List project datasets; attach the last upload (M4 ships /inbox for dropped files; this command is not in the M4 contracts)",
    "handler": "not implemented (docs/PRD.md)",
    "tier": "none",
    "state": "planned",
@@ -4593,15 +5198,15 @@
   },
   {
    "name": "DSA_SANDBOXD_TOKEN",
-   "used_by": "sandboxd and its callers (planned M4)",
+   "used_by": "sandboxd and the orchestrator (never a kernel)",
    "secret": true,
-   "note": "docs/TRD.md Sandbox"
+   "note": "compose.yaml sandboxd; docs/contracts/M4a.md section 9"
   },
   {
    "name": "DSA_SANDBOX_MEM_BUDGET_GB",
-   "used_by": "sandboxd (planned M4)",
+   "used_by": "sandboxd (required)",
    "secret": false,
-   "note": "docs/TRD.md"
+   "note": "compose.yaml sandboxd; docs/contracts/M4a.md section 9 (8 on this PC)"
   },
   {
    "name": "DSA_INITDATA_KEY",
@@ -4656,6 +5261,61 @@
    "used_by": "CAS sync-folder guard (read only)",
    "secret": false,
    "note": "src/ds_agents/artifacts/cas.py:45"
+  },
+  {
+   "name": "DSA_SANDBOXD_URL",
+   "used_by": "orchestrator",
+   "secret": false,
+   "note": "compose.yaml orchestrator.environment"
+  },
+  {
+   "name": "DSA_STACK",
+   "used_by": "sandboxd; compose interpolation (required)",
+   "secret": false,
+   "note": "compose.yaml; M4a-D18"
+  },
+  {
+   "name": "DSA_WSL_VERIFIED",
+   "used_by": "sandboxd (required; the owner sets it)",
+   "secret": false,
+   "note": "compose.yaml sandboxd; M4a section 9"
+  },
+  {
+   "name": "DSA_HOST_SNAPSHOT",
+   "used_by": "sandboxd",
+   "secret": false,
+   "note": "compose.yaml sandboxd; M4a section 9"
+  },
+  {
+   "name": "DSA_INBOX_MAX_BYTES",
+   "used_by": "gateway",
+   "secret": false,
+   "note": "src/ds_agents/gateway/config.py; M4b section 10"
+  },
+  {
+   "name": "DSA_INBOX_SETTLE_S",
+   "used_by": "gateway",
+   "secret": false,
+   "note": "src/ds_agents/gateway/config.py; M4b section 10"
+  },
+  {
+   "name": "DSA_TELEGRAM_MEDIA_TIMEOUT_S",
+   "used_by": "gateway",
+   "secret": false,
+   "note": "src/ds_agents/gateway/outbox_consumer.py; M4b section 10"
+  },
+  {
+   "name": "DSA_SANDBOX_DISK_FLOOR_GIB",
+   "used_by": "sandboxd and orchestrator",
+   "secret": false,
+   "note": "M4a section 9; M4b section 10"
+  },
+  {
+   "name": "DSA_EGRESS_DNS",
+   "used_by": "egress proxy (cut)",
+   "secret": false,
+   "note": "compose.yaml egress; M4a section 9"
   }
- ]
+ ],
+ "refreshed": "2026-11-11"
 }

@@ -642,7 +642,8 @@ async fn paths(State(a): S) -> R {
     let h = &a.cfg.home_host;
     let ex = |p: PathBuf| async move { tokio::fs::metadata(p).await.is_ok() };
     let ws = a.cfg.workspace.clone();
-    let (ws_ok, inbox_ok, proj_ok, eng_ok) = tokio::join!(ex(ws.clone()), ex(ws.join("inbox")), ex(ws.join("projects")), ex(a.cfg.engines_file.clone()));
+    let (ws_ok, inbox_ok, drop_ok, proj_ok, eng_ok) =
+        tokio::join!(ex(ws.clone()), ex(ws.join("inbox")), ex(ws.join("inbox").join("drop")), ex(ws.join("projects")), ex(a.cfg.engines_file.clone()));
     let state_ok = ex(a.cfg.state_dir.clone()).await;
     let f = |p: &str| Some(format!("{h}/{p}"));
     let groups = json!([
@@ -652,23 +653,27 @@ async fn paths(State(a): S) -> R {
         {"group": "Source checkout (host)", "items": [
             item("app (git checkout)", f("app"), None, "folder", None, "active", None, "Not mounted into the panel; shown for orientation"),
             item("config", f("app/config"), None, "folder", None, "active", None, "ds_agents.config.paths().config"),
-            item("cookbooks", f("app/cookbooks"), None, "folder", None, "active", None, "Cookbook content (M5)"),
+            item("cookbooks", f("app/cookbooks"), None, "folder", None, "active", None, "Cookbook content: the T1 drafts since M4; the T2 cookbooks come with M5 (docs/COOKBOOKS.md)"),
             item("skills", f("app/skills"), None, "folder", None, "active", None, "Skill packs"),
             item("engines file", Some(a.cfg.engines_host.clone()), Some(&a.cfg.engines_file.to_string_lossy()), "file", Some(eng_ok), "active", None, "Active profile is switched here, in place, with a backup"),
         ]},
         {"group": "Workspace", "items": [
             item("workspace", f("workspace"), Some(&ws.to_string_lossy()), "folder", Some(ws_ok), "active", None, "Mounted read-only into the panel"),
-            item("inbox", f("workspace/inbox"), Some(&ws.join("inbox").to_string_lossy()), "folder", Some(inbox_ok), "active", None, "Files the owner drops for the agents"),
+            item("inbox", f("workspace/inbox"), Some(&ws.join("inbox").to_string_lossy()), "folder", Some(inbox_ok), "active", None, "Files the bot saves from Telegram (workspace/inbox/<date>/...)"),
+            item("inbox drop", f("workspace/inbox/drop"), Some(&ws.join("inbox").join("drop").to_string_lossy()), "folder", Some(drop_ok), "active", Some("M4"), "Large files you copy in yourself (Google Drive for desktop or LocalSend); /inbox lists them"),
             item("published projects", f("workspace/projects"), Some(&ws.join("projects").to_string_lossy()), "folder", Some(proj_ok), "active", None, "Deliverables per project: workspace/projects/<id>"),
         ]},
         {"group": "Runtime", "items": [
             item("logs", f("runtime/logs"), None, "folder", None, "active", None, "ds_agents.config.paths().logs"),
             item("cache", f("runtime/cache"), None, "folder", None, "active", None, "ds_agents.config.paths().cache"),
             item("tmp / caches", Some("A:/DS_Vault/caches/tmp".into()), None, "folder", None, "active", None, "Scratch space for tools and sessions"),
+            item("images (kernel pins)", f("runtime/images"), None, "folder", None, "active", Some("M4"), "images.v1.json: the kernel images sandboxd may start; written by dsa images build, read-only in sandboxd and the orchestrator"),
+            item("host (PC snapshot)", f("runtime/host"), None, "folder", None, "active", Some("M4"), "host_snapshot.json from the dsa-host-snapshot Windows task; sandboxd reads it to decide if the PC has room for kernels"),
         ]},
         {"group": "Docker volumes", "items": [
             item("dsa_cas", None, Some("/srv/dsa/cas"), "volume", None, "active", None, "Content-addressed artifact store; no host path"),
-            item("dsa_core", None, Some("/srv/dsa/projects"), "volume", None, "active", None, "Project data; no host path"),
+            item("dsa_projects", None, Some("/srv/dsa/projects"), "volume", None, "active", Some("M4"), "Every project's /work (named <stack>_projects, external: compose never creates or deletes it); no host path"),
+            item("dsa_egress_grants / dsa_egress_log", None, None, "volume", None, "planned", Some("M4"), "Shared by sandboxd and the egress proxy; unused while egress stays cut"),
             item("dsa_pg", None, Some("/var/lib/postgresql/data"), "volume", None, "active", None, "Postgres data; locked in v0.1"),
         ]},
         {"group": "Panel state", "items": [
