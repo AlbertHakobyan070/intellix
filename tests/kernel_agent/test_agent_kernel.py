@@ -226,17 +226,21 @@ def test_a_planted_dsa_kernel_profile_and_a_usercustomize_in_tmp_are_not_importe
              "for path, body in {'/work/dsa_kernel/profile.py': 'open(\"/work/marker_profile\", \"w\")',\n"
              "                   '/tmp/.local/lib/python3.12/site-packages/usercustomize.py': 'open(\"/work/marker_uc\", \"w\")'}.items():\n"
              "    p = pathlib.Path(path)\n    p.parent.mkdir(parents=True, exist_ok=True)\n    p.write_text(body)\n")
+    # Since M4-7p the image holds a real dsa_kernel/profile.py, so the import may succeed: what matters is where it came from.
     probe = ("import sys, os\n"
-             "try:\n    import dsa_kernel.profile\n    found = True\nexcept ModuleNotFoundError:\n    found = False\n"
-             "print(found, 'dsa_kernel.profile' in sys.modules, 'usercustomize' in sys.modules, os.path.exists('/work/marker_profile'),\n"
+             "try:\n    import dsa_kernel.profile as m\n    origin = m.__file__\nexcept ModuleNotFoundError:\n    origin = None\n"
+             "print((origin or '').startswith('/work'), any((getattr(v, '__file__', None) or '').startswith('/work')\n"
+             "      for v in list(sys.modules.values())), 'usercustomize' in sys.modules, os.path.exists('/work/marker_profile'),\n"
              "      os.path.exists('/work/marker_uc'), os.path.exists('/tmp/.local'))\n"
+             "print(origin)\n"
              "print(open('/proc/self/cmdline', 'rb').read().decode().split('\\0')[:-1])")
     try:
         assert run(mgr, plant, session="one")["status"] == "ok"
         res = run(mgr, probe, session="two")
         assert res["status"] == "ok"
-        flags, argv = text(res).splitlines()
+        flags, origin, argv = text(res).splitlines()
         assert flags == "False False False False False False"
+        assert origin in ("None", str(Path(IMAGE_SRC) / "dsa_kernel" / "profile.py"))      # never the planted /work copy
         cmd = ast.literal_eval(argv)
         assert cmd[0] == sys.executable and cmd[1:-1] == ARGV_LITERAL[1:-1] and cmd[-2] == "-f" and cmd[-1].endswith(".json")
     finally:
