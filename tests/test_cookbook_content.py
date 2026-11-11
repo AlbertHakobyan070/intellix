@@ -379,8 +379,9 @@ def test_the_charter_says_how_a_cell_reads_its_inputs_writes_its_outputs_and_wha
                  "not importable", "collects nothing", "`ref=`", "integer column `n`", "no `n=` argument", "small-cell limit",
                  "never an error"):
         assert fact in general, fact
-    viz = (ROOT / "skills" / "viz.charts" / "SKILL.md").read_text(encoding="utf-8") + (
-        CHARTERS / "analyst.visualisation.md").read_text(encoding="utf-8")
+    sources = (ROOT / "skills" / "viz.charts" / "SKILL.md", CHARTERS / "analyst.visualisation.md", COOKBOOKS / "viz" / "chart.md",
+               HYPOTHESIS)   # the cookbooks reach the model verbatim in # Procedure (stats 1.8.2, viz 1.0.8)
+    viz = "".join(p.read_text(encoding="utf-8") for p in sources)
     for wrong in ("show(<aggregate frame>, n=", "print `df.shape`", "show(..., n=...)"):   # a table refuses n=; a tuple is none
         assert wrong not in viz, wrong
     assert "show(..., n=...)" not in general
