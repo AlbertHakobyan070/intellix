@@ -554,7 +554,7 @@ A live run's execute on the same kernel switches the replay's session out (M4a-D
 journaled `kernel_seq` 0 call in a fresh session; a second mismatch ends that attempt's replay `replay_interrupted`. A
 call journaled without an `ExecuteResponse` (an error after `SandboxUnavailable`, a `404`, a profiler `refused` body) is
 not sent, since whether its cell ran is unknown, and a following call of that session whose `kernel_seq` then disagrees
-is reported `unreplayable`, with no restart (a restart meets the same gap). `replay_interrupted` and `unreplayable` are named per call in the audit and are not a pass. **Pass:** every collected sha256 and every output equals the
+is reported `unreplayable`, with no restart (a restart meets the same gap). `replay_interrupted` and `unreplayable` are named per call in the audit and are not a pass (Revision 23: a call journaled `oom` or `lost` is not sent either; `not_sent` is named and is not a failure). **Pass:** every collected sha256 and every output equals the
 journal's, after the replay's `out_dir` string is replaced by the recorded one, and then each replay `cell_id` by its
 recorded `call_key`, in the outputs (the paths differ by `boot_id`, run id and cell id, and the agent's over-bound markers
 and `cell_<cell_id>.txt` name the cell id, M4a §4.2; Revision 6). Without `--cells` the journal serves them (M3b §11.3).
@@ -2071,3 +2071,39 @@ any Docker call; any private `src` import outside this file.
   the orchestrator. It loads the engines config when none is loaded; a failure is an `AuditSetupError`. Tests: the T1
   recording is made with `orchestrator.t1_support`, and a deps object without the egress filter is shown to produce
   `[withheld: egress_filter_missing]`, so the assertion that no history holds it can fail.
+
+**Revision 23 (2026-11-11, the lead, closing M4-10: the review of wave 7; L-91).**
+- **A call journaled `oom` or `lost` is not sent** (verdict `not_sent`, naming the status). The replay's create may reach the
+  project's live kernel, so re-running a cell that exhausted memory or lost its kernel could end that kernel under a live
+  run, and a `lost` outcome is not reproducible. The row's `kernel_seq` is still read (a null one is accepted here): when
+  it is 0 the skipped call started a session, so the replay closes its own session and only a later journaled `kernel_seq` 0
+  call opens one (the calls between are `unreplayable`, never run in an older session's state). Otherwise the existing gap
+  rule applies: a call whose `kernel_seq` disagrees with the replay session is `unreplayable`. This also settles the
+  `started` check: a journaled `kernel_seq` 0 response without `setup_code` exists only for these statuses, so the check
+  stays as §5.5 states it. A call journaled `ok` with `oom_killed`, `timeout` or `interrupted` is re-executed.
+- **Pass rule.** `not_sent` is not a failure. An attempt passes when each of its calls is `ok` or `not_sent` (an attempt may
+  hold nothing comparable, for example a retried attempt whose only cell was refused). The report passes when every attempt
+  passes and at least one call of the report was re-executed equal; otherwise the command exits 1, and when nothing was
+  compared and no call failed it says so on stderr.
+- **Read-only, as read.** The replay writes nothing to the recorded run: no row, no journal entry, no outbox entry, no
+  provider call, no egress grant, no `DELETE`. Sending the journaled `collect` items makes real sandboxd store the collected
+  bytes in the content-addressed store and create out_dirs under the project's work folder; equal bytes are the blobs the
+  run already has, different bytes are blobs no row names. These writes are sandboxd's and are accepted.
+- **Effects on a live run of the same project (named; the operator's rule).** The replay shares sandboxd with live runs, and
+  §5.5's "a session switch that waits for the running cell" is not the whole of it: (1) the create carries the journaled
+  `image_digest`, and when that is not the digest of the project's live kernel sandboxd ends the idle live kernel (one live
+  kernel per project, M4a-D3); (2) the create carries the journaled `profile`, and a larger one raises the live kernel's
+  memory in place, may stop idle kernels of other projects to make room, and is then what the live run's later executes
+  record; (3) a cell journaled `timeout` is re-run for its full `timeout_s_used`, and a live execute queued behind it can
+  time out; (4) any re-executed cell that fails inside sandboxd on replay (deadline, agent connection loss, too large)
+  ends the shared kernel. So **`--cells` is run only when the project has no live run**; B8 runs it on finished runs.
+  A guard that refuses when the project has a live kernel is B-66.
+- **Setup errors.** A `DSA_SANDBOXD_URL` that is not a URL or a `DSA_SANDBOXD_TOKEN` httpx cannot send (not ASCII) is exit
+  2 with a message that echoes neither value; no traceback.
+- **Readings accepted as built.** A call's inputs come from `core.sandbox_executions.inputs` in one read-only query, and a
+  call without that row, or with a column that is not `[[name, sha256], ...]`, is `unreplayable`; `started` is read as
+  `setup_code is not None`; `setup_code` is not compared (sandboxd checks it against the setup it computes from the request);
+  an interruption that the one restart repaired still passes and is listed in the attempt's `interrupted`; a mismatch prints
+  the field, both digests, both sizes and the first differing offset, never a value; a row that is not the expected shape is
+  `unreplayable` naming step, attempt and call, never an exception; `--cells` sends cell code only to the sandboxd in
+  `DSA_SANDBOXD_URL`, the one the live tools use, so a `local_only` project's code goes nowhere it has not already been.

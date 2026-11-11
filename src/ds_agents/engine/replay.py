@@ -15,13 +15,27 @@ Contract:
   attempt that ended `succeeded`, `failed` or `cancelled` on a rejection; an attempt the driver only marked (memo hit, named
   degradation: no step ran) is listed, not replayed, and its outputs are checked; others (live, owner-cancelled) are counted as
   skipped. A report that replayed nothing is not ok. Nothing is written.
+- `replay_cells` (`dsa replay --audit --cells`, docs/contracts/M4b.md section 5.5, Revisions 6 and 7) re-executes each attempt's
+  recorded `sandbox.exec` and `profiler.profile` cells on a kernel (`CellKernel`: the `SandboxClient` methods) and compares what
+  comes back with the journal. It is read-only on the run (the journal, the CAS and the database are only read; no provider
+  call, no outbox, no egress grant, no `DELETE`). Each journaled `kernel_seq` 0 call opens a fresh session under a fresh replay
+  run id and `cell_id = sha256("replay:" + call_key)`, so no recorded `(session, cell_id)` key is ever sent. Every execute is
+  checked against the journal (`kernel_seq`, `started`, the session answered): a mismatch is `replay_interrupted`, never an
+  output mismatch, and the attempt restarts ONCE from its last journaled `kernel_seq` 0 call; a call with no `ExecuteResponse` is
+  `not_sent`, and a later call whose `kernel_seq` then disagrees is `unreplayable` (no restart). A row that is not the shape the
+  replay needs is `unreplayable`, naming the step, attempt and call, never an exception. Cell code and outputs are compared by
+  digest and never put in a verdict: a mismatch names the field, both sha256 digests, both sizes and the first differing offset.
+  Revision 23: a call journaled `oom` or `lost` is `not_sent` too (re-running it would end the kernel the replay shares with
+  live runs); `not_sent` is not a failure; a report passes when no call fails and at least one was compared equal.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+import re
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ds_agents.artifacts.cas import BlobCorrupt
 from ds_agents.engine.program import QuestionAnswer, StepResult
@@ -29,11 +43,23 @@ from ds_agents.engine.substrate import RecordedCallError, SubstrateError
 from ds_agents.engine.substrate_reconciler import OutboxUnknown
 from ds_agents.engines.ledger import BudgetExceeded
 from ds_agents.events.models import AttemptError
-from ds_agents.plan.canonical import jcs, substrate_ref
+from ds_agents.ids import new_ulid
+from ds_agents.plan.canonical import jcs, step_seed, substrate_ref
+from ds_agents.policy.data_policy import show_limits
 from ds_agents.redact import scrub
+from ds_agents.sandboxd.contract import (
+    CollectItem,
+    ExecuteRequest,
+    ExecuteResponse,
+    KernelCreate,
+    KernelState,
+    SandboxClientError,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
+
+    from psycopg import AsyncConnection
 
     from ds_agents.artifacts.cas import BlobStore
     from ds_agents.engine.journal import Journal
@@ -48,7 +74,8 @@ if TYPE_CHECKING:
     from ds_agents.engine.substrate import CallHooks, CallSpec
     from ds_agents.plan.ir import GateDecision, Json, PlanRevision, Step
 
-__all__ = ["AttemptReport", "ReplayContext", "ReplayDivergence", "ReplayReport", "replay_attempt", "replay_run"]
+__all__ = ["AttemptReport", "CallVerdict", "CellKernel", "CellMeta", "CellsAttempt", "CellsReport", "ReplayContext",
+           "ReplayDivergence", "ReplayReport", "load_cell_meta", "replay_attempt", "replay_cells", "replay_run"]
 
 REPLAYED = ("succeeded", "failed")
 STOP_RULE_KINDS = ("tokens", "wall_s")      # ended by the runtime's own stop rule, not by a refused call
@@ -256,3 +283,331 @@ async def replay_run(program: RunProgram, journal: Journal, blobs: BlobStore) ->
         else:
             skipped += 1
     return ReplayReport(tuple(reports), skipped)
+
+
+# --- `--cells`: re-execution of the recorded cells (M4b section 5.5) ----------------------------------------------------------
+
+CELL_TOOLS = ("sandbox.exec", "profiler.profile")
+FINAL = ("succeeded", "failed", "cancelled")
+_BAD = (LookupError, BlobCorrupt, ValueError, TypeError, RecursionError, OSError)    # a row that is not the shape 5.5 expects
+_OUT_DIR = re.compile(r"DSA_OUT = _DsaPath\('(/work/out/[^'\s]+)'\)")  # the setup cell's out_dir (kernel_agent/setup.py)
+_META = ("SELECT j.call_key, j.name, e.inputs FROM core.journal j LEFT JOIN core.sandbox_executions e ON e.call_key = j.call_key "
+         "WHERE j.run_id = %s AND j.name = ANY(%s)")
+_PASSING = ("ok", "not_sent")
+
+
+class CellKernel(Protocol):
+    """The `SandboxClient` methods the replay uses (the tests' fake kernel implements the same four)."""
+
+    async def create_kernel(self, request: KernelCreate) -> KernelState: ...
+    async def get_kernel(self, kernel_id: str) -> KernelState: ...
+    async def stage(self, project: str, inputs: list[str]) -> list[dict[str, Any]]: ...
+    async def execute(self, kernel_id: str, request: ExecuteRequest, *,
+                      read_timeout_s: float | None = None) -> ExecuteResponse: ...
+
+
+@dataclass(frozen=True)
+class CellMeta:
+    """What the journal rows do not hold: a call's tool and its inputs from `core.sandbox_executions` (None: no such row)."""
+
+    tool: str
+    inputs: tuple[tuple[str, str], ...] | None
+    malformed: bool = False       # the inputs column is not [[name, sha256], ...]: the call is `unreplayable`, not an exception
+
+
+@dataclass(frozen=True)
+class CallVerdict:
+    call_seq: int
+    call_key: str
+    verdict: str        # ok | mismatch | replay_interrupted | unreplayable | not_sent | sandbox_error | not_replayed
+    detail: str = ""    # names step, attempt and call; digests, sizes and offsets only, never a cell's code or output
+
+
+@dataclass(frozen=True)
+class CellsAttempt:
+    revision: int
+    step_id: str
+    attempt: int
+    calls: tuple[CallVerdict, ...]
+    interrupted: tuple[int, ...] = ()     # call_seq of every interruption, including the one the restart repaired
+    restarted: bool = False
+
+    @property
+    def ok(self) -> bool:
+        """Every call re-executed to an equal result or was not sent (Revision 23: it may hold nothing comparable)."""
+        return all(c.verdict in _PASSING for c in self.calls)
+
+
+@dataclass(frozen=True)
+class CellsReport:
+    attempts: tuple[CellsAttempt, ...]
+    skipped: int = 0                      # attempts with cells that were not final (live)
+
+    @property
+    def ok(self) -> bool:
+        """No attempt fails, and at least one call of the report was re-executed and compared equal."""
+        return all(a.ok for a in self.attempts) and any(c.verdict == "ok" for a in self.attempts for c in a.calls)
+
+
+async def load_cell_meta(conn: AsyncConnection, run_id: str) -> dict[str, CellMeta]:
+    """`call_key -> CellMeta` of the run's cell calls, in one read-only transaction on `conn` (not in autocommit)."""
+    async with conn.transaction():
+        await conn.execute("SET TRANSACTION READ ONLY")
+        rows = await (await conn.execute(_META, (run_id, list(CELL_TOOLS)))).fetchall()
+    return {key: _meta(tool, inputs) for key, tool, inputs in rows}
+
+
+def _meta(tool: str, inputs: Any) -> CellMeta:
+    if inputs is None:
+        return CellMeta(tool, None)
+    pairs = isinstance(inputs, list) and all(
+        isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p) for p in inputs)
+    return CellMeta(tool, tuple((p[0], p[1]) for p in inputs) if pairs else None, malformed=not pairs)
+
+
+@dataclass(frozen=True)
+class _Cell:
+    seq: int
+    key: str
+    code: str
+    response: ExecuteResponse
+    inputs: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class _Skip:
+    verdict: str
+    detail: str
+    ran: bool = True                      # False: the call never reached a kernel, so the session's cell count is unaffected
+    restart: bool = False                 # the skipped call itself started a session (journaled kernel_seq 0)
+
+
+@dataclass
+class _Session:
+    run_id: str
+    kernel_id: str | None = None
+    sent: int = 0                         # executes this session has had: the kernel_seq its next execute answers
+    gap: bool = False                     # a call of this session has no ExecuteResponse: whether its cell ran is unknown
+    broken: int | None = None             # the call_seq after which the session no longer follows the journal
+    ids: dict[str, str] = field(default_factory=dict)   # replay cell_id -> recorded call_key, for every call sent so far
+    recorded_out: str | None = None
+    replay_out: str | None = None
+
+
+class _KernelNotReady(Exception):
+    pass
+
+
+async def _parse(blobs: BlobStore, meta: CellMeta, seq: int, row: Any) -> _Cell | _Skip:
+    if row.status != "ok" or row.response_sha256 is None:
+        return _Skip("not_sent", f"journaled {row.status} with no ExecuteResponse: not sent, whether its cell ran is unknown")
+    try:
+        body = json.loads(await blobs.get_bytes(row.response_sha256))
+        if isinstance(body, dict) and isinstance(body.get("refused"), dict):     # runtime.journal_refusal's body: nothing ran
+            return _Skip("not_sent", "the call was refused at runtime (journaled refusal): not sent, no cell ran", ran=False)
+        data = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(data, dict):
+            return _Skip("unreplayable", "its journaled body is not a tool body {text, data, ...}")
+        raw = data.get("response")
+        if raw is None:
+            return _Skip("not_sent", "the journaled body holds no ExecuteResponse (a refused body): not sent")
+        if not isinstance(raw, dict):
+            return _Skip("unreplayable", "its journaled ExecuteResponse is not an object")
+        response = ExecuteResponse.model_validate(raw)
+        if meta.tool == "profiler.profile":
+            code = data.get("code")                       # a profiler call's cell is its body's data.code (section 7)
+        else:
+            req = json.loads(await blobs.get_bytes(row.request_sha256))
+            args = req.get("args") if isinstance(req, dict) else None
+            code = args.get("code") if isinstance(args, dict) else None
+        if not isinstance(code, str) or not code:
+            return _Skip("unreplayable", "the journal holds no cell code for this call")
+    except _BAD as error:
+        return _Skip("unreplayable", f"its journal row cannot be read ({type(error).__name__})")
+    if response.status in ("oom", "lost"):                # Revision 23: its cell ended or lost the kernel it ran on
+        return _Skip("not_sent", f"journaled status {response.status}: not re-executed, it would end the kernel the replay "
+                                 "shares with the project's live runs", restart=response.kernel_seq == 0)
+    if response.kernel_seq is None:
+        return _Skip("unreplayable", "its journaled kernel_seq is null, so no replay can be checked against it")
+    if meta.malformed:
+        return _Skip("unreplayable", "its core.sandbox_executions.inputs is not [[name, sha256], ...]")
+    if meta.inputs is None:
+        return _Skip("unreplayable", "it has no core.sandbox_executions row, so its inputs are unknown")
+    return _Cell(seq, row.call_key, code, response, meta.inputs)
+
+
+def _view(r: ExecuteResponse) -> dict[str, Any]:
+    """What 5.5 compares. The setup cell is not in it: it spells the out_dir in pieces, and sandboxd itself checks it against the
+    setup it computes from the request (M4a section 3.4), which carries the same seed, inputs and show limits."""
+    return {"status": r.status, "outputs": list(r.outputs), "error": r.error, "execution_count": r.execution_count,
+            "collected": [i.model_dump(mode="json") for i in r.collected]}
+
+
+def _out_dir(setup: str | None) -> str | None:
+    match = _OUT_DIR.search(setup or "")
+    return match.group(1) if match else None
+
+
+def _differences(recorded: ExecuteResponse, replayed: ExecuteResponse, sess: _Session) -> str | None:
+    """Field by field: sha256 of each side's canonical text, sizes and the first differing offset, after the replay's `out_dir`
+    is replaced by the recorded one and then the replay `cell_id` by the recorded `call_key` (section 5.5). No value is shown."""
+    want, got = _view(recorded), _view(replayed)
+    parts = []
+    for name, value in want.items():
+        a, b = jcs(value).decode(), jcs(got[name]).decode()
+        if sess.replay_out and sess.recorded_out:
+            b = b.replace(sess.replay_out, sess.recorded_out)
+        for cell_id, key in sess.ids.items():
+            b = b.replace(cell_id, key)
+        if a != b:
+            at = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+            parts.append(f"{name}: recorded sha256 {hashlib.sha256(a.encode()).hexdigest()} ({len(a)} chars), replayed sha256 "
+                         f"{hashlib.sha256(b.encode()).hexdigest()} ({len(b)} chars), first difference at {at}")
+    return "; ".join(parts) or None
+
+
+async def _open(client: CellKernel, project: str, cell: _Cell, sleep: Callable[[float], Awaitable[Any]], wait_s: float) -> str:
+    """A create (idempotent: it may reach the project's live kernel) with the journaled profile and the pinned image."""
+    from ds_agents.tools.sandbox_tools import IMAGE
+
+    state = await client.create_kernel(KernelCreate(project=project, language="py", image=IMAGE,  # type: ignore[arg-type]
+                                                    image_digest=cell.response.image_digest, profile=cell.response.profile))
+    waited = 0.0
+    while state.state in ("queued", "starting"):
+        if waited >= wait_s:
+            raise _KernelNotReady(f"the kernel is still {state.state} after {int(waited)} s")
+        await sleep(2.0)
+        waited += 2.0
+        state = await client.get_kernel(state.kernel_id)
+    if state.state not in ("ready", "busy"):
+        raise _KernelNotReady(f"the kernel is {state.state}")
+    return state.kernel_id
+
+
+@dataclass(frozen=True)
+class _Ctx:
+    journal: Journal
+    blobs: BlobStore
+    client: CellKernel
+    new_run_id: Callable[[], str]
+    sleep: Callable[[float], Awaitable[Any]]
+    wait_s: float
+
+
+def _restart_point(parsed: Sequence[_Cell | _Skip], upto: int) -> int | None:
+    """The index of the last journaled kernel_seq 0 call at or before `upto`."""
+    return next((k for k in range(upto, -1, -1)
+                 if isinstance(parsed[k], _Cell) and parsed[k].response.kernel_seq == 0), None)  # type: ignore[union-attr]
+
+
+async def _attempt(ctx: _Ctx, a: AttemptRow, items: Sequence[tuple[int, Any]], meta: Mapping[str, CellMeta]) -> CellsAttempt:
+    from ds_agents.tools.sandbox_tools import COLLECT_ASK_BYTES
+
+    run, step, n = ctx.journal.run, a.step_id, a.attempt
+    plan = ctx.journal.plans.get(a.revision)
+    policy = run.data_policy
+    parsed = [await _parse(ctx.blobs, meta[row.call_key], seq, row) for seq, row in items]
+    out: list[CallVerdict | None] = [None] * len(items)
+    sess: _Session | None = None
+    restarted, interrupted, i = False, [], 0
+    while i < len(items):
+        seq, key = items[i][0], items[i][1].call_key
+        p = parsed[i]
+
+        def put(verdict: str, detail: str = "", at: int = i, seq: int = seq, key: str = key) -> None:
+            out[at] = CallVerdict(seq, key, verdict, f"step {step} attempt {n} call {seq}: {detail}")
+        if isinstance(p, _Skip):
+            put(p.verdict, p.detail)
+            if p.restart:                 # the calls after it ran in the session it started: only a kernel_seq 0 call reopens
+                sess = None
+            if sess is not None and p.ran:
+                sess.gap = True
+            i += 1
+            continue
+        want = p.response.kernel_seq
+        if want == 0:
+            sess = _Session(ctx.new_run_id())
+        elif sess is None:
+            put("unreplayable", f"journaled kernel_seq {want} and no kernel_seq 0 call opens its session")
+            i += 1
+            continue
+        if sess.broken is not None:
+            put("unreplayable", f"the replay session no longer follows the journal since call {sess.broken}")
+            i += 1
+            continue
+        if sess.gap and want != sess.sent:
+            put("unreplayable", f"journaled kernel_seq {want} but the replay session has run {sess.sent} cell(s): an earlier "
+                                "call has no ExecuteResponse, so it was not sent and the kernels disagree")
+            sess.broken = seq
+            i += 1
+            continue
+        try:
+            if plan is None:
+                raise LookupError(f"plan revision {a.revision}")
+            request = ExecuteRequest(
+                session=f"{sess.run_id}:{step}:{n}", cell_id=hashlib.sha256(("replay:" + key).encode()).hexdigest(), code=p.code,
+                timeout_s=p.response.timeout_s_used, seed=step_seed(plan.pins.seed_root, step), inputs=p.inputs,
+                mask_pii=policy != "local_only", show=show_limits(policy), run_id=sess.run_id, step_id=step, attempt=n,
+                collect=tuple(CollectItem(path=c.path, max_bytes=COLLECT_ASK_BYTES) for c in p.response.collected))
+        except _BAD as error:
+            put("unreplayable", f"the cell cannot be sent ({type(error).__name__})")
+            sess.broken = seq
+            i += 1
+            continue
+        try:
+            if sess.kernel_id is None:
+                sess.kernel_id = await _open(ctx.client, run.project_id, p, ctx.sleep, ctx.wait_s)
+            await ctx.client.stage(run.project_id, [sha for _, sha in p.inputs])
+            r = await ctx.client.execute(sess.kernel_id, request)
+        except (SandboxClientError, _KernelNotReady) as error:
+            put("sandbox_error", str(error))
+            break
+        sess.sent += 1
+        sess.ids[request.cell_id] = key
+        started = r.setup_code is not None
+        if r.session != request.session or r.kernel_seq != want or started != (want == 0):
+            interrupted.append(seq)
+            seen = f"journaled kernel_seq {want}, the replay's execute answered kernel_seq {r.kernel_seq} (started {started})"
+            last = _restart_point(parsed, i)
+            if restarted or last is None:
+                put("replay_interrupted",
+                    seen + ("; the one restart was spent" if restarted else "; no kernel_seq 0 call to restart from"))
+                break
+            restarted, sess, i = True, None, last              # ONCE: a busy live run could interrupt the replay forever
+            for k in range(last, len(out)):
+                out[k] = None
+            continue
+        if sess.sent == 1:
+            sess.recorded_out, sess.replay_out = _out_dir(p.response.setup_code), _out_dir(r.setup_code)
+        try:
+            diff = _differences(p.response, r, sess)
+        except _BAD as error:
+            put("unreplayable", f"the outputs cannot be canonicalised ({type(error).__name__})")
+            i += 1
+            continue
+        put("ok") if diff is None else put("mismatch", diff)
+        i += 1
+    done = tuple(v or CallVerdict(items[k][0], items[k][1].call_key, "not_replayed",
+                                  f"step {step} attempt {n} call {items[k][0]}: the replay of this attempt ended earlier")
+                 for k, v in enumerate(out))
+    return CellsAttempt(a.revision, step, n, done, tuple(interrupted), restarted)
+
+
+async def replay_cells(journal: Journal, blobs: BlobStore, meta: Mapping[str, CellMeta], client: CellKernel, *,
+                       new_run_id: Callable[[], str] | None = None, sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+                       ready_wait_s: float = 120.0) -> CellsReport:
+    """Re-execute every final attempt's recorded cells (`meta` names them) on `client` and compare (module docstring)."""
+    ms = int(journal.run.now.timestamp() * 1000)               # the database clock's, not this process's
+    ctx = _Ctx(journal, blobs, client, new_run_id or (lambda: "run_" + new_ulid(ms)), sleep, ready_wait_s)
+    attempts: list[CellsAttempt] = []
+    skipped = 0
+    for a in journal.run.attempts:
+        items = sorted(((seq, row) for (rev, step, att, seq), row in journal.calls.items()
+                        if (rev, step, att) == (a.revision, a.step_id, a.attempt) and row.call_key in meta), key=lambda t: t[0])
+        if not items:
+            continue
+        if a.status not in FINAL:
+            skipped += 1
+            continue
+        attempts.append(await _attempt(ctx, a, items, meta))
+    return CellsReport(tuple(attempts), skipped)

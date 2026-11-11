@@ -6,25 +6,32 @@ Reads the run's journal, gate, question and outbox rows and the CAS; issues no p
 container view only). Exit 0 when every comparison is equal and something was compared, 1 when one diverges, a provider call was
 attempted, or nothing was compared; 2 when the run, the program or the CAS cannot be read or reached. The last stdout line holds
 the counts. Runs on the selector loop on win32 (M1 section 3.2).
+
+``--cells`` (M4b section 5.5, M4-10) then re-executes the run's recorded sandbox cells on a kernel of the sandboxd named by
+``DSA_SANDBOXD_URL`` / ``DSA_SANDBOXD_TOKEN`` and compares them with the journal (``engine.replay.replay_cells``). It reads the
+run and writes nothing to it, issues no provider call and prints digests, sizes and offsets, never a cell's code or output. Exit 1
+when a cell is a mismatch, ``replay_interrupted`` or ``unreplayable`` or none was compared; 2 when sandboxd is not configured.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import importlib
+import os
 import sys
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
+import httpx
 import psycopg
 
 from ds_agents.artifacts.cas import SyncedFolderError
 from ds_agents.config import PathUnavailable, paths
 from ds_agents.db.pool import DbConfigError, connect, conninfo_from_env
 from ds_agents.engine.journal import Journal, load_journal
-from ds_agents.engine.replay import ReplayReport, replay_run
+from ds_agents.engine.replay import CellsReport, ReplayReport, load_cell_meta, replay_cells, replay_run
 
 DEFAULT_PROGRAM = "ds_agents.engine.plan_program:PlanProgram"
 
@@ -152,6 +159,50 @@ async def _check_cas(journal: Journal, blobs) -> None:
         raise AuditSetupError(f"--cas: the CAS does not hold the recorded blob {shas[0]}; pass the CAS this run wrote")
 
 
+def _sandbox_client():
+    """The sandboxd client the live tools use (``DSA_SANDBOXD_URL`` and ``DSA_SANDBOXD_TOKEN``); the token goes nowhere else."""
+    from ds_agents.sandboxd.client import SandboxClient
+
+    url, token = os.environ.get("DSA_SANDBOXD_URL"), os.environ.get("DSA_SANDBOXD_TOKEN")
+    if not url or not token:
+        raise AuditSetupError("--cells: DSA_SANDBOXD_URL and DSA_SANDBOXD_TOKEN must be set to reach sandboxd")
+    try:
+        return SandboxClient(url, token)
+    except (httpx.InvalidURL, ValueError):                # a ValueError: a token httpx cannot put in a header (not ASCII)
+        raise AuditSetupError("--cells: DSA_SANDBOXD_URL is not a valid URL or DSA_SANDBOXD_TOKEN is not ASCII") from None
+
+
+async def _cells(run_id: str, journal: Journal, cas_dir: str | None) -> CellsReport:
+    blobs = _cas(cas_dir)
+    client = _sandbox_client()
+    try:
+        async with await connect(conninfo_from_env("DSA_DB_URL")) as conn:
+            meta = await load_cell_meta(conn, run_id)
+        return await replay_cells(journal, blobs, meta, client)
+    finally:
+        await client.aclose()
+
+
+def _print_cells(report: CellsReport) -> int:
+    compared = 0
+    for a in report.attempts:
+        good = sum(1 for c in a.calls if c.verdict == "ok")
+        compared += good
+        print(f"cells {'ok  ' if a.ok else 'DIFF'} {a.step_id} r{a.revision} a{a.attempt}: {good} of {len(a.calls)} call(s) "
+              "re-executed equal")
+        for c in a.calls:
+            if c.verdict != "ok":
+                print(f"  {c.verdict}: {c.detail}")
+        if a.interrupted:
+            print(f"  interrupted at call(s) {list(a.interrupted)}" + ("; restarted once" if a.restarted else ""))
+    if report.skipped:
+        print(f"replay: --cells: {report.skipped} attempt(s) not replayed (live)", file=sys.stderr)
+    print(f"replay: cells attempts {len(report.attempts)}, calls re-executed equal {compared}")
+    if not compared and all(a.ok for a in report.attempts):
+        print("replay: --cells: nothing compared (no final attempt has a recorded cell that can be re-executed)", file=sys.stderr)
+    return 0 if report.ok else 1
+
+
 def _counts(audit: Audit) -> tuple[int, int, int, int]:
     """Calls compared, request sha256 equal, artifacts compared, artifact sha256 equal, over the attempts that were replayed.
 
@@ -173,6 +224,19 @@ def _replay(args: argparse.Namespace) -> int:
     except (LookupError, DbConfigError, psycopg.Error, AuditSetupError) as error:
         print(f"replay: {error}", file=sys.stderr)
         return 2
+    code = _print_audit(audit)
+    if not getattr(args, "cells", False):
+        return code
+    try:
+        cells = asyncio.run(_cells(args.run, audit.journal, args.cas),
+                            loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None)
+    except (LookupError, DbConfigError, psycopg.Error, AuditSetupError) as error:
+        print(f"replay: {error}", file=sys.stderr)
+        return 2
+    return max(code, _print_cells(cells))
+
+
+def _print_audit(audit: Audit) -> int:
     report = audit.report
     for a in report.attempts:
         label = "DIFF" if not a.ok else "ok  " if a.replayed else "mark"
@@ -198,4 +262,6 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument("--program", metavar="MODULE:FACTORY",
                    help="the program that made the run (default: the production PlanProgram)")
     p.add_argument("--cas", metavar="DIR", help="the CAS directory (default: the container's; required on the host)")
+    p.add_argument("--cells", action="store_true", help="also re-execute the recorded sandbox cells on a kernel and compare "
+                                                         "(needs DSA_SANDBOXD_URL and DSA_SANDBOXD_TOKEN)")
     p.set_defaults(func=_replay)
