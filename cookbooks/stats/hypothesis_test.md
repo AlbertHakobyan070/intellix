@@ -1,6 +1,6 @@
 ---
 id: stats.hypothesis_test
-version: 1.8.0
+version: 1.8.1
 title: Hypothesis test — compare groups with a table-chosen method, the effect and its interval first
 area: stats
 status: stable
@@ -54,8 +54,8 @@ steps:
       declared_outcome_type: $params.outcome_type
       paired: $params.paired
     outputs: [{name: profile, kind: profile.json, schema: data_profile.v1}]
-    budget: {wall_s: 40, sandbox_cpu_s: 30}
-    eta_prior: {p50_s: 20, p90_s: 35}
+    budget: {wall_s: 90, sandbox_cpu_s: 90}
+    eta_prior: {p50_s: 20, p90_s: 50}
   - id: select
     kind: tool
     title: The decision table chooses the test, the effect size and the interval
@@ -93,7 +93,7 @@ steps:
 budgets:
   T1: {usd: 0.25, wall_s: 300}
 eta_priors:
-  profile: {p50_s: 20, p90_s: 35}
+  profile: {p50_s: 20, p90_s: 50}
   analyze: {p50_s: 80, p90_s: 140}
 knowledge:
   noetrix_queries: ["Welch t test unequal variances", "Brunner-Munzel test relative effect", "minimum detectable effect observed power fallacy", "sign test paired median difference"]
@@ -137,6 +137,7 @@ goldens:
   - goldens/shift_invariant_skew.yaml
   - goldens/revenue_int30_shifted.yaml
 changelog:
+  - {version: 1.8.1, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
   - {version: 1.8.0, date: 2026-11-10, note: "ADR-0013: the unpaired skew_severe is |G1_w| > 2, the pooled within-arm skewness (per-arm centred k-statistics over arms with at least 3 values), invariant to a location shift of any arm; one arm, no arm column and paired are unchanged; the limitation token is within-arm skew; dsa_kernel.profile 1.1.0; goldens shift_invariant_skew and revenue_int30_shifted added"}
   - {version: 1.7.0, date: 2026-11-10, note: "Revision 16, closing fix: the analyze step grants sandbox.exec (sandbox.exec.py matched no registered tool, so every cell was refused not_granted); the table's ten deviations from 11.1 are all documented (cont2, cont2_paired, bin2, contk_small_skew and ordk added); the order-statistic coverage is one running sum (n = 10000 in well under a second); a level that is not the achieved coverage fails as ci_level_not_achieved_coverage with ci_level_expected; clopper_pearson_conditional_ci prints exactly 1 - alpha, an order-statistic interval its achieved coverage; the detectors read U+2012, adjusted-p forms and more significance verdicts; the null_value plan-gate refusal is known limit B-61 (not built in M4b); outcome_name keeps its generic default and a one-sample question in the long layout needs a constant-label arm column, both stated as known limits"}
   - {version: 1.6.0, date: 2026-11-10, note: "Revision 16, final round: the charter is split (analyst.md for every analyst step, analyst.statistics.md for this desk); three more goldens (ord2_small_finite, count2_paired12, headers_free); outcome_name is optional (default 'primary outcome'; binding the long layout's primary_metric to outcome_column needs a compiler coalesce that the binding grammar lacks; see Known limits); the p detector reads p_value and Unicode hyphens, the interval detector reads Unicode minus signs and hyphen ranges, and only a significance verdict (not 'significance level') is refused in a no-test report; an order-statistic interval prints its achieved coverage (at least 1 - alpha, else the best one with a limitation line containing 'coverage'), Clopper-Pearson's conditional interval prints exactly 1 - alpha, and only a resolved tie's order-statistic interval may differ from 1 - alpha (ord2_paired's sign test reports Newcombe's score interval at 1 - alpha); time-ordered arms are not detected until M5b; the table's deviations from M4b 11.1 are listed with their sources; trap14's plan.review verdict is removed from expect.checks (M5 asserts it)"}
