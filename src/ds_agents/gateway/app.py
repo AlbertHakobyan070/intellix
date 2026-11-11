@@ -335,7 +335,8 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
             watcher = HealthWatcher(pool, notify, announced=announced, on_change=beat_now)
             gate = ChatGate()
             consumer = OutboxConsumer(pool, app.bot, owner_id=owner, gate=gate)
-            follower = CardFollower(pool, app.bot, owner_id=owner, console_url=config.console_url, gate=gate)
+            follower = CardFollower(pool, app.bot, owner_id=owner, console_url=config.console_url, gate=gate,
+                                    widgets="progress" in config.widgets)
             log.info("outbox: %s rows a previous gateway left in flight are sent again", await consumer.recover())
             tasks |= {"outbox consumer": asyncio.create_task(consumer.run(stopping)),
                       "card follower": asyncio.create_task(follower.run()),

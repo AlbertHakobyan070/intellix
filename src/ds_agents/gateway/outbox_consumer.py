@@ -25,6 +25,9 @@ Contract:
   (updates inside the window are coalesced into one edit at its end). Bot API errors never end it: ``RetryAfter`` blocks the
   chat, ``NetworkError``/``TimedOut`` back off per card, any other Bot API error drops the run until the next start. A run whose
   terminal render is shown is no longer followed (a new event follows it again); a gone card is never edited again (logged once).
+  With ``widgets`` (M2a §16 Revision 1; ``DSA_TELEGRAM_WIDGETS=progress``) the card of a run above T0 is a status widget
+  (``gateway/widgets.py``): same row, same triggers and window. A refused widget is the named degradation
+  ``widgets_unavailable``: one log line, one notice to the owner, then text cards until the next start.
 """
 from __future__ import annotations
 
@@ -46,12 +49,22 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, ReplyParameters, WebAppInfo
-from telegram.error import BadRequest, Forbidden, InvalidToken, NetworkError, RetryAfter, TelegramError, TimedOut
+from telegram.error import (
+    BadRequest,
+    EndPointNotFound,
+    Forbidden,
+    InvalidToken,
+    NetworkError,
+    RetryAfter,
+    TelegramError,
+    TimedOut,
+)
 from telegram.warnings import PTBDeprecationWarning
 
 from ds_agents.config import paths
 from ds_agents.engine.lifecycle import TERMINAL
 from ds_agents.events.listen import read_events
+from ds_agents.gateway import widgets
 from ds_agents.gateway.cards import CardEvent, CardState, RunView, card_sha, fold, render_progress
 from ds_agents.gateway.config import GatewayConfigError
 from ds_agents.payloads import Button, TgDocument, TgEdit, TgSend, cut_chars
@@ -421,13 +434,21 @@ class _Card:
     shown_at: float | None = None                    # clock of the last send or edit (the 3 s window)
     failures: int = 0
     retry_at: float = 0.0
+    widget: tuple[str, str] | None = None            # the (chat_data, caption sha) this process last showed in a widget
+    text_only: bool = False                          # a text card from before DSA_TELEGRAM_WIDGETS was set
 
 
 class CardFollower:
     def __init__(self, pool: AsyncConnectionPool, bot: Bot, *, owner_id: int, console_url: str | None, gate: ChatGate,
-                 poll_s: float = POLL_S, window_s: float = EDIT_WINDOW_S, clock: Callable[[], float] = time.monotonic) -> None:
+                 poll_s: float = POLL_S, window_s: float = EDIT_WINDOW_S, clock: Callable[[], float] = time.monotonic,
+                 widgets: bool = False) -> None:
         self._pool, self._bot, self._owner, self._console, self._gate = pool, bot, owner_id, console_url, gate
         self._poll_s, self._window_s, self._clock = poll_s, window_s, clock
+        self._widgets = widgets                      # M2a §16 Revision 1: a widget progress card for runs above T0
+        self._configured = widgets                   # stays set after widgets_unavailable: a card from the database may be one
+        self._notice: str | None = None              # the widgets_unavailable notice until it is delivered
+        self._notice_at, self._notice_failures = 0.0, 0
+        self._html: str | None = None                # the widget's code, read and checked at its first use
         self._cards: dict[str, _Card] = {}           # the runs followed
         # ponytail: one int per run seen since start, so the 5-minute poll knows them; prune if uptime ever makes it matter
         self._cursor: dict[str, int] = {}
@@ -467,6 +488,8 @@ class CardFollower:
             card = self._cards.get(run_id)
             due.append(max(now + self._gate.wait_s(self._owner),
                            card.retry_at if card else now, (card.shown_at or 0.0) + self._window_s if card else now))
+        if self._notice is not None:
+            due.append(max(now + self._gate.wait_s(self._owner), self._notice_at))
         return max(0.05, min(due) - now)
 
     async def tick(self) -> None:
@@ -478,6 +501,7 @@ class CardFollower:
             self._dirty.update(run_id for run_id, last_seq in rows if last_seq > self._cursor.get(run_id, -1))
         if self._gate.wait_s(self._owner) > 0:
             return                                       # rate limited: every card stays dirty
+        await self._send_notice()
         for run_id in sorted(self._dirty):
             card = self._cards.get(run_id)
             if card is None or now >= card.retry_at:
@@ -510,24 +534,51 @@ class CardFollower:
             for event in await read_events(conn, run_id, after_seq=card.state.seq):
                 card.state = fold(card.state, CardEvent(event.seq, event.kind, event.step_id, event.attempt, event.data))
         self._cursor[run_id] = max(self._cursor.get(run_id, -1), card.state.seq, last_seq)
-        rendered = render_progress(RunView(run_id, title, tier, status), card.state, spend, console_url=self._console)
-        if rendered.sha256 == card.sha:
+        run = RunView(run_id, title, tier, status)
+        rendered = render_progress(run, card.state, spend, console_url=self._console)
+        view = await self._widget_view(run, card, spend, rendered)
+        if (view.sha256 if view is not None else rendered.sha256) == card.sha:
             self._shown(run_id, status)
             return
         now = self._clock()
         if (card.shown_at is not None and now < card.shown_at + self._window_s) or self._gate.wait_s(self._owner) > 0:
             self._dirty.add(run_id)                      # coalesced into one edit at the window's end (or after the block)
             return
+        new, shown = card.message_id is None, True
         try:
-            if card.message_id is None:
-                sent = await self._bot.send_message(self._owner, rendered.text, reply_markup=markup(rendered.buttons),
-                                                    link_preview_options=_NO_PREVIEW)
-                card.message_id = sent.message_id
+            if view is not None:
+                try:
+                    if new:
+                        card.message_id = await widgets.send_progress(self._bot, self._owner, self._html, view,
+                                                                      markup(view.buttons))
+                    else:
+                        shown = await widgets.edit_progress(self._bot, self._owner, card.message_id, view, card.widget,
+                                                            markup(view.buttons))
+                except (BadRequest, EndPointNotFound) as err:
+                    if new or card.widget is not None:   # Telegram refused a widget: text cards from now on
+                        await self._widgets_unavailable(err)
+                        if not new:
+                            raise                        # a widget cannot become text: dropped below, as any refused edit
+                        if self._gate.wait_s(self._owner) > 0:
+                            self._dirty.add(run_id)      # the notice was rate limited: the card waits for the block too
+                            return
+                    else:
+                        card.text_only = True            # a card from before the flag was set is a text message
+                    view = None
+            if view is None:
+                if new:
+                    sent = await self._bot.send_message(self._owner, rendered.text, reply_markup=markup(rendered.buttons),
+                                                        link_preview_options=_NO_PREVIEW)
+                    card.message_id = sent.message_id
+                else:
+                    shown = await edit_text(self._bot, self._owner, card.message_id, rendered.text, rendered.buttons)
+            sha = view.sha256 if view is not None else rendered.sha256
+            if new:
                 async with self._pool.connection() as conn:
-                    await conn.execute(_NEW_CARD, (self._owner, sent.message_id, run_id, rendered.sha256))
-            elif await edit_text(self._bot, self._owner, card.message_id, rendered.text, rendered.buttons):
+                    await conn.execute(_NEW_CARD, (self._owner, card.message_id, run_id, sha))
+            elif shown:
                 async with self._pool.connection() as conn:
-                    await conn.execute(_EDITED, (rendered.sha256, self._owner, card.message_id))
+                    await conn.execute(_EDITED, (sha, self._owner, card.message_id))
             else:
                 async with self._pool.connection() as conn:
                     await conn.execute(_GONE, (self._owner, card.message_id))
@@ -551,8 +602,55 @@ class CardFollower:
         except TelegramError as err:
             self._drop(run_id, err)
             return
-        card.sha, card.shown_at, card.failures, card.retry_at = rendered.sha256, now, 0, 0.0
+        card.sha, card.shown_at, card.failures, card.retry_at = sha, now, 0, 0.0
+        card.widget = (view.chat_data, view.caption_sha256) if view is not None else None
+        card.text_only = view is None                    # a text message Telegram took is never tried as a widget
         self._shown(run_id, status)
+
+    async def _widget_view(self, run: RunView, card: _Card, spend, rendered) -> widgets.ProgressView | None:
+        """The widget render of a card, or None when the card is a text card (M2a §16 Revision 1)."""
+        if run.tier == "T0" or card.text_only or not (self._widgets or card.widget is not None
+                                                      or (self._configured and card.message_id is not None)):
+            return None                                  # a widget already shown stays one after widgets_unavailable
+        if self._html is None and card.message_id is None:   # only a send needs the widget's code
+            try:
+                self._html = widgets.progress_html()
+            except (OSError, ValueError) as err:
+                await self._widgets_unavailable(err)
+                return None
+        return widgets.progress_view(run, card.state, spend, rendered.buttons)
+
+    async def _widgets_unavailable(self, err: Exception) -> None:
+        """The named degradation: one log line and one notice to the owner, then text cards until the next start."""
+        if not self._widgets:
+            return                                       # already said, once per process
+        self._widgets = False
+        detail ="" if isinstance(err, OSError) else f": {cut_chars(scrub_text(str(err)), 300)}"    # an OSError holds a path
+        log.warning("widgets_unavailable (%s%s); progress cards are text until the gateway restarts", type(err).__name__, detail)
+        self._notice = widgets.UNAVAILABLE.format(error=type(err).__name__)
+        await self._send_notice()
+
+    async def _send_notice(self) -> None:
+        """Send the pending widgets_unavailable notice under the cards' rules (§6.3): ``RetryAfter`` blocks the chat and a
+        network error backs off, the notice staying pending; any other refusal is logged and ends it."""
+        now = self._clock()
+        if self._notice is None or now < self._notice_at or self._gate.wait_s(self._owner) > 0:
+            return
+        try:
+            await self._bot.send_message(self._owner, self._notice, link_preview_options=_NO_PREVIEW)
+        except RetryAfter as error:
+            self._gate.block(self._owner, _retry_after_s(error))
+            log.warning("the widgets_unavailable notice waits %s s (RetryAfter)", _retry_after_s(error))
+            return
+        except NetworkError as error:                    # TimedOut included
+            self._notice_failures += 1
+            self._notice_at = now + retry_delay_s(self._notice_failures)
+            log.warning("the widgets_unavailable notice failed (%s); retried in %s s", type(error).__name__,
+                        retry_delay_s(self._notice_failures))
+            return
+        except TelegramError as error:
+            log.error("could not send the widgets_unavailable notice: %s", type(error).__name__)
+        self._notice = None
 
     def _shown(self, run_id: str, status: str) -> None:
         self._dirty.discard(run_id)

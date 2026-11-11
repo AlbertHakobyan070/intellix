@@ -6,6 +6,8 @@ Contract:
   inbox folder of `config.paths()`.
 - `DSA_INBOX_MAX_BYTES` (default 4 GiB: the largest drop file `/inbox` lists and `use` hashes) and `DSA_INBOX_SETTLE_S`
   (default 5: the gap between the two reads of `/inbox`) are positive integers, or unset (M4b §8.1, §10).
+- `DSA_TELEGRAM_WIDGETS` is `progress` (the progress card of a run above T0 is a status widget), or `off`, empty or unset
+  (text cards, the default); case and surrounding spaces are ignored (§16 Revision 1).
 - A refusal raises `GatewayConfigError` naming the variable and never its value (the token and the owner id are secrets in a log).
 - The database is `db.pool.conninfo_from_env("DSA_DB_URL")`, read by the service, not here.
 """
@@ -46,6 +48,7 @@ class GatewayConfig:
     inbox: Path
     inbox_max_bytes: int = DEFAULT_INBOX_MAX_BYTES
     inbox_settle_s: int = DEFAULT_INBOX_SETTLE_S
+    widgets: frozenset[str] = frozenset()     # {"progress"}: the progress card is a status widget (§16 Revision 1)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> GatewayConfig:
@@ -62,6 +65,10 @@ class GatewayConfig:
         console_url = env.get("DS_WEBAPP_PUBLIC_URL", "").strip() or None
         if console_url is not None and not re.fullmatch(r"https://[^\s/][^\s]*[^\s/]", console_url):
             raise GatewayConfigError("DS_WEBAPP_PUBLIC_URL must be an https:// URL without a trailing '/' (or unset)")
+        raw_widgets = env.get("DSA_TELEGRAM_WIDGETS", "").strip().lower()
+        if raw_widgets not in ("", "off", "progress"):
+            raise GatewayConfigError("DSA_TELEGRAM_WIDGETS must be 'progress' or 'off' (or unset)")
         return cls(bot_token=token, owner_id=owner_id, console_url=console_url, inbox=paths().inbox,
                    inbox_max_bytes=_positive_int(env, "DSA_INBOX_MAX_BYTES", DEFAULT_INBOX_MAX_BYTES),
-                   inbox_settle_s=_positive_int(env, "DSA_INBOX_SETTLE_S", DEFAULT_INBOX_SETTLE_S))
+                   inbox_settle_s=_positive_int(env, "DSA_INBOX_SETTLE_S", DEFAULT_INBOX_SETTLE_S),
+                   widgets=frozenset({"progress"}) if raw_widgets == "progress" else frozenset())

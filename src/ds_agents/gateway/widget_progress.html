@@ -1,0 +1,52 @@
+<style>
+body{margin:0;padding:.7em .85em;font:1em/1.35 system-ui,sans-serif;color:var(--tg-theme-text-color,#222);background:var(--tg-theme-bg-color,#fff)}
+#t{font-weight:600;overflow-wrap:anywhere}
+#k,#m,#e,#n{font-size:.8em;color:var(--tg-theme-hint-color,#777)}
+#k{letter-spacing:.04em;text-transform:uppercase;margin:.1em 0 .55em}
+#s{display:flex;flex-wrap:wrap;gap:.3em;margin:0;padding:0;list-style:none}
+#s li{font-size:.8em;padding:.1em .5em;border:1px solid var(--tg-theme-section-separator-color,#ccc);border-radius:3px;overflow-wrap:anywhere}
+#s b{font-weight:600;margin-right:.35em}
+.running,.waiting_gate,.waiting_question{border-color:var(--tg-theme-accent-text-color,#27c)!important}
+.running b,.waiting_gate b,.waiting_question b{color:var(--tg-theme-accent-text-color,#27c)}
+.failed,.failed b,#x{color:var(--tg-theme-destructive-text-color,#c33)}
+.ready,.queued,.skipped,.cancelled{color:var(--tg-theme-hint-color,#777)}
+#e,#n,#x{margin-top:.5em;overflow-wrap:anywhere}
+#m{margin-top:.3em}
+#x{font-size:.85em}
+[hidden]{display:none}
+</style>
+<div id="t"></div><div id="k"></div><ul id="s"></ul><div id="m"></div><div id="e"></div><div id="n"></div><div id="x"></div>
+<script>
+(function () {
+  var W = window.TelegramWidget;
+  var MARK = {ready: "·", queued: "·", running: "▸", waiting_gate: "?", waiting_question: "?", succeeded: "✓",
+              degraded: "!", failed: "✕", skipped: "–", cancelled: "∅"};
+  function el(id) { return document.getElementById(id); }
+  function put(id, text) { var node = el(id); node.textContent = text || ""; node.hidden = !text; }
+  function draw() {
+    var d;
+    try { d = JSON.parse(W.chatData); } catch (e) { d = null; }
+    if (!d || d.v !== 1) { d = {title: "Status unavailable"}; }
+    put("t", d.title);
+    put("k", [d.ref, d.tier, d.label].filter(Boolean).join(" · "));
+    var list = el("s");
+    list.textContent = "";
+    (d.steps || []).forEach(function (step) {
+      var li = document.createElement("li"), mark = document.createElement("b");
+      li.className = MARK[step.s] ? step.s : "";
+      mark.textContent = MARK[step.s] || "•";
+      li.appendChild(mark);
+      li.appendChild(document.createTextNode(step.i + (step.a ? " ×" + step.a : "") + (step.d ? " — " + step.d : "")));
+      list.appendChild(li);
+    });
+    put("m", d.more ? "… and " + d.more + " earlier steps" : "");
+    put("e", [d.eta, d.spend ? "spend " + d.spend : ""].filter(Boolean).join(" · "));
+    put("n", d.note ? "Last: " + d.note : "");
+    put("x", d.err);
+  }
+  if (!W) { return; }
+  draw();
+  W.onEvent("chatDataChanged", draw);
+  if (typeof W.ready === "function") { W.ready(); }
+})();
+</script>

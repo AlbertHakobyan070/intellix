@@ -1,0 +1,133 @@
+{
+ "source": "docs/contracts/M2a.md section 16, Revision 1. For each case of progress_card.v1.json: the widget's chat_data, caption, buttons and render sha; html_sha256 is the sha256 of gateway/widget_progress.html. Written by DSA_WRITE_SCHEMAS=1 from gateway/widgets.py and read through against the revision.",
+ "html_sha256": "a3a691700869b771d83062757feb18a0155e20c468c6515d66b2385fa9f9badf",
+ "cases": [
+  {
+   "name": "t0_created",
+   "chat_data": "{\"label\":\"queued\",\"ref\":\"\u2026000001\",\"status\":\"created\",\"steps\":[],\"tier\":\"T0\",\"title\":\"What is a p-value?\",\"v\":1}",
+   "caption": "\u23f3 What is a p-value?\n\u2026000001 \u00b7 T0 \u00b7 queued",
+   "buttons": [
+    [
+     {
+      "text": "\u23f9 Cancel",
+      "callback_data": "run:cancel:run_01JD0000000000000000000001"
+     }
+    ]
+   ],
+   "sha256": "f553ed63fc7d738092e7c9a8a2ba9c4adca69bfc9a0b2c1aacb504182a584192"
+  },
+  {
+   "name": "t0_answered",
+   "chat_data": "{\"label\":\"done\",\"ref\":\"\u2026000001\",\"spend\":\"<$0.01\",\"status\":\"completed\",\"steps\":[{\"i\":\"answer\",\"s\":\"succeeded\"}],\"tier\":\"T0\",\"title\":\"What is a p-value?\",\"v\":1}",
+   "caption": "\u2705 What is a p-value?\n\u2026000001 \u00b7 T0 \u00b7 done",
+   "buttons": [],
+   "sha256": "47328ef060e07ad91b7dbe87f3ee49f490b80727e5093db9979ef34210a0b4ae"
+  },
+  {
+   "name": "three_steps_retry_degradation_gate_eta",
+   "chat_data": "{\"eta\":\"ETA 1 min\u20133 min (from 12 past runs)\",\"label\":\"running\",\"note\":\"drafting the summary\",\"ref\":\"\u2026000002\",\"spend\":\"$0.01\",\"status\":\"running\",\"steps\":[{\"i\":\"profile\",\"s\":\"succeeded\"},{\"a\":2,\"d\":\"fallback model gpt-small\",\"i\":\"fit\",\"s\":\"degraded\"},{\"i\":\"report\",\"s\":\"waiting_gate\"}],\"tier\":\"T2\",\"title\":\"Churn model for Q3\",\"v\":1}",
+   "caption": "\ud83d\udd04 Churn model for Q3\n\u2026000002 \u00b7 T2 \u00b7 running",
+   "buttons": [
+    [
+     {
+      "text": "\u23f9 Cancel",
+      "callback_data": "run:cancel:run_01JD0000000000000000000002"
+     },
+     {
+      "text": "Open in console",
+      "web_app_url": "https://console.example.com/#/runs/run_01JD0000000000000000000002"
+     }
+    ]
+   ],
+   "sha256": "5e5b032d472a0ff7c63fe827c8ecb6ab1ba4348c508617a04a4e5c60ceec0b9a"
+  },
+  {
+   "name": "question_and_gate_waits_end_blob_note_prior_eta",
+   "chat_data": "{\"eta\":\"ETA 1 h 0 min\u20132 h 0 min (prior)\",\"label\":\"running\",\"ref\":\"\u2026000003\",\"status\":\"running\",\"steps\":[{\"i\":\"clean\",\"s\":\"running\"}],\"tier\":\"T1\",\"title\":\"Data cleaning\",\"v\":1}",
+   "caption": "\ud83d\udd04 Data cleaning\n\u2026000003 \u00b7 T1 \u00b7 running",
+   "buttons": [
+    [
+     {
+      "text": "\u23f9 Cancel",
+      "callback_data": "run:cancel:run_01JD0000000000000000000003"
+     }
+    ]
+   ],
+   "sha256": "603b8939267ed33f8e1585c0d0fff4421266a256a059ab32c304afa2aef38d55"
+  },
+  {
+   "name": "draining",
+   "chat_data": "{\"label\":\"cancelling\",\"ref\":\"\u2026000004\",\"spend\":\"$0.17\",\"status\":\"draining\",\"steps\":[{\"i\":\"prep\",\"s\":\"succeeded\"},{\"i\":\"train\",\"s\":\"running\"}],\"tier\":\"T2\",\"title\":\"Forecast demand\",\"v\":1}",
+   "caption": "\u23f9 Forecast demand\n\u2026000004 \u00b7 T2 \u00b7 cancelling",
+   "buttons": [
+    [
+     {
+      "text": "\u23f9 Stop now",
+      "callback_data": "run:stop:run_01JD0000000000000000000004"
+     }
+    ]
+   ],
+   "sha256": "d5a73cce41e426c92311aa5e6104b1fdf80d71668d5bda6d2885aa45feee0cce"
+  },
+  {
+   "name": "failed_reason_scrubbed",
+   "chat_data": "{\"err\":\"fetch failed: 401 with Bearer [redacted] (retry with Bearer short123) at https://u:[redacted]@host/api\",\"label\":\"failed\",\"ref\":\"\u2026000005\",\"status\":\"failed\",\"steps\":[{\"i\":\"fetch\",\"s\":\"failed\"}],\"tier\":\"T1\",\"title\":\"Scrape prices\",\"v\":1}",
+   "caption": "\u274c Scrape prices\n\u2026000005 \u00b7 T1 \u00b7 failed\n\u26a0\ufe0f fetch failed: 401 with Bearer [redacted] (retry with Bearer short123) at https://u:[redacted]@host/api",
+   "buttons": [],
+   "sha256": "3ee295b6a116ca049464b726707d171552b42d1792d25a72d0163a1e312d519f"
+  },
+  {
+   "name": "twenty_five_steps",
+   "chat_data": "{\"label\":\"running\",\"ref\":\"\u2026000006\",\"status\":\"running\",\"steps\":[{\"i\":\"s01\",\"s\":\"succeeded\"},{\"i\":\"s02\",\"s\":\"succeeded\"},{\"i\":\"s03\",\"s\":\"succeeded\"},{\"i\":\"s04\",\"s\":\"succeeded\"},{\"i\":\"s05\",\"s\":\"succeeded\"},{\"i\":\"s06\",\"s\":\"succeeded\"},{\"i\":\"s07\",\"s\":\"succeeded\"},{\"i\":\"s08\",\"s\":\"succeeded\"},{\"i\":\"s09\",\"s\":\"succeeded\"},{\"i\":\"s10\",\"s\":\"succeeded\"},{\"i\":\"s11\",\"s\":\"succeeded\"},{\"i\":\"s12\",\"s\":\"succeeded\"},{\"i\":\"s13\",\"s\":\"succeeded\"},{\"i\":\"s14\",\"s\":\"succeeded\"},{\"i\":\"s15\",\"s\":\"succeeded\"},{\"i\":\"s16\",\"s\":\"succeeded\"},{\"i\":\"s17\",\"s\":\"succeeded\"},{\"i\":\"s18\",\"s\":\"succeeded\"},{\"i\":\"s19\",\"s\":\"succeeded\"},{\"i\":\"s20\",\"s\":\"succeeded\"},{\"i\":\"s21\",\"s\":\"succeeded\"},{\"i\":\"s22\",\"s\":\"succeeded\"},{\"i\":\"s23\",\"s\":\"succeeded\"},{\"i\":\"s24\",\"s\":\"succeeded\"},{\"i\":\"s25\",\"s\":\"succeeded\"}],\"tier\":\"T3\",\"title\":\"Grid search\",\"v\":1}",
+   "caption": "\ud83d\udd04 Grid search\n\u2026000006 \u00b7 T3 \u00b7 running",
+   "buttons": [
+    [
+     {
+      "text": "\u23f9 Cancel",
+      "callback_data": "run:cancel:run_01JD0000000000000000000006"
+     }
+    ]
+   ],
+   "sha256": "3a741e5d13eb6505f98a53342d93f74d3f52031acac6204c639f34c433b5eba1"
+  },
+  {
+   "name": "unicode_title_cancelled_resumable",
+   "chat_data": "{\"label\":\"cancelled\",\"ref\":\"\u2026000007\",\"status\":\"cancelled\",\"steps\":[],\"tier\":\"T1\",\"title\":\"\ud83d\udcca \u054e\u0561\u0573\u0561\u057c\u0584\u056b \u057e\u0565\u0580\u056c\u0578\u0582\u056e\u0578\u0582\u0569\u0575\u0578\u0582\u0576 _*[draft]\",\"v\":1}",
+   "caption": "\ud83d\udeab \ud83d\udcca \u054e\u0561\u0573\u0561\u057c\u0584\u056b \u057e\u0565\u0580\u056c\u0578\u0582\u056e\u0578\u0582\u0569\u0575\u0578\u0582\u0576 _*[draft]\n\u2026000007 \u00b7 T1 \u00b7 cancelled",
+   "buttons": [
+    [
+     {
+      "text": "\u25b6 Continue",
+      "callback_data": "run:continue:run_01JD0000000000000000000007"
+     }
+    ]
+   ],
+   "sha256": "c36c43ef37532c75149837b546518b4453fc6b9516aad016fe1166cb2b22a452"
+  },
+  {
+   "name": "paused_quota_eta_and_spend",
+   "chat_data": "{\"eta\":\"ETA 1 min\u20133 min (from 3 past runs)\",\"label\":\"paused: out of quota\",\"ref\":\"\u2026000008\",\"spend\":\"<$0.01\",\"status\":\"paused_quota\",\"steps\":[{\"i\":\"fit\",\"s\":\"running\"}],\"tier\":\"T2\",\"title\":\"Quota test\",\"v\":1}",
+   "caption": "\u23f8 Quota test\n\u2026000008 \u00b7 T2 \u00b7 paused: out of quota",
+   "buttons": [
+    [
+     {
+      "text": "\u23f9 Cancel",
+      "callback_data": "run:cancel:run_01JD0000000000000000000008"
+     },
+     {
+      "text": "\u25b6 Continue",
+      "callback_data": "run:continue:run_01JD0000000000000000000008"
+     }
+    ]
+   ],
+   "sha256": "085d1bed995c87162771d84ec066fae1ced8994986cb0fe12362096461e0a96c"
+  },
+  {
+   "name": "queued_then_slot_acquired_then_succeeded",
+   "chat_data": "{\"label\":\"done\",\"ref\":\"\u2026000010\",\"spend\":\"<$0.01\",\"status\":\"completed\",\"steps\":[{\"i\":\"answer\",\"s\":\"succeeded\"}],\"tier\":\"T0\",\"title\":\"What is a p-value?\",\"v\":1}",
+   "caption": "\u2705 What is a p-value?\n\u2026000010 \u00b7 T0 \u00b7 done",
+   "buttons": [],
+   "sha256": "ea334c741f4e81cf4bb3471bfc23511843b0098e880fa81a706c4a53775296de"
+  }
+ ]
+}

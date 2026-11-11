@@ -1,7 +1,8 @@
 """A fake Telegram Bot API behind `httpx.MockTransport` (docs/contracts/M2a.md §2, §12).
 
 `FakeBotApi` answers the calls the gateway makes (`getMe`, `deleteWebhook`, `getUpdates`, `sendMessage`, `editMessageText`,
-`answerCallbackQuery`, `leaveChat`, `setMyCommands`, `getFile` and the file download), records each as `(method, params)` and
+`answerCallbackQuery`, `leaveChat`, `setMyCommands`, `getFile`, the file download, and the widget calls `sendWidget`,
+`editMessageWidgetData` and `editMessageCaption` of §16 Revision 1), records each as `(method, params)` and
 keeps the messages it holds, so an edit can be "not modified" or "not found". PTB posts form-urlencoded bodies whose nested values
 (`reply_markup`, `link_preview_options`, ...) are JSON strings; `params` holds them decoded.
 
@@ -204,10 +205,47 @@ class FakeBotApi:
         held = self.messages.get(key)
         if held is None:
             return _error(400, "Bad Request: message to edit not found")
+        if "chat_data" in held:
+            return _error(400, "Bad Request: there is no text in the message to edit")
         if held == {"text": params["text"], "reply_markup": params.get("reply_markup")}:
             return _error(400, _NOT_MODIFIED)
         held["text"], held["reply_markup"] = params["text"], params.get("reply_markup")
         return _ok({**self._message(params["chat_id"], params["text"]), "message_id": params["message_id"]})
+
+    # Widgets (Bot API 10.4; M2a §16 Revision 1). A held widget is {"chat_data", "caption", "reply_markup"}. The refusal texts
+    # for a message that is not a widget are the fake's own: Telegram's are not documented, and the gateway matches none.
+
+    async def _m_sendWidget(self, params):
+        message = {**self._message(params["chat_id"], ""), "caption": params.get("caption", ""),
+                   "widget": {"html": params["html"], "chat_data": params.get("chat_data", "")}}
+        del message["text"]
+        self.messages[(params["chat_id"], message["message_id"])] = {
+            "chat_data": params.get("chat_data", ""), "caption": params.get("caption", ""),
+            "reply_markup": params.get("reply_markup")}
+        return _ok(message)
+
+    async def _m_editMessageWidgetData(self, params):
+        held = self.messages.get((params["chat_id"], params["message_id"]))
+        if held is None:
+            return _error(400, "Bad Request: message to edit not found")
+        if "chat_data" not in held:
+            return _error(400, "Bad Request: message is not a widget")
+        if held["chat_data"] == params["chat_data"]:
+            return _error(400, _NOT_MODIFIED)
+        held["chat_data"] = params["chat_data"]
+        return _ok(True)
+
+    async def _m_editMessageCaption(self, params):
+        held = self.messages.get((params["chat_id"], params["message_id"]))
+        if held is None:
+            return _error(400, "Bad Request: message to edit not found")
+        if "caption" not in held:
+            return _error(400, "Bad Request: there is no caption in the message to edit")
+        new = {"caption": params.get("caption", ""), "reply_markup": params.get("reply_markup")}
+        if {k: held[k] for k in new} == new:
+            return _error(400, _NOT_MODIFIED)
+        held.update(new)
+        return _ok({**self._message(params["chat_id"], ""), "message_id": params["message_id"], "caption": new["caption"]})
 
     async def _m_getFile(self, params):
         file_id = params["file_id"]

@@ -1246,3 +1246,62 @@ checks need none of this: the `pg` tests and the evidence script use `dsa-test-p
 - **Docs sync** at Close (the docs keeper): TRD "Telegram gateway" and "Observability" (Health) to this contract; the
   pinned-versions row (`python-telegram-bot` without `[ext]`), the `M2 → 0010-0019` text and the api's dedupe key
   (`api:<request id>`, §4.1) are outside M2's sections, so they go to the lead.
+
+## 16. Revisions
+
+**Revision 1 (2026-11-11, work package GW-W1, approved by the lead; plan in `docs/notes/WIDGETS_PLAN.md`).** A run's
+progress card may be a Telegram widget (Bot API 10.4) instead of a text message, behind a variable that is off by default.
+With the variable off, nothing in this file changes. No table, grant, shared model, outbox kind, update type or handler
+changes. CONSENSUS D2 already covers the calls ("core methods + `do_api_request` for gaps").
+
+- **§9.1.** `GatewayConfig` gains `widgets: frozenset[str] = frozenset()`, read from `DSA_TELEGRAM_WIDGETS`: unset, empty
+  or `off` gives the empty set; `progress` gives `{"progress"}`; the value is trimmed and lower-cased; anything else raises
+  `GatewayConfigError` naming the variable.
+- **§8.4.** `CardFollower(..., widgets: bool = False)`. With `widgets` true, the progress card of a run whose tier is not
+  `T0` is a widget; a `T0` run keeps the text card. Which runs get a card, the fold, the triggers, the 3 s window, the
+  start rules and the handling of `RetryAfter`, `NetworkError` and a gone message are unchanged.
+  - **Send:** `sendWidget` with `chat_id` (the owner's), `html` (the constant file `gateway/widget_progress.html`, the
+    same bytes for every run), `chat_data` (the state), `caption`, `protect_content` true and, when the card has buttons,
+    `reply_markup`. Never `allow_queries`, `is_shared`, `public_data` or `parse_mode`. The row in `core.tg_messages` is
+    kind `progress`, as for a text card.
+  - **State** (`chat_data`; `contracts/schemas/widget_progress_state.v1.json`, model `gateway.widgets.ProgressState`):
+    RFC 8785 JSON of `v` (1), `ref` (`short_ref`), `title`, `tier`, `status`, `label` (`RUN_LABEL`), `steps` (objects
+    `i` step id, `s` state, and, when present, `a` attempt above 1 and `d` degradation; fold order), and, when present,
+    `more` (steps left out), `eta` (§8.3's ETA text), `spend` (`fmt_usd`), `note` (while the run is not terminal) and
+    `err` (a failed run). It holds no field §8.3's text card does not show. `title`, `note`, `err`, step ids and
+    degradations pass `redact.scrub_text(text, secrets={})`. At most `MAX_WIDGET_STEPS` steps (the newest) are kept. The
+    state is fitted to `STATE_MAX_BYTES` of UTF-8, in this order until it fits: drop `note`; drop the oldest step and
+    count it in `more`, one at a time; cut `err` to 100 characters; cut `title` to 30. A state that still does not fit
+    raises `ValueError`.
+  - **Caption** (plain text, M2a-D2; what an app without widgets shows): §8.3's first two lines, then `⚠️ {error}` for a
+    failed run with a reason; scrubbed, then `tg_cut` to `CAPTION_MAX`.
+  - **Buttons:** `render_progress(...).buttons`, unchanged, so §9.5's callbacks are unchanged.
+  - **Update:** `editMessageWidgetData` (`chat_id`, `message_id`, `chat_data`) when the state differs from the one shown;
+    `editMessageCaption` (`caption`, `reply_markup`) when the caption or the buttons differ. A card read from the database
+    gets both. "message is not modified" is success; "message to edit not found" is a gone card (§6.4).
+  - **`widgets_unavailable`** (a named degradation; the gateway writes no events, so it is one WARNING log line and one
+    notice to the owner per process: "⚠️ widgets_unavailable: Telegram refused the status widget ({error type}). Progress
+    cards are text until the gateway restarts."). It happens when the widget file cannot be read or fails
+    `check_widget_html`, when `sendWidget` answers `BadRequest` or `EndPointNotFound`, and when an edit of a widget this
+    process sent or edited answers a `BadRequest` other than the two above. From then on every new card is a text card; a
+    widget this process already shows, and a card read from the database, is still edited as a widget first (a text card
+    falls back as below). A refused send is followed at once by the text card of that run; a refused edit drops the run as
+    §8.4 says. The notice is sent under §6.3's rules until Telegram takes it: `RetryAfter` blocks the chat (the run's text
+    card waits for the block too) and a network error retries after `retry_delay_s`; any other refusal is logged and ends it.
+  - **A card from before the variable changed.** With `widgets` true, a card read from the database whose first widget
+    edit answers `BadRequest` is a text message: it is edited as text from then on, without `widgets_unavailable`. With
+    `widgets` false, a leftover widget's `editMessageText` is refused and the run is dropped as §8.4 says.
+  - **`check_widget_html(html)`** raises `ValueError` unless the UTF-8 size is 1 to `HTML_MAX_BYTES`, `len(zlib.compress(
+    html_bytes, 9))` is at most `HTML_MAX_ZLIB_BYTES` and there is no NUL. The limits are Telegram's (`sendWidget`, read
+    2026-11-11): 32768 and 4096 bytes; `chat_data` 1024 bytes; caption 1024.
+  - **The widget file** draws only from `TelegramWidget.chatData`, at start and on `chatDataChanged`, with `textContent`;
+    it sends no request, opens no link, stores nothing and reads no clock.
+- **§7.** For a widget, `last_render_sha256` is `digest({"caption", "chat_data", "buttons"})`.
+- **§9.7.** "Never edits a card more than once per 3 s" reads, for a widget: one update per 3 s, an update being at most
+  one `editMessageWidgetData` and one `editMessageCaption`.
+- **§12.** `FakeBotApi` also answers `sendWidget`, `editMessageWidgetData` and `editMessageCaption`, and refuses
+  `editMessageText` on a widget message. The follower's widget tests run on an in-memory pool (`tests/gateway/
+  test_widgets.py`); they add no SQL statement, so §12's `SET ROLE dsa_gateway` rule has nothing new to cover.
+  `contracts/golden/widget_progress.v1.json` holds, for each case of `progress_card.v1.json`, `{name, chat_data, caption,
+  buttons, sha256}`, plus the sha256 of the widget file; it is written by `DSA_WRITE_SCHEMAS=1`.
+- **Live acceptance** (the owner, on the real bot, later): rows W1-W9 of `docs/notes/WIDGETS_PLAN.md` §4.3.
