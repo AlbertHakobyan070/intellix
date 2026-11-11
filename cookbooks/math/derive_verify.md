@@ -3,7 +3,7 @@ id: math.derive_verify
 version: 1.4.0
 title: Derive and verify — a derivation is written by the analyst and judged by sympy and mpmath
 area: math
-status: draft
+status: stable
 tier_min: T1
 desk: analyst.maths
 match:

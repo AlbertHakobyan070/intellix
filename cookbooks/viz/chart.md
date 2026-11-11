@@ -3,7 +3,7 @@ id: viz.chart
 version: 1.0.6
 title: Chart — a question goes to a chart type through a table; an accessible, annotated figure with the data behind it
 area: viz
-status: draft
+status: stable
 tier_min: T1
 desk: analyst.visualisation
 match:

@@ -3,7 +3,7 @@ id: stats.hypothesis_test
 version: 1.8.0
 title: Hypothesis test — compare groups with a table-chosen method, the effect and its interval first
 area: stats
-status: draft
+status: stable
 tier_min: T1
 desk: analyst.statistics
 match:
