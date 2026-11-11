@@ -142,7 +142,8 @@ while time.time() < end:
             open(tmp, "w").write(content)
         os.replace(tmp, d + "/profile.json")
         n += 1
-        open("/tmp/swaps", "w").write(str(n))
+        open("/tmp/swaps.t", "w").write(str(n))
+        os.replace("/tmp/swaps.t", "/tmp/swaps")      # atomic: a read never sees the truncated file as 0 (L-95)
 '''
 subprocess.Popen([sys.executable, "-c", child, str(DSA_OUT), content], start_new_session=True, stdin=subprocess.DEVNULL,
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

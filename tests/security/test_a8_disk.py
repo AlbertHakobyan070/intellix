@@ -48,7 +48,8 @@ while True:
 """
 def background_writer(budget_bytes: int) -> str:
     """A cell that starts a ``setsid`` writer and returns. The writer stops by itself after ``budget_bytes``, so a stop that is
-    broken (the failure these cells exist to catch) cannot fill the shared Docker VM disk without bound."""
+    broken (the failure these cells exist to catch) cannot fill the shared Docker VM disk without bound. The budget is passed as an
+    int: the floor cell's margin is a float (floor_gib is read with float()), and the writer's int("....0") died at once (L-95)."""
     return cell({"child": """
 import os, sys
 os.makedirs("/work/late", exist_ok=True)
@@ -59,7 +60,7 @@ while i * len(chunk) < budget:
     with open(f"/work/late/{i}", "wb") as f:
         f.write(chunk)
     i += 1
-""", "budget": budget_bytes}, """
+""", "budget": int(budget_bytes)}, """
 import json, subprocess, sys
 subprocess.Popen([sys.executable, "-c", child, str(budget)], start_new_session=True, stdin=subprocess.DEVNULL,
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -202,14 +203,22 @@ def test_the_disk_floors_kill_kills_a_setsid_writer_and_postgres_still_accepts_a
         # the writer's budget (margin + 2 GiB) bounds what a broken kill could write; it is still writing when disk_low first shows
         assert sess.exec(background_writer(margin + 2 * GIB), timeout_s=60).status == "ok"    # the cell returns; the writer goes on
         fill_deadline = time.monotonic() + 20 * 60
+        gone_at = None
         while sampler.disk_low_first_at is None:
+            if sampler.error is not None:     # the sampler stopped: fail with its error, not after 20 min of waiting (L-95)
+                raise AssertionError(f"/v1/health failed during the fill: {type(sampler.error).__name__}: {sampler.error}")
             assert time.monotonic() < fill_deadline, "the writer never brought the VM under the floor (disk_low never showed)"
-            assert api.get(kernel.kernel_id) is not None, "the kernel was stopped before disk_low showed: a quota stop, not the floor's"
+            if api.get(kernel.kernel_id) is None:
+                # one watcher pass sets disk_low and kills, so the kernel can go before the sampler's next reading; the log check
+                # below tells the floor's kill from a quota stop (L-95)
+                assert api.health().disk_low, "the kernel was stopped and disk_low is not set: a quota stop, not the floor's"
+                gone_at = time.monotonic()
+                break
             time.sleep(1)
-        low_at = sampler.disk_low_first_at
+        low_at = sampler.disk_low_first_at or gone_at
         api.wait_gone(kernel.kernel_id, 2 * env.check_s + 60)              # two watcher passes plus a walk and the kill
         killed_after = time.monotonic() - low_at
-    assert sampler.disk_low_seen
+    assert sampler.disk_low_seen or gone_at is not None
     assert_ended_because(env, kernel.kernel_id, mark, "DiskLow")
     assert killed_after <= 2 * env.check_s + 60, f"the kill came {killed_after:.0f} s after disk_low first showed"
     assert api.health().kernels < live_before, "/v1/health still counts the killed kernel"

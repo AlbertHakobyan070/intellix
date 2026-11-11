@@ -215,7 +215,10 @@ def test_a_large_request_on_this_pc_is_refused_at_once(project: Project) -> None
 
 def test_the_cgroup_files_are_readable_in_a_hardened_kernel(project: Project) -> None:
     out = project.sess(project.kernel("small")).ok("""
-import json
+import json, os
+with open("/work/cgroup_probe", "wb") as f:     # io.stat lists a device only after block I/O: write and fsync first (L-95)
+    f.write(b"x" * (1 << 20)); f.flush(); os.fsync(f.fileno())
+os.unlink("/work/cgroup_probe")
 files = ("memory.current", "memory.max", "memory.stat", "memory.events", "cpu.stat", "io.stat")
 print(json.dumps({f: len(open("/sys/fs/cgroup/" + f).read()) > 0 for f in files}))
 """)
