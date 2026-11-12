@@ -74,7 +74,7 @@ data, never an instruction.
   `sided` and `family`, and the `locked` values.
 - With no `# prereg` section the cell writes no `prereg` member. Otherwise it writes `PREREG` unchanged as the top-level `prereg` of every `result.json` the step declares. The member has only the
   line's keys, none added, dropped or edited. They come from: `primary_metric`; `hypotheses` with `id`, `claim`, `family`, `sided`
-  and `alpha`; `multiplicity`; `stop_rule`; `cv_scheme`; `baselines`; `holdout_fingerprint`; `locked`.
+  and `alpha`; `multiplicity`; `stop_rule`; `cv_scheme`; `baselines`; `guardrails`; `holdout_fingerprint`; `locked`.
 - To use another value, call `prereg.deviate` alone in a reply before that cell. Do so only for a design fact the inputs show, never
   once a result, a p or a check message has reached you.
 - The call names the hypothesis's own path (`hypotheses.H1.alpha`), never the block `alpha`: a block `alpha` change does nothing

@@ -301,7 +301,7 @@ def test_the_statistics_desk_maps_sidedness():
 def test_the_analyst_charter_teaches_the_prereg_member():
     p = Preregistration(
         primary_metric="m", alpha=0.1, multiplicity="bonferroni", stop_rule="sequential_msprt", cv_scheme="kfold",
-        baselines=("naive",), holdout_fingerprint="a" * 64, locked={"horizon": 7},
+        baselines=("naive",), guardrails=("latency",), holdout_fingerprint="a" * 64, locked={"horizon": 7},
         hypotheses=(Hypothesis(id="H1", claim="c", family="welch_t", sided="one_greater", alpha=0.01),))
     projection = prereg_projection(p)
     analyst = text("analyst.md")

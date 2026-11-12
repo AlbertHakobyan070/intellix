@@ -45,8 +45,8 @@ step text and the pack; the rules below hold for every report.
 - When the step message has a `# prereg` line, write `## Pre-registration` from it: the primary metric; each hypothesis's id, alpha
   as given there (already the effective one) and sidedness; the multiplicity; the stop rule; and, for a model or a forecast, the CV
   scheme, the baselines, the holdout fingerprint and the locked values.
-- Guardrails and the SRM check are pre-registered though `# prereg` omits guardrails: report them under the template's headings,
-  never as Exploratory.
+- Guardrails (in `# prereg` when the analysis has them) and the SRM check are pre-registered: report them under the template's
+  headings, never as Exploratory.
 - Put each result the pre-registration does not name under its own heading containing `Exploratory`, never beside a confirmatory
   result. Use the pack template's heading where there is one, otherwise `## Exploratory (not pre-registered)`.
 - When the `# Pre-registration` excerpt shows `"exploratory_allowed": false`, report nothing beyond the pre-registered hypotheses, guardrails and checks, and
