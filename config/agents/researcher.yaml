@@ -1,0 +1,15 @@
+# Agent profile: researcher (docs/contracts/M5a.md section 5; `agent_profile.v1.json`). Must equal policy.v1.json.
+schema_v: 1
+agent: researcher
+tools:
+  - argus.research
+  - ask_owner
+  - evidence.write
+  - noetrix.chunk
+  - noetrix.evidence_pack
+  - noetrix.search
+  - web.fetch
+  - web.search
+l4: false
+desks: []
+charter: researcher.md

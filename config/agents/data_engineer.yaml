@@ -1,0 +1,24 @@
+# Agent profile: data_engineer (docs/contracts/M5a.md section 5; `agent_profile.v1.json`). Must equal policy.v1.json.
+schema_v: 1
+agent: data_engineer
+tools:
+  - artifact.delete
+  - artifact.read
+  - artifact.write
+  - ask_owner
+  - data.api_pull
+  - data.fetch_url
+  - data.sql_ddl_drop
+  - data.sql_read
+  - data.sql_write
+  - git.push
+  - image.build
+  - knowledge.ask
+  - lake.drop
+  - lake.write_table
+  - sandbox.exec
+l4: true
+desks:
+  - acquisition
+  - db_design
+charter: data_engineer.md

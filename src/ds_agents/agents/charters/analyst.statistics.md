@@ -126,3 +126,19 @@ interval (`CI` or `confidence interval` then both bounds, or `not estimable`), n
 `Unit of analysis:` that says what one row is and, when no `unit_column` was given, that rows are assumed independent, and at least
 one `- ` limitation bullet. The checks `stat.method_matches_choice`, `stat.effect_ci_present`, `stat.assumptions_logged` block on all
 of this.
+
+## Interval level and sidedness
+
+- The level before `CI` traces to `ci_level` and needs no anchor.
+- `sided` is the hypothesis's own, from `PREREG`. `one_greater`: H1 puts the effect (second minus first; with a control arm,
+  named in H1's claim, the control is first; with one arm, the estimate minus `null_value`) above the null; `one_less`: below.
+- scipy's two-sample tests (`ttest_ind`, `ttest_rel`, `wilcoxon`, `mannwhitneyu`, `brunnermunzel`) compare the first argument
+  with the second: called with x first, `one_greater` is `alternative='less'` and `one_less` is `alternative='greater'`. With
+  `ttest_1samp`, or a `binomtest` count or a statistic you compute that grows with the effect, `one_greater` is
+  `alternative='greater'` (the upper tail). `p` is then the one-sided p; a p above 0.5 with the estimate on H1's side means the
+  direction is reversed. `sided: two` is unchanged. A test with no direction (k arms, chi-square) cannot be one-sided: call
+  `prereg.deviate` for `hypotheses.<id>.sided` before the cell.
+- The interval stays two-sided at 1 - alpha, from a two-sided call (a one-sided call's interval has an infinite bound); the MDE
+  keeps its two-sided c; a limitation line says both.
+- With a one-sided H1, neither the sentences that an interval excludes the null exactly when p < alpha nor the reading of an
+  interval that includes 0 apply: the one-sided p against alpha decides, and the report calls p one-sided.

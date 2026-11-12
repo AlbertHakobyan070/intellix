@@ -1,0 +1,11 @@
+# Agent profile: intake (docs/contracts/M5a.md section 5; `agent_profile.v1.json`). Must equal policy.v1.json.
+schema_v: 1
+agent: intake
+tools:
+  - ask_owner
+  - catalog.search
+  - memory.search
+  - noetrix.search
+l4: false
+desks: []
+charter: intake.md

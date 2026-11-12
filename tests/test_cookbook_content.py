@@ -24,6 +24,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ds_agents.agents.prompts import DESK_TOKEN_CAP
+
 ROOT = Path(__file__).resolve().parents[1]
 COOKBOOKS = ROOT / "cookbooks"
 HYPOTHESIS = COOKBOOKS / "stats" / "hypothesis_test.md"
@@ -31,7 +33,6 @@ CHARTERS = ROOT / "src" / "ds_agents" / "agents" / "charters"
 CHARTER = CHARTERS / "analyst.md"
 DESK = CHARTERS / "analyst.statistics.md"
 SCHEMA = ROOT / "skills" / "stats.test_selection" / "templates" / "hypothesis_result.v1.schema.json"
-DESK_TOKEN_CAP = 6000
 
 # Failures in files this work package does not own (cookbook id -> test -> what is wrong). Each is asserted still failing, so
 # the owner's fix removes the entry. Reported to the lead (M4b Revision 16).
@@ -44,9 +45,7 @@ KNOWN_GAPS: dict[str, dict[str, str]] = {
         "exec_cpu": "design, srm, analyze author no sandbox_cpu_s",
         "profile_first": "the design executor does not depend on the profile step",
     },
-    "db/select_engine": {"desk": "charters/data_engineer.db_design.md is missing (desk_text_missing)"},
     "ts/forecast_univariate": {
-        "desk": "charters/analyst.time_series.md is missing (desk_text_missing)",
         "exec_cpu": "diagnostics, forecast author no sandbox_cpu_s",
         "profile_first": "a T1 cookbook that requires dataset.tabular has no profiler.profile step",
     },
@@ -198,7 +197,12 @@ def test_every_desk_a_t1_cookbook_names_has_its_text_and_fits_the_cap(path: Path
     for desk in _desk_files(path):
         if not desk.is_file():
             bad.append(f"{desk.name} is missing")
-        elif est_tokens(CHARTER.read_text(encoding="utf-8") + desk.read_text(encoding="utf-8")) > DESK_TOKEN_CAP:
+        elif (
+            est_tokens(
+                (CHARTERS / f"{desk.name.split('.')[0]}.md").read_text(encoding="utf-8") + desk.read_text(encoding="utf-8")
+            )
+            > DESK_TOKEN_CAP
+        ):
             bad.append(f"charter + {desk.name} exceed {DESK_TOKEN_CAP} tokens")
     _verify(path, "desk", bad)
 

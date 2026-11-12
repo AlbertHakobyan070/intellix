@@ -1,0 +1,125 @@
+{
+  "intake": {
+    "schema_v": 1,
+    "agent": "intake",
+    "tools": [
+      "ask_owner",
+      "catalog.search",
+      "memory.search",
+      "noetrix.search"
+    ],
+    "l4": false,
+    "desks": [],
+    "charter": "intake.md"
+  },
+  "planner": {
+    "schema_v": 1,
+    "agent": "planner",
+    "tools": [
+      "ask_owner",
+      "catalog.search",
+      "memory.search",
+      "noetrix.search"
+    ],
+    "l4": false,
+    "desks": [],
+    "charter": "planner.md"
+  },
+  "researcher": {
+    "schema_v": 1,
+    "agent": "researcher",
+    "tools": [
+      "argus.research",
+      "ask_owner",
+      "evidence.write",
+      "noetrix.chunk",
+      "noetrix.evidence_pack",
+      "noetrix.search",
+      "web.fetch",
+      "web.search"
+    ],
+    "l4": false,
+    "desks": [],
+    "charter": "researcher.md"
+  },
+  "data_engineer": {
+    "schema_v": 1,
+    "agent": "data_engineer",
+    "tools": [
+      "artifact.delete",
+      "artifact.read",
+      "artifact.write",
+      "ask_owner",
+      "data.api_pull",
+      "data.fetch_url",
+      "data.sql_ddl_drop",
+      "data.sql_read",
+      "data.sql_write",
+      "git.push",
+      "image.build",
+      "knowledge.ask",
+      "lake.drop",
+      "lake.write_table",
+      "sandbox.exec"
+    ],
+    "l4": true,
+    "desks": [
+      "acquisition",
+      "db_design"
+    ],
+    "charter": "data_engineer.md"
+  },
+  "analyst": {
+    "schema_v": 1,
+    "agent": "analyst",
+    "tools": [
+      "artifact.read",
+      "artifact.write",
+      "ask_owner",
+      "knowledge.ask",
+      "lake.write_table",
+      "math.verify",
+      "prereg.deviate",
+      "sandbox.exec"
+    ],
+    "l4": false,
+    "desks": [
+      "eda",
+      "maths",
+      "ml",
+      "statistics",
+      "time_series",
+      "visualisation"
+    ],
+    "charter": "analyst.md"
+  },
+  "reporter": {
+    "schema_v": 1,
+    "agent": "reporter",
+    "tools": [
+      "artifact.read",
+      "evidence.lookup",
+      "report.render"
+    ],
+    "l4": false,
+    "desks": [],
+    "charter": "reporter.md"
+  },
+  "critic": {
+    "schema_v": 1,
+    "agent": "critic",
+    "tools": [
+      "artifact.read",
+      "checks.run",
+      "evidence.lookup",
+      "math.verify"
+    ],
+    "l4": false,
+    "desks": [
+      "grounding",
+      "plan",
+      "results"
+    ],
+    "charter": "critic.md"
+  }
+}

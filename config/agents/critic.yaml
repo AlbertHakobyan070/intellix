@@ -1,0 +1,14 @@
+# Agent profile: critic (docs/contracts/M5a.md section 5; `agent_profile.v1.json`). Must equal policy.v1.json.
+schema_v: 1
+agent: critic
+tools:
+  - artifact.read
+  - checks.run
+  - evidence.lookup
+  - math.verify
+l4: false
+desks:
+  - grounding
+  - plan
+  - results
+charter: critic.md

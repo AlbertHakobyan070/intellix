@@ -1,0 +1,21 @@
+# Agent profile: analyst (docs/contracts/M5a.md section 5; `agent_profile.v1.json`). Must equal policy.v1.json.
+schema_v: 1
+agent: analyst
+tools:
+  - artifact.read
+  - artifact.write
+  - ask_owner
+  - knowledge.ask
+  - lake.write_table
+  - math.verify
+  - prereg.deviate
+  - sandbox.exec
+l4: false
+desks:
+  - eda
+  - maths
+  - ml
+  - statistics
+  - time_series
+  - visualisation
+charter: analyst.md
