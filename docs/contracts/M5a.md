@@ -3132,10 +3132,12 @@ wt_m51 is `m5/one` at 83c7ed8 (M5-1, committed), wt_m5f is `m5/f` (M5-F, uncommi
       with the next character, when that character is not a terminator, so a JSON escape pair is never split and an escaped
       quote still ends the value. It stays possessive and its alternatives start with disjoint characters, so it is linear. Its
       cost: one backslash may stay in clear right before a terminator or the end of the text.
-    - M5-F's Owns gains that pattern (one tuple on two source lines), the module docstring's lines about it, and tests in
-      `tests/test_redact.py`: a string ending in a backslash after a query parameter, and an escaped quote after a query value,
-      keep the JSON parseable after `scrub_text`, and the value is gone; a 200,000-character adversarial input scrubs in well
-      under a second.
+    - M5-F's Owns gains that pattern (`redact.py:83`, one tuple on two source lines), the module docstring's lines about it and
+      its "Left in clear" sentence, and tests in `tests/test_redact.py`: a string ending in a backslash after a query parameter,
+      and an escaped quote after a query value, keep the JSON parseable after `scrub_text`, and the value is gone; a
+      200,000-character adversarial input scrubs in well under a second.
+    - It supersedes the query-value class of M1 9.6's frozen block (M1.md:1460-1461) and adds to 9.6's accepted costs
+      (M1.md:1493-1498): a backslash right before a query value's terminator or at the end of the text stays in clear.
 
 **Open item (L8, for M5-7; not a ruling on M5-R).** The statistics charter-and-desk pair measures 5872 of `DESK_TOKEN_CAP` 6000
 (L-106; `est_tokens` is the UTF-8 byte count / 4, rounded up, runtime.py:209-210): 128 tokens, about 500 ASCII characters, of
@@ -3422,9 +3424,11 @@ this contract text to amend; the code follows it.
    apostrophes from quotes.
 3. **Ruling 8, the relation between the two outputs** (security recheck NS-3, contract recheck NC-2). For the result and platform
    rules under `cloud_ok` and `redacted`, `filter_text` is `scrub_text(jcs(filtered_json))`. It equals `jcs(filtered_json)` except
-   where the text-level pass masks more: a query parameter followed by a control whitespace that JSON escapes (`\t`, `\n`). Named
-   residual: the locator can read such a fragment while the preview masks it. By the scrubber's raw-text rule the fragment is
-   not a query value, so no secret is involved. The parsed-value scrub (ruling 9) is the authority; the text-level pass stays as
+   where a pattern's run ends, in the raw string, at a character JSON escapes: a control whitespace (`\t`, `\n`) after a query
+   parameter or inside a URL password, a lone backslash that starts a query value, or a quote inside a placeholder; the
+   text-level pass then masks more (security recheck NS3-2, contract recheck NC3-2). Named residual: the locator can read such
+   a fragment while the preview masks it. By the scrubber's raw-text rule the fragment is not a value the pattern matches, so
+   no secret is involved. The parsed-value scrub (ruling 9) is the authority; the text-level pass stays as
    a defence in depth. Not taken: dropping the text-level pass (it removes a defence, and the runtime's own re-scrub at
    runtime.py:836 over-masks the same way) and re-encoding every string (a risk of cross-string pattern mismatch for a residual
    that leaks nothing).
