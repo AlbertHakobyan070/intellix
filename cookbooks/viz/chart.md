@@ -1,6 +1,6 @@
 ---
 id: viz.chart
-version: 1.0.8
+version: 1.0.9
 title: Chart — a question goes to a chart type through a table; an accessible, annotated figure with the data behind it
 area: viz
 status: stable
@@ -100,6 +100,7 @@ goldens: [goldens/trend_dst_offsets.yaml, goldens/sales_by_month_known.yaml, gol
 changelog:
   - {version: 1.0.7, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
   - {version: 1.0.8, date: 2026-11-11, note: "B9 live, second run (L-97): the plot procedure's show sentence points at the analyst rules' two shapes (an aggregate table carries an integer n per row and takes no n=; the old generic call always raised for a table); viz.charts 1.0.5 says the same"}
+  - {version: 1.0.9, date: 2026-11-12, note: "B9 live, fourth run (L-100): viz.charts 1.0.6 gives the offset rule as the reference line to copy (an offset only follows a time of day, so 2025-07 keeps its month), types the result keys and names bin_count_total, never pools or swaps a pie, and gives the value-order sort as code; the desk says acceptance checks run from M5-2"}
   - {version: 1.0.6, date: 2026-11-10, note: "M4b Revision 16: the plot step grants sandbox.exec (the registered tool; sandbox.exec.py was refused not_granted); skill-pack code is not importable in the kernel until M5-2k, so the charter, SKILL and cookbook state the partial-period, histogram-edge and hexbin rules in words for numpy and pandas and name viz_checks as the reference the M5 check applies to chart_data; a trailing hour-only offset (+03) and a lower-case z are dropped; golden trend_dst_offsets runs Feb 15 to Apr 15"}
   - {version: 1.0.5, date: 2026-11-10, note: "round 2: viz.partial_periods_marked and viz.chart_data_matches_source read local wall-clock dates (an offset, Z or mixed, is dropped), golden trend_dst_offsets; a hexbin without the per-cell limitation bullet fails viz.limitations_present; the smallest-group match ignores thousands separators and no longer matches the prefix of a longer number"}
   - {version: 1.0.4, date: 2026-11-10, note: "review round 4: hexbin counts must be whole, non-negative and readable and the pass message says per-cell counts are not recounted; the hexbin limitations bullet is in the SKILL procedure; partial_periods limitations widened (a one-week series) and mixed UTC offsets declared a limitation; analyst.visualisation charter with the chart rules"}
