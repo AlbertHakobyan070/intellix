@@ -40,6 +40,21 @@ Contract:
   `ExecuteRequest.show`) and to the egress filter (`filter_text(..., show=)`, M3b section 6.1 Revision 4). A loop step granted
   `sandbox.exec*` under `redacted` whose `max_n` is below `small_cell_n` is blind: it records one `service.degraded`
   (`redacted_small_data`, `detail` the `blind_cause`) and its contract message carries `BLIND_TEXT`.
+- `AttemptCalls` (docs/contracts/M5a.md section 7.1, Revision 13 rulings 3, 4, 9, 10 and N2, N5, N8): the durable calls a check, a
+  critic, the method selector or the planner makes for an attempt. `llm` is one `llm` call at the next call_seq, never grounded,
+  its role bound in the pinned snapshot (else `StepKindUnavailable`, before any reservation), after the wall rule on every step
+  kind and the token rule off `tool` steps, waiting out `QuotaExhausted` as a turn does. Each `DataPart`'s source and text are
+  scanned before the part is neutralised and wrapped: a match is a `security.injection_suspect` through `later()` and marks the
+  call suspect, so a re-drive rebuilds both. The user message is scrubbed, a part's source and provenance before `_attr` cuts
+  them; an engine failure is raised as its `llm` class rebuilt from the journal's `{type, message}`, alike live and on a
+  re-drive. `last` is its latest call's (call_seq, call_key).
+  `attempt_calls` builds one for a step the runtime does not drive; `AttemptEnded` ends an attempt from inside a consumer.
+- Input previews (M5-F rulings 11, 16, 17 and 23; Revision 13 rulings 14, 15, 21 and S5): `input_source` names an input's filter
+  source. A `result.json`, `spec.json` or `method_choice.json` input, and a model-written `report.md`, reaches the filter whole up
+  to `PROFILE_MAX_BYTES` (else `[withheld: input_too_large]`) and is cut as a profile is; a result-rule input gets the limits of
+  the producer attempt it is bound from (`producer_view`). The attempt's flagged sets are the `pii` columns and labels of every
+  profile the step or a transitive ancestor reads; a too large or invalid such profile withholds every result-rule preview under
+  `cloud_ok` and `redacted`, by name. Each new filter keyword is passed only when it differs from its default.
 """
 from __future__ import annotations
 
@@ -54,9 +69,10 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
 
 from ds_agents import llm
+from ds_agents.artifacts.cas import BlobCorrupt
 from ds_agents.artifacts.registry import AliasRef, IdentityRef, identity, parse_ref
 from ds_agents.artifacts.registry import register as register_artifact
 from ds_agents.engine import effects
@@ -79,10 +95,11 @@ from ds_agents.engine.protocol import (
     parse_action,
     tool_defs,
 )
-from ds_agents.engine.state import gate_id, question_id
+from ds_agents.engine.state import Failure, gate_id, question_id
 from ds_agents.engine.substrate import CallSpec, JournalDivergence, RecordedCallError, _failure
 from ds_agents.engines.grounding import GroundingUnavailable
 from ds_agents.engines.ledger import BudgetExceeded
+from ds_agents.engines.roles import DEGRADABLE_ROLES, SKIPPABLE_ROLES
 from ds_agents.engines.schema import EnginesSnapshot
 from ds_agents.events.append import append_event
 from ds_agents.events.calls import CallCollector, LedgerEventHooks
@@ -91,15 +108,26 @@ from ds_agents.plan.canonical import CanonicalizationError, digest, jcs
 from ds_agents.plan.canonical import call_key as make_call_key
 from ds_agents.plan.catalogue import Catalogue
 from ds_agents.plan.ir import (
+    SHA256,
     CheckSpec,
     CriticSpec,
     DataPolicy,
+    InputBinding,
     Json,
     PlanRevision,
+    Sha256Str,
     Step,
     ToolGrant,
 )
-from ds_agents.policy.data_policy import FILTER_V1, blind_cause, show_limits, unit_bound
+from ds_agents.policy.data_policy import (
+    FILTER_V1,
+    blind_cause,
+    flagged_columns,
+    flagged_labels,
+    show_limits,
+    unit_bound,
+    validate_profile,
+)
 from ds_agents.redact import scrub_text
 from ds_agents.tools import builtin
 from ds_agents.tools import registry as tools
@@ -107,13 +135,16 @@ from ds_agents.tools import registry as tools
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
 
+    from ds_agents.engine.program import AttemptRow
     from ds_agents.engine.substrate import CallHooks
+    from ds_agents.plan.ir import GateDecision
     from ds_agents.sandboxd.contract import ShowLimits
 
 __all__ = ["BLIND_TEXT", "CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS",
-           "QUOTA_WAIT_S", "TAIL_CHARS", "TURN_MAX_TOKENS", "CheckReport", "CriticRunner", "EgressFilter", "History",
-           "HistoryMutated", "MissingRef", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "build_contract", "build_system",
-           "est_tokens", "estimate_usd", "progress_digest", "resolve_refs", "run_step"]
+           "QUOTA_WAIT_S", "TAIL_CHARS", "TURN_MAX_TOKENS", "AttemptCalls", "AttemptEnded", "CheckReport", "CriticRunner",
+           "DataPart", "EgressFilter", "History", "HistoryMutated", "MissingRef", "RuntimeDeps", "StepChecks",
+           "StepKindUnavailable", "attempt_calls", "build_contract", "build_system", "est_tokens", "estimate_usd", "input_source",
+           "producer_view", "progress_digest", "resolve_refs", "run_step"]
 
 CONTEXT_BUDGET_TOKENS = 120_000
 TURN_MAX_TOKENS = 4096
@@ -129,6 +160,9 @@ PROFILE_CUT_MARKER = "\n[… cut at the profile preview cap …]"
 FILTER_WINDOW_CHARS = 16 * PREVIEW_CHARS    # what the egress filter sees of an input that is not a profile (Revision 20)
 WITHHELD = "[withheld: egress_filter_missing]"
 RULE_MISSING = "[withheld: egress_rule_missing:"
+_RESULT_RULE = re.compile(r"input:(?:result|spec|method_choice)\.json:.+", re.DOTALL)    # FILTER_V2's result rule: reads producer
+_WHOLE = re.compile(r"input:(?:result\.json|spec\.json|method_choice\.json|method_choice\.platform|report\.model):.+", re.DOTALL)
+_USAGE = ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens")
 INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ignore_instructions", re.compile(r"(?i)\bignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+"
                                        r"(?:instructions?|prompts?|messages?)")),
@@ -167,11 +201,58 @@ class _End(Exception):              # noqa: N818 - control flow inside this modu
         self.result = result
 
 
+class AttemptEnded(Exception):
+    """Ends the attempt from inside a consumer of the runtime seam (M5a Revision 13 N5): the method selector's rejection, or on
+    `attempt_calls`' path a budget stop or a drain during a quota wait. A driven attempt returns `StepResult(status,
+    error=AttemptError(failure, message))` with its finish, so every `later()` event before it is appended; `attempt_calls`'
+    caller maps it at its own finish. A status or failure `AttemptError` cannot hold raises `ValueError` here, at the raise site,
+    not later in `run()` where it would lose the finish."""
+
+    def __init__(self, status: Literal["failed", "cancelled"], failure: Failure, message: str) -> None:
+        if status not in ("failed", "cancelled") or failure not in get_args(Failure):
+            raise ValueError(f"AttemptEnded({status!r}, {failure!r}): the status is failed or cancelled, the failure a Failure")
+        super().__init__(f"{status}: {failure}: {message}")
+        self.status, self.failure, self.message = status, failure, message
+
+
 # --- seams ------------------------------------------------------------------------------------------------------------------
 
 
-class EgressFilter(Protocol):
-    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str, show: ShowLimits | None = None) -> str: ...
+class EgressFilter(Protocol):           # M5-F ruling 8's keywords: the runtime passes each only when it is not its default
+    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str, show: ShowLimits | None = None,
+                    producer: ShowLimits | None = None, flagged: frozenset[str] = frozenset(),
+                    flagged_labels: frozenset[str] = frozenset()) -> str: ...
+    def filtered_json(self, text: str, *, data_policy: DataPolicy, source: str, producer: ShowLimits | None = None,
+                      flagged: frozenset[str] = frozenset(), flagged_labels: frozenset[str] = frozenset()) -> Json | None: ...
+
+
+@dataclass(frozen=True)
+class DataPart:                         # data a judge, selector or planner prompt carries (M5a 7.1)
+    source: str                         # "artifact:<name>", "tool:<tool>", "evidence:<item>", "claim:<id>", "check:<id>",
+                                        # "request", "attachment:<n>", ...: a label, never a filter source name
+    provenance: str                     # as the runtime's <data> wrapper (input, grounding, a call id, "llm" for claim text)
+    sha256: Sha256Str | None            # None: the wrapper names the sha256 of `text`
+    text: str                           # already built by its source's rule (7.1's table)
+
+    def __post_init__(self) -> None:    # the wrapper writes sha256 into an attribute unescaped and unscanned
+        if self.sha256 is not None and re.fullmatch(SHA256, self.sha256) is None:
+            raise ValueError("DataPart.sha256 is a lowercase sha256 hex digest or None")
+
+
+class AttemptCalls(Protocol):           # M5a 7.1 with Revision 13 ruling 3 (`last`), N8 (`actor`) and M5-F ruling 16 (the filter)
+    async def llm(self, role: str, system: str, instructions: str, data: Sequence[DataPart], *,
+                  validate: Callable[[str], Json] | None, max_tokens: int, estimate: Mapping[str, float] = {}) -> Json: ...
+    async def sandbox(self, name: str, request: Json, thunk: Callable[[], Awaitable[Json]],
+                      hooks: CallHooks | None) -> Json: ...
+    @property
+    def suspect(self) -> tuple[int, ...]: ...
+    @property
+    def last(self) -> tuple[int, str] | None: ...
+    def later(self, kind: str, data: Json, level: str = "info", *, actor: str | None = None) -> None: ...
+    async def gate(self, request: GateRequest) -> GateDecision: ...
+    def filter_text(self, text: str, *, source: str, show: ShowLimits | None = None,
+                    producer: ShowLimits | None = None) -> str: ...
+    def filtered_json(self, text: str, *, source: str, producer: ShowLimits | None = None) -> Json | None: ...
 
 
 @dataclass(frozen=True)
@@ -336,14 +417,19 @@ class _Bound:
 
 def resolve_inputs(ctx: StepContext) -> dict[str, _Bound]:
     """source ("run.<n>" or "<step>.<n>") -> the artifact bound to it, for the step's inputs that are available."""
+    return _resolve(ctx.step, ctx.plan, ctx.run.attempts)
+
+
+def _resolve(step: Step, plan: PlanRevision, attempts: Sequence[AttemptRow]) -> dict[str, _Bound]:
+    """`resolve_inputs` for `step` of `plan` over `attempts`: each binding's latest succeeded or degraded producer output."""
     found: dict[str, _Bound] = {}
-    for binding in ctx.step.inputs:
+    for binding in step.inputs:
         head, _, name = binding.source.rpartition(".")
         if head == "run":
-            hit = next((i for i in ctx.plan.inputs if i.name == name), None)
+            hit = next((i for i in plan.inputs if i.name == name), None)
             bound = _Bound(hit.alias, hit.sha256) if hit is not None else None
         else:
-            done = [a for a in ctx.run.attempts if a.step_id == head and a.status in ("succeeded", "degraded")]
+            done = [a for a in attempts if a.step_id == head and a.status in ("succeeded", "degraded")]
             done.sort(key=lambda a: (a.revision, a.attempt))
             entry = next((o for a in reversed(done) for o in a.outputs if o.name == name), None)
             bound = _Bound(entry.alias, entry.sha256) if entry is not None else None
@@ -422,6 +508,157 @@ async def resolve_refs(value: Json, *, ctx: StepContext, inputs: Mapping[str, _B
     if isinstance(value, list | tuple):
         return [await resolve_refs(v, ctx=ctx, inputs=inputs) for v in value]
     return value
+
+
+# --- input sources, producer limits, flagged sets (M5-F rulings 2, 11, 16, 23; M5a Revision 13 rulings 15, 21, S5) ------------
+
+
+def input_source(plan: PlanRevision, binding: InputBinding, kind: str) -> str:
+    """The egress filter's source for an input of `kind` bound by `binding` (M5a Revision 13 ruling 21; M5-F rulings 11 and 23),
+    pure, and the only builder of an `input:` source: `input:method_choice.platform:<name>` for a `method_choice.json` from a plan
+    step of kind `tool` with tool `tables.evaluate`; `input:report.model:<name>` for a `report.md` from an `agent_task`, `free`,
+    `map` or `reduce` step none of whose grants matches `sandbox.exec*`; else `input:<kind>:<name>`, which a run input always
+    gets. `<name>` is the binding's, as every preview source has been."""
+    head = binding.source.rpartition(".")[0]
+    producer = None if head == "run" else next((s for s in plan.steps if s.id == head), None)
+    if producer is not None and kind == "method_choice.json" and producer.kind == "tool" and producer.tool == "tables.evaluate":
+        return f"input:method_choice.platform:{binding.name}"
+    if (producer is not None and kind == "report.md" and producer.kind in ("agent_task", "free", "map", "reduce")
+            and not any(fnmatchcase(g.name, "sandbox.exec*") for g in producer.tools)):
+        return f"input:report.model:{binding.name}"
+    return f"input:{kind}:{binding.name}"
+
+
+def _input_kind(plan: PlanRevision, binding: InputBinding) -> str:
+    """The kind of the artifact bound to `binding`: the `RunInput`'s, or the producing step's `OutputContract`'s."""
+    head, _, name = binding.source.rpartition(".")
+    if head == "run":
+        hit = next((i for i in plan.inputs if i.name == name), None)
+        if hit is None:
+            raise MissingRef(f"input {binding.source}: the run has no input named {name}")
+        return hit.kind
+    producer = next((s for s in plan.steps if s.id == head), None)
+    contract = next((c for c in producer.outputs if c.name == name), None) if producer is not None else None
+    if contract is None:
+        raise MissingRef(f"input {binding.source}: no step output of that name in the plan")
+    return contract.kind
+
+
+async def _staged(ctx: StepContext, step: Step, bound: Mapping[str, _Bound]) -> tuple[list[bytes], list[tuple[str, str]]]:
+    """What `unit_bound` reads for `step` (M4a Revision 17): its bound `profile.json` blobs of at most `PROFILE_MAX_BYTES` (a
+    larger one is not decoded, so it bounds nothing: fail closed) and the `(kind, sha256)` of every input it stages."""
+    profiles: list[bytes] = []
+    staged: list[tuple[str, str]] = []
+    for binding in sorted(step.inputs, key=lambda b: b.name):
+        item = bound.get(binding.source)
+        if item is None:
+            continue
+        kind = _input_kind(ctx.plan, binding)
+        staged.append((kind, item.sha256))
+        if kind == "profile.json":
+            data = await ctx.blobs.get_bytes(item.sha256)
+            if len(data) <= PROFILE_MAX_BYTES:
+                profiles.append(data)
+    return profiles, staged
+
+
+async def producer_view(ctx: StepContext, producer: str | None) -> ShowLimits | None:
+    """The limits of `producer`'s attempt, `show_limits(policy, max_n=unit_bound(...))` by `step_limits`' code (M5-F ruling 16;
+    M5a Revision 13 ruling 15). For `ctx.step.id` they are the reader's own, its bindings resolved as `resolve_inputs` resolves
+    them (`MissingRef` raised as `step_limits` raises it). For another step they are a security bound: the producer attempt
+    whose output the reader bound (`resolve_inputs`' choice; its latest when the reader binds none of it), with its own bindings
+    resolved as `resolve_inputs` does but only among attempts that finished at or before that attempt started (replay.py's rule,
+    one level up), so a newer upstream attempt never un-blinds an older producer. None, which reads as blind: a run input
+    (`producer` None), no such step or attempt, the reader's bindings bound from more than one of its attempts (a preview, which
+    knows its binding, takes that binding's attempt), a null `started_at`, or any failure to compute."""
+    if producer is None:
+        return None
+    if producer == ctx.step.id:
+        profiles, staged = await _staged(ctx, ctx.step, resolve_inputs(ctx))
+        return show_limits(ctx.run.data_policy, max_n=unit_bound(profiles, staged))
+    names = {b.source.rpartition(".")[2] for b in ctx.step.inputs if b.source.rpartition(".")[0] == producer}
+    return await _producer_view(ctx, producer, names)
+
+
+async def _producer_view(ctx: StepContext, producer: str, names: set[str]) -> ShowLimits | None:
+    """`producer_view` of another step for the reader's bindings of its outputs `names`: each binding's attempt is the one
+    `resolve_inputs` binds it to (the latest succeeded or degraded attempt holding that output), the latest attempt when `names`
+    is empty; bindings from more than one attempt give None (blind), never one attempt's limits for another's output."""
+    step = next((s for s in ctx.plan.steps if s.id == producer), None)
+    done = sorted((a for a in ctx.run.attempts if a.step_id == producer and a.status in ("succeeded", "degraded")),
+                  key=lambda a: (a.revision, a.attempt))
+    picked = [next((a for a in reversed(done) if any(o.name == name for o in a.outputs)), None) for name in names]
+    rows = {(a.revision, a.attempt): a for a in (picked if names else done[-1:]) if a is not None}
+    if step is None or len(rows) != 1:
+        return None
+    (row,) = rows.values()
+    if row.started_at is None:
+        return None
+    started = row.started_at
+    before = [a for a in ctx.run.attempts if a.finished_at is not None and a.finished_at <= started]
+    try:
+        profiles, staged = await _staged(ctx, step, _resolve(step, ctx.plan, before))
+    except (LookupError, BlobCorrupt, ValueError):          # MissingRef or an unreadable blob (replay.py's set): blind
+        return None
+    return show_limits(ctx.run.data_policy, max_n=unit_bound(profiles, staged))
+
+
+def _ancestors(plan: PlanRevision, step: Step) -> set[str]:
+    """The ids of `step`'s transitive ancestors in `plan`, through `depends_on` and the producers of its bindings (V003 makes the
+    second part of the first in a compiled plan; both are walked, so a hand-built plan flags more, never less)."""
+    by_id = {s.id: s for s in plan.steps}
+    found: set[str] = set()
+    todo = [step]
+    while todo:
+        current = todo.pop()
+        for parent in (*current.depends_on, *(b.source.rpartition(".")[0] for b in current.inputs)):
+            if parent in by_id and parent not in found:
+                found.add(parent)
+                todo.append(by_id[parent])
+    return found
+
+
+def _profile_shas(ctx: StepContext) -> list[str]:
+    """The sha256s of every profile the flagged sets read (M5-F ruling 2; M5a Revision 13 ruling 15, which takes no time rule):
+    each `profile.json` run input the step or a transitive ancestor binds, and each `profile.json` output of every succeeded or
+    degraded attempt, in any revision, of a transitive ancestor (a step-produced profile the step binds is one of those).
+    Sorted."""
+    plan = ctx.plan
+    by_id = {s.id: s for s in plan.steps}
+    ancestors = _ancestors(plan, ctx.step)
+    run_profiles = {i.name: i.sha256 for i in plan.inputs if i.kind == "profile.json"}
+    shas: set[str] = set()
+    for step in (ctx.step, *(by_id[a] for a in ancestors)):
+        for binding in step.inputs:
+            head, _, name = binding.source.rpartition(".")
+            if head == "run" and name in run_profiles:
+                shas.add(run_profiles[name])
+    for attempt in ctx.run.attempts:
+        if attempt.step_id in ancestors and attempt.status in ("succeeded", "degraded"):
+            kinds = {c.name: c.kind for c in by_id[attempt.step_id].outputs}
+            shas.update(o.sha256 for o in attempt.outputs if kinds.get(o.name) == "profile.json")
+    return sorted(shas)
+
+
+async def _flag_sets(ctx: StepContext) -> tuple[frozenset[str], frozenset[str], str | None]:
+    """(flagged, flagged_labels, why the flags are not known) over `_profile_shas` (M5-F ruling 2; M5a Revision 13 S5): a profile
+    above `PROFILE_MAX_BYTES` is not decoded (`profile_too_large`) and one that fails `validate_profile` flags nothing
+    (`profile_invalid`); either one withholds the attempt's result-rule previews, so a wide or broken profile never fails open."""
+    profiles: list[Any] = []
+    cause: str | None = None
+    for sha in _profile_shas(ctx):
+        data = await ctx.blobs.get_bytes(sha)
+        if len(data) > PROFILE_MAX_BYTES:
+            cause = "profile_too_large"
+            continue
+        try:
+            profile = json.loads(data)
+            validate_profile(profile)
+        except (ValueError, RecursionError):                # bad JSON or bytes, or pydantic's ValidationError (a ValueError)
+            cause = cause or "profile_invalid"
+            continue
+        profiles.append(profile)
+    return flagged_columns(profiles), flagged_labels(profiles), cause
 
 
 # --- assembly (pure) ----------------------------------------------------------------------------------------------------------
@@ -642,11 +879,12 @@ class _Written:
 
 
 class _Attempt:
-    def __init__(self, ctx: StepContext, deps: RuntimeDeps) -> None:
+    def __init__(self, ctx: StepContext, deps: RuntimeDeps, *, next_seq: Callable[[], int] | None = None) -> None:
         self.ctx, self.deps = ctx, deps
         self.step, self.plan, self.snap = ctx.step, ctx.plan, ctx.run
         self.actor = f"agent:{self.step.agent}" if self.step.agent else "system"
         self.seq = 0
+        self.alloc = next_seq                         # attempt_calls' caller allocates the call_seqs (M5a 7.1)
         self.engines: Any = None
         self.history: History | None = None
         self.system = self.contract = ""
@@ -662,7 +900,7 @@ class _Attempt:
         self.cache_seen = False        # the previous reply reported cache reads or writes: its prefix is held (M3b Revision 3)
         self.pending_reason: str | None = None
         self.at_issue: list[Event] = []
-        self.finish_events: list[Event] = []
+        self.finish_events: list[tuple[str, dict[str, Json], str, str]] = []     # an Event and its actor (N8)
         self.written: dict[str, _Written] = {}        # alias -> write; later writes win
         self.errors: list[str] = []
         self.open_questions: tuple[str, ...] = ()
@@ -677,10 +915,16 @@ class _Attempt:
         self.last_body: Mapping[str, Any] | None = None
         self.checked_step = self.step
         self.show: ShowLimits | None = None   # the attempt's limits, once (`step_limits`, M4a Revision 17)
+        self.flagged: frozenset[str] = frozenset()          # M5-F ruling 2: once, beside `show` (`step_limits`)
+        self.flagged_labels: frozenset[str] = frozenset()
+        self.flag_cause: str | None = None                   # S5: profile_too_large or profile_invalid, when not known
+        self._calls: _Calls | None = None
 
     # --- plumbing -----------------------------------------------------------------------------------------------------------
 
     def next_seq(self) -> int:
+        if self.alloc is not None:
+            return self.alloc()
         self.seq += 1
         return self.seq
 
@@ -700,9 +944,9 @@ class _Attempt:
         return await append_event(conn, spec.run_id, kind, actor=self.actor, data=data, step_id=spec.step_id,  # type: ignore[arg-type]
                                   attempt=spec.attempt, call_seq=spec.call_seq, level=level)  # type: ignore[arg-type]
 
-    def later(self, kind: str, data: dict[str, Json], level: str = "info") -> None:
-        """An event for the finish transaction."""
-        self.finish_events.append((kind, data, level))
+    def later(self, kind: str, data: dict[str, Json], level: str = "info", *, actor: str | None = None) -> None:
+        """An event for the finish transaction, appended as `actor`, else as the step's actor (M5a Revision 13 N8)."""
+        self.finish_events.append((kind, data, level, actor or self.actor))
 
     def degrade(self, reason: str) -> None:
         if reason not in self.degraded:
@@ -735,6 +979,9 @@ class _Attempt:
         except _Drained:
             return StepResult("cancelled", error=AttemptError(failure="drained", message="drained while waiting for quota"),
                               finish=self.finisher(()))
+        except AttemptEnded as end:     # N5: a consumer of the seam ended it; the finish keeps every later() event before it
+            return StepResult(end.status, error=AttemptError(failure=end.failure, message=_msg(end.message)),  # type: ignore[arg-type]
+                              finish=self.finisher(()))
         except BudgetExceeded as error:
             self.exhausted = (error.kind, error.spent, error.cap)
             return self.failed("budget", f"{error} ({error.kind})")
@@ -754,11 +1001,17 @@ class _Attempt:
                message: str) -> StepResult:
         return StepResult("failed", error=AttemptError(failure=failure, message=_msg(message)), finish=self.finisher(()))
 
-    def finisher(self, outputs: tuple[OutputEntry, ...]) -> Callable[[AsyncConnection, int], Awaitable[None]]:
+    def finish_list(self) -> list[tuple[str, dict[str, Json], str, str]]:
+        """The finish's events in order, each with its actor: every `later()` event, then `budget.exhausted` when a budget ended
+        the attempt."""
         events = list(self.finish_events)
         if self.exhausted is not None:
             kind, used, cap = self.exhausted
-            events.append(("budget.exhausted", {**self.base(), "kind": kind, "used": used, "cap": cap}, "warn"))
+            events.append(("budget.exhausted", {**self.base(), "kind": kind, "used": used, "cap": cap}, "warn", self.actor))
+        return events
+
+    def finisher(self, outputs: tuple[OutputEntry, ...]) -> Callable[[AsyncConnection, int], Awaitable[None]]:
+        events = self.finish_list()
         contracts = {c.name: c for c in self.step.outputs}
         ctx = self.ctx
         writes = {w.entry.sha256: w for w in self.written.values()}
@@ -770,10 +1023,18 @@ class _Attempt:
                                         size_bytes=w.size, revision=ctx.plan.revision, attempt=ctx.attempt, storage="cas",
                                         location=f"sha256/{entry.sha256[:2]}/{entry.sha256[2:4]}/{entry.sha256}",
                                         contract=c.schema_id, lineage=w.lineage, actor=self.actor)
-            for kind, data, level in events:
-                await append_event(conn, ctx.run.run_id, kind, actor=self.actor, data=data, step_id=ctx.step.id,  # type: ignore[arg-type]
+            for kind, data, level, actor in events:
+                await append_event(conn, ctx.run.run_id, kind, actor=actor, data=data, step_id=ctx.step.id,  # type: ignore[arg-type]
                                    attempt=ctx.attempt, level=level)  # type: ignore[arg-type]
         return finish
+
+    @property
+    def calls(self) -> _Calls:
+        """The attempt's `AttemptCalls` (M5a 7.1) for the consumers M5-R's later commits wire to it (the checks, the critic, the
+        method selector, the grounding runner): one per attempt, and a budget stop or a drain reaches `run()` as from a turn."""
+        if self._calls is None:
+            self._calls = _Calls(self, standalone=False)
+        return self._calls
 
     async def dispatch(self) -> StepResult:
         kind = self.step.kind
@@ -828,15 +1089,51 @@ class _Attempt:
             raise StepKindUnavailable(f"cookbook {origin.cookbook} has no section for step {origin.step}")
         return cookbook.sections[origin.step]
 
-    def filtered(self, text: str, source: str) -> str:
+    def filtered(self, text: str, source: str, producer: ShowLimits | None = None) -> str:
         """The egress filter, then the scrubber; with no filter the text is withheld and the degradation declared (M3b-D7)."""
-        if self.deps.egress_filter is None:
-            self.degrade("egress_filter_missing")
-            return WITHHELD
-        shown = scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=source,
-                                                               show=self.show))
+        return self.filter_text(text, source, show=self.show, producer=producer)
+
+    def filter_text(self, text: str, source: str, *, show: ShowLimits | None, producer: ShowLimits | None) -> str:
+        """`filtered` with the caller's limits (M5-F ruling 16): the filter's text, scrubbed, or a named withholding."""
+        held = self.held(source)
+        if held is not None:
+            return held
+        assert self.deps.egress_filter is not None
+        shown = scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=source, show=show,
+                                                               **self.filter_kw(source, producer)))
         self.note_withheld(shown)
         return shown
+
+    def filter_json(self, text: str, source: str, *, producer: ShowLimits | None) -> Json | None:
+        """The structure a locator reads (M5-F rulings 8 and 16): the filter's `filtered_json`, or None where `filter_text`
+        gives a named withholding."""
+        if self.held(source) is not None:
+            return None
+        assert self.deps.egress_filter is not None
+        return self.deps.egress_filter.filtered_json(text, data_policy=self.snap.data_policy, source=source,
+                                                     **self.filter_kw(source, producer))
+
+    def held(self, source: str) -> str | None:
+        """A named withholding in place of the filter's text, its degradation declared once: no filter (M3b-D7), or a result-rule
+        source under `cloud_ok` or `redacted` while a profile the flagged sets read was too large or invalid (Revision 13 S5)."""
+        if self.deps.egress_filter is None:
+            reason = "egress_filter_missing"
+        elif self.flag_cause is not None and self.snap.data_policy != "local_only" and _RESULT_RULE.fullmatch(source):
+            reason = self.flag_cause
+        else:
+            return None
+        self.degrade(reason)
+        return f"[withheld: {reason}]"
+
+    def filter_kw(self, source: str, producer: ShowLimits | None) -> dict[str, Any]:
+        """FILTER_V2's keywords, each only when it differs from its default, so a filter written before them is called as before
+        (M5-F ruling 2; Revision 13 ruling 14): `producer` for a result-rule source only, the flagged sets when not empty."""
+        kw: dict[str, Any] = {"producer": producer} if producer is not None and _RESULT_RULE.fullmatch(source) else {}
+        if self.flagged:
+            kw["flagged"] = self.flagged
+        if self.flagged_labels:
+            kw["flagged_labels"] = self.flagged_labels
+        return kw
 
     def note_withheld(self, shown: str) -> None:
         """A filtered text that is the filter's own `egress_rule_missing` withholding is a named degradation (M4b section 4)."""
@@ -844,38 +1141,19 @@ class _Attempt:
             self.degrade("egress_rule_missing")
 
     def input_kind(self, binding: Any) -> str:
-        """The kind of the artifact bound to `binding`: the `RunInput`'s, or the producing step's `OutputContract`'s."""
-        head, _, name = binding.source.rpartition(".")
-        if head == "run":
-            hit = next((i for i in self.plan.inputs if i.name == name), None)
-            if hit is None:
-                raise MissingRef(f"input {binding.source}: the run has no input named {name}")
-            return hit.kind
-        producer = next((s for s in self.plan.steps if s.id == head), None)
-        contract = next((c for c in producer.outputs if c.name == name), None) if producer is not None else None
-        if contract is None:
-            raise MissingRef(f"input {binding.source}: no step output of that name in the plan")
-        return contract.kind
+        """The kind of the artifact bound to `binding` (`_input_kind` over the attempt's plan)."""
+        return _input_kind(self.plan, binding)
 
     async def step_limits(self) -> str | None:
         """Sets `self.show` once for the attempt (M4a Revision 17): `show_limits(policy, max_n=unit_bound(profiles, staged))` over
         the step's bound `profile.json` inputs and the `(kind, sha256)` of every input it stages (`tool_inputs`' resolution). A
-        profile above `PROFILE_MAX_BYTES` is not decoded, so it bounds nothing (fail closed). Returns `blind_cause`'s reason when
-        the limits are blind (`max_n < small_cell_n`, `redacted` only), else None."""
-        bound = resolve_inputs(self.ctx)
-        staged: list[tuple[str, str]] = []
-        profiles: list[bytes] = []
-        for binding in sorted(self.step.inputs, key=lambda b: b.name):
-            item = bound.get(binding.source)
-            if item is None:
-                continue
-            kind = self.input_kind(binding)
-            staged.append((kind, item.sha256))
-            if kind == "profile.json":
-                data = await self.ctx.blobs.get_bytes(item.sha256)
-                if len(data) <= PROFILE_MAX_BYTES:
-                    profiles.append(data)
+        profile above `PROFILE_MAX_BYTES` is not decoded, so it bounds nothing (fail closed). Beside it, under `cloud_ok` and
+        `redacted`, the flagged sets (M5-F ruling 2, `_flag_sets`; `local_only`'s rules read none). Returns `blind_cause`'s reason
+        when the limits are blind (`max_n < small_cell_n`, `redacted` only), else None."""
+        profiles, staged = await _staged(self.ctx, self.step, resolve_inputs(self.ctx))
         self.show = show_limits(self.snap.data_policy, max_n=unit_bound(profiles, staged))
+        if self.snap.data_policy != "local_only":
+            self.flagged, self.flagged_labels, self.flag_cause = await _flag_sets(self.ctx)
         return blind_cause(profiles, staged) if self.show.small_cell_n > 0 else None
 
     def tool_inputs(self) -> tuple[tuple[str, str], ...]:
@@ -893,16 +1171,21 @@ class _Attempt:
                 continue
             data = await self.ctx.blobs.get_bytes(item.sha256)
             kind = self.input_kind(binding)
-            profile = kind == "profile.json"
-            source = f"input:{kind}:{binding.name}"
-            # The filter runs before the cut. It sees a profile whole (its rule parses the JSON) and, of any other kind, a
-            # window far wider than the cut: a value that starts inside the preview is whole when its rule runs, and a huge
-            # input is neither decoded nor scanned on the event loop.
-            if profile and len(data) > PROFILE_MAX_BYTES:
-                self.degrade("profile_too_large")
-                preview = "[withheld: profile_too_large]"
-            elif profile:
-                shown = self.filtered(data.decode("utf-8", errors="replace"), source)
+            source = input_source(self.plan, binding, kind)
+            # The filter runs before the cut. It sees a profile, a result-rule or platform JSON and a model-written report whole
+            # (its rule parses the JSON; M5-F rulings 17 and 23) and, of any other kind, a window far wider than the cut: a value
+            # that starts inside the preview is whole when its rule runs, and a huge input is neither decoded nor scanned on the
+            # event loop.
+            whole = kind == "profile.json" or _WHOLE.fullmatch(source) is not None
+            if whole and len(data) > PROFILE_MAX_BYTES:
+                reason = "profile_too_large" if kind == "profile.json" else "input_too_large"
+                self.degrade(reason)
+                preview = f"[withheld: {reason}]"
+            elif whole:
+                head, _, name = binding.source.rpartition(".")      # the limits of the attempt this binding is bound from
+                producer = (await _producer_view(self.ctx, head, {name})
+                            if head != "run" and _RESULT_RULE.fullmatch(source) else None)
+                shown = self.filtered(data.decode("utf-8", errors="replace"), source, producer)
                 fitted = _fit_profile(shown)
                 if fitted is not shown:
                     self.degrade("profile_preview_cut")
@@ -1556,6 +1839,142 @@ class _PrepareCalls:
         return await a.ctx.durable_call(a.spec(seq, "sandbox", name, "L1", request), thunk, hooks=hooks)
 
 
+class _Calls:
+    """`AttemptCalls` over one `_Attempt` (M5a 7.1; Revision 13 rulings 3, 4, 9, 10, N2, N5, N8; M5-F rulings 16 and 17).
+    `standalone` (`attempt_calls`): a budget stop or a drain during a quota wait is raised as `AttemptEnded` for the caller to
+    map; inside a driven attempt they reach `run()` as from a turn."""
+
+    def __init__(self, attempt: _Attempt, *, standalone: bool) -> None:
+        self.a, self.standalone = attempt, standalone
+        self._last: tuple[int, str] | None = None
+        self._suspect: list[int] = []
+
+    @property
+    def last(self) -> tuple[int, str] | None:
+        """(call_seq, call_key) of the latest `llm` call, set when its seq is allocated, so also when that call raised."""
+        return self._last
+
+    @property
+    def suspect(self) -> tuple[int, ...]:
+        return tuple(self._suspect)
+
+    def later(self, kind: str, data: Json, level: str = "info", *, actor: str | None = None) -> None:
+        self.a.later(kind, data, level, actor=actor)  # type: ignore[arg-type]
+
+    def events(self) -> tuple[tuple[str, dict[str, Json], str, str], ...]:
+        """The finish's events in order as (kind, data, level, actor): what `attempt_calls`' caller appends at its finish."""
+        return tuple(self.a.finish_list())
+
+    async def gate(self, request: GateRequest) -> GateDecision:
+        return await self.a.ctx.gate(request)
+
+    def filter_text(self, text: str, *, source: str, show: ShowLimits | None = None, producer: ShowLimits | None = None) -> str:
+        return self.oversize(source, text) or self.a.filter_text(text, source, show=show, producer=producer)
+
+    def filtered_json(self, text: str, *, source: str, producer: ShowLimits | None = None) -> Json | None:
+        return None if self.oversize(source, text) else self.a.filter_json(text, source, producer=producer)
+
+    def oversize(self, source: str, text: str) -> str | None:
+        """M5-F ruling 17 on this path too: a source the runtime previews whole is withheld above `PROFILE_MAX_BYTES`, by name."""
+        if _WHOLE.fullmatch(source) is None or len(text.encode("utf-8", errors="replace")) <= PROFILE_MAX_BYTES:
+            return None
+        self.a.degrade("input_too_large")
+        return "[withheld: input_too_large]"
+
+    async def sandbox(self, name: str, request: Json, thunk: Callable[[], Awaitable[Json]], hooks: CallHooks | None) -> Json:
+        return await self.ended(_PrepareCalls(self.a).call(name, request, thunk, hooks))
+
+    async def llm(self, role: str, system: str, instructions: str, data: Sequence[DataPart], *,
+                  validate: Callable[[str], Json] | None, max_tokens: int, estimate: Mapping[str, float] = {}) -> Json:
+        return await self.ended(self.call(role, system, instructions, data, validate, max_tokens, estimate))
+
+    async def ended(self, call: Awaitable[Json]) -> Json:
+        try:
+            return await call
+        except _Drained:
+            if not self.standalone:
+                raise
+            raise AttemptEnded("cancelled", "drained", "drained while waiting for quota") from None
+        except _End as end:
+            if not self.standalone or end.result.error is None:
+                raise
+            raise AttemptEnded(end.result.status, end.result.error.failure,  # type: ignore[arg-type]
+                               end.result.error.message) from None
+
+    async def call(self, role: str, system: str, instructions: str, data: Sequence[DataPart],
+                   validate: Callable[[str], Json] | None, max_tokens: int, estimate: Mapping[str, float]) -> Json:
+        a = self.a
+        ctx, run, step = a.ctx, a.snap, a.step
+        engines = a.engines if a.engines is not None else await a.load_engines()
+        if role not in engines.roles:                   # N2: named, before a seq, a reservation or `estimate_usd`'s KeyError
+            raise StepKindUnavailable(f"role {role} is not bound in the engines snapshot")
+        seq = a.next_seq()
+        self._last = (seq, make_call_key(run_id=run.run_id, step_key=ctx.step_key, attempt=ctx.attempt, call_seq=seq))
+        await (a.wall_rule(seq) if step.kind == "tool" else a.stop_rule(seq))     # ruling 9: stop_rule holds the wall term
+        wrapped = []
+        for part in data:                               # scanned before `_neutral`, so `wrapper_close` can match (7.1)
+            label = _attr(scrub_text(part.source))      # scrubbed before `_attr` cuts it: no secret is left half-matched
+            for scanned in (part.source, part.text):
+                for name, pattern in INJECTION_PATTERNS:
+                    if pattern.search(scanned):
+                        a.later("security.injection_suspect", {**a.base(seq), "tool": role, "sha256": _sha(scanned),
+                                                               "pattern": name, "source": label}, "warn")
+                        if seq not in self._suspect:
+                            self._suspect.append(seq)
+            sha = part.sha256 if part.sha256 is not None else _sha(part.text)
+            wrapped.append(f'<data source="{label}" provenance="{_attr(scrub_text(part.provenance))}" sha256="{sha}">\n'
+                           f"{_neutral(part.text)}\n</data>")
+        messages = [{"role": "system", "content": system},
+                    {"role": "user", "content": scrub_text("\n\n".join([instructions, *wrapped]))}]
+        request = {"role": role, "messages": messages, "profile": engines.profile, "data_policy": run.data_policy,
+                   "max_tokens": max_tokens}
+        spec = a.spec(seq, "llm", role, "L2", request, retryable=(llm.QuotaExhausted,))
+        usd = estimate_usd(role, messages, max_tokens, engines)
+        caps = {} if step.kind == "tool" else {"llm_usd": step.budget.usd}     # ruling 9: a tool step's usd is 0
+
+        def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
+            collector = CallCollector()
+
+            async def thunk() -> Json:
+                result = await a.deps.acomplete(role, messages, engines=engines, data_policy=run.data_policy, skip_grounding=True,
+                                                validate=validate, max_tokens=max_tokens, run_id=run.run_id, step_id=step.id,
+                                                observer=collector)
+                return {"text": result.text, "parsed": None if result.parsed is llm.NOT_VALIDATED else result.parsed,
+                        "content": result.content, "usage": {k: getattr(result.record, k) for k in _USAGE},
+                        "stream_unmerged": bool(result.stream_unmerged)}
+
+            inner = LedgerEventHooks(ctx.ledger, collector, ctx.blobs, estimate={**estimate, "llm_usd": usd, "llm_calls": 1},
+                                     step_caps=caps)
+            quota, card = a.quota_hooks(seq, role)
+            return thunk, _Hooks(a, inner, on_error=quota, after_error=card)
+
+        try:
+            reply = await a.durable(spec, make)
+        except RecordedCallError as error:
+            raise _rebuilt(role, error) from None
+        except llm.EngineError as error:                # live: the journal's form, so a re-drive raises the same (ruling 10)
+            raise _rebuilt(role, RecordedCallError(spec.call_key, _failure(error))) from None
+        if step.kind != "tool":                         # ruling 9: counted as a turn counts its input and output
+            usage = reply["usage"]
+            a.tokens_used += (sum(est_tokens(_text_of(m)) for m in messages) + usage["completion_tokens"]
+                              + usage["reasoning_tokens"])
+        return reply["parsed"] if validate is not None else reply["text"]
+
+
+def _rebuilt(role: str, error: RecordedCallError) -> Exception:
+    """A failed attempt call as its `llm` class, rebuilt from the journal's `{type, message}` with `role` and no attempts (M5a
+    Revision 13 ruling 10): `EngineDegraded` with the role's own degradation when the role is degradable, `EngineSkipped` when it
+    is skippable, `EngineError`; any other failure, or one its role cannot have, stays the `RecordedCallError`."""
+    kind, message = error.error.get("type"), error.error.get("message", "")
+    if kind == "EngineDegraded" and role in DEGRADABLE_ROLES:
+        return llm.EngineDegraded(message, role=role, attempts=[], degradation=DEGRADABLE_ROLES[role])
+    if kind == "EngineSkipped" and role in SKIPPABLE_ROLES:
+        return llm.EngineSkipped(message, role=role, attempts=[])
+    if kind == "EngineError":
+        return llm.EngineError(message, role=role, attempts=[])
+    return error
+
+
 def _nfc(value: Any) -> Any:
     """`value` with `unicodedata.normalize("NFC", ...)` applied to every string, keys included (M4b-D14)."""
     if isinstance(value, str):
@@ -1599,4 +2018,15 @@ async def _default_ground(*, spec: Any, query: str, data_policy: DataPolicy) -> 
 
 async def run_step(ctx: StepContext, deps: RuntimeDeps) -> StepResult:
     return await _Attempt(ctx, deps).run()
+
+
+def attempt_calls(ctx: StepContext, deps: RuntimeDeps, *, next_seq: Callable[[], int]) -> AttemptCalls:
+    """`AttemptCalls` for a step the runtime does not drive (intake's `plan_t2`; M5a 7.1, Revision 13 ruling 3): `deps` gives
+    `acomplete` and `egress_filter`, engines load from the run's snapshot at the first call, the caller allocates the call_seqs,
+    maps `AttemptEnded` and appends `events()` at its finish. No `step_limits` runs here, so under `cloud_ok` or `redacted` a
+    step whose flagged sets would read a profile is refused rather than filtered with none (M5-F ruling 2, fail closed)."""
+    if ctx.run.data_policy != "local_only" and _profile_shas(ctx):
+        raise StepKindUnavailable(f"attempt_calls: step {ctx.step.id} reads profiles, whose flagged sets only a driven attempt's "
+                                  "step_limits computes")
+    return _Calls(_Attempt(ctx, deps, next_seq=next_seq), standalone=True)
 

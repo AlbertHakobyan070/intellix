@@ -393,3 +393,85 @@ async def test_a_re_issue_reserves_again_and_settles_under_its_own_issue_number(
     rows = await ledger_rows(pg_conn, s.call_key)
     assert {r.issue for r in rows if r.phase == "commit"} == {2} and await open_reservations(pg_conn) == []
     assert [r.data["issue"] for r in await event_rows(pg_conn, run, "llm.call")] == [2]
+
+
+# --- M5a Revision 13 N1: a counted estimate kind (plan_repairs) is spent by the call that completes ---------------------------
+
+
+class LedgerLog:
+    """A ledger that records what the hooks ask of it and runs no SQL: the hooks' own arithmetic, hermetic."""
+
+    def __init__(self) -> None:
+        self.log: list[tuple[str, dict]] = []
+
+    async def reserve(self, conn, **kw):
+        self.log.append(("reserve", kw))
+
+    async def commit(self, conn, **kw):
+        self.log.append(("commit", kw))
+
+    async def release(self, conn, **kw):
+        self.log.append(("release", kw))
+
+
+REPAIR = {"llm_usd": 0.05, "llm_calls": 1, "plan_repairs": 1}
+NO_RUN = "run_" + "0" * 26
+
+
+@pytest.mark.parametrize(("phase", "actual"), [("commit", {"llm_usd": D("0.003"), "llm_calls": D(1), "plan_repairs": D(1)}),
+                                               ("error", {"llm_usd": D("0.003"), "llm_calls": D(1)})])
+async def test_on_commit_commits_every_other_estimate_kind_at_its_quantity_and_on_error_commits_none(blobs, phase, actual,
+                                                                                                      monkeypatch):
+    async def append(*args, **kw):                                  # the record's llm.call event: no database here
+        return 1
+
+    monkeypatch.setattr("ds_agents.events.calls.append_event", append)
+    ledger = LedgerLog()
+    hooks = hooks_with(blobs, record(), estimate=REPAIR, ledger=ledger)    # a priced record: spent usd never decides it
+    if phase == "commit":
+        await hooks.on_commit(None, spec(NO_RUN), 1, {"text": "ok"})
+    else:
+        await hooks.on_error(None, spec(NO_RUN), 1, RuntimeError("boom"))
+    ((name, kw),) = ledger.log
+    assert name == "commit" and kw["actual"] == actual
+
+
+async def test_an_estimate_of_llm_usd_and_llm_calls_only_commits_as_before(blobs):
+    ledger = LedgerLog()
+    await hooks_with(blobs, estimate={"llm_usd": 0.05, "llm_calls": 1}, ledger=ledger).on_commit(None, spec(NO_RUN), 1, {})
+    assert ledger.log[0][1]["actual"] == {"llm_usd": D(0), "llm_calls": D(1)}       # turn, digest and intake rows unchanged
+
+
+async def test_a_redriven_call_adds_no_ledger_row(blobs):
+    from ds_agents.engine.substrate_fake import FakeSubstrate
+    from tests.events.support import STEP_KEY
+
+    sub, ledger = FakeSubstrate(), LedgerLog()
+    await sub.start_step(NO_RUN, 1, STEP, 1, "batch", STEP_KEY)
+
+    async def thunk():
+        return {"text": "repaired"}
+
+    await sub.durable_call(spec(NO_RUN), thunk, hooks=hooks_with(blobs, estimate=REPAIR, ledger=ledger))
+    assert [name for name, _ in ledger.log] == ["reserve", "commit"]
+    before = list(ledger.log)
+    replayed = await sub.durable_call(spec(NO_RUN), thunk, hooks=hooks_with(blobs, estimate=REPAIR, ledger=ledger))
+    assert replayed == {"text": "repaired"} and ledger.log == before
+
+
+async def test_a_plan_repairs_unit_commits_one_and_releases_none(pg_conn, run, blobs):
+    s = spec(run)
+    await settled(pg_conn, hooks_with(blobs, record(usd=0.003), estimate=REPAIR), s)
+    rows = await ledger_rows(pg_conn, s.call_key)
+    assert commits(rows)["plan_repairs"].qty == D(1)
+    assert {r.kind: r.qty for r in rows if r.phase == "release"}["plan_repairs"] == D(0)
+    assert await open_reservations(pg_conn) == []
+
+
+async def test_a_failed_call_commits_no_plan_repairs_unit_and_releases_it(pg_conn, run, blobs):
+    s = spec(run)
+    await settled(pg_conn, hooks_with(blobs, record(ok=False, error="down", usd=0.0), estimate=REPAIR), s, phase="error")
+    rows = await ledger_rows(pg_conn, s.call_key)
+    assert "plan_repairs" not in commits(rows)
+    assert {r.kind: r.qty for r in rows if r.phase == "release"}["plan_repairs"] == D(1)
+    assert await open_reservations(pg_conn) == []
