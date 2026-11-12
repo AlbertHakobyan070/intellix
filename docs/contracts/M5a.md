@@ -3513,3 +3513,55 @@ items N1, N2, N5, N8 and S5) was built, reviewed twice (run engine and contract;
      filters itself (M5-F ruling 16).
    - Tool-output filtering (`peek_filtered`) passes no flagged sets: the tool-source rules do not read them, and M4b's filter
      fakes keep their calls.
+
+## Revision 15 (2026-11-12)
+
+M5-R's second commit (rulings 1, 5, 6, 8, 12, 13, 16, 17, 19 and 20, 7.2's dispatch and tie, 7.3's acceptance, 7.4, M5-F
+ruling 13's 7.3 item 4, and N6's set-up, N7's check-gate half, N9, S4 and S6) was built test first, reviewed twice (run engine
+and contract; security and data policy), fixed, rechecked twice, and closed out by one more fix round with an independent
+recheck (8e66c44). It left contract text to amend. Each item binds the packages it names and supersedes the text it names.
+
+### M5-R, commit 2: errata and adopted readings
+
+1. **Errata** from the fix rounds; a recheck with its own mutants verified each. The code follows them.
+   - (a) Ruling 16's claim pointers (6.6): an array-index token is `0` or up to 15 digits with no leading zero. Any other token
+     on a list, a longer one included, gives `pointer_absent`, as an index past the list's end does. A model-written pointer with
+     a 4301-digit index hit Python's integer-conversion limit and crashed the attempt (review B1, major).
+   - (b) 7.2's `critic.grounding` branch keeps the runner's `AttemptError.failure` and passes its message through `_msg`
+     (scrubbed, cut to 500), as N5 does for `AttemptEnded`. A secret in a runner's failure text never reaches the attempt row or
+     the `step.failed` event (recheck BR1).
+2. **The builder's readings where the text was open, adopted by the lead** (no review or recheck faulted them):
+   - 7.3's abort text: under `local_only`, `check_abort:<id>: ` is followed by S4's fixed text
+     `message withheld: data_policy local_only`; under the other policies by the filtered message. An `AttemptError` message
+     reaches the attempt row, events and cards.
+   - Ruling 1: with `status` None and a verdict, the status follows the verdict (`revise` and `fail` give `fail`); a given
+     `status`, or an `ok`, that disagrees with the verdict raises `ValueError`. The runtime decides on the effective status only
+     and keys each outcome by `spec.id`; refusing a `CheckResult` whose `check_id` differs from `spec.id` is M5-2's (M5-F
+     ruling 22).
+   - A check, not the critic, that returns `unreviewed` is `error` (fail closed). `on_fail: degrade` spends a fix round, as M3b
+     treats every failure that is not a warning.
+   - Ruling 5: an anchored claim that resolves nowhere gets the problem `claim <id>: no source resolves (<sorted problem
+     codes>)`. Claims are resolved on every submit, including one with output problems; the unanchored warning fires at the
+     first drop.
+   - Ruling 16's problem codes, beyond `written_by_runtime`, `not_cell_derived` and `too_large`: `unknown_artifact`,
+     `pointer_absent`, `not_json`, `bad_pointer`, `unreadable`, `tool_result_pointer`, `evidence_unknown`,
+     `evidence_item_unknown` and `evidence_generated`. A fragment is a raw RFC 6901 pointer, without percent-decoding.
+   - Events: a critic's `check.*` detail is the verdict status (or the report's status when it has no verdict), never runner
+     text. A check that is unavailable (an unknown id, or no runner) gets M3b's warning only and no `CheckOutcome`. A critic
+     report without a verdict leaves `ChecksReport.critic` None, since `CriticRef` needs a `verdict_sha256`.
+   - A tool step's failed retry is recorded with effect `fix_round`, the nearest value of the Literal, and ends
+     `acceptance_failed` at once. The `acceptance_failed` message carries only `<id> (<status>)` labels, so no check text
+     reaches the attempt error.
+   - Ruling 6's grounding validation also refuses an output whose alias is not `art://<p>/<run>/critic.grounding/<name>`, so the
+     finisher never registers another step's alias. The check gate approves only on `approve` with a `decided_by` other than
+     `timeout`; with the default action `reject` that is redundant, but it states N7 directly.
+   - S6 compares, by `jcs`, exactly the fields it lists, requires `tie` true, `chosen` in `options` and `decided_by` in `llm`,
+     `owner` or `timeout_default`, and re-validates the record as `MethodChoice`. `selected` and `rule_or_rationale` are left
+     to the selector, because resolving a tie changes them. **Open for M5-3's design check:** whether `select_method` must set
+     `selected` from the chosen option's row and S6 must then pin it, and what `rule_or_rationale` may hold, given that
+     FILTER_V2's platform rule shows the record whole under `cloud_ok`.
+3. **A consequence of 7.2's text:** a T2 or T3 plan's `critic.grounding` step (the compiler on this line inserts one) fails
+   `grounding_runner_missing` until M5-4 provides a grounding runner; it no longer runs the M3b loop.
+4. **What later packages inherit, added to Revision 13's list:** M5-2 reads the problem codes of item 2, never returns
+   `unreviewed` from a check, and refuses a mismatched `check_id` (M5-F ruling 22). M5-3 settles item 2's S6 question. M5-4
+   provides item 3's grounding runner; its failure kind is kept and its message scrubbed (item 1 (b)).
