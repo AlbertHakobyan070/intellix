@@ -2192,3 +2192,16 @@ run blind (`unprofiled_input`); `math.derive_verify` `verify` and `stats.ab_test
 (`no_profiled_input`). These are findings for the cookbook owners (bind the profile, or add a profiler step), never a reason to
 weaken the rule. **Deploy rule:** `ExecuteRequest` bytes change: a drained stack only, in-flight runs restart as new runs, and
 the ds-py kernel image is rebuilt (`dsa_kernel/show.py` and the kernel agent's setup cell change).
+
+**Revision 27 (2026-11-12, the lead: B9's fourth live run; the visualisation pack gives its rules as code to copy; L-100).** Cause:
+`viz.chart` 21 of 30 in r4, every failure a prompt error found by two independent diagnoses, an architect and a skeptic. Amended:
+`viz.charts` 1.0.6 gives the offset rule as `viz_checks._OFFSET`'s literal plus the parse line (an offset only follows a time of day, so
+`2025-07` keeps its month; dated stamps only, month names keep the ordinal key), the period `key` text of `viz_checks._label` (a week is
+its Monday), the `fd_bins` block with the reference's `cap = min(cap, n)`, typed result keys (counts are JSON integers; `gap_rows`,
+`order_violations`, and the new `bin_count_total`), a pie that is never pooled, cut or swapped (more than 5 slices fail
+`viz.marks_readable` and the owner decides; section 3's row too), and the value-order sort as code (only for `value_desc`/`value_asc`);
+`analyst.visualisation.md` points at those lines and says the acceptance checks run from M5-2 (M4b-D29). `viz.chart` 1.0.9 records it.
+Tests: the SKILL's offset literal and `fd_bins` block equal the reference, and every viz golden truth key is named in step 6. An offline
+replay of all 30 viz goldens by the recipes gives 29 passing every truth key and expected check and one reaching its ask-owner rule;
+the old regex in its place fails 7. **Residual:** until M5-2 runs the checks in the step, a model that ignores a recipe still fails
+silently. Deploy rule as Revision 24 (charter and pack bytes reach every executor request): a drained stack only.

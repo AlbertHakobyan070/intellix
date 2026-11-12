@@ -420,3 +420,31 @@ def test_the_charter_matches_the_cookbook_on_the_rules_that_can_drift() -> None:
         assert test in desk  # the constant-sample list is the checks' CONSTANT_SAMPLE_TESTS
     for test in ("one_sample_t", "wilcoxon_signed_rank", "binomial_test", "sign_test", "poisson_exact_test"):
         assert test in desk  # NULL_VALUE_TESTS
+
+
+def test_viz_truth_keys_are_named_in_skill_step6() -> None:
+    """A golden truth key the pack never asks the executor to write cannot pass (bin_count_total, B9 r4)."""
+    skill = (ROOT / "skills" / "viz.charts" / "SKILL.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    step6 = skill.split("6. **Write `result.json`**", 1)[1].split("\n7. ", 1)[0]
+    goldens = sorted((COOKBOOKS / "viz" / "goldens").glob("*.yaml"))
+    assert goldens
+    missing = set()
+    for path in goldens:
+        golden = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for key in _truth_keys(golden):
+            if key != "tolerance" and f"`{key}`" not in step6:
+                missing.add(f"{path.name}: {key}")
+    assert not missing, sorted(missing)
+
+
+def _truth_keys(node) -> set[str]:
+    found: set[str] = set()
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "truth" and isinstance(v, dict):
+                found |= set(v)
+            found |= _truth_keys(v)
+    elif isinstance(node, list):
+        for item in node:
+            found |= _truth_keys(item)
+    return found

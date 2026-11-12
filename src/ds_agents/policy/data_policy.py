@@ -520,6 +520,7 @@ def _profile_json(text: str, policy: DataPolicy, rules: FilterSettings) -> str:
     except ValidationError:
         return _NOT_A_PROFILE
     d = prof.model_dump(mode="json")
+    small_units = _smallest_units(prof)     # on the validated profile, before any re-keying of labels
     flagged = {c["name"] for c in d["columns"] if c["pii"]}
     arms, redacted = d["arms"], policy == "redacted"
     if arms is not None:
@@ -531,8 +532,9 @@ def _profile_json(text: str, policy: DataPolicy, rules: FilterSettings) -> str:
             counts[key] = counts.get(key, 0) + n
         arms["counts"] = counts
     if redacted:
-        if d["outcome"] is not None and d["n_rows"] < rules.small_cell_n:
-            d["outcome"]["min_expected_count"] = None   # n_min x min(p, 1 - p): the pooled outcome rate (M4a Revision 17)
+        if d["outcome"] is not None and small_units < rules.small_cell_n:      # M4a Revision 18 (17: n_rows only)
+            d["outcome"]["min_expected_count"] = None   # n_min x min(p, 1 - p): the pooled outcome rate
+            d["outcome"]["skew_severe"] = None          # a one-bit outcome statistic over fewer than small_cell_n units
         for c in d["columns"]:
             if c["numeric"] is not None:
                 c["numeric"] = None if c["n_non_null"] < rules.small_cell_n else {**c["numeric"], "min": None, "max": None}

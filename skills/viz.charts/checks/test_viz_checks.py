@@ -744,3 +744,36 @@ def test_smallest_group_with_thousands_separator():
     assert v.check_limitations_present(ok, chart_data=one, **kw)["status"] == "fail"      # '1' of '1,500' is not n = 1
     assert v.check_limitations_present(GOOD_REPORT.replace("2 to 2 rows", "n = 1."), chart_data=one, **kw)["status"] == "pass"
     assert v.check_limitations_present(GOOD_REPORT.replace("2 to 2 rows", "n = 1.5"), chart_data=one, **kw)["status"] == "fail"
+
+
+# --- the SKILL's copyable OFFSET line is the reference rule ----------------------------------------------------------------
+
+def test_skill_offset_line_matches_reference():
+    import re
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+    literal = re.search(r'^\s*OFFSET = r"(.*)"$', skill, re.M).group(1)
+    assert literal == v._OFFSET.pattern
+    ours = re.compile(literal)
+    for kept in ("2025-07", "2025-07-14", "2025-07-14T10:30:00", "2025-W03"):          # no time-of-day offset: unchanged
+        assert ours.sub("", kept) == kept
+    for given, local in (("2025-07-14T10:30:00Z", "2025-07-14T10:30:00"), ("2025-07-14T10:30:00-05:00", "2025-07-14T10:30:00"),
+                         ("2025-07-14T10:30:00+0100", "2025-07-14T10:30:00"), ("2025-07-14T10:30:00+01", "2025-07-14T10:30:00")):
+        assert ours.sub("", given) == local
+    assert pd.to_datetime(pd.Series(["2025-07", "2025-07-14"]), format="ISO8601").tolist() == [
+        pd.Timestamp("2025-07-01"), pd.Timestamp("2025-07-14")]
+
+
+def test_skill_fd_bins_block_matches_reference():
+    import re
+    import textwrap
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text(encoding="utf-8")
+    block = textwrap.dedent(re.search(r"```python\n(\s+def fd_bins\(.*?)```", skill, re.S).group(1))
+    ns: dict = {"np": np}
+    exec(block, ns)                                                                    # noqa: S102 (our own pack text)
+    rng = np.random.default_rng(1)
+    cases = [np.append(np.linspace(0, 1, 28), [40.0, 41.0]),                          # heavy tail, small n: the cap is n
+             np.full(10, 3.0), np.array([0.0] * 25 + [1, 2, 3, 4, 5]), rng.standard_normal(1000),
+             np.append(rng.standard_normal(10000), 1e7)]
+    for x in cases:
+        assert ns["fd_bins"](x) == v.fd_bins(x)
+    assert v.fd_bins(cases[0]) == (30, "fd_capped")

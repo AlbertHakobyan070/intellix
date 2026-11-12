@@ -1,6 +1,6 @@
 ---
 name: viz.charts
-version: 1.0.5
+version: 1.0.6
 description: Choose a chart type from the question kind through a decision table, then draw an accessible, annotated figure with matplotlib and write the aggregated data behind it, so every plotted number traces to a cell.
 provides:
   tables: [tables/chart_choice.csv]
@@ -55,11 +55,12 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
      row. Ask the owner instead.
    - **Composition** has no negative part (`viz.composition_nonnegative`); stop and say so otherwise. With `agg` mean or median the
      bars are means, not shares: the report says so.
-   - **Many categories.** A bar or hbar has at most 30 marks (`viz.marks_readable`): keep the top 29 by value and add one last row
+   - **Many categories.** A bar or hbar (never a pie) has at most 30 marks (`viz.marks_readable`): keep the top 29 by value and add one last row
      labelled `Other (k categories)` that holds the sum (or count) of the k others (Few 2012). Means and medians cannot be pooled:
      keep the top 29 and add one last row `Not shown (k categories)` with an empty value and `n_rows` equal to the rows of the k
-     others; the limitations bullets say how many categories are not shown. A pie has 2 to 5 slices, counted from `chart_data.csv`
-     (`viz.marks_readable`), whatever `category_count` the owner declared.
+     others; the limitations bullets say how many categories are not shown. A pie is never pooled, cut or swapped for a bar: `chart_data.csv` has one row per
+     category. A pie with more than 5 slices (counted from `chart_data.csv`, whatever `category_count` the owner declared) is still written in full, one
+     limitations bullet states the declared and the counted categories, and `viz.marks_readable` fails it so that the owner decides.
    - **Empty period.** With `empty_period: gap` (default) a period without rows is an empty row; with `zero` (the owner sets it, for
      a count or a sum such as revenue in a month with no orders) it is a true 0; `zero` is refused with `agg` mean or median, whose value
      over no rows is undefined, not 0.
@@ -69,7 +70,7 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
 
      ```python
      def fd_bins(x, cap=100):
-         x = x[np.isfinite(x)]; rng = x.max() - x.min()
+         x = x[np.isfinite(x)]; cap = min(cap, x.size); rng = x.max() - x.min()
          if rng == 0: return 1, "constant"
          iqr = np.subtract(*np.percentile(x, [75, 25]))
          if iqr == 0: return int(np.ceil(np.log2(x.size) + 1)), "sturges_iqr0"         # Sturges fallback
@@ -91,8 +92,13 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
    name (Apr, Aug, Dec) are mapped to the month number 1 to 12 and sorted by it; the file's `key` holds that number
    and `result.json` gets `grain: "ordinal"` (accepted only when `time_grain` is month; the owner's `period_start` to `period_end`
    must then lie within one calendar year, and the months of that range, not only those between the first and last name, are
-   the expected range). Bars are sorted by value, descending,
-   unless a trend; an `Other (k categories)` row is always last.
+   the expected range). Bars follow `out.order` (a time order for a trend, bin order for `bins_fd`, value order otherwise),
+   and an `Other (k categories)` or `Not shown (k categories)` row is always last. Only when `out.order` is `value_desc` or
+   `value_asc` (never for `bins_fd` or a time order), sort `chart_data` with
+   `cd = cd.sort_values(["value", "key"], ascending=[order == "value_asc", True]).reset_index(drop=True)` and then move the
+   `Other` or `Not shown` row last. `chart_data.csv` is in reading order (row 0 is the top bar); draw an hbar with
+   `ax.barh(cd.label, cd.value); ax.invert_yaxis()`. Compute `order_violations` from `chart_data` as `viz_checks.check_order_matches_choice`
+   does (the adjacent pairs of ranked marks out of the chosen order; an `Other` or `Not shown` row and an empty value are skipped), never by assuming it is 0.
 4. **Keep gaps.** Build the full range of periods (`pandas.period_range`) from `period_start` to `period_end` when the owner gave
    them, else from the first to the last period of the data, and write one row for each, with an empty value where the data has none. Never fill, interpolate, forward-fill or zero a missing period;
    matplotlib breaks a line at a NaN, so the gap stays visible (matplotlib documentation). Say in `report.md` how many
@@ -101,7 +107,16 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
    first or last period that the data's minimum and maximum timestamp do not fully cover (data through mid-month); the report
    marks it, because a partial sum plots as a drop. `viz.partial_periods_marked` recomputes it from the dataset and fails a
    list that differs or a report that does not name it.
-   Compute it in the cell with pandas and numpy; `viz_checks.partial_periods(data, x, grain)` is the reference implementation that the M5 check applies to the collected `chart_data` (the kernel cannot import pack code until M5-2k). Rule: parse each stamp as ISO8601 text after dropping a trailing `Z`, `z`, `+hh`, `+hh:mm` or `+hhmm` (a date-only value keeps its day), take the dates, and call the series finer than its grain when some period holds more than one distinct date (otherwise there is no partial period); `step` = the 95th percentile (`numpy.percentile(gaps, 95)`) of the gaps in days between the sorted distinct dates; the first period is partial when the days from its first day to the first date are at least `step`, the last when the days from the last date to its last day are at least `step`.
+   Compute it in the cell with pandas and numpy; `viz_checks.partial_periods(data, x, grain)` is the reference implementation that the M5 check applies to the collected `chart_data` (the kernel cannot import pack code until M5-2k). Rule: parse every stamp of a dated column with these two lines (the rule of `viz_checks._OFFSET`: an offset only follows a time of day, so the `-07` of `2025-07` and the `-14` of `2025-07-14` are not offsets):
+
+   ```python
+   OFFSET = r"(?:[Zz]|(?<=:\d\d)[+-]\d{2}|[+-]\d{2}:?\d{2})$"
+   local = pd.to_datetime(xs.astype(str).str.strip().str.replace(OFFSET, "", regex=True), format="ISO8601")
+   ```
+
+   Use `local` for every period key (`chart_data`, gaps, `partial_periods`) of dated stamps, whatever the grain (`week`, `quarter` and `month` group dates;
+   a week is Monday to Sunday as `pandas.Period` says). A period's `key` text is `viz_checks._label`'s: a week is its Monday's date (`p.start_time.strftime("%Y-%m-%d")`, never `str(p)`), a day `%Y-%m-%d`, a month `%Y-%m`, a quarter `%YQ%q`, a year `%Y`. Month names with no year are not dates: they keep step 3's ordinal mapping and their `key` is the month number.
+   Then take the dates, and call the series finer than its grain when some period holds more than one distinct date (otherwise there is no partial period); `step` = the 95th percentile (`numpy.percentile(gaps, 95)`) of the gaps in days between the sorted distinct dates; the first period is partial when the days from its first day to the first date are at least `step`, the last when the days from the last date to its last day are at least `step`.
    A period is partial when the days it has uncovered at its start or end are at least the 95th percentile of the gaps between
    the data's distinct dates (the previous observation would have fallen inside it); sparse events, business days, payroll dates
    or monthly stamps at a coarser grain are not partial. This is a house heuristic, not a published rule: for Poisson arrivals the
@@ -110,26 +125,27 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
    For a hexbin, compute the counts with numpy (`numpy.histogram2d` or the hexagon binning you draw) so that the counts are whole, non-negative and sum to the complete pairs; the check does not recount per cell, so the limitations say so.
    Limitations: very sparse data (mean gap about a week or more), or a series too short to show its calendar (a single week of
    business days), cannot be resolved; a real cut may go unflagged, or a complete edge period may be flagged. A timestamp offset
-   (`Z`, `+hh` or `+hh:mm`, including a DST change from -05:00 to -04:00) is dropped and the local wall-clock date is used, never shifted
+   (after a time of day: `Z`, `±hh:mm`, `±hhmm`, or `±hh` after `hh:mm`, including a DST change from -05:00 to -04:00) is dropped by the `OFFSET` line above and the local wall-clock date is used, never shifted
    to UTC, by `partial_periods` and by `viz.chart_data_matches_source`; use the same local dates in `chart_data.csv`.
 5. **Draw** from `chart_data.csv` only, with the rules of section 3, in a figure of 1200 by 700 pixels at 150 dpi,
    `matplotlib.use("Agg")`, and save `figure.png`.
 6. **Write `result.json`** (every number it holds is a number of the figure): `chart_used`, `grain` (the `time_grain` of a trend,
    or `"ordinal"` for month names; `null` only when the question is not a trend: a trend that writes `null` fails its checks),
    `x_values` (the period keys, in plotted order), `values` (the plotted values, `null` for a gap), `observed_values` (the
-   aggregates of the periods that have data, before any display rounding), `n_points`, `order_violations` (adjacent marks out of
-   the intended order: by date for a trend, by value for sorted bars), `gap_rows`, `value_axis_min` and `value_axis_max` (the
+   aggregates of the periods that have data, before any display rounding), `n_points`, `order_violations` (an integer: the adjacent marks out of
+   the intended order, by date for a trend, by value for sorted bars), `gap_rows` (an integer: the number of rows of `chart_data.csv` with an empty value; 0 under `empty_period: zero`), `value_axis_min` and `value_axis_max` (the
    limits the value axis actually has: the y axis, or the x axis for an `hbar`), `y_min`, `y_max`, `y_first`, `y_last` (the first
    and last plotted values), `n_source_rows`, `n_excluded`, `exclusion_reasons`, `n_x_nonmissing`, `min_n_per_mark`,
-   `max_n_per_mark`, `partial_periods`, and for a distribution `bins_rule`, `n_bins`, `log_x_recommended`.
+   `max_n_per_mark`, `partial_periods`, and for a distribution `bins_rule`, `n_bins`, `bin_count_total` (an integer: the sum of `n_rows` over the bins, equal to `n_x_nonmissing`),
+   `log_x_recommended`. Every count in `result.json` is a JSON integer, never a list.
 7. **Write `report.md`** from `templates/figure_caption.md` and `templates/data_note.md`. The "Assumptions and limitations"
    bullets are rendered from `result.json`, never written free-hand and never empty (write `none` for an empty list);
    `viz.limitations_present` needs at least four filled bullets, one of them `Descriptive only`; for `agg` mean or median, one of them
    states the smallest group (`n = <min_n_per_mark>`), because a group of one ranks at the extremes (Weissgerber et al. 2015). For a `hexbin`, one bullet says `Hexbin: per-cell counts
-   are not recounted; only the total of complete pairs and value = n_rows are checked`. Copy every number from a cell's
+   are not recounted; only the total of complete pairs and value = n_rows are checked`. A `null` value is written `no data`, never `None`. Copy every number from a cell's
    printed output; a number that no cell printed is removed by the T1 number floor and the card says so (M4b section 6.3). Print the
    values the report will quote in the same cell, formatted as the report will show them.
-8. If a check names a failure (`viz.chart_matches_choice`, `viz.result_matches_chart_data`, `viz.order_matches_choice`,
+8. Until the acceptance checks run in the step (M5-2), none of them can tell you; follow the recipes above exactly. If a check names a failure (`viz.chart_matches_choice`, `viz.result_matches_chart_data`, `viz.order_matches_choice`,
    `viz.bar_baseline_zero`, `viz.x_chronological`, `viz.gaps_shown`, `viz.chart_data_matches_source`,
    `viz.histogram_matches_source`, `viz.composition_nonnegative`, `viz.marks_readable`, `viz.alt_text_present`,
    `viz.limitations_present`, `viz.partial_periods_marked`, `viz.pairs_match_source`), fix the figure and
@@ -149,7 +165,7 @@ figure that is not the chosen chart, and `viz.order_matches_choice` one whose ma
 | **Gaps are shown** | an empty row and a break in the line, not a straight line across the missing period | matplotlib documentation (NaN) |
 | **No chartjunk, no 3D** | no 3D, no gradient, light grid, no legend when direct labels do the job | Tufte 1983; Few 2012 Show Me the Numbers |
 | **A title that states what, not why** | "Monthly sales, 2025", not "Sales boomed because of the promotion" | the chart shows no cause |
-| **Few pie slices** | a pie only for a composition of 2 to 5 slices, no negative part; otherwise a sorted bar | Cleveland & McGill 1984; Few 2007 |
+| **Few pie slices** | the table picks a pie only for 2 to 5 declared categories, no negative part; the executor never pools a pie or swaps it for a bar; more slices fail `viz.marks_readable` and the owner decides | Cleveland & McGill 1984; Few 2007 |
 | **Bar labels carry n for means** | a bar or point of a mean or median shows its group size (`n_rows`) in the label or the limitations; a descriptive mean with hidden n is the practice criticised | Weissgerber et al. 2015 PLoS Biol 13(4):e1002128 |
 | **Few bars** | at most 30 marks: the top 29 and an `Other (k categories)` bucket | Few 2012 Show Me the Numbers |
 | **Individual points for small samples** | fewer than 30 values: `strip`, not a histogram | Weissgerber et al. 2015 PLoS Biol 13(4):e1002128 |

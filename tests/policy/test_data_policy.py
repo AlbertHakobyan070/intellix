@@ -598,7 +598,7 @@ def test_unit_bound_is_pure(profiles, staged, expect, cause):
 
 # --- M4a Revision 17: the profile's min_expected_count -----------------------------------------------------------------------
 
-@pytest.mark.parametrize(("n_rows", "kept"), [(10, True), (8, False)])
+@pytest.mark.parametrize(("n_rows", "kept"), [(20, True), (8, False)])      # 20 = two arms of 10 (Revision 18)
 def test_redacted_profile_nulls_min_expected_count_below_small_cell_n(n_rows, kept):
     p = _bound_profile(n_rows, {"a": n_rows // 2, "b": n_rows - n_rows // 2},
                        outcome={"column": "score", "type": "count", "skew_severe": None, "min_expected_count": 1.5})
@@ -606,3 +606,24 @@ def test_redacted_profile_nulls_min_expected_count_below_small_cell_n(n_rows, ke
     assert got["outcome"]["min_expected_count"] == (1.5 if kept else None)
     assert _p(p, "cloud_ok")["outcome"]["min_expected_count"] == 1.5
     dp.validate_profile(got)
+
+
+# --- M4a Revision 18: the profile's skew flag and min_expected_count follow the smallest unit count ---------------------------
+
+_COUNT = {"column": "score", "type": "count", "skew_severe": True, "min_expected_count": 1.5}
+
+
+@pytest.mark.parametrize(("profile", "kept"), [
+    (_bound_profile(24, {"A": 12, "B": 12}, n_min=6, outcome=_COUNT), False),      # paired: 6 complete pairs
+    (_bound_profile(24, {"A": 12, "B": 12}, n_min=12, outcome=_COUNT), True),      # paired: 12 pairs
+    (_bound_profile(24, {"a": 12, "b": 12}, outcome=_COUNT), True),                # unpaired 12/12
+    (_bound_profile(24, {"a": 12, "b": 4}, outcome=_COUNT), False),                # a small arm
+    ({**_one_sample(100, 6), "outcome": _COUNT}, False),                           # one-sample, 6 of 100
+    ({**_one_sample(100, 60), "outcome": _COUNT}, True),
+])
+def test_redacted_profile_hides_skew_and_expected_count_when_the_smallest_unit_count_is_small(profile, kept):
+    got = _p(profile, "redacted")["outcome"]
+    assert got["skew_severe"] == (True if kept else None) and got["min_expected_count"] == (1.5 if kept else None)
+    for policy in ("cloud_ok", "local_only"):
+        shown = _p(profile, policy)["outcome"]
+        assert shown["skew_severe"] is True and shown["min_expected_count"] == 1.5
