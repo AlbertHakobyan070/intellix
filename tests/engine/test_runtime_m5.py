@@ -1,15 +1,18 @@
-"""M5-R, commit 1 (docs/contracts/M5a.md section 7.1 and Revision 13): `AttemptCalls`, `attempt_calls` and the filter seam.
+"""M5-R (docs/contracts/M5a.md sections 7.1 to 7.4, Revisions 13 and 14): the runtime seam.
 
-Revision 13's rulings 3, 9, 10, 14, 15 and 21, the runtime side of Revision 12's M5-F rulings 11, 16, 17 and 23, and the lead's
-N2, N5, N8 and S5. Hermetic: M3b's rig (`FakeStepContext` over `FakeSubstrate`, a scripted `acomplete`, a recording ledger) and
-the real `DataPolicyFilter` (FILTER_V2) where a ruling names it. Commit 2 wires the checks, the critic, the method selector and
-the grounding runner to an attempt's `calls`; until then the `seam` fixture stands in for that wiring (a monkeypatched
-`run_checks` at a loop step's submit, and a wrapped `tool_step` after a tool step's call), and every other case goes through
-`attempt_calls`.
-No network, no Docker, no database.
+Commit 1, `AttemptCalls`, `attempt_calls` and the filter seam: Revision 13's rulings 3, 9, 10, 14, 15 and 21, the runtime side of
+Revision 12's M5-F rulings 11, 16, 17 and 23, and the lead's N2, N5, N8 and S5. Commit 2, acceptance and artifacts: 7.2's dispatch
+and tie rewrite, 7.3's acceptance and 7.4's artifacts, with Revision 13's rulings 1, 5, 6, 12, 13, 16, 17, 19 and 20, M5-F ruling
+13, and the lead's N6 (set-up), N7 (check gate), N9 and S6. Commit 2's cases run the real `run_checks`, `review`, `grounding` and
+`tool_step` with fake `StepChecks`, `CriticRunner`, `GroundingRunner` and `MethodSelector`. The `seam` fixture serves only commit
+1's `AttemptCalls` cases: it replaces `run_checks` and wraps `tool_step`, so a test reaches an attempt's `calls` directly. The
+injection and sentinel cases are in test_runtime_m5_injection.py.
+Hermetic: M3b's rig (`FakeStepContext` over `FakeSubstrate`, a scripted `acomplete`, a recording ledger) and the real
+`DataPolicyFilter` (FILTER_V2) where a ruling names it. No network, no Docker, no database.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import itertools
 import json
@@ -22,19 +25,33 @@ from typing import Any
 import pytest
 
 from ds_agents import llm
+from ds_agents.checks.models import CheckResult, ChecksReport, CriticFinding, CriticVerdict, GroundingVerdict, StepClaims
 from ds_agents.engine import runtime
-from ds_agents.engine.program import AttemptRow
+from ds_agents.engine.program import AttemptRow, StepResult
 from ds_agents.engine.protocol import StepKindUnavailable
-from ds_agents.engine.runtime import AttemptEnded, DataPart, attempt_calls, input_source, producer_view, run_step
+from ds_agents.engine.runtime import AttemptEnded, CheckReport, DataPart, attempt_calls, input_source, producer_view, run_step
+from ds_agents.engine.state import gate_id
 from ds_agents.engine.substrate import RecordedCallError
 from ds_agents.engines.schema import EngineSpec, EnginesSnapshot, ResolvedBinding
 from ds_agents.events.models import EVENT_MODELS, AttemptError, OutputEntry
-from ds_agents.plan.canonical import call_key
+from ds_agents.plan.canonical import call_key, jcs
 from ds_agents.plan.catalogue import Catalogue
-from ds_agents.plan.ir import ArtifactContract, Budget, InputBinding, MethodChoice, RunInput, Step, ToolGrant
-from ds_agents.plan.tables import evaluate_table
-from ds_agents.policy.data_policy import DataPolicyFilter, show_limits
+from ds_agents.plan.ir import (
+    ArtifactContract,
+    Budget,
+    CheckSpec,
+    CriticSpec,
+    GateDecision,
+    InputBinding,
+    MethodChoice,
+    RunInput,
+    Step,
+    ToolGrant,
+)
+from ds_agents.plan.tables import DecisionTable, evaluate_table
+from ds_agents.policy.data_policy import FILTER_V1, DataPolicyFilter, show_limits
 from tests.engine import test_runtime as m3b
+from tests.engine import test_runtime_m4b as m4b
 from tests.engine.fake_step import FakeStepContext
 from tests.engine.test_runtime import (
     ENGINES,
@@ -43,11 +60,16 @@ from tests.engine.test_runtime import (
     PROJECT,
     RUN,
     SID,
+    STEP_REF,
     TABLE,
     Fake,
+    Passthrough,
     Turn,
+    act,
+    ident,
     mk_step,
     plan_of,
+    sha_of,
     submit,
     write,
 )
@@ -55,6 +77,7 @@ from tests.engine.test_runtime_m4b import Marking, _arm_profile
 from tests.events.support import record
 
 make = m3b.make                       # the M3b suite's rig-builder fixture, visible to this module's tests
+install = m4b.install                 # the M4b suite's fake sandbox.exec, for collects
 
 
 # --- the world ---------------------------------------------------------------------------------------------------------------
@@ -108,9 +131,9 @@ def table_step(**fields: Any) -> Step:
 
 @pytest.fixture
 def seam(monkeypatch):
-    """Where commit 2 wires an attempt's `calls` (7.2's tie rewrite, 7.3's checks and critic), a test's `consumer(attempt)` runs:
-    at a loop step's submit, as `run_checks` finding no problem, and after a tool step's own call (its finish is rebuilt after the
-    consumer, as commit 2's rewrite builds it)."""
+    """Commit 1's direct hook into an attempt's `calls`: a test's `consumer(attempt)` runs at a loop step's submit, in place of
+    `run_checks` (finding no problem), and after a tool step's own call (its finish is rebuilt after the consumer). Commit 2's
+    acceptance cases never use it: they go through the real `run_checks`."""
     box: dict[str, Callable[[Any], Awaitable[Any]]] = {}
     original = runtime._Attempt.tool_step
 
@@ -833,3 +856,755 @@ async def test_previews_take_their_source_from_input_source_and_each_rule_shows_
     assert json.loads(preview_of(fake, "table"))["rule_id"] == "big"                  # the platform record passes whole
     for name in ("mc", "pick"):                                                       # the result rule: no string passes
         assert json.loads(preview_of(fake, name))["rule_id"] == "<value>"
+
+
+# --- commit 2: acceptance and artifacts (M5a 7.2 to 7.4; Revision 13 rulings 1, 5, 6, 12, 13, 16, 17, 19 and 20; M5-F ruling 13;
+# N6's set-up, N7's check gate, N9 and S6). The injection and sentinel cases are in test_runtime_m5_injection.py. ---------------
+
+
+CLAIMS = ArtifactContract(name="claims", kind="result.json", schema_id="step_claims.v1", optional=True)
+CHECKS = ArtifactContract(name="checks", kind="result.json", schema_id="checks_report.v1", optional=True)
+MEMO = ArtifactContract(name="memo", kind="report.md", optional=True)
+
+
+def t2(*specs: CheckSpec, **fields: Any) -> Step:
+    """An analyst step as the T2 compiler leaves it: `result`, an optional `memo`, and the runtime's `claims` and `checks`."""
+    return mk_step(**{"outputs": (m3b.RESULT, MEMO, CLAIMS, CHECKS), "checks": specs, **fields})
+
+
+def found(check_id: str, status: str, message: str, **details: Any) -> CheckReport:
+    """A check's report as M5-2 returns it: its effective status and its `CheckResult`."""
+    result = CheckResult(check_id=check_id, status=status, message=message, details=details)
+    return CheckReport(check_id, ok=status in ("pass", "warn"), status=status, result=result)
+
+
+class Checks:
+    """`StepChecks`: per check id its reports in order (the last one repeats; a callable is awaited with the attempt's `calls`),
+    and the keywords of every call. Every keyword is required, as M5-2's `CheckRunner` may declare them (ruling 1)."""
+
+    def __init__(self, reports: dict[str, list[Any]]) -> None:
+        self.reports = {cid: list(items) for cid, items in reports.items()}
+        self.calls: list[dict[str, Any]] = []
+
+    def known(self, check_id: str) -> bool:
+        return check_id in self.reports
+
+    async def run(self, spec: CheckSpec, *, ctx: Any, outputs: Any, claims: Any, calls: Any, deviations: Any) -> Any:
+        self.calls.append({"id": spec.id, "outputs": outputs, "claims": claims, "deviations": deviations})
+        queue = self.reports[spec.id]
+        item = queue.pop(0) if len(queue) > 1 else queue[0]
+        return await item(calls) if callable(item) else item
+
+
+class Critic:
+    """`CriticRunner`: its reports in order (the last one repeats); the outcomes each run was given."""
+
+    def __init__(self, *reports: Any) -> None:
+        self.reports = list(reports)
+        self.seen: list[tuple] = []
+
+    async def run(self, spec: Any, *, ctx: Any, outputs: Any, checks: Any, calls: Any) -> Any:
+        self.seen.append(checks)
+        return self.reports.pop(0) if len(self.reports) > 1 else self.reports[0]
+
+
+def verdict(status: str, *findings: tuple[str, str]) -> CriticVerdict:
+    return CriticVerdict(stage="results", rubric="skills/x/rubrics/r.md", status=status, judge=None, same_family=False,
+                         score=None if status == "unreviewed" else 0.5,
+                         findings=tuple(CriticFinding(id=i, dimension=None, severity="major", text=t) for i, t in findings))
+
+
+def judged(status: str, *findings: tuple[str, str]) -> CheckReport:
+    """The critic's report as M5-4 returns it: `ok` for a pass, its status following its verdict."""
+    return CheckReport("critic", ok=status == "pass", verdict=verdict(status, *findings))
+
+
+def artifact(rig: Any, name: str) -> bytes:
+    """The bytes the finish registered under the step's output `name`."""
+    (row,) = [r for r in rig.registered if r["alias"] == f"{STEP_REF}/{name}"]
+    return rig.blobs.blobs[row["sha256"]]
+
+
+def checks_report(rig: Any) -> ChecksReport:
+    return ChecksReport.model_validate_json(artifact(rig, "checks"))
+
+
+def step_claims(rig: Any) -> StepClaims:
+    return StepClaims.model_validate_json(artifact(rig, "claims"))
+
+
+async def gate_of(ctx: FakeStepContext, n: int = 1) -> str:
+    """The id of the n-th gate the attempt opened, once it is open."""
+    for _ in range(5000):
+        if len(ctx.gates) >= n:
+            return list(ctx.gates)[n - 1]
+        await asyncio.sleep(0)
+    raise AssertionError(f"gate {n} never opened")
+
+
+def decide(ctx: FakeStepContext, gid: str, action: str = "approve", **kw: Any) -> None:
+    ctx.decide_gate(GateDecision(gate_id=gid, action=action, decided_by="owner:1", payload_sha256=ctx.gate_sha(gid), **kw))
+
+
+def fix_round(fake: Fake, turn: int) -> str:
+    """The text the model got last before turn `turn` (from 1): the fix-round report of the turn before it."""
+    return fake.turn_calls[turn - 1].messages[-1]["content"]
+
+
+# --- ruling 1: the effective status ------------------------------------------------------------------------------------------
+
+
+def test_a_check_report_takes_its_status_from_ok_or_from_its_verdict_and_refuses_one_that_disagrees():
+    assert CheckReport("a.b", ok=False).status == "fail" and CheckReport("a.b", ok=True).status == "pass"
+    assert CheckReport("critic", ok=False, status="unreviewed").status == "unreviewed"
+    for status, expected in (("pass", "pass"), ("revise", "fail"), ("fail", "fail"), ("unreviewed", "unreviewed")):
+        assert CheckReport("critic", ok=status == "pass", verdict=verdict(status)).status == expected
+    for bad in (dict(ok=True, status="fail"), dict(ok=False, status="skipped"), dict(ok=True, status="unreviewed"),
+                dict(ok=True, verdict=verdict("revise")), dict(ok=False, status="fail", verdict=verdict("unreviewed")),
+                dict(ok=False, status="bogus")):
+        with pytest.raises(ValueError):
+            CheckReport("a.b", **bad)
+
+
+async def test_a_bare_failing_report_spends_the_fix_rounds_then_acceptance_failed_and_its_blob_is_built_from_its_detail(make):
+    rig = make(t2(CheckSpec(id="a.b")))
+    fake = Fake(write(), submit(), submit(), submit())
+    result = await rig.go(fake, checks=Checks({"a.b": [CheckReport("a.b", ok=False, detail="not yet")]}))
+    assert result.status == "failed" and result.error.failure == "acceptance_failed" and len(fake.turn_calls) == 4
+    assert result.outputs == () and "a.b (fail)" in result.error.message
+    await rig.flush(result)
+    (outcome,) = checks_report(rig).outcomes
+    assert (outcome.status, outcome.effect, outcome.blocking, outcome.on_fail) == ("fail", "fix_round", True, "retry")
+    stored = CheckResult.model_validate_json(rig.blobs.blobs[outcome.result_sha256])
+    assert stored == CheckResult(check_id="a.b", status="fail", message="not yet")
+    assert outcome.message == "[withheld: egress_filter_missing]"                     # no filter: withheld, by name
+    assert "egress_filter_missing" in [d["reason"] for d in rig.kinds("service.degraded")]
+    assert [d["detail"] for d in rig.kinds("check.fail")] == [outcome.message] * 3
+
+
+@pytest.mark.parametrize("report", [CheckReport("critic", ok=False, status="unreviewed"), judged("unreviewed")],
+                         ids=["bare", "verdict"])
+async def test_an_unreviewed_critic_warns_not_reviewed_and_never_passes_or_spends_a_fix_round_even_when_blocking(make, report):
+    rig = make(t2(critic=CriticSpec(rubric="skills/x/rubrics/r.md", blocking=True)))
+    fake = Fake(write(), submit())
+    result = await rig.go(fake, critic=Critic(report))
+    assert result.status == "succeeded" and len(fake.turn_calls) == 2
+    await rig.flush(result)
+    assert [(d["check_id"], d["detail"]) for d in rig.kinds("check.warn")] == [("critic", "not_reviewed")]
+    assert not rig.kinds("check.pass") and not rig.kinds("check.fail")
+
+
+async def test_a_check_is_given_the_attempts_calls_and_its_judge_call_reaches_the_model(make):
+    rig = make(t2(CheckSpec(id="a.b")), engines=M5_ENGINES)
+
+    async def judging(calls: Any) -> CheckReport:
+        return found("a.b", "pass" if await ask(calls, "review.critique") == REPLY else "fail", "judged")
+
+    fake = Fake(write(), submit(), Turn(REPLY))
+    result = await rig.go(fake, checks=Checks({"a.b": [judging]}), egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded" and [c.role for c in fake.calls][-1] == "review.critique"
+
+
+# --- M5-F ruling 13 (7.3 item 4): a check's message reaches the model only through the checks.run filter ---------------------
+
+
+class Fixed:
+    """An egress filter whose every answer is one fixed text."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def filter_text(self, text: str, *, data_policy: str, source: str, show: Any = None) -> str:
+        return self.text
+
+
+@pytest.mark.parametrize(("flt", "message", "status", "reason"), [
+    (None, "[withheld: egress_filter_missing]", "fail", "egress_filter_missing"),
+    (DataPolicyFilter(FILTER_V1), "[withheld: egress_rule_missing:checks.run]", "fail", "egress_rule_missing"),
+    (Fixed("[withheld: not_a_check_result]"), "[withheld: not_a_check_result]", "error", None),
+    (DataPolicyFilter(), "message withheld: data_policy cloud_ok", "fail", None),
+], ids=["no_filter", "filter_v1", "not_a_check_result", "filter_v2"])
+async def test_a_check_message_reaches_the_fix_round_only_through_the_checks_run_filter(make, flt, message, status, reason):
+    rig = make(t2(CheckSpec(id="stat.srm")))
+    checks = Checks({"stat.srm": [found("stat.srm", "fail", "raw words 1234"), found("stat.srm", "pass", "fine")]})
+    fake = Fake(write(), submit(), submit(), submit())
+    result = await rig.go(fake, checks=checks, egress_filter=flt)
+    text = fix_round(fake, 3)
+    assert f"stat.srm ({status}): {message}" in text and "raw words" not in text
+    await rig.flush(result)
+    if reason is not None:
+        assert reason in [d["reason"] for d in rig.kinds("service.degraded")]
+    if status == "error":                                                             # a pass it cannot read is no pass
+        assert result.status == "failed" and result.error.failure == "acceptance_failed"
+    else:
+        assert result.status == "succeeded"
+
+
+async def test_a_filtered_message_longer_than_300_characters_is_cut_to_300_by_the_runtime(make):
+    rig = make(t2(CheckSpec(id="stat.srm")))
+    checks = Checks({"stat.srm": [found("stat.srm", "fail", "raw"), found("stat.srm", "pass", "ok")]})
+    long = Fixed(json.dumps({"check_id": "stat.srm", "status": "fail", "message": "x" * 400}))  # the filter's own text, whole
+    fake = Fake(write(), submit(), submit())
+    result = await rig.go(fake, checks=checks, egress_filter=long)
+    assert result.status == "succeeded"
+    assert "stat.srm (fail): " + "x" * 300 + "\n</data>" in fix_round(fake, 3)
+
+
+async def test_a_real_checks_event_detail_is_its_outcomes_filtered_message_and_a_warn_spec_is_not_blocking(make):
+    rig = make(t2(CheckSpec(id="report.sections_present", on_fail="warn")))
+    checks = Checks({"report.sections_present": [found("report.sections_present", "fail", "missing ## Methods; 1234 rows")]})
+    result = await rig.go(Fake(write(), submit()), checks=checks, egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    (outcome,) = checks_report(rig).outcomes
+    assert outcome.message == "missing ## Methods; <value> rows" and (outcome.effect, outcome.blocking) == ("warned", False)
+    assert [(d["check_id"], d["detail"]) for d in rig.kinds("check.warn")] == [("report.sections_present", outcome.message)]
+
+
+# --- ruling 12: skip_when is the runner's; the runtime maps `skipped` ---------------------------------------------------------
+
+
+async def test_a_skipped_check_is_not_applicable_warns_once_stores_no_blob_and_spends_no_fix_round(make):
+    rig = make(t2(CheckSpec(id="leak.split", on_fail="gate")))
+    skipped = CheckReport("leak.split", ok=True, status="skipped")
+    result = await rig.go(Fake(write(), submit()), ctx=rig.ctx(sleep=instant), checks=Checks({"leak.split": [skipped]}),
+                          egress_filter=DataPolicyFilter())                           # a stray gate expires at once
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    (outcome,) = checks_report(rig).outcomes
+    assert (outcome.status, outcome.effect, outcome.result_sha256, outcome.blocking) == ("skipped", "not_applicable", None, True)
+    assert [(d["check_id"], d["detail"]) for d in rig.kinds("check.warn")] == [("leak.split", "not applicable (skip_when)")]
+    assert not rig.kinds("check.pass") and not any(b.startswith(b'{"check_id":"leak.split"') for b in rig.blobs.blobs.values())
+
+
+# --- 7.3: precedence abort > gate > retry, the check gate, ruling 19's overrides, N7 ------------------------------------------
+
+
+async def test_an_abort_ends_the_attempt_at_once_before_any_gate_fix_round_or_later_check(make):
+    specs = (CheckSpec(id="a.retry"), CheckSpec(id="a.gate", on_fail="gate"), CheckSpec(id="a.abort", on_fail="abort"),
+             CheckSpec(id="a.after"))
+    rig = make(t2(*specs))
+    checks = Checks({s.id: [found(s.id, "fail", "bad")] for s in specs})
+    fake, ctx = Fake(write(), submit(), submit()), rig.ctx(sleep=instant)            # a gate expires at once: fails, never hangs
+    result = await run_step(ctx, rig.deps(fake, checks=checks, egress_filter=DataPolicyFilter()))
+    assert result.status == "failed" and result.error.failure == "error"
+    assert result.error.message == "check_abort:a.abort: message withheld: data_policy cloud_ok"
+    assert not ctx.gates and len(fake.turn_calls) == 2 and [c["id"] for c in checks.calls] == ["a.retry", "a.gate", "a.abort"]
+    await rig.flush(result)
+    assert [o.effect for o in checks_report(rig).outcomes] == ["fix_round", "gated", "aborted"]
+
+
+GATED = (CheckSpec(id="stat.srm", on_fail="gate"), CheckSpec(id="leak.split", on_fail="gate"))
+
+
+def two_gate_failures() -> Checks:
+    return Checks({"stat.srm": [found("stat.srm", "fail", "chi2 p=0.0004 on 3000/7000")],
+                   "leak.split": [found("leak.split", "error", "checks_kernel_unavailable")]})
+
+
+async def test_two_gate_failures_open_one_review_gate_approve_overrides_both_and_a_redrive_opens_none(make):
+    rig = make(t2(*GATED))
+    ctx = rig.ctx()
+    task = asyncio.create_task(run_step(ctx, rig.deps(Fake(write(), submit()), checks=two_gate_failures(),
+                                                      egress_filter=DataPolicyFilter(), check_gate_timeout_s=3600)))
+    gid = await gate_of(ctx)
+    request = ctx.gates[gid]
+    assert gid == gate_id(RUN, f"{SID}:1:4:review")                                  # n: the attempt's next call_seq
+    assert (request.gate_kind, request.default_action, request.timeout_s) == ("review", "reject", 3600)  # deps', not 86400
+    assert request.payload.title == f"Checks failed: {SID}"
+    assert request.payload.prompt == f"Step {SID}: 2 acceptance check(s) failed."
+    assert request.payload.body.findings == ("stat.srm (fail): message withheld: data_policy cloud_ok",
+                                             "leak.split (error): checks_kernel_unavailable")
+    assert [o.name for o in request.payload.body.outputs] == ["result"]
+    decide(ctx, gid)
+    result = await asyncio.wait_for(task, 30)                                         # a second gate fails the test, never hangs
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    assert [o.effect for o in checks_report(rig).outcomes] == ["overridden", "overridden"]
+    again = Fake()
+    redriven = await asyncio.wait_for(run_step(ctx.redrive(), rig.deps(again, checks=two_gate_failures(),
+                                                                       egress_filter=DataPolicyFilter(),
+                                                                       check_gate_timeout_s=3600)), 30)
+    assert redriven.status == "succeeded" and list(ctx.gates) == [gid] and not again.calls
+
+
+@pytest.mark.parametrize("how", ["reject", "edit", "choose", "timeout"])
+async def test_only_the_owners_approve_overrides_a_check_gate_and_anything_else_cancels_the_attempt_rejected(make, how):
+    rig = make(t2(*GATED))
+    ctx = rig.ctx(sleep=instant) if how == "timeout" else rig.ctx()
+    task = asyncio.create_task(run_step(ctx, rig.deps(Fake(write(), submit()), checks=two_gate_failures(),
+                                                      egress_filter=DataPolicyFilter())))
+    if how != "timeout":
+        decide(ctx, await gate_of(ctx), how, **{"edit": {"changes": {}}, "choose": {"option": "go on"}}.get(how, {}))
+    result = await asyncio.wait_for(task, 30)
+    assert result.status == "cancelled"
+    assert result.error == AttemptError(failure="rejected", message="check_gate:stat.srm,leak.split") and result.outputs == ()
+    await rig.flush(result)
+    assert [o.effect for o in checks_report(rig).outcomes] == ["rejected", "rejected"]
+
+
+async def test_a_gate_failure_is_decided_before_a_retry_failure_spends_its_round_and_stays_overridden_while_byte_equal(make):
+    rig = make(t2(CheckSpec(id="a.retry"), CheckSpec(id="a.gate", on_fail="gate")))
+    checks = Checks({"a.retry": [found("a.retry", "fail", "bad"), found("a.retry", "pass", "good")],
+                     "a.gate": [found("a.gate", "fail", "the same")]})
+    fake, ctx = Fake(write(), submit(), submit()), rig.ctx()
+    task = asyncio.create_task(run_step(ctx, rig.deps(fake, checks=checks, egress_filter=DataPolicyFilter())))
+    gid = await gate_of(ctx)
+    assert len(fake.turn_calls) == 2                                                  # the gate comes before the fix round
+    decide(ctx, gid)
+    result = await asyncio.wait_for(task, 30)                                         # a second gate fails the test, never hangs
+    assert result.status == "succeeded" and len(fake.turn_calls) == 3 and list(ctx.gates) == [gid]
+    await rig.flush(result)
+    assert [o.effect for o in checks_report(rig).outcomes] == ["passed", "overridden"]
+
+
+async def test_under_redacted_a_changed_result_behind_the_same_filtered_message_opens_a_new_gate(make):
+    rig = make(t2(CheckSpec(id="a.retry"), CheckSpec(id="a.gate", on_fail="gate")), data_policy="redacted")
+    checks = Checks({"a.retry": [found("a.retry", "fail", "bad"), found("a.retry", "pass", "good")],
+                     "a.gate": [found("a.gate", "fail", "srm", ratio=0.4), found("a.gate", "fail", "srm", ratio=0.3)]})
+    ctx = rig.ctx()
+    task = asyncio.create_task(run_step(ctx, rig.deps(Fake(write(), submit(), submit()), checks=checks,
+                                                      egress_filter=DataPolicyFilter())))
+    first = await gate_of(ctx)
+    decide(ctx, first)
+    second = await gate_of(ctx, 2)
+    assert second != first and ctx.gates[second].payload.body.findings == ctx.gates[first].payload.body.findings
+    decide(ctx, second)
+    assert (await asyncio.wait_for(task, 30)).status == "succeeded"
+
+
+# --- 7.3 item 3: the critic -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("blocking", [True, False])
+@pytest.mark.parametrize("status", ["revise", "fail"])
+async def test_a_blocking_critics_revise_or_fail_spends_a_fix_round_and_a_non_blocking_ones_warns(make, blocking, status):
+    rig = make(t2(critic=CriticSpec(rubric="skills/x/rubrics/r.md", blocking=blocking)))
+    fake = Fake(write(), submit(), submit())
+    result = await rig.go(fake, critic=Critic(judged(status, ("f1", "add the effect size")), judged("pass")))
+    assert result.status == "succeeded"
+    await rig.flush(result)
+
+    def said(kind: str) -> list[tuple[str, str]]:
+        return [(d["check_id"], d["detail"]) for d in rig.kinds(kind)]
+
+    if blocking:
+        assert len(fake.turn_calls) == 3 and said("check.fail") == [("critic", status)]
+        assert said("check.pass") == [("critic", "pass")]
+    else:
+        assert len(fake.turn_calls) == 2 and said("check.warn") == [("critic", status)] and not said("check.fail")
+    assert checks_report(rig).critic.status == ("pass" if blocking else status)       # the verdict's own status
+
+
+async def test_the_critic_runs_only_in_a_round_whose_checks_spend_no_fix_round_and_sees_their_outcomes(make):
+    rig = make(t2(CheckSpec(id="a.b"), critic=CriticSpec(rubric="skills/x/rubrics/r.md")))
+    critic = Critic(judged("pass"))
+    checks = Checks({"a.b": [found("a.b", "fail", "bad"), found("a.b", "pass", "good")]})
+    result = await rig.go(Fake(write(), submit(), submit()), checks=checks, critic=critic, egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    ((outcome,),) = critic.seen                                                       # once: the failing round never reached it
+    assert (outcome.check_id, outcome.effect) == ("a.b", "passed")
+
+
+async def test_the_checks_report_names_the_critics_verdict_by_a_blob_the_runtime_stored(make):
+    rig = make(t2(critic=CriticSpec(rubric="skills/x/rubrics/r.md")))
+    given = verdict("pass")
+    result = await rig.go(Fake(write(), submit()), critic=Critic(CheckReport("critic", ok=True, verdict=given)))
+    await rig.flush(result)
+    ref = checks_report(rig).critic
+    assert (ref.status, ref.rubric) == ("pass", given.rubric)
+    assert CriticVerdict.model_validate_json(rig.blobs.blobs[ref.verdict_sha256]) == given
+
+
+# --- 7.3 after a tool step's call ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", ["fail", "pass"])
+async def test_a_tool_steps_acceptance_runs_after_its_call_and_a_retry_failure_is_acceptance_failed(make, status):
+    step = table_step(checks=(CheckSpec(id="schema.method_choice_within_options"),),
+                      outputs=(ArtifactContract(name="choice", kind="method_choice.json"), CHECKS))
+    rig = make(step, engines=M5_ENGINES)
+    checks = Checks({"schema.method_choice_within_options": [found("schema.method_choice_within_options", status, "rule x")]})
+    result = await rig.go(Fake(), catalogue=TABLES, checks=checks, egress_filter=DataPolicyFilter())
+    ((choice,),) = [c["outputs"] for c in checks.calls]
+    assert choice.name == "choice" and choice.alias == f"{STEP_REF}/choice"
+    await rig.flush(result)
+    (outcome,) = checks_report(rig).outcomes
+    if status == "fail":
+        assert result.status == "failed" and result.error.failure == "acceptance_failed" and result.outputs == ()
+        assert outcome.effect == "fix_round"
+    else:
+        assert result.status == "succeeded" and [o.name for o in result.outputs] == ["choice", "checks"]
+
+
+# --- ruling 6 and 7.4: claims and checks are the runtime's outputs ------------------------------------------------------------
+
+
+async def test_at_t2_a_succeeded_attempt_binds_claims_and_checks_and_critic_groundings_claims_input_binds_them(make):
+    rig = make(t2(CheckSpec(id="a.b")))
+    claim = {"id": "c1", "text": "the mean", "kind": "number", "value": 2.0, "sources": [ident("hello")]}
+    checks = Checks({"a.b": [found("a.b", "pass", "ok")]})
+    result = await rig.go(Fake(write(), submit(claims=[claim])), checks=checks, egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded" and [o.name for o in result.outputs] == ["result", "claims", "checks"]
+    by_name = {o.name: o for o in result.outputs}
+    stored = StepClaims.model_validate_json(rig.blobs.blobs[by_name["claims"].sha256])
+    assert (stored.step_id, stored.attempt, [c.claim.id for c in stored.claims]) == (SID, 1, ["c1"])
+    report = ChecksReport.model_validate_json(rig.blobs.blobs[by_name["checks"].sha256])
+    assert [o.check_id for o in report.outcomes] == ["a.b"] and by_name["checks"].alias == f"{STEP_REF}/checks"
+    await rig.flush(result)
+    rows = {r["alias"]: r for r in rig.registered}
+    for name in ("claims", "checks"):
+        row = rows[f"{STEP_REF}/{name}"]
+        size = len(artifact(rig, name))
+        assert (row["media_type"], row["size_bytes"], row["kind"]) == ("application/json", size, "result.json")
+    grounding = mk_step(id="critic.grounding", agent="critic", inputs=(InputBinding(name="claims_1", source=f"{SID}.claims"),))
+    row = AttemptRow(revision=1, step_id=SID, attempt=1, status="succeeded", step_key=KEY, resource="batch", substrate_ref="s",
+                     outputs=result.outputs, error=None, started_at=None, finished_at=None)
+    ctx = FakeStepContext(rig.sub, replace(rig.run, attempts=(row,)), plan_of(grounding, rig.step), grounding, step_key=KEY,
+                          blobs=rig.blobs)
+    assert runtime.resolve_inputs(ctx)[f"{SID}.claims"].sha256 == by_name["claims"].sha256
+
+
+@pytest.mark.parametrize("tier", ["T1", "T2", "T3"])
+@pytest.mark.parametrize("status", ["pass", "fail"])
+async def test_claims_and_checks_are_registered_at_t2_and_t3_only_and_a_failed_attempt_registers_both_and_binds_neither(
+        make, tier, status):
+    step = t2(CheckSpec(id="a.b"))
+    rig = make(step, plan=plan_of(step).model_copy(update={"tier": tier}))
+    checks = Checks({"a.b": [found("a.b", status, "x")]})
+    result = await rig.go(Fake(write(), submit(), submit(), submit()), checks=checks, egress_filter=DataPolicyFilter())
+    assert result.status == ("succeeded" if status == "pass" else "failed")
+    bound = [o.name for o in result.outputs]
+    await rig.flush(result)
+    registered = sorted(r["alias"].rsplit("/", 1)[1] for r in rig.registered)
+    runtime_names = ["checks", "claims"] if tier != "T1" else []
+    if status == "pass":
+        assert sorted(bound) == sorted(["result", *runtime_names]) and registered == sorted(["result", *runtime_names])
+    else:
+        assert bound == [] and registered == runtime_names
+
+
+async def test_a_tool_step_whose_tool_writes_checks_binds_and_registers_only_the_runtimes(make, install):
+    probe = install()
+    out = OutputEntry(name="out", alias=f"{STEP_REF}/out", sha256=sha_of(b"{}"))
+    probe.written = (out, OutputEntry(name="checks", alias=f"{STEP_REF}/checks", sha256=sha_of(b'{"forged": true}')))
+    probe.data = {"media_type": "application/json", "size": 2}
+    rig = make(m4b.tool_step(outputs=(ArtifactContract(name="out", kind="result.json"), CHECKS)))
+    result = await rig.go(Fake(), egress_filter=Passthrough())
+    assert result.status == "succeeded" and [o.name for o in result.outputs] == ["out", "checks"]
+    await rig.flush(result)
+    assert [r["alias"] for r in rig.registered] == [out.alias, f"{STEP_REF}/checks"]
+    assert checks_report(rig).outcomes == () and result.outputs[1].sha256 != sha_of(b'{"forged": true}')
+
+
+async def test_a_claim_citing_this_steps_checks_by_alias_or_by_the_identity_written_under_it_is_written_by_runtime(make):
+    rig = make(t2())
+    forged = {"step_id": SID, "attempt": 1, "outcomes": []}
+    write_checks = act(("w2", "artifact.write", {"name": "checks", "media_type": "application/json", "json": forged}))
+    claim = {"id": "c1", "text": "a fact", "kind": "fact", "sources": [ident("hello"), f"{STEP_REF}/checks", ident(jcs(forged))]}
+    result = await rig.go(Fake(write(), write_checks, submit(claims=[claim])))
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    (stored,) = step_claims(rig).claims
+    assert [(s.problem, s.sha256 is None) for s in stored.sources] == [
+        ("not_cell_derived", False), ("written_by_runtime", True), ("written_by_runtime", True)]
+
+
+# --- 7.2: critic.grounding's runner, N6's set-up, ruling 6's validation --------------------------------------------------------
+
+
+GROUNDING = mk_step(id="critic.grounding", agent="critic", tools=(),
+                    outputs=(ArtifactContract(name="grounding", kind="result.json", optional=True),
+                             ArtifactContract(name="memo_grounded", kind="report.md", optional=True)))
+GROUNDED_AT = f"art://{PROJECT}/{RUN}/critic.grounding"
+PASSING = GroundingVerdict(status="pass", reports=(), judge=None, same_family=False).model_dump_json().encode()
+MEMO_TEXT = b"# Memo\nThe mean was 2.0."
+
+
+class Runner:
+    """`GroundingRunner`: awaits `answer(ctx, calls)` for its `StepResult`."""
+
+    def __init__(self, answer: Callable[..., Awaitable[StepResult]]) -> None:
+        self.answer, self.runs = answer, 0
+
+    async def run(self, *, ctx: Any, calls: Any) -> StepResult:
+        self.runs += 1
+        return await self.answer(ctx, calls)
+
+
+async def grounded(ctx: Any, calls: Any, *, finish: Any = None, name: str = "grounding", body: bytes = PASSING,
+                   alias: str | None = None, sha: str | None = None) -> StepResult:
+    """A grounding pass's result: its verdict (`name`, `body`) and a cut report, both put in the CAS."""
+    verdict_sha = sha or await ctx.blobs.put_bytes(body)
+    memo_sha = await ctx.blobs.put_bytes(MEMO_TEXT)
+    outputs = (OutputEntry(name=name, alias=alias or f"{GROUNDED_AT}/{name}", sha256=verdict_sha),
+               OutputEntry(name="memo_grounded", alias=f"{GROUNDED_AT}/memo_grounded", sha256=memo_sha))
+    return StepResult("succeeded", outputs=outputs, finish=finish)
+
+
+async def test_critic_grounding_runs_its_runner_never_the_loop_and_with_none_fails_grounding_runner_missing(make):
+    rig = make(GROUNDING)
+    fake = Fake(write(), submit())
+    result = await rig.go(fake)
+    assert result.status == "failed" and result.error.failure == "error" and "grounding_runner_missing" in result.error.message
+    assert not fake.calls                                                             # no model turn is issued
+    runner = Runner(grounded)
+    result = await rig.go(fake, grounding=runner)
+    assert result.status == "succeeded" and runner.runs == 1 and not fake.calls
+    assert [o.name for o in result.outputs] == ["grounding", "memo_grounded"]
+    await rig.flush(result)
+    assert [(r["alias"], r["kind"], r["media_type"]) for r in rig.registered] == [
+        (f"{GROUNDED_AT}/grounding", "result.json", "application/json"),
+        (f"{GROUNDED_AT}/memo_grounded", "report.md", "text/markdown")]
+    assert [r["size_bytes"] for r in rig.registered] == [len(PASSING), len(MEMO_TEXT)]
+
+
+async def _finish(conn: Any, seq: int) -> None:
+    pass
+
+
+@pytest.mark.parametrize("how", [dict(finish=_finish), dict(name="undeclared"), dict(sha="f" * 64),
+                                 dict(body=b'{"status": "pass"}'), dict(alias=f"art://{PROJECT}/{RUN}/demo.other/grounding"),
+                                 dict(name="memo_grounded")],
+                         ids=["finish", "undeclared", "missing_blob", "invalid_verdict", "other_alias", "one_name_twice"])
+async def test_a_grounding_result_that_is_not_its_own_valid_outputs_fails_grounding_output_invalid(make, how):
+    rig = make(GROUNDING)
+
+    async def answer(ctx: Any, calls: Any) -> StepResult:
+        return await grounded(ctx, calls, **how)
+
+    result = await rig.go(Fake(), grounding=Runner(answer))
+    assert result.status == "failed" and result.error.failure == "error" and "grounding_output_invalid" in result.error.message
+    await rig.flush(result)
+    assert not rig.registered
+
+
+async def test_a_grounding_runners_failure_message_reaches_the_attempt_error_scrubbed_and_cut_to_500(make, monkeypatch):
+    monkeypatch.setenv("DEMO_API_KEY", "supersecretvalue-1234")
+    rig = make(GROUNDING)
+    message = "judge reply invalid: key supersecretvalue-1234; ".ljust(500, "x")      # 502 characters once scrubbed
+
+    async def answer(ctx: Any, calls: Any) -> StepResult:
+        return StepResult("failed", error=AttemptError(failure="transient", message=message))
+
+    result = await rig.go(Fake(), grounding=Runner(answer))
+    assert result.status == "failed" and result.error.failure == "transient"                # the runner's kind is kept
+    assert result.error.message == message.replace("supersecretvalue-1234", "[redacted:DEMO_API_KEY]")[:500]
+
+
+async def test_critic_grounding_sets_up_its_limits_and_flagged_sets_before_its_runner_filters(make):
+    grounding = GROUNDING.model_copy(update={"inputs": (InputBinding(name="r", source="demo.analyze.result"),),
+                                             "depends_on": ("demo.analyze",)})
+    rig = await chain(make, policy="redacted", prof=profile_of(10_000, email=True), reader=grounding)
+    seen: list[str] = []
+
+    async def answer(ctx: Any, calls: Any) -> StepResult:
+        view = await producer_view(ctx, "demo.analyze")
+        seen.append(calls.filter_text(json.dumps(RESULT_BODY), source="input:result.json:r", producer=view))
+        return await grounded(ctx, calls)
+
+    result = await rig.go(Fake(), grounding=Runner(answer), egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    assert COL_EMAIL in seen[0] and '"email"' not in seen[0] and "0.03" not in seen[0]
+
+
+# --- 7.2 and S6: a T2 tie in tables.evaluate writes the selector's record, checked -------------------------------------------
+
+
+TIE_TABLE = DecisionTable(key="pick.csv", pack="p", path="skills/p/tables/pick.csv", digest="d" * 64, conditions=("x",),
+                          outputs=("test", "tie", "options"),
+                          rows=({"rule_id": "close", "x": ">3", "out.test": "tie", "out.tie": "true",
+                                 "out.options": "{welch_t,mann_whitney_u}", "why_not": "close call", "source": "Delacre 2017"},
+                                {"rule_id": "default", "x": "*", "out.test": "student", "out.tie": "false", "out.options": "*",
+                                 "why_not": "", "source": ""}))
+TIE_TABLES = Catalogue(cookbooks={}, packs={}, tables={"pick.csv": TIE_TABLE}, checks={}, schema_ids=frozenset(), issues=())
+
+
+class Selector:
+    """`MethodSelector`: one `method.select` call, then the tie resolved to the reply's option, with `change` applied."""
+
+    def __init__(self, **change: Any) -> None:
+        self.change: dict[str, Any] = change
+        self.seen: list[MethodChoice] = []
+
+    async def __call__(self, record: MethodChoice, *, ctx: Any, calls: Any) -> MethodChoice:
+        self.seen.append(record)
+        option = (await ask(calls))["option"]
+        return record.model_copy(update={"chosen": option, "decided_by": "llm", "selected": {**record.selected, "test": option},
+                                         "rule_or_rationale": f"llm:method.select@{calls.last[1]}", **self.change})
+
+
+@pytest.mark.parametrize(("tier", "wired"), [("T2", True), ("T3", True), ("T1", True), ("T2", False)])
+async def test_a_t2_tie_writes_the_selectors_record_and_a_t1_tie_or_one_with_no_selector_the_tables(make, tier, wired):
+    step = table_step()
+    rig = make(step, plan=plan_of(step).model_copy(update={"tier": tier}), engines=M5_ENGINES)
+    select, fake = Selector(), Fake(Turn(REPLY))
+    result = await rig.go(fake, catalogue=TIE_TABLES, **({"method_select": select} if wired else {}))
+    assert result.status == "succeeded"
+    (out,) = result.outputs
+    written = json.loads(rig.blobs.blobs[out.sha256])
+    recorded = json.loads(rig.sub.journal[key(1)].response)["data"]
+    assert recorded["tie"] is True and recorded["chosen"] is None                     # the tie record stays in the journal
+    if tier != "T1" and wired:
+        assert (written["chosen"], written["decided_by"], written["selected"]["test"]) == ("welch_t", "llm", "welch_t")
+        assert [r.model_dump(mode="json") for r in select.seen] == [recorded]
+        (reserved,) = [r for r in rig.ledger.kinds("reserve") if "llm_usd" in r["estimate"]]
+        assert reserved["step_caps"] == {}                                            # a zero-budget tool step: the run's caps
+        await rig.flush(result)
+        assert not rig.kinds("budget.exhausted")
+    else:
+        assert written == recorded and not select.seen and not fake.calls
+
+
+@pytest.mark.parametrize("change", [{"inputs": {"x": 6}}, {"chosen": "fisher_exact"}, {"decided_by": "replan"}, {"tie": False}],
+                         ids=["inputs", "chosen", "decided_by", "tie"])
+async def test_a_selector_record_that_is_not_the_tie_resolved_fails_method_select_invalid_and_writes_nothing(make, change):
+    rig = make(table_step(), engines=M5_ENGINES)
+    result = await rig.go(Fake(Turn(REPLY)), catalogue=TIE_TABLES, method_select=Selector(**change))
+    assert result.status == "failed" and result.error.failure == "error" and "method_select_invalid" in result.error.message
+    await rig.flush(result)
+    assert not rig.registered and not any(b'"decided_by":"llm"' in blob for blob in rig.blobs.blobs.values())
+
+
+# --- rulings 5, 16 and 17: claims, resolved once ------------------------------------------------------------------------------
+
+
+RESULT_AT = f"{STEP_REF}/result"
+WRITE_JSON = act(("w1", "artifact.write", {"name": "result", "media_type": "application/json", "json": {"mean": 2.0}}))
+ABSENT = {"id": "c1", "text": "the mean", "kind": "number", "value": 2.0, "sources": [f"{RESULT_AT}#/missing"]}
+
+
+def submitting(*names: str, claims: tuple[dict, ...] = ()) -> dict:
+    """A submit binding each named output to its alias."""
+    return {"type": "submit", "outputs": [{"name": n, "ref": f"{STEP_REF}/{n}"} for n in names], "claims": list(claims)}
+
+
+async def test_an_unanchored_claim_none_of_whose_sources_resolves_is_dropped_with_one_warn_per_attempt(make):
+    rig = make(t2(CheckSpec(id="a.b")))
+    checks = Checks({"a.b": [found("a.b", "fail", "x"), found("a.b", "fail", "x"), found("a.b", "pass", "ok")]})
+    fake = Fake(WRITE_JSON, submitting("result", claims=(ABSENT,)), submitting("result", claims=(ABSENT,)),
+                submitting("result", claims=(ABSENT,)))
+    result = await rig.go(fake, checks=checks, egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded" and len(fake.turn_calls) == 4
+    await rig.flush(result)
+    assert [(d["check_id"], d["detail"]) for d in rig.kinds("check.warn")] == [("claims", "claim_unanchored:c1")]
+    assert step_claims(rig).claims == () and all(c["claims"] == () for c in checks.calls)
+
+
+async def test_the_same_claim_anchored_in_a_report_spends_a_fix_round(make):
+    rig = make(t2())
+    memo = act(("w2", "artifact.write", {"name": "memo", "media_type": "text/markdown", "text": "The mean was 2.0[^c1]."}))
+    fake = Fake(WRITE_JSON, memo, submitting("result", "memo", claims=(ABSENT,)), submitting("result", "memo"))
+    result = await rig.go(fake)
+    assert result.status == "succeeded" and len(fake.turn_calls) == 4
+    assert "- claim c1: no source resolves (pointer_absent)" in fix_round(fake, 4)
+    await rig.flush(result)
+    assert not rig.kinds("check.warn")
+
+
+async def test_a_fact_claim_with_no_sources_is_kept_never_warned_and_spends_no_fix_round_anchored_or_not(make):
+    rig = make(t2())
+    memo = act(("w2", "artifact.write", {"name": "memo", "media_type": "text/markdown", "text": "Two arms[^c1]."}))
+    claim = {"id": "c1", "text": "the test has two arms", "kind": "fact", "sources": []}   # only a number needs a source
+    fake = Fake(WRITE_JSON, memo, submitting("result", "memo", claims=(claim, {**claim, "id": "c2"})))   # c2 is not anchored
+    result = await rig.go(fake)
+    assert result.status == "succeeded" and len(fake.turn_calls) == 3                 # no fix round
+    await rig.flush(result)
+    assert [c.claim.id for c in step_claims(rig).claims] == ["c1", "c2"] and not rig.kinds("check.warn")
+
+
+async def test_an_array_index_resolves_inside_its_list_and_one_past_its_end_or_too_long_for_int_is_absent(make):
+    rig = make(t2())
+    write_list = act(("w1", "artifact.write", {"name": "result", "media_type": "application/json", "json": {"a": [1, 2]}}))
+    claims = tuple({"id": f"c{i}", "text": "a value", "kind": "number", "value": 2.0, "sources": [f"{RESULT_AT}#/a/{index}"]}
+                   for i, index in enumerate(("1", "2", "9" * 4400), 1))       # 4400 digits: more than int() converts
+    result = await rig.go(Fake(write_list, submitting("result", claims=claims)), egress_filter=Passthrough())
+    assert result.status == "succeeded"                                               # no exception, so the finish is kept
+    await rig.flush(result)
+    (kept,) = step_claims(rig).claims
+    assert (kept.claim.id, kept.sources[0].locator, kept.sources[0].problem) == ("c1", "/a/1", "not_cell_derived")
+    assert [d["detail"] for d in rig.kinds("check.warn")] == ["claim_unanchored:c2", "claim_unanchored:c3"]
+
+
+async def test_a_step_that_declares_claims_and_collects_binds_its_json_outputs_only_from_a_cells_collect(make, install):
+    probe = install()
+    body = b'{"p": 0.03}'
+    probe.written = (OutputEntry(name="result", alias=RESULT_AT, sha256=sha_of(body)),)
+    probe.data = {"lineage": {"result": {"cells": ["k" * 64]}}, "media_type": "application/json", "size": len(body)}
+    rig = make(t2(tools=SB_GRANTS))
+    fake = Fake(write(), submit(), act(("x1", "sandbox.exec", {})), submitting("result"))
+    result = await rig.go(fake, egress_filter=Passthrough())
+    assert result.status == "succeeded" and len(fake.turn_calls) == 4
+    assert "- output result: a result.json output binds only a file a cell collected" in fix_round(fake, 3)
+    assert result.outputs[0].sha256 == sha_of(body)
+
+
+async def test_a_readers_claims_count_only_run_inputs_platform_records_and_cell_bound_agent_json_as_computed(make):
+    plain = mk_step(id="demo.plain", outputs=(m3b.RESULT, CLAIMS))                    # no sandbox.exec: a model-written JSON
+    cells = mk_step(id="demo.cells", tools=SB_GRANTS, outputs=(m3b.RESULT, CLAIMS))   # declares claims and collects
+    collects = mk_step(id="demo.collects", tools=SB_GRANTS, outputs=(m3b.RESULT,))    # collects, no claims: no collect rule
+    blobs = {name: json.dumps({"a": i}).encode()
+             for i, name in enumerate(("plain", "cells", "collects", "claims", "choice", "data"))}
+    sha = {name: hashlib.sha256(b).hexdigest() for name, b in blobs.items()}
+    run_data = RunInput(name="data", kind="result.json", sha256=sha["data"], alias=f"art://{PROJECT}/{RUN}/_run/data")
+    names = (("p", "demo.plain.result"), ("c", "demo.cells.result"), ("o", "demo.collects.result"), ("k", "demo.cells.claims"),
+             ("t", "demo.select.choice"), ("d", "run.data"))
+    reader = t2(inputs=tuple(InputBinding(name=n, source=s) for n, s in names),
+                depends_on=("demo.plain", "demo.cells", "demo.collects", "demo.select"))
+    attempts = (done("demo.plain", {"result": sha["plain"]}, started=0, finished=1),
+                done("demo.cells", {"result": sha["cells"], "claims": sha["claims"]}, started=0, finished=1),
+                done("demo.collects", {"result": sha["collects"]}, started=0, finished=1),
+                done("demo.select", {"choice": sha["choice"]}, started=0, finished=1))
+    rig = make(reader, plan=plan_of(reader, plain, cells, collects, TIE, inputs=(run_data,)), attempts=attempts,
+               engines=M5_ENGINES)
+    for b in blobs.values():
+        await rig.blobs.put_bytes(b)
+    aliases = [f"art://{PROJECT}/{RUN}/{s.rpartition('.')[0]}/{s.rpartition('.')[2]}" for _, s in names[:5]] + [run_data.alias]
+    claim = {"id": "c1", "text": "a fact", "kind": "fact", "sources": [f"{a}#/a" for a in aliases]}
+    result = await rig.go(Fake(write(), submit(claims=[claim])), egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    (stored,) = step_claims(rig).claims
+    assert [s.problem for s in stored.sources] == ["not_cell_derived", None, "not_cell_derived", "not_cell_derived", None, None]
+    assert [s.sha256 for s in stored.sources] == [sha[n] for n in ("plain", "cells", "collects", "claims", "choice", "data")]
+    assert [s.locator for s in stored.sources] == ["/a"] * 6
+
+
+async def test_each_claim_is_resolved_once_and_the_checks_get_the_step_claims(make):
+    big = b'{"x": "' + b"y" * runtime.PROFILE_MAX_BYTES + b'"}'
+    run_big = RunInput(name="big", kind="result.json", sha256=sha_of(big), alias=f"art://{PROJECT}/{RUN}/_run/big")
+    step = t2(CheckSpec(id="a.b"), inputs=(InputBinding(name="big", source="run.big"),))
+    rig = make(step, plan=plan_of(step, inputs=(run_big,)))
+    await rig.blobs.put_bytes(big)
+    scratch = b'{"v":1}'
+    write_scratch = act(("w2", "artifact.write", {"name": "scratch_a", "media_type": "application/json", "json": {"v": 1}}))
+    tool_text = (f"wrote scratch_a: {STEP_REF}/scratch_a (identity {ident(scratch)}, sha256 {sha_of(scratch)}, "
+                 f"{len(scratch)} bytes)")
+    claim = {"id": "c1", "text": "a fact", "kind": "fact", "sources": [
+        ident(tool_text), f"{ident(tool_text)}#/x", f"{STEP_REF}/scratch_a", f"{run_big.alias}#/x", f"{RESULT_AT}#/x"]}
+    checks = Checks({"a.b": [found("a.b", "pass", "ok")]})
+    result = await rig.go(Fake(write_scratch, write(), submit(claims=[claim])), checks=checks, egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    (stored,) = step_claims(rig).claims
+    assert [(s.kind, s.call_seq, s.problem) for s in stored.sources] == [
+        ("tool_result", 2, "not_cell_derived"), ("tool_result", 2, "tool_result_pointer"),   # 6.6: a tool result only whole
+        ("artifact", None, "not_cell_derived"), ("artifact", None, "too_large"), ("artifact", None, "not_json")]
+    assert checks.calls[0]["claims"] == step_claims(rig).claims and checks.calls[0]["deviations"] == ()
+
+
+async def test_an_evidence_source_resolves_through_an_evidence_json_input_and_never_to_generated_text(make):
+    bundle = json.dumps({"items": [{"id": "e1", "provenance": "vault"}, {"id": "e2", "provenance": "generated"}]}).encode()
+    ev = RunInput(name="ev", kind="evidence.json", sha256=sha_of(bundle), alias=f"art://{PROJECT}/{RUN}/_run/ev")
+    step = t2(inputs=(InputBinding(name="ev", source="run.ev"),))
+    rig = make(step, plan=plan_of(step, inputs=(ev,)))
+    await rig.blobs.put_bytes(bundle)
+    sources = [f"evidence:{ev.sha256}:e1", f"evidence:{ev.sha256}:e2", f"evidence:{ev.sha256}:e9", f"evidence:{'d' * 64}:e1"]
+    claim = {"id": "c1", "text": "a fact", "kind": "fact", "sources": sources}
+    result = await rig.go(Fake(write(), submit(claims=[claim])), egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    (stored,) = step_claims(rig).claims
+    assert [(s.kind, s.locator, s.problem, s.sha256) for s in stored.sources] == [
+        ("evidence", "e1", None, ev.sha256), ("evidence", "e2", "evidence_generated", None),
+        ("evidence", "e9", "evidence_item_unknown", None), ("evidence", "e1", "evidence_unknown", None)]

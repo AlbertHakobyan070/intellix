@@ -862,7 +862,7 @@ async def test_a_registered_check_that_fails_spends_a_fix_round(make):
         def known(self, check_id):
             return True
 
-        async def run(self, spec, *, ctx, outputs):
+        async def run(self, spec, *, ctx, outputs, **_):
             self.n += 1
             return CheckReport(spec.id, ok=self.n > 1, detail="not yet")
 

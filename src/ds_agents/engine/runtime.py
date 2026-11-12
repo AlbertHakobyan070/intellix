@@ -55,6 +55,16 @@ Contract:
   the producer attempt it is bound from (`producer_view`). The attempt's flagged sets are the `pii` columns and labels of every
   profile the step or a transitive ancestor reads; a too large or invalid such profile withholds every result-rule preview under
   `cloud_ok` and `redacted`, by name. Each new filter keyword is passed only when it differs from its default.
+- Acceptance and artifacts (M5a 7.2 to 7.4; Revision 13 rulings 1, 5, 6, 8, 12, 13, 16, 17, 19 and 20; M5-F ruling 13; N6, N7,
+  N9, S4, S6): a submit, and a tool step's call, runs each check through `deps.checks` with the attempt's resolved claims and
+  `calls`, and decides on the report's effective status. Each outcome's `CheckResult` is a CAS blob; only its `checks.run`
+  filtered message reaches a prompt, as scanned data, and under `local_only` no event or card shows it. An abort ends the
+  attempt; a round's gate failures open one review gate, which only an `approve` passes, for as long as the result is
+  byte-equal; a retry spends a fix round (a tool step's is `acceptance_failed`); then the critic. Each claim is resolved once
+  (6.6, with ruling 16's computed rule), and an unanchored one that resolves nowhere is dropped with a warning. At T2 and T3
+  the runtime alone writes `claims` and `checks`, on success and on failure. `critic.grounding` runs `deps.grounding` after the
+  attempt's set-up, and its outputs are validated; a T2/T3 tie in `tables.evaluate` writes `deps.method_select`'s record once
+  it checks out against the tie.
 """
 from __future__ import annotations
 
@@ -75,6 +85,18 @@ from ds_agents import llm
 from ds_agents.artifacts.cas import BlobCorrupt
 from ds_agents.artifacts.registry import AliasRef, IdentityRef, identity, parse_ref
 from ds_agents.artifacts.registry import register as register_artifact
+from ds_agents.checks.models import (
+    CheckOutcome,
+    CheckResult,
+    ChecksReport,
+    CriticRef,
+    CriticVerdict,
+    DeviationRef,
+    GroundingVerdict,
+    ResolvedSource,
+    StepClaim,
+    StepClaims,
+)
 from ds_agents.engine import effects
 from ds_agents.engine.program import (
     ExternalWrite,
@@ -110,10 +132,12 @@ from ds_agents.plan.catalogue import Catalogue
 from ds_agents.plan.ir import (
     SHA256,
     CheckSpec,
+    Claim,
     CriticSpec,
     DataPolicy,
     InputBinding,
     Json,
+    MethodChoice,
     PlanRevision,
     Sha256Str,
     Step,
@@ -142,9 +166,9 @@ if TYPE_CHECKING:
 
 __all__ = ["BLIND_TEXT", "CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS",
            "QUOTA_WAIT_S", "TAIL_CHARS", "TURN_MAX_TOKENS", "AttemptCalls", "AttemptEnded", "CheckReport", "CriticRunner",
-           "DataPart", "EgressFilter", "History", "HistoryMutated", "MissingRef", "RuntimeDeps", "StepChecks",
-           "StepKindUnavailable", "attempt_calls", "build_contract", "build_system", "est_tokens", "estimate_usd", "input_source",
-           "producer_view", "progress_digest", "resolve_refs", "run_step"]
+           "DataPart", "EgressFilter", "GroundingRunner", "History", "HistoryMutated", "MethodSelector", "MissingRef",
+           "RuntimeDeps", "StepChecks", "StepKindUnavailable", "attempt_calls", "build_contract", "build_system", "est_tokens",
+           "estimate_usd", "input_source", "producer_view", "progress_digest", "resolve_refs", "run_step"]
 
 CONTEXT_BUDGET_TOKENS = 120_000
 TURN_MAX_TOKENS = 4096
@@ -175,6 +199,17 @@ _CLOSER = re.compile(r"(?i)<(?=\s*/\s*(?:data|result|tool_results)\b)")
 _MARKER = re.compile(r"\[redacted(?::[A-Za-z0-9_]+)?\]")
 _THINKING = ("thinking", "redacted_thinking")
 _TOOL_ERRORS = (RecordedCallError, ValueError, LookupError, OSError, TypeError, ArithmeticError)
+_RUNTIME_NAMES = ("claims", "checks")       # outputs only the runtime writes (M5a 7.4, Revision 5; Revision 13 ruling 6)
+_CELL_KINDS = ("result.json", "spec.json", "method_choice.json")     # Revision 13 ruling 16's computed kinds
+_PLATFORM_TOOLS = ("profiler.profile", "tables.evaluate")            # 6.6's platform-built outputs
+_ANCHOR = re.compile(r"\[\^([a-z][a-z0-9_]*)\]")                      # ruling 5: a report's anchor of a claim id
+_INDEX = re.compile(r"0|[1-9][0-9]{0,14}")                             # an RFC 6901 array index short enough for int(); a longer
+                                                                       # one indexes no list a PROFILE_MAX_BYTES blob can hold
+_SKIPPED = "not applicable (skip_when)"                                # ruling 12
+_LOCAL_WITHHELD = "message withheld: data_policy local_only"           # 7.3 and S4: a card's or an event's text under local_only
+_NOT_A_CHECK_RESULT = "[withheld: not_a_check_result]"                 # FILTER_V2's checks.run rule refused the blob
+_TIE_FIELDS = ("table", "digest", "rule_id", "alternatives", "why_not", "source", "options", "missing_inputs", "choice_id",
+               "inputs")                                               # S6: what a selector's record keeps of the tie
 
 
 class MissingRef(LookupError):
@@ -255,20 +290,48 @@ class AttemptCalls(Protocol):           # M5a 7.1 with Revision 13 ruling 3 (`la
     def filtered_json(self, text: str, *, source: str, producer: ShowLimits | None = None) -> Json | None: ...
 
 
+_FOLLOWS = {"pass": "pass", "revise": "fail", "fail": "fail", "unreviewed": "unreviewed"}   # a critic report's status, by verdict
+
+
 @dataclass(frozen=True)
 class CheckReport:
+    """A check's or the critic's report (M5a 6.3, Revision 13 ruling 1). `status` is the effective status, the only field the
+    runtime decides on: as given, else the verdict's (pass gives pass, revise and fail give fail, unreviewed gives unreviewed),
+    else pass or fail from `ok`. A status `ok` disagrees with (ok exactly for pass, warn and skipped), or one the verdict
+    disagrees with, raises `ValueError`, so a bare `ok=False` can never read as a pass."""
     check_id: str
     ok: bool
     detail: str = ""
+    status: Literal["pass", "warn", "fail", "error", "skipped", "unreviewed"] | None = None
+    result: CheckResult | None = None
+    verdict: CriticVerdict | None = None
+
+    def __post_init__(self) -> None:
+        follows = None if self.verdict is None else _FOLLOWS[self.verdict.status]
+        status = self.status or follows or ("pass" if self.ok else "fail")
+        if (status not in ("pass", "warn", "fail", "error", "skipped", "unreviewed") or follows not in (None, status)
+                or self.ok != (status in ("pass", "warn", "skipped"))):
+            raise ValueError(f"CheckReport {self.check_id}: status {status!r} disagrees with ok={self.ok} or with its verdict")
+        object.__setattr__(self, "status", status)
 
 
-class StepChecks(Protocol):             # M5's: deterministic checks over a step's outputs
+class StepChecks(Protocol):             # M5a 7.1, Revision 13 rulings 1 and 17: the runtime passes every keyword, always
     def known(self, check_id: str) -> bool: ...
-    async def run(self, spec: CheckSpec, *, ctx: StepContext, outputs: tuple[OutputEntry, ...]) -> CheckReport: ...
+    async def run(self, spec: CheckSpec, *, ctx: StepContext, outputs: tuple[OutputEntry, ...], claims: tuple[StepClaim, ...],
+                  calls: AttemptCalls, deviations: tuple[DeviationRef, ...] = ()) -> CheckReport: ...
 
 
-class CriticRunner(Protocol):           # M5's
-    async def run(self, spec: CriticSpec, *, ctx: StepContext, outputs: tuple[OutputEntry, ...]) -> CheckReport: ...
+class CriticRunner(Protocol):           # M5a 7.1: the results pass, given this round's check outcomes
+    async def run(self, spec: CriticSpec, *, ctx: StepContext, outputs: tuple[OutputEntry, ...],
+                  checks: tuple[CheckOutcome, ...], calls: AttemptCalls) -> CheckReport: ...
+
+
+class GroundingRunner(Protocol):        # M5a 7.2: only for the step id "critic.grounding"
+    async def run(self, *, ctx: StepContext, calls: AttemptCalls) -> StepResult: ...
+
+
+class MethodSelector(Protocol):         # M5a 7.2: engine.method_select.select_method bound to its settings (M5-3)
+    async def __call__(self, record: MethodChoice, *, ctx: StepContext, calls: AttemptCalls) -> MethodChoice: ...
 
 
 @dataclass(frozen=True)
@@ -278,10 +341,13 @@ class RuntimeDeps:
     egress_filter: EgressFilter | None = None   # M4-6 injects; None fails closed (M3b-D7)
     checks: StepChecks | None = None            # M5
     critic: CriticRunner | None = None          # M5
+    grounding: GroundingRunner | None = None    # M5a 7.2: runs critic.grounding; None fails grounding_runner_missing
+    method_select: MethodSelector | None = None   # M5a 7.2: resolves a T2/T3 tie; None writes the tie record
     ground: Callable[..., Awaitable[Json]] | None = None   # defaults to the engines' grounding
     content_root: Path | None = None            # where SKILL.md of a pack is read; None: the content root of DS_AGENTS_HOME
     charters_dir: Path | None = None            # <agent>.md and <agent>.<desk>.md; None: ds_agents/agents/charters
     question_timeout_s: int = 14400             # seeded questions.timeout_s; M3-7 reads the setting
+    check_gate_timeout_s: int = 86400           # M5a 7.3: the in-step gate of the checks that fail with on_fail gate
 
 
 # --- small pure helpers ---------------------------------------------------------------------------------------------------------
@@ -878,6 +944,16 @@ class _Written:
     lineage: Mapping[str, Json] | None = None
 
 
+@dataclass(frozen=True)
+class _Line:
+    """One line of a fix-round report: the runtime's own problem, plain; or a check's line or a critic finding's text, which goes
+    in as data (`source` "check:<id>" or "critic:<finding id>", M5a 7.3 item 5)."""
+    text: str
+    source: str | None = None
+    provenance: str = ""
+    tool: str = ""
+
+
 class _Attempt:
     def __init__(self, ctx: StepContext, deps: RuntimeDeps, *, next_seq: Callable[[], int] | None = None) -> None:
         self.ctx, self.deps = ctx, deps
@@ -919,6 +995,14 @@ class _Attempt:
         self.flagged_labels: frozenset[str] = frozenset()
         self.flag_cause: str | None = None                   # S5: profile_too_large or profile_invalid, when not known
         self._calls: _Calls | None = None
+        self.outcomes: dict[str, CheckOutcome] = {}          # M5a 7.3: each check's latest outcome, in acceptance order
+        self.overrides: dict[str, str | None] = {}           # ruling 19: check id -> the result_sha256 the owner overrode
+        self.critic_ref: CriticRef | None = None             # ruling 20: the latest results pass's verdict
+        self.failures: list[str] = []                        # the latest round's failure labels, for acceptance_failed
+        self.step_claims: tuple[StepClaim, ...] = ()         # rulings 5 and 17: the latest submit's claims, resolved once
+        self.dropped: set[str] = set()                       # ruling 5: the claim ids already warned as unanchored
+        self.tool_texts: dict[str, int] = {}                 # 6.6: sha256 of a tool result's full text -> its call_seq
+        self.tool_suspects = 0                               # ruling 8 (b): matches in ok tool calls, fresh or replayed
 
     # --- plumbing -----------------------------------------------------------------------------------------------------------
 
@@ -972,6 +1056,15 @@ class _Attempt:
     # --- the top ------------------------------------------------------------------------------------------------------------
 
     async def run(self) -> StepResult:
+        """`drive`; a failed or cancelled attempt's finish registers `claims` and `checks` too (M5a 7.4, Revision 13 ruling 6),
+        so a retry's critic and the grounding pass see what ran, while `StepResult.outputs` binds neither."""
+        result = await self.drive()
+        if result.status == "succeeded":
+            return result
+        entries = await self.runtime_outputs()
+        return replace(result, finish=self.finisher(entries)) if entries else result
+
+    async def drive(self) -> StepResult:
         try:
             return await self.dispatch()
         except _End as end:
@@ -1028,15 +1121,47 @@ class _Attempt:
                                    attempt=ctx.attempt, level=level)  # type: ignore[arg-type]
         return finish
 
+    def alias(self, name: str) -> str:
+        return f"art://{self.snap.project_id}/{self.snap.run_id}/{self.step.id}/{name}"
+
+    async def succeed(self, outputs: Sequence[OutputEntry]) -> StepResult:
+        """The attempt's success: `outputs`, then the runtime's own `claims` and `checks` (ruling 6), all bound and registered."""
+        self.outputs = (*outputs, *await self.runtime_outputs())
+        return StepResult("succeeded", outputs=self.outputs, finish=self.finisher(self.outputs))
+
+    async def runtime_outputs(self) -> tuple[OutputEntry, ...]:
+        """M5a 7.4 with Revision 13 rulings 6 and 8: at T2 and T3, for each of `claims` and `checks` the step declares, the
+        `StepClaims` or `ChecksReport` as `jcs` bytes in the CAS, with its `_Written` (application/json). `injection_suspect` is
+        the attempt's `security.injection_suspect` events in `finish_events` plus `tool_suspects`, rebuilt on every drive."""
+        if self.plan.tier not in ("T2", "T3"):
+            return ()
+        declared = {c.name for c in self.step.outputs}
+        entries: list[OutputEntry] = []
+        for name in (n for n in _RUNTIME_NAMES if n in declared):
+            model: StepClaims | ChecksReport
+            if name == "claims":
+                model = StepClaims(step_id=self.step.id, attempt=self.ctx.attempt, claims=self.step_claims)
+            else:
+                suspects = sum(1 for kind, *_ in self.finish_events if kind == "security.injection_suspect") + self.tool_suspects
+                model = ChecksReport(step_id=self.step.id, attempt=self.ctx.attempt, outcomes=tuple(self.outcomes.values()),
+                                     critic=self.critic_ref, injection_suspect=suspects)
+            data = jcs(model.model_dump(mode="json"))
+            entry = OutputEntry(name=name, alias=self.alias(name), sha256=await self.ctx.blobs.put_bytes(data))
+            self.written[entry.alias] = _Written(entry, "application/json", len(data))
+            entries.append(entry)
+        return tuple(entries)
+
     @property
     def calls(self) -> _Calls:
-        """The attempt's `AttemptCalls` (M5a 7.1) for the consumers M5-R's later commits wire to it (the checks, the critic, the
-        method selector, the grounding runner): one per attempt, and a budget stop or a drain reaches `run()` as from a turn."""
+        """The attempt's `AttemptCalls` (M5a 7.1), which the checks, the critic, the method selector and the grounding runner are
+        given: one per attempt, and a budget stop or a drain reaches `run()` as from a turn."""
         if self._calls is None:
             self._calls = _Calls(self, standalone=False)
         return self._calls
 
     async def dispatch(self) -> StepResult:
+        if self.step.id == "critic.grounding":          # M5a 7.2: by id, before kind; the M3b loop never runs it (Revision 5)
+            return await self.grounding()
         kind = self.step.kind
         if kind in ("agent_task", "free", "reduce"):
             return await self.loop()
@@ -1504,6 +1629,8 @@ class _Attempt:
             body = await self.durable(spec, make)
         except _TOOL_ERRORS as error:
             return self.error_result(decl, call, seq, _tool_failure_text(error))     # the journal's own text: same on a re-drive
+        shown = self.peek_filtered(decl, str(body["text"]), call.tool)     # ruling 8 (b): tool_events' text, fresh or replayed
+        self.tool_suspects += sum(1 for _, pattern in INJECTION_PATTERNS if pattern.search(shown))
         if impl.after is not None:                          # pure, on the body, recorded or fresh alike (M4b section 4)
             try:
                 impl.after(body)
@@ -1633,6 +1760,7 @@ class _Attempt:
     async def digest_for_history(self, call: Call, seq: int, decl: tools.ToolDecl, text: str) -> _Result:
         """Section 6.5, in order: the full output to the CAS, the egress filter, the digest, the wrapper."""
         sha = await self.ctx.blobs.put_bytes(text.encode("utf-8"))
+        self.tool_texts.setdefault(sha, seq)                # 6.6: a claim may cite the identity of a tool result's full text
         ref = identity(self.snap.project_id, sha)
         status: Literal["ok", "refused"] = "ok"
         if decl.data_derived and self.deps.egress_filter is None:
@@ -1690,20 +1818,25 @@ class _Attempt:
 
     # --- submit ---------------------------------------------------------------------------------------------------------------
 
+    def runtime_written(self, sha: str) -> bool:
+        """This attempt wrote `sha` under `claims` or `checks` (Revision 13 ruling 6): never bound, never a claim's source."""
+        return any(w.entry.sha256 == sha and w.entry.name in _RUNTIME_NAMES for w in self.written.values())
+
     def resolve_claim(self, ref: str) -> str | None:
         try:
             parsed = parse_ref(ref)
         except ValueError:
             return None
         if isinstance(parsed, IdentityRef):
-            if parsed.project != self.snap.project_id:
+            if parsed.project != self.snap.project_id or self.runtime_written(parsed.sha256):
                 return None
             return parsed.sha256 if any(w.entry.sha256 == parsed.sha256 for w in self.written.values()) else None
         assert isinstance(parsed, AliasRef)
         hit = self.written.get(ref)
-        return hit.entry.sha256 if hit is not None else None
+        return hit.entry.sha256 if hit is not None and hit.entry.name not in _RUNTIME_NAMES else None
 
     async def submit(self, action: Submit) -> StepResult | str:
+        seq = self.seq                                      # the turn whose submit this is (7.3 item 5's call_seq)
         problems: list[str] = []
         outputs: list[OutputEntry] = []
         claimed = {c.name: c for c in action.outputs}
@@ -1711,7 +1844,12 @@ class _Attempt:
         for name in claimed:
             if name not in declared:
                 problems.append(f"output {name}: the step declares no such output")
+            elif name in _RUNTIME_NAMES:                     # M5a 7.4 (Revision 5): only the finish binds these names
+                problems.append(f"output {name}: written by the runtime")
+        collects = "claims" in declared and any(fnmatchcase(g.name, "sandbox.exec*") for g in self.step.tools)
         for contract in self.step.outputs:
+            if contract.name in _RUNTIME_NAMES:
+                continue
             claim = claimed.get(contract.name)
             if claim is None:
                 if not contract.optional:
@@ -1721,25 +1859,191 @@ class _Attempt:
             if sha is None:
                 problems.append(f"output {contract.name}: {claim.ref} is not an artifact written by this attempt")
                 continue
-            alias = f"art://{self.snap.project_id}/{self.snap.run_id}/{self.step.id}/{contract.name}"
-            outputs.append(OutputEntry(name=contract.name, alias=alias, sha256=sha))
+            if collects and contract.kind in _CELL_KINDS and not self.cell_collected(sha):     # Revision 13 ruling 16
+                problems.append(f"output {contract.name}: a {contract.kind} output binds only a file a cell collected")
+                continue
+            outputs.append(OutputEntry(name=contract.name, alias=self.alias(contract.name), sha256=sha))
         for claim_ in action.claims:
             if claim_.kind == "number" and not claim_.sources:
                 problems.append(f"claim {claim_.id}: a number has at least one source")
+        problems += await self.resolve_claims(action.claims, outputs)
         self.open_questions = action.open_questions
-        if not problems:
-            problems = await self.run_checks(tuple(outputs))
-        if not problems:
-            self.outputs = tuple(outputs)
-            return StepResult("succeeded", outputs=self.outputs, finish=self.finisher(self.outputs))
-        report = "Submit rejected:\n" + "\n".join(f"- {p}" for p in problems)
+        lines = [_Line(p) for p in problems] or await self.run_checks(tuple(outputs))
+        if not lines:
+            return await self.succeed(outputs)
+        report = "Submit rejected:\n" + "\n".join(self.render(line, seq) for line in lines)
         self.last_report = report
-        self.errors.extend(problems[:3])
+        self.errors.extend(line.text if line.source is None else line.source for line in lines[:3])
         if self.fix_rounds >= MAX_FIX_ROUNDS:
             return self.failed("acceptance_failed", f"the submit failed its checks after {MAX_FIX_ROUNDS} fix rounds: "
-                               + "; ".join(problems))
+                               + "; ".join(problems or self.failures))
         self.fix_rounds += 1
         return report
+
+    def render(self, line: _Line, seq: int) -> str:
+        """A fix-round line (M5a 7.3 item 5): the runtime's own problem plain; a check's or a finding's text scanned with
+        `INJECTION_PATTERNS` before `_neutral`, each match a `security.injection_suspect` of the submitting turn, then wrapped."""
+        if line.source is None:
+            return f"- {line.text}"
+        source = _attr(line.source)
+        for name, pattern in INJECTION_PATTERNS:
+            if pattern.search(line.text):
+                self.later("security.injection_suspect", {**self.base(seq), "tool": line.tool, "sha256": _sha(line.text),
+                                                          "pattern": name, "source": source}, "warn")
+        return f'<data source="{source}" provenance="{line.provenance}">\n{_neutral(line.text)}\n</data>'
+
+    def cell_collected(self, sha: str) -> bool:
+        """This attempt holds `sha` from a `sandbox.exec` collect: a written entry whose lineage has non-empty `cells`."""
+        return any(w.entry.sha256 == sha and _cells(w.lineage) for w in self.written.values())
+
+    # --- claims (M5a 6.6; Revision 13 rulings 5, 16 and 17: one resolver, M5-R's) --------------------------------------------
+
+    async def resolve_claims(self, claims: Sequence[Claim], outputs: Sequence[OutputEntry]) -> list[str]:
+        """Resolves each claim once into `self.step_claims` and returns the submit problems. A claim with sources none of which
+        resolves (a `not_cell_derived` source resolves) is dropped, with one `check.warn claim_unanchored:<id>` per attempt,
+        unless a `report.md` output of this submit anchors it (`[^<id>]`): then it stays, and the submit gets a problem (ruling
+        5)."""
+        bound = resolve_inputs(self.ctx) if claims else {}
+        anchored = await self.anchors(outputs) if claims else set()
+        kept: list[StepClaim] = []
+        problems: list[str] = []
+        for claim in claims:
+            sources = tuple([await self.resolve_source(ref, bound) for ref in claim.sources])
+            if sources and all(s.sha256 is None for s in sources):
+                if claim.id not in anchored:
+                    if claim.id not in self.dropped:
+                        self.dropped.add(claim.id)
+                        self.check_event("check.warn", "claims", f"claim_unanchored:{claim.id}")
+                    continue
+                codes = ", ".join(sorted({s.problem or "" for s in sources}))
+                problems.append(f"claim {claim.id}: no source resolves ({codes})")
+            kept.append(StepClaim(claim=claim, sources=sources))
+        self.step_claims = tuple(kept)
+        return problems
+
+    async def anchors(self, outputs: Sequence[OutputEntry]) -> set[str]:
+        """The claim ids the submit's bound `report.md` outputs anchor."""
+        kinds = {c.name: c.kind for c in self.step.outputs}
+        found: set[str] = set()
+        for entry in outputs:
+            if kinds.get(entry.name) == "report.md":
+                found.update(_ANCHOR.findall((await self.ctx.blobs.get_bytes(entry.sha256)).decode("utf-8", errors="replace")))
+        return found
+
+    async def resolve_source(self, ref: str, bound: Mapping[str, _Bound]) -> ResolvedSource:
+        """One source under 6.6: an input's or this attempt's artifact (alias or identity) with an optional RFC 6901 pointer, a
+        tool result's identity, or an evidence item. A resolved source has its sha256; its `problem` is None when it is computed
+        (ruling 16), else `not_cell_derived`. Unresolved: `unknown_artifact`, `written_by_runtime`, `tool_result_pointer` and
+        `json_at`'s codes, with sha256 None."""
+        if ref.startswith("evidence:"):
+            return await self.evidence(ref, bound)
+        head, _, pointer = ref.partition("#")
+
+        def unresolved(problem: str) -> ResolvedSource:
+            return ResolvedSource(ref=ref, sha256=None, kind="artifact", locator=pointer, problem=problem)
+        try:
+            parsed = parse_ref(head)
+        except ValueError:
+            return unresolved("unknown_artifact")
+        if parsed.project != self.snap.project_id:
+            return unresolved("unknown_artifact")
+        if (self.runtime_written(parsed.sha256) if isinstance(parsed, IdentityRef)
+                else parsed.run_id == self.snap.run_id and parsed.step == self.step.id and parsed.name in _RUNTIME_NAMES):
+            return unresolved("written_by_runtime")
+        hit = self.input_hit(head, parsed, bound) or self.write_hit(head, parsed)
+        if hit is None:
+            seq = self.tool_texts.get(parsed.sha256) if isinstance(parsed, IdentityRef) else None
+            if seq is None:
+                return unresolved("unknown_artifact")
+            if pointer:                                     # 6.6: a tool result resolves only whole
+                return ResolvedSource(ref=ref, sha256=None, kind="tool_result", locator=pointer, call_seq=seq,
+                                      problem="tool_result_pointer")
+            return ResolvedSource(ref=ref, sha256=parsed.sha256, kind="tool_result", call_seq=seq, problem="not_cell_derived")
+        sha, computed = hit
+        problem = await self.json_at(sha, pointer) if pointer else None
+        if problem is not None:
+            return unresolved(problem)
+        return ResolvedSource(ref=ref, sha256=sha, kind="artifact", locator=pointer,
+                              problem=None if computed else "not_cell_derived")
+
+    def input_hit(self, head: str, parsed: AliasRef | IdentityRef, bound: Mapping[str, _Bound]) -> tuple[str, bool] | None:
+        """(sha256, computed) when `head` names one of the step's bound inputs, by alias or by identity."""
+        hits = [b for b in self.step.inputs if (item := bound.get(b.source)) is not None
+                and (item.alias == head if isinstance(parsed, AliasRef) else item.sha256 == parsed.sha256)]
+        return (bound[hits[0].source].sha256, any(self.computed(b) for b in hits)) if hits else None
+
+    def write_hit(self, head: str, parsed: AliasRef | IdentityRef) -> tuple[str, bool] | None:
+        """(sha256, collected by a cell) when `head` names an artifact this attempt wrote, by alias or by identity."""
+        if isinstance(parsed, AliasRef):
+            hit = self.written.get(head)
+            return None if hit is None else (hit.entry.sha256, _cells(hit.lineage))
+        if not any(w.entry.sha256 == parsed.sha256 for w in self.written.values()):
+            return None
+        return parsed.sha256, self.cell_collected(parsed.sha256)
+
+    def computed(self, binding: InputBinding) -> bool:
+        """Ruling 16's list: a run input; a `profiler.profile` or `tables.evaluate` step's output; a `result.json`, `spec.json` or
+        `method_choice.json` output (not `claims` or `checks`) of an agent-run step that declares `claims` and holds
+        `sandbox.exec*`. Plan facts only, so a re-drive gives the same answer."""
+        head, _, name = binding.source.rpartition(".")
+        if head == "run":
+            return True
+        producer = next((s for s in self.plan.steps if s.id == head), None)
+        if producer is None or name in _RUNTIME_NAMES:
+            return False
+        if producer.kind == "tool":
+            return producer.tool in _PLATFORM_TOOLS
+        kind = next((c.kind for c in producer.outputs if c.name == name), None)
+        return (producer.kind in ("agent_task", "free", "map", "reduce") and kind in _CELL_KINDS
+                and any(c.name == "claims" for c in producer.outputs)
+                and any(fnmatchcase(g.name, "sandbox.exec*") for g in producer.tools))
+
+    async def json_at(self, sha: str, pointer: str) -> str | None:
+        """None when the RFC 6901 `pointer` exists in the JSON blob `sha`; else why not. A blob above `PROFILE_MAX_BYTES` is
+        never decoded (ruling 17): `too_large`."""
+        if not pointer.startswith("/"):
+            return "bad_pointer"
+        try:
+            data = await self.ctx.blobs.get_bytes(sha)
+        except (LookupError, BlobCorrupt, OSError):
+            return "unreadable"
+        if len(data) > PROFILE_MAX_BYTES:
+            return "too_large"
+        try:
+            node: Any = json.loads(data)
+        except (ValueError, RecursionError):
+            return "not_json"
+        for token in (t.replace("~1", "/").replace("~0", "~") for t in pointer[1:].split("/")):
+            if isinstance(node, dict) and token in node:
+                node = node[token]
+            elif isinstance(node, list) and _INDEX.fullmatch(token) and int(token) < len(node):
+                node = node[int(token)]
+            else:
+                return "pointer_absent"
+        return None
+
+    async def evidence(self, ref: str, bound: Mapping[str, _Bound]) -> ResolvedSource:
+        """`evidence:<sha>:<item>` (6.6): `<sha>` an `evidence.json` input of the step, `<item>` one of its `items[].id` whose
+        `provenance` is not `generated` (D9: Noetrix generated text is never evidence)."""
+        _, sha, item = ref.split(":", 2)
+
+        def unresolved(problem: str) -> ResolvedSource:
+            return ResolvedSource(ref=ref, sha256=None, kind="evidence", locator=item, problem=problem)
+        bundles = {bound[b.source].sha256 for b in self.step.inputs
+                   if b.source in bound and self.input_kind(b) == "evidence.json"}
+        if sha not in bundles:
+            return unresolved("evidence_unknown")
+        if (problem := await self.json_at(sha, "/items")) is not None:
+            return unresolved(problem)
+        items = json.loads(await self.ctx.blobs.get_bytes(sha))["items"]
+        hit = next((i for i in items if isinstance(i, dict) and i.get("id") == item), None) if isinstance(items, list) else None
+        if hit is None:
+            return unresolved("evidence_item_unknown")
+        if hit.get("provenance") == "generated":
+            return unresolved("evidence_generated")
+        return ResolvedSource(ref=ref, sha256=sha, kind="evidence", locator=item)
+
+    # --- acceptance (M5a 7.3; Revision 13 rulings 1, 12, 13, 19 and 20; M5-F ruling 13; N7, N9, S4) -----------------------------
 
     def check_event(self, kind: str, check_id: str, detail: str) -> None:
         level = "info" if kind == "check.pass" else "warn"
@@ -1750,40 +2054,139 @@ class _Attempt:
             self.warned.add(check_id)
             self.check_event("check.warn", check_id, "check not available until M5-2")
 
-    async def run_checks(self, outputs: tuple[OutputEntry, ...]) -> list[str]:
-        """Deterministic checks, then the critic. An unregistered check, or none injected, warns and passes (M3b-D33)."""
-        problems: list[str] = []
+    async def run_checks(self, outputs: tuple[OutputEntry, ...]) -> list[_Line]:
+        """One acceptance round over `outputs`; returns its fix-round lines (none: accepted). Each check in order (an unknown id,
+        or no runner, keeps M3b-D33's warning); an abort ends the attempt at once; then one gate for this round's gate failures;
+        then a retry failure's lines; else the critic (7.3 items 1-3)."""
+        self.failures = []
+        gated: list[CheckOutcome] = []
+        retry: list[CheckOutcome] = []
         for spec in self.step.checks:
             if self.deps.checks is None or not self.deps.checks.known(spec.id):
                 self.unavailable(spec.id)
                 continue
-            report = await self.deps.checks.run(spec, ctx=self.ctx, outputs=outputs)
-            if report.ok:
-                self.check_event("check.pass", spec.id, report.detail)
-            elif spec.on_fail == "warn":
-                self.check_event("check.warn", spec.id, report.detail)
-            else:
-                self.check_event("check.fail", spec.id, report.detail)
-                problems.append(f"check {spec.id}: {report.detail}")
-        critic = self.step.critic
-        if critic is not None:
-            if self.deps.critic is None:
-                self.unavailable("critic")
-            else:
-                report = await self.deps.critic.run(critic, ctx=self.ctx, outputs=outputs)
-                if report.ok:
-                    self.check_event("check.pass", "critic", report.detail)
-                elif not critic.blocking:
-                    self.check_event("check.warn", "critic", report.detail)
-                else:
-                    self.check_event("check.fail", "critic", report.detail)
-                    problems.append(f"critic: {report.detail}")
-        return problems
+            report = await self.deps.checks.run(spec, ctx=self.ctx, outputs=outputs, claims=self.step_claims, calls=self.calls,
+                                                deviations=())
+            outcome = self.outcomes[spec.id] = await self.outcome(spec, report)
+            if outcome.effect == "aborted":
+                raise _End(self.failed("error", f"check_abort:{spec.id}: {self.shown(outcome)}"))
+            if outcome.effect == "gated":
+                gated.append(outcome)
+            elif outcome.effect == "fix_round":
+                retry.append(outcome)
+        if gated:
+            await self.check_gate(gated, outputs)
+        if retry:
+            self.failures = [f"{o.check_id} ({o.status})" for o in retry]
+            return [_Line(f"{o.check_id} ({o.status}): {o.message}", f"check:{o.check_id}", "checks.run", "checks.run")
+                    for o in retry]
+        return await self.review(outputs)
+
+    async def outcome(self, spec: CheckSpec, report: CheckReport) -> CheckOutcome:
+        """The report's `CheckOutcome` and its `check.*` event. The blob at `result_sha256` is the `CheckResult`'s `jcs` (ruling
+        13), the bytes the `checks.run` filter reads; a skipped check has none (ruling 12). A check's `unreviewed`, or a blob the
+        filter refuses, is `error`: fail closed."""
+        blocking = spec.on_fail != "warn"
+        if report.status == "skipped":
+            self.check_event("check.warn", spec.id, _SKIPPED)
+            return CheckOutcome(check_id=spec.id, status="skipped", on_fail=spec.on_fail, blocking=blocking,
+                                effect="not_applicable", message=_SKIPPED, result_sha256=None)
+        status = "error" if report.status == "unreviewed" else report.status
+        result = report.result or CheckResult(check_id=spec.id, status=status, message=report.detail[:300])  # type: ignore[arg-type]
+        blob = jcs(result.model_dump(mode="json"))
+        sha = await self.ctx.blobs.put_bytes(blob)
+        message, refused = self.check_message(blob.decode("utf-8"))
+        if refused:
+            status = "error"
+        if status == "pass":
+            effect = "passed"
+        elif status == "warn" or not blocking:
+            effect = "warned"
+        elif spec.on_fail == "abort":
+            effect = "aborted"
+        elif spec.on_fail == "gate":                        # ruling 19: overridden while the raw result is byte-equal
+            effect = "overridden" if self.overrides.get(spec.id) == sha else "gated"
+        else:
+            effect = "fix_round"
+        outcome = CheckOutcome(check_id=spec.id, status=status, on_fail=spec.on_fail, blocking=blocking,  # type: ignore[arg-type]
+                               effect=effect, message=message, result_sha256=sha)  # type: ignore[arg-type]
+        kind = "check.pass" if effect == "passed" else "check.warn" if effect == "warned" else "check.fail"
+        self.check_event(kind, spec.id, self.shown(outcome))
+        return outcome
+
+    def check_message(self, text: str) -> tuple[str, bool]:
+        """(the filtered message, whether the filter refused the blob) (M5a 7.3 item 4, M5-F ruling 13): the `checks.run` filter's
+        text parsed back for its `message`, else that text whole (a named withholding), cut to 300."""
+        shown = self.filter_text(text, "checks.run", show=self.show, producer=None)
+        try:
+            parsed = json.loads(shown)
+        except (ValueError, RecursionError):
+            parsed = None
+        message = parsed["message"] if isinstance(parsed, dict) and isinstance(parsed.get("message"), str) else shown
+        return message[:300], shown == _NOT_A_CHECK_RESULT
+
+    def shown(self, outcome: CheckOutcome) -> str:
+        """What a card, an event or an attempt error shows of a check's message: under `local_only` the fixed text, since those
+        leave this PC (7.3, S4); the fix round to the local engine keeps the filtered message."""
+        return _LOCAL_WITHHELD if self.snap.data_policy == "local_only" else outcome.message
+
+    async def check_gate(self, gated: Sequence[CheckOutcome], outputs: tuple[OutputEntry, ...]) -> None:
+        """One in-step review gate for a round's gate failures (7.3 item 2), `n` the attempt's next call_seq. Only the owner's
+        `approve` overrides them (N7), until their result changes (ruling 19); edit, choose, reject or a timeout cancels the
+        attempt `rejected`."""
+        gates = importlib.import_module("ds_agents.engine.gates")
+        step, run = self.step.id, self.snap.run_id
+        findings = tuple(f"{o.check_id} ({o.status}): {self.shown(o)}"[:300] for o in gated)
+        payload = gates.GatePayload(kind="review", title=f"Checks failed: {step}"[:200],
+                                    prompt=f"Step {step}: {len(findings)} acceptance check(s) failed.", run_id=run,
+                                    revision=self.plan.revision, step_id=step,
+                                    body=gates.ReviewBody(outputs=outputs, findings=findings))
+        gid = gate_id(run, f"{step}:{self.ctx.attempt}:{self.seq + 1}:review")
+        decision = await self.ctx.gate(GateRequest(gid, "review", payload, "reject", self.deps.check_gate_timeout_s))
+        approved = decision.action == "approve" and decision.decided_by != "timeout"
+        for o in gated:
+            self.outcomes[o.check_id] = o.model_copy(update={"effect": "overridden" if approved else "rejected"})
+        if not approved:
+            ids = ",".join(o.check_id for o in gated)
+            raise _End(StepResult("cancelled", error=AttemptError(failure="rejected", message=_msg(f"check_gate:{ids}")),
+                                  finish=self.finisher(())))
+        self.overrides.update({o.check_id: o.result_sha256 for o in gated})
+
+    async def review(self, outputs: tuple[OutputEntry, ...]) -> list[_Line]:
+        """The critic (7.3 item 3), in a round no check sends back. No runner keeps M3b's warning (N9); `unreviewed` warns
+        `not_reviewed`, never a pass; a blocking critic's revise or fail gives a fix round of its findings, as data. The verdict's
+        blob is stored for `ChecksReport.critic` (ruling 20)."""
+        spec = self.step.critic
+        if spec is None:
+            return []
+        if self.deps.critic is None:
+            self.unavailable("critic")
+            return []
+        report = await self.deps.critic.run(spec, ctx=self.ctx, outputs=outputs, checks=tuple(self.outcomes.values()),
+                                            calls=self.calls)
+        verdict = report.verdict
+        if verdict is not None:
+            sha = await self.ctx.blobs.put_bytes(jcs(verdict.model_dump(mode="json")))
+            self.critic_ref = CriticRef(status=verdict.status, rubric=verdict.rubric, verdict_sha256=sha)
+        said = verdict.status if verdict is not None else str(report.status)
+        if report.status == "unreviewed":
+            self.check_event("check.warn", "critic", "not_reviewed")
+            return []
+        if report.ok or not spec.blocking:
+            self.check_event("check.pass" if report.status == "pass" else "check.warn", "critic", said)
+            return []
+        self.check_event("check.fail", "critic", said)
+        self.failures = [f"critic ({said})"]
+        findings = verdict.findings if verdict is not None else ()
+        return [_Line(f"critic ({said}): the results review did not pass"),
+                *(_Line(scrub_text(f.text), f"critic:{f.id}", "llm", "critic") for f in findings)]
 
     # --- tool step ------------------------------------------------------------------------------------------------------------
 
     async def tool_step(self) -> StepResult:
-        """Run `step.tool` once with its resolved args and no LLM; the step's own tool counts as its grant."""
+        """Run `step.tool` once with its resolved args and no LLM; the step's own tool counts as its grant. A written entry named
+        `claims` or `checks` is never bound (ruling 6); a T2/T3 tie goes to the method selector (7.2); the checks and the critic
+        run after the call, and a failure that would spend a fix round is `acceptance_failed` (7.3)."""
         ctx, step = self.ctx, self.step
         tool = step.tool
         assert tool is not None
@@ -1804,13 +2207,15 @@ class _Attempt:
         outputs: list[OutputEntry] = []
         written = [OutputEntry.model_validate(w) for w in body.get("written") or ()]
         if written:
-            outputs = [w for w in written if w.name in by_name]
+            outputs = [w for w in written if w.name in by_name and w.name not in _RUNTIME_NAMES]
         else:
-            required = [c for c in step.outputs if not c.optional]
+            required = [c for c in step.outputs if not c.optional and c.name not in _RUNTIME_NAMES]
             if len(required) > 1:
                 raise StepKindUnavailable(f"tool step {step.id} has several outputs, and {tool} writes none of them")
             if required:
                 data = body.get("data")
+                if tool == "tables.evaluate":
+                    data = await self.method_choice(data)
                 payload = jcs(data) if data is not None else str(body["text"]).encode("utf-8")
                 sha = await ctx.blobs.put_bytes(payload)
                 alias = f"art://{self.snap.project_id}/{self.snap.run_id}/{step.id}/{required[0].name}"
@@ -1818,11 +2223,61 @@ class _Attempt:
                 media = "application/json" if data is not None else "text/plain"
                 self.written[entry.alias] = _Written(entry, media, len(payload))
                 outputs = [entry]
-        missing = [c.name for c in step.outputs if not c.optional and c.name not in {o.name for o in outputs}]
+        missing = [c.name for c in step.outputs
+                   if not c.optional and c.name not in _RUNTIME_NAMES and c.name not in {o.name for o in outputs}]
         if missing:
             return self.failed("error", f"tool step {step.id}: {tool} wrote no output {', '.join(missing)}")
-        self.outputs = tuple(outputs)
-        return StepResult("succeeded", outputs=self.outputs, finish=self.finisher(self.outputs))
+        if (step.checks or step.critic) and await self.run_checks(tuple(outputs)):
+            return self.failed("acceptance_failed", f"tool step {step.id}: acceptance failed: " + "; ".join(self.failures))
+        return await self.succeed(outputs)
+
+    async def method_choice(self, data: Json) -> Json:
+        """M5a 7.2 with S6: at T2 or T3, a tie record (`tie` true, `chosen` None) goes to `deps.method_select`, and its answer is
+        the record written instead, once it equals the tie in every field the tie fixes, keeps `tie`, picks one of the
+        `options` and is decided by llm, owner or timeout_default; else `method_select_invalid` and nothing is written. At T1, or
+        with no selector, the record is written as it is."""
+        select = self.deps.method_select
+        if (select is None or self.plan.tier not in ("T2", "T3") or not isinstance(data, dict) or data.get("tie") is not True
+                or data.get("chosen") is not None):
+            return data
+        tie = MethodChoice.model_validate(data)
+        chosen = await select(tie, ctx=self.ctx, calls=self.calls)
+        if not _resolves(tie, chosen):
+            raise StepKindUnavailable("method_select_invalid")
+        return chosen.model_dump(mode="json")
+
+    # --- critic.grounding (M5a 7.2; Revision 13 ruling 6 and N6) -------------------------------------------------------------
+
+    async def grounding(self) -> StepResult:
+        """`deps.grounding.run` for the step `critic.grounding`, after the set-up a turn loop does (engines, then the limits and
+        the flagged sets, N6). The runner's result is checked before anything is bound: no finish of its own; each output once,
+        declared, at this step's alias, its blob readable, and `grounding` a valid `GroundingVerdict`, else
+        `grounding_output_invalid`. The finish registers the outputs (media type from the kind, size from the CAS). The runner's
+        error message passes through `_msg` (scrubbed, cut to 500), as N5's `AttemptEnded` message does."""
+        runner = self.deps.grounding
+        if runner is None:
+            raise StepKindUnavailable("grounding_runner_missing")
+        await self.load_engines()
+        await self.step_limits()
+        result = await runner.run(ctx=self.ctx, calls=self.calls)
+        kinds = {c.name: c.kind for c in self.step.outputs}
+        names = [o.name for o in result.outputs]
+        if result.finish is not None or len(set(names)) != len(names):
+            raise StepKindUnavailable("grounding_output_invalid")
+        for entry in result.outputs:
+            if entry.name not in kinds or entry.alias != self.alias(entry.name):
+                raise StepKindUnavailable("grounding_output_invalid")
+            try:
+                data = await self.ctx.blobs.get_bytes(entry.sha256)
+                if entry.name == "grounding":
+                    GroundingVerdict.model_validate_json(data)
+            except (LookupError, BlobCorrupt, OSError, ValueError):
+                raise StepKindUnavailable("grounding_output_invalid") from None
+            self.written[entry.alias] = _Written(entry, _media(kinds[entry.name]), len(data))
+        outputs = result.outputs if result.status == "succeeded" else ()
+        self.outputs = outputs
+        error = None if result.error is None else result.error.model_copy(update={"message": _msg(result.error.message)})
+        return replace(result, outputs=outputs, error=error, finish=self.finisher(outputs))
 
 
 class _PrepareCalls:
@@ -2002,6 +2457,33 @@ def _l4_objects(tool: str, args: Any) -> tuple[str, ...]:
 def _sha(text: str) -> str:
     import hashlib
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _cells(lineage: Mapping[str, Json] | None) -> bool:
+    """A written entry's lineage names the cells that collected it (a `sandbox.exec` collect, M4b section 5.1)."""
+    return isinstance(lineage, Mapping) and bool(lineage.get("cells"))
+
+
+def _media(kind: str) -> str:
+    """A grounding output's media type from its kind (Revision 13 ruling 6)."""
+    if kind == "report.md":
+        return "text/markdown"
+    return "application/json" if kind.endswith(".json") else "application/octet-stream"
+
+
+def _resolves(tie: MethodChoice, chosen: Any) -> bool:
+    """S6: `chosen` is a valid `MethodChoice` equal to `tie` in `_TIE_FIELDS` (by `jcs`), with `tie` true, `chosen` one of the
+    options and `decided_by` llm, owner or timeout_default."""
+    if not isinstance(chosen, MethodChoice):
+        return False
+    try:
+        record = MethodChoice.model_validate(chosen.model_dump(mode="json"))     # a model_copy skips the validators
+        a, b = tie.model_dump(mode="json"), record.model_dump(mode="json")
+        same = all(jcs(a[f]) == jcs(b[f]) for f in _TIE_FIELDS)
+    except (ValueError, CanonicalizationError):
+        return False
+    return (same and record == chosen and record.tie and record.chosen in record.options
+            and record.decided_by in ("llm", "owner", "timeout_default"))
 
 
 def _head_tail(text: str, ref: str) -> str:
