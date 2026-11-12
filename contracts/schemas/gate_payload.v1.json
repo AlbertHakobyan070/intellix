@@ -63,6 +63,11 @@
     "DeviationBody": {
       "additionalProperties": false,
       "properties": {
+        "field": {
+          "default": "*",
+          "title": "Field",
+          "type": "string"
+        },
         "kind": {
           "const": "deviation",
           "default": "deviation",
@@ -72,8 +77,18 @@
         "locked": {
           "$ref": "#/$defs/Json"
         },
+        "locked_withheld": {
+          "default": false,
+          "title": "Locked Withheld",
+          "type": "boolean"
+        },
         "proposed": {
           "$ref": "#/$defs/Json"
+        },
+        "proposed_withheld": {
+          "default": false,
+          "title": "Proposed Withheld",
+          "type": "boolean"
         },
         "reason": {
           "title": "Reason",
@@ -273,6 +288,24 @@
           "title": "Critic Notes",
           "type": "array"
         },
+        "critic_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "pass",
+                "revise",
+                "fail",
+                "unreviewed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Critic Status"
+        },
         "diff": {
           "default": [],
           "items": {
@@ -438,6 +471,15 @@
     "ReviewBody": {
       "additionalProperties": false,
       "properties": {
+        "findings": {
+          "default": [],
+          "items": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
         "kind": {
           "const": "review",
           "default": "review",

@@ -130,8 +130,11 @@ def _body_lines(payload: GatePayload) -> list[str]:
     if kind == "confirm_l4":
         return _bullets("This will affect, exactly:", body.objects)
     if kind == "deviation":
-        return [f"Locked: {json.dumps(body.locked, sort_keys=True)}", f"Proposed: {json.dumps(body.proposed, sort_keys=True)}",
-                f"Reason: {body.reason}"]
+        locked = ("locked withheld: data_policy local_only" if body.locked_withheld
+                  else f"Locked: {json.dumps(body.locked, sort_keys=True)}")
+        proposed = ("proposed withheld: data_policy local_only" if body.proposed_withheld
+                    else f"Proposed: {json.dumps(body.proposed, sort_keys=True)}")
+        return [locked, proposed, f"Reason: {body.reason}"]
     if kind == "method_choice":
         lines = [f"{o.label}" + (f" (not chosen automatically: {o.why_not})" if o.why_not else "") for o in body.options]
         return _bullets("Options:", lines)

@@ -98,6 +98,7 @@ class PlanBody(Frozen):
     diff: tuple[str, ...] = ()                      # plan_diff(parent, plan); () for revision 1
     preregistration: Json = None
     cookbooks: tuple[str, ...] = ()                 # the cookbooks an edit may change (added to §8.2)
+    critic_status: Literal["pass", "revise", "fail", "unreviewed"] | None = None   # M5a §10.2: the plan pass's status
 
 
 class L2Body(Frozen):
@@ -128,6 +129,9 @@ class DeviationBody(Frozen):
     locked: Json
     proposed: Json
     reason: str
+    field: str = "*"                                # the pre-registration path ("*": a scheduler gate); M5a §7.5
+    proposed_withheld: bool = False                 # local_only: the card prints a notice in place of the value
+    locked_withheld: bool = False                   # (the payload keeps the real value; the card reads only the flags)
 
 
 class ChoiceOption(Frozen):
@@ -158,6 +162,7 @@ class ReportBody(Frozen):
 class ReviewBody(Frozen):
     kind: Literal["review"] = "review"
     outputs: tuple[OutputEntry, ...] = ()
+    findings: tuple[Annotated[str, Field(max_length=300)], ...] = ()   # the failed checks' lines (M5a §7.3)
 
 
 class PhaseBody(Frozen):
@@ -394,9 +399,10 @@ def scheduler_payload(action: OpenGate, plan: PlanRevision) -> GatePayload:
     elif kind == "phase":
         body = PhaseBody(summary=action.prompt, next_phase=title)
     elif kind == "deviation":
-        prereg = plan.preregistration
-        body = DeviationBody(locked=None if prereg is None else prereg.model_dump(mode="json"), proposed=None,
-                             reason=action.prompt)
+        # the prompt carries the diff; the pre-registration (free text under local_only) never enters the payload (M5a §10.3);
+        # the title is a fixed text (§7.5, Revision 11): the card's head line names the step
+        title = "Deviation from the locked pre-registration"
+        body = DeviationBody(locked=None, proposed=None, reason=action.prompt[:500])
     elif kind == "report":
         body = ReportBody(preview=action.prompt)
     else:

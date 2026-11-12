@@ -45,10 +45,11 @@
      "preregistration": null,
      "cookbooks": [
       "stats.ab_test"
-     ]
+     ],
+     "critic_status": null
     }
    },
-   "payload_sha256": "ad471a0b1aa074a093cd2564c58323439a667b0d7fd9de8916c4a378f5d7e4a9",
+   "payload_sha256": "9360d6ebb78e0607e29f12c38922aab8f0705f65212257f0efaac5b63bc2ab75",
    "default_action": "reject",
    "deadline_at": null,
    "text": "#Y3A1BD \u00b7 rev 2\n\ud83d\udccb Plan: compare the arms\nPrompt of the plan gate\nSteps:\n \u2022 stats.ab_test.profile: Profile (L1, $0.05, ~2 min)\n \u2022 stats.ab_test.fit: Fit (L2, $1.50)\nBudget $2.00 \u00b7 ~10 min\nSide effects:\n \u2022 L2 stats.ab_test.fit: sandbox.exec\nCritic notes:\n \u2022 alpha is unusually loose\nChanged since the last revision:\n \u2022 param stats.ab_test.alpha: 0.05 -> 0.01\nEditable parameters of: stats.ab_test\nNo deadline: this waits for you.",
@@ -56,15 +57,15 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:approve:32Z3F5K25D9RZHVBRXHBQAKX1G-9360d6eb"
      },
      {
       "text": "\u270f\ufe0f Edit",
-      "callback_data": "gate:edit:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:edit:32Z3F5K25D9RZHVBRXHBQAKX1G-9360d6eb"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:reject:32Z3F5K25D9RZHVBRXHBQAKX1G-9360d6eb"
      }
     ]
    ],
@@ -248,10 +249,11 @@
     "step_id": "stats.ab_test.fit",
     "body": {
      "kind": "review",
-     "outputs": []
+     "outputs": [],
+     "findings": []
     }
    },
-   "payload_sha256": "05d239a5e8980faacec7255039afe312200239844486eb052342d581f6e779cb",
+   "payload_sha256": "84933b0132e946cd916b77353824081a00cae096e6afeb3fd6e725ab644c11d3",
    "default_action": "approve",
    "deadline_at": "2026-11-08T12:00:00+00:00",
    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd0e Fit the model\nPrompt of the review gate\nDefault at 2026-11-08 12:00 UTC: approve.",
@@ -259,11 +261,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+      "callback_data": "gate:approve:5KKVGVEN6139GABXNJ57DEFP4M-84933b01"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+      "callback_data": "gate:reject:5KKVGVEN6139GABXNJ57DEFP4M-84933b01"
      }
     ]
    ],
@@ -300,10 +302,13 @@
      "proposed": {
       "alpha": 0.1
      },
-     "reason": "power too low"
+     "reason": "power too low",
+     "field": "*",
+     "proposed_withheld": false,
+     "locked_withheld": false
     }
    },
-   "payload_sha256": "c77a35f54cf85400e2e80c94795e34737109fcfb4e34b2309e4ad9f23f0f8e06",
+   "payload_sha256": "f808fcc7c97d48da992c9705d4195f0865b8f9a617067435a2f237a99706e4ca",
    "default_action": "reject",
    "deadline_at": "2026-11-08T12:00:00+00:00",
    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u26a0\ufe0f Fit the model\nPrompt of the deviation gate\nLocked: {\"alpha\": 0.05}\nProposed: {\"alpha\": 0.1}\nReason: power too low\nDefault at 2026-11-08 12:00 UTC: reject.",
@@ -311,11 +316,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+      "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-f808fcc7"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+      "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-f808fcc7"
      }
     ]
    ],
