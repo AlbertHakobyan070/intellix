@@ -5,8 +5,6 @@ import builtins
 import json
 import re
 
-import numpy.linalg as numpy_linalg
-import pandas.errors as pandas_errors
 import pytest
 
 from ds_agents.policy import data_policy as dp
@@ -70,6 +68,8 @@ def test_redacted_enames_are_the_builtins_plus_known_names():
     others = FILTER_V1.redacted_enames - builtin
     assert others == {"DiskQuotaExceeded", "DiskLow", "KernelIsolationError", "LinAlgError", "ParserError", "EmptyDataError",
                       "MergeError", "KernelDied", "KernelSetupTimeout"}
+    numpy_linalg = pytest.importorskip("numpy.linalg")  # the `checks` extra; CI installs only `dev`
+    pandas_errors = pytest.importorskip("pandas.errors")
     assert numpy_linalg.LinAlgError.__name__ in others
     for n in ("ParserError", "EmptyDataError", "MergeError"):
         assert getattr(pandas_errors, n).__name__ == n

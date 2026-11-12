@@ -10,12 +10,13 @@ from pathlib import Path
 
 import dsa_kernel
 import dsa_kernel.show as ksh
-import pandas as pd
 import pytest
 
 from ds_agents.policy import data_policy as dp
 from ds_agents.sandboxd.contract import ShowLimits
 from tests.policy import fake_pii
+
+pd = pytest.importorskip("pandas")  # the `checks` extra; CI installs only `dev`
 
 MIME = "application/vnd.dsa.aggregate+json"
 ROOT = Path(__file__).parents[2]

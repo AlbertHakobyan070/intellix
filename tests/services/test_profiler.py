@@ -17,10 +17,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import dsa_kernel.design as design
-import dsa_kernel.profile as kprofile
-import numpy as np
-import pandas as pd
 import pytest
 from pydantic import ValidationError
 
@@ -35,6 +31,12 @@ from ds_agents.tools import sandbox_tools as st
 from tests.engine.test_runtime import PROJECT, RUN, make, plan_of  # noqa: F401  (make: the rig's fixture)
 from tests.policy import fake_pii
 from tests.tools.test_sandbox_tools import IMAGE_DIGEST, PROF, FakeLedger, World, bodies, events_of, go, tool_step
+
+np = pytest.importorskip("numpy")  # dsa_kernel.design and .profile need the `checks` extra; CI installs only `dev`
+pd = pytest.importorskip("pandas")
+pytest.importorskip("scipy")
+import dsa_kernel.design as design  # noqa: E402
+import dsa_kernel.profile as kprofile  # noqa: E402
 
 ROOT = Path(__file__).parents[2]
 FIX = ROOT / "tests" / "fixtures" / "stats"
