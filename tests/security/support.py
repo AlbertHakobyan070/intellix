@@ -31,7 +31,7 @@ CHECK_STACK = "dsa-m4a-check"
 OWNER_STACK = "dsagents"
 GIB = 2**30
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-SHOW = c.ShowLimits(small_cell_n=10, cell_chars=20_000, max_rows=100)
+SHOW = c.ShowLimits(small_cell_n=10, cell_chars=20_000, max_rows=100, max_n=1000)
 
 
 class StackNotConfigured(AssertionError):

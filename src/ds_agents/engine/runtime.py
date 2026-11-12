@@ -34,6 +34,12 @@ Contract:
   `tool_use` the scrubber altered makes the turn `turn_not_replayable`.
 - Events of the attempt that are not tied to a call phase (`check.*`, `budget.exhausted`, `service.degraded`) go to the finish
   transaction with the artifact registrations.
+- Show limits (M4a Revision 17): a loop or tool step computes its `ShowLimits` once per attempt (`step_limits`), from the
+  `DataProfile`s bound to it (its `profile.json` inputs) and the kinds and sha256s of the inputs it stages
+  (`data_policy.unit_bound`), and passes the same object to every tool call (`ToolCall.show`, which `sandbox.exec` sends as
+  `ExecuteRequest.show`) and to the egress filter (`filter_text(..., show=)`, M3b section 6.1 Revision 4). A loop step granted
+  `sandbox.exec*` under `redacted` whose `max_n` is below `small_cell_n` is blind: it records one `service.degraded`
+  (`redacted_small_data`, `detail` the `blind_cause`) and its contract message carries `BLIND_TEXT`.
 """
 from __future__ import annotations
 
@@ -93,6 +99,7 @@ from ds_agents.plan.ir import (
     Step,
     ToolGrant,
 )
+from ds_agents.policy.data_policy import FILTER_V1, blind_cause, show_limits, unit_bound
 from ds_agents.redact import scrub_text
 from ds_agents.tools import builtin
 from ds_agents.tools import registry as tools
@@ -101,11 +108,12 @@ if TYPE_CHECKING:
     from psycopg import AsyncConnection
 
     from ds_agents.engine.substrate import CallHooks
+    from ds_agents.sandboxd.contract import ShowLimits
 
-__all__ = ["CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS", "QUOTA_WAIT_S",
-           "TAIL_CHARS", "TURN_MAX_TOKENS", "CheckReport", "CriticRunner", "EgressFilter", "History", "HistoryMutated",
-           "MissingRef", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "build_contract", "build_system", "est_tokens",
-           "estimate_usd", "progress_digest", "resolve_refs", "run_step"]
+__all__ = ["BLIND_TEXT", "CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS",
+           "QUOTA_WAIT_S", "TAIL_CHARS", "TURN_MAX_TOKENS", "CheckReport", "CriticRunner", "EgressFilter", "History",
+           "HistoryMutated", "MissingRef", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "build_contract", "build_system",
+           "est_tokens", "estimate_usd", "progress_digest", "resolve_refs", "run_step"]
 
 CONTEXT_BUDGET_TOKENS = 120_000
 TURN_MAX_TOKENS = 4096
@@ -163,7 +171,7 @@ class _End(Exception):              # noqa: N818 - control flow inside this modu
 
 
 class EgressFilter(Protocol):
-    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str) -> str: ...
+    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str, show: ShowLimits | None = None) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -452,10 +460,15 @@ class _InputSummary:
     preview: str
 
 
+BLIND_TEXT = (f"# Data policy\nThis step is blind: under redacted its data, or its smallest arm, has fewer than "
+              f"{FILTER_V1.small_cell_n} units (or no profile bounds them), so no aggregate reaches you. "
+              "Call no dsa_kernel.show; compute, write and collect the outputs, which the report reads.")
+
+
 def build_contract(*, plan: PlanRevision, step: Step, section: str | None, inputs: Sequence[_InputSummary],
-                   grounding: str | None) -> str:
-    """The first user message: goal, the cookbook's procedure, inputs, outputs, checks, budget, the pre-registration excerpt for a
-    confirmatory step, and grounding. `plan.params` is never shown."""
+                   grounding: str | None, blind: bool = False) -> str:
+    """The first user message: goal, the cookbook's procedure, inputs, `BLIND_TEXT` for a blind step (M4a Revision 17), outputs,
+    checks, budget, the pre-registration excerpt for a confirmatory step, and grounding. `plan.params` is never shown."""
     out = [f"# Goal\n{plan.goal}", f"# Step\n{step.id}: {step.title}"]
     if section:
         out.append(f"# Procedure\n{section}")
@@ -466,6 +479,8 @@ def build_contract(*, plan: PlanRevision, step: Step, section: str | None, input
             lines.append(f'<data source="artifact:{item.name}" provenance="input" sha256="{item.sha256}">\n'
                          f"{item.preview}\n</data>")
         out.append("\n".join(lines))
+    if blind:
+        out.append(BLIND_TEXT)
     collects = any(fnmatchcase(g.name, "sandbox.exec*") for g in step.tools)   # M3b Revision 2: the alias a collected file gets
     lines = ["# Required outputs"]
     for contract in step.outputs:
@@ -661,6 +676,7 @@ class _Attempt:
         self.model_reads = True
         self.last_body: Mapping[str, Any] | None = None
         self.checked_step = self.step
+        self.show: ShowLimits | None = None   # the attempt's limits, once (`step_limits`, M4a Revision 17)
 
     # --- plumbing -----------------------------------------------------------------------------------------------------------
 
@@ -817,7 +833,8 @@ class _Attempt:
         if self.deps.egress_filter is None:
             self.degrade("egress_filter_missing")
             return WITHHELD
-        shown = scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=source))
+        shown = scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=source,
+                                                               show=self.show))
         self.note_withheld(shown)
         return shown
 
@@ -839,6 +856,27 @@ class _Attempt:
         if contract is None:
             raise MissingRef(f"input {binding.source}: no step output of that name in the plan")
         return contract.kind
+
+    async def step_limits(self) -> str | None:
+        """Sets `self.show` once for the attempt (M4a Revision 17): `show_limits(policy, max_n=unit_bound(profiles, staged))` over
+        the step's bound `profile.json` inputs and the `(kind, sha256)` of every input it stages (`tool_inputs`' resolution). A
+        profile above `PROFILE_MAX_BYTES` is not decoded, so it bounds nothing (fail closed). Returns `blind_cause`'s reason when
+        the limits are blind (`max_n < small_cell_n`, `redacted` only), else None."""
+        bound = resolve_inputs(self.ctx)
+        staged: list[tuple[str, str]] = []
+        profiles: list[bytes] = []
+        for binding in sorted(self.step.inputs, key=lambda b: b.name):
+            item = bound.get(binding.source)
+            if item is None:
+                continue
+            kind = self.input_kind(binding)
+            staged.append((kind, item.sha256))
+            if kind == "profile.json":
+                data = await self.ctx.blobs.get_bytes(item.sha256)
+                if len(data) <= PROFILE_MAX_BYTES:
+                    profiles.append(data)
+        self.show = show_limits(self.snap.data_policy, max_n=unit_bound(profiles, staged))
+        return blind_cause(profiles, staged) if self.show.small_cell_n > 0 else None
 
     def tool_inputs(self) -> tuple[tuple[str, str], ...]:
         """(input name, sha256) the step's inputs resolve to: the resolution the contract message uses (M3b section 6.1)."""
@@ -935,8 +973,14 @@ class _Attempt:
             self.tools = tool_defs(step)
         self.system = build_system(step=step, charter=charter, desk_text=desk_text, skill_bodies=self.skill_bodies(),
                                    carriage=carriage)
+        cause = await self.step_limits()
+        blind = cause is not None and self.role == "code.write"     # a step granted no sandbox.exec runs no cell: never blind
+        if blind:          # one named degradation per attempt: the model sees no aggregate (M4a Revision 17)
+            self.degraded.add("redacted_small_data")
+            self.later("service.degraded", {"service": "step_runtime", "reason": "redacted_small_data", "detail": cause},
+                       "warn")
         self.contract = build_contract(plan=self.plan, step=step, section=self.section(), inputs=await self.input_summaries(),
-                                       grounding=self.grounding_text)
+                                       grounding=self.grounding_text, blind=blind)
         self.history = History(self.system, self.contract)
         while True:
             await self.stop_rule(self.seq + 1)
@@ -1135,7 +1179,8 @@ class _Attempt:
         prepared: Json | None = None
         if impl.prepare is not None:
             try:
-                prepared, seq = await self.prepare(impl, tools.ToolCall(ctx, args, seq, self.deps.catalogue, inputs=inputs), seq)
+                prepared, seq = await self.prepare(impl, tools.ToolCall(ctx, args, seq, self.deps.catalogue, inputs=inputs,
+                                                                        show=self.show), seq)
             except _TOOL_ERRORS as error:
                 return self.error_result(decl, call, seq, _tool_failure_text(error))
             if isinstance(prepared, dict) and "skip" in prepared:       # no tool call: the skip is the result
@@ -1150,7 +1195,7 @@ class _Attempt:
 
         def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
             own_call = tools.ToolCall(ctx, args, seq, self.deps.catalogue, inputs=inputs, prepared=prepared,
-                                      call_key=spec.call_key)
+                                      call_key=spec.call_key, show=self.show)
             own = impl.hooks(own_call) if impl.hooks is not None else None
             if own is not None:
                 own_call = replace(own_call, hooks=own)
@@ -1262,7 +1307,8 @@ class _Attempt:
             return scrub_text(text)
         if self.deps.egress_filter is None:
             return WITHHELD
-        return scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=tool))
+        return scrub_text(self.deps.egress_filter.filter_text(text, data_policy=self.snap.data_policy, source=tool,
+                                                              show=self.show))
 
     async def ask_owner(self, call: Call, seq: int, args: Any) -> _Result:
         from ds_agents.engine.questions import batch_id
@@ -1459,6 +1505,7 @@ class _Attempt:
         tool = step.tool
         assert tool is not None
         await self.load_engines()
+        await self.step_limits()          # no model reads a tool step: no blind degradation, only the limits its execute sends
         decl = tools.declaration(tool)
         self.model_reads = False
         self.checked_step = step.model_copy(update={"tools": (ToolGrant(name=tool, level=decl.level),) if decl else ()})

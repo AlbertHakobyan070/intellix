@@ -6,8 +6,13 @@ Contract:
   ``[withheld: egress_rule_missing:<source>]`` under every policy (M4a-D11). ``local_only`` returns the scrubbed text for every
   known source with no other exception (the facade refuses every non-local engine, L-34).
 - ``FILTER_V1`` is a versioned constant (M4a-D20), never a live setting. ``show_limits`` is what M4b sends in every execute.
+- ``unit_bound`` and ``blind_cause`` (M4a Revision 17) are pure: the step's unit bound ``max_n`` from the ``DataProfile`` s
+  bound to it and its staged inputs. The runtime computes ``show_limits(policy, max_n=unit_bound(...))`` once per step attempt
+  and passes the same limits to every execute and, as ``show=``, to ``filter_text``; under ``redacted`` a ``show`` of None
+  withholds every aggregate (only its ``max_n`` is read; the other limits always come from the policy and ``rules``).
 - ``aggregate_ok`` is the shape rule of an aggregate bundle; ``images/ds-py/dsa_kernel/show.py`` holds a copy (the kernel cannot
-  import ``ds_agents``) and a test runs both on one case table.
+  import ``ds_agents``) and a test runs both on one case table. When ``small_cell_n > 0`` a ``max_n`` that is None, absent or
+  below ``small_cell_n`` refuses every payload; otherwise every ``n`` lies in ``[small_cell_n, max_n]``.
 - ``sandbox.exec`` text is M4b §5.2's block format, parsed exactly: a header, ``<output>`` blocks whose bodies are escaped and
   whose ``chars`` equals the escaped body's length, ``<written>``, ``<collect_failed>`` and ``<note>`` lines. Text that does not
   parse is ``[withheld: malformed_blocks]``. Under ``cloud_ok`` the result is bounded per result; under ``redacted`` it is
@@ -22,7 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, get_args
 
@@ -33,8 +38,8 @@ from ds_agents.plan.ir import DataPolicy, Frozen, ImageDigestStr, Json, NameStr,
 from ds_agents.redact import scrub_text
 from ds_agents.sandboxd.contract import SandboxError, ShowLimits
 
-__all__ = ["ENAME", "FILTER_V1", "PY312_BUILTIN_EXCEPTIONS", "RULES", "DataPolicyFilter", "FilterSettings", "aggregate_ok",
-           "scrub_values", "show_limits", "validate_profile"]
+__all__ = ["ENAME", "FILTER_V1", "PROFILED_KINDS", "PY312_BUILTIN_EXCEPTIONS", "RULES", "DataPolicyFilter", "FilterSettings",
+           "aggregate_ok", "blind_cause", "scrub_values", "show_limits", "unit_bound", "validate_profile"]
 
 # CPython 3.12's builtin exception classes, written out (never computed: the set is the version's, not the host's; Windows
 # adds the alias WindowsError, which is not in it).
@@ -83,16 +88,22 @@ _SHAPE = "[withheld: aggregate_shape]"
 _ARTIFACT_READ = "[withheld: read data through sandbox.exec, where it is masked; profiles arrive in the contract message]"
 
 
-def show_limits(data_policy: DataPolicy, rules: FilterSettings = FILTER_V1) -> ShowLimits:
-    """What M4b sends in every execute: small cells are suppressed under `redacted` only (TRD)."""
-    return ShowLimits(small_cell_n=rules.small_cell_n if data_policy == "redacted" else 0, cell_chars=rules.cell_chars,
-                      max_rows=rules.show_max_rows)
+def show_limits(data_policy: DataPolicy, rules: FilterSettings = FILTER_V1, *, max_n: int | None) -> ShowLimits:
+    """What M4b sends in every execute: small cells are suppressed under `redacted` only (TRD), and there `max_n` (the step's
+    `unit_bound`) caps every `n`; under `cloud_ok` and `local_only` `max_n` is None whatever is passed (M4a Revision 17)."""
+    redacted = data_policy == "redacted"
+    return ShowLimits(small_cell_n=rules.small_cell_n if redacted else 0, cell_chars=rules.cell_chars,
+                      max_rows=rules.show_max_rows, max_n=max_n if redacted else None)
 
 
 # --- aggregate shape (a copy of dsa_kernel.show's, which the kernel cannot import from here) -----------------------------------
 
 def _lim(limits: Any, key: str) -> int:
     return limits[key] if isinstance(limits, Mapping) else getattr(limits, key)
+
+
+def _max_n(limits: Any) -> Any:                # absent reads as None: refused below when small_cell_n > 0
+    return limits.get("max_n") if isinstance(limits, Mapping) else getattr(limits, "max_n", None)
 
 
 def _is_int(v: Any) -> bool:
@@ -112,12 +123,17 @@ def _flat_ok(m: Any, chars: int) -> bool:
 
 
 def aggregate_ok(payload: Json, limits: ShowLimits) -> bool:
-    """True exactly when `payload` is a `{"title", "values", "n"}` aggregate within `limits` (M4a §6.2)."""
-    small, chars, rows = _lim(limits, "small_cell_n"), _lim(limits, "cell_chars"), _lim(limits, "max_rows")
+    """True exactly when `payload` is a `{"title", "values", "n"}` aggregate within `limits` (M4a §6.2, Revision 17)."""
+    small, chars, rows, top = _lim(limits, "small_cell_n"), _lim(limits, "cell_chars"), _lim(limits, "max_rows"), _max_n(limits)
+    if small > 0 and not (_is_int(top) and top >= small):
+        return False                          # blind: no units known, or fewer than small_cell_n (marker-only tables too)
+
+    def n_ok(v: Any) -> bool:                 # small_cell_n 0: any count; else small_cell_n <= n <= max_n
+        return _is_int(v) and v >= 0 and (small == 0 or small <= v <= top)
     if not isinstance(payload, dict) or set(payload) != {"title", "values", "n"}:
         return False
     title, values, n = payload["title"], payload["values"], payload["n"]
-    if not isinstance(title, str) or len(title) > chars or not (n is None or (_is_int(n) and n >= 0)):
+    if not isinstance(title, str) or len(title) > chars or not (n is None or n_ok(n)):
         return False
     if isinstance(values, list):
         marker = f"<{small}"
@@ -126,12 +142,12 @@ def aggregate_ok(payload: Json, limits: ShowLimits) -> bool:
         for r in values:
             if r == marker and small > 0:
                 continue
-            if not (_flat_ok(r, chars) and _is_int(r.get("n")) and r["n"] >= max(small, 0)):
+            if not (_flat_ok(r, chars) and n_ok(r.get("n"))):
                 return False
         return True
     if not (_scalar_ok(values, chars) or _flat_ok(values, chars)):
         return False
-    return small == 0 or (n is not None and n >= small)
+    return small == 0 or n is not None
 
 
 # --- text helpers ------------------------------------------------------------------------------------------------------------
@@ -359,14 +375,17 @@ def _redacted_exec(p: _Parsed, rules: FilterSettings, limits: ShowLimits) -> str
     return "\n".join(out)
 
 
-def _rule_exec(text: str, source: str, policy: DataPolicy, rules: FilterSettings) -> str:
+def _rule_exec(text: str, source: str, policy: DataPolicy, rules: FilterSettings, show: ShowLimits | None) -> str:
     if _CLIENT_FAILURE.fullmatch(text):
         return text
     p = _parse(text)
     if p is None:
         return _MALFORMED
-    limits = show_limits(policy, rules)
-    return _cloud_ok_exec(p, rules, limits) if policy == "cloud_ok" else _redacted_exec(p, rules, limits)
+    if policy == "cloud_ok":
+        return _cloud_ok_exec(p, rules, show_limits(policy, rules, max_n=None))
+    # the runtime's max_n; no limits (or a null max_n) under redacted withholds every aggregate (M4a Revision 17)
+    max_n = show.max_n if show is not None and show.max_n is not None else 0
+    return _redacted_exec(p, rules, show_limits(policy, rules, max_n=max_n))
 
 
 # --- profiles ----------------------------------------------------------------------------------------------------------------
@@ -431,6 +450,66 @@ def validate_profile(profile: Any) -> None:
     _DataProfile.model_validate(profile)
 
 
+# --- the unit bound (M4a Revision 17) ----------------------------------------------------------------------------------------
+
+PROFILED_KINDS = frozenset({"dataset.tabular", "table.parquet"})   # the kinds profiler.profile reads (M4b §3.4, kind_for)
+BlindCause = Literal["small_data", "unprofiled_input", "no_profiled_input"]
+
+
+def _as_profile(p: Any) -> _DataProfile | None:
+    try:
+        return _DataProfile.model_validate(_json_loads(p) if isinstance(p, str | bytes) else p)
+    except (ValueError, RecursionError):      # pydantic's ValidationError is a ValueError: it matches nothing (fail closed)
+        return None
+
+
+def _smallest_units(prof: _DataProfile) -> int:
+    """The profile's smallest unit count: its smallest arm (non-empty arms' `counts`, and always `n_min`, which is the complete
+    pairs of a paired design and min(`counts`) otherwise; an `n_min` of 0 beside an empty arm blinds the step, since the profile
+    cannot tell a paired design whose other arms share few pairs from an empty arm: fail closed), or without arms the non-null
+    values of the outcome column, at most `n_rows` (0 when that column is not in `columns`: fail closed), or `n_rows`."""
+    if prof.arms is not None:
+        return min([c for c in prof.arms.counts.values() if c > 0] + [prof.arms.n_min])
+    if prof.outcome is not None:
+        return min((min(prof.n_rows, c.n_non_null) for c in prof.columns if c.name == prof.outcome.column), default=0)
+    return prof.n_rows
+
+
+def _bound(profiles: Sequence[Any], staged: Sequence[tuple[str, str]], rules: FilterSettings) -> tuple[int, BlindCause | None]:
+    data = {sha for kind, sha in staged if kind in PROFILED_KINDS}
+    if not data:
+        return 0, "no_profiled_input"
+    rows: dict[str, int] = {}
+    smallest: list[int] = []
+    for prof in filter(None, map(_as_profile, profiles)):
+        if prof.sha256 not in data:
+            continue
+        rows[prof.sha256] = max(rows.get(prof.sha256, 0), prof.n_rows)
+        smallest.append(_smallest_units(prof))
+    if data - rows.keys():
+        return 0, "unprofiled_input"
+    if min(smallest) < rules.small_cell_n:
+        return 0, "small_data"
+    return sum(rows.values()), None
+
+
+def unit_bound(profiles: Sequence[Any], staged: Sequence[tuple[str, str]], rules: FilterSettings = FILTER_V1) -> int:
+    """The step's `max_n` under `redacted` (M4a Revision 17), pure and deterministic. `profiles` are the step's bound
+    `DataProfile` s (mappings or JSON texts; one that does not validate matches nothing); `staged` is `(kind, sha256)` of each
+    staged input.
+    U_max sums `n_rows` over the profiles whose `sha256` is a staged input's; U_min is their smallest arm, complete pairs or
+    non-null outcomes (`_smallest_units`).
+    0 when U_min < `small_cell_n`, when a staged input of a `PROFILED_KINDS` kind has no matching
+    profile, or when no staged input is of such a kind (no units known: fail closed); else U_max."""
+    return _bound(profiles, staged, rules)[0]
+
+
+def blind_cause(profiles: Sequence[Any], staged: Sequence[tuple[str, str]],
+                rules: FilterSettings = FILTER_V1) -> BlindCause | None:
+    """Why `unit_bound` is below `small_cell_n` (`small_data`, `unprofiled_input`, `no_profiled_input`); None when it is not."""
+    return _bound(profiles, staged, rules)[1]
+
+
 def _profile_json(text: str, policy: DataPolicy, rules: FilterSettings) -> str:
     try:
         raw = _json_loads(text)
@@ -452,6 +531,8 @@ def _profile_json(text: str, policy: DataPolicy, rules: FilterSettings) -> str:
             counts[key] = counts.get(key, 0) + n
         arms["counts"] = counts
     if redacted:
+        if d["outcome"] is not None and d["n_rows"] < rules.small_cell_n:
+            d["outcome"]["min_expected_count"] = None   # n_min x min(p, 1 - p): the pooled outcome rate (M4a Revision 17)
         for c in d["columns"]:
             if c["numeric"] is not None:
                 c["numeric"] = None if c["n_non_null"] < rules.small_cell_n else {**c["numeric"], "min": None, "max": None}
@@ -466,7 +547,7 @@ def _profile_json(text: str, policy: DataPolicy, rules: FilterSettings) -> str:
         return _NOT_A_PROFILE
 
 
-def _rule_profile(text: str, source: str, policy: DataPolicy, rules: FilterSettings) -> str:
+def _rule_profile(text: str, source: str, policy: DataPolicy, rules: FilterSettings, show: ShowLimits | None) -> str:
     if _CLIENT_FAILURE.fullmatch(text):
         return text
     return _profile_json(text, policy, rules)
@@ -475,7 +556,7 @@ def _rule_profile(text: str, source: str, policy: DataPolicy, rules: FilterSetti
 _INPUT = re.compile(r"input:([A-Za-z0-9_.]{1,64}):.+", re.DOTALL)
 
 
-def _rule_input(text: str, source: str, policy: DataPolicy, rules: FilterSettings) -> str:
+def _rule_input(text: str, source: str, policy: DataPolicy, rules: FilterSettings, show: ShowLimits | None) -> str:
     m = _INPUT.fullmatch(source)
     if m is None:
         return f"[withheld: egress_rule_missing:{source}]"
@@ -484,11 +565,11 @@ def _rule_input(text: str, source: str, policy: DataPolicy, rules: FilterSetting
     return f"[metadata only: {m.group(1)}]"
 
 
-Rule = Callable[[str, str, DataPolicy, FilterSettings], str]
+Rule = Callable[[str, str, DataPolicy, FilterSettings, ShowLimits | None], str]
 RULES: dict[str, Rule] = {
     "sandbox.exec": _rule_exec,
     "profiler.profile": _rule_profile,
-    "artifact.read": lambda text, source, policy, rules: _ARTIFACT_READ,
+    "artifact.read": lambda text, source, policy, rules, show: _ARTIFACT_READ,
     "input:": _rule_input,                                              # by prefix: input:<kind>:<name>
 }
 
@@ -499,10 +580,10 @@ class DataPolicyFilter:
     def __init__(self, rules: FilterSettings = FILTER_V1) -> None:
         self.rules = rules
 
-    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str) -> str:
+    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str, show: ShowLimits | None = None) -> str:
         rule = RULES["input:"] if _INPUT.fullmatch(source) else (None if source == "input:" else RULES.get(source))
         if rule is None:
             return scrub_text(f"[withheld: egress_rule_missing:{source}]")
         if data_policy == "local_only":
             return scrub_text(text)
-        return scrub_text(rule(text, source, data_policy, self.rules))
+        return scrub_text(rule(text, source, data_policy, self.rules, show))

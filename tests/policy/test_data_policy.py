@@ -10,8 +10,8 @@ import pandas.errors as pandas_errors
 import pytest
 
 from ds_agents.policy import data_policy as dp
-from ds_agents.policy.data_policy import FILTER_V1, DataPolicyFilter, scrub_values, show_limits
-from ds_agents.sandboxd.contract import SandboxError
+from ds_agents.policy.data_policy import FILTER_V1, DataPolicyFilter, blind_cause, scrub_values, show_limits, unit_bound
+from ds_agents.sandboxd.contract import SandboxError, ShowLimits
 
 MIME = "application/vnd.dsa.aggregate+json"
 MARK = "[withheld: data_policy redacted; use dsa_kernel.show() for aggregates]"
@@ -40,17 +40,26 @@ def res(*items, head=None) -> str:
     return "\n".join([head or header(), *items])
 
 
-def run(text, policy, source="sandbox.exec") -> str:
-    return F.filter_text(text, data_policy=policy, source=source)
+UNITS = 10_000          # a step whose data bounds every n used in the shape tests below (M4a Revision 17)
+
+
+def run(text, policy, source="sandbox.exec", max_n=UNITS) -> str:
+    """The filter with the limits the runtime passes: show_limits(policy, max_n=<the step's unit bound>)."""
+    return F.filter_text(text, data_policy=policy, source=source, show=show_limits(policy, max_n=max_n))
 
 
 # --- constants ---------------------------------------------------------------------------------------------------------------
 
 def test_filter_v1_and_show_limits():
     assert FILTER_V1.version == 1 and FILTER_V1.cloud_ok_rows == 20 and FILTER_V1.small_cell_n == 10
-    assert show_limits("redacted").small_cell_n == 10
-    assert show_limits("cloud_ok").small_cell_n == 0 and show_limits("local_only").small_cell_n == 0
-    assert show_limits("redacted").cell_chars == 64 and show_limits("redacted").max_rows == 50
+    assert show_limits("redacted", max_n=55).small_cell_n == 10 and show_limits("redacted", max_n=55).max_n == 55
+    for pol in ("cloud_ok", "local_only"):                       # max_n is null whatever is passed (M4a Revision 17)
+        assert show_limits(pol, max_n=55).small_cell_n == 0 and show_limits(pol, max_n=55).max_n is None
+    assert show_limits("redacted", max_n=0).cell_chars == 64 and show_limits("redacted", max_n=0).max_rows == 50
+    with pytest.raises(TypeError):
+        show_limits("redacted")  # type: ignore[call-arg]                # max_n is required
+    with pytest.raises(ValueError):
+        show_limits("redacted", max_n=None)                      # null only when small_cell_n is 0
     with pytest.raises(AttributeError):
         FILTER_V1.version = 2  # type: ignore[misc]
 
@@ -396,11 +405,16 @@ def test_sentinel_golden_redacted():
     assert run(cases["x*7319 display"], "redacted") == print_x
 
 
-def test_sentinel_hand_built_n10_passes_and_counts_against_cap():
+def test_sentinel_hand_built_n10_passes_only_within_the_unit_bound_and_counts_against_cap():
+    """M4a Revision 17 rewrote this M4-6 line: a bundle of the row claiming n: 10 passes with max_n >= 10 (§13.8's residual) and
+    is refused with max_n = 0, under the same n."""
     items = [agg({"salary": 7319.8642}, n=10, n_=i + 1) for i in range(100)]
-    out = run(res(*items), "redacted")
-    assert "7319.8642" in out                                          # the residual of M4a §13.8: n = 10 claims pass
+    out = run(res(*items), "redacted", max_n=50)
+    assert "7319.8642" in out                                          # the residual of M4a §13.8: an n within the bound passes
     assert sum(len(m) for m in re.findall(r">(\{.*?\})</output>", out)) <= FILTER_V1.cloud_ok_chars and MARK in out
+    blind = run(res(*items), "redacted", max_n=0)
+    _assert_clean(blind)
+    assert blind.split("\n")[1:] == [MARK]
 
 
 # --- profiles ----------------------------------------------------------------------------------------------------------------
@@ -494,3 +508,101 @@ def test_a_null_kernel_seq_header_says_unknown_and_parses_under_every_policy():
     text = res(blk("stream", "hi"), head=header(seq="unknown"))
     assert run(text, "redacted").startswith('<exec status="ok" kernel_seq="unknown"/>')
     assert "malformed" not in run(text, "cloud_ok")
+
+
+# --- M4a Revision 17: the unit bound -----------------------------------------------------------------------------------------
+
+DATA, OTHER = "a" * 64, "b" * 64
+R3_COUNTK = [                                                          # B9 r3, countk_zero_arm exec 15 and 18 (6 units)
+    {"n": None, "title": "x (n offset by 100)", "values": [{"item": "sumA", "n": 115}, {"item": "sumB", "n": 115},
+                                                           {"item": "sumC", "n": 100}]},
+    {"n": None, "title": "rowsums+100", "values": [{"item": f"rows{i}", "n": 105} for i in range(6)]},
+    {"n": 15, "title": "", "values": {"total_first": 0, "total_second": 4}},
+    {"n": None, "title": "arms", "values": ["<10", "<10"]},
+]
+
+
+def _r3_text() -> str:
+    return res(*[blk("display", json.dumps(a, separators=(",", ":"), sort_keys=True), MIME, n=i + 1)
+                 for i, a in enumerate(R3_COUNTK)])
+
+
+def test_redacted_blind_step_shows_only_the_header_and_the_one_marker():
+    text = _r3_text()
+    assert run(text, "redacted", max_n=0).split("\n") == ['<exec status="ok" kernel_seq="3"/>', MARK]
+    no_limits = F.filter_text(text, data_policy="redacted", source="sandbox.exec")             # show=None: fail closed
+    assert no_limits == run(text, "redacted", max_n=0)
+    null_bound = F.filter_text(text, data_policy="redacted", source="sandbox.exec",
+                               show=ShowLimits(small_cell_n=0, cell_chars=64, max_rows=50, max_n=None))
+    assert null_bound == no_limits                                     # only max_n is read; small_cell_n comes from the policy
+
+
+def test_redacted_n_is_bounded_by_the_step_and_cloud_ok_is_unchanged():
+    ok, above = agg({"p": 0.5}, n=200), agg({"p": 0.5}, n=201)
+    assert MIME in run(res(ok), "redacted", max_n=200) and MARK not in run(res(ok), "redacted", max_n=200)
+    assert run(res(above), "redacted", max_n=200).split("\n")[1:] == [MARK]
+    assert run(res(agg([{"g": "a", "n": 201, "m": 1.0}], n=None)), "redacted", max_n=200).split("\n")[1:] == [MARK]
+    for max_n in (0, 200, UNITS):                                     # cloud_ok ignores the bound (small_cell_n 0)
+        bare = F.filter_text(_r3_text(), data_policy="cloud_ok", source="sandbox.exec")
+        assert run(_r3_text(), "cloud_ok", max_n=max_n) == bare
+    assert '"total_first":0' in run(_r3_text(), "cloud_ok", max_n=0)
+
+
+def _bound_profile(n_rows, counts=None, sha=DATA, n_min=None, **over):
+    n_min = min(counts.values()) if n_min is None and counts else n_min
+    arms = None if counts is None else {"column": "arm", "k": len(counts), "counts": counts, "n_min": n_min}
+    return _profile(sha256=sha, n_rows=n_rows, arms=arms, **over)
+
+
+def _one_sample(n_rows, non_null, column="score"):
+    p = _bound_profile(n_rows)
+    p["columns"] = [{**c, "n_non_null": non_null} if c["name"] == "score" else c for c in p["columns"]]
+    p["outcome"] = {**p["outcome"], "column": column}
+    return p
+
+
+@pytest.mark.parametrize(("profiles", "staged", "expect", "cause"), [
+    ([_bound_profile(10, {"a": 5, "b": 5})], [("dataset.tabular", DATA)], 0, "small_data"),
+    ([_bound_profile(6, {"A": 6, "B": 6, "C": 6})], [("dataset.tabular", DATA)], 0, "small_data"),       # wide, 6 rows
+    ([_bound_profile(24, {"a": 12, "b": 12})], [("dataset.tabular", DATA)], 24, None),
+    ([_bound_profile(55, {"a": 40, "b": 15})], [("dataset.tabular", DATA)], 55, None),
+    ([_bound_profile(30, {"a": 0, "b": 15, "c": 15})], [("dataset.tabular", DATA)], 0, "small_data"),   # an empty arm: blind
+    # the security recheck's probe: a paired k=3 design with one empty arm (n_min 0) whose other arms share few pairs looks the
+    # same in the profile, so an n_min of 0 always blinds (fail closed)
+    ([_bound_profile(25, {"A": 20, "B": 20, "C": 0}, n_min=0)], [("dataset.tabular", DATA)], 0, "small_data"),
+    ([_bound_profile(8)], [("dataset.tabular", DATA)], 0, "small_data"),                               # no arms: n_rows
+    ([_bound_profile(30, {"a": 15, "b": 15}), _bound_profile(20, sha=OTHER)],
+     [("dataset.tabular", DATA), ("table.parquet", OTHER)], 50, None),                                 # two matched: summed
+    ([_bound_profile(30, {"a": 15, "b": 15})], [("dataset.tabular", DATA), ("dataset.tabular", OTHER)], 0, "unprofiled_input"),
+    ([_bound_profile(30), _bound_profile(5000, sha=OTHER)], [("dataset.tabular", DATA)], 30, None),    # unmatched: ignored
+    ([_bound_profile(30)], [("result.json", DATA), ("profile.json", OTHER)], 0, "no_profiled_input"),
+    ([], [], 0, "no_profiled_input"),
+    ([{"not": "a profile"}, "[1,"], [("dataset.tabular", DATA)], 0, "unprofiled_input"),               # invalid: matches nothing
+    ([json.dumps(_bound_profile(24, {"a": 12, "b": 12})).encode()], [("dataset.tabular", DATA)], 24, None),   # profile bytes
+    ([_bound_profile(20, {"A": 12, "B": 12}, n_min=4)], [("dataset.tabular", DATA)], 0, "small_data"),       # paired: 4 pairs
+    ([_bound_profile(24, {"A": 12, "B": 12}, n_min=0)], [("dataset.tabular", DATA)], 0, "small_data"),       # paired: no pair
+    ([_bound_profile(24, {"A": 12, "B": 12}, n_min=12)], [("dataset.tabular", DATA)], 24, None),             # paired: 12 pairs
+    ([_one_sample(100, 4)], [("dataset.tabular", DATA)], 0, "small_data"),                                   # one-sample, 4/100
+    ([_one_sample(100, 60)], [("dataset.tabular", DATA)], 100, None),
+    ([_one_sample(100, 60, column="gone")], [("dataset.tabular", DATA)], 0, "small_data"),                   # outcome unprofiled
+    ([_one_sample(8, 50)], [("dataset.tabular", DATA)], 0, "small_data"),                                    # at most n_rows
+    ([_bound_profile(30, outcome=None)], [("dataset.tabular", DATA)], 30, None),                             # no outcome: n_rows
+])
+def test_unit_bound_is_pure(profiles, staged, expect, cause):
+    before = json.dumps([p if isinstance(p, dict) else str(p) for p in profiles], sort_keys=True)
+    assert unit_bound(profiles, staged) == expect == unit_bound(list(reversed(profiles)), list(reversed(staged)))
+    assert blind_cause(profiles, staged) == cause
+    assert json.dumps([p if isinstance(p, dict) else str(p) for p in profiles], sort_keys=True) == before       # nothing mutated
+    assert show_limits("cloud_ok", max_n=unit_bound(profiles, staged)).max_n is None
+
+
+# --- M4a Revision 17: the profile's min_expected_count -----------------------------------------------------------------------
+
+@pytest.mark.parametrize(("n_rows", "kept"), [(10, True), (8, False)])
+def test_redacted_profile_nulls_min_expected_count_below_small_cell_n(n_rows, kept):
+    p = _bound_profile(n_rows, {"a": n_rows // 2, "b": n_rows - n_rows // 2},
+                       outcome={"column": "score", "type": "count", "skew_severe": None, "min_expected_count": 1.5})
+    got = _p(p, "redacted")
+    assert got["outcome"]["min_expected_count"] == (1.5 if kept else None)
+    assert _p(p, "cloud_ok")["outcome"]["min_expected_count"] == 1.5
+    dp.validate_profile(got)

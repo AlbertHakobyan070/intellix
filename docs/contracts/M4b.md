@@ -398,7 +398,9 @@ class SandboxExecArgs(Frozen):          # extra="forbid"
 The journaled request stays M3b §6.3's `{"tool", "args", "call_id"}`. Everything the tool derives is a pure function of the
 attempt, the prepared kernel and the hooks, never in `CallSpec.request` (ADR-0008 §1.4): the session, `cell_id =
 ToolCall.call_key` (M4a-D19), the seed `step_seed(plan.pins.seed_root, step.id)`, the inputs, `mask_pii = data_policy !=
-"local_only"`, `show = show_limits(data_policy)` (M4a §6.1), and the clamped `t`.
+"local_only"`, `show = ToolCall.show` (Revision 26: the step attempt's limits, `show_limits(data_policy, max_n=unit_bound(...))`,
+M4a §6.1 Revision 17, which the runtime computes once and also passes to the egress filter; `run_cell` without them raises),
+and the clamped `t`.
 
 ### 5.2 Kernel acquisition, then the execute
 
@@ -2171,3 +2173,22 @@ aggregates to keys presidio masked alike, guessed a `ci_method` it never read, o
   degenerate_resamples`) is deferred: it needs the result schema's enum and the check's `NOT_ESTIMABLE` (B-69).
 - **Tests:** the new facts are pinned in `tests/test_cookbook_content.py`, the stated limit read from `FILTER_V1`.
 - **Deploy rule:** as Revision 24 (charter bytes enter every executor request): a drained stack only.
+
+**Revision 26 (2026-11-12, the lead, from M4a Revision 17: the security auditor's unit bound after B9 r3; L-99).** Cause: B9
+r3's model forged and offset `n` under `redacted` to pass the small-cell gate (M4b Revision 25 records it; the auditor ruled it a
+breach of D17). Amended in place, marked "Revision 26": **§5.2**'s `ExecuteRequest.show` is `ToolCall.show`, the step attempt's
+`ShowLimits` with its `max_n` (M4a §6.1, §7), never `show_limits(data_policy)`; the same limits reach the egress filter (M3b §6.1
+Revision 4). `tools.registry.ToolCall` gains `show: ShowLimits | None = None` (§4's seam), and `run_cell` raises
+`RuntimeError` without it. A profiler step stages its dataset with no profile bound, so under `redacted` its limits carry
+`max_n = 0`; its fixed cell calls no `show`, so nothing changes for it. **§5.5** (`replay --cells`): every execute sends the
+attempt's recorded limits; under `redacted` `max_n` is read from the attempt's recorded setup cell, and an attempt recorded
+before M4a Revision 17 is `unreplayable`. **Survey of the cookbooks under `redacted`** (the steps that grant `sandbox.exec*`
+and what they bind): `stats.hypothesis_test` `analyze` and `viz.chart` `plot` bind `profile.profile` of the staged dataset
+(their bound holds; a golden under 10 rows or arm runs blind); `stats.ab_test` `srm` and `analyze` bind the profile of
+`events`; `ml.tabular_classification` `split` and `features` bind the profile, while `baselines`, `tune` and `evaluate` stage
+the dataset (and `evaluate` also `holdout_keys`, a `table.parquet`) with no profile bound, so they run blind under `redacted`
+(`unprofiled_input`); `ts.forecast_univariate` has no profiler step, so `diagnostics`, `baselines`, `candidates` and `forecast`
+run blind (`unprofiled_input`); `math.derive_verify` `verify` and `stats.ab_test` `design` stage no dataset, so they run blind
+(`no_profiled_input`). These are findings for the cookbook owners (bind the profile, or add a profiler step), never a reason to
+weaken the rule. **Deploy rule:** `ExecuteRequest` bytes change: a drained stack only, in-flight runs restart as new runs, and
+the ds-py kernel image is rebuilt (`dsa_kernel/show.py` and the kernel agent's setup cell change).

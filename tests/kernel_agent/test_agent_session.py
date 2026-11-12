@@ -70,7 +70,7 @@ def test_the_setup_cell_is_returned_exactly_when_started_and_is_the_pure_functio
     first = env.run()
     second = env.run(cell_id="d" * 64)
     out_dir = f"/work/out/0123456789abcdef/{RUN}/analysis.fit/1/{'c' * 64}"
-    show = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}
+    show = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 1000}
     assert first["setup_code"] == setup_code(7, [("table", "d" * 64)], out_dir, show)
     assert second["started"] is False and second["setup_code"] is None
     assert env.world.events.count("setup_cell") == 1

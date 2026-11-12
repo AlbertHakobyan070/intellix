@@ -90,7 +90,7 @@ class AgentExecute:
     inputs: tuple[tuple[str, str], ...]
     out_root: str
     mask_pii: bool
-    show: Mapping[str, int]
+    show: Mapping[str, int | None]   # ShowLimits' four keys; setup_code validates them (M4a Revision 17)
     run_id: str
     step_id: str
     attempt: int

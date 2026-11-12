@@ -8,8 +8,9 @@ Contract:
 - `register(impl)` adds an implementation (twice raises ValueError); `implementation(tool)` finds it by TOOL_NAME. A declared tool
   with no implementation answers `not_implemented` until its milestone registers one.
 - M4b (docs/contracts/M4b.md section 4) adds the seam the sandbox tools use: `ToolImpl.hooks`, `.after` and `.prepare`, the
-  `Prepare` protocol, the extra `ToolCall` fields (`inputs`, `hooks`, `prepared`, `call_key`) and `ToolAttemptEnd`, which `after`
-  or `prepare` raises to end the attempt with a failure. The runtime (M4-5a) chains them; nothing here calls them.
+  `Prepare` protocol, the extra `ToolCall` fields (`inputs`, `hooks`, `prepared`, `call_key`, and `show`, the step attempt's
+  `ShowLimits` that the runtime computes once, M4a Revision 17) and `ToolAttemptEnd`, which `after` or `prepare` raises to end
+  the attempt with a failure. The runtime (M4-5a) chains them; nothing here calls them.
 - `check_call` is pure: it returns the declaration, the implementation and the validated arguments, or the first `Refusal`
   (section 5.3). The reach of `provider:<p>` is decided from the run's pinned engines snapshot (`engines.providers`), never a live
   registry (L-34): a provider that is absent there counts as cloud.
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from ds_agents.events.models import OutputEntry
     from ds_agents.plan.catalogue import Catalogue
     from ds_agents.plan.ir import DataPolicy, Json, Step
+    from ds_agents.sandboxd.contract import ShowLimits
 
 __all__ = ["DECLARED", "Prepare", "Reach", "Refusal", "ToolAttemptEnd", "ToolCall", "ToolDecl", "ToolImpl", "ToolOutput",
            "check_call", "declaration", "implementation", "policy_rows", "register"]
@@ -60,6 +62,7 @@ class ToolCall:
     hooks: CallHooks | None = None          # the object `ToolImpl.hooks` returned, so the thunk reads what its hooks learned
     prepared: Json | None = None            # what `prepare` returned
     call_key: str = ""                      # the tool's own durable call's key (ADR-0011), 64 hex
+    show: ShowLimits | None = None          # the step attempt's limits (M4a Revision 17); every execute sends exactly these
 
 
 @dataclass(frozen=True)

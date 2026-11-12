@@ -27,6 +27,9 @@ Contract:
   digest and never put in a verdict: a mismatch names the field, both sha256 digests, both sizes and the first differing offset.
   Revision 23: a call journaled `oom` or `lost` is `not_sent` too (re-running it would end the kernel the replay shares with
   live runs); `not_sent` is not a failure; a report passes when no call fails and at least one was compared equal.
+  M4a Revision 17: every execute sends the attempt's recorded show limits. Under `redacted` its `max_n` is read from the
+  attempt's first recorded setup cell (`set_limits(..., max_n=N)`); an attempt with none (recorded before Revision 17) has
+  every call `unreplayable`, never a guessed bound.
 """
 from __future__ import annotations
 
@@ -54,6 +57,7 @@ from ds_agents.sandboxd.contract import (
     KernelCreate,
     KernelState,
     SandboxClientError,
+    ShowLimits,
 )
 
 if TYPE_CHECKING:
@@ -291,6 +295,7 @@ CELL_TOOLS = ("sandbox.exec", "profiler.profile")
 FINAL = ("succeeded", "failed", "cancelled")
 _BAD = (LookupError, BlobCorrupt, ValueError, TypeError, RecursionError, OSError)    # a row that is not the shape 5.5 expects
 _OUT_DIR = re.compile(r"DSA_OUT = _DsaPath\('(/work/out/[^'\s]+)'\)")  # the setup cell's out_dir (kernel_agent/setup.py)
+_MAX_N = re.compile(r"^dsa_kernel\.show\.set_limits\(.*, max_n=(\d+)\)$", re.M)   # the setup cell's limits (M4a Revision 17)
 _META = ("SELECT j.call_key, j.name, e.inputs FROM core.journal j LEFT JOIN core.sandbox_executions e ON e.call_key = j.call_key "
          "WHERE j.run_id = %s AND j.name = ANY(%s)")
 _PASSING = ("ok", "not_sent")
@@ -507,6 +512,10 @@ async def _attempt(ctx: _Ctx, a: AttemptRow, items: Sequence[tuple[int, Any]], m
     plan = ctx.journal.plans.get(a.revision)
     policy = run.data_policy
     parsed = [await _parse(ctx.blobs, meta[row.call_key], seq, row) for seq, row in items]
+    show: ShowLimits | None = show_limits(policy, max_n=None) if policy != "redacted" else None
+    if show is None:
+        found = next((m for c in parsed if isinstance(c, _Cell) and (m := _MAX_N.search(c.response.setup_code or ""))), None)
+        show = show_limits(policy, max_n=int(found.group(1))) if found is not None else None
     out: list[CallVerdict | None] = [None] * len(items)
     sess: _Session | None = None
     restarted, interrupted, i = False, [], 0
@@ -541,13 +550,17 @@ async def _attempt(ctx: _Ctx, a: AttemptRow, items: Sequence[tuple[int, Any]], m
             sess.broken = seq
             i += 1
             continue
+        if show is None:
+            put("unreplayable", "no recorded setup cell of this attempt carries max_n (recorded before M4a Revision 17)")
+            i += 1
+            continue
         try:
             if plan is None:
                 raise LookupError(f"plan revision {a.revision}")
             request = ExecuteRequest(
                 session=f"{sess.run_id}:{step}:{n}", cell_id=hashlib.sha256(("replay:" + key).encode()).hexdigest(), code=p.code,
                 timeout_s=p.response.timeout_s_used, seed=step_seed(plan.pins.seed_root, step), inputs=p.inputs,
-                mask_pii=policy != "local_only", show=show_limits(policy), run_id=sess.run_id, step_id=step, attempt=n,
+                mask_pii=policy != "local_only", show=show, run_id=sess.run_id, step_id=step, attempt=n,
                 collect=tuple(CollectItem(path=c.path, max_bytes=COLLECT_ASK_BYTES) for c in p.response.collected))
         except _BAD as error:
             put("unreplayable", f"the cell cannot be sent ({type(error).__name__})")

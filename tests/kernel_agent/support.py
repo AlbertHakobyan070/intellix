@@ -192,7 +192,8 @@ def execute_body(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "session": f"{RUN}:analysis.fit:1", "cell_id": "c" * 64, "code": "print('hi')", "timeout_s": 30, "seed": 7,
         "inputs": [["table", "d" * 64]], "out_root": f"/work/out/0123456789abcdef/{RUN}/analysis.fit/1", "mask_pii": False,
-        "show": {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}, "run_id": RUN, "step_id": "analysis.fit", "attempt": 1,
+        "show": {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 1000}, "run_id": RUN, "step_id": "analysis.fit",
+        "attempt": 1,
         "image_digest": "sha256:" + "a" * 64, "session_idle_s": 900, "output_bytes": 65536, "image_bytes": 2_097_152,
         "result_bytes": 8_388_608, "timeout_grace_s": 30,
     }

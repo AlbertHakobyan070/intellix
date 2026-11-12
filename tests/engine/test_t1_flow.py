@@ -767,7 +767,11 @@ async def test_a_planted_pii_csv_is_profiled_before_any_exec_and_no_planted_valu
         for value in PLANTED:
             assert value not in text, (where, value)
         assert "egress_filter_missing" not in text and WITHHELD not in text and "malformed_blocks" not in text
-    assert {d["service"] for d in await s.events(run, "service.degraded")} <= {"gateway_cards", "publisher"}
+    degraded = await s.events(run, "service.degraded")
+    assert {d["service"] for d in degraded} <= {"gateway_cards", "publisher", "step_runtime"}
+    # M4a Revision 17: 7 rows per arm, so under redacted the analyze step runs blind, named once; never otherwise
+    blind = [(d["reason"], d.get("detail")) for d in degraded if d["service"] == "step_runtime"]
+    assert blind == ([("redacted_small_data", "small_data")] if policy == "redacted" else [])
 
 
 @pytest.mark.parametrize("policy", ["cloud_ok", "redacted"])

@@ -4,14 +4,16 @@ Contract:
 - ``setup_code(seed, inputs, out_dir, show)`` returns the source of the cell that the agent runs first in every new session,
   before the caller's cell. It is pure and uses the standard library only (a test enforces it), so the agent and sandboxd
   both import it: sandboxd recomputes it for an answer that says ``started`` and refuses a different one (M4a §3.4).
-- ``show`` is the mapping ``{"small_cell_n", "cell_chars", "max_rows"}`` (``ShowLimits.model_dump()``): this module cannot
-  import ``ds_agents`` models. ``inputs`` is a sequence of ``(name, sha256)``; ``out_dir`` is
+- ``show`` is the mapping ``{"small_cell_n", "cell_chars", "max_rows", "max_n"}`` (``ShowLimits.model_dump()``): this module
+  cannot import ``ds_agents`` models. ``max_n`` is a non-negative int, or None only when ``small_cell_n`` is 0 (M4a
+  Revision 17). ``inputs`` is a sequence of ``(name, sha256)``; ``out_dir`` is
   ``/work/out/<boot_id>/<run_id>/<step_id>/<attempt>/<cell_id>``. Anything else raises ``ValueError``.
 - The cell runs, in this order: (1) a ``sys.modules`` check, which raises ``KernelIsolationError`` for a module loaded from
   ``/work`` or ``/tmp``; (2) strips ``''``, ``/work`` and every entry under ``/work`` or ``/tmp`` from ``sys.path``;
   (3) imports ``dsa_kernel``, ``dsa_kernel.show`` and ``dsa_kernel.pii``; (4) ``os.chdir("/work")``; (5) sets ``DSA_SEED``,
   seeds ``random`` and NumPy's global generator and binds ``DSA_RNG``; (6) sets ``dsa_kernel.show``'s limits with
-  ``dsa_kernel.show.set_limits(small_cell_n=..., cell_chars=..., max_rows=...)``; (7) sets ``DSA_INPUTS`` and ``DSA_OUT``;
+  ``dsa_kernel.show.set_limits(small_cell_n=..., cell_chars=..., max_rows=..., max_n=...)``; (7) sets ``DSA_INPUTS`` and
+  ``DSA_OUT``;
   (8) makes ``out_dir`` exclusively, following no link: from a descriptor of ``/work``, each ``out_root`` component is made with
   ``os.mkdir(part, dir_fd=parent)`` (an existing one is kept) and opened with ``O_NOFOLLOW`` relative to its parent, then the
   last component is made with a bare ``os.mkdir`` that has no ``exist_ok``. Any ``OSError`` there is a ``KernelIsolationError``.
@@ -26,7 +28,7 @@ __all__ = ["setup_code"]
 _OUT_DIR = re.compile(r"^/work/((?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)+)([A-Za-z0-9_-]{1,64})$")
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")                      # the plan's NameStr
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_SHOW_KEYS = ("small_cell_n", "cell_chars", "max_rows")
+_SHOW_KEYS = ("small_cell_n", "cell_chars", "max_rows", "max_n")
 
 _TEMPLATE = '''\
 import os as _dsa_os
@@ -69,7 +71,7 @@ if _dsa_numpy is not None:
     _dsa_numpy.random.seed(DSA_SEED)
     DSA_RNG = _dsa_numpy.random.default_rng(DSA_SEED)
 
-dsa_kernel.show.set_limits(small_cell_n={small_cell_n}, cell_chars={cell_chars}, max_rows={max_rows})
+dsa_kernel.show.set_limits(small_cell_n={small_cell_n}, cell_chars={cell_chars}, max_rows={max_rows}, max_n={max_n})
 
 from pathlib import Path as _DsaPath
 
@@ -101,7 +103,7 @@ del _dsa_make_out_dir, _dsa_module, _dsa_vars, _dsa_file, _dsa_posixpath, _dsa_o
 '''
 
 
-def setup_code(seed: int, inputs: Sequence[tuple[str, str]], out_dir: str, show: Mapping[str, int]) -> str:
+def setup_code(seed: int, inputs: Sequence[tuple[str, str]], out_dir: str, show: Mapping[str, int | None]) -> str:
     """The setup cell's source for ``(seed, inputs, out_dir, show)``; see the module docstring. Pure and deterministic."""
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2**32 - 1:
         raise ValueError("seed must be an int in 0 .. 2**32 - 1")
@@ -109,8 +111,11 @@ def setup_code(seed: int, inputs: Sequence[tuple[str, str]], out_dir: str, show:
     if match is None or any(part in (".", "..") for part in out_dir.split("/")):
         raise ValueError(f"out_dir must be /work/<components>/<cell_id> with no '..': {out_dir!r}")
     parts = tuple(match.group(1).rstrip("/").split("/"))
-    if set(show) != set(_SHOW_KEYS) or any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in show.values()):
-        raise ValueError(f"show must map exactly {_SHOW_KEYS} to non-negative ints")
+    if set(show) != set(_SHOW_KEYS) or any(isinstance(v, bool) or not isinstance(v, int) or v < 0
+                                            for k, v in show.items() if not (k == "max_n" and v is None)):
+        raise ValueError(f"show must map exactly {_SHOW_KEYS} to non-negative ints (max_n may be None)")
+    if show["max_n"] is None and show["small_cell_n"] != 0:
+        raise ValueError("show's max_n is None only when small_cell_n is 0")
     pairs = []
     for name, sha in inputs:
         if not _NAME.fullmatch(name) or not _SHA256.fullmatch(sha):
@@ -121,4 +126,4 @@ def setup_code(seed: int, inputs: Sequence[tuple[str, str]], out_dir: str, show:
     mapping = "{" + "".join(f"{name!r}: _DsaPath({'/data/in/' + sha!r}), " for name, sha in pairs).rstrip(", ") + "}"
     return _TEMPLATE.format(
         seed=seed, small_cell_n=show["small_cell_n"], cell_chars=show["cell_chars"], max_rows=show["max_rows"],
-        inputs=mapping, out_dir=repr(out_dir), parts=repr(parts), leaf=repr(match.group(2)))
+        max_n=show["max_n"], inputs=mapping, out_dir=repr(out_dir), parts=repr(parts), leaf=repr(match.group(2)))

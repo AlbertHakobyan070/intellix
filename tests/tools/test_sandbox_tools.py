@@ -659,12 +659,71 @@ async def test_the_execute_request_is_a_pure_function_of_the_attempt(world):
     await go(world, rig)
     (req,) = world.sd.requests
     assert req["session"] == f"{RUN}:demo.work:1" and req["timeout_s"] == 77 and req["seed"] == step_seed(1, "demo.work")
-    assert req["mask_pii"] is True and req["show"] == {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}
+    # a step that stages no profiled input has no units known: max_n 0 under redacted (M4a Revision 17)
+    assert req["mask_pii"] is True and req["show"] == {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 0}
     assert req["run_id"] == RUN and req["step_id"] == "demo.work" and req["attempt"] == 1 and req["collect"] == []
     local = world.rig(tool_step(), data_policy="local_only")
     world.sd.stored.clear()
     await go(world, local)
     assert world.sd.requests[-1]["mask_pii"] is False and world.sd.requests[-1]["show"]["small_cell_n"] == 0
+    assert world.sd.requests[-1]["show"]["max_n"] is None
+
+
+def profile_of(sha: str, n_rows: int, counts: dict[str, int]) -> dict[str, Any]:
+    """A DataProfile of `sha` (M4b section 7) with an arm column of `counts`."""
+    return {"schema_v": 1, "input": "data", "sha256": sha, "media_type": "text/csv", "n_rows": n_rows,
+            "columns": [{"name": "arm", "dtype": "string", "role": "categorical", "n_non_null": n_rows, "n_null": 0,
+                         "n_unique": len(counts), "numeric": None, "pii": []}],
+            "outcome_blind": True, "outcome": None,
+            "arms": {"column": "arm", "k": len(counts), "counts": counts, "n_min": min(counts.values())},
+            "profiler": "dsa_kernel.profile 1.0.0", "image_digest": "sha256:" + "1" * 64}
+
+
+class Recording(DataPolicyFilter):
+    """The real filter, recording the limits the runtime hands it per source."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.shows: list[tuple[str, Any]] = []
+
+    def filter_text(self, text, *, data_policy, source, show=None):
+        self.shows.append((source, show))
+        return super().filter_text(text, data_policy=data_policy, source=source, show=show)
+
+
+async def profiled_rig(world, counts: dict[str, int], policy: str = "redacted"):
+    data = b"arm,y\n" + b"".join(f"{a},1\n".encode() for a, n in counts.items() for _ in range(n))
+    sha = hashlib.sha256(data).hexdigest()
+    prof = json.dumps(profile_of(sha, sum(counts.values()), counts)).encode()
+    prof_sha = hashlib.sha256(prof).hexdigest()
+    step = agent_step(inputs=(InputBinding(name="data", source="run.data"), InputBinding(name="profile", source="run.prof")))
+    inputs = (RunInput(name="data", kind="dataset.tabular", sha256=sha, alias=f"art://{PROJECT}/{RUN}/_run/data"),
+              RunInput(name="prof", kind="profile.json", sha256=prof_sha, alias=f"art://{PROJECT}/{RUN}/_run/prof"))
+    rig = world.rig(step, data_policy=policy, inputs=inputs)
+    rig.blobs.blobs.update({sha: data, prof_sha: prof})
+    return rig
+
+
+@pytest.mark.parametrize(("counts", "max_n"), [({"a": 5, "b": 5}, 0), ({"a": 12, "b": 12}, 24)])
+async def test_a_redacted_step_sends_its_profiles_unit_bound_and_the_filter_gets_the_same_limits(world, counts, max_n):
+    """M4a Revision 17: the runtime computes the limits once; the execute and the filter of its result carry the same ones."""
+    agg = {"title": "t", "values": {"total_a": 0}, "n": 15}
+    world.sd.executes = [{"outputs": [{"output_type": "display_data", "metadata": {}, "data": {st.AGG_MIME: agg}}]}]
+    rig = await profiled_rig(world, counts)
+    fake = Fake(act(("c1", SB, run_args())), write(), submit())
+    flt = Recording()
+    result = await go(world, rig, fake, egress_filter=flt)
+    assert result.status == "succeeded"
+    (req,) = world.sd.requests
+    assert req["show"] == {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": max_n}
+    shows = [show for source, show in flt.shows if source == SB]
+    assert shows and all(show is shows[0] for show in shows) and shows[0].model_dump() == req["show"]
+    assert {id(show) for _, show in flt.shows} == {id(shows[0])}                       # previews get the same object
+    body = shown(exec_results(fake)[0]["body"])
+    assert ('"total_a":0' in body) is (max_n == 24)                                       # blind: no aggregate reaches the model
+    await rig.flush(result)
+    degraded = [e for e in events_of(rig, "service.degraded") if e.get("service") == "step_runtime"]
+    assert degraded == ([{"service": "step_runtime", "reason": "redacted_small_data", "detail": "small_data"}] if max_n == 0 else [])
 
 
 async def test_cell_id_equals_the_tool_calls_call_key_not_the_kernel_calls(world):

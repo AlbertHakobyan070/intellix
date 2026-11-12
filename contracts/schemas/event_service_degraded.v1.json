@@ -1,6 +1,19 @@
 {
   "additionalProperties": false,
   "properties": {
+    "detail": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Detail"
+    },
     "reason": {
       "maxLength": 300,
       "title": "Reason",

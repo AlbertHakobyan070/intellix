@@ -451,7 +451,9 @@ class RuntimeDeps:
     ground: Callable[..., Awaitable[Json]] | None = None   # defaults to the engines' grounding
 
 class EgressFilter(Protocol):
-    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str) -> str: ...
+    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str, show: ShowLimits | None = None) -> str: ...
+    # Revision 4: `show` is the step attempt's ShowLimits (M4a §6.1, Revision 17); the runtime passes the same object it put in
+    # every ToolCall (and so every ExecuteRequest); under `redacted` a null `show` withholds every aggregate
 
 async def run_step(ctx: StepContext, deps: RuntimeDeps) -> StepResult: ...
 ```
@@ -1129,3 +1131,17 @@ and the step cap cannot be raised (V011 holds the steps at 0.85 x the T1 `llm_us
 messages and the previous reply's recorded usage. Unchanged: request bodies and their digests, `TURN_MAX_TOKENS`, `_tokens_used`,
 `context_used`, the stop rule, T0's estimate, the second call site (the grounding call). No deploy constraint: the estimate is not
 journaled.
+
+**Revision 4 (2026-11-12, the lead, from M4a Revision 17: the security auditor's unit bound after B9 r3; L-99).** Cause: under
+`redacted` the model forged and offset `n` to pass the small-cell gate, and statistics over fewer than 10 units reached a cloud
+prompt (M4a §13.8 item 8, reached without injection). Amended in place, marked "Revision 4": **§6.1**'s `EgressFilter.filter_text`
+gains `show: ShowLimits | None = None`. The runtime computes the step attempt's limits once (`show_limits(policy,
+max_n=unit_bound(profiles, staged))`, M4a §6.1) from its bound `profile.json` inputs and the `(kind, sha256)` of the inputs it
+stages, passes them as `show=` from `filtered()` and `peek_filtered()`, and puts the same object in every `ToolCall` (`show`, a
+field the M4b seam adds, M4b §4 Revision 26). **§6.2:** `build_contract(..., blind: bool = False)` stays pure; a blind step's
+contract message carries one fixed `# Data policy` paragraph (`runtime.BLIND_TEXT`), and the attempt records one
+`service.degraded {service: "step_runtime", reason: "redacted_small_data", detail}` in the finish transaction (M4a §6.3). Only a
+step granted `sandbox.exec*` (M3b-D11's predicate) is ever blind. Unchanged: `PROTOCOL_TEXT`, `NATIVE_PROTOCOL_TEXT`, the tool
+journal body, call keys, `local_only`, every source other than `sandbox.exec` (they ignore `show`). **Deploy rule:** executor
+contract messages change bytes for a blind step, so a drained stack only; a run with an open executor attempt restarts as a new
+run, never re-driven.

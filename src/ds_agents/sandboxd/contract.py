@@ -109,6 +109,13 @@ class ShowLimits(Frozen):                        # M4b fills it with show_limits
     small_cell_n: NonNegInt
     cell_chars: PosInt
     max_rows: PosInt
+    max_n: NonNegInt | None                      # the step's unit bound (M4a Revision 17); null only when small_cell_n is 0
+
+    @model_validator(mode="after")
+    def _bounded_when_small_cells_count(self) -> ShowLimits:
+        if self.max_n is None and self.small_cell_n > 0:
+            raise ValueError("max_n is null only when small_cell_n is 0")
+        return self
 
 
 class CollectItem(Frozen):

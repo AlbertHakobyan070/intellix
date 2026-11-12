@@ -26,7 +26,7 @@ OUT_ROOT = f"/work/out/0123456789abcdef/{RUN}/analysis.fit/1"
 CELL = "c" * 64
 OUT_DIR = f"{OUT_ROOT}/{CELL}"
 PARTS = ("out", "0123456789abcdef", RUN, "analysis.fit", "1")
-SHOW = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}
+SHOW = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 1000}
 SHA = "d" * 64
 INPUTS = [("table", SHA), ("other", "e" * 64)]
 
@@ -64,6 +64,11 @@ def test_the_text_imports_the_standard_library_dsa_kernel_and_numpy_only():
 def test_it_is_pure_and_deterministic():
     assert code() == code() and isinstance(code(), str)
     assert code(seed=8) != code() and code(inputs=[]) != code() and code(show={**SHOW, "max_rows": 7}) != code()
+    assert code(show={**SHOW, "max_n": 0}) != code()                                   # the unit bound is in the text (Revision 17)
+    assert "set_limits(small_cell_n=10, cell_chars=64, max_rows=50, max_n=1000)" in code()
+    cloud = code(show={**SHOW, "small_cell_n": 0, "max_n": None})
+    assert "set_limits(small_cell_n=0, cell_chars=64, max_rows=50, max_n=None)" in cloud
+    compile(cloud, "<setup>", "exec")
     assert code(out_dir=OUT_ROOT + "/" + "f" * 64) != code()
     assert code(inputs=tuple(tuple(i) for i in INPUTS)) == code()                      # a list or a tuple of pairs: the same text
     compile(code(), "<setup>", "exec")
@@ -76,6 +81,8 @@ def test_it_is_pure_and_deterministic():
     {"out_dir": "/work/out/./x/y"}, {"out_dir": f"/work/out/{RUN}/"}, {"out_dir": "/work/out/a b/c"}, {"out_dir": "/work/out/a/C!"},
     {"show": {"small_cell_n": 1, "cell_chars": 2}}, {"show": {**SHOW, "extra": 1}}, {"show": {**SHOW, "max_rows": -1}},
     {"show": {**SHOW, "max_rows": "50"}},
+    {"show": {k: v for k, v in SHOW.items() if k != "max_n"}}, {"show": {**SHOW, "max_n": None}}, {"show": {**SHOW, "max_n": -1}},
+    {"show": {**SHOW, "max_n": "50"}}, {"show": {**SHOW, "max_n": True}},
     {"inputs": [("Table", SHA)]}, {"inputs": [("t", "ABC")]}, {"inputs": [("t", SHA), ("t", SHA)]},
 ])
 def test_it_refuses_what_it_could_not_embed_safely(change):
@@ -207,7 +214,7 @@ def test_the_cell_does_its_steps_and_leaves_its_results(monkeypatch):
     assert ns["DSA_RNG"].random() == numpy.random.default_rng(7).random()               # DSA_RNG = default_rng(DSA_SEED)
     assert random.random() == random.Random(7).random()                                 # random was seeded
     assert numpy.random.random() == numpy.random.RandomState(7).random_sample()         # and NumPy's global generator
-    assert limits == [{"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}]
+    assert limits == [{"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 1000}]
     assert ns["DSA_INPUTS"] == {"table": Path(f"/data/in/{SHA}"), "other": Path("/data/in/" + "e" * 64)}
     assert list(ns["DSA_INPUTS"]) == ["table", "other"] and ns["DSA_OUT"] == Path(OUT_DIR)
     assert not [name for name in ns if name.startswith("_dsa") or name.startswith("_Dsa")]    # no scaffolding is left behind

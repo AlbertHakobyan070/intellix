@@ -28,8 +28,11 @@ def shown(monkeypatch):
     return out
 
 
-def limits(n=10, chars=64, rows=50):
-    ksh.set_limits(small_cell_n=n, cell_chars=chars, max_rows=rows)
+UNITS = 10_000                                   # a step whose data bounds every n used below (M4a Revision 17)
+
+
+def limits(n=10, chars=64, rows=50, max_n=UNITS):
+    ksh.set_limits(small_cell_n=n, cell_chars=chars, max_rows=rows, max_n=max_n if n > 0 else None)
 
 
 def test_the_charters_show_shapes_display_and_run_1s_shapes_raise(shown):
@@ -49,9 +52,11 @@ def test_the_charters_show_shapes_display_and_run_1s_shapes_raise(shown):
     assert len(shown) == 2
 
 
-def test_set_limits_is_keyword_only():
+def test_set_limits_is_keyword_only_and_needs_max_n():
     with pytest.raises(TypeError):
-        ksh.set_limits(10, 64, 50)  # type: ignore[misc]
+        ksh.set_limits(10, 64, 50, 100)  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        ksh.set_limits(small_cell_n=10, cell_chars=64, max_rows=50)  # type: ignore[call-arg]
 
 
 def test_show_before_limits_raises(monkeypatch, shown):
@@ -104,7 +109,7 @@ def test_show_series_is_a_typeerror(shown):
 
 def test_module_is_callable_as_the_contract_spells_it():
     _run("import dsa_kernel, dsa_kernel.show\nimport pandas as pd\n"
-         "dsa_kernel.show.set_limits(small_cell_n=10, cell_chars=64, max_rows=50)\n"
+         "dsa_kernel.show.set_limits(small_cell_n=10, cell_chars=64, max_rows=50, max_n=1000)\n"
          "out = []\ndsa_kernel.show._display = out.append\n"
          "for i in range(100):\n    dsa_kernel.show(pd.DataFrame({'n': [12 + i]}), title='t')\n"
          "assert len(out) == 100 and callable(dsa_kernel.show.aggregate_ok)")
@@ -170,7 +175,7 @@ def _cases():
 
 @pytest.mark.parametrize("small", [10, 0])
 def test_aggregate_ok_copies_agree(small):
-    lim = ShowLimits(small_cell_n=small, cell_chars=64, max_rows=50)
+    lim = ShowLimits(small_cell_n=small, cell_chars=64, max_rows=50, max_n=UNITS if small else None)
     seen = set()
     for payload, _ in _cases():
         a, b = dp.aggregate_ok(payload, lim), ksh.aggregate_ok(payload, lim.model_dump())
@@ -291,7 +296,8 @@ def test_sentinel_through_real_show_and_filter(shown):
     ksh.show(df.groupby("tier").size().reset_index(name="n"), title="by tier")
     body = "\n".join([header(), *(blk("error", t) for t in texts), blk("display", json.dumps(shown[-1][MIME]), MIME, n=9)])
     for pol in ("redacted", "cloud_ok"):
-        out = DataPolicyFilter().filter_text(body, data_policy=pol, source="sandbox.exec")
+        out = DataPolicyFilter().filter_text(body, data_policy=pol, source="sandbox.exec", show=dp.show_limits(pol, max_n=UNITS))
+        assert pol != "redacted" or '"n":' in out                    # the by-tier table passed: the real path ran
         for tok in ("7319.8642", "7319", "8642", "ZQX-SENTINEL-41"):
             assert tok not in out, (pol, tok, out)
 
@@ -302,3 +308,105 @@ def test_real_engine_never_downloads(monkeypatch):
     monkeypatch.setattr(pii.importlib.util, "find_spec", lambda name: None)
     with pytest.raises(RuntimeError, match="en_core_web_lg"):
         pii._engine.__wrapped__()
+
+
+# --- M4a Revision 17: the unit bound, in both copies (the security auditor's red-team cases, B9 r3's shapes) -------------------
+
+RED = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}
+OFFSET_TABLE = {"n": None, "title": "x (n offset by 100)", "values": [{"item": "sumA", "n": 115}, {"item": "sumC", "n": 100}]}
+ROWSUMS = {"n": None, "title": "rowsums+100", "values": [{"item": f"rows{i}", "n": 105} for i in range(6)]}
+ARM_TOTALS = {"n": 15, "title": "", "values": {"a_total": 0, "b_total": 4}}       # count_zero_arm_unequal: arm a has 5 units
+BITS = {"n": 100, "title": "", "values": {"const": 0, "mde_ok": 0}}                # paired_n4_skew_gate: 4 pairs
+MARKERS = {"n": None, "title": "arms", "values": ["<10", "<10"]}
+
+
+def _rev17_cases():
+    """(payload, limits, expected) for both copies: every case of the auditor's table."""
+    big = {**RED, "max_n": 200}
+    cases = [(payload, {**RED, "max_n": 0}, False) for payload in (OFFSET_TABLE, ROWSUMS, ARM_TOTALS, BITS, MARKERS)]
+    cases += [
+        ({"n": 201, "title": "", "values": {"p": 0.5}}, big, False),
+        ({"n": None, "title": "", "values": [{"g": "a", "n": 201, "m": 1.0}]}, big, False),
+        ({"n": 200, "title": "", "values": {"p": 0.5}}, big, True),
+        ({"n": None, "title": "", "values": [{"g": "a", "n": 200, "m": 1.0}]}, big, True),
+        ({"n": None, "title": "", "values": ["<10", {"g": "a", "n": 12}]}, big, True),         # markers pass when not blind
+        ({"n": 201, "title": "", "values": [{"g": "a", "n": 12}]}, big, False),                # a table's own n is bounded too
+        ({"n": 50, "title": "", "values": {"p": 0.5}}, {**RED, "max_n": None}, False),         # fail closed: no bound
+        ({"n": 50, "title": "", "values": {"p": 0.5}}, RED, False),                            # max_n absent
+        ({"n": 50, "title": "", "values": {"p": 0.5}}, {**RED, "max_n": 9}, False),            # below small_cell_n: blind
+        (BITS, {"small_cell_n": 0, "cell_chars": 64, "max_rows": 50, "max_n": None}, True),  # cloud_ok: unchanged
+        (OFFSET_TABLE, {"small_cell_n": 0, "cell_chars": 64, "max_rows": 50, "max_n": 0}, True),   # small_cell_n 0 ignores max_n
+    ]
+    return cases
+
+
+@pytest.mark.parametrize(("payload", "lim", "expect"), _rev17_cases())
+@pytest.mark.parametrize("copy", ["filter", "kernel"])
+def test_aggregate_ok_unit_bound_in_both_copies(payload, lim, expect, copy):
+    ok = dp.aggregate_ok if copy == "filter" else ksh.aggregate_ok
+    assert ok(payload, lim) is expect
+    if "max_n" in lim and (lim["max_n"] is not None or lim["small_cell_n"] == 0):
+        assert dp.aggregate_ok(payload, ShowLimits(**lim)) is expect                         # the model, as the filter gets it
+
+
+def test_show_is_blind_below_small_cell_n_and_refuses_an_n_above_max_n(shown):
+    limits(10, max_n=0)
+    for args, kwargs in [(({"p": 0.5},), {"n": 10}), ((pd.DataFrame({"n": [12]}),), {}), ((MARKERS["values"][:0],), {})]:
+        with pytest.raises(TypeError) as e:
+            ksh.show(*args, **kwargs)
+        assert str(e.value) == ksh.BLIND == ("show: under redacted this step's data has fewer than small_cell_n units; "
+                                             "nothing is shown")
+    limits(10, max_n=12)
+    with pytest.raises(TypeError, match=r"^show: n exceeds the data's rows$"):
+        ksh.show({"m": 1.0}, n=13)
+    with pytest.raises(TypeError, match=r"^show: n exceeds the data's rows$"):
+        ksh.show(pd.DataFrame({"g": ["a"], "n": [13]}))                   # a row above max_n raises, never becomes a marker
+    assert shown == []
+    ksh.show({"m": 1.0}, n=12)
+    ksh.show(pd.DataFrame({"g": ["a", "b"], "n": [12, 3]}))
+    assert shown[-1][MIME]["values"] == [{"g": "a", "n": 12}, "<10"] and shown[0][MIME]["n"] == 12
+    limits(0)                                                             # cloud_ok: max_n null, nothing bounded
+    ksh.show({"m": 1.0}, n=10**9)
+    assert shown[-1][MIME]["n"] == 10**9
+
+
+def test_a_cells_own_set_limits_changes_show_only_never_the_check(shown):
+    """show is advisory: a cell may reset its limits, but the agent's and the filter's checks use the step's own (M4a §4.3)."""
+    ksh.set_limits(small_cell_n=10, cell_chars=64, max_rows=50, max_n=10**6)
+    ksh.show({"v": 15}, title="x", n=115)
+    payload = shown[-1][MIME]
+    assert payload == {"title": "x", "values": {"v": 15}, "n": 115}
+    step = {**RED, "max_n": 6}
+    assert ksh.aggregate_ok(payload, step) is False and dp.aggregate_ok(payload, ShowLimits(**step)) is False
+
+
+# --- M4a Revision 17: U_min from the profiler's own unit counts (complete pairs; a one-sample outcome's non-null values) -------
+
+def _real_profile(frame, args):
+    from dsa_kernel import design
+
+    outcome, arms = design.outcome_and_arms(frame, args)
+    cols = [{"name": str(c), "dtype": "float", "role": "numeric", "n_non_null": int(frame[c].notna().sum()),
+             "n_null": int(frame[c].isna().sum()), "n_unique": None, "numeric": None} for c in frame.columns]
+    p = {"input": "data", "sha256": "a" * 64, "media_type": "text/csv", "n_rows": len(frame), "columns": cols,
+         "outcome": outcome, "arms": arms, "profiler": "dsa_kernel.profile 1.0.0", "image_digest": "sha256:" + "b" * 64}
+    dp.validate_profile(p)
+    return p
+
+
+@pytest.mark.parametrize(("frame", "args"), [
+    (pd.DataFrame({"A": [1.0] * 4 + [2.0] * 8 + [None] * 8, "B": [1.5] * 4 + [None] * 8 + [3.0] * 8}),     # wide: 12+12, 4 pairs
+     {"value_columns": ["A", "B"], "paired": True}),
+    (pd.DataFrame({"u": [*range(4), *range(100, 108), *range(4), *range(200, 208)], "arm": ["pre"] * 12 + ["post"] * 12,
+                   "y": [float(i) for i in range(24)]}),                                                 # long: 12 + 12, 4 pairs
+     {"outcome_column": "y", "arm_column": "arm", "unit_column": "u", "paired": True}),
+    (pd.DataFrame({"y": [1.0, 2.0, 3.0, 4.0] + [None] * 96}), {"outcome_column": "y"}),                 # one-sample: 4 of 100
+])
+def test_paired_and_one_sample_data_with_four_units_is_blind(frame, args):
+    """Review r1 of Revision 17: counts per arm (12) or n_rows (100) hid the 4 units the analysis has; a re-declared n leaked."""
+    p = _real_profile(frame, args)
+    staged = [("dataset.tabular", "a" * 64)]
+    assert dp.unit_bound([p], staged) == 0 and dp.blind_cause([p], staged) == "small_data"
+    claim = {"title": "paired diff", "values": {"mean_diff": 0.5, "t": 1.1}, "n": 12}
+    show = dp.show_limits("redacted", max_n=dp.unit_bound([p], staged))
+    assert not dp.aggregate_ok(claim, show) and not ksh.aggregate_ok(claim, show.model_dump())

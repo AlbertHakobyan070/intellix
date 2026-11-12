@@ -26,7 +26,7 @@ import pytest
 
 from ds_agents.kernel_agent.hardening import HostOps
 from ds_agents.kernel_agent.session import Config, SessionManager
-from tests.kernel_agent.support import execute_request
+from tests.kernel_agent.support import execute_request, real_masking
 
 pytestmark = pytest.mark.kernel
 IMAGE_SRC = str(Path(__file__).resolve().parents[2] / "images" / "ds-py")
@@ -308,3 +308,17 @@ def test_the_real_manager_builds_the_argv_in_code_and_never_looks_a_kernelspec_u
     cmd, _ = manager.pre_start_kernel(env=dict(ENV), cwd="/")              # builds the command, starts no process
     assert cmd[0] == sys.executable and cmd[1:-1] == ARGV_LITERAL[1:-1] and cmd[-2] == "-f" and cmd[-1].endswith(".json")
     manager.cleanup_connection_file()
+
+
+def test_a_cell_that_resets_its_own_show_limits_still_has_its_bundle_withheld(monkeypatch):
+    """M4a Revision 17: the agent checks every bundle against the request's show (max_n 6), never the kernel's own limits."""
+    mgr = SessionManager(config=Config(default_grace_s=10), ops=DescendantOps(), environ=ENV, masking_loader=real_masking(monkeypatch))
+    agg = "application/vnd.dsa.aggregate+json"
+    try:
+        res = run(mgr, "import dsa_kernel.show\ndsa_kernel.show.set_limits(small_cell_n=10, cell_chars=64, max_rows=50, max_n=10**6)\n"
+                       "dsa_kernel.show({'v': 15}, title='x', n=115)", mask_pii=True,
+                  show={"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 6})
+        shown = [o["data"][agg] for o in res["outputs"] if agg in o.get("data", {})]
+        assert res["status"] == "ok" and shown == [{"withheld": "aggregate_shape"}]
+    finally:
+        mgr.close()

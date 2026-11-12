@@ -46,6 +46,7 @@ DATA = "d" * 64
 DIGEST = "sha256:" + "a" * 64
 INPUTS = (("data", DATA),)
 LIVE_SESSION = f"{RUN}:{SID}:1"
+REDACTED_MAX_N = 37                                    # the step's unit bound a redacted recording carries (M4a Revision 17)
 
 
 class FakeSandboxd:
@@ -138,7 +139,7 @@ async def record(rig, cells, *, crash_before=(), no_response=(), refused=(), pol
     live.profile, live.image_digest = "small", DIGEST
     blobs = MemoryBlobs()
     calls, meta, keys = {}, {}, {}
-    show = show_limits(policy)
+    show = show_limits(policy, max_n=REDACTED_MAX_N)
     seed = step_seed(rig.plan.pins.seed_root, SID)
     for i, (code, paths) in enumerate(cells):
         seq = i + 1
@@ -499,6 +500,29 @@ async def test_a_replay_is_read_only_on_the_run_and_issues_no_egress_call(make):
     assert (dict(rec.journal.calls), dict(rec.blobs.blobs), rec.journal.outbox, rec.journal.run) == before
     assert {e[0] for e in fake.log} == {"create", "stage", "execute"}              # no egress grant, no delete, nothing else
     assert all(r.mask_pii is False and r.show.small_cell_n == 0 for r in fake.requests)    # the run's own data_policy
+
+
+async def test_a_redacted_replay_sends_the_unit_bound_its_recorded_setup_cell_carries(make):  # noqa: F811
+    """M4a Revision 17: the replay's limits are the attempt's own, read from its recorded setup cell; never a guessed bound."""
+    rec = await record(make(), CELLS, policy="redacted")
+    fake = FakeSandboxd("boot-replay")
+    report = await cells_replay(rec, fake)
+    assert report.ok and verdicts(report) == ["ok"] * 4
+    assert {r.show.max_n for r in fake.requests} == {REDACTED_MAX_N} and all(r.show.small_cell_n == 10 for r in fake.requests)
+
+
+async def test_a_redacted_attempt_recorded_before_the_unit_bound_is_unreplayable(make):  # noqa: F811
+    rec = await record(make(), CELLS, policy="redacted")
+    for key, row in list(rec.journal.calls.items()):                     # strip max_n from the recorded setup cell
+        body = json.loads(rec.blobs.blobs[row.response_sha256]) if row.response_sha256 else None
+        setup = body and body["data"]["response"]["setup_code"]
+        if setup:
+            body["data"]["response"]["setup_code"] = setup.replace(f", max_n={REDACTED_MAX_N})", ")")
+            rec.journal.calls[key] = replace(row, response_sha256=await rec.blobs.put_bytes(jcs(body)))
+    fake = FakeSandboxd("boot-replay")
+    report = await cells_replay(rec, fake)
+    assert not report.ok and verdicts(report) == ["unreplayable"] * 4 and fake.requests == []
+    assert "max_n" in report.attempts[0].calls[0].detail
 
 
 async def test_load_cell_meta_reads_only(make):  # noqa: F811

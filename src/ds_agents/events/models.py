@@ -195,6 +195,7 @@ class RunPlanned(Frozen):            # run.planned
 class ServiceDegraded(Frozen):       # service.degraded (a run event)
     service: NameStr                 # "noetrix" in M2b
     reason: Annotated[str, Field(max_length=300)]
+    detail: NameStr | None = None    # why, for a reason that has several causes (M4a Revision 17: redacted_small_data)
 
 
 class ServiceRecovered(Frozen):      # service.recovered (a run event; M4a §2: a model for M1's kind, no M4 package emits it)

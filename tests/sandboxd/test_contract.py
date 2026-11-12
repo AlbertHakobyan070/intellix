@@ -105,8 +105,19 @@ RUN = "run_01JC000000000000000000000G"
 
 def request(**change: Any) -> dict[str, Any]:
     return {"session": f"{RUN}:analysis.fit:1", "cell_id": "a" * 64, "code": "1 + 1", "timeout_s": 60, "seed": 7,
-            "mask_pii": True, "show": {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}, "run_id": RUN,
+            "mask_pii": True, "show": {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 1000}, "run_id": RUN,
             "step_id": "analysis.fit", "attempt": 1, **change}
+
+
+def test_show_limits_carry_a_unit_bound_that_is_null_only_without_small_cells():
+    """M4a Revision 17: max_n is required, and null only when small_cell_n is 0 (cloud_ok, local_only)."""
+    base = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}
+    assert c.ShowLimits(**base, max_n=0).max_n == 0 and c.ShowLimits(**{**base, "small_cell_n": 0}, max_n=None).max_n is None
+    for bad in ({**base, "max_n": None}, base, {**base, "max_n": -1}):
+        with pytest.raises(ValidationError):
+            c.ShowLimits.model_validate(bad)
+    with pytest.raises(ValidationError):
+        c.ExecuteRequest.model_validate(request(show={**base, "max_n": None}))
 
 
 def test_execute_request_refuses_a_17th_collect_item_and_takes_16():

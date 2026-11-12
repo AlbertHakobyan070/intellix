@@ -24,7 +24,7 @@ def client_for(handler) -> SandboxClient:
 
 def request() -> c.ExecuteRequest:
     return c.ExecuteRequest(session=SESSION, cell_id="a" * 64, code="1", timeout_s=5, seed=1, mask_pii=False,
-                            show=c.ShowLimits(small_cell_n=10, cell_chars=100, max_rows=5), run_id=RUN, step_id="s.a", attempt=1)
+                            show=c.ShowLimits(small_cell_n=10, cell_chars=100, max_rows=5, max_n=100), run_id=RUN, step_id="s.a", attempt=1)
 
 
 async def test_it_sends_the_bearer_token_and_returns_a_checked_execute_response():

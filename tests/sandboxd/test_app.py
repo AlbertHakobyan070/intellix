@@ -33,7 +33,7 @@ OLD_ID = "sha256:" + "cd" * 32
 TOKEN = "tok-sentinel-0f2c9a7b"
 RUN = "run_01JG0000000000000000000001"
 GIB = 2**30
-SHOW = c.ShowLimits(small_cell_n=10, cell_chars=2000, max_rows=20)
+SHOW = c.ShowLimits(small_cell_n=10, cell_chars=2000, max_rows=20, max_n=1000)
 GOLDEN = Path(__file__).resolve().parents[2] / "contracts" / "golden"
 
 

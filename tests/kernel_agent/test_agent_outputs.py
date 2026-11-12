@@ -11,7 +11,7 @@ from ds_agents.kernel_agent.outputs import OutputBuilder
 from tests.kernel_agent.support import EMAIL, real_masking
 
 CELL = "c" * 64
-SHOW = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50}
+SHOW = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 1000}
 AGG = "application/vnd.dsa.aggregate+json"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -134,6 +134,19 @@ def test_a_hand_built_aggregate_of_raw_records_is_withheld(tmp_path):
     raw = {"title": "t", "values": [{"name": "Jane", "salary": 84500}], "n": 1}
     outs = run(builder(tmp_path, mask=True), display(**{AGG: raw}), display(**{AGG: "not a mapping"}))
     assert outs[0]["data"][AGG] == {"withheld": "aggregate_shape"} == outs[1]["data"][AGG]
+
+
+def test_the_request_unit_bound_withholds_a_hand_built_bundle_whatever_the_cell_set(tmp_path):
+    """M4a Revision 17: the agent checks against the request's limits (req.show), not the kernel's; B9 r3's offset n."""
+    step = {"small_cell_n": 10, "cell_chars": 64, "max_rows": 50, "max_n": 6}
+    forged = {"title": "x", "values": {"v": 15}, "n": 115}
+    b = OutputBuilder(cell_id=CELL, out_dir=tmp_path, output_bytes=1000, image_bytes=1000, result_bytes=100_000,
+                      masking=(*LOADED, step))
+    outs = run(b, display(**{AGG: forged}), display(**{AGG: {"title": "m", "values": ["<10"], "n": None}}))
+    assert outs[0]["data"][AGG] == {"withheld": "aggregate_shape"} == outs[1]["data"][AGG]
+    assert "115" not in json.dumps(outs)
+    within = run(builder(tmp_path / "w", mask=True), display(**{AGG: forged}))                 # the same bundle, max_n 1000
+    assert within[0]["data"][AGG] == forged
 
 
 def test_a_passing_aggregate_has_flagged_strings_replaced(tmp_path):

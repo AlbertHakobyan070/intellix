@@ -30,6 +30,18 @@
           "title": "Cell Chars",
           "type": "integer"
         },
+        "max_n": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max N"
+        },
         "max_rows": {
           "minimum": 1,
           "title": "Max Rows",
@@ -44,7 +56,8 @@
       "required": [
         "small_cell_n",
         "cell_chars",
-        "max_rows"
+        "max_rows",
+        "max_n"
       ],
       "title": "ShowLimits",
       "type": "object"

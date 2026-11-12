@@ -137,7 +137,7 @@ class Passthrough:
     def __init__(self) -> None:
         self.seen: list[tuple[str, str]] = []
 
-    def filter_text(self, text: str, *, data_policy: str, source: str) -> str:
+    def filter_text(self, text: str, *, data_policy: str, source: str, show=None) -> str:
         self.seen.append((source, data_policy))
         return text
 
@@ -1384,7 +1384,7 @@ async def test_the_error_text_of_a_data_derived_tool_is_withheld_without_a_filte
     assert [d for d in rig.kinds("service.degraded") if d["reason"] == "egress_filter_missing"]
 
     class Mask:
-        def filter_text(self, text, *, data_policy, source):
+        def filter_text(self, text, *, data_policy, source, show=None):
             return "[FILTERED]"
 
     rig2 = make(mk_step(tools=LOOKUP_GRANTS))

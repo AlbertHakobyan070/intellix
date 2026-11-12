@@ -24,6 +24,8 @@ Contract:
   missing) is `data = {"refused": "input_missing"}` for both tools, and `after_exec` ends the attempt `error` (the kernel's
   own 404 stays `not_found`). A non-200 answer to the execute releases the reservation; it is committed `estimated` only for
   a lost answer or a 200 that failed the model check (`SandboxProtocolError.status`, Revision 11).
+- `ExecuteRequest.show` is `ToolCall.show`, the limits the runtime computed once for the step attempt from its bound profiles
+  (M4a Revision 17), the same object it passes to the egress filter; `run_cell` without them raises `RuntimeError`.
 - The model sees `sandbox_error <code>` for every refusal (the client's own `str()`), the blocks of section 5.2 for a cell.
 - No secret is read except `DSA_SANDBOXD_TOKEN`, once, to build the lazy client; it is never logged or put in an error.
 """
@@ -46,7 +48,7 @@ from ds_agents.events.append import append_event
 from ds_agents.events.models import OutputEntry
 from ds_agents.plan.canonical import jcs, step_seed
 from ds_agents.plan.ir import ArtifactKind, Frozen, Json, NameStr
-from ds_agents.policy.data_policy import AGG_MIME, show_limits
+from ds_agents.policy.data_policy import AGG_MIME
 from ds_agents.sandboxd.client import SandboxClient
 from ds_agents.sandboxd.contract import (
     PROFILES,
@@ -661,6 +663,8 @@ async def run_cell(call: tools.ToolCall, *, code: str, collect: Sequence[Collect
     hooks = call.hooks
     if not isinstance(hooks, _ExecHooks):
         raise RuntimeError("run_cell needs the hooks of exec_hooks")
+    if call.show is None:
+        raise RuntimeError("run_cell needs the step attempt's show limits (the runtime sets ToolCall.show)")
     ctx, client = call.ctx, _client()
     kernel_id = str(call.prepared["kernel"]["kernel_id"])                     # type: ignore[index]
     policy = ctx.run.data_policy
@@ -682,7 +686,7 @@ async def run_cell(call: tools.ToolCall, *, code: str, collect: Sequence[Collect
         hooks.input_bytes = sum(int(item["size_bytes"]) for item in staged)
         request = ExecuteRequest(
             session=f"{ctx.run.run_id}:{ctx.step.id}:{ctx.attempt}", cell_id=call.call_key, code=code, timeout_s=hooks.t,
-            seed=seed, inputs=call.inputs, mask_pii=policy != "local_only", show=show_limits(policy),  # type: ignore[arg-type]
+            seed=seed, inputs=call.inputs, mask_pii=policy != "local_only", show=call.show,  # type: ignore[arg-type]
             run_id=ctx.run.run_id, step_id=ctx.step.id, attempt=ctx.attempt,
             collect=tuple(CollectItem(path=c.path, max_bytes=COLLECT_ASK_BYTES) for c in collect))
         hooks.execute_sent = True

@@ -427,7 +427,7 @@ class Marking:
     def __init__(self) -> None:
         self.texts: list[tuple[str, str]] = []
 
-    def filter_text(self, text: str, *, data_policy: str, source: str) -> str:
+    def filter_text(self, text: str, *, data_policy: str, source: str, show=None) -> str:
         self.texts.append((source, text))
         return "F:" + text
 
@@ -508,7 +508,7 @@ def preview_json(message: str) -> dict:
 
 
 class Same:
-    def filter_text(self, text: str, *, data_policy: str, source: str) -> str:
+    def filter_text(self, text: str, *, data_policy: str, source: str, show=None) -> str:
         return text
 
 
@@ -613,7 +613,7 @@ async def test_the_byte_window_of_a_non_profile_input_never_splits_a_character_a
 
 
 class Missing:
-    def filter_text(self, text: str, *, data_policy: str, source: str) -> str:
+    def filter_text(self, text: str, *, data_policy: str, source: str, show=None) -> str:
         return "[withheld: egress_rule_missing:dataset.tabular]"
 
 
@@ -916,3 +916,72 @@ def test_the_noetrix_client_refuses_a_training_provider_under_redacted(test_conf
     assert e.value.kind == "config" and "trains on prompts" in str(e.value)
     assert NoetrixClient.from_provider(nx, data_policy="cloud_ok").base_url
     assert NoetrixClient.from_provider(nx.model_copy(update={"trains_on_prompts": False}), data_policy="redacted").base_url
+
+
+# --- M4a Revision 17: a redacted step with fewer than small_cell_n units is blind ------------------------------------------
+
+
+def _arm_profile(sha: str, counts: dict[str, int]) -> bytes:
+    n_rows = sum(counts.values())
+    return json.dumps({
+        "schema_v": 1, "input": "data", "sha256": sha, "media_type": "text/csv", "n_rows": n_rows,
+        "columns": [{"name": "arm", "dtype": "string", "role": "categorical", "n_non_null": n_rows, "n_null": 0,
+                     "n_unique": len(counts), "numeric": None, "pii": []}],
+        "outcome_blind": True, "outcome": None,
+        "arms": {"column": "arm", "k": len(counts), "counts": counts, "n_min": min(counts.values())},
+        "profiler": "dsa_kernel.profile 1.0.0", "image_digest": "sha256:" + "1" * 64}).encode()
+
+
+async def _blind_run(make, *, policy: str, counts: dict[str, int] | None, step=None):
+    """One attempt of a step bound to a dataset and (when `counts`) its profile; returns (contract message, step_runtime
+    service.degraded events, the rig)."""
+    data = b"arm,y\n" + b"a,1\n" * 3
+    seed = make().blobs
+    sha = await seed.put_bytes(data)
+    bindings = [InputBinding(name="data", source="run.data")]
+    inputs = [RunInput(name="data", kind="dataset.tabular", sha256=sha, alias=f"art://{PROJECT}/{RUN}/_run/data")]
+    if counts is not None:
+        prof_sha = await seed.put_bytes(_arm_profile(sha, counts))
+        bindings.append(InputBinding(name="profile", source="run.prof"))
+        inputs.append(RunInput(name="prof", kind="profile.json", sha256=prof_sha, alias=f"art://{PROJECT}/{RUN}/_run/prof"))
+    step = (step or agent_step()).model_copy(update={"inputs": tuple(bindings)})
+    rig = make(step, plan=plan_of(step, data_policy=policy, inputs=tuple(inputs)), data_policy=policy)
+    rig.blobs.blobs.update(seed.blobs)
+    fake = Fake(write(), submit(), write(), submit())
+    result = await runtime.run_step(rig.ctx(), rig.deps(fake, egress_filter=Passthrough()))
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    degraded = [e for e in rig.kinds("service.degraded") if e.get("service") == "step_runtime"]
+    return fake.turn_calls[0].messages[1]["content"], degraded, rig
+
+
+@pytest.mark.parametrize(("counts", "detail"), [({"a": 5, "b": 5}, "small_data"), (None, "unprofiled_input")])
+async def test_a_blind_redacted_step_records_one_named_degradation_and_its_contract_says_so(make, counts, detail):
+    from ds_agents.artifacts.publisher import degradations
+
+    contract, degraded, rig = await _blind_run(make, policy="redacted", counts=counts)
+    assert degraded == [{"service": "step_runtime", "reason": "redacted_small_data", "detail": detail}]     # exactly one
+    assert contract.count(runtime.BLIND_TEXT) == 1 and "Call no dsa_kernel.show" in runtime.BLIND_TEXT
+    banners = degradations(events=[("service.degraded", e) for e in rig.kinds("service.degraded")], choices=(), tables={},
+                           reports=(), profiled=True)
+    assert "redacted_small_data" in banners                                     # the publisher's banner (M4b-D26)
+
+
+@pytest.mark.parametrize(("policy", "counts", "step"), [
+    ("redacted", {"a": 12, "b": 12}, None),                                     # max_n 24 >= small_cell_n
+    ("cloud_ok", {"a": 5, "b": 5}, None),                                       # no bound under cloud_ok
+    ("local_only", None, None),
+    ("redacted", {"a": 5, "b": 5}, mk_step(tools=(ToolGrant(name="artifact.write", level="L1"),))),   # runs no cell
+])
+async def test_a_step_that_is_not_blind_records_no_degradation_and_no_blind_text(make, policy, counts, step):
+    contract, degraded, _ = await _blind_run(make, policy=policy, counts=counts, step=step)
+    assert degraded == [] and runtime.BLIND_TEXT not in contract
+
+
+def test_build_contract_is_pure_and_adds_the_blind_text_only_when_asked():
+    step = agent_step()
+    plan = plan_of(step, data_policy="redacted")
+    base = runtime.build_contract(plan=plan, step=step, section=None, inputs=(), grounding=None)
+    blind = runtime.build_contract(plan=plan, step=step, section=None, inputs=(), grounding=None, blind=True)
+    assert runtime.BLIND_TEXT not in base and blind.count(runtime.BLIND_TEXT) == 1
+    assert blind == runtime.build_contract(plan=plan, step=step, section=None, inputs=(), grounding=None, blind=True)
