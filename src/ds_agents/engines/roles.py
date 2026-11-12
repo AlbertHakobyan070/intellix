@@ -86,8 +86,12 @@ MUST_RAISE_ROLES = frozenset({                 # on_exhausted must be "raise"
     "code.write", "code.repair",
 })
 
+# Step-runtime turn roles (ADR-0014): carried as native tool use when every engine of the chain is a native-tools provider.
+TURN_ROLES = frozenset({"specialist.reason", "code.write", "code.repair"})
+
 assert set(ROLE_TIERS) == set(ROLES), "every role has exactly one tier"
 assert set(SKIPPABLE_ROLES) | set(DEGRADABLE_ROLES) | MUST_RAISE_ROLES == set(ROLES), "every role has a policy class"
 assert not (set(SKIPPABLE_ROLES) & set(DEGRADABLE_ROLES)), "a role has one policy class"
 assert not (MUST_RAISE_ROLES & (set(SKIPPABLE_ROLES) | set(DEGRADABLE_ROLES))), "must-raise roles never skip or degrade"
 assert ALL_SKIPPED_RAISES <= SKIPPABLE_ROLES and JSON_ROLES <= set(ROLES)
+assert TURN_ROLES <= MUST_RAISE_ROLES

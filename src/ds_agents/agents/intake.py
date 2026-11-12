@@ -1,0 +1,623 @@
+"""Intake: the T0 path (docs/contracts/M2b.md §8; M2b-D12 to D15, D21, D23) and the T1 path (docs/contracts/M4b.md §3.1, §3.3).
+
+Contract:
+- `IntakeProgram` is the `RunProgram` (engine/program.py) the orchestrator runs in M2b. `bootstrap` resolves the run's engines
+  snapshot, stores it in the CAS without `resolved_at` (defaults excluded; its digest is `Pins.engines_snapshot`) and returns the
+  one-step intake revision (§8.1); the same run gives the same digest. `schedule` is §8.2's table, pure.
+- `run_step` classifies (`intake.classify`, call_seq 1, unless `request.tier_forced`), then answers (`chat.answer`, call_seq 2)
+  with a route label that is always present (§8.3). Both are durable `llm` calls, L2, retryable on `QuotaExhausted`, with the
+  ledger hooks and D23's fixed estimates. A degraded classify (`EngineDegraded`, also when recorded) falls back to
+  `rules_classification`. A request above T0 fails with `tier_unavailable:<tier>` and `/ask` guidance (D13). A quota pause is
+  D15: `pause_quota` once, then retry at each wake or every 120 s; a drain ends the attempt `cancelled` (`drained`).
+- Everything besides the calls is written in the driver's finish transaction (D14): both artifacts, `run.classified`, the
+  tier, `service.degraded` when the vault was unavailable, and the result card (dedupe `<run>:result:<seq>`) when the request
+  has `reply_to`.
+- `rules_classification` is deterministic, never T3, confidence 0.5, `degraded`; the model's route hints and risk flags are
+  filtered to `ROUTE_HINTS` and `RISK_FLAGS`, an unknown value listed in `signals["dropped"]`.
+- T1 (M4b §3.1) is on when `IntakeProgram(t1=T1Support(...))` is given; without it a request above T0 fails `tier_unavailable`
+  as in M2b. The classify call's system message is the charter, then `t1_catalogue_block(catalogue)`. A T1 request is selected by
+  compiling: each of `t1_candidates(cls, catalogue)` is compiled (revision 2, no model call); `NeedsAnswers` opens a params batch
+  (`<step>:<attempt>:t1_params:<cookbook>`, sentinel `not_sure`, M4b-D4), `Invalid` goes to `selection.rationale` as
+  `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route `t1_none:ask`) or `cancel`. A compiled
+  plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0), `run.classified`,
+  `plan.revision_proposed`,
+  `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted card. `schedule` then waits for the gate (§3.3).
+- Pure helpers: `input_name`, `input_names`, `kind_for`, `t1_candidates`, `match_candidates`, `t1_catalogue_block`.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import unicodedata
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from ds_agents import llm
+from ds_agents.artifacts import registry as artifacts
+from ds_agents.engine import gates
+from ds_agents.engine.actions import CompleteRun, FailRun, StartStep
+from ds_agents.engine.lifecycle import LIVE_ATTEMPT
+from ds_agents.engine.program import Bootstrap, QuestionAnswer, QuestionBatch, QuestionItem, RunSnapshot, StepResult
+from ds_agents.engine.questions import batch_id, default_value
+from ds_agents.engine.state import question_id
+from ds_agents.engine.substrate import CallSpec, RecordedCallError
+from ds_agents.engines import registry
+from ds_agents.engines.schema import EnginesSnapshot
+from ds_agents.events.append import append_event
+from ds_agents.events.calls import CallCollector, LedgerEventHooks
+from ds_agents.events.models import AttemptError, OutputEntry
+from ds_agents.gateway.cards import RunView, result_t0_card, t1_accepted_card
+from ds_agents.outbox import enqueue_tg
+from ds_agents.payloads import DROP_MEDIA_TYPES, RunFile, cut_chars
+from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest, step_key
+from ds_agents.plan.catalogue import Catalogue
+from ds_agents.plan.compiler import Compiled, CompileRequest, NeedsAnswers, ParamQuestion, compile_plan
+from ds_agents.plan.ir import ArtifactContract, Budget, GatePolicy, Pins, PlanRevision, RetryPolicy, RunInput, Step
+from ds_agents.plan.selection import Classification, CookbookCandidate, CookbookSelection, PlannerSelection, t1_selection
+
+if TYPE_CHECKING:
+    from psycopg import AsyncConnection
+
+    from ds_agents.artifacts.cas import BlobStore
+    from ds_agents.engine.program import StepContext
+    from ds_agents.plan.cookbooks import CookbookSpec
+    from ds_agents.plan.ir import Json
+    from ds_agents.plan.policy import PolicyContext
+
+__all__ = ["EST", "INTAKE_STEP", "NOT_SURE", "RISK_FLAGS", "ROUTE_HINTS", "STEP_ID", "IntakeProgram", "T1Support", "features",
+           "input_name", "input_names", "kind_for", "match_candidates", "route_label", "rules_classification", "t1_candidates",
+           "t1_catalogue_block"]
+
+STEP_ID = "intake.t0"         # M2b-D24: M1's STEP_ID pattern needs a dot, so the step is not "intake"
+ROUTE_HINTS = ("empirical", "method", "procedure", "definition", "current_fact", "literature", "owner_context",
+               "derivation", "tooling")                       # CONSENSUS D9's question kinds
+RISK_FLAGS = ("srm", "leakage", "pii", "external_write", "destructive")   # D8 (SRM, leakage gate at any tier), D17 L3/L4
+EST = {"intake.classify": 0.01, "chat.answer": 0.02}          # ponytail: fixed T0 estimates (D23); M3-4's estimator replaces
+QUOTA_WAIT_S = 120.0
+NOT_SURE = "not_sure"                                         # M4b-D4's sentinel default of a question with none
+BUDGET = Budget(usd=0.03, tokens=8000, wall_s=30, tool_calls=0)
+
+INTAKE_STEP = Step(id=STEP_ID, title="Classify and answer", kind="agent_task", agent="intake", resource="interactive",
+                   budget=BUDGET, retry=RetryPolicy(max_attempts=1), on_exhausted="abort",
+                   outputs=(ArtifactContract(name="classification", kind="spec.json", schema_id="classification.v1"),
+                            ArtifactContract(name="answer", kind="report.md", optional=True, deliverable=True),
+                            ArtifactContract(name="selection", kind="spec.json", schema_id="planner_selection.v1",
+                                             optional=True)),
+                   side_effect_max="L2")
+
+# --- rules (§8.4) ---------------------------------------------------------------------------------------------------------------
+_T1 = ("csv", "excel", "spreadsheet", "dataset", "this data", "my data", "attached", "plot", "chart", "compute", "calculate")
+_T2 = ("a/b test", "ab test", "experiment", "causal", "forecast", "train a model", "build a model", "pipeline", "dashboard",
+       "report on", "analysis of", "analyse", "analyze")
+_HINTS = {
+    "empirical": ("data", "dataset", "measured", "observed", "sample"),
+    "method": ("which test", "which method", "what method", "approach", "should i use"),
+    "procedure": ("how do i", "how to", "steps to"),
+    "definition": ("what is", "what are", "define", "meaning of", "difference between"),
+    "current_fact": ("latest", "today", "current", "this week", "news", "price of"),
+    "literature": ("paper", "studies", "literature", "citation", "research on"),
+    "owner_context": ("my project", "our project", "my team", "we use", "our data"),
+    "derivation": ("derive", "proof", "prove", "formula for"),
+    "tooling": ("python", "pandas", "sql", "numpy", "library", "package", "install", "docker"),
+}
+_FLAGS = {
+    "srm": ("sample ratio", "srm", "a/b", "split traffic"),
+    "leakage": ("leak", "leakage", "future data"),
+    "pii": ("email address", "phone number", "ssn", "home address", "personal data", "passport"),
+    "external_write": ("send an email", "post to", "publish", "upload to", "email them"),
+    "destructive": ("delete", "drop table", "wipe", "truncate"),
+}
+_QUESTION = re.compile(r"^\s*(?:what|why|how|when|where|which|who|is|are|can|does|do|should)\b", re.IGNORECASE)
+
+
+def _matches(text: str, words: tuple[str, ...]) -> list[str]:
+    low = text.lower()
+    return [w for w in words if w in low]
+
+
+def features(text: str, attachments: int = 0) -> dict[str, Json]:
+    """chars, lines, attachments, question and the matched keywords (the rules' signals)."""
+    matched = {"t1": _matches(text, _T1), "t2": _matches(text, _T2),
+               **{f"hint:{k}": _matches(text, v) for k, v in _HINTS.items()},
+               **{f"flag:{k}": _matches(text, v) for k, v in _FLAGS.items()}}
+    return {"chars": len(text), "lines": text.count("\n") + 1 if text else 0, "attachments": attachments,
+            "question": text.rstrip().endswith("?") or _QUESTION.match(text) is not None,
+            "matched": {k: v for k, v in matched.items() if v}}
+
+
+def rules_classification(text: str, attachments: int = 0, catalogue: Catalogue | None = None) -> Classification:
+    """T1 for an attachment or a T1 keyword, T2 for a T2 keyword, T0 otherwise; never T3 (D8). With a catalogue it also carries
+    `match_candidates` (M4b §3.1 step 1)."""
+    tier = "T1" if attachments or _matches(text, _T1) else "T2" if _matches(text, _T2) else "T0"
+    return Classification(tier=tier, confidence=0.5, degraded=True, signals=features(text, attachments),
+                          cookbook_candidates=() if catalogue is None else match_candidates(text, catalogue),
+                          route_hints=tuple(k for k in ROUTE_HINTS if _matches(text, _HINTS[k])),
+                          risk_flags=tuple(k for k in RISK_FLAGS if _matches(text, _FLAGS[k])))
+
+
+# --- the T1 catalogue and the pure helpers (M4b §3.1) -----------------------------------------------------------------------
+
+def _t1_specs(catalogue: Catalogue) -> list[CookbookSpec]:
+    """The cookbooks a T1 run may use: `stable` with `tier_min` T1, sorted by id."""
+    return [spec for _, loaded in sorted(catalogue.cookbooks.items())
+            if (spec := loaded.spec).status == "stable" and spec.tier_min == "T1"]
+
+
+def t1_catalogue_block(catalogue: Catalogue) -> str:
+    """The classify prompt's catalogue block: one JSON line per T1 cookbook (id, title, `match` keywords, params), a pure function
+    of the catalogue."""
+    lines = ["T1 catalogue. In `cookbook_candidates` use only these ids, best first; each line is one cookbook:"]
+    for spec in _t1_specs(catalogue):
+        params = [{"name": name, "type": p.type, "required": bool(p.required or p.required_if is not None),
+                   "default": p.default if "default" in p.model_fields_set else None} for name, p in spec.params.items()]
+        lines.append(json.dumps({"id": spec.id, "title": spec.title, "keywords": list(spec.match.keywords), "params": params},
+                                ensure_ascii=False, sort_keys=True))
+    return "\n".join(lines)
+
+
+def _has_term(low: str, term: str) -> bool:
+    return any(re.search(rf"(?<![a-z0-9]){re.escape(variant)}(?![a-z0-9])", low)
+               for variant in {term.lower(), term.lower().replace("_", " ")})
+
+
+def match_candidates(text: str, catalogue: Catalogue) -> tuple[CookbookCandidate, ...]:
+    """The degraded classify's candidates: the T1 cookbooks with a keyword or intent hit in `text`, the score being the hits over
+    the distinct keywords and intents, best first, ties by id."""
+    low = text.lower()
+    found = []
+    for spec in _t1_specs(catalogue):
+        terms = list(dict.fromkeys([*spec.match.keywords, *spec.match.intents]))
+        hits = sum(_has_term(low, term) for term in terms)
+        if hits:
+            found.append(CookbookCandidate(id=spec.id, score=hits / len(terms)))
+    return tuple(sorted(found, key=lambda c: (-c.score, c.id)))
+
+
+def t1_candidates(cls: Classification, catalogue: Catalogue) -> tuple[str, ...]:
+    """The candidates `t1_selection` would accept (in the catalogue, `stable`, `tier_min` T1), in the classification's order."""
+    usable = {spec.id for spec in _t1_specs(catalogue)}
+    return tuple(c.id for c in cls.cookbook_candidates if c.id in usable)
+
+
+def input_name(file_name: str, n: int = 1) -> str:
+    """A run input's name for a file (§3.1): the stem NFKD-folded to ASCII, lower case, runs of other characters one `_`, `file`
+    when empty, `f_` first when it does not start with a letter, cut to 36 characters; then `_<n>` for the n-th file (n >= 2)."""
+    stem = os.path.splitext(file_name)[0]
+    folded = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode()
+    name = re.sub(r"[^a-z0-9]+", "_", folded.lower()).strip("_") or "file"
+    if not re.match(r"[a-z]", name):
+        name = "f_" + name
+    return name[:36] + (f"_{n}" if n >= 2 else "")
+
+
+def input_names(file_names: Sequence[str]) -> list[str]:
+    """`input_name` over the files of a request: the n-th file of one name is numbered n, and a number already taken by another
+    file's name is skipped, so the names are unique."""
+    seen: dict[str, int] = {}
+    taken: set[str] = set()
+    names = []
+    for file_name in file_names:
+        base = input_name(file_name)
+        n = seen.get(base, 0) + 1
+        while (name := input_name(file_name, n)) in taken:
+            n += 1
+        seen[base] = n
+        taken.add(name)
+        names.append(name)
+    return names
+
+
+_TABULAR = {DROP_MEDIA_TYPES[suffix] for suffix in (".csv", ".tsv", ".xlsx")}
+
+
+def kind_for(media_type: str) -> str:
+    """The artifact kind of an input file: CSV, TSV and XLSX are `dataset.tabular`, Parquet `table.parquet`, else `file.blob`."""
+    media = media_type.split(";", 1)[0].strip().lower()
+    return "dataset.tabular" if media in _TABULAR else "table.parquet" if media == DROP_MEDIA_TYPES[".parquet"] else "file.blob"
+
+
+@dataclass(frozen=True)
+class T1Support:
+    """What the T1 path needs (the orchestrator wires it): the content catalogue, the policy context the compiler reads, the pin
+    file's current image ids (read when a compile starts), and the two question timeouts (`questions.timeout_s`,
+    `t1.none_timeout_s`)."""
+    catalogue: Catalogue
+    policy: PolicyContext
+    images: Callable[[], Mapping[str, str]]
+    params_timeout_s: int = 14400
+    none_timeout_s: int = 3600
+
+
+def _classification_json(text: str) -> dict[str, Any]:
+    """The classifier's validate hook: a reply without a usable tier is nudged once, then degrades to the rules (L-62)."""
+    body = json.loads(text)
+    _from_model(body, "", 0)
+    return body
+
+
+def _from_model(reply: Mapping[str, Any], text: str, attachments: int) -> Classification:
+    """The model's JSON, its vocabularies filtered (unknown values listed in signals["dropped"])."""
+    hints = [h for h in reply.get("route_hints", ()) if isinstance(h, str)]
+    flags = [f for f in reply.get("risk_flags", ()) if isinstance(f, str)]
+    dropped = [v for v in hints if v not in ROUTE_HINTS] + [v for v in flags if v not in RISK_FLAGS]
+    signals: dict[str, Json] = {**features(text, attachments)}
+    if isinstance(reply.get("signals"), dict):
+        signals["model"] = reply["signals"]
+    candidates: list[CookbookCandidate] = []
+    raw = reply.get("cookbook_candidates")
+    for item in raw if isinstance(raw, list) else ():
+        cid, score = (item.get("id"), item.get("score")) if isinstance(item, dict) else (None, None)
+        if (isinstance(cid, str) and isinstance(score, int | float) and not isinstance(score, bool) and 0 <= score <= 1
+                and cid not in {c.id for c in candidates}):
+            candidates.append(CookbookCandidate(id=cid, score=score))
+        else:
+            dropped.append(str(cid if isinstance(item, dict) else item)[:80])
+    given = reply.get("params") if isinstance(reply.get("params"), dict) else {}
+    params = {k: v for k, v in given.items() if isinstance(k, str) and isinstance(v, dict)}
+    dropped += [str(k)[:80] for k in given if k not in params]
+    missing = reply.get("missing_params")
+    if dropped:
+        signals["dropped"] = dropped
+    return Classification(tier=reply["tier"], confidence=reply.get("confidence", 0.5), cookbook_candidates=tuple(candidates),
+                          params=params,
+                          missing_params=tuple(m for m in missing if isinstance(m, str)) if isinstance(missing, list) else (),
+                          route_hints=tuple(dict.fromkeys(h for h in hints if h in ROUTE_HINTS)),
+                          risk_flags=tuple(dict.fromkeys(f for f in flags if f in RISK_FLAGS)), signals=signals)
+
+
+def route_label(grounding: Mapping[str, Any] | None, profile: str, *, degraded: bool) -> str:
+    """§8.3's label; always present (M2a §8.5)."""
+    if grounding is None:
+        label = f"🧠 Model knowledge ({profile} has no vault grounding)"
+    elif grounding.get("status") == "ok":
+        label = f"📚 From your vault (Noetrix, {grounding.get('count', 0)} excerpts)"
+    elif grounding.get("status") == "empty":
+        label = "🧠 Model knowledge: your vault had nothing on this"
+    else:
+        label = "🧠 Model knowledge: the vault (Noetrix) was unavailable"
+    return label + (" · classified by rules" if degraded else "")
+
+
+class _Drained(Exception):
+    """The run drains while the step waits out a quota pause."""
+
+
+class _Unanswered(Exception):
+    """A params answer is the `not_sure` sentinel (chosen or defaulted), or has no value: the attempt fails (M4b-D4)."""
+
+
+def _answer_value(cookbook_id: str, q: ParamQuestion, answer: QuestionAnswer) -> Json:
+    """What an owner's answer gives the param: `true`/`false` for a bool, the option for an enum, else the typed value (a
+    defaulted free-text answer is its decoded JSON, as `questions.default_value` makes it)."""
+    if answer.option == NOT_SURE or answer.value == NOT_SURE or (answer.option is None and answer.value is None):
+        raise _Unanswered(f"t1_params_unanswered: {cookbook_id}.{q.param} was not answered")
+    if q.type == "bool" and answer.option in ("true", "false"):
+        return answer.option == "true"
+    if q.options:
+        return answer.option
+    return answer.value if answer.value is not None else default_value((), str(answer.option))
+
+
+async def _register(conn: AsyncConnection, ctx: StepContext, out: OutputEntry, kind: str, media_type: str, size: int, *,
+                    run_input: bool = False) -> None:
+    """One artifact of the finish transaction: a step output at (1, attempt), or a `_run` input at (0, 0)."""
+    await artifacts.register(conn, alias=out.alias, sha256=out.sha256, kind=kind, media_type=media_type, size_bytes=size,   # type: ignore[arg-type]
+                             revision=0 if run_input else 1, attempt=0 if run_input else ctx.attempt, storage="cas",
+                             location=f"sha256/{out.sha256[:2]}/{out.sha256[2:4]}/{out.sha256}", actor="agent:intake")
+
+
+class IntakeProgram:
+    def __init__(self, *, acomplete: Callable[..., Awaitable[llm.LLMResult]] = llm.acomplete,
+                 t1: T1Support | None = None) -> None:
+        self._acomplete, self._t1 = acomplete, t1
+
+    async def bootstrap(self, run: RunSnapshot, blobs: BlobStore) -> Bootstrap:
+        """§8.1: the engines snapshot pinned and stored, and the one-step intake revision."""
+        snapshot = await registry.resolve_snapshot(registry.current_config(), run.engines_profile)
+        pinned = nfc(snapshot.model_dump(mode="json", exclude={"resolved_at"}, exclude_defaults=True))
+        sha = await blobs.put_bytes(jcs(pinned))                 # == digest(pinned): M3a §4.7's engines_pin
+        goal = str(run.request.get("text", ""))
+        revision = PlanRevision(
+            run_id=run.run_id, project=run.project_id, revision=1, parent_revision=None, reason="intake", tier=run.tier,
+            goal=goal, success_criteria=(), data_policy=run.data_policy,
+            pins=Pins(engines_snapshot=sha, cookbooks=(), skills=(), tables=(), images=(),
+                      seed_root=int(digest({"goal": goal, "inputs": [], "success_criteria": []})[:13], 16)),
+            params={}, inputs=(), budgets=BUDGET, policy=GatePolicy(auto_approve_max_usd=0.03), preregistration=None,
+            steps=(INTAKE_STEP,))
+        return Bootstrap(revision, f"art://{run.project_id}/sha256/{sha}")
+
+    def schedule(self, run: RunSnapshot) -> tuple:
+        """§8.2's table, pure."""
+        rev = run.revision
+        if rev is None:
+            return ()
+        mine = [a for a in run.attempts if a.step_id == STEP_ID]
+
+        def start(attempt: int) -> StartStep:
+            return StartStep(step_id=STEP_ID, revision=1, attempt=attempt, resource="interactive",
+                             step_key=step_key(plan=rev, step_id=STEP_ID, inputs={}, image=None), inputs=(), image=None)
+
+        if not mine:
+            return (start(1),)
+        a = mine[-1]
+        if a.status in LIVE_ATTEMPT:
+            if a.substrate_ref in run.attached:
+                return ()
+            return (StartStep(step_id=STEP_ID, revision=a.revision, attempt=a.attempt, resource=a.resource,
+                              step_key=a.step_key, inputs=(), image=None, resume=True),)
+        if a.status == "succeeded":
+            if run.tier != "T1":
+                return (CompleteRun(revision=1, status="completed", reason="answered"),)
+            proposal = getattr(run, "proposal", "none")               # PlanSnapshot.proposal (§3.3); a plain snapshot has none
+            if proposal == "rejected":
+                return (CompleteRun(revision=1, status="cancelled", reason="plan_rejected"),)
+            if proposal == "none" and not any(o.name == "selection" for o in a.outputs):
+                return (CompleteRun(revision=1, status="cancelled", reason="no_t1_cookbook"),)      # the t1_none card's cancel
+            return ()                                                 # gated: the decision wakes the driver; or between ticks
+        if a.status == "failed":
+            return (FailRun(revision=1, reason=f"abort:{STEP_ID}:{a.error.failure if a.error else 'error'}", step_id=STEP_ID),)
+        if a.status == "cancelled" and run.status != "draining" and not run.drain_requested:
+            return (start(a.attempt + 1),)
+        return ()
+
+    async def run_step(self, ctx: StepContext) -> StepResult:
+        """§8.3: classify, refuse above T0, answer with a route label; the writes go to the finish transaction (D14)."""
+        run = ctx.run
+        text = str(run.request.get("text", ""))
+        attachments = len(run.request.get("attachments") or ()) + len(run.request.get("files") or ())
+        engines = await self._engines(ctx)
+        try:
+            forced = run.request.get("tier_forced")
+            if forced == "T1" and self._t1 is not None:               # M4b-D3: classify still runs, the tier stays forced
+                found = await self._classify(ctx, engines, text, attachments)
+                cls = found.model_copy(update={"tier": "T1", "confidence": 1.0, "forced": True})
+            elif forced:
+                cls = Classification(tier=forced, confidence=1.0, forced=True, signals=features(text, attachments))
+            else:
+                cls = await self._classify(ctx, engines, text, attachments)
+            if cls.tier == "T1" and self._t1 is not None:
+                chosen = await self._t1_select(ctx, cls, text, engines)
+                if isinstance(chosen, StepResult):
+                    return chosen
+                cls = chosen                                          # the t1_none card's `ask`: answered at T0
+            elif cls.tier != "T0":
+                message = (f"tier_unavailable:{cls.tier}: this request needs a {cls.tier} run, which is not built yet; "
+                           "/ask <question> answers it directly")
+                return StepResult("failed", error=AttemptError(failure="error", message=message),
+                                  finish=self._classified(ctx, cls))
+            messages: list[dict[str, str]] = [{"role": "user", "content": text}]
+            if cls.degraded:
+                messages.insert(0, {"role": "system", "content": "Begin with one line saying the request was classified by "
+                                                                 "rules because the classifier was unavailable."})
+            reply = await self._call(ctx, engines, "chat.answer", 2, messages)
+        except _Drained:
+            return StepResult("cancelled", error=AttemptError(failure="drained", message="drained while paused for quota"))
+        grounding = reply.get("grounding")
+        label = route_label(grounding, engines.profile, degraded=cls.degraded)
+        answer = str(reply.get("text", ""))
+        cls_bytes = jcs(nfc(cls.model_dump(mode="json")))
+        answer_bytes = f"{answer}\n\n— {label}".encode()
+        shas = {"classification": await ctx.blobs.put_bytes(cls_bytes), "answer": await ctx.blobs.put_bytes(answer_bytes)}
+        sizes = {"classification": len(cls_bytes), "answer": len(answer_bytes)}
+        base = f"art://{run.project_id}/{run.run_id}/{STEP_ID}"
+        outputs = tuple(OutputEntry(name=name, alias=f"{base}/{name}", sha256=shas[name])
+                        for name in ("classification", "answer"))
+        unavailable = grounding is not None and grounding.get("status") not in ("ok", "empty")
+        classified = self._classified(ctx, cls)
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            for out, kind, media in zip(outputs, ("spec.json", "report.md"), ("application/json", "text/markdown"), strict=True):
+                await artifacts.register(conn, alias=out.alias, sha256=out.sha256, kind=kind, media_type=media,
+                                         size_bytes=sizes[out.name], revision=1, attempt=ctx.attempt, storage="cas",
+                                         location=f"sha256/{out.sha256[:2]}/{out.sha256[2:4]}/{out.sha256}", actor="agent:intake")
+            await classified(conn, seq)
+            if unavailable:
+                await append_event(conn, run.run_id, "service.degraded", actor="agent:intake", level="warn",
+                                   data={"service": "noetrix", "reason": str(grounding.get("error", "unavailable"))[:300]})
+            reply_to = run.request.get("reply_to")
+            if reply_to:
+                view = RunView(id=run.run_id, title=run.title, tier=cls.tier, status="completed")
+                card = result_t0_card(reply_to["chat_id"], view, answer=answer, route_label=label, console_url=None,
+                                      reply_to_message_id=reply_to["message_id"])
+                await enqueue_tg(conn, card, dedupe_key=f"{run.run_id}:result:{seq}", run_id=run.run_id)
+
+        return StepResult("succeeded", outputs=outputs, finish=finish)
+
+    @staticmethod
+    def _classified(ctx: StepContext, cls: Classification) -> Callable[[AsyncConnection, int], Awaitable[None]]:
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            await append_event(conn, ctx.run.run_id, "run.classified", actor="agent:intake",
+                               data=cls.model_dump(mode="json"), step_id=STEP_ID, attempt=ctx.attempt)
+            await conn.execute("UPDATE core.runs SET tier = %s, updated_at = now() WHERE id = %s", (cls.tier, ctx.run.run_id))
+        return finish
+
+    # --- the T1 path (§3.1) -----------------------------------------------------------------------------------------------
+
+    async def _t1_select(self, ctx: StepContext, cls: Classification, text: str,
+                         engines: EnginesSnapshot) -> StepResult | Classification:
+        """Select by compiling: the first candidate whose compile gives a plan (asking its params once when it needs them).
+        A StepResult ends the attempt; a Classification (tier T0) is the `t1_none` card's `ask`."""
+        t1, run = self._t1, ctx.run
+        files = tuple(RunFile.model_validate(f) for f in run.request.get("files") or ())
+        inputs = tuple(
+            RunInput(name=name, kind=kind_for(f.media_type), sha256=f.ref.rsplit("/", 1)[-1],      # type: ignore[arg-type]
+                     alias=f"art://{run.project_id}/{run.run_id}/_run/{name}")
+            for name, f in zip(input_names([f.file_name for f in files]), files, strict=True))
+        by_name = dict(zip(input_names([f.file_name for f in files]), files, strict=True))   # compiler sorts by name
+        images = dict(t1.images())
+
+        def request(selection: PlannerSelection, answers: dict[str, dict[str, Json]] | None = None) -> CompileRequest:
+            return CompileRequest(run_id=run.run_id, project=run.project_id, revision=2, parent_revision=1, reason="t1",
+                                  goal=text, data_policy=run.data_policy, selection=selection, answers=answers or {},
+                                  inputs=inputs, images=images, engines=engines)
+
+        rejected: list[tuple[str, str, str]] = []                     # (cookbook id, first violation code, its message)
+        for cookbook_id in t1_candidates(cls, t1.catalogue):
+            own = cls.model_copy(update={"cookbook_candidates": tuple(c for c in cls.cookbook_candidates if c.id == cookbook_id)})
+            given = t1_selection(own, t1.catalogue)
+            result = compile_plan(request(given), t1.catalogue, t1.policy)
+            answered: dict[str, Json] = {}
+            if isinstance(result, NeedsAnswers):
+                try:
+                    answered = await self._ask_params(ctx, cookbook_id, result.questions)
+                except _Unanswered as unanswered:
+                    return self._failed(ctx, cls, str(unanswered))
+                result = compile_plan(request(given, {cookbook_id: answered}), t1.catalogue, t1.policy)
+                if isinstance(result, NeedsAnswers):
+                    names = ", ".join(q.param for q in result.questions)
+                    return self._failed(ctx, cls, f"t1_params_unanswered: {cookbook_id} still needs {names}")
+            if not isinstance(result, Compiled):                      # Invalid: the next candidate; the owner sees no code
+                first = result.violations[0]
+                rejected.append((cookbook_id, first.code, first.message))
+                continue
+            rationale = "; ".join([f"t1:{cookbook_id}", *(f"{i}:{code}" for i, code, _ in rejected)])
+            recorded = PlannerSelection(
+                tier="T1", rationale=rationale,
+                cookbooks=(CookbookSelection(id=cookbook_id, params={**given.cookbooks[0].params, **answered}),))
+            return await self._t1_planned(ctx, cls, result, recorded, by_name)
+        return await self._t1_none(ctx, cls, rejected)
+
+    @staticmethod
+    def _failed(ctx: StepContext, cls: Classification, message: str) -> StepResult:
+        return StepResult("failed", error=AttemptError(failure="error", message=message[:1000]),
+                          finish=IntakeProgram._classified(ctx, cls))
+
+    def _item(self, run_id: str, slot: str, q: ParamQuestion) -> QuestionItem:
+        """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`."""
+        options = ("true", "false") if q.type == "bool" else q.options
+        default = None
+        if q.has_default and (q.default is not None or not options):
+            default = (("true" if q.default else "false") if q.type == "bool"
+                       else str(q.default) if options else json.dumps(q.default, ensure_ascii=False))
+        described = self._t1.catalogue.cookbooks[q.cookbook].spec.params[q.param].description
+        text = f"{q.cookbook}.{q.param}: {q.prompt or described or f'Value for {q.param} ({q.type})'}"
+        if default is None:
+            return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, (*options, NOT_SURE) if options else (), NOT_SURE,
+                                "not sure: the run stops")
+        return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, options, default, f"Default: {default}")
+
+    async def _ask_params(self, ctx: StepContext, cookbook_id: str, questions: Sequence[ParamQuestion]) -> dict[str, Json]:
+        """The candidate's params batch, once across a crash (the batch id is the slot's); `_Unanswered` on any `not_sure`."""
+        run_id = ctx.run.run_id
+        slot = f"{STEP_ID}:{ctx.attempt}:t1_params:{cookbook_id}"
+        items = tuple(self._item(run_id, slot, q) for q in questions)
+        answers = await ctx.questions(QuestionBatch(batch_id(run_id, slot), items, self._t1.params_timeout_s))
+        return {q.param: _answer_value(cookbook_id, q, a) for q, a in zip(questions, answers, strict=True)}
+
+    async def _t1_none(self, ctx: StepContext, cls: Classification,
+                       rejected: list[tuple[str, str, str]]) -> StepResult | Classification:
+        """No candidate compiles: ask whether to answer it as an explanation (T0) or cancel; default `cancel`."""
+        run_id = ctx.run.run_id
+        slot = f"{STEP_ID}:{ctx.attempt}:t1_none"
+        reasons = "; ".join(f"{i}: {m.removeprefix(f'{i}: ')}" for i, _, m in rejected) or "no quick-task cookbook matches"
+        text = f"I can't do this as a quick task: {cut_chars(reasons, 800)}. Multi-step analyses (T2) arrive with M5."
+        item = QuestionItem(question_id(run_id, slot), text, ("ask", "cancel"), "cancel",
+                            "ask: answered as an explanation, no computation; cancel: the run ends")
+        (answer,) = await ctx.questions(QuestionBatch(batch_id(run_id, slot), (item,), self._t1.none_timeout_s))
+        if answer.option == "ask":
+            return cls.model_copy(update={"tier": "T0", "signals": {**cls.signals, "route": "t1_none:ask"}})
+        cls_bytes = jcs(nfc(cls.model_dump(mode="json")))
+        out = OutputEntry(name="classification", alias=f"art://{ctx.run.project_id}/{run_id}/{STEP_ID}/classification",
+                          sha256=await ctx.blobs.put_bytes(cls_bytes))
+        classified = self._classified(ctx, cls)
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            await _register(conn, ctx, out, "spec.json", "application/json", len(cls_bytes))
+            await classified(conn, seq)
+
+        return StepResult("succeeded", outputs=(out,), finish=finish)
+
+    async def _t1_planned(self, ctx: StepContext, cls: Classification, compiled: Compiled, selection: PlannerSelection,
+                          by_name: dict[str, RunFile]) -> StepResult:
+        """§3.1 step 5: the fenced finish that records the plan and proposes revision 2."""
+        run, plan = ctx.run, compiled.plan
+        sel_bytes = jcs(nfc(selection.model_dump(mode="json")))
+        cls_bytes = jcs(nfc(cls.model_dump(mode="json")))
+        base = f"art://{run.project_id}/{run.run_id}/{STEP_ID}"
+        cls_sha, sel_sha = await ctx.blobs.put_bytes(cls_bytes), await ctx.blobs.put_bytes(sel_bytes)
+        outputs = (OutputEntry(name="classification", alias=f"{base}/classification", sha256=cls_sha),
+                   OutputEntry(name="selection", alias=f"{base}/selection", sha256=sel_sha))
+        sizes = (len(cls_bytes), len(sel_bytes))
+        classified = self._classified(ctx, cls)
+        reply_to = run.request.get("reply_to")
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            for out, size in zip(outputs, sizes, strict=True):
+                await _register(conn, ctx, out, "spec.json", "application/json", size)
+            for item in plan.inputs:
+                file = by_name[item.name]
+                out = OutputEntry(name=item.name, alias=item.alias, sha256=item.sha256)
+                await _register(conn, ctx, out, item.kind, file.media_type, file.size_bytes, run_input=True)
+            await classified(conn, seq)
+            await append_event(conn, run.run_id, "plan.revision_proposed", actor=gates.ORCHESTRATOR,
+                               data={"revision": plan.revision, "digest": plan_digest(plan), "parent_revision": 1,
+                                     "reason": plan.reason[:500]})
+            opened = await gates.open_plan_gate(conn, run.run_id, plan, tier="T1", parent=ctx.plan)
+            if opened == "auto" and reply_to:
+                body = gates.plan_gate_payload(plan, ctx.plan).body
+                card = t1_accepted_card(reply_to["chat_id"], RunView(id=run.run_id, title=run.title, tier="T1", status="running"),
+                                        cookbook=selection.cookbooks[0].id, budget_usd=plan.budgets.usd, eta_p50_s=body.eta_s,
+                                        eta_p80_s=body.eta_p80_s, reply_to_message_id=reply_to["message_id"])
+                await enqueue_tg(conn, card, dedupe_key=f"{run.run_id}:notice:{seq}", run_id=run.run_id)
+
+        return StepResult("succeeded", outputs=outputs, finish=finish)
+
+    @staticmethod
+    async def _engines(ctx: StepContext) -> EnginesSnapshot:
+        """The run's snapshot, read back from the CAS; it was stored without resolved_at (B-9)."""
+        ref = ctx.run.engines_snapshot or ""
+        data = json.loads(await ctx.blobs.get_bytes(ref.rsplit("/", 1)[-1]))
+        return EnginesSnapshot.model_validate({**data, "resolved_at": ""})
+
+    async def _classify(self, ctx: StepContext, engines: EnginesSnapshot, text: str, attachments: int) -> Classification:
+        charter = (Path(__file__).parent / "charters" / "intake.md").read_text(encoding="utf-8")
+        catalogue = None if self._t1 is None else self._t1.catalogue
+        system = charter if catalogue is None else charter + "\n" + t1_catalogue_block(catalogue)
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": text}]
+        try:
+            reply = await self._call(ctx, engines, "intake.classify", 1, messages, validate=_classification_json)
+        except llm.EngineDegraded:
+            return rules_classification(text, attachments, catalogue)
+        except RecordedCallError as error:              # a re-drive of a degraded classify: the journal recorded it
+            if error.error.get("type") == "EngineDegraded":
+                return rules_classification(text, attachments, catalogue)
+            raise
+        body = reply.get("parsed")
+        if not isinstance(body, dict):
+            body = json.loads(str(reply.get("text", "")))
+        return _from_model(body, text, attachments)
+
+    async def _call(self, ctx: StepContext, engines: EnginesSnapshot, role: str, seq: int,
+                    messages: list[dict[str, str]], validate: Callable[[str], Any] | None = None) -> dict[str, Any]:
+        """One durable llm call; QuotaExhausted pauses the run once and retries at each wake or every 120 s (D15)."""
+        run = ctx.run
+        spec = CallSpec(run_id=run.run_id, revision=ctx.plan.revision, step_id=STEP_ID, attempt=ctx.attempt, call_seq=seq,
+                        step_key=ctx.step_key, kind="llm", name=role, side_effect="L2",
+                        request={"role": role, "messages": messages, "profile": engines.profile, "data_policy": run.data_policy},
+                        retryable=(llm.QuotaExhausted,))
+        paused = False
+        while True:
+            collector = CallCollector()
+
+            async def thunk(collector: CallCollector = collector) -> Json:
+                result = await self._acomplete(role, messages, engines=engines, data_policy=run.data_policy,
+                                               run_id=run.run_id, step_id=STEP_ID, observer=collector, validate=validate)
+                parsed = result.parsed if isinstance(result.parsed, dict | list) else None
+                return {"text": result.text, "parsed": parsed, "grounding": result.grounding}
+
+            hooks = LedgerEventHooks(ctx.ledger, collector, ctx.blobs, estimate={"llm_usd": EST[role], "llm_calls": 1})
+            try:
+                reply = await ctx.durable_call(spec, thunk, hooks=hooks)
+            except llm.QuotaExhausted as error:
+                if not paused:
+                    await ctx.pause_quota(f"{role}: every engine is out of quota ({error})"[:500])
+                    paused = True
+                if await ctx.wait_run(QUOTA_WAIT_S) == "draining":
+                    raise _Drained() from error
+                continue                                # running (/continue) or the timeout: retry
+            if paused:
+                await ctx.resume_quota()
+            return reply

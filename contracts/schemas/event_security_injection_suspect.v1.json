@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "call_seq": {
+      "minimum": 1,
+      "title": "Call Seq",
+      "type": "integer"
+    },
+    "pattern": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Pattern",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "tool": {
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+      "title": "Tool",
+      "type": "string"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "call_seq",
+    "tool",
+    "sha256",
+    "pattern"
+  ],
+  "title": "InjectionSuspect",
+  "type": "object"
+}

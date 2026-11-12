@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Name",
+      "type": "string"
+    },
+    "note": {
+      "default": "",
+      "maxLength": 140,
+      "title": "Note",
+      "type": "string"
+    },
+    "ref": {
+      "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/(?:run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*|sha256/[0-9a-f]{64})$",
+      "title": "Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "ref"
+  ],
+  "title": "OutputClaim",
+  "type": "object"
+}

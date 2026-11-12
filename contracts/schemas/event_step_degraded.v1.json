@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "OutputEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*$",
+          "title": "Alias",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "alias",
+        "sha256"
+      ],
+      "title": "OutputEntry",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "degradation": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Degradation",
+      "type": "string"
+    },
+    "outputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/OutputEntry"
+      },
+      "title": "Outputs",
+      "type": "array"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "degradation"
+  ],
+  "title": "StepDegraded",
+  "type": "object"
+}

@@ -11,6 +11,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.hypothesis/
 .ruff_cache/
 .mypy_cache/
 dist/
@@ -21,6 +22,9 @@ build/
 *.sqlite-journal
 *.duckdb
 logs/
+# bake-off logs are evidence the result files cite (review M0 #16); the runner's scratch output dir is not
+!prototypes/bakeoff/results/logs/
+var/
 tools/bin/
 .DS_Store
 

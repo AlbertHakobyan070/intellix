@@ -1,0 +1,66 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "enum": [
+        "start_step",
+        "issue",
+        "commit",
+        "error",
+        "load",
+        "slot",
+        "step_status",
+        "run_status",
+        "gate",
+        "question",
+        "outbox",
+        "plan"
+      ],
+      "title": "At",
+      "type": "string"
+    },
+    "call_key": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Call Key"
+    },
+    "current_epoch": {
+      "minimum": 0,
+      "title": "Current Epoch",
+      "type": "integer"
+    },
+    "epoch": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Epoch"
+    },
+    "worker": {
+      "minLength": 1,
+      "title": "Worker",
+      "type": "string"
+    }
+  },
+  "required": [
+    "epoch",
+    "current_epoch",
+    "worker",
+    "at",
+    "call_key"
+  ],
+  "title": "RunFenced",
+  "type": "object"
+}

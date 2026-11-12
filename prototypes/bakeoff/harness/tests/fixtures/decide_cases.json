@@ -1,0 +1,12 @@
+[
+  {"name": "dbos passes 1-8 and 10, fails 9 and 11", "expected": "dbos",
+   "dbos": {"fail": [9, 11], "loc": 1000}, "langgraph": {"fail": [3, 6], "loc": 500}},
+  {"name": "dbos misses criterion 5, langgraph passes 1-6 at exactly 1.25x loc", "expected": "langgraph",
+   "dbos": {"fail": [5, 9], "loc": 1000}, "langgraph": {"fail": [], "loc": 1250}},
+  {"name": "neither passes both 3 and 6", "expected": "reconciler",
+   "dbos": {"fail": [3], "loc": 1000}, "langgraph": {"fail": [6], "loc": 900}},
+  {"name": "langgraph passes 1-6 but is over 1.25x loc, dbos misses 8", "expected": "undecided",
+   "dbos": {"fail": [8], "loc": 1000}, "langgraph": {"fail": [], "loc": 1251}},
+  {"name": "dbos misses 7, langgraph misses 1 but passes 3 and 6", "expected": "undecided",
+   "dbos": {"fail": [7], "loc": 1000}, "langgraph": {"fail": [1], "loc": 900}}
+]

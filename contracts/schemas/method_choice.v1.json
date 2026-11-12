@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "alternatives": {
+      "items": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "title": "Alternatives",
+      "type": "array"
+    },
+    "choice_id": {
+      "title": "Choice Id",
+      "type": "string"
+    },
+    "chosen": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Chosen"
+    },
+    "decided_by": {
+      "enum": [
+        "table",
+        "llm",
+        "owner",
+        "timeout_default"
+      ],
+      "title": "Decided By",
+      "type": "string"
+    },
+    "digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Digest",
+      "type": "string"
+    },
+    "inputs": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "title": "Inputs",
+      "type": "object"
+    },
+    "missing_inputs": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Missing Inputs",
+      "type": "array"
+    },
+    "options": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Options",
+      "type": "array"
+    },
+    "rule_id": {
+      "title": "Rule Id",
+      "type": "string"
+    },
+    "rule_or_rationale": {
+      "title": "Rule Or Rationale",
+      "type": "string"
+    },
+    "selected": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Selected",
+      "type": "object"
+    },
+    "source": {
+      "title": "Source",
+      "type": "string"
+    },
+    "table": {
+      "title": "Table",
+      "type": "string"
+    },
+    "tie": {
+      "title": "Tie",
+      "type": "boolean"
+    },
+    "why_not": {
+      "title": "Why Not",
+      "type": "string"
+    }
+  },
+  "required": [
+    "table",
+    "digest",
+    "rule_id",
+    "selected",
+    "alternatives",
+    "rule_or_rationale",
+    "why_not",
+    "source",
+    "tie",
+    "options",
+    "missing_inputs",
+    "choice_id",
+    "inputs",
+    "decided_by"
+  ],
+  "title": "MethodChoice",
+  "type": "object"
+}

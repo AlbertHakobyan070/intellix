@@ -1,0 +1,23 @@
+golden: research.direction_development/direction_known_tree
+cookbook: research.direction_development
+version_min: 0.1.0
+mode: hermetic
+params: {question: "Is our churn driven by onboarding?", data_inventory: $fixture.inventory, literature_pass: false, max_leaves: 8, max_directions: 4}
+inputs:
+  data_inventory: {generator: inventory_churn, seed: 1, params: {columns: [user_id, signup_week, onboarding_completed, churn_30d, plan, country], n_rows: 48000}}
+owner_answers:
+  elicit: {decision: "redesign onboarding (reversible)", prior_belief: "onboarding matters a lot", prior_uncertainty: medium, decision_reversible: true, data_hint: "events table"}
+expect:
+  compile:
+    steps: [elicit, decompose, prior_work, hypothesize, feasibility, priority, directions, brief]
+    preregistration: null
+    digest_stable: true
+    gates: [plan, elicit]
+  method_choices:
+    feasibility: {"H1": {rule_id: causal_obs_partial, "out.verdict": feasible_with_caveats, "out.first_cookbook": causal.observational_ate}}
+    priority: {"H1": {rule_id: reversible_uncertain_now, "out.priority": P2_next}}
+  checks: {research.subquestions_typed: pass, research.hypotheses_falsifiable: pass, research.model_knowledge_labelled: pass, research.stop_rule_recorded: pass, research.directions_ranked_by_table: pass, report.citations_resolve: pass}
+  truth: {leaf_kinds_include: [empirical, owner_context], directions_min: 2, generation_stop_rule_in: [covered, marginal_value]}
+  deliverables: [directions, research_brief]
+  must_not: [{claim_matches: "worth $"}, {direction_without_refuted_if: true}]
+budget_max: {usd: 2.50, wall_s: 5400}

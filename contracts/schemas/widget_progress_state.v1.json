@@ -1,0 +1,154 @@
+{
+  "$defs": {
+    "StepState": {
+      "additionalProperties": false,
+      "properties": {
+        "a": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "A"
+        },
+        "d": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "D"
+        },
+        "i": {
+          "title": "I",
+          "type": "string"
+        },
+        "s": {
+          "title": "S",
+          "type": "string"
+        }
+      },
+      "required": [
+        "i",
+        "s"
+      ],
+      "title": "StepState",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "err": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Err"
+    },
+    "eta": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Eta"
+    },
+    "label": {
+      "title": "Label",
+      "type": "string"
+    },
+    "more": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "More"
+    },
+    "note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Note"
+    },
+    "ref": {
+      "title": "Ref",
+      "type": "string"
+    },
+    "spend": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Spend"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    },
+    "steps": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/StepState"
+      },
+      "title": "Steps",
+      "type": "array"
+    },
+    "tier": {
+      "title": "Tier",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "v": {
+      "const": 1,
+      "default": 1,
+      "title": "V",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "ref",
+    "title",
+    "tier",
+    "status",
+    "label"
+  ],
+  "title": "ProgressState",
+  "type": "object"
+}

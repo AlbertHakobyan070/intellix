@@ -1,0 +1,56 @@
+{
+  "big_mb": 1024,
+  "host": {
+    "docker_server": "29.9.2",
+    "measured_at": "2026-11-02T13:18:48+00:00",
+    "ntfs_dir": "A:\\DS_Agents\\runtime\\dsa_spike_cas_xopqiywc",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "windows_build": "10.0.26300",
+    "wsl_version": "3.0.3.0"
+  },
+  "reps": 3,
+  "results": {
+    "ext4_named_volume": {
+      "big_mb_per_s_median": 140.8,
+      "big_s_median": 7.271,
+      "big_s_p95": 10.203,
+      "raw": {
+        "big_s": [
+          10.203263668998261,
+          7.271036744998128,
+          6.050557104994368
+        ],
+        "small_s": [
+          225.60041596700466,
+          143.4436457740012,
+          171.94910246899963
+        ]
+      },
+      "small_files_per_s_median": 58.2,
+      "small_s_median": 171.949,
+      "small_s_p95": 225.6
+    },
+    "ntfs_bind_mount": {
+      "big_mb_per_s_median": 20.5,
+      "big_s_median": 49.993,
+      "big_s_p95": 53.819,
+      "raw": {
+        "big_s": [
+          53.81921391500509,
+          49.99252253599843,
+          49.979614134994335
+        ],
+        "small_s": [
+          1065.0519581120025,
+          1058.3019788239908,
+          1068.5214080000005
+        ]
+      },
+      "small_files_per_s_median": 9.4,
+      "small_s_median": 1065.052,
+      "small_s_p95": 1068.521
+    }
+  },
+  "small_files": 10000,
+  "spike": "cas_throughput"
+}

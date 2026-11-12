@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "proto": "dbos",
+  "versions": {
+    "python": "3.12.7",
+    "dbos": "3.4.0",
+    "postgres_image_digest": "sha256:0000",
+    "runner_image_digest": "sha256:1111"
+  },
+  "host": "bakeoff-runner",
+  "time_scale": 1.0,
+  "started_at": "2026-11-02T08:00:00Z",
+  "finished_at": "2026-11-03T09:30:00Z",
+  "loc": {
+    "path": "prototypes/bakeoff/proto_dbos",
+    "files": 4,
+    "loc": 1000
+  },
+  "criteria": [
+    {
+      "id": 1,
+      "name": "dependent_starts",
+      "status": "pass",
+      "evidence": "example evidence for criterion 1",
+      "measurements": {
+        "lag_s": 0.8
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c1.log"
+    },
+    {
+      "id": 2,
+      "name": "branch_independent",
+      "status": "pass",
+      "evidence": "example evidence for criterion 2",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c2.log"
+    },
+    {
+      "id": 3,
+      "name": "kill_after_call_3",
+      "status": "pass",
+      "evidence": "example evidence for criterion 3",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c3.log"
+    },
+    {
+      "id": 4,
+      "name": "replan_no_stale",
+      "status": "pass",
+      "evidence": "example evidence for criterion 4",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c4.log"
+    },
+    {
+      "id": 5,
+      "name": "offline_replay",
+      "status": "pass",
+      "evidence": "example evidence for criterion 5",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c5.log"
+    },
+    {
+      "id": 6,
+      "name": "single_driver",
+      "status": "pass",
+      "evidence": "example evidence for criterion 6",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c6.log"
+    },
+    {
+      "id": 7,
+      "name": "gate_survives_kill_and_timeout",
+      "status": "pass",
+      "evidence": "example evidence for criterion 7",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c7.log"
+    },
+    {
+      "id": 8,
+      "name": "dynamic_dag_replay",
+      "status": "pass",
+      "evidence": "example evidence for criterion 8",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c8.log"
+    },
+    {
+      "id": 9,
+      "name": "fork_reuses_upstream",
+      "status": "pass",
+      "evidence": "example evidence for criterion 9",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c9.log"
+    },
+    {
+      "id": 10,
+      "name": "system_db_coexists",
+      "status": "pass",
+      "evidence": "example evidence for criterion 10",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c10.log"
+    },
+    {
+      "id": 11,
+      "name": "second_process_recovers",
+      "status": "pass",
+      "evidence": "example evidence for criterion 11",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/dbos/c11.log"
+    }
+  ]
+}

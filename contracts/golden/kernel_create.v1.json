@@ -1,0 +1,82 @@
+{
+  "Image": "sha256:abababababababababababababababababababababababababababababababab",
+  "Cmd": [
+    "python",
+    "-I",
+    "-m",
+    "kernel_agent"
+  ],
+  "WorkingDir": "/",
+  "User": "10001:10001",
+  "Env": [
+    "KERNEL_TOKEN=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+    "PYTHONHASHSEED=0",
+    "HOME=/tmp",
+    "JUPYTER_RUNTIME_DIR=/tmp/jupyter",
+    "MPLCONFIGDIR=/tmp/mpl",
+    "IPYTHONDIR=/opt/dsa/ipython",
+    "JUPYTER_CONFIG_DIR=/opt/dsa/jupyter/config",
+    "JUPYTER_DATA_DIR=/opt/dsa/jupyter/data",
+    "HTTPS_PROXY=http://egress:3128",
+    "HTTP_PROXY=http://egress:3128"
+  ],
+  "Labels": {
+    "dsa.kernel": "1",
+    "dsa.stack": "dsagents",
+    "dsa.project": "demo-project",
+    "dsa.language": "py",
+    "dsa.image": "ds-py",
+    "dsa.profile": "small"
+  },
+  "HostConfig": {
+    "ReadonlyRootfs": true,
+    "Tmpfs": {
+      "/tmp": "rw,noexec,nosuid,size=1g"
+    },
+    "CapDrop": [
+      "ALL"
+    ],
+    "Privileged": false,
+    "Devices": [],
+    "SecurityOpt": [
+      "no-new-privileges:true",
+      "seccomp=<jcs of contracts/golden/seccomp_kernel.v1.json>"
+    ],
+    "PidsLimit": 512,
+    "Memory": 4294967296,
+    "MemorySwap": 4294967296,
+    "NanoCpus": 2000000000,
+    "CgroupnsMode": "private",
+    "OomScoreAdj": 1000,
+    "NetworkMode": "dsagents_sbx_demo-project",
+    "Mounts": [
+      {
+        "Type": "volume",
+        "Source": "dsagents_projects",
+        "Target": "/work",
+        "VolumeOptions": {
+          "Subpath": "demo-project/work"
+        }
+      },
+      {
+        "Type": "volume",
+        "Source": "dsagents_projects",
+        "Target": "/data/in",
+        "ReadOnly": true,
+        "VolumeOptions": {
+          "Subpath": "demo-project/inputs"
+        }
+      }
+    ],
+    "RestartPolicy": {
+      "Name": "no"
+    },
+    "LogConfig": {
+      "Type": "local",
+      "Config": {
+        "max-size": "10m",
+        "max-file": "2"
+      }
+    }
+  }
+}

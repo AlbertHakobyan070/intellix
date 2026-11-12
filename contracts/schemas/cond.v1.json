@@ -1,0 +1,379 @@
+{
+  "$defs": {
+    "CondBool": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "!=": "#/$defs/CondCmp",
+                "<": "#/$defs/CondCmp",
+                "<=": "#/$defs/CondCmp",
+                "==": "#/$defs/CondCmp",
+                ">": "#/$defs/CondCmp",
+                ">=": "#/$defs/CondCmp",
+                "and": "#/$defs/CondBool",
+                "const": "#/$defs/CondConst",
+                "exists": "#/$defs/CondPath",
+                "in": "#/$defs/CondIn",
+                "in_range": "#/$defs/CondRange",
+                "is_not_null": "#/$defs/CondPath",
+                "is_null": "#/$defs/CondPath",
+                "not": "#/$defs/CondNot",
+                "not_in": "#/$defs/CondIn",
+                "not_in_range": "#/$defs/CondRange",
+                "or": "#/$defs/CondBool"
+              },
+              "propertyName": "op"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/CondBool"
+              },
+              {
+                "$ref": "#/$defs/CondNot"
+              },
+              {
+                "$ref": "#/$defs/CondCmp"
+              },
+              {
+                "$ref": "#/$defs/CondIn"
+              },
+              {
+                "$ref": "#/$defs/CondRange"
+              },
+              {
+                "$ref": "#/$defs/CondPath"
+              },
+              {
+                "$ref": "#/$defs/CondConst"
+              }
+            ]
+          },
+          "minItems": 2,
+          "title": "Args",
+          "type": "array"
+        },
+        "op": {
+          "enum": [
+            "and",
+            "or"
+          ],
+          "title": "Op",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "args"
+      ],
+      "title": "CondBool",
+      "type": "object"
+    },
+    "CondCmp": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "==",
+            "!=",
+            "<",
+            "<=",
+            ">",
+            ">="
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "op",
+        "path",
+        "value"
+      ],
+      "title": "CondCmp",
+      "type": "object"
+    },
+    "CondConst": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "const",
+          "title": "Op",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "CondConst",
+      "type": "object"
+    },
+    "CondIn": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "in",
+            "not_in"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "path",
+        "values"
+      ],
+      "title": "CondIn",
+      "type": "object"
+    },
+    "CondNot": {
+      "additionalProperties": false,
+      "properties": {
+        "arg": {
+          "discriminator": {
+            "mapping": {
+              "!=": "#/$defs/CondCmp",
+              "<": "#/$defs/CondCmp",
+              "<=": "#/$defs/CondCmp",
+              "==": "#/$defs/CondCmp",
+              ">": "#/$defs/CondCmp",
+              ">=": "#/$defs/CondCmp",
+              "and": "#/$defs/CondBool",
+              "const": "#/$defs/CondConst",
+              "exists": "#/$defs/CondPath",
+              "in": "#/$defs/CondIn",
+              "in_range": "#/$defs/CondRange",
+              "is_not_null": "#/$defs/CondPath",
+              "is_null": "#/$defs/CondPath",
+              "not": "#/$defs/CondNot",
+              "not_in": "#/$defs/CondIn",
+              "not_in_range": "#/$defs/CondRange",
+              "or": "#/$defs/CondBool"
+            },
+            "propertyName": "op"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/CondBool"
+            },
+            {
+              "$ref": "#/$defs/CondNot"
+            },
+            {
+              "$ref": "#/$defs/CondCmp"
+            },
+            {
+              "$ref": "#/$defs/CondIn"
+            },
+            {
+              "$ref": "#/$defs/CondRange"
+            },
+            {
+              "$ref": "#/$defs/CondPath"
+            },
+            {
+              "$ref": "#/$defs/CondConst"
+            }
+          ],
+          "title": "Arg"
+        },
+        "op": {
+          "const": "not",
+          "title": "Op",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "arg"
+      ],
+      "title": "CondNot",
+      "type": "object"
+    },
+    "CondPath": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "exists",
+            "is_null",
+            "is_not_null"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "path"
+      ],
+      "title": "CondPath",
+      "type": "object"
+    },
+    "CondRange": {
+      "additionalProperties": false,
+      "properties": {
+        "hi": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hi"
+        },
+        "hi_inc": {
+          "title": "Hi Inc",
+          "type": "boolean"
+        },
+        "lo": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lo"
+        },
+        "lo_inc": {
+          "title": "Lo Inc",
+          "type": "boolean"
+        },
+        "op": {
+          "enum": [
+            "in_range",
+            "not_in_range"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "path",
+        "lo",
+        "hi",
+        "lo_inc",
+        "hi_inc"
+      ],
+      "title": "CondRange",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "!=": "#/$defs/CondCmp",
+      "<": "#/$defs/CondCmp",
+      "<=": "#/$defs/CondCmp",
+      "==": "#/$defs/CondCmp",
+      ">": "#/$defs/CondCmp",
+      ">=": "#/$defs/CondCmp",
+      "and": "#/$defs/CondBool",
+      "const": "#/$defs/CondConst",
+      "exists": "#/$defs/CondPath",
+      "in": "#/$defs/CondIn",
+      "in_range": "#/$defs/CondRange",
+      "is_not_null": "#/$defs/CondPath",
+      "is_null": "#/$defs/CondPath",
+      "not": "#/$defs/CondNot",
+      "not_in": "#/$defs/CondIn",
+      "not_in_range": "#/$defs/CondRange",
+      "or": "#/$defs/CondBool"
+    },
+    "propertyName": "op"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/CondBool"
+    },
+    {
+      "$ref": "#/$defs/CondNot"
+    },
+    {
+      "$ref": "#/$defs/CondCmp"
+    },
+    {
+      "$ref": "#/$defs/CondIn"
+    },
+    {
+      "$ref": "#/$defs/CondRange"
+    },
+    {
+      "$ref": "#/$defs/CondPath"
+    },
+    {
+      "$ref": "#/$defs/CondConst"
+    }
+  ]
+}

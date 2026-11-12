@@ -1,0 +1,13 @@
+
+== result ==
+{
+  "id": 6,
+  "name": "single_driver",
+  "status": "fail",
+  "evidence": "overlapping driver pairs 4; duplicate effects []; effects applied 1 (want 1)",
+  "measurements": {
+    "overlaps": 4,
+    "effects": 1
+  },
+  "log": null
+}

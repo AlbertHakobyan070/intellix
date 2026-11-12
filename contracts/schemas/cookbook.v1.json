@@ -1,0 +1,1354 @@
+{
+  "$defs": {
+    "AcceptanceSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "default": {},
+          "title": "Args",
+          "type": "object"
+        },
+        "blocking": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocking"
+        },
+        "check": {
+          "title": "Check",
+          "type": "string"
+        },
+        "min_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Score"
+        },
+        "on_fail": {
+          "anyOf": [
+            {
+              "enum": [
+                "retry",
+                "gate",
+                "abort",
+                "warn"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "On Fail"
+        },
+        "rubric": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rubric"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "title": "AcceptanceSpec",
+      "type": "object"
+    },
+    "AskSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/Json",
+          "default": null
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "title": "Fields",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "approve",
+            "question",
+            "choose"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "options": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "prompt": {
+          "title": "Prompt",
+          "type": "string"
+        },
+        "timeout_s": {
+          "default": 86400,
+          "minimum": 1,
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "prompt"
+      ],
+      "title": "AskSpec",
+      "type": "object"
+    },
+    "BudgetSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "sandbox_cpu_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sandbox Cpu S"
+        },
+        "tokens": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens"
+        },
+        "tool_calls": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool Calls"
+        },
+        "usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usd"
+        },
+        "wall_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wall S"
+        }
+      },
+      "title": "BudgetSpec",
+      "type": "object"
+    },
+    "ChangelogEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "Date",
+          "type": "string"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "date",
+        "note"
+      ],
+      "title": "ChangelogEntry",
+      "type": "object"
+    },
+    "EtaSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "p50_s": {
+          "minimum": 0,
+          "title": "P50 S",
+          "type": "number"
+        },
+        "p90_s": {
+          "title": "P90 S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "p50_s",
+        "p90_s"
+      ],
+      "title": "EtaSpec",
+      "type": "object"
+    },
+    "HypothesisSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "alpha": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alpha"
+        },
+        "claim": {
+          "title": "Claim",
+          "type": "string"
+        },
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^H[0-9]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "sided": {
+          "default": "two",
+          "title": "Sided",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "claim",
+        "family"
+      ],
+      "title": "HypothesisSpec",
+      "type": "object"
+    },
+    "InputSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "InputSpec",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "KnowledgeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "argus": {
+          "default": "never",
+          "enum": [
+            "never",
+            "allowed_for_current_fact",
+            "allowed"
+          ],
+          "title": "Argus",
+          "type": "string"
+        },
+        "noetrix_queries": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Noetrix Queries",
+          "type": "array"
+        }
+      },
+      "title": "KnowledgeSpec",
+      "type": "object"
+    },
+    "Match": {
+      "additionalProperties": false,
+      "properties": {
+        "data_kinds": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Data Kinds",
+          "type": "array"
+        },
+        "intents": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Intents",
+          "type": "array"
+        },
+        "keywords": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Keywords",
+          "type": "array"
+        },
+        "question_kinds": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Question Kinds",
+          "type": "array"
+        }
+      },
+      "title": "Match",
+      "type": "object"
+    },
+    "OutputSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "dataset.tabular",
+            "table.parquet",
+            "result.json",
+            "spec.json",
+            "profile.json",
+            "method_choice.json",
+            "report.md",
+            "figure.png",
+            "model.sklearn",
+            "model.sklearn_pipeline",
+            "notebook.ipynb",
+            "evidence.json",
+            "ddl.sql",
+            "engines_snapshot.json",
+            "file.blob"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*\\.v[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "OutputSpec",
+      "type": "object"
+    },
+    "ParamSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/Json",
+          "default": null
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "required_if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Required If"
+        },
+        "type": {
+          "pattern": "^(string|int|float|bool|enum|column_ref|column_list|table_ref|date|duration|json|list\\[(string|int|float|bool|date|duration|column_ref|json)\\])$",
+          "title": "Type",
+          "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ParamSpec",
+      "type": "object"
+    },
+    "PreregSpec": {
+      "additionalProperties": true,
+      "properties": {
+        "alpha": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alpha"
+        },
+        "baselines": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": [],
+          "title": "Baselines"
+        },
+        "confirmatory_when": {
+          "title": "Confirmatory When",
+          "type": "string"
+        },
+        "cv_scheme": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cv Scheme"
+        },
+        "exploratory_allowed": {
+          "default": true,
+          "title": "Exploratory Allowed",
+          "type": "boolean"
+        },
+        "guardrails": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "default": [],
+          "title": "Guardrails"
+        },
+        "holdout_fingerprint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holdout Fingerprint"
+        },
+        "hypotheses": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HypothesisSpec"
+          },
+          "title": "Hypotheses",
+          "type": "array"
+        },
+        "multiplicity": {
+          "default": "holm",
+          "title": "Multiplicity",
+          "type": "string"
+        },
+        "outcome_blind_profile": {
+          "default": true,
+          "title": "Outcome Blind Profile",
+          "type": "boolean"
+        },
+        "primary_metric": {
+          "title": "Primary Metric",
+          "type": "string"
+        },
+        "stop_rule": {
+          "default": "fixed_horizon",
+          "title": "Stop Rule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirmatory_when",
+        "primary_metric"
+      ],
+      "title": "PreregSpec",
+      "type": "object"
+    },
+    "ProducesSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "deliverable": {
+          "default": false,
+          "title": "Deliverable",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "dataset.tabular",
+            "table.parquet",
+            "result.json",
+            "spec.json",
+            "profile.json",
+            "method_choice.json",
+            "report.md",
+            "figure.png",
+            "model.sklearn",
+            "model.sklearn_pipeline",
+            "notebook.ipynb",
+            "evidence.json",
+            "ddl.sql",
+            "engines_snapshot.json",
+            "file.blob"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
+        "schema": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*\\.v[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "ProducesSpec",
+      "type": "object"
+    },
+    "RequiresSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*\\.v[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contract"
+        },
+        "kind": {
+          "enum": [
+            "dataset.tabular",
+            "table.parquet",
+            "result.json",
+            "spec.json",
+            "profile.json",
+            "method_choice.json",
+            "report.md",
+            "figure.png",
+            "model.sklearn",
+            "model.sklearn_pipeline",
+            "notebook.ipynb",
+            "evidence.json",
+            "ddl.sql",
+            "engines_snapshot.json",
+            "file.blob"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "RequiresSpec",
+      "type": "object"
+    },
+    "RetrySpec": {
+      "additionalProperties": false,
+      "properties": {
+        "fresh_context": {
+          "default": true,
+          "title": "Fresh Context",
+          "type": "boolean"
+        },
+        "larger_profile_on_oom": {
+          "default": true,
+          "title": "Larger Profile On Oom",
+          "type": "boolean"
+        },
+        "max_attempts": {
+          "default": 2,
+          "minimum": 1,
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "on": {
+          "default": [
+            "transient",
+            "acceptance_failed"
+          ],
+          "items": {
+            "enum": [
+              "transient",
+              "acceptance_failed",
+              "timeout",
+              "oom"
+            ],
+            "type": "string"
+          },
+          "title": "On",
+          "type": "array"
+        }
+      },
+      "title": "RetrySpec",
+      "type": "object"
+    },
+    "SkillRef": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "when": {
+          "title": "When",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "when"
+      ],
+      "title": "SkillRef",
+      "type": "object"
+    },
+    "StepSpec": {
+      "additionalProperties": false,
+      "else": {
+        "properties": {
+          "depends_on": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "from": {
+                  "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "free"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "properties": {
+        "acceptance": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AcceptanceSpec"
+          },
+          "title": "Acceptance",
+          "type": "array"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "enum": [
+                "intake",
+                "planner",
+                "researcher",
+                "data_engineer",
+                "analyst",
+                "reporter",
+                "critic"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent"
+        },
+        "args": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "default": {},
+          "title": "Args",
+          "type": "object"
+        },
+        "budget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BudgetSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "depends_on": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "desk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Desk"
+        },
+        "eta_prior": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EtaSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AskSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/InputSpec"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
+        "item": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Item"
+        },
+        "kind": {
+          "enum": [
+            "agent_task",
+            "tool",
+            "knowledge",
+            "gate",
+            "map",
+            "reduce",
+            "free"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "on_exhausted": {
+          "default": "replan",
+          "pattern": "^(replan|skip|ask_owner|abort|degrade:[a-z][a-z0-9_]*)$",
+          "title": "On Exhausted",
+          "type": "string"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutputSpec"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "over": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Over"
+        },
+        "requires_lock": {
+          "default": false,
+          "title": "Requires Lock",
+          "type": "boolean"
+        },
+        "retry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RetrySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "side_effect_max": {
+          "default": "L1",
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4"
+          ],
+          "title": "Side Effect Max",
+          "type": "string"
+        },
+        "skills": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/SkillRef"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skills"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool"
+        },
+        "tools": {
+          "default": [],
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+            "type": "string"
+          },
+          "title": "Tools",
+          "type": "array"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "then": {
+        "properties": {
+          "depends_on": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$"
+            }
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "from": {
+                  "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "title": "StepSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "area": {
+      "title": "Area",
+      "type": "string"
+    },
+    "budgets": {
+      "additionalProperties": {
+        "$ref": "#/$defs/BudgetSpec"
+      },
+      "propertyNames": {
+        "enum": [
+          "T1",
+          "T2",
+          "T3"
+        ]
+      },
+      "title": "Budgets",
+      "type": "object"
+    },
+    "changelog": {
+      "items": {
+        "$ref": "#/$defs/ChangelogEntry"
+      },
+      "title": "Changelog",
+      "type": "array"
+    },
+    "desk": {
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "title": "Desk",
+      "type": "string"
+    },
+    "eta_priors": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EtaSpec"
+      },
+      "title": "Eta Priors",
+      "type": "object"
+    },
+    "goldens": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Goldens",
+      "type": "array"
+    },
+    "id": {
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "knowledge": {
+      "$ref": "#/$defs/KnowledgeSpec"
+    },
+    "match": {
+      "$ref": "#/$defs/Match"
+    },
+    "params": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "$ref": "#/$defs/ParamSpec"
+        }
+      },
+      "title": "Params",
+      "type": "object"
+    },
+    "preregistration": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PreregSpec"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "produces": {
+      "items": {
+        "$ref": "#/$defs/ProducesSpec"
+      },
+      "title": "Produces",
+      "type": "array"
+    },
+    "requires": {
+      "items": {
+        "$ref": "#/$defs/RequiresSpec"
+      },
+      "title": "Requires",
+      "type": "array"
+    },
+    "skills": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Skills",
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "stable",
+        "deprecated"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/StepSpec"
+      },
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    },
+    "tier_min": {
+      "enum": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier Min",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "title",
+    "area",
+    "status",
+    "tier_min",
+    "desk",
+    "match",
+    "params",
+    "requires",
+    "produces",
+    "preregistration",
+    "skills",
+    "steps",
+    "budgets",
+    "eta_priors",
+    "knowledge",
+    "goldens",
+    "changelog"
+  ],
+  "title": "CookbookSpec",
+  "type": "object"
+}

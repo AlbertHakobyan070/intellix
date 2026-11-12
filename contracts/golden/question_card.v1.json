@@ -1,0 +1,125 @@
+{
+ "source": "docs/contracts/M3b.md section 10. An AskOwner batch (options, a default) and a parameter batch (options, a free-text default, no default), each with the edit after its first question was defaulted. Written by DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1.",
+ "cases": [
+  {
+   "name": "ask_owner",
+   "batch_id": "b_73T46K5DQGW7R5GPZVH29Y69AN",
+   "items": [
+    {
+     "question_id": "q_73T46K5DQGW7R5GPZVH29Y69AN",
+     "text": "Step stats.ab_test.fit failed (budget). Retry, skip or abort?",
+     "options": [
+      "retry",
+      "skip",
+      "abort"
+     ],
+     "default_option": "abort",
+     "consequence": "Default: abort"
+    }
+   ],
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 Question\n1. Step stats.ab_test.fit failed (budget). Retry, skip or abort?\n   Options: retry, skip, abort\n   Default: abort (Default: abort)\nDefaults apply at 2026-11-08 12:00 UTC.",
+   "buttons": [
+    [
+     {
+      "text": "retry",
+      "callback_data": "q:opt:73T46K5DQGW7R5GPZVH29Y69AN-0"
+     },
+     {
+      "text": "skip",
+      "callback_data": "q:opt:73T46K5DQGW7R5GPZVH29Y69AN-1"
+     },
+     {
+      "text": "abort",
+      "callback_data": "q:opt:73T46K5DQGW7R5GPZVH29Y69AN-2"
+     }
+    ],
+    [
+     {
+      "text": "\u2705 Use defaults",
+      "callback_data": "q:default:73T46K5DQGW7R5GPZVH29Y69AN"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "question",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "batch_id": "b_73T46K5DQGW7R5GPZVH29Y69AN",
+    "step_id": "stats.ab_test.fit"
+   },
+   "settled": {
+    "answered": "q_73T46K5DQGW7R5GPZVH29Y69AN",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 Question\n1. Step stats.ab_test.fit failed (budget). Retry, skip or abort?\n   \u2192 abort (defaulted)\n\u2705 Settled.",
+    "buttons": []
+   }
+  },
+  {
+   "name": "params",
+   "batch_id": "b_70R3C3H04FG4N9DPYEHAGEA9BD",
+   "items": [
+    {
+     "question_id": "q_70R3C3H04FG4N9DPYEHAGEA9BD",
+     "text": "stats.ab_test.metric: Which metric?",
+     "options": [
+      "auc",
+      "f1"
+     ],
+     "default_option": "auc",
+     "consequence": "Default: auc"
+    },
+    {
+     "question_id": "q_6E0C1S715B9PYK1RD9749WYF87",
+     "text": "stats.ab_test.alpha: Significance level",
+     "options": [],
+     "default_option": "0.05",
+     "consequence": "Default: 0.05"
+    },
+    {
+     "question_id": "q_2AKMWFTV2WH50XTX7834ESBCSB",
+     "text": "stats.ab_test.holdout: Holdout column",
+     "options": [],
+     "default_option": null,
+     "consequence": ""
+    }
+   ],
+   "deadline_at": "2026-11-08T12:00:00+00:00",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 3 questions\n1. stats.ab_test.holdout: Holdout column\n   No default: waiting for you.\n2. stats.ab_test.alpha: Significance level\n   Default: 0.05 (Default: 0.05)\n3. stats.ab_test.metric: Which metric?\n   Options: auc, f1\n   Default: auc (Default: auc)\nReply to this card with name=value lines (a number works for an item with no name).\nDefaults apply at 2026-11-08 12:00 UTC.",
+   "buttons": [
+    [
+     {
+      "text": "3. auc",
+      "callback_data": "q:opt:70R3C3H04FG4N9DPYEHAGEA9BD-0"
+     },
+     {
+      "text": "3. f1",
+      "callback_data": "q:opt:70R3C3H04FG4N9DPYEHAGEA9BD-1"
+     }
+    ],
+    [
+     {
+      "text": "\u2705 Use defaults",
+      "callback_data": "q:default:70R3C3H04FG4N9DPYEHAGEA9BD"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "question",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "batch_id": "b_70R3C3H04FG4N9DPYEHAGEA9BD",
+    "step_id": "stats.ab_test.fit"
+   },
+   "settled": {
+    "answered": "q_70R3C3H04FG4N9DPYEHAGEA9BD",
+    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u2753 3 questions\n1. stats.ab_test.holdout: Holdout column\n   No default: waiting for you.\n2. stats.ab_test.alpha: Significance level\n   Default: 0.05 (Default: 0.05)\n3. stats.ab_test.metric: Which metric?\n   \u2192 auc (defaulted)",
+    "buttons": [
+     [
+      {
+       "text": "\u2705 Use defaults",
+       "callback_data": "q:default:70R3C3H04FG4N9DPYEHAGEA9BD"
+      }
+     ]
+    ]
+   }
+  }
+ ]
+}

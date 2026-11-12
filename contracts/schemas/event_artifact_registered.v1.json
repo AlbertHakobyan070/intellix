@@ -1,0 +1,74 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "alias": {
+      "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*$",
+      "title": "Alias",
+      "type": "string"
+    },
+    "attempt": {
+      "minimum": 0,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "kind": {
+      "enum": [
+        "dataset.tabular",
+        "table.parquet",
+        "result.json",
+        "spec.json",
+        "profile.json",
+        "method_choice.json",
+        "report.md",
+        "figure.png",
+        "model.sklearn",
+        "model.sklearn_pipeline",
+        "notebook.ipynb",
+        "evidence.json",
+        "ddl.sql",
+        "engines_snapshot.json",
+        "file.blob"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "previous_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Previous Sha256"
+    },
+    "revision": {
+      "minimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    },
+    "size": {
+      "minimum": 0,
+      "title": "Size",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "alias",
+    "sha256",
+    "kind",
+    "size",
+    "revision",
+    "attempt",
+    "previous_sha256"
+  ],
+  "title": "ArtifactRegistered",
+  "type": "object"
+}

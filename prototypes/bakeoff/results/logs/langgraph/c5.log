@@ -1,0 +1,12 @@
+
+== result ==
+{
+  "id": 5,
+  "name": "offline_replay",
+  "status": "pass",
+  "evidence": "5 artifacts; only in run [], only in replay [], differing []",
+  "measurements": {
+    "artifacts": 5
+  },
+  "log": null
+}

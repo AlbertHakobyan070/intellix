@@ -1,0 +1,338 @@
+{
+  "$defs": {
+    "DiskInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "free_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Free Bytes"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "total_bytes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Total Bytes"
+        }
+      },
+      "required": [
+        "name",
+        "total_bytes",
+        "free_bytes"
+      ],
+      "title": "DiskInfo",
+      "type": "object"
+    },
+    "GpuInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "compute_cap": {
+          "title": "Compute Cap",
+          "type": "string"
+        },
+        "driver": {
+          "title": "Driver",
+          "type": "string"
+        },
+        "index": {
+          "minimum": 0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "vram_total_bytes": {
+          "minimum": 0,
+          "title": "Vram Total Bytes",
+          "type": "integer"
+        },
+        "vram_used_bytes": {
+          "minimum": 0,
+          "title": "Vram Used Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "name",
+        "vram_total_bytes",
+        "vram_used_bytes",
+        "compute_cap",
+        "driver"
+      ],
+      "title": "GpuInfo",
+      "type": "object"
+    },
+    "WslConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "memory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Memory"
+        },
+        "processors": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Processors"
+        },
+        "swap": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Swap"
+        }
+      },
+      "required": [
+        "memory",
+        "swap",
+        "processors"
+      ],
+      "title": "WslConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "ADR-0008 \u00a71.3 f verbatim, plus the two additive fields of its 2026-11-09 amendment (A4). A field is null when its\nsource is named in ``errors``.",
+  "properties": {
+    "commit_limit_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Commit Limit Bytes"
+    },
+    "commit_used_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Commit Used Bytes"
+    },
+    "cpu_model": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cpu Model"
+    },
+    "disks": {
+      "items": {
+        "$ref": "#/$defs/DiskInfo"
+      },
+      "title": "Disks",
+      "type": "array"
+    },
+    "errors": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Errors",
+      "type": "array"
+    },
+    "gpus": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/GpuInfo"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Gpus"
+    },
+    "handles": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Handles"
+    },
+    "kernel_paged_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Kernel Paged Bytes"
+    },
+    "logical_processors": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Logical Processors"
+    },
+    "ram_available_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ram Available Bytes"
+    },
+    "ram_total_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ram Total Bytes"
+    },
+    "schema_v": {
+      "const": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "taken_at": {
+      "title": "Taken At",
+      "type": "string"
+    },
+    "vm_private_bytes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Vm Private Bytes"
+    },
+    "writer_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Writer Sha256",
+      "type": "string"
+    },
+    "wsl_kernel_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wsl Kernel Version"
+    },
+    "wsl_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wsl Version"
+    },
+    "wslconfig": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WslConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_v",
+    "taken_at",
+    "writer_sha256",
+    "cpu_model",
+    "logical_processors",
+    "ram_total_bytes",
+    "ram_available_bytes",
+    "commit_limit_bytes",
+    "commit_used_bytes",
+    "kernel_paged_bytes",
+    "handles",
+    "vm_private_bytes",
+    "wslconfig",
+    "disks",
+    "gpus",
+    "errors"
+  ],
+  "title": "HostSnapshot",
+  "type": "object"
+}

@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "diff_summary": {
+      "default": "",
+      "title": "Diff Summary",
+      "type": "string"
+    },
+    "digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Digest",
+      "type": "string"
+    },
+    "reason": {
+      "title": "Reason",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision",
+    "digest",
+    "reason"
+  ],
+  "title": "RunPlanned",
+  "type": "object"
+}

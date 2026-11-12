@@ -1,0 +1,37 @@
+# Check registry of the research.framing pack (DRAFT; COOKBOOKS.md §6.3, M5a §6.2 CheckEntry).
+# These checks read JSON artifacts only, so by M5-D4 they can run in the kernel as pack checks (no numpy needed).
+research.subquestions_typed:
+  entry: framing_checks:subquestions_typed
+  binds:
+    tree: "$artifact.question_tree"
+  args: {max_leaves: 12}
+  on_fail_default: retry
+  blocking_default: true
+  citation: "CONSENSUS D9; TRD Knowledge routing"
+research.hypotheses_falsifiable:
+  entry: framing_checks:hypotheses_falsifiable
+  binds:
+    hypotheses: "$artifact.hypotheses.items"
+    inventory: "$artifact.data_inventory.quantities"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Popper 1959 ch. 1, 4; Platt 1964 Science 146:347"
+research.stop_rule_recorded:
+  entry: framing_checks:stop_rule_recorded
+  binds:
+    directions: "$artifact.directions"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Raiffa & Schlaifer 1961 ch. 4"
+research.model_knowledge_labelled:
+  entry: framing_checks:model_knowledge_labelled
+  binds:
+    claims: "$artifact.brief_claims.items"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "CONSENSUS D9 (Noetrix generated is never evidence)"
+# Proposed platform checks (orchestrator, M5-D4), described, not bound:
+#   research.directions_ranked_by_table   each direction's feasibility verdict and priority equal the two tables'
+#                                         outputs for its recorded inputs (MethodChoice re-evaluation)
+#   research.prior_work_consulted         for every leaf of kind method, literature or owner_context, an EvidenceBundle
+#                                         (or a recorded 'gap') exists before hypotheses.json was written

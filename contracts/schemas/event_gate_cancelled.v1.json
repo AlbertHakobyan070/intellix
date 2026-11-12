@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "gate_id": {
+      "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Gate Id",
+      "type": "string"
+    },
+    "gate_kind": {
+      "enum": [
+        "plan",
+        "report",
+        "phase",
+        "approve_l2",
+        "approve_l3",
+        "confirm_l4",
+        "review",
+        "deviation",
+        "method_choice",
+        "argus_plan"
+      ],
+      "title": "Gate Kind",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 140,
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "gate_id",
+    "gate_kind",
+    "reason"
+  ],
+  "title": "GateCancelled",
+  "type": "object"
+}

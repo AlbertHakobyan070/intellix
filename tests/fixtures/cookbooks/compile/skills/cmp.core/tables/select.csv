@@ -1,0 +1,4 @@
+rule_id,profile.arms.n_min,design.groups,out.test,out.tie,out.options,why_not,source
+small,<30,*,fisher_exact,false,*,"too few per arm for a z test",S1
+multi,*,>2,chi_square,false,*,"more than two arms",S2
+default,*,*,z_test,true,"{z_test,welch}","two readings fit: the owner picks",-

@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "conversation": {
+      "minimum": 1,
+      "title": "Conversation",
+      "type": "integer"
+    },
+    "reason": {
+      "enum": [
+        "context_budget",
+        "turn_not_replayable",
+        "repair"
+      ],
+      "title": "Reason",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "conversation",
+    "reason"
+  ],
+  "title": "StepContinued",
+  "type": "object"
+}

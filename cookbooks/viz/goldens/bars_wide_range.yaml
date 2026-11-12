@@ -1,0 +1,34 @@
+# Trap: bars requested for a series that sits far above zero (9040 to 9480). Bars encode length, so the value axis starts at 0
+# even though a fitted axis would show the slope better; the table keeps the bars from zero (rule trend_bar).
+golden: viz.chart/bars_wide_range
+cookbook: viz.chart
+version_min: 1.0.0
+mode: hermetic
+params: {question_kind: trend, x_column: month, y_column: sales, agg: sum, time_grain: month, requested_chart: bar}
+inputs:
+  dataset:
+    csv: |
+      month,sales
+      2025-01,9040
+      2025-02,9080
+      2025-03,9120
+      2025-04,9160
+      2025-05,9200
+      2025-06,9240
+      2025-07,9280
+      2025-08,9320
+      2025-09,9360
+      2025-10,9400
+      2025-11,9440
+      2025-12,9480
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.bar_baseline_zero: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend_bar, out.chart: bar, out.order: chronological, out.baseline: zero, tie: false}
+  truth: {n_points: 12, value_axis_min: 0, y_min: 9040, y_max: 9480, order_violations: 0, gap_rows: 0, tolerance: {n_points: 0, value_axis_min: 0, y_min: 0, y_max: 0, order_violations: 0, gap_rows: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

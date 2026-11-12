@@ -2,7 +2,7 @@
 
 > **Sources:** decisions in [`debate/CONSENSUS.md`](debate/CONSENSUS.md) (wins on conflict), design in [`TRD.md`](TRD.md), requirements in [`PRD.md`](PRD.md). How to run each session (kickoff prompts, definition of done) is in [`blueprints/SESSION_RUNBOOK.md`](blueprints/SESSION_RUNBOOK.md).
 > **Topic docs, linked rather than repeated:** [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md), [`CONSOLE_UX_BRIEF.md`](CONSOLE_UX_BRIEF.md), [`TELEGRAM_PC_LINK.md`](TELEGRAM_PC_LINK.md), [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md), [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md), `COOKBOOKS.md`, `EVALUATION.md`.
-> **Starting point:** the engines layer exists (`src/ds_agents/`, ported from ARGUS) with the final role catalogue of CONSENSUS §3 and **65 hermetic tests green**. Nothing else is built.
+> **Starting point (before M0):** the engines layer exists (`src/ds_agents/`, ported from ARGUS) with the final role catalogue of CONSENSUS §3 and **65 hermetic tests green**. Nothing else is built.
 
 ## How this plan is used
 
@@ -26,9 +26,10 @@
     | backend | dsa-implementer | dsa-reviewer |
 
   - Owned paths are **disjoint within a milestone**. Across milestones a later WP may own a file an earlier one created.
-  - New migration files are numbered per milestone (`M1` → `0001–0009`, `M2` → `0010–0019`, …), so WPs never collide.
+  - New migration files are numbered per track as [`blueprints/SCHEDULE.md`](blueprints/SCHEDULE.md) A3 allots them, so WPs never collide.
 - **Live checks** run on the owner's PC (and in Telegram) and need the owner's hands where marked 🖐.
 - **Subagents** (`.claude/agents/`): `dsa-architect` (contracts, ADRs, scoping), `dsa-implementer`, `dsa-test-engineer`, `dsa-reviewer`, `dsa-ds-methodologist`, `dsa-security-auditor`, `dsa-ui-builder`, `dsa-docs-keeper` (milestone notes, TRD sync).
+- **Delivery schedule (2026-11-03 to 11-13):** [`blueprints/SCHEDULE.md`](blueprints/SCHEDULE.md) runs M1-M7 as parallel tracks, each gated by a contract freeze. Its amendments (the split pieces M2a/b, M3a/b and M4a/b, the early M6a and M7a fronts, the migration ranges) apply on top of the milestone sections below.
 
 ## Source tree and ownership map
 
@@ -45,7 +46,7 @@ src/ds_agents/
   artifacts/ store.py cas.py registry.py                    M1-3;  publisher.py preview.py → M4-5 / M7-6
   budget/    pg_ledger.py reservation.py                    M1-4
   events/    append.py kinds.py listen.py mirror.py         M1-5
-  engine/    substrate.py                                   M1-7;  substrate_dbos.py → M2-4 / M3-7
+  engine/    substrate.py                                   M1-7;  substrate_reconciler.py → M2-4 / M3-7 (ADR-0001)
              commands.py lifecycle.py                       M2-3
              schedule.py state.py actions.py                M3-3
              runtime.py protocol.py                         M3-4
@@ -100,8 +101,8 @@ tests/<area>/…                                              owned by the WP of
 |---|---|---|---|---|---|---|
 | M0-1 | Repo skeleton: `dsa` CLI stub (`dsa doctor`), compose with Postgres only, CI (pytest + ruff), `.env.example` names | infra | `src/ds_agents/cli.py`, `compose.yaml`, `.github/workflows/ci.yml`, `.env.example` | — | `tests/test_cli_doctor.py`; the 65 existing tests green | `docker compose up postgres` healthy on the PC |
 | M0-2 | Bake-off harness and plan | tests | `prototypes/bakeoff/harness/**`, `prototypes/bakeoff/plan.yaml`, `scripts/loc.py` | M0-1 | self-tests of the harness (fake latencies, kill points, digest comparator) | — |
-| M0-3 | Prototype C (DBOS 3.4.x) | backend | `prototypes/bakeoff/dbos/**` | M0-2 | criteria 1–11 scripted; results JSON | run on the PC, including kill -9 and a 24 h durable timeout (criterion 7, timer shortened by a documented clock fake plus one real overnight run) |
-| M0-4 | Prototype A (LangGraph 1.2.19 kernel; gates as data; `durability="sync"`) | backend | `prototypes/bakeoff/langgraph/**` | M0-2 | criteria 1–6 scripted; results JSON | run on the PC |
+| M0-3 | Prototype C (DBOS 3.4.x) | backend | `prototypes/bakeoff/proto_dbos/**` | M0-2 | criteria 1–11 scripted; results JSON | run on the PC, including kill -9 and a 24 h durable timeout (criterion 7, timer shortened by a documented clock fake plus one real overnight run) |
+| M0-4 | Prototype A (LangGraph 1.2.19 kernel; gates as data; `durability="sync"`) | backend | `prototypes/bakeoff/proto_langgraph/**` | M0-2 | criteria 1–6 scripted; results JSON | run on the PC |
 | M0-5 | Platform spikes: Docker disk image under `A:\DS_Agents\runtime` vs a WSL2 Docker Engine distro and unattended reboot (ADR-0002); commit throughput ext4 CAS vs NTFS, 1 GB Parquet plus 10k small files (ADR-0003); reaching Noetrix, ARGUS and FreeLLMAPI from containers and Noetrix `allowed_hosts` (ADR-0004); WSL2 memory with Noetrix running (ADR-0006); Docker Engine ≥ 26 `volume-subpath` | infra | `scripts/spikes/**`, `docs/notes/M0-spikes/**` | M0-1 | scripts are idempotent and print a results table | 🖐 reboot, Docker settings; measured tables recorded |
 | M0-6 | Tunnel + SSE spike: a minimal aiohttp SSE endpoint and a `fetch`-stream page behind a named Cloudflare tunnel (ADR-0005) | infra | `prototypes/sse_tunnel/**` | M0-1 | local SSE test (reconnect with `Last-Event-ID`) | 🖐 iOS, Android and Desktop Telegram WebViews: stream ≥ 10 min, background and foreground, reconnect |
 | M0-7 | ADRs 0001–0006 (docs; kind `backend` so `dsa-reviewer` checks bake-off honesty) | backend | `docs/adr/0001-*.md` … `0006-*.md` | M0-3…M0-6 | each ADR has context, decision, consequences and alternatives, and cites a results file | owner reads and accepts |
@@ -111,6 +112,8 @@ tests/<area>/…                                              owned by the WP of
   - ADR-0001…0006 accepted.
   - The bake-off rule applied verbatim (CONSENSUS D1): DBOS wins if it passes; LangGraph only with all six and ≤ 25% more code; the in-house reconciler if neither passes 3 and 6.
   - Prototypes stay under `prototypes/`, never imported by `src/`.
+- **Status:** `docs/notes/M0.md` records which criteria are met and the status of each ADR. The bake-off returned `undecided`, so ADR-0001 amends the bake-off rule above.
+- **Gate before M2:** the reconciler re-run (ADR-0001 Follow-ups 1–2). Build `prototypes/bakeoff/proto_reconciler/`, run it on the PC at `time_scale` 1.0 (test 7 with a real 24 h gate timeout), and commit a passing `prototypes/bakeoff/results/reconciler.json`: tests 1–9 and 11, plus the lease-kill scenario.
 - **Risks:**
   - The owner's hands are needed (phones, reboot): batch those asks in one sitting.
   - DBOS criteria 9 (fork) and 11 (cross-process recovery) may fail. Our fork does not depend on DBOS fork, and Stage 1 has one executor, so failing them does not disqualify DBOS; ADR-0001 records the gap.
@@ -138,11 +141,11 @@ tests/<area>/…                                              owned by the WP of
 | M1-4 | `PgLedger` (the `RunLedger` interface, persisted) and the reservation algorithm | backend | `src/ds_agents/budget/**`, `tests/budget/**` | M1-1 | property test: concurrent reservations never exceed step, run or day caps; reserve → commit → release arithmetic; 80% warning event; `BudgetExceeded` | — |
 | M1-5 | Events library (append, kind registry, listener with a safety poll, JSONL mirror) and the `CallRecord` observer → `llm.call` event plus ledger commit | backend | `src/ds_agents/events/**`, `tests/events/**` | M1-1, M1-4 | unknown kind rejected; observer failure never breaks a call; NOTIFY loss covered by the poll | — |
 | M1-6 | `config.Paths` aligned with TRD §Storage layout | backend | `src/ds_agents/config.py`, `tests/test_config_paths.py` | — | host and container views; no `A:` literal outside the default (lint test across `src/`) | — |
-| M1-7 | `RunSubstrate` protocol, contract test suite (parametrised by implementation), skeleton of the chosen adapter (launch, `durable_call`) | backend | `src/ds_agents/engine/substrate.py`, `src/ds_agents/engine/substrate_dbos.py` (or `_reconciler.py`), `tests/engine/test_substrate_contract.py` | M1-1 | contract suite: idempotent `start_step` by id; `durable_call` returns the recorded result on a second invocation | — |
+| M1-7 | `RunSubstrate` protocol, contract test suite (parametrised by implementation), skeleton of the reconciler adapter chosen by ADR-0001 (launch, `durable_call` with the provider or tool call outside any transaction, item 4) | backend | `src/ds_agents/engine/substrate.py`, `src/ds_agents/engine/substrate_reconciler.py`, `tests/engine/test_substrate_contract.py` | M1-1 | contract suite: idempotent `start_step` by id; `durable_call` returns the recorded result on a second invocation | — |
 | M1-8 | `dsa/core` image, compose `postgres` + `migrate` | infra | `images/core/**`, `compose.yaml` | M1-1 | image builds; non-root; `dsa --version` | `docker compose up migrate` → exit 0 on the PC |
 
 - **Parallel tracks:** M1-2 ∥ M1-6 ∥ M1-1, then M1-3 ∥ M1-4 ∥ M1-7, then M1-5 and M1-8.
-- **Exit criteria:** contracts frozen; 65 + new tests green; migrations apply on the PC; digest vectors pass.
+- **Exit criteria:** contracts frozen; the existing suite + new tests green; migrations apply on the PC; digest vectors pass.
 - **Risks:**
   - DDL churn → migrations are append-only, and a change after freeze needs an ADR.
   - JCS float edge cases → IR floats must be finite and are rounded to 6 decimals before canonicalisation (documented in the contract).
@@ -152,14 +155,16 @@ tests/<area>/…                                              owned by the WP of
 
 **Goal:** chat in and out, end to end; runs, commands, outbox and events on the chosen substrate; the T0 path; crash and sleep safety.
 
-**Frozen contracts (`docs/contracts/M2.md`):** command kinds and payloads; outbox kinds; `tg_messages`; card formats (progress, problem, result-T0); gateway commands `/start /help /ask /status /whoami /cancel /continue /runs`; heartbeat protocol; queue names and resource classes.
+**Entry condition:** a passing `prototypes/bakeoff/results/reconciler.json`, the confirming re-run of ADR-0001 (see the M0 gate; ADR-0001 Consequences: M2 waits on it). If it fails, ADR-0001 re-opens with `adr-panel` and plan B.
+
+**Frozen contracts (`docs/contracts/M2.md`):** command kinds and payloads; outbox kinds; `tg_messages`; card formats (progress, problem, result-T0); gateway commands `/start /help /ask /status /whoami /cancel /continue /runs`; heartbeat protocol; resource classes and their slot counts; the run-substrate items of ADR-0001 Follow-up 5 (`core.runs.driver_epoch`, `Fenced`, journal `issued`/`ok` states, events `run.fenced`, `call.reissued_uncommitted`, `step.queued`).
 
 | WP | Title | Kind | Owned paths | Depends on | Acceptance tests | Live checks |
 |---|---|---|---|---|---|---|
 | M2-1 | Gateway: PTB 22.8 long polling, allow-list, leave groups, commands → `commands` rows, attachments ≤ 20 MB → inbox (port ARGUS `bot/common.py` patterns) | backend | `src/ds_agents/gateway/app.py`, `handlers.py`, `inbox.py`, `tests/gateway/test_handlers.py` | — | fake updates: other users dropped; group join → leave; callback `dedupe_key`; 25 MB file refused with guidance | 🖐 `/whoami`, `/start` in Telegram |
 | M2-2 | Cards and outbox consumer: progress card throttled ≥ 3 s, edited only when its render sha changes; ≤ 4,096 chars; `RetryAfter` deferral (port ARGUS `bot/progress.py`) | backend | `src/ds_agents/gateway/cards.py`, `outbox_consumer.py`, `tests/gateway/test_cards.py` | M2-1 | edit coalescing; render-sha skip; flood-limit deferral never blocks other chats | progress card updates live |
 | M2-3 | Command pump and run lifecycle (create run, status transitions, drain, continue) | backend | `src/ds_agents/engine/commands.py`, `lifecycle.py`, `tests/engine/test_commands.py` | — | dedupe; idempotent pump; drain finishes the current call and keeps state; continue resumes | — |
-| M2-4 | Substrate integration for runs: queues `interactive`/`batch`, fixed executor id, recovery, `step_workflow` executing a one-step plan | backend | `src/ds_agents/engine/substrate_dbos.py`, `tests/engine/test_substrate_runs.py` | M2-3 | kill -9 mid-step → recovery re-issues only unfinished calls; two orchestrator processes never drive one step (bake-off tests 3 and 6 as regression) | kill the orchestrator container mid-T0 → answer still arrives |
+| M2-4 | Substrate integration for runs on the reconciler (ADR-0001 items 1–4, 7, 9, 10): advisory-lock run lease plus `driver_epoch` fence (`Fenced`, `run.fenced`); three-phase `durable_call` with journal states `issued` and `ok`; global resource-class slots for all four classes (`interactive`, `batch`, `gpu`, `argus`) in one code path, with ADR-0001 item 9's global capacities rather than M1's per-run `DEFAULT_CAPACITY`, recorded per lease session, a slot held only while its attempt is `running` (`step.queued` while waiting; DECISIONS L-31); recovery by re-drive from rows; drive identity `worker@host:pid:epoch`; a step attempt as an asyncio task executing a one-step plan | backend | `src/ds_agents/engine/substrate_reconciler.py`, `tests/engine/test_substrate_runs.py`; from M1-7 under SCHEDULE rule 6, `tests/engine/test_substrate_contract.py` and `tests/engine/support.py`, to remove the strict xfails of contract cases 9 and 11 | M2-3 | kill -9 mid-step → `ok` calls come back from the journal and only `issued` calls are re-issued, with `call.reissued_uncommitted`; two orchestrator processes never drive one run (bake-off tests 3, 6 and 11, plus ADR-0001's lease-kill scenario, as regression) | kill the orchestrator container mid-T0 → answer still arrives |
 | M2-5 | T0 path: `intake.classify` → `chat.answer` (grounded in `hybrid+noetrix`), route label, intake charter | backend | `src/ds_agents/agents/intake.py`, `src/ds_agents/agents/charters/intake.md`, `tests/agents/test_intake.py` | M2-3, M2-4 | fake drivers: tiers from signals; owner flags override; degraded classify → rules; route label always present | 🖐 10 T0 questions: p90 ≤ 30 s |
 | M2-6 | Heartbeats, `/status`, `dsa doctor` (Docker, WSL memory, volumes, Noetrix, ARGUS, providers, clock) | backend | `src/ds_agents/health/**`, `src/ds_agents/cli_doctor.py`, `tests/health/**` | — | stale heartbeat → component down; doctor exits non-zero with named causes | `/status` in Telegram |
 | M2-7 | Compose services `gateway` + `orchestrator`, per-service env (`dsa secrets split`), healthchecks | infra | `compose.yaml`, `src/ds_agents/cli_secrets.py`, `tests/test_secrets_split.py` | M2-1, M2-4 | each service receives only its variables; no secret in `docker inspect` of another service | `docker compose up -d` green |
@@ -175,7 +180,10 @@ tests/<area>/…                                              owned by the WP of
 - **Risks:**
   - PTB lags the Bot API: use core methods only.
   - Telegram flood limits: edit coalescing.
-  - DBOS executor id after a container rename: pin it via env.
+  - DBOS executor id after a container rename (plan B only, ADR-0001): pin it via env.
+  - A lost lease connection: libpq keepalives, a `statement_timeout` and a 5 s probe; on failure the driver cancels its in-flight tasks, retries the probe twice, then exits (`os._exit`) and the container restarts (ADR-0001 item 1).
+  - Session advisory locks do not work through a transaction-pooling pgbouncer: direct or session-pooled connections only (ADR-0001 item 1; a D19 Stage 3 constraint).
+  - A crash or lease loss between a call and its commit: the next driver re-issues the `issued` call with `call.reissued_uncommitted`, so a possible provider-side double charge shows in the budget; the ledger is charged once (ADR-0001 item 4).
 - **Subagents:** implementers, test engineer (crash and sleep), reviewer, security auditor (allow-list, secrets split), docs keeper.
 
 ## M3 — Plan IR, compiler, scheduler, step runtime, journal, gates
@@ -199,10 +207,10 @@ tests/<area>/…                                              owned by the WP of
 | M3-1 | Cookbook, skill and table loader (Markdown front matter, CSV first-match with a wildcard default row, digests) | backend | `src/ds_agents/plan/cookbooks.py`, `tables.py`, `skills.py`, `tests/plan/test_loader.py`, `tests/fixtures/cookbooks/**` | — | malformed front matter rejected with line numbers; a table without a default row rejected; digest changes on any byte | — |
 | M3-2 | Compiler (stages 0–9) and validator (V001–V016); `dsa plan compile` | backend | `src/ds_agents/plan/compiler.py`, `validator.py`, `src/ds_agents/cli_plan.py`, `tests/plan/test_compiler.py`, `test_validator.py`, `test_determinism.py` | M3-1 | one test per V-code; the plan-determinism gate (100%); T1 compiles with no LLM call (fake driver counts 0) | — |
 | M3-3 | `schedule()` (pure), `RunState`, actions | backend | `src/ds_agents/engine/schedule.py`, `state.py`, `actions.py`, `tests/engine/test_schedule_props.py` | — | Hypothesis: determinism; dependencies respected; at most one live attempt per step; capacity; a gate on A never delays B; termination; fixpoint | — |
-| M3-4 | Step runtime: JSON-action loop over `ds_agents.llm`, tool registry and grant checks, `util.digest_output` > 2k tokens, continuation at the context budget, budgets per call | backend | `src/ds_agents/engine/runtime.py`, `protocol.py`, `src/ds_agents/tools/registry.py`, `tests/engine/test_runtime.py` | M3-3 | history prefix never mutated (byte-compare across turns); an ungranted tool is never executed; a digested result keeps the full output in the CAS; budget exhaustion → `on_exhausted` | — |
+| M3-4 | Step runtime: JSON-action loop over `ds_agents.llm`, tool registry and grant checks, `util.digest_output` > 2k tokens, continuation at the context budget, budgets per call | backend | `src/ds_agents/engine/runtime.py`, `protocol.py`, `src/ds_agents/tools/registry.py`, `tests/engine/test_runtime.py`; the facade's input side and its `local_only` guards (M3a-D32; DECISIONS L-34): `src/ds_agents/llm.py`, `src/ds_agents/engines/noetrix_client.py`, `engines/grounding.py`, `engines/drivers/noetrix.py`, `tests/test_noetrix_and_ledger.py`, `tests/test_llm_facade.py`, `tests/test_llm_local_only.py` | M3-3 | history prefix never mutated (byte-compare across turns); an ungranted tool is never executed; a digested result keeps the full output in the CAS; budget exhaustion → `on_exhausted` | — |
 | M3-5 | Journal, `replay --audit`, fork | backend | `src/ds_agents/engine/journal.py`, `replay.py`, `fork.py`, `src/ds_agents/cli_replay.py`, `tests/engine/test_replay.py` | M3-4 | replay of a recorded fixture run → identical artifact digests; a changed prompt → divergence naming step and call; fork reuses upstream sha256s without copying | — |
 | M3-6 | Gates and questions (lifecycle, payload-sha binding, defaults, L4 owner-only), gate and question cards | backend | `src/ds_agents/engine/gates.py`, `questions.py`, `src/ds_agents/gateway/gate_cards.py`, `tests/engine/test_gates.py` | M3-3 | a stale `payload_sha256` → conflict; L4 never auto-approved (DB CHECK and code); timeout → default + event; branch-local blocking with the substrate | 🖐 approve, edit and reject a plan gate in Telegram |
-| M3-7 | Substrate completion: `recv` gates, cancel at the next step, `reconcile` serialisation, carry-over across revisions | backend | `src/ds_agents/engine/substrate_dbos.py`, `tests/engine/test_substrate_dag.py` | M3-3, M3-6 | bake-off tests 1–6 as the permanent regression suite | 7-step fake plan on the PC with kill -9 at random points |
+| M3-7 | Substrate completion on the reconciler (ADR-0001 items 3, 5, 6, 8, plus item 9's gate wait and per-run slot counts as amended 2026-11-03, DECISIONS L-31): one driver loop per leased run, re-running `schedule()` on every completion, gate decision, replan or cancel; gates as rows with a database-clock `deadline_at`, awaited under `NOTIFY gates` or the earliest deadline; the L3+ outbox claim and its dedupe key in one fenced transaction (at most once); cancel at call boundaries and before every fenced write; carry-over across revisions | backend | `src/ds_agents/engine/substrate_reconciler.py`, `tests/engine/test_substrate_dag.py`; from M2-4 under SCHEDULE rule 6, `tests/engine/test_substrate_contract.py` and `tests/engine/support.py`, for contract case 10 and the gate helpers | M3-3, M3-6 | bake-off tests 1–6, plus 7 and 11 in ADR-0001's substrate-neutral form and its lease-kill scenario, as the permanent regression suite | 7-step fake plan on the PC with kill -9 at random points; test 7 with a real 24 h gate timeout (ADR-0001) |
 | M3-8 | Anthropic driver: raw content-block pass-through (append-only history with thinking blocks) | backend | `src/ds_agents/engines/drivers/anthropic_native.py`, `tests/test_anthropic_driver.py` | — | blocks round-trip unchanged; the existing driver tests stay green | — |
 
 - **Parallel tracks:** M3-1 ∥ M3-3 ∥ M3-8, then M3-2 ∥ M3-4, then M3-5 ∥ M3-6, then M3-7.
@@ -213,7 +221,8 @@ tests/<area>/…                                              owned by the WP of
   - the live gate flow works in Telegram.
 - **Risks:**
   - Ownership clash between the compiler and the loader → the M3-1/M3-2 split is fixed in the contracts.
-  - DBOS deterministic-start rule violated by parallel tool calls → sort call ids; a test asserts the order.
+  - DBOS deterministic-start rule violated by parallel tool calls (plan B only, ADR-0001) → sort call ids; a test asserts the order.
+  - We own durable timers, recovery and the driver loop (ADR-0001 Consequences) → tests 7 and 11 and the lease-kill scenario run on every change to `substrate_reconciler.py`: fake-clock versions in CI, the real 24 h leg before each milestone sign-off.
   - JSON-action protocol quality on weak free-proxy models → the facade's nudge-retry, plus the `claude-max` profile for agent steps.
 - **Subagents:** architect, implementers, test engineer (properties, crash points), reviewer (engine dimension), docs keeper.
 
@@ -236,9 +245,14 @@ tests/<area>/…                                              owned by the WP of
 
 - **Workflows:** `build-milestone {milestone: "M4"}`. Content: `cookbook-factory {ids: ["viz.chart", "stats.hypothesis_test", "math.derive_verify"]}` after the format fix noted above. `review-milestone {milestone: "M4"}`.
 - **Parallel tracks:** M4-1 ∥ M4-2 ∥ M4-6, then M4-3 ∥ M4-4 ∥ M4-5, then M4-7 ∥ M4-8.
+- **Added 2026-11-10 (the lead, M4a Revision 12):** egress stays cut for M4. Squid 6.14 looks a granted name up separately
+  for the `dst` check and for the connect, so a DNS answer that changes between them reaches an unchecked address
+  (`docs/notes/M4a.md`). Before kernels get egress, the first milestone that needs it adds a filtering resolver (Unbound
+  `private-address:`) or a firewall in the egress container that drops the `to_blocked` ranges, as a contract change, and
+  A7's rebinding row must pass live.
 - **Exit criteria:** T1 usable; the red-team suite green; the security auditor signs off every infra WP; live checks recorded.
 - **Risks:**
-  - `volume-subpath` unavailable → per-project volumes, per ADR from M0.
+  - `volume-subpath` works on the Engine measured in M0 (ADR-0004) → per-project volumes only on an Engine without it.
   - Image size and build time → layered `ds-py` / `ds-py-ml` split; build once, pin the digest.
   - WSL memory → admission control limits from ADR-0006.
 
@@ -252,7 +266,7 @@ tests/<area>/…                                              owned by the WP of
 |---|---|---|---|---|---|---|
 | M5-1 | Charters, desks and tool profiles for seven agents | content | `src/ds_agents/agents/charters/*.md` (except intake), `config/agents/*.yaml`, `tests/agents/test_profiles.py` | — | V005 against every profile; charters fit in the cached prefix budget (≤ 6k tokens per desk) | — |
 | M5-2 | Checks runner and registry; core checks `schema.* dq.* stat.* leak.* model.* report.* repro.*` | backend | `src/ds_agents/checks/**`, `tests/checks/**` | — | each check fires on its planted trap and stays quiet on the clean twin (synthetic datasets) | — |
-| M5-3 | Decision-table evaluation at compile time and runtime, `MethodChoice`, `method.select` on ties, `owner_choice_gate` | backend | `src/ds_agents/plan/tables.py`, `tests/plan/test_tables.py` | M5-2 | first match; tie → recorded LLM choice; degraded → owner gate; default after timeout flagged | 🖐 a method-choice card in Telegram |
+| M5-3 | Decision-table evaluation at compile time and runtime, `MethodChoice`, `method.select` on ties, `owner_choice_gate` | backend | extends `src/ds_agents/plan/tables.py` and `tests/plan/test_tables.py`, which M3-1 creates (M3a §10), under SCHEDULE rule 6 | M5-2 | first match; tie → recorded LLM choice; degraded → owner gate; default after timeout flagged | 🖐 a method-choice card in Telegram |
 | M5-4 | Critic: plan, results and grounding passes; deterministic number matcher; cut list | backend | `src/ds_agents/agents/critic.py`, `tests/agents/test_critic.py` | M5-2 | untraced numbers cut and listed; a skipped judge batch ≠ pass; unreviewed → banner and auto-approve off | — |
 | M5-5 | Reporter and rendering (md/html/pdf, tap-to-verify payloads, assumptions and limitations, banners) | backend | `src/ds_agents/agents/reporter.py`, `src/ds_agents/render/**`, `tests/agents/test_reporter.py` | M5-4 | every number has an artifact or evidence link; the sanitiser strips scripts | — |
 | M5-6 | Planner: `plan.draft` integration, pre-registration lock at the gate, deviation gates, replans | backend | `src/ds_agents/agents/planner.py`, `src/ds_agents/agents/analyst.py`, `src/ds_agents/agents/data_engineer.py`, `tests/agents/test_planner.py` | M5-1, M5-3 | a lock changes the digest; a confirmatory deviation opens a gate; a replan creates a revision with a diff | 🖐 a T2 plan gate showing the pre-registration |
@@ -262,6 +276,15 @@ tests/<area>/…                                              owned by the WP of
 
 - **Workflows:** `build-milestone {milestone: "M5"}`, then `cookbook-factory {ids: [the eight above]}`, then `review-milestone {milestone: "M5"}`.
 - **Parallel tracks:** M5-1 ∥ M5-2, then M5-3 ∥ M5-4, then M5-5 ∥ M5-6, then M5-7, then M5-8. M5-9 follows M5-7.
+- **Added 2026-11-09 (L-74, from `docs/notes/TOOL_SCOUT.md`):** kernel libraries for the eight cookbooks: `tea-tasting`
+  (`stats.ab_test`: CUPED, bootstrap, power), the ingest kit `python-calamine`, `charset-normalizer`, `frictionless`
+  (`data.ingest_files`), the derive-verify kit `z3-solver` (hash-pinned; PyPI flags a provenance inconsistency) and
+  `latex2sympy2-extended` beside sympy and mpmath, plus **Maxima** as the independent second engine (no shared code with sympy;
+  GPL, private image; a spike first proves it runs under the kernel's read-only root and `noexec` `/tmp`, wheels against the
+  OS package) and optionally `python-flint` for rigorous numerics (TOOL_SCOUT.md, "Wolfram|Alpha replacement"); for M5-5's static reports `great_tables` and `vl-convert-python` in the
+  kernel and `weasyprint` in the host renderer (not kaleido 1.x, which needs Chrome); for the `citations_resolve` check,
+  host-side Crossref, OpenAlex and arXiv resolvers (a DOI or title leaves, never data; OpenAlex needs a free key and Crossref
+  an email, both the owner's).
 - **Exit criteria:** T2 benchmark tasks pass within budget; trap recall on the M5 subset ≥ 90%; the plan gate shows the pre-registration.
 - **Risks:**
   - Check false positives annoy the owner → `warn` vs `gate` tuned by the methodologist with goldens.
@@ -284,6 +307,9 @@ tests/<area>/…                                              owned by the WP of
 | M6-7 | Librarian service: `memory.episode`, project decisions log, memory search for `owner_context` | backend | `src/ds_agents/services/librarian.py`, `tests/services/test_librarian.py` | M6-1 | episodes stored with structured fields when the summary role is skipped | — |
 
 - **Parallel tracks:** M6-1 ∥ M6-2 ∥ M6-3 ∥ M6-4 ∥ M6-6, then M6-5 ∥ M6-7.
+- **Added 2026-11-09 (L-74, the owner):** an ARGUS inbox or namespace dedicated to the DSA bot (M6-5, M6-6), so DSA's
+  research runs and imports stay apart from the owner's own ARGUS use; a DS-agents-specific Noetrix vault (M6-3's wrapper
+  routes to it; per-agent vaults later). The citation resolvers M5 adds are reused by M6-4.
 - **Exit criteria:** routes recorded for every sub-question; every citation resolves (`/chunks/{id}`, ARGUS quote, artifact cell); ARGUS busy, down and degraded behaviours demonstrated live.
 - **Risks:**
   - Noetrix `Host` guard → ADR-0004 settings.
@@ -304,7 +330,7 @@ tests/<area>/…                                              owned by the WP of
 | M7-4 | Console shell port (arsenal kit, Noetrix themes, router, `api.js`, `auth.js`) | frontend | `src/ds_agents/api/static/index.html`, `app.js`, `api.js`, `auth.js`, `vendor/**`, `themes*` | M7-1 | CSP clean (no inline); 360 px with no horizontal scroll | screenshots in light, dark and one Noetrix theme |
 | M7-5a | Screens: Home, New (dry run), Runs, Run (DAG, timeline, tabs), Step drawer | frontend | `src/ds_agents/api/static/views/home.js`, `new.js`, `runs.js`, `run.js`, `step.js` | M7-2, M7-3, M7-4 | every state: empty, loading, degraded, error, expired | 🖐 watch a live T2 run on a phone |
 | M7-5b | Screens: Gate (plan, approval, question), Artifact (table, figure, notebook, report with tap-to-verify, model card, ERD), Evidence | frontend | `src/ds_agents/api/static/views/gate.js`, `artifact.js`, `evidence.js` | M7-2, M7-4 | tap-to-verify shows the quote or the cell + output; MainButton for the one primary action | 🖐 approve a gate in the console; the chat card updates |
-| M7-5c | Screens: Projects, Cookbooks (compile preview), Engines (ARGUS port), Ops, Settings | frontend | `src/ds_agents/api/static/views/projects.js`, `cookbooks.js`, `engines.js`, `ops.js`, `settings.js` | M7-2, M7-4 | charts follow `CONSOLE_UX_BRIEF.md` §6 | — |
+| M7-5c | Screens: Projects, Cookbooks (compile preview), Engines (ARGUS port), Ops, Settings | frontend | `src/ds_agents/api/static/views/projects.js`, `cookbooks.js`, `engines.js`, `ops.js`, `settings.js` | M7-2, M7-4, M3-4 (the data-policy edit needs M3-4's `local_only` guard, DECISIONS L-34) | charts follow `CONSOLE_UX_BRIEF.md` §6 | — |
 | M7-6 | Uploads (resumable 8 MB chunks) and artifact preview/download | backend | `src/ds_agents/api/uploads.py` (its routes, mounted by M7-2's router), `src/ds_agents/artifacts/preview.py`, `tests/api/test_uploads.py` | M7-2 | resume after interruption; preview masked by data policy | 🖐 upload 200 MB from the phone |
 | M7-7 | `api` and `cloudflared` compose services, menu button, `web_app` deep links | infra | `compose.yaml` (the `api` and `cloudflared` services), `src/ds_agents/gateway/menu.py`, `tests/gateway/test_menu.py` | M7-1 | only `/`, `/static/*`, `/api/*` routed (config test) | 🖐 the console opens from the menu button and from card deep links on three clients |
 | M7-8 | Agent Studio presence projector: models, pure fold, snapshot, api-side service ([`AGENT_STUDIO.md`](AGENT_STUDIO.md) §4–§6) | backend | `src/ds_agents/studio/**`, `tests/studio/**` | — (M1 IR, M3 event kinds) | golden snapshots for T0, T1, T2 A/B (gate, critic, delivery), retry-then-fail, quota pause, Noetrix degraded, L3 outbox, two concurrent runs; invariants P1–P8 incl. kinds coverage and the field allow-list | — |
@@ -315,6 +341,12 @@ tests/<area>/…                                              owned by the WP of
 
 - **Parallel tracks:** M7-1 ∥ M7-8, then M7-2 ∥ M7-3 ∥ M7-4 ∥ M7-7, then M7-5a ∥ M7-5b ∥ M7-5c ∥ M7-6 ∥ M7-9 ∥ M7-10, then M7-11.
 - **Studio integration points** (frozen in `docs/contracts/M7.md`): the route entries `#/studio` and `#/studio/agent/:agent` in `app.js` (M7-4); Home mounts `mountPresenceStrip(el)` (M7-5a); the Run tab *Studio* calls `mountStudio(el, {run})` (M7-5a).
+- **Added 2026-11-10 (L-78, the owner):** the Studio's design references ([`AGENT_STUDIO.md`](AGENT_STUDIO.md) §14a): two x.com workspace videos (the zoomed-out one is the owner's favourite) and two MIT Hermes 3D projects. M7-10 views them first and makes the zoomed-out framing the default camera; ideas only, no copied look.
+- **Added 2026-11-09 (L-74, the owner):** `/upload` in chat answers with a deep link to M7-6's resumable upload screen for the
+  current project (session-authenticated, behind the tunnel; no link exists before M7 because it needs a public endpoint). The
+  local Bot API server (M9-5, 2 GB files in chat) moves here as an optional item: it needs the owner's `api_id`/`api_hash`
+  from my.telegram.org and a one-way `logOut` of the cloud bot. Until M7, files over 20 MB use M4b's `/inbox` drop folder
+  (Google Drive for Desktop mirror or LocalSend into `workspace\inbox\drop`).
 - **Exit criteria:** a live console on iOS, Android and Desktop; the CONSOLE_UX_BRIEF §11 QA checklist; WCAG 2.1 AA basics (axe run); the Agent Studio live table (AGENT_STUDIO §12) passed; `review-milestone` `ux` dimension clean.
 - **Risks:**
   - WebView streaming quirks → ADR-0005 fallbacks.
@@ -367,6 +399,13 @@ tests/<area>/…                                              owned by the WP of
 | M9-9 | Recipes for every catalogue cookbook (per wave), the fit guide and the template library; `typical` time and cost from `step_stats` | content | `recipes/**` | CI classification check green for all recipes | browse `#/recipes` |
 | M9-10 | Hooks: `hooks` table, scheduler and inbox watcher, `/hooks`, `#/hooks`, `hook.fired` / `hook.paused` events, per-hook caps, first run gated then digest-match auto-approval | backend | `src/ds_agents/hooks/**`, `src/ds_agents/api/static/views/hooks.js`, `tests/hooks/**` | a hook never bypasses gates, data policy or budgets; a changed plan digest stops at the gate | 🖐 a weekly scheduled forecast fires |
 
+- **Added 2026-11-09 (L-74, from `docs/notes/TOOL_SCOUT.md`):** `sqlglot` (prove an extract is read-only; `data.sql_extract`,
+  `db.sql_optimization`); `pymc-marketing` for `mkt.clv` and `mkt.mmm` (replaces `lifetimes`, unmaintained since 2020) and
+  `CausalPy` for `causal.did_synth_control`, both in `ds-py-ml` (M9-1); `metafor`, `pwrss`, `survey`, `robustbase` in `ds-r`
+  (M9-2); `de.contract_and_dq` uses pandera with frictionless or datacontract-cli instead of `soda` (Elastic License 2.0,
+  proprietary on PyPI; COOKBOOKS.md to change with that wave). **Rejected by the owner (2026-11-09):** Wolfram|Alpha (its terms
+  prohibit caching results, while the journal stores and replays every call); an offline second engine beside sympy replaces
+  it (`docs/notes/TOOL_SCOUT.md`, "Wolfram|Alpha replacement"). atozmath is rejected (no API; its terms prohibit scraping).
 - **Exit criteria per wave:** every cookbook of the wave passes its goldens and traps with a methodologist **ship**; catalogue coverage is tracked in `docs/notes/M9-<wave>.md`.
 - **Risks:**
   - Breadth outpacing quality → a wave ships only with **ship** verdicts.
@@ -384,6 +423,9 @@ tests/<area>/…                                              owned by the WP of
 | M10-4 | Runbooks (start/stop, upgrades, key rotation, tunnel, quota storms, Noetrix down, disk full) | content | `docs/runbooks/**` | each runbook step executed once | — |
 | M10-5 | Stage-2 rehearsal: control plane on a VPS, workers on the PC over Tailscale, `S3Store` | infra | `deploy/vps/**`, `src/ds_agents/artifacts/s3store.py` | runs queue while the PC sleeps and drain on wake; one poller | 🖐 VPS rehearsal |
 
+- **Added 2026-11-09 (the owner):** Floci (MIT, local AWS API emulator, a LocalStack replacement; github.com/floci-io/floci)
+  as the S3 endpoint for M10-5's `S3Store` integration tests and the Stage-2 rehearsal before real AWS; not exposed beyond
+  localhost (an emulator, not hardened). Not a file-transfer route: phone uploads stay LocalSend, then M7's uploader.
 - **Workflows:** `build-milestone {milestone: "M10"}`, then `review-milestone {milestone: "M10", max_rounds: 6}`.
 - **Exit criteria:** restore < 30 min; red-team green; soak clean; Stage-2 rehearsal documented.
 - **Risks:**

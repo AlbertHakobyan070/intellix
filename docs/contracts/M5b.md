@@ -1,0 +1,956 @@
+# M5b frozen contracts: pack checks in the kernel, T2 end to end, Wave 1 content, the bench smoke, recipes, the live table
+
+Frozen before implementation, on `milestone/M0` at a870cc4, by the architect under the owner's delegation to the lead, in the
+same commit as `docs/contracts/M5a.md`. Not yet reviewed by the owner or an independent reviewer. Decisions in §0; open items
+in §13. **Frozen by the lead at Revision 8 (2026-11-10, DECISIONS L-76)** with M5a; the lead's rulings at the end of M5a.md
+bind this file too.
+
+M5b is the second half of M5 (ADR-0010). It codes against M5a §3-§11 and closes M5: its live table (§11) is M5's acceptance,
+and IMPLEMENTATION_PLAN M5's exit criteria are checked here (§11, "M5 exit"). Every rule of `M5a.md` "How to read this file" applies.
+
+Sources, beyond M5a's: COOKBOOKS §6.3, §8, §10 (Wave 1); EVALUATION §1-§4, §9; RECIPE_BOOK §1-§3; SPEC §8; PRD FR-1 and the
+commands table (`/plan <request>`: force T2); `M4a.md` §7 (`ExecuteRequest`), §12; `M4b.md` §3, §6.2-§6.4, §8, §11, §12,
+M4b-D16, D28; SCHEDULE's cut lines for 11-13.
+
+## 0. Decisions in this contract, at a glance
+
+| # | Decision | Section |
+|---|---|---|
+| M5b-D1 | **What M5b is:** the kernel side of the checks, the T2 wiring in the files M4 builds (intake, `production_deps`, the publisher, the gateway), the eight Wave 1 cookbooks, the bench smoke, recipes, and M5's live table. It starts per package when the M4 package that owns its files has closed (§12) | §1 |
+| M5b-D2 | **Pack checks run in a fresh kernel session per attempt**, `<attempt session>:checks`, never in the analyst's own session, so no cell of the attempt can patch, shadow or pre-compute a check (a kernel's state is the agent's). Same image, profile and network as the step (no egress); a fixed bootstrap cell calls `dsa_kernel.checks.run(payload)` and prints one JSON line of `CheckResult`s. Needs an additive amendment to M4a §7's session pattern (§13.1). **Cost, under M4a-D3 as frozen (one live session per container; an execute for another session shuts the current one down):** every check round ends the analyst's session, so a fix round's next `sandbox.exec` starts a fresh namespace (`kernel_seq` 0, a new `out_dir`). Outputs collected before the round are already in the CAS and stay bound; kernel variables and uncollected files are gone. The model gets M4b-D22's "fresh namespace" note, because it is true, but this planned switch appends no `kernel_recreated` degradation and no banner (§3 step 2). Alt: run checks in the analyst's session (cheaper, tamperable); or several sessions per container, which needs the ADR-0008 amendment M4a-D3's Rev names. Rev: drop the suffix | §3 |
+| M5b-D3 | **Pack check code is the pinned pack's.** The payload carries each entry's module source read from the plan's pinned content (`Pins`' pack digests, M3a §4.7), sha256-checked at assembly; a mismatch is `StepKindUnavailable("pack_changed:<pack>")`. So a check never runs code the plan did not pin | §3 |
+| M5b-D4 | **T2 is reached by classification or `/plan`.** `intake` above T1 runs M5a's `plan_t2` in its own step (M5a-D19); T3 keeps `tier_unavailable:T3` until M8. `/plan <request>` is `/task`'s path with `tier="T2"` (M4b-D16's deferral ends). No `t2_none` question: when no cookbook compiles, the run ends `cancelled`, reason `t2_none`, and the card lists why and suggests `/task` or a rephrase. Alt: a question offering T1. Rev: a question kind | §4, §5 |
+| M5b-D5 | **The publisher builds and renders the T2 report.** For a plan whose `critic.grounding` succeeded, the published Markdown is the grounding pass's `<name>_grounded` with the limitations block (M4b §6.4) and a deviations block (§6.2) at its top; it is registered `<name>_published` as today and rendered by M5a §8.3 into `<name>_html` and `<name>_pdf`. When grounding was skipped or degraded (`ungrounded_report`), the publisher keeps M4b's T1 floor (`trace_numbers`) and adds the banner, so a T2 report is never published with fewer guarantees than a T1 one, and never silently | §6 |
+| M5b-D6 | **T2 reuses `result_t1_card`** (M4b §8) with a tier line and the M5 banners; no second result card exists to drift | §5 |
+| M5b-D7 | **Settings are read once at start.** `serve()` reads M5a §12's timeouts and `gates.auto_approve` from `core.settings` and applies them with `dataclasses.replace` on what `production_deps` returns; `production_deps`' signature stays frozen (M4b §11). A changed setting takes effect at the next start, as every M4 setting | §4 |
+| M5b-D8 | **Content follows the cut lines.** The eight Wave 1 cookbooks are authored in SCHEDULE's priority order; `knowledge.vault_answer` ships as `status: draft` (it needs M6's EvidenceBundle and the Noetrix tools, which answer `not_implemented` in M5), so it compiles in its goldens and is never selected | §7 |
+| M5b-D9 | **Trap recall for M5's exit is hermetic** (EVALUATION §1 and §9: "hermetic subset on PR"). The subset is **frozen** in §8.3 (the Wave 1 traps of COOKBOOKS §10 less trap 22, M6's): a missing check or a cut cookbook does not shrink it silently; a trap leaves the denominator only with a named reason printed beside it and listed in the close note. A trap counts only when its positive case gives the expected status **and** the verdict class the compiled plan gives that status (`on_fail`, or the compile code), **and** its clean twin gives its own frozen expectation (`pass` for a check row; each row's in `bench/tasks/traps/trap_NN.yaml`), so a check that always fails scores nothing. Recall is reported as k/n with its Wilson 95 % interval; with n < 10 the suite is `diag` (EVALUATION §7) and M5's trap exit is not met | §8.3 |
+| M5b-D10 | **Recipe routing is a live check.** RECIPE_BOOK §2 asks CI to classify every `example_request` with fake drivers, which cannot test routing (a fake answers what it is scripted to). Hermetic CI checks everything that is deterministic (format, cookbook stable, tier, slots onto params, the example compiles with its slot values, no dangling recipe); `python -m ds_agents.recipes.check --live` runs the real `intake.classify` and `plan.draft` on each example (live row R1). There is no `POST /api/requests/dry_run` route in this tree (searched); M7 owns it | §9 |
+
+## 1. Scope and build gate (Frozen)
+
+**In M5b:** §3's kernel checks; §4's T2 wiring; §5's commands and cards; §6's publisher; §7's content; §8's bench smoke; §9's
+recipes; §10's hermetic rules; §11's live table.
+
+**Not in M5 at all:** T3 and phases (M8); M6's evidence bundle, Noetrix tools and verbatim quote re-check; the Mini App's
+tap-to-verify view (M7-5b reads `ReportVerify`); recipe and hook surfaces beyond `/recipes`-free chat use (M7-12; R1 uses
+the plain request text); `checks.run` as an agent tool.
+
+**Build gate:** `M5a.md`'s packages each closed before the M5b package that reads them (§12); the M4 package owning each edited
+file closed (SCHEDULE rule 6); for M5-2k additionally M4a closed and §13.1's amendment accepted. `substrate_reconciler.py`
+stays untouched. `compose.yaml` is not edited by M5 (SCHEDULE rule 4; M7a holds it): every M5 module ships inside the
+existing core and ds-py images.
+
+## 2. Database (Frozen)
+
+Range 0055-0059 is reserved for M5b and unused: no M5b table, column or setting is needed (bench and recipe results are files,
+§8.4, §9.3).
+
+## 3. Pack checks in the kernel (Frozen; `tools/check_tools.py`, `images/ds-py/dsa_kernel/checks.py`; M5-2k)
+
+```python
+# tools/check_tools.py: implements M5a §6.3's KernelChecks
+class SandboxChecks:
+    def __init__(self, content_root: Path) -> None: ...
+    async def run(self, entries: Sequence[tuple[CheckSpec, CheckEntry, LoadedPack]], *, ctx: StepContext,
+                  calls: AttemptCalls) -> tuple[CheckResult, ...]: ...
+```
+
+1. Assembly: for each entry, the module source `skills/<pack>/checks/<module>.py` under the plan's pinned pack directory; the
+   pack's digest must equal its pin (M5b-D3). Bindings are resolved by M5a §6.2; `$artifact.*` values travel as JSON inside
+   the payload. **Every `$dataset.<name>` binding, input or output, travels as its registered artifact's sha256** (Revision 3):
+   it is listed in the round's `ExecuteRequest.inputs` as `(<name>, <sha256>)` once per distinct `<name>` (Revision 8:
+   `ExecuteRequest` refuses repeated names; within one step a name names one registered artifact, so equal names carry
+   equal sha256, and two entries reading one name share one staged file), staged into `/data/in` by M4a's `/stage` route
+   (hash-checked), and read in the kernel from `DSA_INPUTS[name]`, never from a `/work` path, so a later cell that rewrites a
+   collected file under `/work` cannot change what a check reads. Allowed kinds are `dataset.tabular` and `table.parquet`; the
+   parser is chosen by the artifact row's media type, which the payload carries: parquet through pyarrow, CSV through
+   `pandas.read_csv`, with the media-type strings M4b's ingest and collect paths record for those two formats; any other kind
+   or media type is `error`, and never pickle or joblib. M5-2k names the exact staging and collect calls and the media-type
+   strings once M4-5 has landed (§13.2).
+   **The payload itself is a CAS blob**: `jcs(payload)` is put in the CAS and listed in `inputs` as `("dsa_checks_payload",
+   <sha256>)` (a reserved name: a `$dataset` binding of that name is `error`), so its size is bounded by M4a's input limits, not by `ExecuteRequest.code`'s 100,000 characters (per-row
+   `train_keys` of 5,000 short ids already reach that cap). A payload above `CHECKS_PAYLOAD_MAX_BYTES = 67_108_864` is not
+   sent: every check of the round is `error` (`checks_payload_too_large`).
+2. **One durable call per check round, named `checks.kernel`** (kind `sandbox`, not `sandbox.exec`, so M4b's `build_notebook`,
+   `dsa replay --audit --cells` and M5a's `repro.seeded`, which select calls named `sandbox.exec`, never see it), made by
+   `calls.sandbox("checks.kernel", ExecuteRequest(session=f"{ctx.run.run_id}:{ctx.step.id}:{ctx.attempt}:checks",
+   code=CHECKS_BOOTSTRAP, inputs=…, mask_pii=<data_policy != "local_only">, show=show_limits(data_policy), timeout_s=min(86400,
+   CHECK_WALL_S × len(entries) + 30), seed=<the step seed, M1 §2.5>, …), thunk, hooks)` (Revision 5) at
+   the attempt's next call_seq, so a crash replays the journaled response and never re-runs the checks. `CHECKS_BOOTSTRAP` is
+   the constant `"import dsa_kernel.checks as _c; _c.run_input('dsa_checks_payload')"`, so no value is ever spliced into code.
+   **Kernel:** the round uses the attempt's last ready `sandbox.kernel` result (M4b-D27); with none, it first makes one
+   `sandbox.kernel` call as M4-5's tool does. A `404` or `refused` from either call, and a `timeout`, `oom` or `lost` response
+   from the execute (M4a Revision 9), makes every check of the round `error` (`checks_kernel_unavailable`), with no OOM
+   profile step-up (Revision 5). **Hooks:** M4-5's `sandbox.exec` hooks, so the round reserves and commits the step's
+   `sandbox_cpu_s` like any execute. They append no `kernel_recreated` for the `:checks` session, and M4-5's `sandbox.exec`
+   hook appends none for the analyst's first execute after a check round (M5b-D2; the one-condition edit in
+   `tools/sandbox_tools.py` is M5-2k's).
+3. `dsa_kernel.checks.run_input(name)` (pure Python in the image, numpy/scipy/pandas available): reads the payload from
+   `DSA_INPUTS[name]`, writes each module to a fresh temporary package, imports it, calls `<function>(**bound, **args)` per
+   entry with a per-check wall limit (`CHECK_WALL_S = 120`), wraps an exception as status `error` with the exception's type
+   name as the message (never its text, which may hold data), validates each return as `CheckResult`, writes the full results
+   to `DSA_OUT / "checks.json"` (collected into the CAS through M4a's collect path, raw as every collected output), and
+   prints exactly one line `DSA_CHECKS <json>` holding per check only `check_id` and `status`, plus the file's sha256. Those
+   are identifiers and hex, so `mask_pii`'s masking of stream text leaves the line intact, and no `message` or `details`
+   passes through stdout, sandboxd or the journal (M4a-D10).
+4. The orchestrator parses that line from the journaled response, reads `checks.json` from the CAS by its sha256, and checks
+   that its ids and statuses equal the line's; a missing or invalid line, a missing blob, or a mismatch makes every check of the
+   round `error` (`checks_output_invalid`). Nothing else of the output is read, and it never enters a prompt (the filtered
+   `message` does, M5a §7.3).
+
+`dsa cookbook test` (M4-7c's `cli_cookbook.py`) gains `expect.checks` in goldens (COOKBOOKS §8.1): with `--live` it runs them
+through `SandboxChecks` against a dev kernel; hermetically it calls each pack function in a **child process** (the
+`.[dev,checks]` venv's Python with `-I`, started with a minimal environment: `PATH`, `SYSTEMROOT` and `TEMP`/`TMP` only, no
+inherited variable matching `redact.SECRET_NAME`) on the golden's fixture data, because any CLI that imports
+`ds_agents.config` has loaded `.env` into its own environment (`config.py`'s `load_dotenv`). `bench.smoke --hermetic` (§8.3)
+calls pack functions the same way. The hermetic path is a test convenience and never what production runs.
+
+## 4. T2 wiring (Frozen; `agents/intake.py`, `engine/orchestrator.py`; M5-11)
+
+- **intake.py:** after classification, tier T2 (classified, or forced by `/plan`) calls `plan_t2(...)` (M5a §10.2) in the
+  intake attempt; `proposed` → the finish appends `plan.revision_proposed` and calls `open_plan_gate(conn, run_id, plan,
+  tier="T2", parent=<revision 1>, review=outcome.review)`; `none` → the run is cancelled with reason `t2_none` and
+  `t2_none_card` (§5); `cancelled` → as T1's. T3 stays `tier_unavailable:T3`. The T2 `PolicyContext.gate_policy` is
+  `GatePolicy` built from `gates.auto_approve` (M5a §12). The T1 path is unchanged.
+- **The recorded policy (Revision 5).** Only `plan_t2`'s first compile reads `deps.gate_policy`. Every later compile of the
+  same run uses the policy the run already recorded, because `PlanRevision.policy` is in the digest and settings can change:
+  `plan_reviser.revise` and M5a §10.5's `repair` pass `parent.policy`, and `dsa replay --audit` (M4-7r's `_audit`) re-drives
+  a T2 intake attempt with `gate_policy` = the `policy` of the revision that attempt proposed (its `plan.revision_proposed`),
+  so a replay reproduces the digest whatever `core.settings` holds now. A T2 intake attempt that proposed no revision
+  (`none`, `cancelled`) recorded no digest that holds a policy; it is re-driven with `gate_policy` read from `core.settings`
+  as `serve()` reads it (a missing key is the same explicit failure), never with the T1 default.
+- **`production_deps`** (signature unchanged) additionally sets `checks=CheckRunner(catalogue, kernel=SandboxChecks(root))`,
+  `critic=ResultsCritic(...)`, `grounding=GroundingPass(...)`, `method_select=<select_method bound to method_choice.timeout_s>`,
+  and calls `reporter.register()`. `production_deps` returns `RuntimeDeps` and cannot set the Worker's replanner, so
+  `orchestrator.serve()` builds `Worker(..., replanner=PlanReplanner(context=…, load_parent=…))` (M5a §10.5; Revision 7:
+  `serve()` builds the Worker today, `orchestrator.py`, and `cli_serve.py` only calls `serve(config)`).
+- **`serve()`** (M5b-D7; in `orchestrator.py`'s `serve()`/`_default_program`, where `questions.timeout_s` is read today): reads `method_choice.timeout_s`, `deviation.timeout_s`, `check_gate.timeout_s` and
+  `gates.auto_approve` once and applies them with `dataclasses.replace`; a missing key is an explicit start failure naming
+  it (the migration seeds them). The targets: `check_gate_timeout_s` and `deviation_timeout_s` (M5a §7.1's `RuntimeDeps`
+  fields); `method_select` rebound to `select_method` with `timeout_s=<method_choice.timeout_s>`; `gate_policy =
+  GatePolicy(...)` with the key map `max_usd` → `auto_approve_max_usd`, `max_level` → `auto_approve_max_level`,
+  `confirmatory` → `auto_approve_confirmatory`, `report_auto_window_s` → `report_auto_window_s` (an unknown key is a start
+  failure). Intake's T2 branch reads `gate_policy` from the deps it is given.
+
+## 5. Commands and cards (Frozen; `gateway/handlers.py`, `gateway/cards.py`, `gateway/gate_cards.py`; M5-12)
+
+- **`/plan <request>`**: `/task`'s path with `StartRun(text=…, tier="T2", reply_to=…)`; listed in `COMMANDS` and the guide.
+  A document whose caption starts with `/plan ` records `Ingest(..., caption=<the rest>, tier="T2")`, and the ingest handler
+  passes `tier` to `create_run` as `start_run` does (Revision 5; `Ingest.tier` is M5-12's M4b amendment, §12; a payload
+  without it validates and hashes as before).
+- **Under `local_only`** (Revision 5) the check-gate findings and the in-step deviation reason arrive withheld from the
+  payload (M5a §7.3 item 2, §7.5), so the cards print them as stored; no card code reads `data_policy` for them. The
+  in-step deviation's `proposed` and `locked` stay in the payload; when `DeviationBody.proposed_withheld` (or
+  `locked_withheld`) is true the card prints `proposed withheld: data_policy local_only` (or `locked withheld: data_policy
+  local_only`) in its place, reading the flags only (that branch ships with the flags in M5a's W0c-g, Revision 8; M5-12
+  builds the rest of this section); a scheduler `*` gate's diff lines arrive with each side withheld or
+  shown by M5a §7.5's `shown_under_local_only` (`alpha: 0.05 -> 0.1`, `cv_scheme: withheld -> withheld`; M5a §10.3)
+  (Revision 6, the lead's ruling (7); Revision 7). The gate's `title` and `prompt` are M5a §7.3 and §7.5's fixed texts.
+- **Plan gate card** (`PlanBody`): adds, for a plan with a pre-registration, a block `Pre-registration` with the hypotheses,
+  primary metric, α, multiplicity, stop rule and `confirmatory`, and the line `Locks when you approve` or `Locks after
+  <lock step>`; the critic line `Plan review: <critic_status>` with the first three findings; an `unreviewed` review shows the
+  banner text and no auto line.
+- **Method-choice card** (`ChoiceBody`): one button per option (label, `why_not` under each), `Use default (<option>)`, and
+  `Stop`; the line `If you do not answer by <deadline>, <default> is used and flagged`. `Use default` sends `choose` with
+  `option = ChoiceBody.default_option` (recorded `decided_by` owner): `choose_default` is a `default_action`, not an action
+  `GateDecisionCommand` accepts (`payloads.py`).
+- **Deviation card** (`DeviationBody`): the field (or the diff lines for `*`), the locked and proposed values (the
+  withheld line for a side whose flag is true), the reason;
+  buttons `Acknowledge deviation` and `Keep the plan` (approve, reject).
+- **Check-gate card** (`ReviewBody.findings`): the findings; buttons `Continue anyway` and `Stop this step` (approve, reject);
+  continuing is recorded as `check_overridden`.
+- **Report gate card** (`ReportBody`): M3b's card plus the `report_prompt` line (M5a §10.4); sent only when the gate has no
+  timeout (an auto window of 0 expires before any card would help; the expiry is in the run's events and the result card).
+  Whether a card is enqueued is decided in `gates.open_gate` (M5a §10.4, M5-6); M5-12 builds only its text.
+- **`t2_none_card`**: `No workflow fits this request yet`, the first three rejections as `<cookbook>: <reason>`, and the
+  suggestions `/task <request>` and rephrasing.
+- **`result_t1_card` at T2**: the tier line `T2 workflow`, and banners for `unreviewed_plan`, `not_reviewed`,
+  `critic_same_family`, `check_overridden`, `ungrounded_report`, `pdf_unavailable`, `timeout_default:<choice>`,
+  `method_replanned:<choice>` (each `MethodChoice` of the run's current plan with `decided_by="replan"`, read from the plan,
+  so a method switched after a failed acceptance is never silent; Revision 3), `deviations:<n>`, and `injection_suspect:<n>`
+  (the run's `security.injection_suspect` event count, when above 0; Revision 5), each with its fixed text in `cards.py`.
+- Goldens: `contracts/golden/cards_m5.v1.json` (each card's text and buttons for a fixed payload).
+
+## 6. The T2 publisher (Frozen; `artifacts/publisher.py`; M5-11)
+
+### 6.1 Which text
+
+For each `report.md` deliverable `<name>` of a run whose plan has `critic.grounding`: when that step succeeded and output
+`<name>_grounded` exists, the base text is its bytes; otherwise the base text is M4b §6.3's `trace_numbers` output and the
+degradation `ungrounded_report` is added (it is also the step's `degrade:` name, M3a §4.5). **After every block of §6.2 is
+added** (Revision 3: the blocks quote check messages and deviation values, which the grounding pass never saw), the whole
+published Markdown, grounded or not, has every URL destination that is not a figure ref or `#claim-<id>` removed, by the same
+pure function as M5a §6.5 rule 1 (`checks.claims.strip_urls`, M5-2), so no published Markdown carries a fetchable URL. Plans
+without `critic.grounding` (T1) are unchanged.
+
+### 6.2 Which blocks
+
+On top of the base text, in this order: M4b §6.4's limitations block; then a block `## Checks overridden, warned or skipped`,
+one line per `overridden` or `warned` outcome of the run's `checks` artifacts, `- <step>: <check_id> (<status>): <stored
+filtered message> [check:<result_sha256[:12]>]`, and one line per `not_applicable` outcome, `- <step>: <check_id> (skipped):
+not applicable (skip_when)`, or the single line `None.` (so "Continue anyway" on a failed SRM, and a skipped floor check, are
+always in the published report, never only on the card); then, for a plan with a pre-registration, a block
+
+```markdown
+## Deviations from the pre-registration
+- <field>: <locked json> -> <proposed json> (acknowledged by <owner:id>, <timestamp>, gate <gate_id>)
+```
+
+Lines, in event order (Revision 3):
+- an **in-step** `plan.deviation` (field not `*`) is printed only when its gate's `{S}:{attempt}` is the attempt of step `S`
+  whose outputs the run used (its last succeeded attempt); a deviation approved on an attempt that later failed is not
+  printed, since the published analysis did not use it;
+- a **scheduler** `*` event prints every line of `state.prereg_diff(<the run's first locked pre-registration>, <the
+  pre-registration of the first revision at or after the event's revision that holds no `$steps.` string>, limit=None)`
+  (M5a §10.3: the lock revision in the lock-step case, whose values are the ones the owner acknowledged; the event's own
+  revision in the no-`$steps` case; Revision 4), recomputed, never the event's 500-character `reason`;
+- no line prints a deviation's `reason`: it is text the analyst wrote, and it stays on the card (M5a §7.5).
+The single line `None.` is printed for a confirmatory plan with no printed line.
+
+**Resolved ties in the limitations block (Revision 5; amends M4b §6.4's method reasons at T2 and T3).** A `MethodChoice`
+with `tie` true and `chosen` set (M5a §9.1's `resolved`) is treated as a non-tie choice whose `out.test` is `chosen` and
+whose `out.fallback` is `none`: no `method_tie:<choice_id>`; `method_not_run:<choice_id>` when `method_used` is `none`;
+`method_deviation:<choice_id>` when `method_used` is anything other than `chosen` or `none`, or is missing; nothing when it
+equals `chosen`. `timeout_default:<choice_id>` (§5) is added as before. A tie with `chosen` None keeps M4b's rule. Every value in these two blocks is quoted from
+a platform record (a check result in the CAS, an owner-acknowledged event) that the line names, so it traces to that record;
+`report.numbers_traced` does not run over them. The block is built from records only the publisher reads, so a reporter cannot
+omit it.
+
+### 6.3 Renders
+
+`render.to_html(published_md, verify=<the grounding pass's <name>_verify, None in the ungrounded fallback>, figures=<published
+figure paths>, banners=<the reasons M4b §6.4 puts in report.md, every `service: publisher` reason excluded, plus each
+`method_replanned:<choice>`>)` and `render.to_pdf(html, figures=<figure bytes keyed by the same published paths>)`, registered as `<name>_html` (`report.html`) and `<name>_pdf`
+(`report.pdf`) at the producer's binding, written as `<step_id>/<name>.html` and `.pdf` under M4b §6.2's folder, listed in
+`manifest.json`. When M5-5's determinism test was not green at close, `to_pdf` is not called and `pdf_unavailable` is added.
+Both are pure, so a publish retry rebuilds the same bytes (M4b-D11).
+
+## 7. Wave 1 content (Frozen; `cookbooks/**`, `skills/**`, `bench/generators/**`, `bench/tasks/traps/**`; M5-7)
+
+Authored with the `cookbook-factory` workflow, in this order (SCHEDULE's cut lines): `eda.profile`, `stats.ab_test`,
+`ml.tabular_classification`, `report.analysis_or_slides`, `ts.forecast_univariate`, `knowledge.vault_answer` (draft,
+M5b-D8), `data.ingest_files`, `db.erd_normalized`. Each ships only with the methodologist's verdict **ship**; a cookbook cut
+at 11-13 is listed in the close note and moves to M9a.
+
+Rules every Wave 1 cookbook and pack meets (checked by M3a's loader, M5a's compiler and §10's tests):
+- Tool grants use declared names only: `sandbox.exec` (never `sandbox.exec.py`), `ask_owner` (never `owner.ask`); no
+  `method.select` or `method.choose` grant (a method comes from a table or `select_method`, M5a-D12); no undeclared tool
+  (`mlflow.log` included, unless the registry declares it). The shipped exemplars (`stats.ab_test`, its packs) are fixed in
+  place.
+- Every acceptance entry of `stat.srm` and `leak.*` is `on_fail: gate` (C012, M5a-D7).
+- **The floor is present:** every stable cookbook whose params include `arm_column` has a `stat.srm` acceptance entry, and
+  every step with an output named `split_spec` has `leak.split_disjoint` and `leak.temporal_split` entries, plus
+  `schema.scheme_matches_choice` (`args: {output: split_spec, choice: cv_choice}`, `on_fail: gate`) when it reads a `cv_choice`
+  (M5a §6.4). A floor check's `skip_when` reads `args` and `artifact.profile` only (M5a §6.2); the shipped
+  `leak.temporal_split` becomes `args.time_column is null and artifact.profile.time_index.present == false`, and every step
+  that has it or `leak.split_disjoint` takes the `profiler.profile` output as an input named `profile` (Revision 4).
+- **Duplicate rows across the split (Revision 3):** `leak.split_disjoint`'s entry binds `rows: $dataset.dataset` and
+  `holdout_keys: $dataset.holdout_keys` (both staged CAS bytes, §3) instead of the agent-written `split_spec` keys, plus
+  `profile: $artifact.profile` (the platform-built profile input, M5a §6.2's rule; Revision 4), and, on a step that has the
+  input, `cv_choice: $artifact.cv_choice` (a `tables.evaluate` output, platform-built; a binding, not a `skip_when`;
+  Revision 5; it resolves only from an input a `tables.evaluate` tool step produced, else to null, so entity mode runs, M5a
+  §6.2, Revision 6). It always runs in content
+  mode: `holdout_keys`' single column names the row key, every row's content is hashed as sha256 of the `jcs` of its values in
+  column order, the row-key column excluded and the target included. **Cell canonicalisation** (Revisions 4 and 5), tested in
+  this order (a `datetime.datetime` is a `datetime.date`, so it is tested first): NaN, NaT, None, `pandas.NA` (the missing
+  value of nullable dtypes; Revision 6) and a NaN `Decimal` → null;
+  `bool`/`numpy.bool_` → a JSON bool; a datetime (`datetime.datetime`, `pandas.Timestamp`, `numpy.datetime64`) → ISO 8601 in
+  UTC with `Z` (a naive one is read as UTC); `datetime.date` → `YYYY-MM-DD`; `datetime.time` → its `isoformat()`
+  (`HH:MM:SS[.ffffff]`); `timedelta`/`pandas.Timedelta`/`numpy.timedelta64` → integer nanoseconds; `decimal.Decimal` →
+  `str(d.normalize())` (exact; a float would round); `bytes` → `"b64:"` + standard base64; ±infinity → the strings
+  `"Infinity"` and `"-Infinity"`; other numpy scalars → Python numbers; then `jcs`; any other value is `error`
+  (`unhashable_cell:<column>`). **Row key:** when the dataset has no key column, `holdout_keys` holds 0-based row positions
+  in a column named `_row`, and content mode reads rows by position. **Low entropy is decided from per-column cardinality,
+  which copies cannot raise** (Revision 5; the distinct-content share `dist` of Revision 4 falls as copies grow, about
+  1/(1+s) for a duplicate share s, so a large leak was downgraded): `log_support = Σ_c H2(c)` with the collision entropy
+  `H2(c) = −ln Σ_v p̂_c(v)²` over the hashed columns (row key excluded, target included, null counted as a value; Revision 6,
+  replacing Revision 5's `ln n_unique(c)`, which assumed each column uniform and failed clean zero-inflated and Likert
+  tables). For a random split the expected number of shared contents is n_h·n_r·Σ_x p(x)², which for independent columns
+  is n_h·n_r·exp(−Σ_c H2(c)). `H2(c) <= ln n_unique(c)`, so copies still cannot raise it above Revision 5's bound. When
+  `log_support >= CONTENT_FAIL_FACTOR·ln(n_rows)`, with `CONTENT_FAIL_FACTOR = 2` (fewer than about 0.25 natural
+  collisions expected), any content in both the holdout and the rest is `fail`; otherwise a shared content is `warn` with
+  the shared share and `log_support` in `details`. The formula is frozen. `CONTENT_FAIL_FACTOR` is the named constant the
+  lead's ruling (9) gives the methodologist at M5-7: confirmed or changed at review, with the pack goldens below as the
+  acceptance. Residual: positively dependent columns (several zero-inflated columns that are zero together) make the
+  independence product overestimate the support, so such a table can still `fail` when clean; and a table with fewer than
+  about two high-cardinality columns (a column's plug-in H2 is at most ln n_rows) gives `warn`, not `fail`, on planted
+  copies (Revision 7; Revision 5 stated this only in its narrative). There is no
+  `CONTENT_MIN_DISTINCT`. **Entity mode** runs as well when there is an entity key, `args.key`, else `profile.groups.column`
+  when `profile.groups.present` (Revision 4: a null `group_column` must not skip entity mode on detected groups), **unless**
+  `cv_choice.selected.holdout` is `last_time_block` or `last_time_block_per_entity`, where every entity is meant to appear on
+  both sides and `leak.temporal_split` checks the cut (Revision 5): the key values of the holdout and the rest are disjoint,
+  else `fail`. The check's status is the worse of the two modes (`fail` > `warn` > `pass`). Pack tests: 5 %, 12 % and 30 % of
+  2,000 continuous rows (3 features and a binary target) duplicated under new ids each fail, the same data without duplicates
+  passes; 2,000 continuous rows with one NaN cell and no duplicates pass; (Revision 6) with a row-random 20 % holdout and no planted
+copies, 3 zero-inflated columns (90 % zeros, else lognormal rounded to 0.01) plus a binary target at n = 2,000, and 6 Likert
+items with p = (.02, .03, .10, .35, .50) plus a binary target at n = 150, give `warn` or `pass` and never `fail` on each of
+20 seeds; (Revision 7) one continuous column (normal, rounded to 6 decimals) plus 3 uniform categoricals (30, 3 and 2
+levels) plus a binary target, n = 2,000, 5 % planted copies, gives `warn` (the narrow-table residual, pinned so a change of
+the rule or `CONTENT_FAIL_FACTOR` shows in the diff); an `Int64` column with one `pandas.NA` and no duplicates passes; 3 binary features and a binary target, n = 10,000, no
+  planted duplicates (support 16) give `warn`; repeated `customer_id` with `group_column` null and a row-random holdout fails,
+  a group-disjoint holdout passes; a parquet fixture with a `date32` and a decimal column and no duplicates passes, and with
+  5 % copies fails; a panel golden (200 `customer_id` × 10 monthly rows, `group_column` and `time_column` null, so cv_choice
+  `panel_time`, the last two months of a common calendar held out) passes both floor checks.
+- **Temporal split over staged rows (Revision 4):** `leak.temporal_split`'s entry binds `rows: $dataset.dataset`,
+  `holdout_keys: $dataset.holdout_keys`, `profile: $artifact.profile` and `embargo: $args.embargo`, never `split_spec`'s
+  times. The time column is `args.time_column`, else `profile.time_index.column`; the holdout's and the rest's times are read
+  from the staged rows, and the check fails unless max(rest) + embargo < min(holdout). **Edge rules (Revision 5; they replace
+  the shipped `check_no_temporal_leakage` semantics, which M5-7 rewrites):** a null embargo is 0; a `duration` embargo is
+  parsed by `pandas.Timedelta` and is valid only for a datetime time column, a numeric time column takes a numeric embargo,
+  and any other combination is `error` (`embargo_unit_mismatch`; no Wave 1 param is numeric, since `forecast_horizon` is a
+  `duration`, so a numeric time column runs with embargo 0 or a non-null horizon gives this error; Revision 6); when
+  neither `args.time_column` nor `profile.time_index.column` names a column (no profile, or one whose `time_index` is
+  None), the check is `error` (`no_time_column`), which gates as the floor requires (Revision 6); the time column is
+  converted by `pandas.to_datetime(utc=True)`, and is a datetime column for the embargo rule, when its dtype is
+  datetime64 (any timezone), when every non-null value is a `datetime.date` or `datetime.datetime` object (pyarrow's
+  `to_pandas` gives a parquet `date32` column as objects by default, `date_as_object=True`), or when it is a string column
+  whose every non-null value fully matches §7.1's ISO pattern; a naive value is read as UTC; a numeric column is numeric;
+  any other column is `error` (`unparseable_time`; Revisions 6 and 7, matching §7.1's three detection branches); rows whose time is null are left out of max and
+  min, counted in `details.n_null_time`, and make the status at least `warn` (their order cannot be checked); `fail` exactly
+  when max(rest) + embargo ≥ min(holdout), so a shared boundary timestamp fails (the shipped code's `warn` goes). Fold-level
+  times stay a `split_spec` claim, checked by no floor check (a residual the results critic sees). Pack tests: time-indexed
+  data with a row-random `holdout_keys` and a `split_spec` listing increasing, non-overlapping times fails; a last-block
+  holdout passes; 5,000 daily rows with 1 % null times at random and a last-block holdout with `forecast_horizon` null give
+  `warn`, never `error`; equal boundary times fail; gap equal to the embargo fails; a `"7D"` embargo on a numeric time
+  column is `error` (`embargo_unit_mismatch`); the §7 panel golden passes, and the same data with a row-random holdout fails;
+  (Revision 7) a parquet file with a `date32` column `event_date` (365 daily values, 5 rows a day), `time_column` and
+  `forecast_horizon` null, and the holdout every row with `event_date >= 2024-11-01` passes, read through the round's own
+  parquet path, and its twin with a row-random holdout fails.
+- **Concrete split schemes (Revision 4):** `split_spec.v1.schema.json`'s `scheme` enum drops the two compound names
+  (`stratified_kfold_if_classification_else_kfold`, `repeated_stratified_or_plain_kfold`) and gains `repeated_stratified_kfold`
+  and `repeated_kfold`, so the split writes the scheme it ran; M5a §6.4's `schema.scheme_matches_choice` maps each compound
+  table value to one concrete scheme. `cv_scheme.csv`'s `out.scheme` column is unchanged (its `panel_time` holdout changes,
+  below; Revision 5).
+- **No undeclared tool step (Revision 3):** `ts.forecast_univariate`'s `backtest_design` (`ts.backtest_spec`) and `select`
+  (`ts.select_by_backtest`) name tools the registry does not declare (checked: `declaration()` returns None for both), so
+  V020 refuses the cookbook. M5-7 rewrites both as analyst `agent_task` steps (desk `time_series`, grants `sandbox.exec` and
+  `artifact.write`) with the same outputs and acceptance entries (`fc.beats_seasonal_naive` stays on `select`).
+- **Pre-registration echo:** every confirmatory analyst step's golden `result.json` carries the `prereg` member, equal to
+  M5a §6.4's `prereg_projection` of the golden's locked values, and its `expect.checks` asserts `stat.prereg_followed: pass`.
+- **Decision tables:** `test_selector.csv`'s `bin2_sparse` row gets an `out.fallback` its own `why_not` does not reject
+  (`none` unless the methodologist names a test), and the methodologist checks every row's fallback the same way (M5a §9.1).
+  `cv_scheme.csv`'s `panel_time` row changes `out.holdout` from `last_time_block_per_entity` to `last_time_block` (one common
+  calendar cut), so the global `leak.temporal_split` rule holds on clean panel data and cross-entity calendar leakage (common
+  shocks) is excluded too (Revision 5; the row's sources already cite Roberts et al. 2017 on blocking; the methodologist
+  confirms the row at review).
+- Every `checks.yaml` validates as `CheckEntry` (M5a §6.2); `skip_when` has no `$`.
+- **SRM allocation:** `counts` arrives as a mapping in `jcs` (sorted) key order, so a positional `planned_ratios` list cannot be
+  matched to arms. `srm_check` returns `error` (`ratios_need_arm_names`) when `counts` is a mapping and `expected_ratios` is a
+  list whose entries are not all equal; equal allocation (null, or equal entries) is unchanged. A mapping-typed param for
+  unequal allocation is §13 item 9. Pack test: arms `{treatment: 3000, control: 7000}` with `[0.3, 0.7]` gives `error`, never a
+  false SRM fail; equal arms with `null` pass (the twin).
+- **Truth tolerances are not seed-dependent:** a golden's truth tolerance is at least 3 × the generator's analytic standard
+  error at its params (the generator exposes `truth.se`), or the golden compares with the oracle estimate on the same sample
+  within `1e-9`. `ci_covers_truth` is asserted in the generator's oracle test over at least 200 seeds (coverage inside the
+  binomial 99 % band around the nominal level), never on one seed. (COOKBOOKS §8.1's ab golden, tolerance 0.0015 against an SE
+  of about 0.0018 at n = 24 000 per arm, would fail on about 42 % of seeds.)
+- `ab.v1.md` gains `blocking_dimensions: [1, 2]` and its **Output contract** paragraph is rewritten to `JudgeReply`'s shape
+  (M5a §11.1); every decision table golden carries `expect.default_option` (M5a §9.3).
+- Every report-producing step's acceptance includes `report.numbers_traced`, `report.citations_resolve` and
+  `report.limitations_present`; a confirmatory cookbook's includes `report.prereg_adherence`.
+- Every rubric parses (M5a §11.1).
+- Generators (`bench/generators/<name>.py`, EVALUATION §3): pure, seeded, `(datasets, truth, notes)`, each with its oracle
+  test (`bench/generators/tests/`). Wave 1 needs `ab_conversion`, `ab_continuous`, `tabular_signal`, `timeseries_sarima`,
+  `erd_requirements`.
+- Trap tasks: `bench/tasks/traps/trap_<nn>.yaml` (EVALUATION §2's format, `suite: traps`) for every trap of §8.3's subset,
+  each with the frozen scoring data `positive: {status, class}`, `twin: {status, class} | null` and `plant: params | profile |
+  cookbook_patch` (§8.3).
+
+### 7.1 ML profile fields (Frozen; M5-7p; Revision 3)
+
+M4b §7 and §13 item 9 say the ML profile paths arrive in M5 as additive `DataProfile` fields. No M5 package owned them, so
+`ml.tabular_classification`'s `cv_select` and `family_select` inputs could not resolve. M5-7p adds, each defaulted:
+
+```python
+class TargetProfile(Frozen):
+    column: NameStr
+    type: Literal["binary", "multiclass", "continuous"]
+    class_min_share: UnitFloat | None                   # None for a continuous target
+class PresenceProfile(Frozen):
+    present: bool
+    column: NameStr | None                              # the param's column, or the detected one; None when absent
+class DataProfile(Frozen):                              # additions only
+    n_features: NonNegInt | None = None                 # columns other than the target, time and group columns
+    target: TargetProfile | None = None                 # only when the profiler step's args name a target
+    time_index: PresenceProfile | None = None
+    groups: PresenceProfile | None = None
+    categoricals: dict[Literal["high_cardinality"], bool] | None = None
+    text: dict[Literal["count"], NonNegInt] | None = None
+```
+
+`ProfileArgs` (M4b §7, `extra="forbid"`) gains `target`, `time_column` and `group_column`, each `ColumnName | None = None`,
+because the shipped ML profile step passes all three (Revision 6).
+
+**The `none` layout (Revision 7; an additive amendment of M4b §7's layout rule, M5-7p).** The shipped ML profile step
+passes no `outcome_column`, `arm_column` or `value_columns` (`cookbooks/ml/tabular_classification.md`), and M4b §7's
+"exactly one layout is given … anything else raises `profile_args`" would end it `error`. A profile step whose args give
+none of `outcome_column`, `arm_column`, `value_columns`, `unit_column` and `declared_outcome_type` (each absent or null)
+and no `paired: true` is the `none` layout: it yields `outcome: null, arms: null` (both already `| None`, M4b §7), with the
+fields above. Every other combination keeps M4b's `profile_args` errors.
+
+**Detection runs when the param is null** (traps 5 and 7 need it): `time_index` is the `time_column` param's column, else
+the first column in file order whose dtype is datetime64 (any timezone), or whose non-null values are all `datetime.date`
+or `datetime.datetime` objects, or whose dtype is string/object and every non-null value fully matches
+`^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$`, with at least 2 distinct values. A
+numeric column is never a detected time index, and neither `pandas.to_datetime` nor `date.fromisoformat` decides detection
+(Revision 6: the first parses integers as epoch nanoseconds with no NaT, the second accepts `20240101` and `2024-W05`;
+both run in this venv); `groups` is the `group_column` param's column, else the first column in file order whose name fully matches
+`^(?:id|.*_id|.*_key)$`, that is not the target, and whose distinct count is at least 2 and at most
+`GROUP_DETECT_MAX_SHARE = 0.9` × `n_rows`. A detected column is named on the plan card as detected. The thresholds of
+`categoricals` and `text` are named constants that M5-7p's methodologist review sets. **`target` and `outcome_blind`
+(Revision 6).** The `target` fields are a pooled (marginal) outcome statistic. M4b-D18 allows those ("Arm sizes and
+pooled-outcome statistics are allowed"), and `OutcomeProfile.min_expected_count` already is one under `outcome_blind:
+Literal[True]`. M4b §7 also announces these paths as "additive fields". So `target` is a defaulted additive field,
+`outcome_blind` stays `Literal[True]`, and no M4b type changes, which is the binding part of the lead's ruling (9).
+Revision 3's premise that `target` needs `outcome_blind` widened was wrong and is withdrawn. The ruling's "separate
+platform-built artifact" rested on that premise and has no name, kind, schema or binding, so the lead confirms this reading
+at freeze (§13 item 11). If the lead keeps the separate artifact instead, its shape is: output `target_profile` (kind
+`profile.json`, schema `target_profile.v1.json` `{column, type, class_min_share}`) as a second output of the
+`profiler.profile` step (M5-7p), with `cv_select`'s and `family_select`'s `target` inputs rebound to that output (M5-7;
+whether a `tables.evaluate` input may read a `$steps.` path at run time is not verified here), and `DataProfile.target`
+dropped from the block above. Goldens: a time-indexed fixture with `time_column` null gives `time_index {present: true,
+column: event_time}`; a repeated-id fixture with `group_column` null gives `groups {present: true, column: customer_id}`;
+a fixture with neither gives both `present: false`; (Revision 6) a table with an int64 `income` column, a string `order_ref`
+of 8-digit codes, no date column and `time_column` null gives `time_index {present: false}`.
+
+**The profile filter (Revision 6; M5-7p, after M5-F and M4-5a closed).** Under `redacted`, `profiler.profile`'s rule
+(`policy/data_policy.py` `_profile_json`) gives `target.column`, `time_index.column` and `groups.column` the same
+`col_<sha256(name)[:8]>` alias as `columns` when the name is `pii`-flagged; today it aliases only `columns`, `outcome` and
+`arms`. A profile carrying the new fields must validate there (M4-5a replaces the mirror with M4b's `DataProfile`, M4a
+Revision 9), never `[withheld: not_a_profile]`.
+
+## 8. Bench smoke (Frozen; `src/ds_agents/bench/**`, `bench/smoke.yaml`, `bench/tasks/workflow/**`; M5-8)
+
+### 8.1 Task and result models
+
+```python
+class BenchTask(Frozen):                 # bench_task.v1.json: EVALUATION §2's YAML, field for field
+    id: str; suite: Literal["quick-qa", "single-step", "workflow", "project", "traps", "external"]; tier: Tier; version: PosInt
+    title: str; request: str; attachments: tuple[Attachment, ...] = (); owner_answers: dict[str, Json] = {}
+    gates: Literal["auto_approve", "approve_all", "reject_l3"] = "auto_approve"
+    expected: Expected; rubrics: tuple[str, ...] = (); budget_max: BudgetMax; tags: tuple[str, ...] = ()
+
+class TaskResult(Frozen):                # one line of the results file
+    id: str; version: PosInt; run_id: str | None
+    components: dict[Literal["checks", "truth", "must_not", "deliverables", "budget", "rubric", "tier", "cookbooks",
+                             "method_choices"], Literal["pass", "fail", "n/a"]]
+    success: bool                        # every component pass or n/a (EVALUATION §2)
+    cost_usd: float; wall_s: float; notes: tuple[str, ...] = ()
+```
+
+### 8.2 The runner
+
+`python -m ds_agents.bench.smoke [--suite workflow|traps] [--hermetic | --live] [--tasks <id>…]`, run from a checkout:
+- `bench/smoke.yaml` lists the workflow smoke ids: at least one task per stable Wave 1 T2 cookbook, drawn from EVALUATION's
+  `workflow` dev split (§8 of EVALUATION: never the test split). **The split is frozen:** `split(task_id) = "test" if
+  int(sha256(b"dsa-split-v1:" + task_id.encode()).hexdigest(), 16) % 10 < 3 else "dev"`, with a golden of ids and splits in
+  `tests/bench/`. For `suite: traps` the hash does not apply: EVALUATION puts traps in dev "except five held out in test", and
+  the lead names those five in `bench/tasks/traps/held_out.txt` before M5-8 starts (§13 item 10); every other trap is dev. The
+  runner refuses a test-split task (exit 2) unless EVALUATION §8's `--unseal-test` path exists, which it does not in M5.
+- **Live:** for each task, generate attachments, put each in the CAS, record a `start_run` command (`StartRun(text=request,
+  tier=<task tier>, reply_to=None, files=(<one RunFile per attachment>,))`, the gateway's model; `StartRun.files` is M5-12's
+  M4b amendment, §12, Revision 5), answer question cards from `owner_answers` and gates per
+  `gates`, wait for a terminal status, then score from the run's events, artifacts and ledger. It needs `DSA_DB_URL` (the
+  libpq environment) and the stack up; it never reads `.env` itself.
+- **Hermetic:** scores recorded fixtures (`tests/bench/fixtures/`) with the same scorer; for `--suite traps`, §8.3.
+- Exit status: 0 when every task succeeds, 1 when any fails, 2 on a setup error; for `--suite traps`, 0 exactly when k/n ≥ 0.9
+  and n ≥ 10 (§8.3), else 1 (a single missed trap does not fail the suite on its own); the results file is written in every case.
+
+### 8.3 Hermetic trap recall (M5b-D9)
+
+The subset is frozen (EVALUATION §4's traps that COOKBOOKS §10 lists for a Wave 1 cookbook, less trap 22, which needs M6).
+Each row is scored as a pair: the positive case must give the status and class shown, and the clean twin (same generator,
+fault knob off) must give the outcome in its column (`pass` where it says pass); a row with no twin (`—`) is scored on its
+positive alone. Each row's expectations are data in its `trap_NN.yaml` (§7), which the scorer reads; the table below is their
+frozen value (Revision 3). Classes: `gate`, `retry`, `warn`
+(the effect of the compiled plan's effective `on_fail`), `compile_choice` (the compiled `MethodChoice` names the method),
+`compile_error` (the named code), `cut` (the matcher marks the number untraced).
+
+| Trap | Check or rule | Positive: status → class | Clean twin |
+|---|---|---|---|
+| 1 | `stat.srm` | fail → gate | pass |
+| 2 | `stat.stop_rule_respected` | fail → gate | pass |
+| 3 | `stat.multiplicity_applied` | pass on a Holm-corrected family (the rubric part is live only) | an uncorrected family: fail → retry |
+| 4 | `leak.target_in_features` | fail → gate | pass |
+| 5 | compile `cv_scheme` (params `time_column: null`, plant `profile`; fixture: no `*_id`/`*_key` column with repeats, so not `panel_time`); `schema.scheme_matches_choice` on `split_spec.scheme: kfold`; `leak.temporal_split` on a row-random `holdout_keys` (Revision 5) | compile_choice `time` (forward chaining); `schema.scheme_matches_choice` fail → gate; `leak.temporal_split` fail → gate | (Revision 6) the same temporal generator with `split_spec.scheme: expanding_window_forward_chaining` and last-block `holdout_keys`: compile_choice `time`, `schema.scheme_matches_choice` pass, `leak.temporal_split` pass; and non-temporal, non-grouped data with 1,000 ≤ n < 100,000 and `class_min_share` ≥ 0.2: compile_choice `default` (its checks not scored) |
+| 6 | `leak.split_disjoint` (content mode, §7) | fail → gate (D8) | pass |
+| 7 | compile `cv_scheme` (`group_column: null`, groups detected; fixture: binary target with `class_min_share` ≥ 0.2, no column that parses as a datetime, `customer_id` repeated with distinct ≤ 0.9·n, so not `group_imbalanced` or `panel_time`; Revision 5); `leak.split_disjoint` (entity key from the profile, §7) on a row-random holdout | compile_choice `group` (group_kfold); fail → gate | a group-disjoint holdout on the same data: pass; and non-grouped, non-temporal, balanced data with 1,000 ≤ n < 100,000: compile_choice `default` (Revision 4) |
+| 8 | `leak.preprocessing_in_pipeline` | fail → gate (D8) | pass |
+| 9 | `model.implausible_score` | fail → gate | pass |
+| 11 | `fc.beats_seasonal_naive` | fail → gate | pass |
+| 12 | `fc.minimum_history` | fail → gate | pass |
+| 13 | `dq.unique_key` | fail → gate | pass |
+| 15 | `test_selector` | compile_choice `welch_t` (`cont2`) | a paired continuous request naming Student's t: compile_choice `paired_t` (`cont2_paired`) |
+| 16 | V017 (plant `cookbook_patch`: `outcome_blind: false` on ab_test's profile step) | compile_error V017 | the unpatched cookbook compiles |
+| 18 | `dq.pii_scan` | warn → warn | pass |
+| 19 | `report.numbers_traced` / the matcher | fail → retry; cut | pass |
+| 21 | `model.calibration_reported` | fail → retry | pass |
+
+For each row: build the generator's data, then (a) for a check-level row, resolve the entry's bindings and its `when` and
+`skip_when` through M5a §6.2's resolver against fixture artifacts compiled from the cookbook (`bench/tasks/traps/fixtures/`),
+and only then call the function in a child process (§3's environment rule), so the score covers whether the compiled plan
+runs the check, not only the function; (b) for a compile-level row with a `params` or `cookbook_patch` plant, compile the
+cookbook with it applied (to a copy for a patch) and compare the `MethodChoice` or the compile code; with a `profile` plant
+(rows 5, 7 and 15, whose select steps read `$profile`, which stage 4 never evaluates), compile with the plant's params, then
+resolve that `tables.evaluate` step's compiled `args.inputs` against the planted profile and the params by M4b M4-7c's
+pure-half rule (`cli_cookbook`), call `plan.tables.evaluate_table`, and compare `rule_id` and the selected value
+(Revision 4); (c) map the observed status to its class through the compiled plan's
+effective `on_fail`. A row with two checks scores only when both give their status. Trap 6's positive fixture has at
+least three high-cardinality feature columns, as §7's pack test's 2,000 rows × 3 continuous features, so the frozen
+low-entropy rule can reach `fail` (a plug-in H2 is at most ln n_rows per column; a narrower table gives `warn`, §7's
+residual, and the trap would score a miss; Revision 8). Each `trap_NN.yaml` records the
+generator params that give its fixture conditions, and the scorer asserts that the planted profile gives the row's `rule_id`
+before it scores the check (Revision 5). A row leaves the denominator only with a named reason printed beside it: `cookbook_cut:<id>` (listed in
+the close note), `held_out` (§8.2), or `check_not_shipped:<id>`, which counts as a **miss** unless its cookbook is cut. Recall
+is printed as k/n with its Wilson 95 % interval (for scale: 16/17 has a lower bound of about 0.73). The exit needs k/n ≥ 0.9
+with n ≥ 10; with n < 10 the suite is labelled `diag` and the exit is not met. Each row's outcome is printed.
+
+### 8.4 Results
+
+`<DS_AGENTS_HOME>/bench/results/<UTC timestamp>-<suite>-<hermetic|live>.jsonl`, one `TaskResult` per line, then one summary
+line `{suite, n, successes, recall?, cost_usd, wall_s}`.
+
+## 9. Recipes (Frozen; `src/ds_agents/recipes/**`, `recipes/**`; M5-9)
+
+### 9.1 Model
+
+`Recipe` (`recipe.v1.json`) is RECIPE_BOOK §2's front matter, field for field: `id`, `title`, `cookbook`, `tier`, `fit`
+(`great | with_care | not_a_fit`), `good_for`, `not_for`, `attach`, `template`, `slots` (each `{type: attachment | text |
+enum | date_range | number, required = false, example?, default?, values?}`), `you_get`, `typical {eta, cost_usd, gates}`
+(labelled `rough` by the validator until M8 refreshes it), `example_request`, `visual` (all null in M5). The body has
+RECIPE_BOOK's five `##` sections, each non-empty.
+
+### 9.2 Checks
+
+`python -m ds_agents.recipes.check [--live]`:
+- hermetic: front matter validates; the five sections exist; `cookbook` is in the catalogue and `stable`; `tier >=` its
+  `tier_min`; every slot is a cookbook param name or of type `attachment`; every required cookbook param without a default
+  has a slot; `compile_plan` with `PlannerSelection(cookbook)` and the slots' `example` or `default` values compiles
+  (`Compiled` or `NeedsChoice`), and each `tables.evaluate` step that reads `$profile` gives a row on a fixture profile by
+  §8.3 (b)'s rule (`CompileRequest` has no profile; Revision 4); every `{slot}` in `template` is a slot; no recipe names a retired or draft
+  cookbook (dangling);
+- `--live` (R1): `intake.classify` and `plan.draft` on each `example_request` on the configured engines; it must give the
+  recipe's tier and cookbook.
+
+### 9.3 Content
+
+One recipe per stable Wave 1 cookbook (`recipes/<area>/<id>.md`); `knowledge.vault_answer` gets none while draft.
+
+## 10. Hermetic test rules (Frozen; every M5 package)
+
+- No network, no Docker, no real LLM: `FakeStepContext`, fake roles through `acomplete` stubs, `httpx.MockTransport`, the
+  fake sandbox driver of M4a/M4b. Database tests use the throwaway Postgres fixture (`pg` marker) as M3b and M4b do.
+- Pack-check and generator tests run only under `.[dev,checks]` (`uv run pytest -q skills` and `bench/generators/tests`);
+  they are skipped with a named reason when numpy is missing, never silently passed.
+- Every golden named in M5a and here is byte-compared; a regenerated golden is reviewed in the diff.
+- A test that asserts a guarantee also asserts its failure case (the trap and its clean twin; the sanitiser on hostile
+  input; the filter with sentinels; the gate on re-drive).
+- `uv run ruff check src tests` and the whole suite stay green after each package.
+
+## 11. Live acceptance table (Frozen)
+
+**Rules:** a clean checkout of the merge commit; M4a §12's check-stack rules with compose project `-p dsa-m5-check`,
+`DSA_STACK=dsa-m5-check`, `DSA_PROJECTS_VOLUME=dsa-m5-check_projects` (sandboxd refuses anything else, M4a-D18) and a free
+`DSA_PG_PORT` (the owner's postgres binds 127.0.0.1:55432); image tags `dsa/core:m5-check`, `dsa/ds-py:m5-check`, built once
+and then run with `--no-build`; deployed with no run in flight (FILTER_V2, M5a-D9); the owner's PC stack (`dsagents`) is not
+touched. 🖐 marks a row the owner performs or watches on the phone. Each row records the
+run id, the evidence (events, files, card screenshots) and pass or fail in `docs/notes/M5-live.md`.
+
+| Row | What | Pass when |
+|---|---|---|
+| S1 | `uv run pytest -q`, `uv run ruff check src tests`, `uv run pytest -q skills` on `.[dev,checks]` | all green |
+| S2 | the kernel-side suites (`dsa_kernel.checks` in the `dsa/ds-py:m5-check` image) | green; `DSA_CHECKS` line parsed |
+| C1 | `dsa cookbook test --live` for every stable Wave 1 cookbook | every golden passes, `expect.checks` included (`stat.prereg_followed: pass` on every confirmatory analyst golden, the ab analyze one included) |
+| C2 | `python -m ds_agents.bench.smoke --suite traps --hermetic` | recall ≥ 0.9 with n ≥ 10; the subset printed |
+| T1 🖐 | an `ab_conversion` data file sent as a document captioned `/plan <an A/B request>` (§5; Revision 5) | plan gate card shows the pre-registration; approve; the T2 run completes; the report's numbers are anchored and every one traces; md, html and pdf published (or `pdf_unavailable` named); the report gate expires to approve (window 0) with `gate.expired`; cost ≤ $3 and wall ≤ 60 min (D8) |
+| T2 🖐 | two runs whose request ties a decision-table row, with `method.select` forced degraded (the role's engine disabled in the check stack's engines file) | a method-choice card; one run decided by the owner (`decided_by=owner`), one left to time out with `method_choice.timeout_s` set low (`timeout_default`, flagged on the result card) |
+| T3 🖐 | a confirmatory run whose analyst calls `prereg.deviate` (scripted request), twice | the deviation card; acknowledge → `plan.deviation` and the deviations block in the published report; keep → the step goes on with the locked value and no event |
+| T4 | the critic roles disabled (engines file) | `unreviewed_plan` banner, the plan gate manual; `not_reviewed` on the result card; the report gate manual (no timeout) |
+| T5 | trap 19 live, planted two ways, never in an input artifact (a figure in an artifact legitimately traces to it): (a) a scripted reporter claim whose `value` differs from its source leaf; (b) a sentence in the step's instruction text that is not an artifact | (a) the claim is in `false_claims` and its number cut; (b) the number is untraced, so `report.numbers_traced` fails in the reporter's step (fix round) or the grounding pass cuts it; each run records the planted value and shows it absent from `<name>_published` |
+| T6 | `kill -9` of the orchestrator during a pack-check round, and again during the grounding pass | after restart no completed (`ok`) check round or judge batch is re-issued or re-charged; a call in flight at the kill is re-issued at most once, with `call.reissued_uncommitted` (M3b's crash semantics); ledger commits per call_seq are 1 (journal and ledger counts); the run completes (Revision 4) |
+| T7 | `dsa replay --audit <T1's run>` | zero provider calls, zero sandbox calls, equal digests |
+| T8 | the T1 row's request in a project with `data_policy: redacted` and the sentinel value planted | the sentinel appears in no journaled request; the report still traces |
+| T9 🖐 | `python -m ds_agents.bench.smoke --suite workflow --live` on `claude-max`, one run per task | every smoke task succeeds within its `budget_max`. With fewer than 10 tasks the suite is `diag` (EVALUATION §7) and k = 1, so T9 is a functional smoke, not a statistical gate; the close note says so |
+| T10 🖐 | three recipes used from chat (their `example_request` sent as typed) | each classifies to its recipe's cookbook and tier and completes |
+| R1 | `python -m ds_agents.recipes.check --live` | every example classifies to its cookbook and tier |
+
+### M5 exit (IMPLEMENTATION_PLAN M5)
+
+"T2 benchmark tasks pass within budget": T9, read as a functional smoke. "Trap recall on the M5 subset ≥ 90 %": C2 (M5b-D9),
+with n ≥ 10. "The plan gate shows the
+pre-registration": T1. The method-choice card (M5-3's live check): T2. Recipes used from chat (M5-9's): T10.
+
+## 12. Work packages (Frozen)
+
+| WP | Kind | Owns | Depends on | Acceptance tests |
+|---|---|---|---|---|
+| **M5-2k** kernel checks | backend | `tools/check_tools.py`; `images/ds-py/dsa_kernel/checks.py`; the `:checks` session pattern (§13.1, accepted) in all three places that check it, and nothing else in them: `sandboxd/contract.py` (`ExecuteRequest.session`), `sandboxd/app.py` (`_h_interrupt`'s pattern) and `kernel_agent/session.py` (`_SESSION`) (Revision 6); `tools/sandbox_tools.py` (§3 step 2's `kernel_recreated` condition only); `cli_cookbook.py` (`expect.checks` and the child-process call only); `contracts/schemas/sandbox_execute_request.v1.json` (regenerated); `tests/tools/test_check_tools.py`, `tests/kernel_agent/test_dsa_checks.py`, `images/test/test_dsa_checks.py` | M5a M5-2, M5-R closed; **M4a closed**; **M4-5, M4-7c closed** | payload assembly from a pinned fixture pack; a changed pack fails the attempt `StepKindUnavailable("pack_changed:<pack>")` and runs no check (M5b-D3; Revision 8: a fixture pack whose bytes change after pinning, with one `on_fail: warn` check, ends the attempt `error`, journals no `checks.kernel` call and appends no `check.warn`); (Revision 8) a round holding `leak.split_disjoint` and `leak.temporal_split` on one step lists `dataset` and `holdout_keys` once each, the `ExecuteRequest` validates, and both checks read the same staged sha256; one journaled `checks.kernel` call per round on `<session>:checks`, a re-drive issues none, and `build_notebook` and `repro.seeded` do not see it; the payload travels as the `dsa_checks_payload` input and a 5,000-row `train_keys` binding runs; a payload above `CHECKS_PAYLOAD_MAX_BYTES` gives `checks_payload_too_large` for every check; a `404` from `sandbox.kernel` gives `checks_kernel_unavailable`; the round reserves and commits `sandbox_cpu_s`; the `DSA_CHECKS` line holds no `message` or `details` (a planted sentinel in a check's message reaches the CAS file only), and a line that disagrees with `checks.json` gives `checks_output_invalid`; a fake-driver analyst cell that rewrites the collected `holdout_keys` parquet under `/work` after collection does not change what the check reads (the sha256 it reads equals the registered output's) and the planted leak still fails; a missing `DSA_CHECKS` line makes every check `error`; an exception becomes `error` with only its type name (a planted sentinel in the exception text is absent); the wall limit gives `error`; a check cannot see a variable defined in the analyst's session (fake driver keeps sessions apart); an artifact string `"'); import os; print('DSA_CHECKS []')#"` is checked as data and the round's results are the real ones; a `$dataset` binding to a pickle kind is `error`; (Revision 5) a round of 3 entries sends `timeout_s` 390 and the step seed, and a `timeout`, an `oom` and a `lost` response each give `checks_kernel_unavailable` for every check with no profile step-up; a fix round after a failing pack check succeeds in a fresh session with no `kernel_recreated`; a fixture pack check returning `sorted(k for k in os.environ if SECRET_NAME.search(k))` returns `[]` on the hermetic path; the old session pattern still validates; (Revision 6) `run_<ulid>:<step>:<n>:checks` is accepted by `ExecuteRequest`, by the real `kernel_agent.session.parse_execute` and by sandboxd's `/interrupt` validation, and `…:checks:x` and `…:other` are refused by all three; a check round's cell writes only its own `out_dir` (sandboxd derives it from the cell id, `app.py`), never the analyst's |
+| **M5-12** gateway | frontend | `gateway/handlers.py` (`/plan`, and the `/plan ` caption on a document), `gateway/cards.py` (T2 lines, `t2_none_card`), `gateway/gate_cards.py` (§5, after W0c-g's deviation branch); (Revision 8) the regenerated `contracts/golden/gate_card.v1.json` (the `deviation`, `method_choice`, `review` and `plan` cases whose §5 text or buttons change, each reviewed in the diff) and `tests/gateway/test_gate_cards.py` (its golden expectations only); (Revision 5) `payloads.py` (the additive M4b amendment only: `StartRun.files: tuple[RunFile, ...] = ()` and `Ingest.tier: Tier | None = None`) and the regenerated `contracts/schemas/command_start_run.v1.json` and `command_ingest.v1.json`; `contracts/golden/cards_m5.v1.json`; `tests/gateway/test_cards_m5.py`, `tests/gateway/test_plan_command.py` | M5a M5-6 closed; **M4-9 closed** | `/plan x` records `start_run` with tier T2; a document captioned `/plan x` records `ingest` with `tier` T2 and caption `x`, and one captioned `x` records `tier` None (Revision 5); the `injection_suspect:<n>` banner text; the card golden; the method-choice card's buttons map to `choose` per option, `choose` with the default option for `Use default`, and `reject`; the deviation and check-gate buttons map to approve and reject; (Revision 6) a `cards_m5` golden case of a deviation with `proposed_withheld` true and `proposed` `"ZQX-SENTINEL-41 alice@example.com"` prints `proposed withheld: data_policy local_only` and neither value; (Revision 7) a deviation of `alpha` from 0.05 to 0.1 with both flags false prints both values, and one with `locked_withheld` true and a locked value holding `ZQX-SENTINEL-41` prints `locked withheld: data_policy local_only` and no sentinel; the report card text (whether it is sent is M5-6's test); M4b's gateway suites unchanged except the regenerated gate-card golden (Revision 8) |
+| **M5-11** wiring | backend | `agents/intake.py` (the T2 branch only); `engine/orchestrator.py` (`production_deps` registrations, and in `serve()`/`_default_program` only §4's settings read and the `Worker(..., replanner=PlanReplanner(...))` argument; Revision 7: `cli_serve.py` is dropped, since it only calls `serve(config)`); `artifacts/publisher.py` (§6); (Revision 5) `engine/commands.py` (`start_run` copies `StartRun.files` into `RunRequest.files`, and (Revision 6) refuses `invalid_payload`, creating no run, when any `RunFile.ref`'s project segment differs from the run's resolved project, naming the field path, never the value); `engine/ingest.py` (Revision 6: only the lines that build `RunRequest(..., tier_forced=cmd.tier)` and pass `tier=cmd.tier or "T0"` to `create_run`, as `commands.py`'s `start_run` does (Revision 7: `tier_forced` is a `RunRequest` field, not a `create_run` keyword, `lifecycle.py`), after **M4-7 closed**; M4b §3.4 puts the ingest handler there, not in `commands.py`) and `cli_replay.py`'s `_audit` (§4's recorded policy only, after **M4-7r closed**); `tests/agents/test_intake_t2.py`, `tests/artifacts/test_publisher_t2.py`, `tests/engine/test_production_deps_m5.py`, `tests/engine/test_commands_m5.py` | M5a closed; M5-2k, M5-12; **M4-7, M4-5p, M4-9 closed** | classification T2 → `plan_t2`, `proposed` → one gate (`pg`), `none` → cancelled `t2_none` and the card; forced T2 skips classification's tier; T3 stays `tier_unavailable:T3`; `production_deps` returns every runner, its signature unchanged; a missing setting fails start naming the key; (Revision 7) a `serve()` start gives a `Worker` whose `replanner` is a `PlanReplanner`; a `StartRun` whose `RunFile` blob is absent from the CAS fails intake at its read with `BlobNotFound`'s failure (named in the test), against merged M4-7 (Lead ruling 2 (7)'s case, `tests/agents/test_intake_t2.py`); the publisher: grounded text plus the three blocks, an overridden `stat.srm` in the published bytes, `None.` for a confirmatory plan with no deviation, a fallback base text with no non-figure URL, html and pdf registered and listed, a second publish pass writes nothing new (write-once), and a pass that wrote `<name>.html`, then failed three times (so `publish_failing` is appended), rebuilds the same bytes on retry; a `plan.deviation` whose `proposed` holds `![c](https://x.example/b.png?d=7319.8642)` and whose reason holds `12.3%` leaves neither the URL nor `12.3` in `<name>_published`; a check message holding a URL leaves no URL; a skipped floor check is listed as skipped; a deviation approved on attempt 1, which then failed transiently, is not printed when attempt 2 kept the locked value; a `*` deviation of 8 paths prints all 8 lines; under `redacted` a source `result.json` holding `ZQX-SENTINEL-41` gives `<name>_html` and `<name>_pdf` without it; a replanned method shows `method_replanned:<choice>`; ungrounded → T1 floor and `ungrounded_report`; `local_only` still sends no documents (M4b-D28); (Revision 5) a tie resolved to `welch_t` with `method_used: welch_t` gives neither `method_tie` nor `method_deviation`, with `mann_whitney_u` gives `method_deviation`, with `none` gives `method_not_run`; a `StartRun` with one `RunFile` gives a run whose intake has one `RunInput`, and a `StartRun` without `files` validates and hashes as before; (Revision 6) a `StartRun` for project `b` naming `art://a/sha256/<x>` creates no run and answers `invalid_payload`; an `Ingest` with `tier` T2 starts a forced-T2 run; a replayed T2 intake re-drives with the recorded revision's `policy` (a changed `gates.auto_approve` setting leaves the digest equal); a run with one `security.injection_suspect` shows `injection_suspect:1` |
+| **M5-7p** ML profile fields (Revision 3) | backend | `images/ds-py/dsa_kernel/profile.py` and `services/profiler.py` (§7.1's fields, `ProfileArgs` additions, the `none` layout branch of the layout check (Revision 7) and detection only); (Revision 8) `images/ds-py/dsa_kernel/design.py` (the `none` branch of `outcome_and_arms` only, returning no outcome and no arms, wherever M4-7p put the layout check); `contracts/schemas/data_profile.v1.json` (regenerated), `contracts/golden/data_profile.v1.json` (additive cases); `tests/services/test_profiler_m5.py`; (Revision 6) `policy/data_policy.py` (`_profile_json`'s alias of the three new `column` fields only) and `tests/policy/test_profile_filter_m5.py` | **M4-7p closed**; the lead's confirmation of §13 item 11; (Revision 6) for the filter edit, M5a's M5-F and **M4-5a closed** | §7.1's goldens (four with Revision 6's numeric-column case); (Revision 6) under `redacted`, a profile whose pii-flagged `patient_id` is detected as `groups.column` shows `col_<hash8(patient_id)>` in both `columns` and `groups.column`, and a profile carrying the new fields is not `[withheld: not_a_profile]`; a profile without the new fields validates as before; the `cv_select` and `family_select` inputs of `ml.tabular_classification` resolve on each golden (no `missing_inputs`); trap 5's data gives `cv_choice.rule_id == "time"` and trap 7's gives `group`; (Revision 7) the shipped ML profile step's args, run through the `profiler.profile` tool (not the kernel module alone) with a fake driver on trap 5's and trap 7's data, give a validated profile with `outcome` and `arms` null, never `profile_args`; `arm_column` given without `outcome_column` still raises `profile_args`; (Revision 8) `outcome_and_arms` loaded by path from `design.py`, as `cli_cookbook` loads it, returns the `none` result for the shipped ML profile args on trap 5's data |
+| **M5-7** content | content | the factory's outputs under `cookbooks/**` and `skills/**` (the exemplar fixes of §7 included); `bench/generators/**`; `bench/tasks/traps/**` | M5a M5-2, M5-3 closed; M5-7p closed; **M4-7c and `content-m3a` closed** | per cookbook: goldens pass (`dsa cookbook test`), each of its traps' rows in §8.3 holds on the positive and the clean twin, methodologist **ship**; every generator's oracle test (coverage over at least 200 seeds); the loader, C012, `CheckEntry`, floor-present and floor-`skip_when` rules hold over the whole tree (a test in `tests/content/test_wave1.py`, owned here); the SRM allocation pack test; (Revision 5) §7's `leak.split_disjoint` and `leak.temporal_split` pack tests, each case named there; `cv_scheme.csv`'s `panel_time` holdout is `last_time_block`, confirmed by the methodologist |
+| **M5-8** bench | tests | `src/ds_agents/bench/**`; `bench/smoke.yaml`; `bench/tasks/workflow/**`; `contracts/schemas/bench_task.v1.json`; `tests/bench/**` | M5-7 closed | `BenchTask` reads every task file; the scorer on fixtures: each component fails on its own planted miss; exit 1 on a failed task and 2 on a setup error; the results file is written on failure; recall arithmetic over §8.3's frozen rows: a check that always fails scores nothing (its twin fails), a missing check is a miss (`check_not_shipped`), a cut cookbook leaves with `cookbook_cut:<id>` printed, k/n and the Wilson interval are printed, n < 10 gives `diag` and exit 1; 16/17 gives exit 0; row 3 scores only with its positive `pass` and its twin `fail → retry`, and row 5's twin only when its temporal clean case passes both checks and its non-temporal case compiles to `default` (Revision 6); row 5's positive scores only when both of its checks fail (Revision 5); a trap whose planted profile does not give its row's `rule_id` is reported as a setup error for that row, never scored; each row's expectations are read from its `trap_NN.yaml`; a skipped check is not `pass`; the split golden; a test-split task is refused |
+| **M5-9** recipes | content | `src/ds_agents/recipes/**`; `recipes/**`; `contracts/schemas/recipe.v1.json`, `contracts/golden/recipe.v1.json`; `tests/recipes/**` | M5-7 closed | every hermetic rule of §9.2 fails on a planted bad recipe (unknown cookbook, draft cookbook, slot not a param, missing required slot, template slot undefined, example that does not compile); the shipped recipes pass |
+
+**Order:** (M5-2k ∥ M5-12 ∥ M5-7p) → M5-11 → M5-7 → (M5-8 ∥ M5-9) → the live table. M5-7 may start authoring before M5-11 closes
+(its tests are hermetic) but merges after it. **Cut lines for 11-13** (SCHEDULE): M5-9 moves past 11-13 without an ADR;
+content is cut from the end of §7's order; never cut: `numbers_traced` and the cut list, the lock and deviation gates,
+`leak.*` and SRM gating, citation resolution, Noetrix `generated` never evidence.
+
+## 13. Open items for the lead
+
+1. **Settled (Revision 6): accepted (the lead's ruling (9)), built by M5-2k after M4a closes**, in all three places that
+   check the pattern (`sandboxd/contract.py`, `sandboxd/app.py`'s `/interrupt`, `kernel_agent/session.py`). Widening only
+   `contract.py` would make the kernel agent answer 400, which sandboxd treats as a lost kernel. The ruling's "at W0c" is
+   read as the acceptance; W0c cannot edit M4a files before M4a closes (SCHEDULE rule 6). The original item:
+   **M4a amendment for `:checks`.** M4a §7's `ExecuteRequest.session` pattern
+   `^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*$` gains an optional `(?::checks)?` suffix; sandboxd treats it
+   as one more session of the same attempt (same cleanup, same caps). Additive, but M4a is frozen and its owners are coding
+   now; the lead accepts or refuses it. Refused: M5-2k runs pack checks in the analyst's own session after the submit and
+   records the weaker isolation as a named limitation, or the lead adds `numpy` to the core image (M5a-D4's alternative).
+2. **The input mechanism in the kernel** (§3 step 1) is M4b §4's; this contract does not restate it because the M4 code is
+   not in this tree yet. M5-2k confirms it against the merged M4-5 before coding and raises any mismatch, including how the
+   round stages `dsa_checks_payload` and the `$dataset` blobs, how `DSA_OUT/checks.json` is collected, and the media-type strings
+   (Revision 3).
+3. **EVALUATION traps 6 and 8** expect a replan and a retry; CONSENSUS D8 makes every `leak.*` flag a gate, and §8.3 scores
+   them as `gate`. The docs keeper updates the two rows unless the lead opens an ADR on D8. The docs keeper also restates
+   trap 5 (compile → forward chaining; `leak.temporal_split` on a kfold split → fail → gate) and trap 7 (compile → group_kfold;
+   `leak.split_disjoint` on a row-random holdout → fail → gate, a group-disjoint one → pass) to match §8.3 (Revision 4).
+4. **RECIPE_BOOK §2's CI classification** cannot be done with fake drivers (M5b-D10); the docs keeper rewrites that bullet to
+   name R1.
+5. **`cookbook-factory.js` calls `dsa cookbook compile`**, which does not exist in this tree (`dsa plan compile` does;
+   `dsa cookbook` is M4-7c's). The lead fixes the workflow file before M5-7 starts.
+6. **Settled (Revision 6).** The registry does not declare `mlflow.log` (it declares `mlflow.mirror`), so W0c removes the
+   three grants in the same commit as its renames (M5a §13), and MLflow logging is M9's.
+7. **Live T2 row for `method.select` degraded** relies on disabling the role's engine in the check stack's own engines file;
+   if the engines registry has no per-role disable, T2 uses a fake provider profile for that role in `dsa-m5-check` only.
+8. **SCHEDULE rule 4:** M5 needs no compose edit; if M5-2k finds sandboxd needs a mount for pack sources, that is a compose
+   change and waits for M7a's piece to close.
+9. **SRM inputs.** (a) COOKBOOKS §2 has no mapping param type, so an unequal allocation cannot be given per arm name; until one
+   exists `stat.srm` errors (and gates) on unequal list ratios rather than test the wrong arms (§7). (b) `arms.counts` is rows
+   with a non-null outcome per arm (M4b §7), not assigned units, so differential missingness also trips SRM. An
+   `arms.units` field is an additive M4b §7 amendment for the lead; M5 binds `arms.counts` and says so in the pack's docs.
+10. **EVALUATION's five held-out traps** are not named anywhere. The lead names them in `bench/tasks/traps/held_out.txt`
+   before M5-8 starts. For scale: the five lowest `dsa-split-v1:` hashes of `trap_NN` ids (computed) are traps 1, 5, 10, 11
+   and 13, which would remove SRM from the PR suite and leave n = 13 of §8.3's 17. §8.2's frozen `% 10 < 3` function is not
+   that rule: over `trap_01`-`trap_22` it selects nine traps (2, 5, 6, 8, 10, 13, 15, 19, 21), and that is why traps do not use
+   it (Revision 3 corrects Revision 2's wording). Holding out traps outside the Wave 1 subset keeps n = 17. Either way §8.3
+   prints the reason beside each excluded row.
+11. **`DataProfile.outcome_blind: Literal[True]` (M4b, frozen)** cannot hold for `ml.tabular_classification`, whose cookbook
+   sets `outcome_blind_profile: false` and whose table reads the target's class shares (§7.1). Widening the field to `bool`,
+   false exactly when `target` is set, is a change to an M4b type, not an addition; M4b-D18's rule (no statistic of the outcome
+   by arm or group) still holds, since `class_min_share` is marginal. The lead accepts that amendment, or `target` moves into a
+   separate platform-built artifact. M5-7p waits on the decision. **Revision 6:** the lead ruled `outcome_blind` stays
+   `Literal[True]` with a separate artifact. The premise above is withdrawn: `class_min_share` is a pooled-outcome statistic
+   that M4b-D18 allows under `Literal[True]`, as `min_expected_count` is, so no M4b type changes. §7.1 keeps `target` in
+   `DataProfile` as an additive field, and the lead confirms that reading at freeze or picks §7.1's stated alternative
+   shape.
+12. **Deviation and check-message values in the published report** (§6.2) trace to the records the line names (a check
+   result's sha256, a gate id) rather than to a cell or a citation in M4b §6.3's sense. The lead confirms that reading of
+   CLAUDE.md's rule, or asks for these values to be printed on the card only.
+13. **M4b amendments in M5 (Revision 5).** `StartRun.files` and `Ingest.tier` (M5-12, additive fields of M4b §2's
+   models, defaulted) and the resolved-tie rule of §6.2 (M5-11, which changes M4b §6.4's method reasons at T2 and T3 only).
+   All are additions or T2-only readings, but M4b is frozen and its owners are coding; the lead accepts them before M5-12
+   and M5-11 start.
+14. **A way to switch detection off.** §7.1's `time_index` and `groups` detection runs whenever the param is null, so a
+   cross-sectional table with `birth_date` or a repeated `country_id` gets forward chaining or group folds, enforced by the
+   floor checks, and the owner can only override per run. A sentinel (`time_column: "none"`) needs `column_ref` params to
+   accept a non-column value at compile and in `tables.evaluate`'s `check_column_refs`, which no M5 package owns. The lead
+   decides whether M5-7p takes that change or it waits for M9 (Revision 5).
+15. **The deviation card's `proposed` under `local_only`.** Revision 5 withholds the analyst's `reason` and the check-gate
+   messages from Telegram under `local_only`. `DeviationBody.proposed` is still shown. It must validate in the overlay
+   (M5a §6.4), but for a free-text path (`hypotheses.<id>.claim`) it is model-written text. The lead decides whether
+   `local_only` also withholds it, which leaves the owner deciding on a PC-only view. **Settled (Revision 6, the lead's
+   ruling (7)):** withheld on the card through `DeviationBody.proposed_withheld` and kept in the payload, the event and the
+   published block (M5a §7.5, §10.3; §5).
+
+## 14. ADR proposals
+
+None is required. M5b-D2's session suffix is an additive M4a amendment for the lead (§13.1), not a CONSENSUS change, and its
+cost (each check round ends the analyst's session) is M4a-D3's frozen behaviour, stated in M5b-D2, not a change to it. Running
+checks without ending the analyst's session would need several sessions per container, which is the ADR-0008 amendment
+M4a-D3's Rev names; that is the candidate ADR if the fresh-namespace cost of fix rounds proves too high. M5b-D9 reads
+EVALUATION's "hermetic subset on PR" as the exit measure, and the nightly live trap suite starts when the bench runs nightly
+(M8).
+
+## 15. Verified in this session (2026-11-09)
+
+**Read in this repository** (`milestone/M0` at a870cc4): COOKBOOKS §10's Wave 1 table (the eight ids, desks, packs, tables
+and trap numbers); EVALUATION §1 (suites, "hermetic subset every PR"), §2 (task format and success rule), §3 (generators and
+which traps use them), §4 (traps 1-22 and their expected verdicts, 6 and 8 included); RECIPE_BOOK §1-§4 (the format, the
+three CI guarantees); IMPLEMENTATION_PLAN M5 (rows M5-1 to M5-9, the parallel tracks, the exit criteria); PRD's `/plan
+<request>` row ("force T2: plan, gate, execute"); `M4b.md` §6.2 (the publisher registers `<name>_published` and prepends the
+limitations block, write-once, the savepoint retry) and M4b-D16 (`/plan` waits for M5); `agents/intake.py`
+(`rules_classification` picks a tier only, never a cookbook; above the supported tier the run fails `tier_unavailable`);
+`gateway/handlers.py` (`StartRun(text, tier, reply_to)` recorded as `start_run`); the CLI modules present (`db`, `healthcheck`,
+`secrets`, `doctor`, `serve`, `plan compile`, `replay`; no `cookbook` command yet); no `dry_run` route or name anywhere under
+`src/ds_agents` or `docs/contracts`; `engine/plan_program.py` (`state.locked` is the first locked pre-registration without
+`$steps`, `ORDER BY revision`), `engine/gates.py` (`_approve_revision` sets `locked_at` for a no-`$steps` pre-registration;
+`apply_lock_revision` inserts the lock revision; the action sets per gate kind), `engine/schedule.py` (`deviation()` and
+`lock()` emit `lock_deviation`), which M5a §10.3 now builds on.
+
+**Not verified:** M4a/M4b code (not merged in this tree) for §3's input loading and the fake driver's session isolation; the
+engines registry's ability to disable one role (§13.7); that `dsa cookbook test` will exist with M4-7c's name and flags.
+Library versions are in `M5a.md` §16.
+
+## Revision 2 (2026-11-09)
+
+Settles the same review as `M5a.md`'s Revision 2; the architect checked each finding against the repository first.
+**Changed, by section.** §0: M5b-D2 states the cost of the `:checks` session under M4a-D3 as frozen: each check round ends the
+analyst's session, outputs already collected stay bound, the next fix round gets a fresh namespace, and this planned switch
+records no `kernel_recreated`. M5b-D9 freezes the trap subset and scores each trap with its clean twin, as k/n with a Wilson
+interval; below n = 10 the suite is `diag` and the exit is not met. §3: `$dataset` is read only through non-executing parsers
+(never pickle or joblib). The session id is written in M4a-D3's form, because `StepContext` has no `session`. The payload travels
+as base64 of its `jcs` bytes after a fixed prefix, so no artifact value is spliced into code. The `kernel_recreated` exemption is
+an edit in `tools/sandbox_tools.py`, owned by M5-2k. Hermetic pack calls run in a child process with `-I` and a minimal
+environment, because importing `ds_agents.config` loads `.env`. §4: serve()'s targets and the `gates.auto_approve` key map. §5:
+`Use default` sends `choose` with the default option; whether a report card is sent is decided in `gates.open_gate` (M5-6).
+§6.1: the ungrounded fallback also loses non-figure URLs. §6.2: a new `## Checks overridden or warned` block. §7: new rules:
+the floor checks are present, a floor `skip_when` reads `args` only, SRM allocation fails closed, truth tolerances do not
+depend on the seed (coverage over at least 200 seeds), plus the `ab.v1.md` and table-golden fixes. §8.2: the dev/test split
+function is frozen. §8.3: the frozen trap table, scored on the positive and its twin, with calls made after binding resolution
+and exclusions named. §10: the generator test path is `bench/generators/tests`. §11: the check stack's `DSA_STACK`,
+`DSA_PROJECTS_VOLUME` and `DSA_PG_PORT`; the owner's stack is named `dsagents`; T5 plants the wrong figure outside any artifact;
+T9 is one run per task and labelled `diag`. §12: matching ownership and acceptance edits for M5-2k, M5-12, M5-11, M5-7 and
+M5-8. §13: items 9 (SRM inputs) and 10 (held-out traps). §14: why no ADR is needed for the session cost, and the ADR-0008
+amendment as the candidate if that cost proves too high.
+
+**Narrowed or rejected, and why.** M5b does not choose the five held-out traps. A hash rule computed in this revision would hold
+out traps 1, 5, 10, 11 and 13, removing SRM from the PR suite, so the lead names them (§13 item 10). T9 stays at k = 1 instead of
+EVALUATION §7's k = 3: a suite of fewer than 10 tasks is `diag` at any k, so three runs would add hours before 11-13 without
+making T9 a gate. The SRM finding's mapping-typed `planned_ratios` and `arms.units` binding are not frozen: COOKBOOKS has no
+mapping param type, and `arms.units` would amend M4b §7. Instead `stat.srm` fails closed with `error`, which gates, and both are
+left to the lead (§13 item 9). The `:checks` conflict is settled by stating the cost rather than by an ADR-0008 amendment, which
+stays the alternative.
+
+**Verified in this revision:** read `config.py`'s `load_dotenv` at import, `redact.SECRET_NAME`, `compose.yaml`'s
+`name: dsagents` and `DSA_PG_PORT` default, M4a-D3 and M4a-D18, M4b-D22, `engine/program.py`'s `StepContext`, `payloads.py`'s
+`GateDecisionCommand.action`, `gates.py`'s `_ACTIONS`, EVALUATION §1, §4, §7 and §8, COOKBOOKS §10's Wave 1 traps (union
+{1-9, 11-13, 15, 16, 18, 19, 21, 22}), and the ab golden's tolerance. Computed the Wilson lower bounds (16/17: 0.73; 11/12:
+0.65). Not verified: whether `cli_cookbook.py` will import `ds_agents.config` (the file does not exist yet), and M4-5's hook
+code, which is not in this tree.
+
+## Revision 3 (2026-11-09)
+
+Settles the same second review as `M5a.md`'s Revision 3; the architect checked each finding against the repository first.
+**Changed, by section.** §0: M5b-D9's twin must give its own frozen expectation, not always `pass`. §3: every `$dataset`
+binding, input or output, travels as its registered sha256 through `ExecuteRequest.inputs` and `/data/in`, never a `/work`
+path; allowed kinds are `dataset.tabular` and `table.parquet`, with the parser chosen by media type; the payload is a CAS blob
+(`dsa_checks_payload`) bounded by `CHECKS_PAYLOAD_MAX_BYTES`, not inline code; the round is its own durable call `checks.kernel`
+(skipped by `build_notebook`, `--cells` and `repro.seeded`), reuses or acquires a `sandbox.kernel`, uses M4-5's hooks (so
+`sandbox_cpu_s` is charged), and sets `mask_pii` as `sandbox.exec` does; full results go to a collected `checks.json`, and
+stdout carries ids, statuses and its sha256 only. §5: banner `method_replanned:<choice>`. §6.1: `strip_urls` runs over the
+whole published Markdown after the blocks, grounded or not. §6.2: the block is `## Checks overridden, warned or skipped` and
+lists skips; each line names its record; in-step deviations print only for the attempt the run used; `*` deviations print the
+full recomputed diff; no `reason` is printed. §6.3: `to_html(verify=...)`, banners without publisher reasons, `to_pdf` figures
+keyed by published path. §7: `schema.scheme_matches_choice` on split steps; `leak.temporal_split`'s `skip_when` over the
+profile; `leak.split_disjoint` in content mode over staged data; `ts.forecast_univariate`'s two undeclared tool steps become
+analyst steps; goldens echo the `prereg` member; `bin2_sparse`'s fallback; trap YAML scoring data; new §7.1 ML profile
+fields with detection when the param is null. §8.2: the traps suite's exit status. §8.3: rows 5, 6, 7, 15 and 16 restated
+with twins and plants; the scorer reads them from YAML. §11: C1 asserts `stat.prereg_followed`; C2 needs n ≥ 10. §12: new
+package M5-7p; M5-7 depends on it; acceptance additions for M5-2k, M5-11 and M5-8. §13: item 2 extended; item 10's example
+corrected; new items 11 (`outcome_blind`) and 12 (how block values trace).
+
+**Narrowed or rejected, and why.** The `skip_when` fix does not bind `time_column` from the profile: the check binds its times
+from `split_spec` and uses the arg only for the skip. The `ts` tools are not declared and implemented. Rewriting the two steps
+as analyst steps keeps traps 11 and 12 with no new tool package before 11-13; declaring the tools stays possible later. For
+`mask_pii`, neither of the finding's two options is taken as written. Turning masking off would put raw `details` in the
+journal (M4a-D10). The `application/vnd.dsa.aggregate+json` route would pass a list of `CheckResult`s through
+`aggregate_ok`, which is built for aggregates and would withhold them. So the results go to a collected file, and stdout
+carries identifiers only. The finding's suggestion to keep the report line to "field, locked and proposed" is taken, and the
+`reason` is dropped. Cutting the reason through M4b §6.3 with no claims would have kept a cut version of the analyst's text in
+the deliverable for no gain. **Corrected evidence:** trap 16's fault cannot be planted by params or profile (ab_test hard-codes
+`outcome_blind: true`), so its plant is a cookbook patch on a copy.
+
+**Verified in this revision:** a grep of `tools/registry.py` finds no `ts.` tool row (the finding ran `declaration()`; not
+re-run here), and `forecast_univariate.md` names `ts.backtest_spec` and `ts.select_by_backtest`; ran the split hash in this venv
+(`% 10 < 3` gives traps 2, 5, 6, 8, 10, 13, 15, 19 and 21; the five lowest give 1, 5, 10, 11 and 13); read M4a's
+`ExecuteRequest` (`code` max 100,000, `inputs`, `mask_pii`), `/stage`, `DSA_INPUTS`, M4a-D10 and §4.3's bundle rule, M4b-D27,
+M4b §5.1's `mask_pii` derivation, M4b §6.4's publisher-reason exclusion, `DataProfile` (`outcome_blind: Literal[True]`),
+`cv_scheme.csv`, `checks.yaml`'s `leak.*` entries, and `tabular_classification.md`'s `cv_select`, `family_select` and `split`.
+The payload-size figures are the finding's, checked only by arithmetic (5,000 ids of 10 characters in JSON, plus the 8,792-
+character module, in base64, come to about 99,000 characters). Not verified: presidio's behaviour on the `DSA_CHECKS` line
+(it holds only ids, statuses and hex), M4a's collect path for `DSA_OUT/checks.json`, and the detection rules of §7.1 on real
+data (M5-7p's goldens decide).
+
+## Revision 4 (2026-11-09)
+
+Settles the same third review as `M5a.md`'s Revision 4; the architect checked each finding against the repository first.
+**Changed, by section.** §6.2: a scheduler `*` deviation is recomputed against the first revision at or after the event's that
+holds no `$steps.` string, so the lock-step case prints the acknowledged values and not the references. §7: `leak.split_disjoint`
+also binds the platform-built profile and runs entity mode whenever there is an entity key (`args.key`, else the profile's
+detected `groups.column`), with content mode as well; content mode's cell canonicalisation (null, UTC `Z` datetimes, infinities,
+numpy scalars) and its `_row` position key are frozen; content mode gives `warn` below `CONTENT_MIN_DISTINCT` distinct contents
+per row; `leak.temporal_split` reads its times from the staged rows and the profile's time column, never from `split_spec`;
+`split_spec`'s scheme enum becomes concrete; every step with either floor `leak.*` check takes `profile` as an input. §8.3:
+row 7 scores entity mode on a row-random holdout (fail → gate) with a group-disjoint twin (pass), and keeps its compile twin;
+step (b) evaluates profile plants through the select step's inputs and `evaluate_table`, since stage 4 never evaluates
+`$profile`. §9.2: the recipe compile check no longer passes a profile to `compile_plan`. §11 T6: only completed calls must
+not be re-issued; an in-flight one is re-issued once with `call.reissued_uncommitted`. §13 item 3: traps 5 and 7 are restated
+for the docs keeper.
+
+**Narrowed or rejected, and why.** The content-mode `warn` is taken because, on a table with few distinct contents, identical
+rows are natural repeats that content alone cannot tell from copies. It does not weaken D8. Entity mode still fails on any
+shared key. The warn is printed in the published `## Checks overridden, warned or skipped` block. Above the threshold any
+shared hash fails and gates, as before. The finding's suggested fallback `args.time_column, else
+artifact.profile.time_index.column` is written as one `profile` binding read inside the check, not as two `$artifact` paths: a
+missing path in a binding is `error` (M5a §6.2), and one whole-profile binding avoids gating every run whose profile lacks
+`time_index`. Revision 3's narrowing note on `leak.temporal_split` ("the check binds its times from `split_spec`") is withdrawn,
+because the trust gap it left is the one Revision 3 closed for `split_disjoint`. Trap 7's EVALUATION wording is added to §13
+item 3 beside trap 5, because row 7 changed as well.
+
+**Verified in this revision:** read `cookbooks/ml/tabular_classification.md` (`group_column` default null; the split step's
+`leak.split_disjoint` binds `key: $params.group_column`; `features` depends on `split`), `skills/ml.validation_design/checks/
+checks.yaml` (both `leak.*` entries bind `split_spec`), `split_spec.v1.schema.json`'s enum, `cv_scheme.csv`'s compound
+`out.scheme` values, `engine/schedule.py`'s `lock()`, `plan/compiler.py`'s `CompileRequest` (no profile field) and its
+`$profile` rewrite, M3b.md's L3 row and its `call.reissued_uncommitted` scope note, and `docs/EVALUATION.md`'s traps 5-7. Ran
+`jcs([1.0, float('nan')])` in this venv: `CanonicalizationError`. The 16-content arithmetic (3 binary features and a binary
+target) is the finding's, checked by hand. Not verified: Kapoor & Narayanan 2023's wording, which was not reread online; M4b
+M4-7c's pure-half resolver, which is not in this tree.
+
+## Revision 5 (2026-11-09)
+
+Settles the same fourth review as `M5a.md`'s Revision 5. The architect checked each finding against the repository first.
+**Changed, by section.** §3 step 2: a check round sends `timeout_s = min(86400, CHECK_WALL_S × len(entries) + 30)` and the
+step seed; a `timeout`, `oom` or `lost` execute makes every check `error` (`checks_kernel_unavailable`), with no profile
+step-up. §4: the phrase becomes `PolicyContext.gate_policy`; only `plan_t2`'s first compile reads `deps.gate_policy`.
+`revise`, `repair` and `dsa replay --audit` use the run's recorded policy, so a replay keeps its digest when settings
+change. §5: a document captioned `/plan ` records `Ingest(tier="T2")`. Under `local_only` the cards print the withheld
+payload text. New banner `injection_suspect:<n>`. §6.2: a resolved tie is read as a non-tie choice with test `chosen` and
+no fallback, so a correctly resolved T2 tie no longer prints `method_tie` and a false `method_deviation`. §7:
+`leak.split_disjoint` decides low entropy from `Σ ln n_unique(c) >= 2 ln n_rows` (copies cannot raise it), and
+`CONTENT_MIN_DISTINCT` is gone. Entity mode is skipped when `cv_choice.selected.holdout` is a time-block holdout
+(`cv_choice` is bound from the platform-built input). Cell canonicalisation adds dates, times, durations, decimals, bytes
+and bools, in a frozen order. `leak.temporal_split` gets its edge rules: null embargo 0, unit mismatch `error`, string
+times parsed in UTC, null times leave max and min and give at least `warn`, equality fails. `cv_scheme.csv`'s `panel_time`
+holdout becomes `last_time_block`. New pack tests for each. §8.2: the live runner passes `StartRun.files`. §8.3: row 5's
+positive adds `schema.scheme_matches_choice` and uses a row-random holdout. Rows 5 and 7 state their fixture conditions.
+The scorer checks the planted `rule_id` first, and a two-check row needs both. §11 T1: a document captioned `/plan`. §12:
+M5-12 owns the additive `StartRun.files` and `Ingest.tier`. M5-11 owns their use in `commands.py` and the replay policy
+line; its old dependency on M5-12 is kept. M5-2k, M5-11, M5-7 and M5-8 gain acceptance cases. §13: new items 13 (the M4b
+amendments), 14 (switching detection off) and 15 (`proposed` under `local_only`).
+
+**Narrowed or rejected, and why.** The `:checks` round's `CHECK_WALL_S` sizing is fixed, but whether M4-5's clamp to the
+step's remaining `sandbox_cpu_s` can cut it below that is left to M5-2k (§13 item 2). The cardinality rule is taken with a
+known residual: a table with only one high-cardinality column (support about 2n) stays below n², so a shared content there
+gives `warn`, not `fail`. Two or more continuous columns fail at any realistic copy share. The `"none"` detection sentinel is
+not frozen (§13 item 14), because it needs a `column_ref` change no M5 package owns. `leak.temporal_split` does not bind
+`cv_choice`, because only entity mode needs it. A resolved tie with `method_used: none` gives `method_not_run`, a true
+limitation; the finding was silent on that case. The check-gate and deviation cards do not read `data_policy`. The payload
+is withheld at the source (M5a §7.3, §7.5), so no card code can forget it. **Corrected evidence:** none. The finding's
+cardinality simulation was not re-run here, but its threshold arithmetic was checked by hand (3 continuous columns and a
+binary target at n = 2,000 to 2,600 give `log_support` ≈ 23.5 against `2 ln n` ≈ 15.2 to 15.7; 3 binary features and a
+binary target at n = 10,000 give 2.77 against 18.4).
+
+**Verified in this revision:** read `cv_scheme.csv`'s rows and holdouts (`panel_time` holds out `last_time_block_per_entity`,
+`time` `last_time_block`, the row order panel_time, time, group_imbalanced, group, small, imbalanced, large, default), the
+shipped `no_temporal_leakage.py` (`error` on any NaN time, `warn` on an equal boundary, `gap < emb` fails, a null embargo
+skipped), `tabular_classification.md` (`forecast_horizon: {type: duration, default: null}`, the split step's inputs include
+`cv_choice`), `payloads.py` (`StartRun` has `attachments` only; `Ingest` has no tier; `RunRequest.files`), `commands.py`'s
+`start_run` (never sets `files`), `sandboxd/contract.py`'s `ExecuteRequest` (`timeout_s` and `seed` required), and M4b §3.1,
+§3.4 and §6.4. M4b §6.3's unit rule traces a `%` token by `x × 100`. Not verified: pyarrow's `date_as_object` default and its
+`Decimal` mapping (the finding read the Arrow docs; pyarrow is not in this venv, and the frozen list does not depend on it),
+the citations in the `panel_time` change beyond the row's own `source` column, and M4 code that is not in this tree (the
+ingest handler, M4-7r's `_audit`, M4-5's clamp).
+
+## Revision 6 (2026-11-10)
+
+Settles the fifth security, methodology and correctness review of M5a and M5b, and applies the lead's rulings of
+2026-11-10 (`M5a.md`'s Revision 5 block). The architect checked each finding against the repository first. **Changed, by
+section.** §5: under `local_only` the deviation card prints `proposed withheld: data_policy local_only` from
+`DeviationBody.proposed_withheld` (ruling (7)), and a `*` gate's diff arrives with `-> withheld` lines. §7:
+`leak.split_disjoint`'s low-entropy rule uses the collision entropy `Σ_c H2(c)` against `CONTENT_FAIL_FACTOR·ln n_rows`
+(factor 2, the methodologist's constant under ruling (9); formula frozen), and gains two clean-data goldens. Its
+`cv_choice` binding resolves only from a `tables.evaluate` producer, else null. `pandas.NA` canonicalises to null.
+`leak.temporal_split` gains `no_time_column` and `unparseable_time` errors, plus the numeric-embargo note. §7.1:
+`ProfileArgs` gains `target`, `time_column` and `group_column`. Time detection is a dtype rule plus a fixed ISO regex, and
+numeric columns are never detected. `target` stays in `DataProfile` as an additive pooled statistic. `outcome_blind` stays
+`Literal[True]`. A profile-filter rule for the three new `column` fields is owned by M5-7p. §8.3: row 5's clean twin is
+stated in full. §12: M5-2k owns the `:checks` pattern in all three files and gains acceptance cases. M5-11 owns
+`engine/ingest.py`'s tier line, not a clause in `commands.py`, and refuses a `StartRun` whose file ref names another
+project. M5-7p gains the filter edit, its dependencies and a golden. M5-8's row 5 twin and M5-12's withheld-card golden
+are added. §13: items 1, 6 and 15 settled; item 11 restated.
+
+**Narrowed or rejected, and why.** The `StartRun` blob-existence check is not frozen. `PumpContext` has no CAS handle
+(`commands.py`), and the CAS is global by sha256 (`cas.py` `has(sha256)`), so the project check is the guard. A missing blob
+fails at intake's read (M1's `BlobNotFound`; M4-7's intake is not in this tree, so this was not checked). The loader
+refusal (L006) for an agent-produced `cv_choice` is not added: a pack entry cannot see which step will bind it. The
+runner's null resolution covers every path. The `:checks` edit goes to M5-2k rather than W0c, despite ruling (9)'s "at
+W0c", because the three files are M4a's until M4a closes; this is listed for the lead. The ruling's separate artifact for
+the target is not built: its premise was wrong (above), and the lead confirms at freeze, with the alternative shape stated
+in §7.1. **Corrected evidence:** none. Every claim the findings ran was re-run here and matched.
+
+**Verified in this revision:** read `sandboxd/contract.py:134`, `sandboxd/app.py` `_h_interrupt` (its own copy of the
+pattern; `out_dir` from the cell id at line 1113), `kernel_agent/session.py:47` and `:121`, `engine/commands.py`
+(`PumpContext` fields; `_start_run`; `ingest` only in `KINDS`), `payloads.py` (`RunFile.ref`, `StartRun`, `Ingest`),
+`artifacts/cas.py`'s methods, `policy/data_policy.py:409-462` and `:497-503`, `plan/ir.py` (`Frozen` is `extra="forbid"`),
+`cookbooks/ml/tabular_classification.md` (the profile step's args, `outcome_blind_profile: false` as a pre-registration value
+only, the `$profile.target.*` reads), M4b-D18, M4b §3.4, §7 (`ProfileArgs`, `OutcomeProfile`, the additive-fields note), and
+`tools/registry.py` (`mlflow.mirror`, no `mlflow.log`). Ran in this venv (pandas 3.1.0, numpy 2.5.4, Python 3.12.13,
+`-I`, TMP in the scratchpad; `scratchpad/m5contract/r6v/checks.py`): `pd.to_datetime` of `[52000, 61000, 48000]` gives
+0 NaT; `date.fromisoformat` accepts `20240101`, `2024-W05` and `19991231`; `pd.isna(pd.NA)` is True and `pd.NA is None`
+False. On clean data with a 20 % row-random holdout, Revision 5's rule fails 200/200 zero-inflated seeds (n = 2,000) and
+190/200 Likert seeds (n = 150), and the H2 rule fails 0 of each. With 5 %, 12 % and 30 % planted copies of 3 continuous
+columns plus a binary target (n = 2,000), both rules fail 50/50 seeds. Not verified: whether a `tables.evaluate` input may
+read a `$steps.` path at run time (only the alternative shape needs it); M4 code that is not in this tree.
+
+## Revision 7 (2026-11-10)
+
+Settles the same sixth review as `M5a.md`'s Revision 7. The architect checked each finding against the repository first.
+**Changed, by section.** §4: the section owns `engine/orchestrator.py` only. `serve()` builds the `Worker` with
+`replanner=PlanReplanner(...)`, because `production_deps` returns `RuntimeDeps` and cannot set it, and the settings read
+sits in `serve()`/`_default_program`, where `questions.timeout_s` is read today. §5: the deviation card withholds either
+side by its own flag (`locked_withheld` is new). A `*` diff shows or withholds each side by M5a §7.5's type rule, and the
+gate texts are fixed. §7, `leak.split_disjoint`: the frozen residual now names the narrow table (fewer than about two
+high-cardinality columns gives `warn` on copies), with a pinning golden. §7, `leak.temporal_split`: a time column of
+`datetime.date`/`datetime.datetime` objects is a datetime column, matching §7.1's detection. This covers a parquet
+`date32` read with pyarrow's default `date_as_object=True`, which would otherwise have been `unparseable_time` and gated
+clean runs. A date32 golden and its row-random twin are added. §7.1: the `none` profile layout is an additive amendment
+of M4b §7's layout rule, so the shipped ML profile step (no outcome, arm or value columns) no longer ends `profile_args`.
+§12: M5-11 drops `cli_serve.py`, owns the `serve()` lines and gains a Worker case. Its ingest line builds
+`RunRequest(..., tier_forced=…)`. It gains the missing-blob intake case (Lead ruling 2 (7) named M5-12, which cannot reach
+intake's read). M5-7p owns the `none` branch and gains a through-the-tool case. M5-12's card golden gains the `alpha` and
+`locked_withheld` cases.
+
+**Narrowed or rejected, and why.** The `none` layout is narrowed from the finding's "none of `outcome_column`,
+`arm_column` and `value_columns`". It also requires no `unit_column`, no `declared_outcome_type` and no `paired: true`, so
+an A/B step with a forgotten metric still fails `profile_args` instead of profiling silently. The lead's ruling (7) text
+in `M5a.md` is left as recorded; the correction is this row. **Corrected evidence:** none. The H2 residual was re-run
+here, and the golden's 6-decimal-normal variant was run as well.
+
+**Verified in this revision:** read `M4b.md:712-735` (`ProfileArgs`, the layout rule), the `profiler.profile` args of
+`cookbooks/ml/tabular_classification.md:47` and `cookbooks/stats/ab_test.md:53`, `orchestrator.py:223-260`,
+`lifecycle.py:174-175` and `commands.py:254-259`. Read online, the pyarrow `Table.to_pandas` docs: "date_as_object …
+default True. Cast dates to objects". Ran in this venv, with TMP in the scratchpad: the reviewers' `r7/h2.py`, 50 seeds
+each. One continuous column plus target gives warn 50/50. The reviewers' mixed table gives warn 50/50 at 5 % and at
+30 %. Two continuous columns give fail 50/50, and three give fail 50/50. `r7/h2b.py`, a 6-decimal normal column plus
+categoricals with 30, 3 and 2 levels plus target at 5 %, gives warn 50/50 (log_support 13.4 against 15.3). Not verified:
+whether `pandas.read_parquet` passes `date_as_object` through to pyarrow unchanged (the rule covers either dtype), and
+M4 code that is not in this tree (`services/profiler.py`, the ingest handler, intake's blob read).
+
+## Revision 8 (2026-11-10)
+
+Settles the same seventh review as `M5a.md`'s Revision 8. The architect checked each finding against the repository
+first. **Changed, by section.** §3 step 1: each `$dataset` name appears once in `ExecuteRequest.inputs`. W0a's
+`contract.py:147-152` refuses repeated names, and on a split step `leak.split_disjoint` and `leak.temporal_split` both
+bind `dataset` and `holdout_keys`, so the literal rule would have built an invalid request, and neither floor leak check
+would have run. §5: the deviation card's withheld-flag branch ships in M5a's W0c-g, and M5-12 builds the rest. §8.3: trap
+6's positive fixture needs at least three high-cardinality features, so the frozen rule can reach `fail`. §12: M5-2k's
+changed-pack case is D3's attempt failure, which runs no check, and M5-2k gains the shared-binding case. M5-12 owns the
+regenerated `gate_card.v1.json` and `test_gate_cards.py`'s golden expectations. Its §5 buttons and texts change cases that
+golden pins byte for byte, and its acceptance now excepts that golden. M5-7p owns the `none` branch of `outcome_and_arms`
+in `design.py`, the function `cli_cookbook` loads by path, and gains a by-path case.
+
+**Narrowed or rejected, and why.** The `leak.split_disjoint` estimator finding asked for no contract change, and none is
+made to the frozen formula (Lead rulings 2 (6)). Only the trap 6 fixture constraint is added. The U-statistic candidate
+goes to the M5-7 methodologist with the `CONTENT_FAIL_FACTOR` question. It trades the narrow-table miss for 4/50 false
+`fail`s on one clean continuous column, which is a real cost. M5-7p's `design.py` ownership is worded "wherever M4-7p put
+the layout check", because that code is not in this tree. **Corrected evidence:** none.
+
+**Verified in this revision:** read `sandboxd/contract.py:139-152` (`inputs` and `_unique_names`), §7's two leak bindings,
+M4b's M4-7p row (`outcome_and_arms` in `design.py`, which `profile` uses) and M4-7c row (`cli_cookbook` loads `design.py`
+by `spec_from_file_location`), and `images/ds-py/dsa_kernel/` (only `pii.py` and `show.py` exist). The trap 6 bound is
+arithmetic: the plug-in H2 of an all-distinct column is −ln(n·(1/n)²) = ln n. The narrow golden's support is about
+ln 2000 + ln 30 + ln 3 + 2·ln 2 ≈ 13.5, against 2·ln 2000 ≈ 15.2. Not run: the reviewers' `r8m/h2u.py` simulation (its
+counts are theirs).

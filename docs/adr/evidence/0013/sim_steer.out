@@ -1,0 +1,159 @@
+calibration: lognormal sigma* 0.5514 (G1=2); MC cut 0.2390; Bowley cut 0.1838
+
+== A. steering: flag rate vs shift (in SD units of N(0,1); lognormal shifts in raw units)
+normal       n=(10, 10) shift=0: pooled=0.001 perarm=0.017 resid=0.002 resid_mc=0.224 resid_bowley=0.516
+normal       n=(10, 10) shift=1: pooled=0.001 perarm=0.012 resid=0.001 resid_mc=0.213 resid_bowley=0.517
+normal       n=(10, 10) shift=2: pooled=0.000 perarm=0.013 resid=0.001 resid_mc=0.230 resid_bowley=0.524
+normal       n=(10, 10) shift=3: pooled=0.000 perarm=0.015 resid=0.001 resid_mc=0.203 resid_bowley=0.497
+normal       n=(10, 10) shift=4: pooled=0.000 perarm=0.009 resid=0.000 resid_mc=0.212 resid_bowley=0.500
+normal       n=(20, 20) shift=0: pooled=0.000 perarm=0.001 resid=0.000 resid_mc=0.137 resid_bowley=0.377
+normal       n=(20, 20) shift=1: pooled=0.000 perarm=0.002 resid=0.000 resid_mc=0.141 resid_bowley=0.386
+normal       n=(20, 20) shift=2: pooled=0.000 perarm=0.002 resid=0.000 resid_mc=0.136 resid_bowley=0.395
+normal       n=(20, 20) shift=3: pooled=0.000 perarm=0.002 resid=0.000 resid_mc=0.128 resid_bowley=0.371
+normal       n=(20, 20) shift=4: pooled=0.000 perarm=0.002 resid=0.000 resid_mc=0.131 resid_bowley=0.381
+normal       n=(10, 25) shift=0: pooled=0.000 perarm=0.006 resid=0.000 resid_mc=0.184 resid_bowley=0.405
+normal       n=(10, 25) shift=1: pooled=0.000 perarm=0.005 resid=0.001 resid_mc=0.173 resid_bowley=0.430
+normal       n=(10, 25) shift=2: pooled=0.000 perarm=0.006 resid=0.000 resid_mc=0.191 resid_bowley=0.432
+normal       n=(10, 25) shift=3: pooled=0.000 perarm=0.005 resid=0.000 resid_mc=0.184 resid_bowley=0.409
+normal       n=(10, 25) shift=4: pooled=0.000 perarm=0.007 resid=0.000 resid_mc=0.173 resid_bowley=0.433
+normal       n=(25, 10) shift=0: pooled=0.000 perarm=0.008 resid=0.000 resid_mc=0.180 resid_bowley=0.417
+normal       n=(25, 10) shift=1: pooled=0.000 perarm=0.007 resid=0.001 resid_mc=0.167 resid_bowley=0.395
+normal       n=(25, 10) shift=2: pooled=0.000 perarm=0.005 resid=0.000 resid_mc=0.194 resid_bowley=0.441
+normal       n=(25, 10) shift=3: pooled=0.000 perarm=0.007 resid=0.000 resid_mc=0.180 resid_bowley=0.427
+normal       n=(25, 10) shift=4: pooled=0.000 perarm=0.007 resid=0.000 resid_mc=0.176 resid_bowley=0.427
+lognormal0.5 n=(10, 10) shift=0: pooled=0.113 perarm=0.169 resid=0.085 resid_mc=0.401 resid_bowley=0.576
+lognormal0.5 n=(10, 10) shift=1: pooled=0.019 perarm=0.168 resid=0.077 resid_mc=0.409 resid_bowley=0.554
+lognormal0.5 n=(10, 10) shift=2: pooled=0.000 perarm=0.144 resid=0.074 resid_mc=0.409 resid_bowley=0.573
+lognormal0.5 n=(10, 10) shift=3: pooled=0.000 perarm=0.159 resid=0.086 resid_mc=0.407 resid_bowley=0.567
+lognormal0.5 n=(10, 10) shift=4: pooled=0.000 perarm=0.153 resid=0.080 resid_mc=0.402 resid_bowley=0.572
+lognormal0.5 n=(20, 20) shift=0: pooled=0.135 perarm=0.210 resid=0.118 resid_mc=0.431 resid_bowley=0.517
+lognormal0.5 n=(20, 20) shift=1: pooled=0.018 perarm=0.197 resid=0.117 resid_mc=0.420 resid_bowley=0.494
+lognormal0.5 n=(20, 20) shift=2: pooled=0.001 perarm=0.204 resid=0.127 resid_mc=0.414 resid_bowley=0.502
+lognormal0.5 n=(20, 20) shift=3: pooled=0.000 perarm=0.209 resid=0.129 resid_mc=0.416 resid_bowley=0.514
+lognormal0.5 n=(20, 20) shift=4: pooled=0.000 perarm=0.197 resid=0.111 resid_mc=0.443 resid_bowley=0.517
+lognormal0.5 n=(10, 25) shift=0: pooled=0.127 perarm=0.191 resid=0.113 resid_mc=0.444 resid_bowley=0.534
+lognormal0.5 n=(10, 25) shift=1: pooled=0.023 perarm=0.184 resid=0.114 resid_mc=0.437 resid_bowley=0.526
+lognormal0.5 n=(10, 25) shift=2: pooled=0.000 perarm=0.183 resid=0.115 resid_mc=0.430 resid_bowley=0.536
+lognormal0.5 n=(10, 25) shift=3: pooled=0.000 perarm=0.192 resid=0.110 resid_mc=0.433 resid_bowley=0.526
+lognormal0.5 n=(10, 25) shift=4: pooled=0.000 perarm=0.191 resid=0.113 resid_mc=0.433 resid_bowley=0.533
+lognormal0.5 n=(25, 10) shift=0: pooled=0.127 perarm=0.195 resid=0.119 resid_mc=0.461 resid_bowley=0.540
+lognormal0.5 n=(25, 10) shift=1: pooled=0.035 perarm=0.201 resid=0.114 resid_mc=0.439 resid_bowley=0.532
+lognormal0.5 n=(25, 10) shift=2: pooled=0.004 perarm=0.198 resid=0.118 resid_mc=0.422 resid_bowley=0.532
+lognormal0.5 n=(25, 10) shift=3: pooled=0.001 perarm=0.190 resid=0.108 resid_mc=0.432 resid_bowley=0.527
+lognormal0.5 n=(25, 10) shift=4: pooled=0.001 perarm=0.180 resid=0.108 resid_mc=0.444 resid_bowley=0.525
+lognormal1   n=(10, 10) shift=0: pooled=0.446 perarm=0.485 resid=0.379 resid_mc=0.694 resid_bowley=0.699
+lognormal1   n=(10, 10) shift=1: pooled=0.314 perarm=0.482 resid=0.362 resid_mc=0.672 resid_bowley=0.704
+lognormal1   n=(10, 10) shift=2: pooled=0.198 perarm=0.464 resid=0.367 resid_mc=0.683 resid_bowley=0.698
+lognormal1   n=(10, 10) shift=3: pooled=0.115 perarm=0.479 resid=0.370 resid_mc=0.675 resid_bowley=0.708
+lognormal1   n=(10, 10) shift=4: pooled=0.071 perarm=0.477 resid=0.365 resid_mc=0.670 resid_bowley=0.709
+lognormal1   n=(20, 20) shift=0: pooled=0.619 perarm=0.681 resid=0.580 resid_mc=0.811 resid_bowley=0.750
+lognormal1   n=(20, 20) shift=1: pooled=0.494 perarm=0.681 resid=0.577 resid_mc=0.808 resid_bowley=0.749
+lognormal1   n=(20, 20) shift=2: pooled=0.303 perarm=0.684 resid=0.578 resid_mc=0.789 resid_bowley=0.732
+lognormal1   n=(20, 20) shift=3: pooled=0.179 perarm=0.688 resid=0.586 resid_mc=0.803 resid_bowley=0.745
+lognormal1   n=(20, 20) shift=4: pooled=0.107 perarm=0.691 resid=0.598 resid_mc=0.798 resid_bowley=0.758
+lognormal1   n=(10, 25) shift=0: pooled=0.580 perarm=0.631 resid=0.545 resid_mc=0.781 resid_bowley=0.746
+lognormal1   n=(10, 25) shift=1: pooled=0.476 perarm=0.637 resid=0.540 resid_mc=0.782 resid_bowley=0.728
+lognormal1   n=(10, 25) shift=2: pooled=0.304 perarm=0.627 resid=0.530 resid_mc=0.758 resid_bowley=0.728
+lognormal1   n=(10, 25) shift=3: pooled=0.172 perarm=0.637 resid=0.556 resid_mc=0.774 resid_bowley=0.739
+lognormal1   n=(10, 25) shift=4: pooled=0.102 perarm=0.651 resid=0.569 resid_mc=0.770 resid_bowley=0.742
+lognormal1   n=(25, 10) shift=0: pooled=0.580 perarm=0.633 resid=0.539 resid_mc=0.783 resid_bowley=0.738
+lognormal1   n=(25, 10) shift=1: pooled=0.488 perarm=0.639 resid=0.547 resid_mc=0.786 resid_bowley=0.741
+lognormal1   n=(25, 10) shift=2: pooled=0.335 perarm=0.624 resid=0.534 resid_mc=0.751 resid_bowley=0.725
+lognormal1   n=(25, 10) shift=3: pooled=0.226 perarm=0.650 resid=0.554 resid_mc=0.757 resid_bowley=0.738
+lognormal1   n=(25, 10) shift=4: pooled=0.146 perarm=0.650 resid=0.567 resid_mc=0.780 resid_bowley=0.733
+normal k=3 n=(10, 10, 10) shifts=(0, 0, 3): pooled=0.000 perarm=0.016 resid=0.000 resid_mc=0.126 resid_bowley=0.409
+normal k=3 n=(10, 10, 10) shifts=(0, 0, 0): pooled=0.000 perarm=0.016 resid=0.000 resid_mc=0.126 resid_bowley=0.409
+normal k=3 n=(10, 10, 10) shifts=(0, 2, 4): pooled=0.000 perarm=0.016 resid=0.000 resid_mc=0.126 resid_bowley=0.409
+normal k=5 n=(8, 8, 8, 8, 8) shifts=(0, 0, 0, 0, 3): pooled=0.000 perarm=0.052 resid=0.000 resid_mc=0.071 resid_bowley=0.334
+
+== B. null (normal, t3) false-positive and true-skew (lognormal sigma 1, and 0.75 [G1 3.3]) sensitivity, no shift
+normal        k=2 n= 5: pooled=0.005 perarm=0.032 resid=0.002 resid_mc=0.246 resid_bowley=0.719
+normal        k=2 n= 8: pooled=0.003 perarm=0.019 resid=0.001 resid_mc=0.214 resid_bowley=0.491
+normal        k=2 n=10: pooled=0.000 perarm=0.013 resid=0.001 resid_mc=0.220 resid_bowley=0.516
+normal        k=2 n=15: pooled=0.001 perarm=0.004 resid=0.001 resid_mc=0.205 resid_bowley=0.473
+normal        k=2 n=20: pooled=0.000 perarm=0.001 resid=0.000 resid_mc=0.130 resid_bowley=0.385
+normal        k=2 n=29: pooled=0.000 perarm=0.001 resid=0.000 resid_mc=0.095 resid_bowley=0.308
+normal        k=3 n= 5: pooled=0.002 perarm=0.056 resid=0.001 resid_mc=0.168 resid_bowley=0.650
+normal        k=3 n= 8: pooled=0.000 perarm=0.029 resid=0.000 resid_mc=0.149 resid_bowley=0.438
+normal        k=3 n=10: pooled=0.001 perarm=0.016 resid=0.000 resid_mc=0.137 resid_bowley=0.418
+normal        k=3 n=15: pooled=0.000 perarm=0.006 resid=0.000 resid_mc=0.128 resid_bowley=0.403
+normal        k=3 n=20: pooled=0.000 perarm=0.002 resid=0.000 resid_mc=0.068 resid_bowley=0.294
+normal        k=3 n=29: pooled=0.000 perarm=0.001 resid=0.000 resid_mc=0.041 resid_bowley=0.220
+normal        k=5 n= 5: pooled=0.001 perarm=0.092 resid=0.000 resid_mc=0.075 resid_bowley=0.581
+normal        k=5 n= 8: pooled=0.000 perarm=0.058 resid=0.000 resid_mc=0.062 resid_bowley=0.353
+normal        k=5 n=10: pooled=0.000 perarm=0.036 resid=0.000 resid_mc=0.054 resid_bowley=0.301
+normal        k=5 n=15: pooled=0.000 perarm=0.015 resid=0.000 resid_mc=0.045 resid_bowley=0.253
+normal        k=5 n=20: pooled=0.000 perarm=0.004 resid=0.000 resid_mc=0.013 resid_bowley=0.152
+normal        k=5 n=29: pooled=0.000 perarm=0.001 resid=0.000 resid_mc=0.013 resid_bowley=0.117
+t3            k=2 n= 5: pooled=0.083 perarm=0.091 resid=0.028 resid_mc=0.270 resid_bowley=0.733
+t3            k=2 n= 8: pooled=0.097 perarm=0.140 resid=0.082 resid_mc=0.256 resid_bowley=0.539
+t3            k=2 n=10: pooled=0.103 perarm=0.155 resid=0.090 resid_mc=0.218 resid_bowley=0.505
+t3            k=2 n=15: pooled=0.120 perarm=0.179 resid=0.110 resid_mc=0.227 resid_bowley=0.483
+t3            k=2 n=20: pooled=0.127 perarm=0.203 resid=0.116 resid_mc=0.130 resid_bowley=0.387
+t3            k=2 n=29: pooled=0.151 perarm=0.234 resid=0.143 resid_mc=0.120 resid_bowley=0.307
+t3            k=3 n= 5: pooled=0.103 perarm=0.134 resid=0.039 resid_mc=0.163 resid_bowley=0.648
+t3            k=3 n= 8: pooled=0.116 perarm=0.197 resid=0.083 resid_mc=0.162 resid_bowley=0.464
+t3            k=3 n=10: pooled=0.139 perarm=0.247 resid=0.116 resid_mc=0.142 resid_bowley=0.429
+t3            k=3 n=15: pooled=0.130 perarm=0.272 resid=0.114 resid_mc=0.150 resid_bowley=0.404
+t3            k=3 n=20: pooled=0.147 perarm=0.299 resid=0.139 resid_mc=0.082 resid_bowley=0.296
+t3            k=3 n=29: pooled=0.152 perarm=0.319 resid=0.147 resid_mc=0.049 resid_bowley=0.220
+t3            k=5 n= 5: pooled=0.133 perarm=0.216 resid=0.053 resid_mc=0.061 resid_bowley=0.584
+t3            k=5 n= 8: pooled=0.141 perarm=0.331 resid=0.102 resid_mc=0.084 resid_bowley=0.348
+t3            k=5 n=10: pooled=0.149 perarm=0.348 resid=0.121 resid_mc=0.068 resid_bowley=0.306
+t3            k=5 n=15: pooled=0.156 perarm=0.404 resid=0.135 resid_mc=0.056 resid_bowley=0.272
+t3            k=5 n=20: pooled=0.166 perarm=0.465 resid=0.150 resid_mc=0.021 resid_bowley=0.165
+t3            k=5 n=29: pooled=0.178 perarm=0.493 resid=0.167 resid_mc=0.011 resid_bowley=0.117
+lognormal0.5  k=2 n= 5: pooled=0.076 perarm=0.090 resid=0.025 resid_mc=0.344 resid_bowley=0.744
+lognormal0.5  k=2 n= 8: pooled=0.099 perarm=0.159 resid=0.070 resid_mc=0.392 resid_bowley=0.576
+lognormal0.5  k=2 n=10: pooled=0.102 perarm=0.159 resid=0.081 resid_mc=0.405 resid_bowley=0.565
+lognormal0.5  k=2 n=15: pooled=0.143 perarm=0.215 resid=0.121 resid_mc=0.444 resid_bowley=0.548
+lognormal0.5  k=2 n=20: pooled=0.145 perarm=0.216 resid=0.128 resid_mc=0.433 resid_bowley=0.516
+lognormal0.5  k=2 n=29: pooled=0.154 perarm=0.231 resid=0.141 resid_mc=0.435 resid_bowley=0.484
+lognormal0.5  k=3 n= 5: pooled=0.102 perarm=0.143 resid=0.032 resid_mc=0.280 resid_bowley=0.693
+lognormal0.5  k=3 n= 8: pooled=0.117 perarm=0.208 resid=0.076 resid_mc=0.356 resid_bowley=0.519
+lognormal0.5  k=3 n=10: pooled=0.126 perarm=0.236 resid=0.091 resid_mc=0.366 resid_bowley=0.521
+lognormal0.5  k=3 n=15: pooled=0.141 perarm=0.270 resid=0.114 resid_mc=0.407 resid_bowley=0.506
+lognormal0.5  k=3 n=20: pooled=0.149 perarm=0.320 resid=0.123 resid_mc=0.401 resid_bowley=0.474
+lognormal0.5  k=3 n=29: pooled=0.149 perarm=0.320 resid=0.132 resid_mc=0.410 resid_bowley=0.452
+lognormal0.5  k=5 n= 5: pooled=0.121 perarm=0.226 resid=0.034 resid_mc=0.178 resid_bowley=0.625
+lognormal0.5  k=5 n= 8: pooled=0.139 perarm=0.332 resid=0.081 resid_mc=0.300 resid_bowley=0.450
+lognormal0.5  k=5 n=10: pooled=0.148 perarm=0.357 resid=0.098 resid_mc=0.355 resid_bowley=0.469
+lognormal0.5  k=5 n=15: pooled=0.175 perarm=0.425 resid=0.138 resid_mc=0.378 resid_bowley=0.478
+lognormal0.5  k=5 n=20: pooled=0.158 perarm=0.446 resid=0.124 resid_mc=0.364 resid_bowley=0.441
+lognormal0.5  k=5 n=29: pooled=0.174 perarm=0.486 resid=0.147 resid_mc=0.385 resid_bowley=0.421
+lognormal0.75 k=2 n= 5: pooled=0.159 perarm=0.163 resid=0.075 resid_mc=0.415 resid_bowley=0.764
+lognormal0.75 k=2 n= 8: pooled=0.235 perarm=0.299 resid=0.182 resid_mc=0.526 resid_bowley=0.634
+lognormal0.75 k=2 n=10: pooled=0.265 perarm=0.318 resid=0.223 resid_mc=0.551 resid_bowley=0.622
+lognormal0.75 k=2 n=15: pooled=0.369 perarm=0.429 resid=0.328 resid_mc=0.616 resid_bowley=0.639
+lognormal0.75 k=2 n=20: pooled=0.410 perarm=0.484 resid=0.379 resid_mc=0.651 resid_bowley=0.631
+lognormal0.75 k=2 n=29: pooled=0.456 perarm=0.565 resid=0.428 resid_mc=0.689 resid_bowley=0.644
+lognormal0.75 k=3 n= 5: pooled=0.221 perarm=0.253 resid=0.099 resid_mc=0.360 resid_bowley=0.723
+lognormal0.75 k=3 n= 8: pooled=0.308 perarm=0.393 resid=0.206 resid_mc=0.524 resid_bowley=0.601
+lognormal0.75 k=3 n=10: pooled=0.344 perarm=0.444 resid=0.261 resid_mc=0.563 resid_bowley=0.617
+lognormal0.75 k=3 n=15: pooled=0.412 perarm=0.543 resid=0.344 resid_mc=0.613 resid_bowley=0.624
+lognormal0.75 k=3 n=20: pooled=0.472 perarm=0.625 resid=0.427 resid_mc=0.660 resid_bowley=0.645
+lognormal0.75 k=3 n=29: pooled=0.533 perarm=0.701 resid=0.487 resid_mc=0.714 resid_bowley=0.669
+lognormal0.75 k=5 n= 5: pooled=0.324 perarm=0.402 resid=0.128 resid_mc=0.284 resid_bowley=0.680
+lognormal0.75 k=5 n= 8: pooled=0.398 perarm=0.571 resid=0.256 resid_mc=0.519 resid_bowley=0.561
+lognormal0.75 k=5 n=10: pooled=0.437 perarm=0.615 resid=0.320 resid_mc=0.605 resid_bowley=0.619
+lognormal0.75 k=5 n=15: pooled=0.527 perarm=0.740 resid=0.432 resid_mc=0.672 resid_bowley=0.664
+lognormal0.75 k=5 n=20: pooled=0.580 perarm=0.794 resid=0.510 resid_mc=0.741 resid_bowley=0.677
+lognormal0.75 k=5 n=29: pooled=0.651 perarm=0.867 resid=0.598 resid_mc=0.760 resid_bowley=0.705
+lognormal1    k=2 n= 5: pooled=0.259 perarm=0.261 resid=0.130 resid_mc=0.479 resid_bowley=0.792
+lognormal1    k=2 n= 8: pooled=0.394 perarm=0.431 resid=0.310 resid_mc=0.652 resid_bowley=0.709
+lognormal1    k=2 n=10: pooled=0.433 perarm=0.481 resid=0.370 resid_mc=0.689 resid_bowley=0.696
+lognormal1    k=2 n=15: pooled=0.580 perarm=0.627 resid=0.521 resid_mc=0.757 resid_bowley=0.727
+lognormal1    k=2 n=20: pooled=0.633 perarm=0.688 resid=0.599 resid_mc=0.813 resid_bowley=0.763
+lognormal1    k=2 n=29: pooled=0.726 perarm=0.806 resid=0.699 resid_mc=0.843 resid_bowley=0.778
+lognormal1    k=3 n= 5: pooled=0.360 perarm=0.386 resid=0.180 resid_mc=0.455 resid_bowley=0.757
+lognormal1    k=3 n= 8: pooled=0.504 perarm=0.559 resid=0.365 resid_mc=0.659 resid_bowley=0.685
+lognormal1    k=3 n=10: pooled=0.552 perarm=0.631 resid=0.441 resid_mc=0.733 resid_bowley=0.716
+lognormal1    k=3 n=15: pooled=0.652 perarm=0.755 resid=0.581 resid_mc=0.767 resid_bowley=0.738
+lognormal1    k=3 n=20: pooled=0.745 perarm=0.823 resid=0.695 resid_mc=0.850 resid_bowley=0.785
+lognormal1    k=3 n=29: pooled=0.834 perarm=0.900 resid=0.797 resid_mc=0.892 resid_bowley=0.823
+lognormal1    k=5 n= 5: pooled=0.513 perarm=0.567 resid=0.264 resid_mc=0.405 resid_bowley=0.755
+lognormal1    k=5 n= 8: pooled=0.636 perarm=0.753 resid=0.476 resid_mc=0.706 resid_bowley=0.676
+lognormal1    k=5 n=10: pooled=0.699 perarm=0.794 resid=0.566 resid_mc=0.794 resid_bowley=0.749
+lognormal1    k=5 n=15: pooled=0.803 perarm=0.904 resid=0.718 resid_mc=0.857 resid_bowley=0.831
+lognormal1    k=5 n=20: pooled=0.867 perarm=0.933 resid=0.815 resid_mc=0.924 resid_bowley=0.862
+lognormal1    k=5 n=29: pooled=0.928 perarm=0.981 resid=0.907 resid_mc=0.944 resid_bowley=0.888

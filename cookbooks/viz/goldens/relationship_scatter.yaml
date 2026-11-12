@@ -1,0 +1,41 @@
+# Two variables, 20 rows: a scatter of the pairs (rule relationship), the text says "an association in the data, not a cause".
+golden: viz.chart/relationship_scatter
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: relationship, x_column: height, y_column: weight, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      height,weight
+      150,50
+      152,53
+      154,56
+      156,59
+      158,62
+      160,65
+      162,68
+      164,71
+      166,74
+      168,77
+      170,80
+      172,83
+      174,86
+      176,89
+      178,92
+      180,95
+      182,98
+      184,101
+      186,104
+      188,107
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.bar_baseline_zero: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: relationship, out.chart: scatter, out.order: none, out.baseline: data_range, tie: false}
+  truth: {n_points: 20, y_min: 50, y_max: 107, tolerance: {n_points: 0, y_min: 0, y_max: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

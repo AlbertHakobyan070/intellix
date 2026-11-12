@@ -1,0 +1,80 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "deadline_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Deadline At"
+    },
+    "default_action": {
+      "enum": [
+        "approve",
+        "reject",
+        "choose_default"
+      ],
+      "title": "Default Action",
+      "type": "string"
+    },
+    "gate_id": {
+      "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Gate Id",
+      "type": "string"
+    },
+    "gate_kind": {
+      "enum": [
+        "plan",
+        "report",
+        "phase",
+        "approve_l2",
+        "approve_l3",
+        "confirm_l4",
+        "review",
+        "deviation",
+        "method_choice",
+        "argus_plan"
+      ],
+      "title": "Gate Kind",
+      "type": "string"
+    },
+    "owner_attempt": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Owner Attempt"
+    },
+    "payload_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Payload Sha256",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "gate_id",
+    "gate_kind",
+    "revision",
+    "owner_attempt",
+    "payload_sha256",
+    "default_action",
+    "deadline_at"
+  ],
+  "title": "GateOpened",
+  "type": "object"
+}

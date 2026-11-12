@@ -1,0 +1,52 @@
+# 2026-11-03T05:08:31Z python -I docs/notes/M1-evidence/ddl_check.py <admin conninfo of dsa-test-pg> src/ds_agents/db/migrations
+# server: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8 (PostgreSQL 17.11); psycopg 3.3.6
+PASS migrate db 1
+PASS migrate db 2 on the same server (roles idempotent)
+PASS event kinds loaded  [62 kinds]
+PASS append_event returns seq 1
+PASS unknown event kind rejected by FK
+PASS a failed append leaves no gap  [last_seq=1]
+PASS event data over 64 KB rejected
+PASS unknown ledger kind rejected
+PASS ledger: a re-issue reserves under issue 2; only issue 2 is open  [[(2, Decimal('0.50000000'))]]
+PASS ledger keeps 8 decimals  [0.12345678]
+PASS ledger: a second reserve of one issue is rejected
+PASS confirm_l4 default approve rejected (gates_confirm_l4_default)  [ok]
+PASS confirm_l4 auto approval rejected (gates_confirm_l4_owner)  [ok]
+PASS confirm_l4 timeout approval rejected (gates_confirm_l4_owner)  [ok]
+PASS confirm_l4 edit rejected (gates_confirm_l4_not_edited)  [ok]
+PASS confirm_l4 approval with decided_by NULL rejected (('gates_confirm_l4_owner', 'gates_decided_by_set'))  [ok]
+PASS an approval without decided_by rejected (gates_decided_by_set)  [ok]
+PASS an approval without a decision rejected (gates_decision_set)  [ok]
+PASS an open gate with a decision rejected (gates_decision_set)  [ok]
+PASS approve_l2 auto approval with a decision accepted
+PASS confirm_l4 owner approval accepted
+PASS step_one_live rejects a second live attempt
+PASS start_step's targeted ON CONFLICT raises on step_one_live; an untargeted one inserts nothing silently  [targeted=step_one_live untargeted_rows=0]
+PASS ledger qty NaN rejected (ledger_qty_check)  [ok]
+PASS journal rejects TRD's old status 'started'
+PASS journal ok needs a response and finished_at
+PASS journal issued -> ok
+PASS journal retryable needs an error
+PASS journal retryable -> issued (re-issue, issue_count 2)
+PASS artifact alias project must equal project_id
+PASS artifact alias run must equal run_id
+PASS artifact '_run' alias must have (0, 0)
+PASS artifact step alias must not have (0, 0)
+PASS artifact aliases accepted (step and _run)
+PASS rebinding: same (rev, attempt) no-op, forward rebinds, stale refused, new revision rebinds  [[[], [('dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',)], [], [('ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',)]]]
+PASS budget settings seeded  [{'budget.daily_usd': 10, 'budget.monthly_usd': 100}]
+PASS dsa_api inserts a command (sequence + notify trigger)
+PASS dsa_api cannot update runs
+PASS dsa_api cannot append events
+PASS dsa_gateway cannot read the journal
+PASS dsa_gateway has no outbox access in M1
+PASS granted paths work (gateway tg_messages, api reads a view, orchestrator appends)
+PASS gateway and api upsert their heartbeat rows
+PASS every multi-column CHECK carries its own name  [missing=[] generated_multi=[]]
+PASS FOR SHARE fence + append_event deadlocks  [['deadlock', 'ok']]
+PASS FOR NO KEY UPDATE fence: second fenced append waits, then both commit (no deadlock)  [{'holder': 'ok', 'waited_s': 0.48, 'waiter': 'ok'}]
+PASS an outbox insert for the run is not blocked by the FOR NO KEY UPDATE fence
+PASS (contrast) the same insert is blocked by a FOR UPDATE fence
+PASS 20 concurrent appends: gapless 1..n  [n=25]
+49/49 passed

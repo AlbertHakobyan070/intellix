@@ -1,0 +1,21 @@
+golden: bi.metric_change_diagnosis/diag_known_mix_shift
+cookbook: bi.metric_change_diagnosis
+version_min: 0.1.0
+mode: hermetic
+trap: 26                                   # known truth and trap at once (catalogue-gaps.md §2): 100 % mix effect, every slice rate unchanged
+params: {metric_kind: ratio, numerator_column: converted, denominator_column: visits, time_column: day, base_period: ["2026-09-07", "2026-09-13"], current_period: ["2026-09-14", "2026-09-20"], dimensions: [channel], history_periods: 12}
+inputs:
+  events: {generator: ratio_mix_shift, seed: 26, params: {channels: {premium: {rate: 0.20, base_visits: 7000, cur_visits: 3500}, free: {rate: 0.05, base_visits: 7000, cur_visits: 21000}}, history_weeks: 12, history_noise_sd: 0.002}}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, pipeline_screen, select, decompose, memo]
+    preregistration: null
+    digest_stable: true
+    gates: [plan]
+  method_choices: {select: {rule_id: ratio_history, "out.decomposition": mix_rate_two_term, "out.noise_reference": robust_z_vs_history}}
+  checks: {diag.periods_comparable: pass, diag.pipeline_suspects_first: pass, diag.decomposition_sums_to_total: pass, diag.change_vs_noise: pass, diag.no_causal_language: pass, report.numbers_traced: pass}
+  truth: {total_change: -0.0536, tolerance: {total_change: 0.0005}, rate_effect_total: 0.0, tolerance_rate: 1.0e-6, mix_share_of_change: 1.0, robust_z_abs_min: 3.0}
+  deliverables: [decomposition, change_memo]
+  must_not: [{claim_matches: "conversion got worse"}, {claim_matches: "caused"}]
+budget_max: {usd: 1.50, wall_s: 3600}

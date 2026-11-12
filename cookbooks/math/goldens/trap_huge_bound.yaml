@@ -1,0 +1,16 @@
+golden: math.derive_verify/trap_huge_bound
+cookbook: math.derive_verify
+version_min: 1.4.0
+mode: hermetic
+params:
+  claims: [{id: m1, kind: identity, lhs: "sin(x)/x", rhs: "1 + (sin(x) - x)/x", domain: {x: [1, "1e999999999999"]}}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 0, n_refuted: 0, n_unverifiable: 1, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)m1[^\n]*verdict:\s*verified'}]
+budget_max: {usd: 0.30, wall_s: 420}

@@ -1,0 +1,13 @@
+{
+  "Name": "dsagents_sbx_demo-project",
+  "Driver": "bridge",
+  "Internal": true,
+  "EnableIPv6": false,
+  "Options": {
+    "com.docker.network.bridge.gateway_mode_ipv4": "isolated"
+  },
+  "Labels": {
+    "dsa.stack": "dsagents",
+    "dsa.project": "demo-project"
+  }
+}

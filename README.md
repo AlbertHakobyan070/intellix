@@ -27,7 +27,8 @@ Telegram chat + Mini App ─► gateway / api ─► orchestrator (plan compiler
 | Cookbook format, exemplar cookbooks and skill packs | done — `docs/COOKBOOKS.md`, `cookbooks/`, `skills/` |
 | Claude Code build blueprints | done — `CLAUDE.md`, `.claude/agents/`, `.claude/workflows/`, `docs/blueprints/` |
 | Agent Studio (the team live in 3D in the Mini App) | designed and prototyped — [`docs/AGENT_STUDIO.md`](docs/AGENT_STUDIO.md), [`docs/mockups/agent-studio.html`](docs/mockups/agent-studio.html); built in M7 |
-| Run engine, sandbox, gateway, Mini App, knowledge routing | to build: milestones M0–M10 ([`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)) |
+| M0: platform spikes and the run-substrate bake-off | built and measured as far as the PC allows without the owner — [`docs/notes/M0.md`](docs/notes/M0.md) (ADR status, open owner steps) |
+| Run engine, sandbox, gateway, Mini App, knowledge routing | to build: milestones M1–M10 ([`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)) |
 
 ## Quick start (engines layer)
 

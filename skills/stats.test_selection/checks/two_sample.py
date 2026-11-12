@@ -15,9 +15,17 @@ sparse-count caveat applies, ``error`` when the inputs cannot be analysed.
     (Hedges 1981) and its large-sample variance V_g = J² · [(n1+n2)/(n1·n2) +
     d²/(2(n1+n2))] (Hedges & Olkin 1985; Borenstein et al. 2009, eqs 4.18–4.24).
     Welch is the default two-sample test, not a fallback (Delacre, Lakens & Leys
-    2017). g standardises by the pooled SD; when the variances differ strongly also
-    read ``glass_delta`` (control-SD scaled, Glass 1976) and the raw difference,
-    since no single standardiser is neutral then (Delacre et al. 2021).
+    2017). g standardises by the pooled SD, which the larger arm dominates when the
+    variances and sizes differ: its interval can then exclude 0 while Welch's p is far
+    above alpha. The companion effect of the table's ``cont2`` row is therefore
+    ``hedges_g_star_s`` = J(df) * diff / sqrt((v1 + v2) / 2), the unpooled standardiser
+    (Delacre et al. 2021, 'Why Hedges' g*s based on the non-pooled standard deviation
+    should be reported with Welch's t-test'), with Bonett's (2008) interval: var(d*) =
+    d*^2 (v1^2/(n1-1) + v2^2/(n2-1)) / (8 s*^4) + (v1/(n1-1) + v2/(n2-1)) / s*^2,
+    s*^2 = (v1 + v2) / 2, a normal-theory delta-method result checked here by simulation
+    (J at the Welch df is this module's reading of Delacre et al., not re-read). The
+    pooled ``hedges_g`` stays for a ``student_t`` override chosen at the gate. Also
+    read ``glass_delta`` (control-SD scaled, Glass 1976) when the variances differ.
 ``two_proportions(x1, n1, x2, n2, *, alpha=0.05, alternative="two-sided")``
     Risk difference with Newcombe's hybrid Wilson-score interval (method 10 of
     Newcombe 1998), the pooled two-proportion z test, the relative risk, and
@@ -34,6 +42,7 @@ from typing import Any
 
 import numpy as np
 from scipy import stats
+from scipy.optimize import brentq
 from scipy.special import gammaln
 
 CHECK_ID = "stat.two_sample"
@@ -128,6 +137,20 @@ def welch_t(x: Any, y: Any, *, alpha: float = 0.05, alternative: str = "two-side
     else:
         d = g = var_g = float("nan")
         g_ci = (float("nan"), float("nan"))
+    # unpooled standardiser, Bonett 2008 interval; J at the Welch df (see the module docstring)
+    s_star2 = (v1 + v2) / 2.0
+    if s_star2 > 0.0:
+        d_star = diff / math.sqrt(s_star2)
+        var_d_star = d_star**2 * (v1**2 / (n1 - 1) + v2**2 / (n2 - 1)) / (8.0 * s_star2**2) + (
+            v1 / (n1 - 1) + v2 / (n2 - 1)
+        ) / s_star2
+        j_star = hedges_correction(df)
+        zs = float(stats.norm.ppf(1.0 - alpha / 2.0))
+        g_star = j_star * d_star
+        g_star_ci = (j_star * (d_star - zs * math.sqrt(var_d_star)), j_star * (d_star + zs * math.sqrt(var_d_star)))
+    else:
+        g_star = var_d_star = float("nan")
+        g_star_ci = (float("nan"), float("nan"))
     glass = diff / math.sqrt(v2) if v2 > 0.0 else float("nan")
     if min(n1, n2) < 10:
         warnings.append("a group has fewer than 10 observations: the t reference distribution and J are rough")
@@ -141,11 +164,14 @@ def welch_t(x: Any, y: Any, *, alpha: float = 0.05, alternative: str = "two-side
         "mean_difference": diff, "se_difference": se, "df": df, "t": t, "p_value": p,
         "alpha": alpha, "alternative": alternative, "ci_difference": [ci[0], ci[1]],
         "effect_size_name": "hedges_g", "cohens_d": d, "hedges_J": j, "hedges_g": g, "hedges_g_var": var_g,
-        "ci_hedges_g": [g_ci[0], g_ci[1]], "glass_delta_control_y": glass, "variance_ratio": variance_ratio,
+        "ci_hedges_g": [g_ci[0], g_ci[1]],
+        "hedges_g_star_s": g_star, "hedges_g_star_s_var": (j_star**2 * var_d_star if s_star2 > 0.0 else var_d_star),
+        "ci_hedges_g_star_s": [g_star_ci[0], g_star_ci[1]],
+        "glass_delta_control_y": glass, "variance_ratio": variance_ratio,
         "warnings": warnings,
     }
     msg = (f"Welch t({df:.1f}) = {t:.3f}, p = {p:.3g}; difference {diff:.4g} "
-           f"[{ci[0]:.4g}, {ci[1]:.4g}]; Hedges g = {g:.3f} [{g_ci[0]:.3f}, {g_ci[1]:.3f}]")
+           f"[{ci[0]:.4g}, {ci[1]:.4g}]; Hedges g*s = {g_star:.3f} [{g_star_ci[0]:.3f}, {g_star_ci[1]:.3f}]")
     return _result(cid, "warn" if warnings else "pass", msg, details, CITE_WELCH)
 
 
@@ -161,10 +187,44 @@ def wilson_interval(x: int, n: int, z: float) -> tuple[float, float, float]:
     return p, max(0.0, centre - half), min(1.0, centre + half)
 
 
+def _fm_rmle(x1: int, n1: int, x2: int, n2: int, d: float) -> tuple[float, float]:
+    """Restricted MLE of (p1, p2) under p1 - p2 = d, closed form (Farrington & Manning 1990 Stat Med 9:1447)."""
+    th = n2 / n1
+    a = 1 + th
+    b = -(1 + th + x1 / n1 + th * x2 / n2 + d * (th + 2))
+    c = d * d + d * (2 * x1 / n1 + th + 1) + x1 / n1 + th * x2 / n2
+    e = -x1 / n1 * d * (1 + d)
+    v = b**3 / (27 * a**3) - b * c / (6 * a * a) + e / (2 * a)
+    u = math.copysign(1, v) * math.sqrt(max(b * b / (9 * a * a) - c / (3 * a), 0.0))
+    w = (math.pi + (math.acos(max(-1.0, min(1.0, v / u**3))) if u else 0.0)) / 3
+    p1 = 2 * u * math.cos(w) - b / (3 * a)
+
+    def clip(q: float) -> float:
+        return min(max(q, 1e-12), 1 - 1e-12)
+
+    return clip(p1), clip(p1 - d)
+
+
+def score_interval_mee(x1: int, n1: int, x2: int, n2: int, alpha: float = 0.05) -> tuple[float, float]:
+    """Mee's (1984 Biometrics 40:1175) score interval for p1 - p2: Miettinen & Nurminen's (1985 Stat Med 4:213) without the
+    N/(N-1) factor. At a difference of 0 the restricted MLE is the pooled proportion, so it excludes 0 exactly when the pooled
+    z test gives p < alpha (the interval of the cookbook's bin2 row; Newcombe's hybrid interval does not invert that test)."""
+    dh, z = x1 / n1 - x2 / n2, float(stats.norm.ppf(1 - alpha / 2))
+
+    def f(d: float) -> float:
+        q1, q2 = _fm_rmle(x1, n1, x2, n2, d)
+        return (dh - d) / math.sqrt(q1 * (1 - q1) / n1 + q2 * (1 - q2) / n2)
+
+    lo = -1.0 if f(-1 + 1e-9) < z else brentq(lambda d: f(d) - z, -1 + 1e-9, dh)
+    hi = 1.0 if f(1 - 1e-9) > -z else brentq(lambda d: f(d) + z, dh, 1 - 1e-9)
+    return lo, hi
+
+
 def two_proportions(x1: int, n1: int, x2: int, n2: int, *, alpha: float = 0.05,
                     alternative: str = "two-sided") -> dict[str, Any]:
     """Risk difference p1 − p2 with Newcombe's hybrid-score CI (two-sided at 1 − alpha),
-    the pooled z test, relative risk, and Fisher's exact p when an expected count < 5."""
+    Mee's score interval (inverts the pooled z test), the pooled z test, relative risk,
+    and Fisher's exact p when an expected count < 5."""
     cid = f"{CHECK_ID}.two_proportions"
     bad = _check_common(alpha, alternative)
     if bad:
@@ -182,6 +242,7 @@ def two_proportions(x1: int, n1: int, x2: int, n2: int, *, alpha: float = 0.05,
     diff = p1 - p2
     lower = diff - math.sqrt((p1 - l1) ** 2 + (u2 - p2) ** 2)
     upper = diff + math.sqrt((u1 - p1) ** 2 + (p2 - l2) ** 2)
+    score_lo, score_hi = score_interval_mee(x1, n1, x2, n2, alpha)
     pool = (x1 + x2) / (n1 + n2)
     se0 = math.sqrt(pool * (1.0 - pool) * (1.0 / n1 + 1.0 / n2))
     if se0 == 0.0:
@@ -204,6 +265,7 @@ def two_proportions(x1: int, n1: int, x2: int, n2: int, *, alpha: float = 0.05,
     details = {
         "x1": x1, "n1": n1, "x2": x2, "n2": n2, "p1": p1, "p2": p2,
         "risk_difference": diff, "ci_risk_difference": [lower, upper], "ci_method": "newcombe_hybrid_score",
+        "ci_risk_difference_score": [score_lo, score_hi], "ci_method_score": "score_interval_uncorrected",
         "relative_risk": (p1 / p2) if p2 > 0 else float("nan"),
         "wilson_p1": [l1, u1], "wilson_p2": [l2, u2],
         "z": zstat, "p_value": p, "alpha": alpha, "alternative": alternative,

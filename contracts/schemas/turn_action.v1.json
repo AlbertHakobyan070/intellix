@@ -1,0 +1,231 @@
+{
+  "$defs": {
+    "Act": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "items": {
+            "$ref": "#/$defs/Call"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Calls",
+          "type": "array"
+        },
+        "type": {
+          "const": "act",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "calls"
+      ],
+      "title": "Act",
+      "type": "object"
+    },
+    "Call": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "default": {},
+          "title": "Args",
+          "type": "object"
+        },
+        "id": {
+          "pattern": "^[a-z0-9_-]{1,32}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "tool": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool"
+      ],
+      "title": "Call",
+      "type": "object"
+    },
+    "Claim": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "number",
+            "fact",
+            "method",
+            "interpretation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "sources": {
+          "default": [],
+          "items": {
+            "pattern": "^(?:art://[a-z0-9][a-z0-9-]{1,39}/(?:run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*|sha256/[0-9a-f]{64})(?:#.*)?|evidence:[0-9a-f]{64}:.+)$",
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "kind"
+      ],
+      "title": "Claim",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "OutputClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 140,
+          "title": "Note",
+          "type": "string"
+        },
+        "ref": {
+          "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/(?:run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*|sha256/[0-9a-f]{64})$",
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "ref"
+      ],
+      "title": "OutputClaim",
+      "type": "object"
+    },
+    "Submit": {
+      "additionalProperties": false,
+      "properties": {
+        "assumptions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "claims": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Claim"
+          },
+          "title": "Claims",
+          "type": "array"
+        },
+        "open_questions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Open Questions",
+          "type": "array"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutputClaim"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "type": {
+          "const": "submit",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Submit",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "act": "#/$defs/Act",
+      "submit": "#/$defs/Submit"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Act"
+    },
+    {
+      "$ref": "#/$defs/Submit"
+    }
+  ]
+}

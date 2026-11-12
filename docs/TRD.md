@@ -15,7 +15,7 @@
 
 ## Overview
 
-A request becomes a **run**. The `intake` agent classifies its tier (T0–T3). For T1, the compiler builds a plan from one cookbook step; for T2/T3, the `planner` selects cookbooks and parameters and the compiler expands them. Every plan is an immutable, digested **plan revision** that passes a gate (automatically within policy). A pure **`schedule(plan, state)`** decides which steps start. Each step runs as a durable workflow on the **run substrate** (DBOS Transact, plan A), and every LLM and tool call inside it is a durable, recorded call. Agents act through allow-listed tools. Compute runs in per-project **kernels** behind `sandboxd`. Steps exchange **artifacts**, identified by sha256. The `critic` reviews the plan, the results and the grounding. The `reporter` writes the deliverables, which are published to the owner's workspace. Every state change is an **event** in Postgres, pushed to Telegram cards and the Mini App.
+A request becomes a **run**. The `intake` agent classifies its tier (T0–T3). For T1, the compiler builds a plan from one cookbook step; for T2/T3, the `planner` selects cookbooks and parameters and the compiler expands them. Every plan is an immutable, digested **plan revision** that passes a gate (automatically within policy). A pure **`schedule(plan, state)`** decides which steps start. Each step runs as a durable workflow on the **run substrate** (the in-house reconciler, plan A per ADR-0001, owner-accepted), and every LLM and tool call inside it is a durable, recorded call. Agents act through allow-listed tools. Compute runs in per-project **kernels** behind `sandboxd`. Steps exchange **artifacts**, identified by sha256. The `critic` reviews the plan, the results and the grounding. The `reporter` writes the deliverables, which are published to the owner's workspace. Every state change is an **event** in Postgres, pushed to Telegram cards and the Mini App.
 
 ```mermaid
 flowchart LR
@@ -38,11 +38,11 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 
 | Service | Image / command | Port (host binding) | Networks | Holds secrets | Restart |
 |---|---|---|---|---|---|
-| `postgres` | `pgvector/pgvector:0.8.7-pg17` (pin the digest at M0) | 5432 (`127.0.0.1:55432`) | `dsa_core` | DB superuser password | unless-stopped |
+| `postgres` | `pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8` | 5432 (`127.0.0.1:55432`) | `dsa_core` | DB superuser password | unless-stopped |
 | `migrate` | `dsa/core` `dsa db migrate` (one-shot, before the others) | none | `dsa_core` | DB admin URL | no |
 | `gateway` | `dsa/core` `dsa serve gateway` | none (outbound only) | `dsa_core` (+ default egress) | `DSA_TELEGRAM_BOT_TOKEN`, DB URL (role `dsa_gateway`) | unless-stopped |
 | `api` | `dsa/core` `dsa serve api` | 8790 (`127.0.0.1:8790`) | `dsa_core` | `DSA_INITDATA_KEY` (derived, not the bot token), DB URL (`dsa_api`) | unless-stopped |
-| `orchestrator` | `dsa/core` `dsa serve orchestrator` | none (internal `:8792` `/healthz`, `/metrics`) | `dsa_core` (+ egress) | provider keys, `RAG_API_TOKEN`, `ARGUS_LINK_TOKEN`, `DSA_SANDBOXD_TOKEN`, DB URL (`dsa_orchestrator`), DBOS system DB URL | unless-stopped |
+| `orchestrator` | `dsa/core` `dsa serve orchestrator` | none (internal `:8792` `/healthz`, `/metrics`) | `dsa_core` (+ egress) | provider keys, `RAG_API_TOKEN`, `ARGUS_LINK_TOKEN`, `DSA_SANDBOXD_TOKEN`, DB URL (`dsa_orchestrator`) | unless-stopped |
 | `sandboxd` | `dsa/core` `dsa serve sandboxd` | 8791 (not published) | `dsa_core` + every `dsa_sbx_<project>` | `DSA_SANDBOXD_TOKEN`, Docker socket | unless-stopped |
 | `egress` | Squid, pinned at M4 | 3128 (not published) | `dsa_egress` (+ project networks while a grant is active) | none | unless-stopped |
 | `cloudflared` | `cloudflare/cloudflared` (digest at M0), profile `tunnel` | none | `dsa_core` (+ egress) | `DSA_CF_TUNNEL_TOKEN` | unless-stopped |
@@ -56,11 +56,11 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 - `dsa_sbx_<project>` is created by `sandboxd` with `internal: true`, so it has no route out. `sandboxd` attaches itself to each one. The orchestrator reaches kernels **only through `sandboxd`** (a strict reading of D5), and kernel code can reach nothing but `sandboxd` and, while a grant is active, `egress`.
 - `dsa_egress` is a bridge network with internet access, used only by `egress`.
 
-**Volumes.** Named volumes live on ext4 inside the Docker VHDX, which is relocated under `A:\DS_Agents\runtime\docker-data`.
+**Volumes.** Named volumes live on ext4 inside the Docker VHDX. The layout below relocates the VHDX under `A:\DS_Agents\runtime\docker-data`, so that all files live under `A:\DS_Agents` (C1); on the owner's PC it stays on the NVMe `G:` at `G:\DockerData\DockerDesktopWSL` (ADR-0009, accepted 2026-11-03, which relaxes C1 for this development PC).
 
 - `dsa_pg`: the database.
 - `dsa_cas`: artifact blobs.
-- `dsa_projects`: hot working sets. Kernels mount it per project with `volume-subpath=<slug>`; that needs Docker Engine ≥ 26, checked in M0, with per-project volumes as the fallback.
+- `dsa_projects`: hot working sets. Kernels mount it per project with `volume-subpath=<slug>`; that needs Docker Engine ≥ 26, checked in M0, with per-project volumes as the fallback (M0: Engine 29.9.2 supports it, so the fallback is not needed; ADR-0004).
 - `dsa_hf_cache`: model downloads.
 - `dsa_mlflow`: MLflow artifacts.
 
@@ -141,7 +141,7 @@ networks: {dsa_core: {}, dsa_egress: {}}
 **Windows host settings** (documented in `TELEGRAM_PC_LINK.md`, measured in M0):
 
 - the Docker disk image location;
-- a `.wslconfig` memory cap (ADR-0006 sets the budget with Noetrix's ~4.2 GB reserved);
+- a `.wslconfig` memory cap (ADR-0006, proposed: no cap is chosen until the owner picks the Noetrix reserve `R`, which is still open);
 - an unattended boot (ADR-0002).
 
 ## Storage layout
@@ -159,9 +159,11 @@ A:\DS_Agents\                         host view (DS_AGENTS_HOME_HOST)        con
 │                                     rubrics\ · tables\*.csv
 ├─ runtime\
 │  ├─ docker-data\                    VHDX: dsa_pg · dsa_cas · dsa_projects · dsa_hf_cache · dsa_mlflow
+│  │                                  (owner's PC: the VHDX stays at G:\DockerData\DockerDesktopWSL, ADR-0009)
 │  │   dsa_cas:      cas/sha256/<ab>/<cd>/<hex>                              /srv/dsa/cas
 │  │   dsa_projects: <slug>/{raw,bronze,silver,gold,work,notebooks}/,        /srv/dsa/projects
 │  │                 <slug>/warehouse.duckdb
+│  ├─ cache\                          Paths.cache (contract M1 §4)           /srv/dsa/cache
 │  └─ logs\<service>.jsonl            rotated (50 MB × 5)                    /srv/dsa/logs
 ├─ workspace\                         NTFS, owner-facing, written once       /srv/dsa/workspace
 │  ├─ inbox\  inbox\done\             drop zone for files
@@ -175,7 +177,9 @@ A:\DS_Agents\                         host view (DS_AGENTS_HOME_HOST)        con
 1. **Truth is Postgres plus the CAS.** `workspace\` is a published view, written once via a temporary file and rename. An edit there comes back only through `/import`, which creates a new artifact.
 2. **Artifact identity is the sha256.** The registry maps the readable alias `art://<project>/<run>/<step>/<name>` to the identity `art://<project>/sha256/<hex>`. Large Parquet outputs may stay in the lake (`storage = lake`), named `<table>/<hex>.parquet`, and are never rewritten.
 3. **Nothing lives in a synced folder.** The publisher refuses a workspace path inside OneDrive or Dropbox.
-4. **ADR-0003** (M0 commit-throughput benchmark) may make NTFS the primary store for some kinds. The registry's `storage` and `location` fields absorb that change without touching rows elsewhere.
+4. **ADR-0003** (accepted 2026-11-02): the CAS's primary copies stay on the ext4 named volume `dsa_cas`; NTFS holds the published workspace and exports (plus the inbox, logs and backups), never CAS primary copies.
+
+Alias binding, blob writes, lake registration and the synced-folder check (`LocalCas` and the JSONL mirror refuse such a path too) are frozen in `docs/contracts/M1.md` §6 (M1-D16, M1-D30).
 
 **`ds_agents.config.Paths` alignment (an M1 work package).** The current properties `projects, runs, datasets, artifacts, reports, sandboxes, state` predate this layout. They are replaced by:
 
@@ -194,21 +198,25 @@ A:\DS_Agents\                         host view (DS_AGENTS_HOME_HOST)        con
 
 `backups` is reserved for the backup job only.
 
+The host view, `DSA_PATHS_VIEW` and `PathUnavailable` (`cas` and `projects` have no host path) are frozen in `docs/contracts/M1.md` §4 (M1-D20).
+
 ## Database schema
 
 **Databases.**
 
 - `dsa`: our schema `core`.
-- `dsa_dbos_sys`: DBOS's system database. It is migrated by DBOS itself at launch, so DBOS version churn cannot collide with our migrations; that is M0 bake-off criterion 10.
+- `dsa_dbos_sys`: DBOS's system database, present only if plan B (DBOS, ADR-0001) is invoked; the reconciler needs no second system database. It is migrated by DBOS itself at launch, so DBOS version churn cannot collide with our migrations; that is M0 bake-off criterion 10.
 - `mlflow`: optional.
 
-**Migrations** are numbered SQL files, `src/ds_agents/db/migrations/NNNN_<name>.sql`. `dsa db migrate` applies them, one transaction each, recorded in `core.schema_migrations(version, sha256, applied_at)`; a checksum mismatch is fatal.
+**Migrations** are numbered SQL files, `src/ds_agents/db/migrations/NNNN_<name>.sql`. `dsa db migrate` applies them, one transaction each, recorded in `core.schema_migrations(version, name, sha256, applied_at)`; a checksum mismatch is fatal. Out-of-order files, missing files and per-milestone numbering are frozen in `docs/contracts/M1.md` §5.2 and §5.4 (M1-D14, M1-D22).
 
 **Roles:**
 
 - `dsa_orchestrator`: all privileges on `core`.
 - `dsa_api`: `SELECT` on `core`; `INSERT` on `commands` and `sessions`.
 - `dsa_gateway`: `SELECT` on runs, events, gates, questions, settings and heartbeats; `INSERT` on commands and heartbeats; all on `tg_messages`; outbox access only through `core.outbox_take('gateway', …)`.
+
+In M1 the roles are NOLOGIN until M2 gives each service its login, and the gateway has no outbox access before M2's outbox contract; the grants as built are in `docs/contracts/M1.md` §5.7.
 
 All time values come from the database clock.
 
@@ -277,7 +285,7 @@ CREATE TABLE core.step_attempts (
     step_key       text NOT NULL CHECK (step_key ~ '^[0-9a-f]{64}$'),
     status         text NOT NULL CHECK (status IN ('ready', 'running', 'waiting_gate', 'succeeded', 'degraded',
                                                    'failed', 'skipped', 'cancelled')),
-    substrate_ref  text NOT NULL,                           -- DBOS workflow id "<run>:<rev>:<step>:<attempt>"
+    substrate_ref  text NOT NULL,                           -- key "<run>:<rev>:<step>:<attempt>" (reconciler; DBOS workflow id under plan B)
     resource       text NOT NULL,                           -- interactive | batch | gpu | argus
     outputs        jsonb NOT NULL DEFAULT '[]'::jsonb,      -- [{name, alias, sha256}]
     checks         jsonb NOT NULL DEFAULT '[]'::jsonb,      -- [{id, status, detail}]
@@ -338,7 +346,7 @@ CREATE TABLE core.journal (
     side_effect      text NOT NULL CHECK (side_effect IN ('L0', 'L1', 'L2', 'L3', 'L4')),
     request_sha256   text NOT NULL,                         -- canonical request body in the CAS
     response_sha256  text,                                  -- response body in the CAS (NULL while in flight)
-    status           text NOT NULL CHECK (status IN ('started', 'ok', 'error', 'unknown')),
+    status           text NOT NULL CHECK (status IN ('issued', 'ok', 'error', 'retryable')),
     error            jsonb,
     started_at       timestamptz NOT NULL DEFAULT now(),
     finished_at      timestamptz,
@@ -352,15 +360,16 @@ CREATE TABLE core.ledger (
     run_id     text NOT NULL REFERENCES core.runs (id),
     step_id    text,
     call_key   text NOT NULL,
+    issue      integer NOT NULL DEFAULT 1 CHECK (issue >= 1),       -- a re-issued call reserves and settles again (M1-D21)
     kind       text NOT NULL CHECK (kind ~ '^[a-z][a-z0-9_]*$'),   -- see Budgets
     phase      text NOT NULL CHECK (phase IN ('reserve', 'commit', 'release')),
-    qty        numeric(16, 6) NOT NULL CHECK (qty >= 0),
+    qty        numeric(24, 8) NOT NULL CHECK (qty >= 0 AND qty <> 'NaN'),   -- 8 decimals: llm.py prices to 1e-8 USD
     provider   text,
     model      text,
     role       text,
     usage      jsonb,                                       -- prompt/completion/cache_read/cache_write/reasoning tokens
     price_ref  text,                                        -- pricing block "as_of" used
-    UNIQUE (call_key, kind, phase)
+    UNIQUE (call_key, issue, kind, phase)
 );
 CREATE INDEX ledger_run_kind ON core.ledger (run_id, kind);
 CREATE INDEX ledger_kind_ts ON core.ledger (kind, ts);
@@ -368,7 +377,7 @@ CREATE VIEW core.ledger_open AS
     SELECT r.* FROM core.ledger r
      WHERE r.phase = 'reserve'
        AND NOT EXISTS (SELECT 1 FROM core.ledger c
-                        WHERE c.call_key = r.call_key AND c.kind = r.kind AND c.phase IN ('commit', 'release'));
+                        WHERE c.call_key = r.call_key AND c.issue = r.issue AND c.kind = r.kind AND c.phase IN ('commit', 'release'));
 
 CREATE TABLE core.gates (
     id              text PRIMARY KEY,                       -- gate_<ULID>
@@ -376,7 +385,7 @@ CREATE TABLE core.gates (
     revision        integer NOT NULL,
     step_id         text,                                   -- NULL for plan, report and phase gates
     kind            text NOT NULL CHECK (kind IN ('plan', 'report', 'phase', 'approve_l2', 'approve_l3', 'confirm_l4',
-                                                  'deviation', 'method_choice', 'argus_plan')),
+                                                  'review', 'deviation', 'method_choice', 'argus_plan')),
     status          text NOT NULL DEFAULT 'open'
                     CHECK (status IN ('open', 'approved', 'edited', 'rejected', 'expired', 'cancelled')),
     payload         jsonb NOT NULL,                         -- exactly what the owner is shown
@@ -384,11 +393,11 @@ CREATE TABLE core.gates (
     default_action  text NOT NULL CHECK (default_action IN ('approve', 'reject', 'choose_default')),
     decision        jsonb,                                  -- {action, changes?, feedback?, option?}
     decided_by      text,                                   -- owner:<id> | auto:<policy> | timeout
-    expires_at      timestamptz,
+    deadline_at     timestamptz,                            -- database clock; the timeout (ADR-0001 item 5, M1-D15)
     created_at      timestamptz NOT NULL DEFAULT now(),
     decided_at      timestamptz,
     CHECK (kind <> 'confirm_l4' OR default_action = 'reject'),
-    CHECK (kind <> 'confirm_l4' OR status <> 'approved' OR decided_by LIKE 'owner:%')
+    CHECK (kind <> 'confirm_l4' OR status <> 'approved' OR coalesce(decided_by, '') LIKE 'owner:%')
 );
 CREATE INDEX gates_open ON core.gates (run_id) WHERE status = 'open';
 
@@ -404,7 +413,7 @@ CREATE TABLE core.questions (
     status          text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'defaulted', 'cancelled')),
     answer          jsonb,
     answered_by     text,
-    expires_at      timestamptz,
+    deadline_at     timestamptz,                            -- database clock; the timeout (M1-D15)
     created_at      timestamptz NOT NULL DEFAULT now(),
     answered_at     timestamptz
 );
@@ -417,7 +426,7 @@ CREATE TABLE core.commands (
     run_id      text,
     payload     jsonb NOT NULL,
     actor       text NOT NULL,                              -- telegram:<id> | console:<id> | cli | system
-    dedupe_key  text UNIQUE,                                -- callback_query id, client request id
+    dedupe_key  text UNIQUE,                                -- tg:<chat_id>:<message_id>, cb:<callback_query.id> (gateway); api:<client request id> (M2a §4.1)
     status      text NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'taken', 'done', 'rejected')),
     result      jsonb,
     created_at  timestamptz NOT NULL DEFAULT now(),
@@ -452,7 +461,7 @@ CREATE TABLE core.artifacts (
     alias           text PRIMARY KEY CHECK (alias ~ '^art://[a-z0-9-]+/.+$'),
     sha256          text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     project_id      text NOT NULL REFERENCES core.projects (id),
-    kind            text NOT NULL,                          -- closed enum (contracts): Table, DataProfile, Chart, ...
+    kind            text NOT NULL,                          -- ArtifactKind, "<family>.<format>" (M1 §2.2): result.json, table.parquet, ...
     media_type      text NOT NULL,
     size_bytes      bigint NOT NULL CHECK (size_bytes >= 0),
     storage         text NOT NULL CHECK (storage IN ('cas', 'lake')),
@@ -502,7 +511,9 @@ CREATE TABLE core.evidence_index (bundle_sha256 text NOT NULL, item_id text NOT 
     conflict_group text, locator jsonb NOT NULL, PRIMARY KEY (bundle_sha256, item_id));   -- M6
 ```
 
-The **reconciler fallback** (see [Run substrate](#run-substrate)) adds `core.leases(run_id PK, owner text, epoch bigint, expires_at timestamptz)`. That table exists only if ADR-0001 selects the fallback.
+The **reconciler** (plan A per ADR-0001, owner-accepted; see [Run substrate](#run-substrate)) adds `core.runs.driver_epoch bigint NOT NULL DEFAULT 0` and the `core.journal` states `issued | ok | error | retryable` with their `epoch` and `issue_count` columns; the run lease is a session advisory lock, so there is no `core.leases` table. `dsa_dbos_sys` exists only if plan B is invoked.
+
+M1's migrations (`src/ds_agents/db/migrations/`) are the DDL as built: the sketch above with the two reconciler changes, the kind registries `core.event_kinds` and `core.ledger_kinds` (referenced by `core.events.kind` and `core.ledger.kind`), `core.ledger.estimated`, `core.artifacts.run_id`, `revision`, `attempt` and `bound_at`, further CHECKs, `updated_at` and NOTIFY triggers, and NOLOGIN roles; `core.evidence_index` waits for M6. Frozen in `docs/contracts/M1.md` §5.3 (M1-D11, M1-D13, M1-D15, M1-D21).
 
 ## Plan IR
 
@@ -512,7 +523,7 @@ The pydantic v2 models live in `src/ds_agents/plan/ir.py` and are frozen in `doc
 class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-# ArtifactKind, Conflict, Credibility, Claim, OutputClaim, GateState, GateDecision, Capacity: docs/contracts/M1.md
+# ArtifactKind, Cond, OwnerAsk, Conflict, Credibility, Claim, OutputClaim, GateState, GateDecision, Capacity: docs/contracts/M1.md
 SideEffect = Literal["L0", "L1", "L2", "L3", "L4"]
 StepKind = Literal["agent_task", "tool", "knowledge", "gate", "map", "reduce", "free"]
 AgentId = Literal["intake", "planner", "researcher", "data_engineer", "analyst", "reporter", "critic"]
@@ -521,16 +532,9 @@ Tier = Literal["T0", "T1", "T2", "T3"]
 DataPolicy = Literal["cloud_ok", "redacted", "local_only"]
 Json = str | int | float | bool | None | tuple["Json", ...] | dict[str, "Json"]
 
-class Cond(Frozen):                       # restricted condition grammar, parsed to this AST (never eval'd)
-    op: Literal["and", "or", "not", "eq", "ne", "lt", "le", "gt", "ge", "in", "between", "exists"]
-    path: str | None = None               # params.x | profile.target.type | goal.kind | inputs.<name>.rows
-    value: Json = None
-    args: tuple["Cond", ...] = ()
-
 class ArtifactContract(Frozen):
     name: str
-    kind: ArtifactKind                    # closed enum: DataProfile Table Model TestResult Forecast CausalEstimate
-                                          # Chart Notebook ReportMD EvidenceBundle ERD DDL MethodChoice CriticVerdict DQReport Spec
+    kind: ArtifactKind                    # closed "<family>.<format>" literal: result.json, dataset.tabular, ... (M1 §2.2)
     schema_id: str | None = None          # contracts/<id>.json
     optional: bool = False
     deliverable: bool = False
@@ -588,7 +592,7 @@ class Step(Frozen):
     title: str
     kind: StepKind
     agent: AgentId | None = None          # None for tool / gate steps run by services
-    desk: str | None = None               # e.g. "analyst.stats"
+    desk: str | None = None               # e.g. "analyst.statistics"
     skills: tuple[str, ...] = ()
     origin: Origin | None = None
     depends_on: tuple[str, ...] = ()
@@ -611,13 +615,13 @@ class Hypothesis(Frozen):
     id: str
     claim: str
     family: str
-    sided: Literal["two", "greater", "less"] = "two"
+    sided: Literal["two", "one_greater", "one_less"] = "two"
 
 class Preregistration(Frozen):
     primary_metric: str
-    hypotheses: tuple[Hypothesis, ...]
+    hypotheses: tuple[Hypothesis, ...] = ()   # modelling and forecasting cookbooks have none
     alpha: float = 0.05
-    multiplicity: Literal["none", "holm", "bonferroni", "bh", "by"] = "holm"
+    multiplicity: Literal["none", "holm", "hochberg", "bonferroni", "benjamini_hochberg", "benjamini_yekutieli"] = "holm"
     stop_rule: Literal["fixed_horizon", "sequential_msprt", "bayesian_expected_loss"] = "fixed_horizon"
     cv_scheme: str | None = None
     baselines: tuple[str, ...] = ()
@@ -626,32 +630,41 @@ class Preregistration(Frozen):
     exploratory_allowed: bool = True
 
 class MethodChoice(Frozen):
-    choice_id: str
-    table: str
-    table_sha256: str
-    inputs: dict[str, Json]
-    selected: str
-    alternatives: tuple[str, ...]
-    rule_or_rationale: str
+    # the reference evaluator's record (skills/_shared/decision_table.py, DecisionTable.evaluate), field for field
+    table: str                            # the table's key (its file basename), the same string as in Pins.tables
+    digest: str                           # sha256 of the table's normalised bytes
+    rule_id: str                          # the winning row
+    selected: dict[str, str]              # the winning row's out.* cells, prefix removed
+    alternatives: tuple[dict[str, str], ...]   # later matching rows: {"rule_id": ..., <out names>: ...}
+    rule_or_rationale: str                # "table:<table>@<digest[:12]>#<rule_id>", or the recorded rationale
+    why_not: str
+    source: str
+    tie: bool
+    options: tuple[str, ...]              # the tie row's out.options
+    missing_inputs: tuple[str, ...]       # condition columns absent from the inputs (reported, never guessed)
+    # the IR's provenance
+    choice_id: str                        # unique within the plan: "<step id>:<table>"
+    inputs: dict[str, Json]               # the nested inputs the table saw
     decided_by: Literal["table", "llm", "owner", "timeout_default"]
+    chosen: str | None = None             # on a tie: the option picked; None when decided_by == "table"
 
 class Pins(Frozen):
     engines_snapshot: str                 # sha256 of the resolved EnginesSnapshot
     cookbooks: tuple[tuple[str, str, str], ...]   # (id, version, sha256)
     skills: tuple[tuple[str, str], ...]           # (pack, sha256)
-    tables: tuple[tuple[str, str], ...]           # (path, sha256)
+    tables: tuple[tuple[str, str], ...]           # (table key = the file's basename, sha256 of its normalised bytes; M3a-D5)
     images: tuple[tuple[str, str], ...]           # (name, digest)
     seed_root: int
 
 class RunInput(Frozen):
     name: str
-    kind: str
+    kind: ArtifactKind
     sha256: str
     alias: str
 
 class GatePolicy(Frozen):
     auto_approve_max_usd: float
-    auto_approve_max_level: SideEffect = "L1"
+    auto_approve_max_level: Literal["L0", "L1", "L2"] = "L1"   # L3 and L4 are never auto-approved (CONSENSUS D17)
     degrade_banner_after: int = 2
 
 class PlanRevision(Frozen):
@@ -675,13 +688,16 @@ class PlanRevision(Frozen):
     steps: tuple[Step, ...]
 ```
 
-**Canonical form and digest.** `digest = sha256(JCS(payload))`, where JCS is RFC 8785 and `payload = model_dump(mode="json", include={schema_v, tier, data_policy, pins, params, inputs, budgets, policy, preregistration, choices, steps})`. Run id, revision, parent and reason are excluded, so the same request yields the same digest across runs; that is the plan-determinism gate. Floats must be finite. Strings are NFC-normalised before hashing.
+The sketch omits what the contract adds (`docs/contracts/M1.md` §2.3; M1-D5, M1-D8, M1-D9): `Step.when`, `tool`, `args`, `ask` (with `OwnerAsk`), `requires_lock` and `map_item`; `InputBinding.optional`; `Hypothesis.alpha`; `Preregistration.outcome_blind_profile` and `locked`. The condition AST is in §2.6; the validators and the sort and uniqueness rules are in §2.1 and §2.3.
+
+**Canonical form and digest.** `digest = sha256(JCS(payload))`, where JCS is RFC 8785 and `payload = model_dump(mode="json", include={schema_v, tier, data_policy, pins, params, inputs, budgets, policy, preregistration, choices, steps}, exclude_defaults=True)`, with `schema_v` kept and each input's `alias` left out (it embeds the run id). Run id, revision, parent and reason are excluded, so the same request yields the same digest across runs; that is the plan-determinism gate. Floats must be finite. Strings are NFC-normalised before hashing. Frozen in `docs/contracts/M1.md` §2.4 (M1-D6, M1-D26).
 
 **Keys.**
 
-- `step_key = sha256(JCS({plan digest, step id, input sha256s, skill and table digests, engines snapshot digest, image digest, seed}))`.
-- The step seed is `int.from_bytes(sha256(f"{seed_root}:{step_id}")[:8])`, passed to numpy, torch and scikit-learn.
-- `call_key = sha256(step_key ‖ attempt ‖ call_seq)`.
+- `step_key = sha256(JCS({step definition, its method choices, pre-registration if confirmatory, data policy, pins, seed, input sha256s, image digest}))`: what the step's outputs depend on, not the plan digest, so carry-over and fork reuse can fire (M1-D25).
+- The step seed is `int.from_bytes(sha256(f"{seed_root}:{step_id}")[:4])` (32-bit, scikit-learn's `random_state` range), passed to numpy, torch and scikit-learn.
+- `call_key = sha256(run_id ‖ step_key ‖ attempt ‖ call_seq)`: the run id keeps two runs of one plan from sharing journal rows (ADR-0011).
+- Exact byte encodings: `docs/contracts/M1.md` §2.5.
 
 ## Compiler and validator
 
@@ -782,20 +798,23 @@ Action = (StartStep | CancelAttempt | OpenGate | MarkSucceeded | MarkSkipped | M
 
 ## Run substrate
 
-`src/ds_agents/engine/substrate.py` defines the interface. Plan A (DBOS) is `substrate_dbos.py`; the fallback is `substrate_reconciler.py`. ADR-0001 records which one ships. The M0 bake-off rules are in CONSENSUS D1.
+`src/ds_agents/engine/substrate.py` defines the interface. **ADR-0001 (owner-accepted 2026-11-02; Accepted in full after the `results/reconciler.json` re-run) makes the in-house reconciler `substrate_reconciler.py` plan A** and DBOS with owner-addressed queues plan B (described, not built); the bake-off returned `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2). The M0 bake-off rules are in CONSENSUS D1.
 
 ```python
 class RunSubstrate(Protocol):
     async def launch(self) -> None: ...                                    # start, recover pending work of this executor
-    async def start_step(self, run_id: str, revision: int, step_id: str, attempt: int, resource: str) -> str: ...
+    async def start_step(self, run_id: str, revision: int, step_id: str, attempt: int, resource: ResourceClass,
+                         step_key: str, *, status: Literal["running", "waiting_gate"] = "running") -> str: ...
     async def cancel_step(self, substrate_ref: str, reason: str) -> None: ...  # preempt at the next call boundary
     async def wait_gate(self, gate_id: str, timeout_s: int) -> GateDecision: ...  # called inside a step
     async def signal_gate(self, gate_id: str, decision: GateDecision) -> None: ...
     async def reconcile(self, run_id: str) -> None: ...                    # load state → schedule() → apply actions (idempotent)
-    def durable_call(self, call_key: str, fn: Callable[[], T], *, kind: str, name: str, side_effect: SideEffect) -> T: ...
+    async def durable_call(self, spec: CallSpec, thunk: Callable[[], Awaitable[Json]], *, hooks: CallHooks | None = None) -> Json: ...
 ```
 
-**DBOS mapping** (plan A; `dbos` 3.4.x, MIT).
+Types behind the sketch (`CallSpec`, `CallHooks`, typed errors such as `Fenced` and `JournalDivergence`), the in-memory `FakeSubstrate` and the contract suite that runs against both implementations are frozen in `docs/contracts/M1.md` §9. M1 builds the reconciler's skeleton (`claim`, the fence, `start_step`, `durable_call`); the worker loop, lease probe, resource slots, `reconcile` and `cancel_step` are M2-4, and gates on the substrate M3-7 (§13).
+
+**DBOS mapping** (plan B per ADR-0001; `dbos` 3.4.x, MIT). As measured in the bake-off this mapping fails c6 (shared resource-class queues let two executors drive one run). If plan B is ever invoked, the queues become per (resource class, executor) with a run-ownership epoch fence and `resume_workflow(..., queue_name=)` takeover, as ADR-0001 describes.
 
 | Concept | DBOS realisation |
 |---|---|
@@ -818,22 +837,46 @@ class RunSubstrate(Protocol):
 
 The pump is idempotent per command.
 
-**Reconciler fallback.** It has the same interface and semantics, without DBOS:
+**Reconciler** (plan A per ADR-0001). Same interface and semantics, without DBOS; one Postgres, no new dependency:
 
-- `core.leases` (60 s, heartbeat 15 s, `epoch` fencing, so every write carries `WHERE epoch = $epoch`);
-- a worker loop with `SKIP LOCKED`;
-- step attempts as asyncio tasks;
-- `durable_call` returns the recorded response when `core.journal` already holds `call_key` with status `ok`;
-- gates as rows that `wait_gate` polls under `NOTIFY gates`;
-- cancellation by bumping the epoch, checked at call boundaries.
+- run lease: `pg_try_advisory_lock(hashtextextended(run_id, 0))` on a dedicated session connection (keepalives, `statement_timeout`, 5 s probe; on probe failure cancel in-flight tasks, then `os._exit`), then `UPDATE core.runs SET driver_epoch = driver_epoch + 1`. Direct or session-pooled connections only (no transaction-pooling pgbouncer);
+- fence: every journal, ledger, artifact, gate, step and outbox transaction starts with `SELECT driver_epoch … FOR NO KEY UPDATE` (`docs/contracts/M1.md` §5.6, M1-D12) and raises `Fenced` (+ `run.fenced` event) on mismatch;
+- driver: one asyncio loop per leased run; `schedule()` re-runs on every completion, gate decision, replan or cancel; step attempts are asyncio tasks (no superstep barrier);
+- `durable_call` in three phases: fenced lookup (`ok` → recorded response) / insert `issued`; the call outside any transaction; fenced commit of response + `ok` + ledger charge. Re-issuing an `issued` row after a crash emits `call.reissued_uncommitted`;
+- gates as rows with `deadline_at` from the database clock, awaited under `NOTIFY gates` or the earliest deadline; recomputed after a crash;
+- resource classes as global advisory-lock slots (`interactive` 1, `batch` 3, `gpu` 1, `argus` 1), taken on the lease session of the attempt's own run and held only while the attempt is `running`: a gate-kind step's attempt takes none, and a non-gate attempt releases its slot when it enters `waiting_gate` and takes one again after the decision; every acquisition also stays within the run's own `Capacity`; `step.queued` while waiting (ADR-0001 item 9, amended 2026-11-03);
+- cancellation checked at call boundaries and before every fenced write; drive spans identified as `worker@host:pid:epoch`;
+- `substrate_ref` is the plain key `"<run>:<rev>:<step>:<attempt>"`.
 
-**LangGraph prototype** (bake-off only, `prototypes/langgraph_kernel/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It is deleted after ADR-0001 unless it wins.
+> **As built in the M0 prototype (`proto_reconciler`, 11df276): inputs to the M2b contract (ADR-0001 Follow-up 5).** The design above is unchanged. This note records where `prototypes/bakeoff/proto_reconciler/` (999611a; harness support in cab4288) adds detail to it or differs from the TRD's text. Where they differ, the TRD text stays until the M2b contract settles which applies. Modules named without a path are in `proto_reconciler/`; `harness/` is `prototypes/bakeoff/harness/`. The tests named are hermetic, in `proto_reconciler/tests/`; the live check is the confirming run (`results/reconciler.json`).
+>
+> - **Lease loss.** A failed statement on the lease connection (probe, run lock or slot) raises `LeaseLost` (`store.PgLease`). The worker then cancels its drive tasks and retries the probe twice, 1 s apart. If a retry succeeds, the session and its locks are intact, so the worker re-claims its runs under a new epoch and re-drives them from rows. Otherwise it calls `os._exit(70)` (`kernel.Worker._recover`, `EXIT_LEASE_LOST`). A failed listener connection also exits 70 (`kernel.Worker.run`). The TRD's run lease bullet above has no retry; ADR-0001 item 1 has the two retries and exit 70, but not what a successful retry does. Tests: `test_a_probe_failure_cancels_retries_twice_then_exits_70`, `test_a_probe_that_recovers_keeps_the_session_and_re_drives_under_a_new_epoch`.
+> - **Cancel during a call.** A cancel or a replan never interrupts a call in flight; the attempt stops at its next boundary (`kernel.Driver.run`). Neither stops `call_commit` (`store.PgStore.call_commit`, fenced with `cancel=False`), so neither keeps a call that returns from being recorded and charged. `outbox_done` is exempt from the cancel check too, so an applied write is recorded `done`. Every other fenced write raises `Cancelled` on a cancelled run (`store.PgStore._fenced`). The TRD's cancellation bullet above checks before every fenced write. Tests: `test_a_cancelled_run_stops_at_the_next_call_boundary`, `test_call_commit_records_and_charges_a_call_that_happened_even_after_a_cancel`, `test_an_applied_effect_is_recorded_done_after_a_cancel_and_after_a_replan`.
+> - **NOTIFY and polling.** One channel, `reconciler`, carries a run id (`store.CHANNEL`); `create_run`, `decide` and `replan` send it in their transaction. Once `LISTEN` runs, the listener wakes every driver with `*` (`store.PgStore.listen`, `kernel.Worker._notified`). A driver wakes on a NOTIFY for its run or when one of its step tasks ends (`kernel.Driver.run`). The worker loop lists running runs, and claims any it can lock and does not yet drive, at least every 0.2 s (`kernel.Worker.run`, `poll_s`). Each gate task waits for a NOTIFY for its run (`kernel.Driver.poke`) or its own `deadline_at`, re-reading its row and the database clock at least every 5 s (`kernel.GATE_RECHECK_S`, `kernel.Driver.wait_until`); nothing notifies a clock change. The TRD's gates bullet above waits under `NOTIFY gates`, and [Events](#events) lists a `gates` channel and covers a lost NOTIFY with a 5 s safety poll. Test: `test_a_database_clock_jump_without_a_notify_still_ends_the_gate_wait`.
+> - **Journal key.** A journal row is keyed by the call key plus `call_digest`, the sha256 of the canonical JSON of the step's input digests and the call spec (`kernel.call_digest`; primary key `(call_key, input_digest)` in `store.DDL`). A replan that changes a call or its upstream inputs therefore issues a new call, and a call whose key and digest match an `ok` row returns the recorded response (`store.PgStore.call_begin`). Offline replay reads the journal by the same pair (`adapter.ReconcilerAdapter.replay_offline`). The bake-off call key is `<run>:<step>:<seq>`, with no attempt number (`harness/fakes.py`, `call_key`). ADR-0001 item 4 looks a call up by "`call_key` + input digest"; the TRD's `core.journal` ([Database schema](#database-schema)) is keyed by `call_key` alone, which [Plan IR](#plan-ir) derives as `sha256(step_key ‖ attempt ‖ call_seq)` (whose `step_key` already hashes the step's input sha256s). Test: `test_journal_digest_covers_inputs_and_the_call_spec`.
+> - **Gate decisions.** A decision counts only if it was recorded at or before `deadline_at` on the database clock (`store.PgStore._gate`). `decide` locks the gate row and raises on a gate that is no longer waiting or is past its deadline; the decision's time is the clock reading that check used (`store.PgStore.decide`). `gate_resolve` takes the same lock and applies a timely owner decision even if it committed after the driver's last read (`store.PgStore.gate_resolve`). A rejected gate blocks its branch; once nothing else can start or is running, the run ends `cancelled`, or `failed` if a step failed (`kernel.schedule`). The TRD does not say whether a decision after the deadline counts ([Gates and questions](#gates-and-questions)), and [Scheduling](#scheduling) does not say how a run ends when a rejected gate blocks a branch. Tests: `test_a_decision_after_the_deadline_is_refused_and_the_default_applies`, `test_a_timely_decision_committed_after_the_drivers_last_read_still_wins`, `test_schedule_terminal_statuses`.
+> - **Drive spans.** When a claim bumps `driver_epoch`, the claimant ends the superseded epoch's drive span (`kernel.Worker._claim` calls `close_drives(previous, run_id=…)`), and the recorder never extends an ended span (`harness/recorder.py`, `PgRecorder.drive` and `close_drives`). One run's spans therefore never overlap, even while the fenced predecessor is still alive. c6's overlap check then rests on the claim itself; its lease-kill legs also require no writes by the cut worker after the cut, and re-issued calls that are exactly those flagged `call.reissued_uncommitted` (`criteria._lease_kill`). The TRD's bullet above (`worker@host:pid:epoch`) says only how a span is identified. Test: `test_a_takeover_ends_the_predecessors_drive_span_so_spans_never_overlap`.
+> - **Outbox.** `outbox_claim` creates the row under its effect key if absent and moves it `pending → in_flight`, in one fenced transaction; the same attempt then applies the write and marks the row `done` (`store.PgStore.outbox_claim` and `outbox_done`, `kernel.Driver._effect`). The row has no lease (`store.DDL`): an `in_flight` row that a later `outbox_claim` finds (the same attempt re-driven under a new epoch, or the step's next revision after a replan) becomes `unknown` at once and emits `outbox.unknown`; the step fails, and the row is never retried. The bake-off's write is a harness `effects` row (`harness/recorder.py`, `effect`), so there is no target to reconcile against. [Journal, replay, fork](#journal-replay-fork) gives `in_flight` a lease, makes it `unknown` only once the lease expires, and reconciles `unknown` by `dedupe_key` against the target or puts it to the owner. Test: `test_an_interrupted_in_flight_effect_becomes_unknown_and_is_never_retried`.
+> - **Claim before `LISTEN` (a defect, found 2026-11-03 after the merge).** `kernel.Worker.run` claims a run before its `LISTEN` is up, and the listener's late `*` wake (`store.PgStore.listen`) can then wake a deposed driver after a takeover. That driver records only a fence at `load` and cancels its call, so the write fence at `call_commit` is never exercised. The prototype's fix (claim only once `LISTEN` is up) lands after the confirming run. M2-4's contract: the worker loop establishes its `LISTEN` before it claims and re-reads state after the claim, and a test wakes a deposed driver after a takeover and requires its fence at `call_commit`. M1's substrate has no worker loop (M1 §9.4, §13), and its §9.5 case 8 already fences a driver whose call is in flight at commit.
+> - **From M2a's contract (§15).** M2-4's `start_step` refuses a run that is draining, or not `planning` or `running`, by raising `RunNotStartable` (an amendment to M1 §9.4). `cancel_step` must work from the pump's process. The worker loop takes resumed `created` runs (after `/continue`) through its normal path.
+
+**LangGraph prototype** (bake-off only, `prototypes/bakeoff/proto_langgraph/`): a fixed graph `schedule → Send(execute_step) → schedule`, with gates as data, `AsyncPostgresSaver`, `durability="sync"`, and a recursion limit set per plan. It was deleted on 2026-11-05 once `proto_reconciler` passed the confirming re-run (ADR-0001, Follow-up 6); its result stays in `results/langgraph.json`.
 
 ## Step runtime
 
-`src/ds_agents/engine/runtime.py`. One step attempt equals one call to `run_step(ctx)` inside `step_workflow`.
+`src/ds_agents/engine/runtime.py`. One step attempt equals one call to `run_step(ctx)` inside that attempt's asyncio task (ADR-0001, item 3).
 
-**Tool protocol (v1): JSON actions.** The ported drivers expose text and JSON completions but no native tool calling. Every turn is therefore one `ds_agents.llm.acomplete(role, …, expect_json=True, validate=parse_action, run_id, step_id, data_policy, observer)`. Native tool use (Anthropic `tools` + `strict`, OpenAI `tools`) is an M9 driver extension behind a provider capability flag, and needs an ADR.
+**Tool protocol (v1.1): two carriages of one `TurnAction` (ADR-0014).** Every turn is one `ds_agents.llm.acomplete(role, …, expect_json=True, validate=parse_action, run_id, step_id, data_policy, observer)`.
+
+- **The carriage is pinned per run.** `ResolvedBinding.carriage` in the run's engines snapshot is `json` (the default) or `native`. `resolve_snapshot` sets `native` for a turn role (`specialist.reason`, `code.write`, `code.repair`) whose whole engine chain is on providers with `native_tools: true`. Only `kind: anthropic` may set the flag; the repository sets it on `anthropic`. A turn role with a mixed chain is an `EngineConfigError`. Snapshots without the field read as `json`, so runs and plans pinned earlier keep their bodies and digests.
+- **`json` (every provider):** the reply is one JSON object, `act` or `submit`; the system message ends with `PROTOCOL_TEXT`. The request body is unchanged.
+- **`native` (Anthropic):**
+  - **System text:** the system message keeps the `# Tools` catalogue and ends with `NATIVE_PROTOCOL_TEXT`.
+  - **Tool definitions:** the turn passes `tools=tool_defs(step)`, one tool per implemented grant (sorted by name; `.` written as `-`) plus a `submit` tool whose input is `Submit` without `type`. The definitions go into the journaled request body as `"tools"`, so the request digest covers them. The turn sends no `tool_choice` (`auto`; forced choice is a 400 on Sonnet/Opus 5.5) and no `strict`.
+  - **Reading the reply:** the facade turns the reply's `tool_use` blocks into the canonical text `{"tool_calls": [{"name", "input"}…]}` for `parse_action`. One `submit` alone becomes a `Submit`. One to four other calls become an `Act` with ids `c1…cN`. A JSON-text reply still parses, and `<invoke>` text is never repaired.
+  - **Returning results:** results go back as one user message of `tool_result` blocks, each carrying its `tool_use_id` (from the journaled reply), in call order, with `is_error` when the status is not `ok`. A failing native submit gets its report as an error `tool_result`.
+  - **Refusal:** the facade refuses `tools` on any engine whose provider is not `kind: anthropic`, as a recorded, failed attempt.
+- **Still M9:** OpenAI native tools and `strict` (it needs strict-ready schemas).
 
 ```python
 class Call(Frozen):
@@ -867,7 +910,7 @@ Action = Annotated[Act | Submit, Field(discriminator="type")]
 4. **Submit.** Register outputs as artifacts (hashing). Run the deterministic checks, then the critic rubric if configured. On failure, append the check report and continue the same conversation (at most 2 fix rounds), then apply the retry policy (a fresh context when `fresh_context`).
 5. **Stop** on budget exhaustion (tool calls, tokens, USD, wall time) or drain; then `on_exhausted` applies.
 
-**Append-only history.** No earlier message is ever edited or deleted. Claude 5.5-generation models reject edited history that carries thinking blocks on accounts created on or after 2026-08-31. Assistant content blocks are appended exactly as returned (M3 adds raw-block pass-through to the Anthropic driver). When a conversation reaches the step's context budget (default 120k tokens), the runtime closes it and opens a **continuation** conversation, seeded with a deterministic progress digest built from the journal: outputs so far, check status, last errors.
+**Append-only history.** No earlier message is ever edited or deleted. Claude 5.5-generation models reject edited history that carries thinking blocks on accounts created on or after 2026-08-31. Assistant content blocks are appended exactly as returned (M3 adds raw-block pass-through to the Anthropic driver). In native carriage the tool list is identical on every turn, because the thinking prefix check covers `tools`. A `tool_use` reply is answered by the very next user message, whose `tool_result` blocks hold the same digested `<result>` text that a JSON-carriage turn receives. A turn whose `thinking` or `tool_use` block was altered by the scrubber is not appended (`turn_not_replayable`). When a conversation reaches the step's context budget (default 120k tokens), the runtime closes it and opens a **continuation** conversation, seeded with a deterministic progress digest built from the journal: outputs so far, check status, last errors.
 
 **Data hygiene.** Every artifact preview, tool result and fetched text passes the [Data policy](#data-policy) filter before entering a prompt. Fetched text is wrapped as data:
 
@@ -1073,7 +1116,7 @@ Additional rules:
 
 ## Budgets
 
-The ledger kinds are those of `ds_agents.engines.ledger.RunLedger`, now backed by `core.ledger` through `PgLedger` (the same `take` / `count` / `add_usd` interface, persisted):
+The ledger kinds are those of `ds_agents.engines.ledger.RunLedger`, now backed by `core.ledger` through `PgLedger` (`reserve` / `commit` / `release` / `release_calls` / `take`, all async on the caller's connection):
 
 | Kind | Unit | Default caps T0 / T1 / T2 / T3-phase |
 |---|---|---|
@@ -1101,6 +1144,8 @@ Account-level caps: `budget.daily_usd` (default 10) and `budget.monthly_usd` (de
 4. Commit the actual cost from the `CallRecord` (`usd`, usage incl. cache tokens), then a `release` row for the remainder.
 
 A refusal raises `BudgetExceeded`, and the step's `on_exhausted` applies. At 80% of any cap, a `budget.warning_80` event and a chat notice. `QuotaExhausted` from the facade (every engine 429) moves the run to `paused_quota`, which resumes by schedule or by `/continue`; hollow output is never shipped. Prices come from `ds_agents_engines.json` `pricing` (dated `as_of`); a call record whose price is unknown commits a USD estimate flagged `estimated`.
+
+Frozen in `docs/contracts/M1.md` §7: the kind registry (`budget/kinds.d/*.json` and `core.ledger_kinds`, with `egress_bytes` in decimal bytes), ledger rows per issue of a call, UTC days and months for the account caps, the tier-default fallback for a run cap missing from `core.runs.budget`, and the release of open reservations when an attempt ends (M1-D13, M1-D21, M1-D23, M1-D29).
 
 ## Engines
 
@@ -1144,6 +1189,8 @@ The event row schema is in [Database schema](#database-schema). An event is appe
 | `security.injection_suspect` | `{source, sha256, span}` |
 | `service.degraded` · `service.recovered` | `{service, reason}` |
 | `hook.fired` · `hook.paused` | `{hook_id, trigger, recipe, run_id?, reason?}` (M9, [`RECIPE_BOOK.md`](RECIPE_BOOK.md) §4) |
+
+The registry also holds ADR-0001's `run.fenced`, `call.reissued_uncommitted` and `step.queued`. Kinds live in `events/kinds.d/*.json` and `core.event_kinds`, one file per piece (M1-D13). The Python `append_event` wrapper, `follow`, the JSONL mirror and the data of the kinds M1 emits are frozen in `docs/contracts/M1.md` §8 (M1-D13, M1-D24).
 
 **NOTIFY channels:**
 
@@ -1215,7 +1262,7 @@ LLM calls are budgeted, not gated.
 
 - **Telegram:** updates from any user other than `DSA_TELEGRAM_ALLOWED_USER_ID` are dropped and logged by id only. Group or channel membership is left immediately (`my_chat_member`).
 - **Mini App:** `Authorization: tma <initData>` is checked by ARGUS's recipe: HMAC with key = HMAC_SHA256("WebAppData", bot_token), pre-derived as `DSA_INITDATA_KEY`, so the `api` never holds the bot token; max age 3600 s; single user. `POST /api/session` exchanges it for an opaque 12 h token (stored hashed in `core.sessions`, revocable by `/logout`), sent as `Authorization: Bearer`.
-- **CSP:** `default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org`. No inline script and no `unsafe-eval`.
+- **CSP:** `default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org`. No inline script and no `unsafe-eval`. Every response also carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and `Cache-Control: no-cache` unless its handler sets one, so a WebView never runs a stale `app.js` after an update (ARGUS `webapp/server.py`).
 
 **Secrets matrix.** Each container receives only its own variables. `dsa secrets split` writes `.env.orchestrator` from `.env`; the other services use explicit `environment:` interpolation.
 
@@ -1243,8 +1290,8 @@ Logs and journal bodies are redacted by the facade's `_redact` plus a global scr
 
 The `api` service is aiohttp on `:8790`. It serves `/`, `/static/*` (the ported ARGUS console) and `/api/*`. Routes match [`MINIAPP_APP_FLOW.md` §6](MINIAPP_APP_FLOW.md):
 
-- **Auth:** every `/api/*` route except `POST /api/session` requires a session or `tma` auth.
-- **Writes:** writes never mutate state directly. They insert a `commands` row with `dedupe_key` = the client request id, then return `202 {command_id}` (or `409 conflict` / `400`).
+- **Auth:** `POST /api/session` takes `tma` auth; every other `/api/*` route takes only the `Bearer` session, the stream and the polling fallback included. `initData` expires after 3,600 s and a Telegram Desktop console stays open longer (ADR-0005 Desktop), so a client that kept `tma` would fail its first reconnect after an hour (`docs/notes/DECISIONS.md` L-25).
+- **Writes:** writes never mutate state directly. They insert a `commands` row with `dedupe_key` = `api:<client request id>` (the `tg:` and `cb:` prefixes belong to the gateway, M2a §4.1), then return `202 {command_id}` (or `409 conflict` / `400`).
 - **Errors:** `{error: {code, message}}` with codes `expired, missing_field, hash_mismatch, wrong_user, not_found, conflict, busy, budget, policy, bad_request, internal, network`.
 
 | Route | Returns / does |
@@ -1294,7 +1341,7 @@ The `api` service is aiohttp on `:8790`. It serves `/`, `/static/*` (the ported 
   - **Question cards:** options plus "Use default (…)".
   - **Result card:** a summary of at most one screen, files as documents (≤ 50 MB), figures as a media group (≤ 10).
   - **Problem card:** sent on failure, quota pause or a health change.
-- **Callback queries** become commands with `dedupe_key = callback_query.id`, and are answered within 10 s.
+- **Callback queries** from the owner become commands with `dedupe_key = cb:<callback_query.id>` (messages and slash commands: `tg:<chat_id>:<message_id>`; both prefixes belong to the gateway, M2a §4.1), and are answered within 10 s; dropped callbacks (strangers) are never answered.
 - **Messages over 4,096 characters** are never sent; they become a console link.
 - **The outbox consumer** sends `tg.*` rows. On `RetryAfter`, the row is deferred and other chats are not blocked.
 - **The menu button** is set at start to the stable tunnel URL.
@@ -1332,11 +1379,13 @@ The progress card, gate keyboards, Markdown fallback and attach-on-action are po
 
 | Stage | Where | What changes |
 |---|---|---|
-| 1 | Owner's PC | Compose as above; Docker data under `A:\DS_Agents\runtime`; boot per ADR-0002 (Docker Desktop + auto sign-in, or a systemd WSL2 distro started by a scheduled task); nightly `backup` job (`pg_dump -Fc` + CAS manifest, 14 kept); restore drill in M10 |
+| 1 | Owner's PC | Compose as above; Docker's disk image on the NVMe `G:` (ADR-0009); everything else under `A:\DS_Agents`; boot per ADR-0002 (Docker Desktop + auto sign-in, or a systemd WSL2 distro started by a scheduled task); nightly `backup` job (`pg_dump -Fc` + CAS manifest, 14 kept); restore drill in M10 |
 | 2 | Hybrid | `postgres`, `gateway`, `api` and `cloudflared` on a small VPS; `orchestrator`, `sandboxd` and kernels on the PC, reaching Postgres over Tailscale. Runs queue while the PC sleeps; published artifacts move to S3-compatible storage (`S3Store`); the webhook option becomes available |
 | 3 | AWS | EKS (orchestrator; kernel pods on a gVisor or Kata node pool via RuntimeClass) or ECS for the stateless services; RDS Postgres 17; S3 for the CAS; Secrets Manager; ALB; Noetrix read replicas per `NOETRIX_INTEGRATION.md` §7 |
 
-Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_period 120 s`), and DBOS recovery resumes work on restart.
+Dev/test host, not a stage (ADR-0012, accepted 2026-11-10): the owner's MacBook (arm64) runs hermetic suites, the S2 kernel/posix container and arm64 image builds from a named sha, driven over SSH by the PC, with code moving only by git (a bare repo on the Mac). It never serves production or fails over, starts no sandboxd and no kernels (a declared no-kernels mode, until M10-5a's Linux-engine host gate in an arm64 VM), holds owner project data only under ADR-0012 §5 (the owner allows `local_only` data in the DSA work root), no production token and no copy of the PC's `.env`, and never uses the Mac's own (outdated) Noetrix or ARGUS, and its results are advisory: the PC's x86_64 runs stay the run of record.
+
+Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_period 120 s`), and on restart a worker takes the run lease and re-drives from rows; completed calls come back from the journal (ADR-0001, item 7).
 
 ## CLI
 
@@ -1352,14 +1401,14 @@ Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_peri
 | `dsa bench run <suite>` | the evaluation harness (`EVALUATION.md`) |
 | `dsa images build <name>` | build and lock a kernel image |
 | `dsa secrets split` · `dsa secrets derive-initdata-key` | generate per-service environment files and the derived initData key |
-| `dsa doctor` | check Docker, WSL memory, volumes, tunnel, Noetrix, ARGUS, providers, clock |
+| `dsa doctor` | check Docker, WSL memory, volumes, tunnel, Noetrix, ARGUS, providers, clock. M0 stub in `src/ds_agents/cli.py` checks python, home, engines, docker (server >= 26), postgres (TCP); `--json`, `--only`; exit 0/1/2 |
 
 ## NFR traceability
 
 | NFR (PRD §7) | Mechanism | Test or live check |
 |---|---|---|
 | NFR-1 latency (T0 ≤ 30 s p90, T1 ≤ 5 min p90) | interactive queue lane; T1 skips the planner | `bench quick-qa` / `single-step` latency report; live T0 in Telegram (M2), T1 (M4) |
-| NFR-2 no lost work, at-most-once | DBOS steps or journal; outbox `in_flight → unknown`; `step_one_live` index | bake-off tests 2–6; `tests/engine/test_crash_points.py` (kill -9 at every journal boundary); sleep test (M2) |
+| NFR-2 no lost work, at-most-once | journal `issued`/`ok` rows (reconciler, ADR-0001); outbox `in_flight → unknown`; `step_one_live` index | bake-off tests 2–6; `tests/engine/test_crash_points.py` (kill -9 at every journal boundary); sleep test (M2) |
 | NFR-3 cost caps | `PgLedger` reservations, daily/monthly caps, 80% alerts | `tests/budget/test_reservation.py` (concurrent reservations never exceed caps); bench cost gate |
 | NFR-4 security | levels, gates, sandbox hardening, initData/session, CSP | `tests/security/` red-team suite (escape, egress, injection → side effect); auditor review per infra WP |
 | NFR-5 privacy | facade refusal under `local_only`; egress filter; V015/V016 | `tests/policy/test_local_only.py` (no cloud driver call); PII masking golden |
@@ -1375,10 +1424,10 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 | Component | Pin | Evidence |
 |---|---|---|
 | Python | 3.12 (`>=3.12,<3.13`) | `pyproject.toml` |
-| PostgreSQL + pgvector | `pgvector/pgvector:0.8.7-pg17` (digest at M0) | Docker Hub tag list, updated 2026-10-31 |
-| DBOS Transact | `dbos>=3.4,<4` | PyPI 3.4.0, MIT, Python ≥ 3.10; needs `psycopg[binary]>=3.1`, `sqlalchemy[asyncio]>=2.0.43` |
+| PostgreSQL + pgvector | `pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8` | Docker Hub tag list, updated 2026-10-31 |
+| DBOS Transact (bake-off and plan B only, ADR-0001) | `dbos>=3.4,<4` | PyPI 3.4.0, MIT, Python ≥ 3.10; needs `psycopg[binary]>=3.1`, `sqlalchemy[asyncio]>=2.0.43` |
 | psycopg | `psycopg[binary,pool]>=3.2,<4` | `langgraph-checkpoint-postgres` 3.2.0 requires ≥ 3.2; DBOS ≥ 3.1 |
-| python-telegram-bot | `python-telegram-bot[ext]>=22.8,<23` | PyPI 22.8 (Bot API 10.0); Telegram Bot API 10.3 (2026-08-24) |
+| python-telegram-bot | `python-telegram-bot>=22.8,<23`, core only, no extras (M2a-D1) | PyPI 22.8 (Bot API 10.0); Telegram Bot API 10.3 (2026-08-24) |
 | aiohttp | `>=3.14,<4` | ARGUS v4 Appendix B (3.14.5, checked 2026-10-18) |
 | anthropic / openai / httpx / pydantic | `>=1,<2` / `>=2.44,<3` / `>=0.27,<0.29` / `>=2.7` | `pyproject.toml` (the engines port; 65 tests green) |
 | LangGraph (bake-off prototype only) | `langgraph>=1.2.19,<2`, `langgraph-checkpoint-postgres>=3.2,<4` | PyPI 1.2.19 / 3.2.0 (2026-10-14) |
@@ -1387,12 +1436,13 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 
 These are decided by measurement (CONSENSUS §6), not by this document:
 
-- ADR-0001: run substrate (bake-off).
-- ADR-0002: boot mode.
-- ADR-0003: artifact primary copies.
-- ADR-0004: reaching native Noetrix, ARGUS and FreeLLMAPI from containers.
-- ADR-0005: SSE through the tunnel in mobile WebViews.
-- ADR-0006: WSL2 memory budget.
+- ADR-0001 (owner-accepted 2026-11-02): `decide() = undecided` (DBOS fails c6, LangGraph fails c1 and c2); the in-house reconciler is plan A, DBOS with owner-addressed queues plan B. Accepted in full only after `prototypes/bakeoff/results/reconciler.json` passes 1-9 and 11 (plus the lease-kill c6 scenario) at time_scale 1.0; the owner has signed off.
+- ADR-0002 (deferred by the owner 2026-11-03): boot mode. Open: the two reboot measurements are not done; the owner decided not to reboot during the build.
+- ADR-0003 (accepted 2026-11-02): artifact primary copies. CAS on an ext4 named volume (contract-size run, 3 repetitions: 6.9x blobs, 6.2x small files vs NTFS); NTFS for the published workspace and exports, not CAS primary copies. Open: blob backup of `dsa_cas`.
+- ADR-0004 (accepted 2026-11-02): host services from containers. `host.docker.internal` works for Noetrix (with `host.docker.internal` in its `security.allowed_hosts`), ARGUS and FreeLLMAPI. `volume-subpath` works.
+- ADR-0005 (proposed): SSE through the tunnel. Android run passed rules 1-3 on 2026-11-03. Open: the iOS and Desktop runs.
+- ADR-0006 (proposed): WSL2 memory budget. Idle, postgres and noetrix are measured once each, across two sessions (963c423, 7f60852). Open: same-session repeats, the kernel-load reading, and the Noetrix reserve `R` (the owner picks it).
 - ADR-0007 (proposed): language policy. Python/R/Rmd/Jupyter for the DS crew; Rust only where it has no negative trade-off (candidates: a Tauri desktop shell, `sandboxd`, profiled hot paths). From M1, every frozen contract also ships a JSON Schema and golden JSON fixtures, so a component can be reimplemented without changing its callers.
+- ADR-0012 (accepted 2026-11-10): the MacBook as a dev and test host (arm64), never production; 30 GiB DSA allocation. Open: the owner's decisions 4–11 and phase 0 (runbook, bare repo, first hermetic run).
 - M8: Monte Carlo vs plain critical path for ETA.
-- M0 facts this TRD depends on, to verify then: Docker Engine ≥ 26 for `volume-subpath` (else per-project volumes); exact DBOS signatures (`SetWorkflowID`, `Queue`, `recv`, `send`, `cancel_workflow`).
+- M0 facts this TRD depends on: Docker Engine ≥ 26 for `volume-subpath`: verified (29.9.2); DBOS signatures (`SetWorkflowID`, queue registration, `recv`, `send`, `cancel_workflow`): exercised by the M0 prototype within the pinned range (Pinned versions), and relevant only if plan B is invoked (ADR-0001).

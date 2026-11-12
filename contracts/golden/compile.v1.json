@@ -1,0 +1,460 @@
+{
+  "source": "docs/contracts/M3a.md sections 4 and 9. Each case is a request over the content root tests/fixtures/cookbooks/compile, compiled with the shipped policy defaults, the real tier caps (load_tier_caps over load_ledger_kinds) and the `standing` fields. `request` holds the case's own fields (a PlannerSelection, run inputs as {name, kind, sha256} with the alias derived as art://<project>/<run_id>/_run/<name>, owner answers); `expect` holds the status and, by status, the plan digest and step ids, the questions as [cookbook, param], or the violation codes. The digests were produced by this compiler and are a regression pin, not an independent computation; `dsa plan compile` over the same request must print the same digest.",
+  "standing": {
+    "run_id": "run_00000000000000000000000000",
+    "project": "demo-project",
+    "goal": "find out",
+    "data_policy": "cloud_ok",
+    "images": {
+      "ds-py": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "engines_snapshot": "tests/fixtures/cookbooks/compile/engines_snapshot.json",
+    "gate_policy": {
+      "auto_approve_max_usd": 0
+    },
+    "provider_locality": {
+      "lm": "local"
+    }
+  },
+  "cases": [
+    {
+      "name": "ab_analyze_t2",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "stats.ab_test",
+              "params": {
+                "mode": "analyze",
+                "metric": "converted",
+                "control_arm": "control"
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "kind": "dataset.tabular",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "expect": {
+        "status": "compiled",
+        "digest": "15396bec0e39c1e412f816eb25db40f8e2b7434ad7d6dbee5253396bd20e49cf",
+        "steps": [
+          "stats.ab_test.profile",
+          "stats.ab_test.srm",
+          "stats.ab_test.select",
+          "stats.ab_test.analyze",
+          "stats.ab_test.memo",
+          "critic.grounding"
+        ]
+      }
+    },
+    {
+      "name": "ab_analyze_with_answers",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "stats.ab_test",
+              "params": {
+                "mode": "analyze",
+                "metric": "converted",
+                "control_arm": null
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "kind": "dataset.tabular",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "answers": {
+          "stats.ab_test": {
+            "control_arm": "control"
+          }
+        }
+      },
+      "expect": {
+        "status": "compiled",
+        "digest": "15396bec0e39c1e412f816eb25db40f8e2b7434ad7d6dbee5253396bd20e49cf",
+        "steps": [
+          "stats.ab_test.profile",
+          "stats.ab_test.srm",
+          "stats.ab_test.select",
+          "stats.ab_test.analyze",
+          "stats.ab_test.memo",
+          "critic.grounding"
+        ]
+      }
+    },
+    {
+      "name": "ab_analyze_alpha_0_15",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "stats.ab_test",
+              "params": {
+                "mode": "analyze",
+                "metric": "converted",
+                "control_arm": "control",
+                "alpha": 0.15
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "kind": "dataset.tabular",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "expect": {
+        "status": "compiled",
+        "digest": "471e0a0bc3e62b020217241e54423a1392f6f203bb5cbeadf0ce03965a7de3bb",
+        "steps": [
+          "stats.ab_test.profile",
+          "stats.ab_test.srm",
+          "stats.ab_test.select",
+          "stats.ab_test.analyze",
+          "stats.ab_test.memo",
+          "critic.grounding"
+        ]
+      }
+    },
+    {
+      "name": "ab_design_t2",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "stats.ab_test",
+              "params": {
+                "mode": "design"
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": []
+      },
+      "expect": {
+        "status": "compiled",
+        "digest": "c287150a0bd7847e2d4f67876314ae049c4e37abf71ca80f5912857678d00ab3",
+        "steps": [
+          "stats.ab_test.design",
+          "stats.ab_test.memo",
+          "critic.grounding"
+        ]
+      }
+    },
+    {
+      "name": "db_t1",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T1",
+          "cookbooks": [
+            {
+              "id": "db.select_engine",
+              "params": {
+                "rows": 500000
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": []
+      },
+      "expect": {
+        "status": "compiled",
+        "digest": "3cd69d04645fe9ea28bccd49a1395a3094409dc4b7d48789a843199e52a98745",
+        "steps": [
+          "db.select_engine.select",
+          "db.select_engine.adr"
+        ]
+      }
+    },
+    {
+      "name": "db_t1_tie",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T1",
+          "cookbooks": [
+            {
+              "id": "db.select_engine",
+              "params": {
+                "rows": 500000,
+                "latency": "high"
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": []
+      },
+      "expect": {
+        "status": "compiled",
+        "digest": "0e1541cfb197eb65a1bdb1505b862e8216329d788098b7594655e48597755749",
+        "steps": [
+          "db.select_engine.select",
+          "db.select_engine.adr"
+        ]
+      }
+    },
+    {
+      "name": "ml_then_ts",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "ml.tabular_classification",
+              "params": {
+                "target": "y"
+              }
+            },
+            {
+              "id": "ts.forecast_univariate",
+              "params": {}
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "kind": "dataset.tabular",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "expect": {
+        "status": "compiled",
+        "digest": "1ed0695d572d2cacbfcd745bff29f26abb2ed3f35a4fbf3e703aa42c116b108a",
+        "steps": [
+          "ml.tabular_classification.profile",
+          "ml.tabular_classification.split",
+          "ml.tabular_classification.baseline",
+          "ml.tabular_classification.tune",
+          "ml.tabular_classification.fit",
+          "ml.tabular_classification.evaluate",
+          "ml.tabular_classification.report",
+          "ts.forecast_univariate.profile",
+          "ts.forecast_univariate.diagnostics",
+          "ts.forecast_univariate.backtest",
+          "ts.forecast_univariate.pick",
+          "ts.forecast_univariate.seasonal_fit",
+          "ts.forecast_univariate.forecast",
+          "ts.forecast_univariate.report",
+          "critic.grounding"
+        ]
+      }
+    },
+    {
+      "name": "ab_needs_control_arm",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "stats.ab_test",
+              "params": {
+                "mode": "analyze",
+                "metric": "converted"
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "kind": "dataset.tabular",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "expect": {
+        "status": "needs_answers",
+        "questions": [
+          [
+            "stats.ab_test",
+            "control_arm"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "db_needs_rows",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T1",
+          "cookbooks": [
+            {
+              "id": "db.select_engine",
+              "params": {}
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": []
+      },
+      "expect": {
+        "status": "needs_answers",
+        "questions": [
+          [
+            "db.select_engine",
+            "rows"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ab_unbound_events_c005",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "stats.ab_test",
+              "params": {
+                "mode": "analyze",
+                "metric": "converted",
+                "control_arm": "c"
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": []
+      },
+      "expect": {
+        "status": "invalid",
+        "codes": [
+          "C005"
+        ]
+      }
+    },
+    {
+      "name": "ab_wrong_kind_v004",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T2",
+          "cookbooks": [
+            {
+              "id": "stats.ab_test",
+              "params": {
+                "mode": "analyze",
+                "metric": "converted",
+                "control_arm": "c"
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": [
+          {
+            "name": "events",
+            "kind": "report.md",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "expect": {
+        "status": "invalid",
+        "codes": [
+          "V004"
+        ]
+      }
+    },
+    {
+      "name": "ts_at_t1_c002",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T1",
+          "cookbooks": [
+            {
+              "id": "ts.forecast_univariate",
+              "params": {}
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": []
+      },
+      "expect": {
+        "status": "invalid",
+        "codes": [
+          "C002"
+        ]
+      }
+    },
+    {
+      "name": "db_unknown_param_c003",
+      "request": {
+        "selection": {
+          "schema_v": 1,
+          "tier": "T1",
+          "cookbooks": [
+            {
+              "id": "db.select_engine",
+              "params": {
+                "rows": 1,
+                "nope": 1
+              }
+            }
+          ],
+          "free_steps": [],
+          "rationale": ""
+        },
+        "inputs": []
+      },
+      "expect": {
+        "status": "invalid",
+        "codes": [
+          "C003"
+        ]
+      }
+    }
+  ]
+}

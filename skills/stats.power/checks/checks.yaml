@@ -1,0 +1,7 @@
+# Check registry of the stats.power pack (COOKBOOKS.md §6.3).
+stat.power_reported:
+  entry: power:power_reported
+  binds: {result: "$artifact.result", alpha: "$args.alpha"}      # the executor's result.json, whole; alpha: $params.alpha
+  on_fail_default: warn
+  blocking_default: false
+  citation: "Hoenig & Heisey 2001 Am Stat 55:19; Goodman & Berlin 1994"

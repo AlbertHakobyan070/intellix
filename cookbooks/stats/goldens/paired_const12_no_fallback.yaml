@@ -1,0 +1,17 @@
+# Constant paired differences (B = A + 1): the paired t is non-finite, which only ever means constant differences, so the outcome is no test
+# (constant_sample). The row has no fallback: a Wilcoxon p on constant differences (p = 0.00049) is refused by method_matches_choice.
+golden: stats.hypothesis_test/paired_const12_no_fallback
+cookbook: stats.hypothesis_test
+version_min: 1.2.0
+mode: hermetic
+params: {paired: true, layout: wide, outcome_type: continuous, value_columns: [A, B], outcome_name: response}
+inputs:
+  data: {path: tests/fixtures/stats/paired_const12.csv}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+  method_choices: {select: {rule_id: cont2_paired, "out.test": paired_t, "out.fallback": none}}
+  checks: {stat.method_matches_choice: pass}
+  deliverables: [report]
+budget_max: {usd: 0.25, wall_s: 300}

@@ -1,0 +1,62 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Host"
+    },
+    "kernel_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Kernel Id"
+    },
+    "mem": {
+      "minimum": 0,
+      "title": "Mem",
+      "type": "integer"
+    },
+    "profile": {
+      "enum": [
+        "small",
+        "medium",
+        "large",
+        "gpu"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
+    "reason": {
+      "enum": [
+        "sandbox_budget",
+        "host_commit",
+        "host_unknown",
+        "gpu",
+        "project_busy"
+      ],
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kernel_id",
+    "profile",
+    "mem",
+    "reason"
+  ],
+  "title": "SandboxQueued",
+  "type": "object"
+}

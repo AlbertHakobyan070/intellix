@@ -11,8 +11,15 @@ Rules (from the Claude API reference, cached 2026-10-06):
   rejects sampling parameters on every model, and Opus 5.5 / Sonnet 5.5 /
   Fable 5.1 already do.
 - Thinking is not configured here: Opus 5.5 and Fable 5.1 always think
-  (``{"type": "disabled"}`` is a 400); depth is ``EngineSpec.effort``. Only
-  ``text`` blocks make the reply; thinking blocks are ignored.
+  (``{"type": "disabled"}`` is a 400); depth is ``EngineSpec.effort``.
+- The reply: ``text`` is the joined ``text`` blocks; ``content`` carries every block as API JSON,
+  verbatim and in position, a ``fallback`` block included (contract M3a section 7, M3a-D50); a
+  non-empty ``input_transformations`` goes to ``extra``.
+- On the stream path the driver reads the events too: a delta the SDK accumulator does not merge (a block type
+  it does not know) is named in ``extra["stream_unmerged"]`` as ``{"index", "type"}`` per block, never with its
+  text (M3a-D51).
+- ``tools`` (ADR-0014) is sent as the ``tools`` kwarg only when given; ``tool_choice``, ``thinking`` and ``strict`` are
+  never sent.
 - JSON mode has no schema-free Messages-API switch; JSON roles rely on the
   facade's validate hook and its one "reply with only the JSON" nudge.
 - System messages become the top-level ``system`` string; the first remaining
@@ -42,6 +49,14 @@ _FINISH = {"end_turn": "stop", "stop_sequence": "stop", "max_tokens": "length",
            "model_context_window_exceeded": "length", "tool_use": "tool_use", "pause_turn": "pause"}
 _KEPT_PREFIXES = ("anthropic-ratelimit-",)
 _KEPT_HEADERS = frozenset({"retry-after", "request-id"})
+# (block type, delta type) pairs the SDK 1.17.0 stream accumulators merge into the snapshot; any other delta is
+# dropped (M3a-D51). Plain: anthropic/lib/streaming/_messages.py:498-528 (isinstance TRACKS_TOOL_INPUT, line 458,
+# is tool_use + server_tool_use). Beta: _beta_messages.py:523-561 (TRACKS_TOOL_INPUT, line 473, adds mcp_tool_use;
+# compaction_delta is beta only). A test feeds every pair through the real accumulators.
+_MERGED_PLAIN = frozenset({("text", "text_delta"), ("text", "citations_delta"),
+                           ("tool_use", "input_json_delta"), ("server_tool_use", "input_json_delta"),
+                           ("thinking", "thinking_delta"), ("thinking", "signature_delta")})
+_MERGED_BETA = _MERGED_PLAIN | {("mcp_tool_use", "input_json_delta"), ("compaction", "compaction_delta")}
 
 
 def split_system(provider: ProviderSpec, messages: list[dict]) -> tuple[str, list[dict]]:
@@ -89,7 +104,7 @@ class AnthropicDriver:
         return client
 
     def request(self, engine: EngineSpec, provider: ProviderSpec, messages: list[dict], *,
-                max_tokens: int | None) -> tuple[Any, dict, bool]:
+                max_tokens: int | None, tools: list[dict] | None = None) -> tuple[Any, dict, bool]:
         """The request kwargs, the API namespace's beta list, and whether it streams."""
         system, msgs = split_system(provider, messages)
         budget = max_tokens or engine.max_tokens or provider.default_max_tokens or DEFAULT_MAX_TOKENS
@@ -101,6 +116,8 @@ class AnthropicDriver:
         kwargs: dict[str, Any] = {"model": engine.model, "max_tokens": budget, "messages": msgs}
         if system:
             kwargs["system"] = system
+        if tools:                       # ADR-0014: never tool_choice, thinking or strict
+            kwargs["tools"] = tools
         if output_config:
             kwargs["output_config"] = output_config
         if betas:
@@ -110,26 +127,37 @@ class AnthropicDriver:
         return betas, kwargs, budget > STREAM_ABOVE
 
     def complete(self, engine: EngineSpec, provider: ProviderSpec, messages: list[dict], *,
-                 temperature: float | None, max_tokens: int | None, json_mode: bool) -> DriverResponse:
+                 temperature: float | None, max_tokens: int | None, json_mode: bool,
+                 tools: list[dict] | None = None) -> DriverResponse:
         if not engine.model:
             raise DriverError(f"provider {provider.name}: no model resolved for this engine", kind="config")
-        betas, kwargs, streams = self.request(engine, provider, messages, max_tokens=max_tokens)
+        betas, kwargs, streams = self.request(engine, provider, messages, max_tokens=max_tokens, tools=tools)
         client = self._client(provider)
         api = client.beta.messages if betas else client.messages
         headers: Any = {}
+        unmerged: list[dict] | None = None
         try:
             if streams:
+                merged = _MERGED_BETA if betas else _MERGED_PLAIN
+                marked: set[tuple[int, str]] = set()
                 with api.stream(**kwargs) as stream:
+                    for event in stream:        # MessageStream.__iter__ yields the events (_messages.py:73)
+                        if event.type == "content_block_delta":
+                            btype = stream.current_message_snapshot.content[event.index].type
+                            if (btype, event.delta.type) not in merged:
+                                marked.add((event.index, btype))
                     message = stream.get_final_message()
+                unmerged = [{"index": i, "type": t} for i, t in sorted(marked)]
             else:
                 raw = api.with_raw_response.create(**kwargs)
                 headers = raw.headers
                 message = raw.parse()
         except anthropic.APIError as e:
             raise _sdk_error(provider, e) from e
-        return self._response(provider, engine, message, headers)
+        return self._response(provider, engine, message, headers, unmerged)
 
-    def _response(self, provider: ProviderSpec, engine: EngineSpec, message: Any, headers: Any) -> DriverResponse:
+    def _response(self, provider: ProviderSpec, engine: EngineSpec, message: Any, headers: Any,
+                  unmerged: list[dict] | None = None) -> DriverResponse:
         stop = getattr(message, "stop_reason", None) or ""
         if stop == "refusal":
             details = getattr(message, "stop_details", None)
@@ -137,8 +165,8 @@ class AnthropicDriver:
             raise DriverError(f"provider {provider.name}: {engine.model} declined the request "
                               f"(refusal{f': {category}' if category else ''})", kind="refusal", headers=headers)
         blocks = getattr(message, "content", None)
-        if not isinstance(blocks, list):
-            raise DriverError(f"provider {provider.name}: the response has no content list")
+        if not isinstance(blocks, list) or not all(isinstance(b, anthropic.BaseModel) for b in blocks):
+            raise DriverError(f"provider {provider.name}: the response has no content list of blocks")
         text = "".join(b.text for b in blocks
                        if getattr(b, "type", None) == "text" and isinstance(getattr(b, "text", None), str))
         u = getattr(message, "usage", None)
@@ -148,6 +176,11 @@ class AnthropicDriver:
         extra: dict = {}
         if switches:
             extra["fallback_switches"] = switches
+        transformed = message.to_dict(mode="json", warnings=False).get("input_transformations")
+        if transformed:
+            extra["input_transformations"] = transformed
+        if unmerged:
+            extra["stream_unmerged"] = unmerged
         request_id = (headers.get("request-id") if headers else None) or getattr(message, "_request_id", None)
         if request_id:
             extra["request_id"] = request_id
@@ -164,4 +197,5 @@ class AnthropicDriver:
                         cache_write=getattr(u, "cache_creation_input_tokens", 0) or 0),
             headers=_kept(headers),
             raw=message,
-            extra=extra)
+            extra=extra,
+            content=[b.to_dict(mode="json", warnings=False) for b in blocks])

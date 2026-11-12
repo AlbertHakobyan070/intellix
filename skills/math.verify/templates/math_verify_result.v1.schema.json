@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:math_verify_result.v1",
+  "title": "math_verify_result.v1: the result.json of math.derive_verify",
+  "type": "object",
+  "required": ["method_used", "digits", "seed", "n_points", "sympy_version", "mpmath_version", "n_claims", "n_verified", "n_refuted", "n_unverifiable", "n_inconclusive", "claims"],
+  "properties": {
+    "method_used": {"const": "sympy+mpmath"},
+    "digits": {"const": 50},
+    "seed": {"type": "string"},
+    "n_points": {"type": "integer", "minimum": 1},
+    "sympy_version": {"type": "string"},
+    "mpmath_version": {"type": "string"},
+    "claim_timeout_s": {"type": ["integer", "null"], "description": "per-phase deadline of each claim (cut so that 3 phases per claim fit the cell budget); null when it could not be enforced"},
+    "n_claims": {"type": "integer", "minimum": 1},
+    "n_verified": {"type": "integer", "minimum": 0},
+    "n_refuted": {"type": "integer", "minimum": 0},
+    "n_unverifiable": {"type": "integer", "minimum": 0},
+    "n_inconclusive": {"type": "integer", "minimum": 0},
+    "claims": {
+      "type": "array", "minItems": 1, "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "verdict", "symbolic", "numeric"],
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"type": ["string", "null"]},
+          "verdict": {"enum": ["verified", "refuted", "unverifiable", "inconclusive"]},
+          "reason": {"type": "string"},
+          "symbolic": {
+            "type": "object", "required": ["status", "residual"],
+            "properties": {"status": {"enum": ["proved", "unproved", "discontinuous", "timeout", "not_run"]}, "residual": {"type": ["string", "null"]}}
+          },
+          "numeric": {
+            "type": "object", "required": ["status"],
+            "properties": {
+              "status": {"enum": ["pass", "fail", "domain_violation", "inconclusive", "not_run"]},
+              "digits": {"const": 50},
+              "n_points": {"type": "integer"}, "n_valid": {"type": "integer"}, "n_skipped": {"type": "integer"},
+              "max_discrepancy": {"type": ["number", "null"], "description": "largest relative discrepancy |a-b|/(1+max(|a|,|b|)) over the valid points; for a series, the remainder constant |f-g|/h^n"},
+              "counterexample": {"type": ["object", "null"], "description": "the first valid point where the two sides differ"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

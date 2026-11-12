@@ -77,7 +77,7 @@ def test_grounding_inserts_evidence_after_the_stable_system_prompt():
     client = NoetrixClient("http://noetrix.invalid", transport=transport(
         lambda r: httpx.Response(200, json={"results": [src(1), src(2, "generated")], "retrieval": {}})))
     msgs = [{"role": "system", "content": "role prompt"}, {"role": "user", "content": "explain CLT"}]
-    out, info = ground(msgs, GroundingSpec(provider="nx"), client=client)
+    out, info = ground(msgs, GroundingSpec(provider="nx"), data_policy="cloud_ok", client=client)
     assert [m["role"] for m in out] == ["system", "system", "user"] and out[0]["content"] == "role prompt"
     assert "[E1] Book 1" in out[1]["content"] and "Book 2" not in out[1]["content"]   # generated is never evidence
     assert info["status"] == "ok" and info["ids"] == ["c1"]
@@ -88,10 +88,23 @@ def test_required_grounding_raises_and_optional_degrades():
         raise httpx.ConnectError("refused", request=request)
     client = NoetrixClient("http://noetrix.invalid", transport=transport(handler))
     msgs = [{"role": "user", "content": "q"}]
-    out, info = ground(msgs, GroundingSpec(provider="nx"), client=client)
+    out, info = ground(msgs, GroundingSpec(provider="nx"), data_policy="cloud_ok", client=client)
     assert out == msgs and info["status"] == "unavailable"
     with pytest.raises(GroundingUnavailable):
-        ground(msgs, GroundingSpec(provider="nx", required=True), client=client)
+        ground(msgs, GroundingSpec(provider="nx", required=True), data_policy="cloud_ok", client=client)
+
+
+def test_an_unconfigured_grounding_provider_degrades_when_optional_and_raises_when_required(monkeypatch):
+    from ds_agents.engines import registry
+
+    def missing(name):
+        raise registry.EngineConfigError(f"provider {name!r} is not configured")
+    monkeypatch.setattr(registry, "provider", missing)
+    msgs = [{"role": "user", "content": "q"}]
+    out, info = ground(msgs, GroundingSpec(provider="ghost"), data_policy="cloud_ok")
+    assert out == msgs and info["status"] == "unavailable" and "ghost" in info["error"]
+    with pytest.raises(GroundingUnavailable):
+        ground(msgs, GroundingSpec(provider="ghost", required=True), data_policy="cloud_ok")
 
 
 def test_noetrix_driver_maps_query_answers_and_errors():

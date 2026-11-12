@@ -1,0 +1,160 @@
+{
+  "source": "RFC 8785 (JSON Canonicalization Scheme), https://www.rfc-editor.org/rfc/rfc8785 - values copied verbatim",
+  "numbers": [
+    {
+      "ieee754_hex": "0000000000000000",
+      "jcs": "0",
+      "comment": "Zero"
+    },
+    {
+      "ieee754_hex": "8000000000000000",
+      "jcs": "0",
+      "comment": "Minus zero"
+    },
+    {
+      "ieee754_hex": "0000000000000001",
+      "jcs": "5e-324",
+      "comment": "Min pos number"
+    },
+    {
+      "ieee754_hex": "8000000000000001",
+      "jcs": "-5e-324",
+      "comment": "Min neg number"
+    },
+    {
+      "ieee754_hex": "7fefffffffffffff",
+      "jcs": "1.7976931348623157e+308",
+      "comment": "Max pos number"
+    },
+    {
+      "ieee754_hex": "ffefffffffffffff",
+      "jcs": "-1.7976931348623157e+308",
+      "comment": "Max neg number"
+    },
+    {
+      "ieee754_hex": "4340000000000000",
+      "jcs": "9007199254740992",
+      "comment": "Max pos int (1)"
+    },
+    {
+      "ieee754_hex": "c340000000000000",
+      "jcs": "-9007199254740992",
+      "comment": "Max neg int (1)"
+    },
+    {
+      "ieee754_hex": "4430000000000000",
+      "jcs": "295147905179352830000",
+      "comment": "~2**68 (2)"
+    },
+    {
+      "ieee754_hex": "7fffffffffffffff",
+      "error": "non-finite",
+      "comment": "NaN (3)"
+    },
+    {
+      "ieee754_hex": "7ff0000000000000",
+      "error": "non-finite",
+      "comment": "Infinity (3)"
+    },
+    {
+      "ieee754_hex": "44b52d02c7e14af5",
+      "jcs": "9.999999999999997e+22",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "44b52d02c7e14af6",
+      "jcs": "1e+23",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "44b52d02c7e14af7",
+      "jcs": "1.0000000000000001e+23",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "444b1ae4d6e2ef4e",
+      "jcs": "999999999999999700000",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "444b1ae4d6e2ef4f",
+      "jcs": "999999999999999900000",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "444b1ae4d6e2ef50",
+      "jcs": "1e+21",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "3eb0c6f7a0b5ed8c",
+      "jcs": "9.999999999999997e-7",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "3eb0c6f7a0b5ed8d",
+      "jcs": "0.000001",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "41b3de4355555553",
+      "jcs": "333333333.3333332",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "41b3de4355555554",
+      "jcs": "333333333.33333325",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "41b3de4355555555",
+      "jcs": "333333333.3333333",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "41b3de4355555556",
+      "jcs": "333333333.3333334",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "41b3de4355555557",
+      "jcs": "333333333.33333343",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "becbf647612f3696",
+      "jcs": "-0.0000033333333333333333",
+      "comment": ""
+    },
+    {
+      "ieee754_hex": "43143ff3c1cb0959",
+      "jcs": "1424953923781206.2",
+      "comment": "Round to even (4)"
+    }
+  ],
+  "sorting": {
+    "section": "3.2.3",
+    "input_json": "{\"\\u20ac\":\"Euro Sign\",\"\\r\":\"Carriage Return\",\"\\ufb33\":\"Hebrew Letter Dalet With Dagesh\",\"1\":\"One\",\"\\ud83d\\ude00\":\"Emoji: Grinning Face\",\"\\u0080\":\"Control\",\"\\u00f6\":\"Latin Small Letter O With Diaeresis\"}",
+    "expected_value_order": [
+      "Carriage Return",
+      "One",
+      "Control",
+      "Latin Small Letter O With Diaeresis",
+      "Euro Sign",
+      "Emoji: Grinning Face",
+      "Hebrew Letter Dalet With Dagesh"
+    ]
+  },
+  "sample": {
+    "section": "3.2.2 and 3.2.4",
+    "input_json": "{\"numbers\": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001], \"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\", \"literals\": [null, true, false]}",
+    "expected_utf8_hex": "7b226c69746572616c73223a5b6e756c6c2c747275652c66616c73655d2c226e756d62657273223a5b3333333333333333332e333333333333332c31652b33302c342e352c302e3030322c31652d32375d2c22737472696e67223a22e282ac245c75303030665c6e4127425c225c5c5c5c5c222f227d"
+  },
+  "errors": [
+    {
+      "section": "3.2.2.2",
+      "input_json": "\"\\udead\"",
+      "error": "lone surrogate"
+    }
+  ]
+}

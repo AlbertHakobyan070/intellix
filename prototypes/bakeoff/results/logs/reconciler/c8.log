@@ -1,0 +1,13 @@
+
+== result ==
+{
+  "id": 8,
+  "name": "dynamic_dag_replays_after_kill",
+  "status": "pass",
+  "evidence": "completion order without a crash ['b', 'after_b', 'a', 'after_a']; after kill -9 at call.committed:3 and recovery ['b', 'after_b', 'a', 'after_a'] (want ['b', 'after_b', 'a', 'after_a']), completed by ['c8-w2', 'c8-w3']; artifacts equal (base, killed, replay of killed): True (4 files)",
+  "measurements": {
+    "workers": 2,
+    "artifacts": 4
+  },
+  "log": null
+}

@@ -1,0 +1,28 @@
+# `dsa plan compile` request that rebuilds contracts/golden/compile.v1.json's `ab_analyze_t2` case: the golden's `standing` block
+# plus the case's selection and inputs. Run it with `--root tests/fixtures/cookbooks/compile` (M3a.md section 11, live check 1).
+run_id: run_00000000000000000000000000
+project: demo-project
+goal: find out
+data_policy: cloud_ok
+images:
+  ds-py: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+engines_snapshot: engines_snapshot.json
+gate_policy:
+  auto_approve_max_usd: 0
+provider_locality:
+  lm: local
+inputs:
+  - name: events
+    kind: dataset.tabular
+    sha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+selection:
+  schema_v: 1
+  tier: T2
+  cookbooks:
+    - id: stats.ab_test
+      params:
+        mode: analyze
+        metric: converted
+        control_arm: control
+  free_steps: []
+  rationale: ""

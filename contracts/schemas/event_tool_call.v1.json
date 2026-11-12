@@ -1,0 +1,51 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "args_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Args Sha256",
+      "type": "string"
+    },
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "call_seq": {
+      "minimum": 1,
+      "title": "Call Seq",
+      "type": "integer"
+    },
+    "level": {
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ],
+      "title": "Level",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "tool": {
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+      "title": "Tool",
+      "type": "string"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "call_seq",
+    "tool",
+    "level",
+    "args_sha256"
+  ],
+  "title": "ToolCalled",
+  "type": "object"
+}

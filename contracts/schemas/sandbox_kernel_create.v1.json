@@ -1,0 +1,44 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "title": "Image",
+      "type": "string"
+    },
+    "image_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Image Digest",
+      "type": "string"
+    },
+    "language": {
+      "const": "py",
+      "title": "Language",
+      "type": "string"
+    },
+    "profile": {
+      "default": "small",
+      "enum": [
+        "small",
+        "medium",
+        "large",
+        "gpu"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
+    "project": {
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+      "title": "Project",
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "language",
+    "image",
+    "image_digest"
+  ],
+  "title": "KernelCreate",
+  "type": "object"
+}

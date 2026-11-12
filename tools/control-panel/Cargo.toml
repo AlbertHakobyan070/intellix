@@ -1,0 +1,21 @@
+[package]
+name = "dsa-panel"
+version = "0.2.1"
+edition = "2021"
+description = "DS Agents operator control panel (v0.2: safe actions only)"
+publish = false
+
+[dependencies]
+axum = "=0.8.9"
+tokio = { version = "=1.54.1", features = ["full"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+# No TLS feature on purpose: every v0.1 probe is plain http on localhost / the compose network.
+# An https URL fails loudly at request time. Add the "rustls" feature when a cloud probe is added.
+reqwest = { version = "=0.13.5", default-features = false, features = ["json"] }
+regex = "=1.13.1"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true

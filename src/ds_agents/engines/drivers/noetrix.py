@@ -34,7 +34,9 @@ class NoetrixDriver:
         gen_provider, _, gen_model = alias.partition("/") if alias != "default" else ("", "", "")
         budget = max_tokens or engine.max_tokens
         knobs = {**provider.extra_body, **engine.extra_body}
-        client = NoetrixClient.from_provider(provider, transport=self._transport)
+        # The facade refuses a local_only call to a provider that is not local before any driver runs (llm._on_engine), and
+        # the Driver protocol carries no policy, so a driver that is reached has passed it.
+        client = NoetrixClient.from_provider(provider, data_policy="cloud_ok", transport=self._transport)
         try:
             res = client.query(question, provider=gen_provider or None, model=gen_model or None,
                                max_tokens=min(max(budget, _MIN_TOKENS), _MAX_TOKENS) if budget else None, **knobs)

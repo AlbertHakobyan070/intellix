@@ -1,0 +1,19 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "chat_id": {
+      "title": "Chat Id",
+      "type": "integer"
+    },
+    "message_id": {
+      "title": "Message Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "chat_id",
+    "message_id"
+  ],
+  "title": "TgRef",
+  "type": "object"
+}

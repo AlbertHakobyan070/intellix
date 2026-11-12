@@ -1,0 +1,37 @@
+{
+  "host": {
+    "docker_server": "29.9.2",
+    "measured_at": "2026-11-02T13:54:59+00:00",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "windows_build": "10.0.26300",
+    "wsl_version": "3.0.3.0"
+  },
+  "network": "dsagents_dsa_core",
+  "results": [
+    {
+      "host_header": "default",
+      "latency_ms": 189.8,
+      "status": 404,
+      "target": "noetrix"
+    },
+    {
+      "host_header": "default",
+      "latency_ms": 366.1,
+      "status": 200,
+      "target": "argus"
+    },
+    {
+      "host_header": "default",
+      "latency_ms": 45.3,
+      "status": 200,
+      "target": "freellmapi"
+    },
+    {
+      "host_header": "127.0.0.1:8051",
+      "latency_ms": 24.9,
+      "status": 404,
+      "target": "noetrix"
+    }
+  ],
+  "spike": "host_reach"
+}

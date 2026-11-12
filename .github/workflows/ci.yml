@@ -1,0 +1,30 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      # A job-local throwaway server for the `pg` tests (docs/contracts/M1.md §3.3): trust authentication, so no password exists
+      # to leak. The same image as compose.yaml's postgres, pinned by digest.
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        # over TCP, not the socket: the image's temporary first-start server answers only the local socket
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      # v10.3.0, pinned by commit: setup-uv publishes no floating major tags after v7, so `@v10` does not resolve
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - run: uv run ruff check src tests prototypes scripts
+      - run: uv run pytest -q
+        env:
+          DSA_TEST_PG_URL: postgresql://postgres@localhost:5432/postgres

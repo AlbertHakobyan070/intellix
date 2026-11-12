@@ -1,0 +1,6 @@
+golden: math.derive_test/derive
+cookbook: math.derive_test
+mode: hermetic
+expect:
+  compile:
+    steps: [derive]

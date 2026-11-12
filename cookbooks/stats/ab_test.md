@@ -56,7 +56,7 @@ steps:
       - {check: dq.rows_min, args: {min: 100}, on_fail: abort}
       - {check: dq.unique_key, args: {key: $params.unit_column}, on_fail: gate}
       - {check: dq.arms_present, args: {arm_column: $params.arm_column, min_arms: 2}, on_fail: abort}
-    budget: {wall_s: 120}
+    budget: {wall_s: 120, sandbox_cpu_s: 30}
     eta_prior: {p50_s: 30, p90_s: 90}
   - id: design
     kind: agent_task

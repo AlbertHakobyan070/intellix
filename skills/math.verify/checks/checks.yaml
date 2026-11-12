@@ -1,0 +1,11 @@
+# Check registry of the math.verify pack (COOKBOOKS.md section 6.3).
+math.verdicts_consistent:
+  entry: verify:check_verdicts_consistent
+  binds:
+    result: "$artifact.result"                       # the step's result.json (templates/math_verify_result.v1.schema.json)
+    n_points: "$params.n_points"                     # the plan's point count (the cell cannot lower it)
+    claims: "$params.claims"                         # the claims frozen at the plan gate (required)
+    seed: "$run.seed"                                # the step seed (COOKBOOKS.md section 2.2): a cell cannot pick its own
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Davenport, Siret & Tournier 1988 (a symbolic non-zero is not a proof of inequality); Goldberg 1991 ACM CSUR 23:5"

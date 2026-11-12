@@ -1,0 +1,62 @@
+# DS Agents control panel. Always run with the project name:
+#   docker compose -p dsa-panel -f A:/DS_Agents/app/tools/control-panel/compose.panel.yaml up -d
+name: dsa-panel
+
+services:
+  # Narrow Docker API. The stock tecnativa rules (v0.5.0) cannot express "restart two containers only" (ALLOW_RESTARTS also
+  # opens stop and kill; POST=1 + CONTAINERS=1 opens create/delete/archive), so haproxy.cfg.template replaces them with a
+  # strict allow-list: GET _ping, GET containers/json, POST containers/<allow-listed>/restart.
+  # Everything else is 403 at the proxy. Extra names (canary tests) need BOTH PANEL_EXTRA_RESTARTABLE=name (the panel's
+  # list) and PANEL_PROXY_EXTRA='|name' (the proxy's list). The ':ro' on the socket does not restrict API calls.
+  dockerproxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    restart: unless-stopped
+    environment:
+      PANEL_RESTART_NAMES: "dsagents-gateway-1|dsagents-orchestrator-1${PANEL_PROXY_EXTRA:-}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    networks: [proxynet]
+
+  panel:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-}
+    image: dsa-panel:0.2.1
+    restart: unless-stopped
+    depends_on: [dockerproxy]
+    ports:
+      - "127.0.0.1:8790:8790"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DOCKER_URL: http://dockerproxy:2375
+      PANEL_HOME_HOST: A:/DS_Agents
+      PANEL_ENGINES_HOST: A:/DS_Agents/app/ds_agents_engines.json
+      ENGINES_FILE: /data/engines/ds_agents_engines.json
+      STATE_DIR: /data/state
+      WORKSPACE_DIR: /host/workspace
+      NOETRIX_API: http://host.docker.internal:8051
+      NOETRIX_CONSOLE: http://host.docker.internal:8052
+      ARGUS_URL: http://host.docker.internal:8787
+      FREELLMAPI_URL: http://host.docker.internal:3001
+      # Comma-separated container names the panel may restart in addition to the built-in allow-list (canary tests).
+      PANEL_EXTRA_RESTARTABLE: ${PANEL_EXTRA_RESTARTABLE:-}
+    volumes:
+      # Single-file bind mount; the panel writes it in place (never rename-replace).
+      - ../../ds_agents_engines.json:/data/engines/ds_agents_engines.json
+      # Presets and engines backups (app/var is git-ignored).
+      - ../../var/panel:/data/state
+      - ../../../workspace:/host/workspace:ro
+    networks: [proxynet, default]
+
+networks:
+  proxynet:
+    internal: true

@@ -1,0 +1,12 @@
+
+== result ==
+{
+  "id": 8,
+  "name": "dynamic_dag_wait_first_replays",
+  "status": "pass",
+  "evidence": "completion order without a crash ['b', 'after_b', 'a', 'after_a']; after kill -9 at call.committed:3 and recovery on c8-w3 ['b', 'after_b', 'a', 'after_a']; 4 DBOS.waitFirst steps recorded; trace written by ['c8-w2', 'c8-w3']",
+  "measurements": {
+    "wait_first_steps": 4
+  },
+  "log": null
+}

@@ -1,0 +1,4 @@
+rule_id,profile.n_rows,task.mode,out.method,out.tie,out.options,why_not,source
+small,<30,fast,quick_look,false,*,"a full model on fewer than 30 rows overfits",S1
+careful,*,careful,full_model,false,*,"a quick look skips the checks that careful mode needs",S2
+default,*,*,tie,true,"{quick_look,full_model}","the mode is unknown: the owner picks",-

@@ -1,0 +1,10 @@
+
+== result ==
+{
+  "id": 2,
+  "name": "branch_independent",
+  "status": "fail",
+  "evidence": "with the s4 gate waiting: s5 finished=False, s6 started=False (want True, False)",
+  "measurements": {},
+  "log": null
+}

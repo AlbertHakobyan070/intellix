@@ -39,6 +39,10 @@ clear-cut). Never silently deviate.
 - **Test first, hermetic by default** (fake drivers, `httpx.MockTransport`, no network, no real LLM).
   **Green tests ≠ a working system**: every milestone ends with its live acceptance table.
 - **Verify before you rely**: versions, signatures, platform limits — check current docs and say what you verified.
+- **Never search from a filesystem or drive root** (`find /`, `grep -r /`, recursive listings of `C:\` or `G:\`): Git
+  Bash mounts every drive, including the owner's 5 TB Google Drive. Four such `find`s exhausted the PC's memory on
+  2026-11-03 (`docs/notes/DECISIONS.md` L-15). Locate a package with `uv pip show -f <pkg>` or under
+  `.venv/Lib/site-packages`.
 - **Reuse ARGUS** where the plan says so (`AlbertHakobyan070/argus-research-bot`): copy, then adapt, keeping the
   intent of its tests. The engines layer in `src/ds_agents/engines/` is already ported.
 - Paths derive from `DS_AGENTS_HOME` (config: `ds_agents.config.paths()`); database rows store `art://` URIs, never

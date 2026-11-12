@@ -1,0 +1,173 @@
+{
+  "source": "src/ds_agents/engines/roles.py, the catalogue settled in docs/debate/CONSENSUS.md section 3; frozen by docs/contracts/M1.md",
+  "roles": {
+    "intake.classify": {
+      "tier": "cheap",
+      "json": true,
+      "policy": "degrade",
+      "degradation": "rules_classification",
+      "all_skipped_raises": false
+    },
+    "intake.clarify": {
+      "tier": "cheap",
+      "json": true,
+      "policy": "degrade",
+      "degradation": "ask_generic_questions",
+      "all_skipped_raises": false
+    },
+    "chat.answer": {
+      "tier": "strong",
+      "json": false,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "plan.draft": {
+      "tier": "frontier",
+      "json": true,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "plan.repair": {
+      "tier": "strong",
+      "json": true,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "method.select": {
+      "tier": "strong",
+      "json": true,
+      "policy": "degrade",
+      "degradation": "owner_choice_gate",
+      "all_skipped_raises": false
+    },
+    "plan.review": {
+      "tier": "judge",
+      "json": true,
+      "policy": "degrade",
+      "degradation": "unreviewed_plan_banner",
+      "all_skipped_raises": false
+    },
+    "review.critique": {
+      "tier": "judge",
+      "json": true,
+      "policy": "degrade",
+      "degradation": "unreviewed_output_banner",
+      "all_skipped_raises": false
+    },
+    "review.grounding": {
+      "tier": "judge",
+      "json": true,
+      "policy": "skip_item",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "knowledge.route": {
+      "tier": "cheap",
+      "json": true,
+      "policy": "degrade",
+      "degradation": "rules_routing",
+      "all_skipped_raises": false
+    },
+    "knowledge.digest": {
+      "tier": "cheap",
+      "json": true,
+      "policy": "skip_item",
+      "degradation": null,
+      "all_skipped_raises": true
+    },
+    "knowledge.synthesize": {
+      "tier": "strong",
+      "json": false,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "specialist.reason": {
+      "tier": "strong",
+      "json": false,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "design.schema": {
+      "tier": "strong",
+      "json": true,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "code.write": {
+      "tier": "strong",
+      "json": false,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "code.repair": {
+      "tier": "strong",
+      "json": false,
+      "policy": "raise",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "report.section": {
+      "tier": "strong",
+      "json": false,
+      "policy": "skip_item",
+      "degradation": null,
+      "all_skipped_raises": true
+    },
+    "report.summary": {
+      "tier": "cheap",
+      "json": false,
+      "policy": "degrade",
+      "degradation": "first_paragraph_summary",
+      "all_skipped_raises": false
+    },
+    "data.profile_summary": {
+      "tier": "cheap",
+      "json": true,
+      "policy": "skip_item",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "util.digest_output": {
+      "tier": "cheap",
+      "json": false,
+      "policy": "degrade",
+      "degradation": "head_tail_truncation",
+      "all_skipped_raises": false
+    },
+    "memory.episode": {
+      "tier": "cheap",
+      "json": true,
+      "policy": "skip_item",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "eval.judge": {
+      "tier": "judge",
+      "json": true,
+      "policy": "skip_item",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "util.extract": {
+      "tier": "cheap",
+      "json": true,
+      "policy": "skip_item",
+      "degradation": null,
+      "all_skipped_raises": false
+    },
+    "util.title": {
+      "tier": "cheap",
+      "json": false,
+      "policy": "degrade",
+      "degradation": "timestamp_title",
+      "all_skipped_raises": false
+    }
+  }
+}

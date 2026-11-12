@@ -1,0 +1,84 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Host"
+    },
+    "kernel_id": {
+      "title": "Kernel Id",
+      "type": "string"
+    },
+    "mem": {
+      "minimum": 0,
+      "title": "Mem",
+      "type": "integer"
+    },
+    "mem_peak": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Mem Peak"
+    },
+    "next_profile": {
+      "anyOf": [
+        {
+          "enum": [
+            "small",
+            "medium",
+            "large",
+            "gpu"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Profile"
+    },
+    "oom_cause": {
+      "enum": [
+        "limit",
+        "vm",
+        "unknown"
+      ],
+      "title": "Oom Cause",
+      "type": "string"
+    },
+    "profile": {
+      "enum": [
+        "small",
+        "medium",
+        "large",
+        "gpu"
+      ],
+      "title": "Profile",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kernel_id",
+    "profile",
+    "mem",
+    "mem_peak",
+    "oom_cause",
+    "next_profile"
+  ],
+  "title": "SandboxOOM",
+  "type": "object"
+}

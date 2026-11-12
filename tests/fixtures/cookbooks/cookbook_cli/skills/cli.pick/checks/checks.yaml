@@ -1,0 +1,3 @@
+# Check registry of the cookbook-test fixture.
+cli.plain:
+  entry: cli:plain

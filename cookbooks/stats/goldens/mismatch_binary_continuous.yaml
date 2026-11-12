@@ -1,0 +1,29 @@
+# A 0/1 outcome declared continuous contradicts the data: refused by name (outcome_type_mismatch), no test runs.
+golden: stats.hypothesis_test/mismatch_binary_continuous
+cookbook: stats.hypothesis_test
+version_min: 1.0.0
+mode: hermetic
+params: {paired: false, layout: long, outcome_type: continuous, arm_column: arm, outcome_column: y, outcome_name: y}
+inputs:
+  data:
+    csv: |
+      arm,y
+      a,0
+      a,1
+      a,0
+      a,1
+      a,1
+      a,0
+      b,1
+      b,1
+      b,0
+      b,1
+      b,1
+      b,0
+expect:
+  failure: outcome_type_mismatch
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+  checks: {stat.effect_ci_present: pass, stat.method_matches_choice: pass, stat.assumptions_logged: pass, stat.power_reported: pass}
+budget_max: {usd: 0.25, wall_s: 300}

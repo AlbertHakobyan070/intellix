@@ -1,0 +1,44 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv run pytest)",
+      "Bash(uv run pytest *)",
+      "Bash(uv run ruff *)",
+      "Bash(uv pip install -e \".[dev]\")",
+      "Bash(uv pip install -e \".[dev,checks]\")",
+      "Bash(docker compose ps)",
+      "Bash(docker compose ps *)",
+      "Bash(docker compose logs *)",
+      "Bash(docker compose config --services)",
+      "Bash(docker compose config --quiet)",
+      "Bash(git status)",
+      "Bash(git status *)",
+      "Bash(git diff)",
+      "Bash(git diff --stat)",
+      "Bash(git log --oneline)",
+      "Bash(git log --oneline -5)",
+      "Bash(git log --oneline -10)",
+      "Bash(git log --oneline -20)",
+      "Bash(node --check *)"
+    ],
+    "deny": [
+      "Bash(git diff *--no-index*)",
+      "Bash(git * --output*)",
+      "Bash(git log *-p*)",
+      "Bash(git log *--patch*)",
+      "Read(./.env)",
+      "Read(./**/.env)",
+      "Read(./.env.[a-df-z0-9_-]*)",
+      "Read(./**/.env.[a-df-z0-9_-]*)",
+      "Read(./.env.e[a-wyz0-9_-]*)",
+      "Read(./**/.env.e[a-wyz0-9_-]*)",
+      "Read(./.env.ex[b-z0-9_-]*)",
+      "Read(./**/.env.ex[b-z0-9_-]*)",
+      "Read(./.env.exa[a-ln-z0-9_-]*)",
+      "Read(./**/.env.exa[a-ln-z0-9_-]*)",
+      "Read(./.env.example.*)",
+      "Read(./**/.env.example.*)",
+      "Read(./**/*.local.env)"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+golden: stats.mini_test/paired_wide
+cookbook: stats.mini_test
+mode: hermetic
+params: {paired: true, layout: wide, outcome_type: continuous, value_columns: [A, B]}
+inputs:
+  data: {path: tests/fixtures/stats/paired12.csv}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+  method_choices: {select: {rule_id: cont2_paired, "out.test": paired_t}}
+  truth: {mean_difference: 1.64, tolerance: {mean_difference: 0.01}}
+  must_not: [{method_used: welch_t}]

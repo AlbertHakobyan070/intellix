@@ -1,0 +1,16 @@
+golden: math.derive_verify/trap_ode_param_domain
+cookbook: math.derive_verify
+version_min: 1.2.0
+mode: hermetic
+params:
+  claims: [{"id": "O2", "kind": "ode", "equation": "diff(y(x), x, 2) - k*y(x)", "function": "y", "claimed": "exp(sqrt(k)*x)", "domain": {"k": [1, 2]}}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 1, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)O2[^\n]*verdict:\s*refuted'}]
+budget_max: {usd: 0.30, wall_s: 420}

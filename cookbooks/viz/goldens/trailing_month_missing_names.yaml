@@ -1,0 +1,33 @@
+# Trap: month NAMES with no year (Jan to Nov), and the owner's range is 2025-01 to 2025-12. December is a gap row, found from the
+# owner's range, not from the first and last name in the data (which would hide it). Month names map to 1 to 12 (grain ordinal).
+golden: viz.chart/trailing_month_missing_names
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: trend, x_column: month, y_column: sales, agg: sum, time_grain: month, requested_chart: none, period_start: "2025-01-01", period_end: "2025-12-31"}
+inputs:
+  dataset:
+    csv: |
+      month,sales
+      Jan,100
+      Feb,200
+      Mar,300
+      Apr,400
+      May,500
+      Jun,600
+      Jul,700
+      Aug,800
+      Sep,900
+      Oct,1000
+      Nov,1100
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, tie: false}
+  truth: {n_points: 12, gap_rows: 1, y_min: 100, y_max: 1100, y_first: 100, order_violations: 0, tolerance: {n_points: 0, gap_rows: 0, y_min: 0, y_max: 0, y_first: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

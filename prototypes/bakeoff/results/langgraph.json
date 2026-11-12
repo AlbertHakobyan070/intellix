@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "proto": "langgraph",
+  "versions": {
+    "python": "3.12.16",
+    "langgraph": "1.2.19",
+    "postgres_image_digest": "pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8",
+    "runner_image_digest": "python@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159"
+  },
+  "host": "d4e43590869f",
+  "time_scale": 1.0,
+  "started_at": "2026-11-02T02:38:03.531252Z",
+  "finished_at": "2026-11-02T04:15:09.744487Z",
+  "loc": {
+    "path": "prototypes/bakeoff/proto_langgraph",
+    "files": 4,
+    "loc": 356
+  },
+  "criteria": [
+    {
+      "id": 1,
+      "name": "dependent_starts",
+      "status": "fail",
+      "evidence": "s3 started 840.227s after s1 finished (limit 5s); s2 was already finished at that moment",
+      "measurements": {
+        "lag_s": 840.227372
+      },
+      "log": "prototypes/bakeoff/results/logs/langgraph/c1.log"
+    },
+    {
+      "id": 2,
+      "name": "branch_independent",
+      "status": "fail",
+      "evidence": "with the s4 gate waiting: s5 finished=False, s6 started=False (want True, False)",
+      "measurements": {},
+      "log": "prototypes/bakeoff/results/logs/langgraph/c2.log"
+    },
+    {
+      "id": 3,
+      "name": "kill_after_call_3",
+      "status": "pass",
+      "evidence": "issue counts per s5 call after kill+restart {1: 1, 2: 1, 3: 1, 4: 1, 5: 1} (want 1 each); double charges []; reissued []",
+      "measurements": {
+        "double_charges": 0,
+        "reissued": 0
+      },
+      "log": "prototypes/bakeoff/results/logs/langgraph/c3.log"
+    },
+    {
+      "id": 4,
+      "name": "replan_no_stale",
+      "status": "pass",
+      "evidence": "replan returned revision 2 (want 2); stale writes []; revision-2 writes 2; changed steps missing from revision 2 []",
+      "measurements": {
+        "stale_writes": 0,
+        "revision_2_writes": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/langgraph/c4.log"
+    },
+    {
+      "id": 5,
+      "name": "offline_replay",
+      "status": "pass",
+      "evidence": "5 artifacts; only in run [], only in replay [], differing []",
+      "measurements": {
+        "artifacts": 5
+      },
+      "log": "prototypes/bakeoff/results/logs/langgraph/c5.log"
+    },
+    {
+      "id": 6,
+      "name": "single_driver",
+      "status": "pass",
+      "evidence": "overlapping driver pairs 0; duplicate effects []; effects applied 1 (want 1)",
+      "measurements": {
+        "overlaps": 0,
+        "effects": 1
+      },
+      "log": "prototypes/bakeoff/results/logs/langgraph/c6.log"
+    },
+    {
+      "id": 7,
+      "name": "dbos_only",
+      "status": "n/a",
+      "evidence": "DBOS-only criterion",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 8,
+      "name": "dbos_only",
+      "status": "n/a",
+      "evidence": "DBOS-only criterion",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 9,
+      "name": "dbos_only",
+      "status": "n/a",
+      "evidence": "DBOS-only criterion",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 10,
+      "name": "dbos_only",
+      "status": "n/a",
+      "evidence": "DBOS-only criterion",
+      "measurements": {},
+      "log": null
+    },
+    {
+      "id": 11,
+      "name": "dbos_only",
+      "status": "n/a",
+      "evidence": "DBOS-only criterion",
+      "measurements": {},
+      "log": null
+    }
+  ]
+}

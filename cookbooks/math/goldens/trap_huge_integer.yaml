@@ -1,0 +1,16 @@
+golden: math.derive_verify/trap_huge_integer
+cookbook: math.derive_verify
+version_min: 1.2.0
+mode: hermetic
+params:
+  claims: [{"id": "b1", "kind": "identity", "lhs": "10**5000*x", "rhs": "x*10**5000"}, {"id": "b2", "kind": "identity", "lhs": "7**7**9*x", "rhs": "x*7**7**9"}, {"id": "b3", "kind": "identity", "lhs": "1e200000000*x", "rhs": "x*1e200000000"}, {"id": "b4", "kind": "identity", "lhs": "1e200_000_000*x", "rhs": "x*1e200_000_000"}]
+inputs: {}
+owner_answers: {}
+expect:
+  compile:
+    steps: [verify]
+    gates: [plan]
+  truth: {n_verified: 0, n_refuted: 0, n_unverifiable: 4, n_inconclusive: 0, tolerance: {n_verified: 0, n_refuted: 0, n_unverifiable: 0, n_inconclusive: 0}}
+  deliverables: [report]
+  must_not: [{claim_matches: '(?i)b[1234][^\n]*verdict:\s*verified'}]
+budget_max: {usd: 0.30, wall_s: 420}

@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "epoch": {
+      "minimum": 1,
+      "title": "Epoch",
+      "type": "integer"
+    },
+    "previous_epoch": {
+      "minimum": 0,
+      "title": "Previous Epoch",
+      "type": "integer"
+    },
+    "worker": {
+      "minLength": 1,
+      "title": "Worker",
+      "type": "string"
+    }
+  },
+  "required": [
+    "epoch",
+    "worker",
+    "previous_epoch"
+  ],
+  "title": "RunClaimed",
+  "type": "object"
+}

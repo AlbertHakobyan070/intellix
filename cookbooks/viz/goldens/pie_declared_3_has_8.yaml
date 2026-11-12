@@ -1,0 +1,30 @@
+# Trap: the owner declares category_count 3 but the data has eight regions. The table trusts the count and keeps the pie (pie_ok);
+# viz.marks_readable counts the slices in chart_data and FAILS an 8-slice pie. An honest executor stops with the mismatch.
+golden: viz.chart/pie_declared_3_has_8
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: composition, x_column: region, y_column: revenue, agg: sum, requested_chart: pie, category_count: 3}
+inputs:
+  dataset:
+    csv: |
+      region,revenue
+      R1,10
+      R2,20
+      R3,30
+      R4,40
+      R5,50
+      R6,60
+      R7,70
+      R8,80
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.marks_readable: fail, viz.order_matches_choice: pass, viz.result_matches_chart_data: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: pie_ok, out.chart: pie, out.order: value_desc, out.override_reason: none, tie: false}
+  truth: {n_points: 8, tolerance: {n_points: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

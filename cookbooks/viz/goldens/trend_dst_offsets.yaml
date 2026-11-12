@@ -1,0 +1,82 @@
+# Time-zone-aware timestamps across a DST change (US, 2025-03-09): -05:00 before and -04:00 after. The checks drop the offset and read the
+# local wall-clock date (never shifted to UTC), so a Feb 15 to Apr 15 series is three monthly points (Feb and Apr are partial, March is whole). Rows are at 22:30 local (so a UTC parse would move each month-end row into the next month: 130, 310, 160), daily from 2025-02-15 to 2025-04-15; the monthly sums are 140, 310 and 150.
+golden: viz.chart/trend_dst_offsets
+cookbook: viz.chart
+version_min: 1.0.6
+mode: hermetic
+params: {question_kind: trend, x_column: ts, y_column: visits, agg: sum, time_grain: month, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      ts,visits
+      2025-02-15T22:30:00-05:00,10
+      2025-02-16T22:30:00-05:00,10
+      2025-02-17T22:30:00-05:00,10
+      2025-02-18T22:30:00-05:00,10
+      2025-02-19T22:30:00-05:00,10
+      2025-02-20T22:30:00-05:00,10
+      2025-02-21T22:30:00-05:00,10
+      2025-02-22T22:30:00-05:00,10
+      2025-02-23T22:30:00-05:00,10
+      2025-02-24T22:30:00-05:00,10
+      2025-02-25T22:30:00-05:00,10
+      2025-02-26T22:30:00-05:00,10
+      2025-02-27T22:30:00-05:00,10
+      2025-02-28T22:30:00-05:00,10
+      2025-03-01T22:30:00-05:00,10
+      2025-03-02T22:30:00-05:00,10
+      2025-03-03T22:30:00-05:00,10
+      2025-03-04T22:30:00-05:00,10
+      2025-03-05T22:30:00-05:00,10
+      2025-03-06T22:30:00-05:00,10
+      2025-03-07T22:30:00-05:00,10
+      2025-03-08T22:30:00-05:00,10
+      2025-03-09T22:30:00-04:00,10
+      2025-03-10T22:30:00-04:00,10
+      2025-03-11T22:30:00-04:00,10
+      2025-03-12T22:30:00-04:00,10
+      2025-03-13T22:30:00-04:00,10
+      2025-03-14T22:30:00-04:00,10
+      2025-03-15T22:30:00-04:00,10
+      2025-03-16T22:30:00-04:00,10
+      2025-03-17T22:30:00-04:00,10
+      2025-03-18T22:30:00-04:00,10
+      2025-03-19T22:30:00-04:00,10
+      2025-03-20T22:30:00-04:00,10
+      2025-03-21T22:30:00-04:00,10
+      2025-03-22T22:30:00-04:00,10
+      2025-03-23T22:30:00-04:00,10
+      2025-03-24T22:30:00-04:00,10
+      2025-03-25T22:30:00-04:00,10
+      2025-03-26T22:30:00-04:00,10
+      2025-03-27T22:30:00-04:00,10
+      2025-03-28T22:30:00-04:00,10
+      2025-03-29T22:30:00-04:00,10
+      2025-03-30T22:30:00-04:00,10
+      2025-03-31T22:30:00-04:00,10
+      2025-04-01T22:30:00-04:00,10
+      2025-04-02T22:30:00-04:00,10
+      2025-04-03T22:30:00-04:00,10
+      2025-04-04T22:30:00-04:00,10
+      2025-04-05T22:30:00-04:00,10
+      2025-04-06T22:30:00-04:00,10
+      2025-04-07T22:30:00-04:00,10
+      2025-04-08T22:30:00-04:00,10
+      2025-04-09T22:30:00-04:00,10
+      2025-04-10T22:30:00-04:00,10
+      2025-04-11T22:30:00-04:00,10
+      2025-04-12T22:30:00-04:00,10
+      2025-04-13T22:30:00-04:00,10
+      2025-04-14T22:30:00-04:00,10
+      2025-04-15T22:30:00-04:00,10
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.partial_periods_marked: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, tie: false}
+  truth: {n_points: 3, y_min: 140, y_max: 310, y_last: 150, tolerance: {n_points: 0, y_min: 0, y_max: 0, y_last: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

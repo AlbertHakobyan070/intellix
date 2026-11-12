@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "alias": {
+      "title": "Alias",
+      "type": "string"
+    },
+    "published_path": {
+      "title": "Published Path",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alias",
+    "sha256",
+    "published_path"
+  ],
+  "title": "ArtifactPublished",
+  "type": "object"
+}

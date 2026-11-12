@@ -1,0 +1,163 @@
+{
+  "$defs": {
+    "CollectItem": {
+      "additionalProperties": false,
+      "properties": {
+        "max_bytes": {
+          "minimum": 1,
+          "title": "Max Bytes",
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "max_bytes"
+      ],
+      "title": "CollectItem",
+      "type": "object"
+    },
+    "ShowLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "cell_chars": {
+          "minimum": 1,
+          "title": "Cell Chars",
+          "type": "integer"
+        },
+        "max_n": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max N"
+        },
+        "max_rows": {
+          "minimum": 1,
+          "title": "Max Rows",
+          "type": "integer"
+        },
+        "small_cell_n": {
+          "minimum": 0,
+          "title": "Small Cell N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "small_cell_n",
+        "cell_chars",
+        "max_rows",
+        "max_n"
+      ],
+      "title": "ShowLimits",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "cell_id": {
+      "pattern": "^[a-z0-9_-]{1,64}$",
+      "title": "Cell Id",
+      "type": "string"
+    },
+    "code": {
+      "maxLength": 100000,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+    },
+    "collect": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CollectItem"
+      },
+      "maxItems": 16,
+      "title": "Collect",
+      "type": "array"
+    },
+    "inputs": {
+      "default": [],
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        ],
+        "type": "array"
+      },
+      "title": "Inputs",
+      "type": "array"
+    },
+    "mask_pii": {
+      "title": "Mask Pii",
+      "type": "boolean"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "seed": {
+      "maximum": 4294967295,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "session": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*$",
+      "title": "Session",
+      "type": "string"
+    },
+    "show": {
+      "$ref": "#/$defs/ShowLimits"
+    },
+    "step_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+      "title": "Step Id",
+      "type": "string"
+    },
+    "timeout_s": {
+      "maximum": 86400,
+      "minimum": 1,
+      "title": "Timeout S",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "session",
+    "cell_id",
+    "code",
+    "timeout_s",
+    "seed",
+    "mask_pii",
+    "show",
+    "run_id",
+    "step_id",
+    "attempt"
+  ],
+  "title": "ExecuteRequest",
+  "type": "object"
+}

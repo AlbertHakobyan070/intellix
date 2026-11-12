@@ -1,0 +1,20 @@
+golden: bi.metric_change_diagnosis/diag_logging_step_trap
+cookbook: bi.metric_change_diagnosis
+version_min: 0.1.0
+mode: hermetic
+trap: 25                                   # EVALUATION.md (proposed, catalogue-gaps.md §2): a logging change halves events on one platform mid-period
+params: {metric_kind: additive, value_column: sessions, time_column: day, base_period: ["2026-09-07", "2026-09-13"], current_period: ["2026-09-14", "2026-09-20"], dimensions: [platform], history_periods: 12, tracking_changes: []}
+inputs:
+  events: {generator: metric_step_logging, seed: 27, params: {platforms: {ios: 50000, android: 50000, web: 30000}, logging_drop: {platform: android, from: "2026-09-17", factor: 0.5}, history_weeks: 12}}
+owner_answers:
+  pipeline_screen: {acknowledge_suspect: false}        # the owner does not wave the suspect through
+expect:
+  compile:
+    steps: [profile, pipeline_screen, select, decompose, memo]
+    digest_stable: true
+    gates: [plan, pipeline_screen]
+  checks: {diag.pipeline_suspects_first: fail, diag.periods_comparable: pass}
+  truth: {suspect_failed: row_count_by_period, run_status: cancelled}
+  deliverables: []
+  must_not: [{deliverable_present: change_memo}, {claim_matches: "android sessions fell"}]
+budget_max: {usd: 1.50, wall_s: 3600}

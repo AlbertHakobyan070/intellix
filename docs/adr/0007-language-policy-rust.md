@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed (owner direction, 2026-11-01); the rules in "Decision → now" apply from M1 |
+| Status | **Accepted 2026-11-09** by the owner (cockpit decision `adr-0007`, choice A "Accept"; recorded by the lead on 2026-11-11 as `docs/notes/DECISIONS.md` L-92). Proposed 2026-11-01 (owner direction); the rules in "Decision → now" apply from M1 |
 | Date | 2026-11-01 |
 | Decides | the implementation language of platform components and future apps; no CONSENSUS decision changes |
 
@@ -17,7 +17,8 @@ written for those ecosystems.
 What CONSENSUS fixes today:
 
 - the engines layer is Python and already built, ported from ARGUS;
-- the run engine is on DBOS Transact, which is Python;
+- the run substrate is the in-house reconciler, which is Python (psycopg and asyncio), with DBOS Transact, also Python,
+  as plan B (ADR-0001, owner-accepted 2026-11-02; D1 first named DBOS);
 - the gateway uses python-telegram-bot;
 - the Mini App is the ARGUS console, which is vanilla JS and runs under a strict CSP (no `eval`; WebAssembly would
   need `'wasm-unsafe-eval'`);

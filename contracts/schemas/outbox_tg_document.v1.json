@@ -1,0 +1,148 @@
+{
+  "$defs": {
+    "Track": {
+      "additionalProperties": false,
+      "properties": {
+        "batch_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batch Id"
+        },
+        "gate_id": {
+          "anyOf": [
+            {
+              "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gate Id"
+        },
+        "kind": {
+          "enum": [
+            "gate",
+            "question",
+            "result",
+            "problem",
+            "notice"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step Id"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Track",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "as_photo": {
+      "default": false,
+      "title": "As Photo",
+      "type": "boolean"
+    },
+    "caption": {
+      "maxLength": 1024,
+      "title": "Caption",
+      "type": "string"
+    },
+    "chat_id": {
+      "title": "Chat Id",
+      "type": "integer"
+    },
+    "file_name": {
+      "title": "File Name",
+      "type": "string"
+    },
+    "media_type": {
+      "title": "Media Type",
+      "type": "string"
+    },
+    "published_path": {
+      "title": "Published Path",
+      "type": "string"
+    },
+    "reply_to_message_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reply To Message Id"
+    },
+    "track": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Track"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "chat_id",
+    "published_path",
+    "caption",
+    "file_name",
+    "media_type"
+  ],
+  "title": "TgDocument",
+  "type": "object"
+}

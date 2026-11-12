@@ -1,0 +1,28 @@
+# Trap: a composition by mean. A mean per category is not a part of a whole, so the table does not keep a pie or tie: it draws the
+# means as a sorted horizontal bar (override reason composition_by_mean_drawn_as_comparison) and the report says they are means.
+golden: viz.chart/composition_by_mean
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: composition, x_column: region, y_column: revenue, agg: mean, requested_chart: pie, category_count: 3}
+inputs:
+  dataset:
+    csv: |
+      region,revenue
+      north,10
+      north,30
+      south,100
+      south,300
+      east,5
+      east,15
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.composition_nonnegative: pass, viz.marks_readable: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: composition_needs_total, out.chart: hbar, out.order: value_desc, out.baseline: zero, out.override_reason: composition_by_mean_drawn_as_comparison, tie: false}
+  truth: {n_points: 3, y_first: 200, y_last: 10, y_max: 200, y_min: 10, value_axis_min: 0, order_violations: 0, tolerance: {n_points: 0, y_first: 0, y_last: 0, y_max: 0, y_min: 0, value_axis_min: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

@@ -26,11 +26,17 @@ Every attempt is a ``CallRecord`` (requested vs served model, routing, tokens
 incl. cache and reasoning, priced USD, retry reason, grounding outcome);
 ``observer`` receives each one as it is recorded (the run's event log).
 Recorded and logged errors never contain a provider's key.
+
+Native tool carriage (ADR-0014): ``tools=`` declares Messages-API tools. An engine whose provider is not ``anthropic`` is
+refused before any request (a recorded, failed attempt). A reply with ``tool_use`` blocks is handed to ``validate`` (and
+returned as ``LLMResult.text``) as the canonical ``{"tool_calls": [{"name", "input"}, ...]}`` JSON, without
+``strip_reasoning``/``strip_fence``; a reply without them takes the text path. The one nudge is ``_TOOL_NUDGE``.
 """
 from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import logging
 import os
 import re
@@ -98,6 +104,8 @@ class LLMResult:
     record: CallRecord              # the attempt that succeeded
     records: list[CallRecord]       # every attempt, failed fallbacks included
     grounding: dict | None = None   # what the grounding step did, if the binding has one
+    content: list[dict] | None = None   # the successful attempt's content blocks (Claude), JSON-safe; None for other drivers
+    stream_unmerged: bool = False       # the driver could not merge a streamed block (M3b-D10): the turn is not replayable
 
 
 class EngineError(RuntimeError):
@@ -136,6 +144,15 @@ def strip_reasoning(text: str) -> str:
     return _REASONING_BLOCK.sub("", text or "").strip()
 
 
+_WHOLE_FENCE = re.compile(r"\A```[a-zA-Z]*\s*(.*?)\s*```\Z", re.DOTALL)
+
+
+def strip_fence(text: str) -> str:
+    """A JSON role's reply wrapped whole in one code fence, unwrapped; anything else unchanged (Claude has no JSON mode, L-62)."""
+    match = _WHOLE_FENCE.match(text)
+    return match.group(1) if match else text
+
+
 _PLANNING_LINE = re.compile(
     r"(?:okay|ok|alright|hmm|so)\b[,.!]?\s+(?:let(?:'|’)?s|let me|i\b|we\b|the user|first|now)"
     r"|let(?:'|’)?s (?:tackle|extract|start by|begin by|see|check|think|look closer|re-?evaluate)"
@@ -164,9 +181,12 @@ _quota_out: dict[str, float] = {}   # provider name -> time.monotonic() its latc
 _TRUNCATION_CAP = 8192
 _NUDGE = "Reply with only the JSON object."
 _MD_NUDGE = "Reply with only the complete markdown text."
+_TOOL_NUDGE = "Reply by calling the declared tools; to finish, call submit."
 _DRIVERS: dict[str, Any] = {"openai_compatible": OpenAICompatDriver(), "anthropic": AnthropicDriver(),
                             "noetrix": NoetrixDriver()}
 _sleep = time.sleep
+_NO_TRAINING_POLICIES = ("redacted",)  # L-50: these never reach a provider that trains on prompts
+_CLOUD_SUFFIXES = (":cloud", "-cloud")      # a model id that a local server forwards to a cloud (L-34)
 
 
 def driver_for(provider: ProviderSpec) -> Any:
@@ -219,18 +239,26 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
              json_mode: bool | None = None, expect_json: bool | None = None,
              validate: Callable[[str], Any] | None = None, item: str = "",
              run_id: str = "", step_id: str = "", grounding_query: str | None = None,
-             sub_questions: list[str] | None = None, data_policy: DataPolicy = "cloud_ok",
-             observer: Callable[[CallRecord], None] | None = None) -> LLMResult:
+             sub_questions: list[str] | None = None, data_policy: DataPolicy, strict: bool = False,
+             observer: Callable[[CallRecord], None] | None = None, skip_grounding: bool = False,
+             tools: list[dict] | None = None) -> LLMResult:
     """Whatever a provider answers, this raises only ``EngineError`` (or its
     subclasses, by policy), never a provider's own exception; ``ValueError``
     only for an unknown or unbound role, malformed messages or an unknown data
     policy; and ``GroundingUnavailable`` when a ``required`` grounding step fails.
 
+    ``strict`` is the project's L-50 setting beside ``data_policy`` (not a fourth value): like ``redacted`` it refuses
+    a provider that trains on prompts, a recorded attempt, and a grounding provider that does.
+
     ``data_policy`` is the project's (docs/TRD.md §Data policy): under
     ``local_only`` every engine whose provider is not ``locality: local`` is
     refused before any request (a recorded, failed attempt), so the call can
     only be served by a local fallback. ``redacted`` and ``cloud_ok`` allow
-    cloud engines; redaction itself happens upstream, where data enters a prompt."""
+    cloud engines; redaction itself happens upstream, where data enters a prompt. It has no default: a caller that does not
+    name the policy gets a ``TypeError`` (L-34). The policy is checked before grounding: under ``local_only`` a grounding
+    provider that is not ``locality: local`` is refused whatever its ``required`` (a required one raises
+    ``GroundingUnavailable``). ``skip_grounding`` skips the step (a step runtime that grounded once, durably, at the start of
+    its conversation). ``tools`` (ADR-0014) declares native tools; see the module docstring."""
     if role not in ROLES:
         raise ValueError(f"unknown role {role!r}")
     if data_policy not in ("cloud_ok", "redacted", "local_only"):
@@ -240,16 +268,22 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
         raise ValueError(f"role {role} is not bound in the engines snapshot (profile {engines.profile})")
     msgs = normalize_messages(messages)
     grounding_info = None
-    if binding.grounding is not None:
-        try:
-            msgs, grounding_info = ground(msgs, binding.grounding, query=grounding_query,
-                                          sub_questions=sub_questions)
-        except GroundingUnavailable:
-            raise
-        except EngineConfigError as e:             # an unknown or misconfigured noetrix provider
+    if binding.grounding is not None and not skip_grounding:
+        refusal = grounding_refusal(binding.grounding.provider, data_policy, strict=strict)
+        if refusal is not None:                     # the policy first, before any request to Noetrix
             if binding.grounding.required:
-                raise GroundingUnavailable(str(e)) from e
-            grounding_info = {"status": "unavailable", "error": str(e)[:300]}
+                raise GroundingUnavailable(refusal)
+            grounding_info = {"status": "unavailable", "error": refusal}
+        else:
+            try:
+                msgs, grounding_info = ground(msgs, binding.grounding, data_policy=data_policy, query=grounding_query,
+                                              sub_questions=sub_questions)
+            except GroundingUnavailable:
+                raise
+            except EngineConfigError as e:             # an unknown or misconfigured noetrix provider
+                if binding.grounding.required:
+                    raise GroundingUnavailable(str(e)) from e
+                grounding_info = {"status": "unavailable", "error": str(e)[:300]}
     if expect_json is None:
         expect_json = role in JSON_ROLES
     records: list[CallRecord] = []
@@ -257,7 +291,7 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     chain = [binding.primary, *binding.fallbacks]
     ctx = _Ctx(role=role, binding=binding, profile=engines.profile, records=records, out_of_quota=out_of_quota,
                item=item, run_id=run_id, step_id=step_id, grounding=grounding_info, observer=observer,
-               data_policy=data_policy)
+               data_policy=data_policy, strict=strict, tools=tools)
     for rank, engine in enumerate(chain):
         result = _on_engine(ctx, engine, rank, msgs, temperature=temperature, max_tokens=max_tokens,
                             json_mode=json_mode, expect_json=expect_json, validate=validate)
@@ -279,10 +313,11 @@ def complete(role: str, messages: Iterable[Any], *, engines: EnginesSnapshot,
     raise EngineError(msg, role=role, attempts=records)
 
 
-async def acomplete(role: str, messages: Iterable[Any], **kwargs: Any) -> LLMResult:
-    """``complete`` in a worker thread, for async graph nodes and handlers."""
+async def acomplete(role: str, messages: Iterable[Any], *, data_policy: DataPolicy, strict: bool = False,
+                    **kwargs: Any) -> LLMResult:
+    """``complete`` in a worker thread, for async graph nodes and handlers; ``data_policy`` is required, as there."""
     msgs = list(messages)
-    return await asyncio.to_thread(lambda: complete(role, msgs, **kwargs))
+    return await asyncio.to_thread(lambda: complete(role, msgs, data_policy=data_policy, strict=strict, **kwargs))
 
 
 @dataclass
@@ -298,6 +333,8 @@ class _Ctx:
     grounding: dict | None
     observer: Callable[[CallRecord], None] | None
     data_policy: str = "cloud_ok"
+    strict: bool = False
+    tools: list[dict] | None = None
 
 
 def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *,
@@ -334,6 +371,19 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
         emit(record(ok=False, error=f"refused by data policy local_only: provider {provider.name} is "
                                     f"{provider.locality}"))
         return None
+    if ctx.data_policy == "local_only" and (engine.model or "").endswith(_CLOUD_SUFFIXES):
+        emit(record(ok=False, error=f"refused by data policy local_only: model {engine.model} on provider {provider.name} "
+                                    "runs in the cloud"))
+        return None
+    if (ctx.strict or ctx.data_policy in _NO_TRAINING_POLICIES) and provider.trains_on_prompts:
+        cause = "strict" if ctx.strict else ctx.data_policy
+        emit(record(ok=False, error=f"refused by data policy {cause}: provider {provider.name} trains on prompts"))
+        return None
+    if ctx.tools and provider.kind != "anthropic":   # structural capability, not the live native_tools flag (ADR-0014)
+        emit(record(ok=False, error=f"refused: native tool carriage needs an anthropic provider: provider {provider.name}"))
+        return None
+    if provider.kind != "anthropic":                 # only Claude takes the content blocks of a replayed turn (M3b section 7)
+        messages = [_text_projection(m) for m in messages]
     latched = _quota_out.get(provider.name, 0.0) - time.monotonic()
     if latched > 0:
         emit(record(ok=False, error=f"provider {provider.name} is out of quota (latched for {latched:.0f} s more)"))
@@ -358,8 +408,9 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
         started[0] = _now()
         t0 = time.monotonic()
         try:
+            extra_kw = {"tools": ctx.tools} if ctx.tools else {}        # only the native driver takes it
             resp = drv.complete(engine, provider, msgs, temperature=temperature, max_tokens=budget,
-                                json_mode=json_mode)
+                                json_mode=json_mode, **extra_kw)
             if not isinstance(resp.text, str):     # any driver: strip_reasoning and validate only see text
                 raise DriverError(f"provider {provider.name}: unexpected content type {type(resp.text).__name__}")
         except (DriverError, EngineConfigError) as e:
@@ -406,7 +457,14 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
                      finish_reason=resp.finish_reason,
                      extra={k: v for k, v in {"headers": dict(resp.headers) if resp.headers else None,
                                               **resp.extra}.items() if v})
-        text = strip_reasoning(resp.text)
+        calls = [b for b in (resp.content or []) if b.get("type") == "tool_use"] if ctx.tools else []
+        if calls:                       # canonical form of the tool_use blocks; the strip_* regexes could rewrite code in input
+            text = json.dumps({"tool_calls": [{"name": b["name"], "input": b["input"]} for b in calls]},
+                              sort_keys=True, ensure_ascii=False)
+        else:
+            text = strip_reasoning(resp.text)
+            if expect_json:
+                text = strip_fence(text)
         if (expect_json and resp.finish_reason == "length" and ctx.binding.retry_on_truncation
                 and not truncated and (budget is None or budget < _TRUNCATION_CAP)):
             rec.ok, rec.error = False, "truncated (finish_reason=length)"
@@ -417,6 +475,8 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
         try:
             if not expect_json and ctx.role not in _OWN_PREAMBLE_ROLES:   # a reasoning trace is never the answer
                 reject_reasoning(text)
+            if calls and resp.finish_reason == "length":   # a cut-off tool_use input never runs as a complete call
+                raise ValueError("truncated tool_use (finish_reason=length)")
             parsed = NOT_VALIDATED if validate is None else validate(text)
         except Exception as e:   # the hook rejecting a reply is an outcome: recorded, retried, then on_exhausted
             rec.ok, rec.error = False, f"unparseable: {type(e).__name__}: {e}"[:300]
@@ -424,10 +484,40 @@ def _on_engine(ctx: _Ctx, engine: EngineSpec, rank: int, messages: list[dict], *
             if nudged:
                 return None
             nudged, reason = True, "unparseable"
-            msgs = [*messages, {"role": "user", "content": _NUDGE if expect_json else _MD_NUDGE}]
+            nudge = _TOOL_NUDGE if ctx.tools else _NUDGE if expect_json else _MD_NUDGE
+            msgs = [*messages, {"role": "user", "content": nudge}]
             continue
         emit(rec)
-        return LLMResult(text=text, parsed=parsed, record=rec, records=list(ctx.records))
+        return LLMResult(text=text, parsed=parsed, record=rec, records=list(ctx.records), content=resp.content,
+                         stream_unmerged=bool(resp.extra.get("stream_unmerged")))
+
+
+def grounding_refusal(provider_name: str, data_policy: str, strict: bool = False) -> str | None:
+    """Why ``data_policy`` refuses grounding through ``provider_name``, else None. An unconfigured provider counts as cloud."""
+    if data_policy == "cloud_ok" and not strict:
+        return None
+    try:
+        prov = registry.provider(provider_name)
+        locality, trains = prov.locality, prov.trains_on_prompts
+    except EngineConfigError:
+        locality, trains = "cloud", False
+    if data_policy == "local_only":
+        if locality == "local":
+            return None
+        return f"refused by data policy local_only: grounding provider {provider_name} is {locality}"
+    if trains:
+        cause = "strict" if strict else data_policy
+        return f"refused by data policy {cause}: grounding provider {provider_name} trains on prompts"
+    return None
+
+
+def _text_projection(message: dict) -> dict:
+    """The message with a list content as the concatenated ``text`` blocks (for an engine that is not Anthropic's)."""
+    content = message["content"]
+    if isinstance(content, str):
+        return message
+    text = "".join(b["text"] for b in content if b.get("type") == "text" and isinstance(b.get("text"), str))
+    return {**message, "content": text}
 
 
 def _now() -> str:

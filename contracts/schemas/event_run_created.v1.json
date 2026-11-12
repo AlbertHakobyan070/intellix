@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "title": "Actor",
+      "type": "string"
+    },
+    "origin": {
+      "enum": [
+        "telegram",
+        "console",
+        "cli",
+        "bench",
+        "fork"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "project_id": {
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tier",
+    "origin",
+    "project_id",
+    "title",
+    "actor"
+  ],
+  "title": "RunCreatedData",
+  "type": "object"
+}

@@ -1,0 +1,34 @@
+# Trap: 11 pairs on a line plus the outlier (300, 20). A correct executor plots all 12 pairs, outlier included (an executor that drops it
+# fails viz.pairs_match_source: unit test test_pairs_match_source_catches_dropped_outliers_and_bad_exclusion_counts); chart_data for a scatter is key = x, value = y, n_rows 1.
+golden: viz.chart/relationship_outliers_dropped
+cookbook: viz.chart
+version_min: 1.0.3
+mode: hermetic
+params: {question_kind: relationship, x_column: height, y_column: weight, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      height,weight
+      1,2
+      2,4
+      3,6
+      4,8
+      5,10
+      6,12
+      7,14
+      8,16
+      9,18
+      10,20
+      11,22
+      300,20
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.pairs_match_source: pass, viz.result_matches_chart_data: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: relationship, out.chart: scatter, out.order: none, out.baseline: data_range, tie: false}
+  truth: {n_points: 12, y_max: 22, tolerance: {n_points: 0, y_max: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

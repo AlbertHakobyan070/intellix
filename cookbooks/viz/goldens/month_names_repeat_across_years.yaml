@@ -1,0 +1,26 @@
+# Trap: month names with no year repeating across two years (Jan, Feb, Jan, Feb). They must never be summed into one point per name;
+# the executor stops and asks the owner for the year, and a chart_data that sums them fails viz.chart_data_matches_source.
+# Interim format (M4b Revision 16): the expected owner question is expressed as a check status ask_owner; no truth or deliverables,
+# since a failing blocking check never reaches run.completed.
+golden: viz.chart/month_names_repeat_across_years
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: trend, x_column: month, y_column: sales, agg: sum, time_grain: month, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      month,sales
+      Jan,100
+      Feb,200
+      Jan,300
+      Feb,400
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: ask_owner, viz.limitations_present: pass}
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, tie: false}
+budget_max: {usd: 0.40, wall_s: 300}

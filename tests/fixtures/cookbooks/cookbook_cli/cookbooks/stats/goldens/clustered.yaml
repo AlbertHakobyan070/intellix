@@ -1,0 +1,8 @@
+golden: stats.mini_test/clustered
+cookbook: stats.mini_test
+mode: hermetic
+params: {paired: false, layout: long, outcome_type: continuous, arm_column: arm, outcome_column: y, unit_column: unit}
+inputs:
+  data: {path: tests/fixtures/stats/clustered_null.csv}
+expect:
+  failure: clustered_units

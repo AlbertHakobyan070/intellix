@@ -1,0 +1,12 @@
+# Check registry of the demo.picking test pack. M3a reads only the ids and the two defaults.
+demo.check_one:
+  entry: demo:check_one
+  binds: {x: "$artifact.analysis.x"}
+  on_fail_default: gate
+  blocking_default: true
+demo.check_two:
+  entry: demo:check_two
+  on_fail_default: warn
+  blocking_default: false
+demo.check_three:
+  entry: demo:check_three

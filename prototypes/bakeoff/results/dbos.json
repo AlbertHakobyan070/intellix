@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "proto": "dbos",
+  "versions": {
+    "python": "3.12.16",
+    "dbos": "3.4.0",
+    "postgres_image_digest": "pgvector/pgvector@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8",
+    "runner_image_digest": "python@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159"
+  },
+  "host": "46cb30946332",
+  "time_scale": 1.0,
+  "started_at": "2026-11-02T02:38:49.284411Z",
+  "finished_at": "2026-11-03T04:16:24.578543Z",
+  "loc": {
+    "path": "prototypes/bakeoff/proto_dbos",
+    "files": 4,
+    "loc": 588
+  },
+  "criteria": [
+    {
+      "id": 1,
+      "name": "dependent_starts",
+      "status": "pass",
+      "evidence": "s3 started 1.037s after s1 finished (limit 5s); s2 was still running at that moment",
+      "measurements": {
+        "lag_s": 1.036905
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c1.log"
+    },
+    {
+      "id": 2,
+      "name": "branch_independent",
+      "status": "pass",
+      "evidence": "s5 finished while the s4 gate waited; started counts after approve {'s1': 1, 's3': 1, 's5': 1} (want 1 each)",
+      "measurements": {
+        "s1_starts": 1,
+        "s3_starts": 1,
+        "s5_starts": 1
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c2.log"
+    },
+    {
+      "id": 3,
+      "name": "kill_after_call_3",
+      "status": "pass",
+      "evidence": "issue counts per s5 call after kill+restart {1: 1, 2: 1, 3: 1, 4: 1, 5: 1} (want 1 each); double charges []; reissued []",
+      "measurements": {
+        "double_charges": 0,
+        "reissued": 0
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c3.log"
+    },
+    {
+      "id": 4,
+      "name": "replan_no_stale",
+      "status": "pass",
+      "evidence": "replan returned revision 2 (want 2); stale writes []; revision-2 writes 2; changed steps missing from revision 2 []",
+      "measurements": {
+        "stale_writes": 0,
+        "revision_2_writes": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c4.log"
+    },
+    {
+      "id": 5,
+      "name": "offline_replay",
+      "status": "pass",
+      "evidence": "5 artifacts; only in run [], only in replay [], differing []",
+      "measurements": {
+        "artifacts": 5
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c5.log"
+    },
+    {
+      "id": 6,
+      "name": "single_driver",
+      "status": "fail",
+      "evidence": "overlapping driver pairs 2; duplicate effects []; effects applied 1 (want 1)",
+      "measurements": {
+        "overlaps": 2,
+        "effects": 1
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c6.log"
+    },
+    {
+      "id": 7,
+      "name": "gate_survives_kill_and_24h_timeout",
+      "status": "pass",
+      "evidence": "approve: gate survived SIGKILL, recovered by c7-w2, approve applied, effects 1 | short: gate resolved 30.1s after it began waiting (timer 30s, worker dead for 10s of it); applied default 'reject' by timeout | real: gate resolved 86400.1s after it began waiting (timer 86400s, worker dead for 10s of it); applied default 'reject' by timeout | DBOS 3.4 API used: SetWorkflowID(wfid: 'str', *, workflow_id_reuse_policy: 'Optional[WorkflowIDReusePolicy]' = None) -> 'None'; DBOS.register_queue(name: 'str', *, worker_concurrency: 'Optional[int]' = None, global_concurrency: 'Optional[int]' = None, partition_concurrency: 'Optional[int]' = None, partition_worker_concurrency: 'Optional[int]' = None, partition_limiter: 'Optional[QueueRateLimit]' = None, limiter: 'Optional[QueueRateLimit]' = None, polling_interval_sec: 'float' = 1.0, on_conflict: 'QueueConflictResolution' = 'update_if_latest_version', concurrency: 'Optional[int]' = None) -> 'Queue'; DBOSClient.enqueue(options: dbos._enqueue_options.EnqueueOptions, *args: Any, **kwargs: Any) -> 'WorkflowHandle[R]'; DBOS.recv(topic: 'Optional[str]' = None, timeout_seconds: 'float' = 60) -> 'Any'; DBOS.send(destination_id: 'str', message: 'Any', topic: 'Optional[str]' = None, *, idempotency_key: 'Optional[str]' = None, serialization_type: 'Optional[WorkflowSerializationFormat]' = <WorkflowSerializationFormat.DEFAULT: 'None'>, send_to_forks: 'bool' = False, shard_key: 'Optional[str]' = None) -> 'None'; DBOS.cancel_workflow(workflow_id: 'str', *, cancel_children: 'bool' = False, shard_key: 'Optional[str]' = None) -> 'None'; DBOS.fork_workflow(workflow_id: 'str', start_step: 'int', *, application_version: 'Optional[str]' = None, queue_name: 'Optional[str]' = None, queue_partition_key: 'Optional[str]' = None, replacement_children: 'Optional[dict[str, str]]' = None, timeout_seconds: 'Optional[float]' = None, shard_key: 'Optional[str]' = None) -> 'WorkflowHandle[Any]'; DBOS.wait_first(handles: 'List[WorkflowHandle[Any]]', *, polling_interval_sec: 'float' = 1.0) -> 'WorkflowHandle[Any]'",
+      "measurements": {
+        "approve_effects": 1,
+        "short_elapsed_s": 30.07,
+        "short_decision": "reject",
+        "real_elapsed_s": 86400.13,
+        "real_decision": "reject",
+        "timer_shortened": "shortened 86400\u219230",
+        "timer": "real 86400"
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c7.log"
+    },
+    {
+      "id": 8,
+      "name": "dynamic_dag_wait_first_replays",
+      "status": "pass",
+      "evidence": "completion order without a crash ['b', 'after_b', 'a', 'after_a']; after kill -9 at call.committed:3 and recovery on c8-w3 ['b', 'after_b', 'a', 'after_a']; 4 DBOS.waitFirst steps recorded; trace written by ['c8-w2', 'c8-w3']",
+      "measurements": {
+        "wait_first_steps": 4
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c8.log"
+    },
+    {
+      "id": 9,
+      "name": "fork_reuses_by_hash",
+      "status": "pass",
+      "evidence": "fork from s5 reused ['s1', 's2', 's3', 's4'] by sha256 (calls rows for them: [], writes: []); re-ran ['s5', 's6']; artifact trees identical: True. Our fork does not use DBOS.fork_workflow (it forks one workflow, not a plan)",
+      "measurements": {
+        "reused_steps": 4,
+        "rerun_steps": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c9.log"
+    },
+    {
+      "id": 10,
+      "name": "system_db_and_own_migrations_coexist",
+      "status": "pass",
+      "evidence": "our migrations [1]->[1, 2]; DBOS schema version 125->125 (unchanged by our migration or an app-version change bakeoff-1.0.0->bakeoff-1.0.0.1); workflow rows 88->96, versions ['bakeoff-1.0.0', 'bakeoff-1.0.0.1']; schemas leaked across databases (0, 0); library upgrade: 3.3.0 schema v123 -> installed release v125, old workflow output 41",
+      "measurements": {
+        "dbos_schema_version": 125,
+        "own_migrations": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c10.log"
+    },
+    {
+      "id": 11,
+      "name": "recovery_by_another_executor",
+      "status": "pass",
+      "evidence": "c11-w1 killed with 2 in-flight workflows ['dbos-c11-e32d03d6:1:s1:1', 'dbos-c11-e32d03d6:1:s2:1']; c11-w2 (another executor id) completed 2 of them; double charges []",
+      "measurements": {
+        "inflight": 2,
+        "recovered": 2
+      },
+      "log": "prototypes/bakeoff/results/logs/dbos/c11.log"
+    }
+  ]
+}

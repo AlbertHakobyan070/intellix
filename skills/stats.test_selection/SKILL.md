@@ -1,12 +1,12 @@
 ---
 name: stats.test_selection
-version: 1.0.0
+version: 1.1.0
 description: Choose and run the right two-sample or k-sample test from the data profile, with an effect size and a confidence interval every time; Welch by default, never Student; no pre-test gatekeeping.
 provides:
   tables: [tables/test_selector.csv]
-  checks: [checks/srm.py, checks/two_sample.py]
+  checks: [checks/srm.py, checks/two_sample.py, checks/hypothesis_checks.py]
   rubrics: [rubrics/ab.v1.md]
-  templates: [templates/ab_result.md]
+  templates: [templates/ab_result.md, templates/hypothesis_report.md, templates/hypothesis_result.v1.schema.json]
 loads_for: [stats.hypothesis_test, stats.ab_test, stats.descriptive_summary, causal.observational_ate, mkt.funnel_cohort]
 desk: analyst.statistics
 ---
@@ -29,7 +29,7 @@ summaries before the pre-registration lock; CONSENSUS D7):
 | `design.groups` | number of groups compared (1 for a one-sample question) | from the pre-registration's grouping column |
 | `design.paired` | repeated measures on the same unit | from the design: same unit id in every group |
 | `profile.n_min` | the smallest group size | counts per group |
-| `profile.skew_severe` | `true` when any group has Fisher skewness with absolute value above 2, or more than 5 % of values beyond 3 robust z-scores (median/MAD) | computed on the outcome within each group **after** the lock; before the lock it is computed on the pooled outcome |
+| `profile.skew_severe` | before the lock: `true` when `\|G1\| > 2`: for an unpaired design G1 is the pooled within-arm skewness G1_w (each arm with at least 3 values is centred on its own mean first; Fisher's k3 and k2 are pooled over arms with weights n_i - 2 and n_i - 1; equal to Fisher's bias-adjusted G1 with one arm or no arm column; ADR-0013), for a paired two-arm design Fisher's G1 of the within-unit differences (second arm minus first) over complete units; `null` when fewer than 5 eligible values remain, every eligible arm (or the differences) is numerically constant, or G1 is not finite | the profiler, outcome-blind: invariant to an additive shift of any arm, not to arm-wise scale or shape (a multiplicative effect or one dominant-spread arm can still move it). The robust-z outlier share (more than 5 % of values beyond 3 robust z-scores, median/MAD) is computed **within groups after the lock**, in M5: on pooled values it fires on unequal variances, in 89.5 % of 4,000 seeds of N(0, 1) x 40 against N(0.5, 4) x 15 against 5.7 % for the pooled `\|G1\| > 2` rule (0.024 for G1_w; Fagerland & Sandvik 2009; Delacre, Lakens & Leys 2017). On the pooled values of a paired design G1 hides skewed differences: the sign test row needs the differences |
 | `profile.min_expected_count` | for binary outcomes, the smallest expected cell count of the k×2 table under the pooled rate | counts; `null` for non-binary outcomes |
 
 A missing input never matches a specific row; the table falls through to the
@@ -66,6 +66,10 @@ next row whose cell is `*`, and the `MethodChoice` lists the gap under
   (risk difference +0.0035, 95 % CI −0.0007 to +0.0077)". Then the test.
 - An interval that includes zero is "no evidence of a difference at this sample
   size", never "no difference"; quote the minimum detectable effect the design had.
+- The primary effect of a mean comparison (`cont2`, `cont2_paired`) is the **mean difference** with the interval the test
+  inverts, so the interval excludes 0 exactly when p < alpha. The standardized effect is a companion
+  (`companion_effect`): Hedges' g*s for Welch's t (unpooled standardizer, Bonett 2008 interval; the pooled g's interval can
+  exclude 0 beside a Welch p far above alpha when variances and sizes differ, Delacre et al. 2021) and g_av for the paired t.
 - Effect sizes carry their scale: Hedges' g is in pooled-SD units; Cliff's δ is the
   probability difference P(X > Y) − P(X < Y); a risk difference is in percentage
   points; a rate ratio and a hazard ratio are multiplicative.
@@ -79,8 +83,22 @@ next row whose cell is `*`, and the `MethodChoice` lists the gap under
 - **Peeking.** A fixed-horizon test looked at repeatedly has an inflated false
   positive rate; the pre-registration's `stop_rule` decides (`fixed_horizon` or
   `sequential` with an always-valid method, Johari et al. 2022).
-- **Confusing the question.** Mann–Whitney tests stochastic dominance, not a mean
-  difference; say which question was answered.
+- **Confusing the question.** A rank test does not test a mean difference; say which
+  question was answered. Brunner–Munzel tests the relative effect P(X<Y) + ½P(X=Y)
+  without assuming equal spreads, and Cliff's δ = 2·P(X<Y) + P(X=Y) − 1 mapped to
+  that scale is its effect size (Brunner & Munzel 2000; Karch 2021). Mann–Whitney
+  tests the same hypothesis only when the spreads are alike: its type I error was
+  0.132 against Brunner–Munzel's 0.057 for N(0, 1) x 40 against N(0, 4) x 15
+  (6,000 seeds, α 0.05; Fagerland & Sandvik 2009), so the table does not use it
+  for a two-sample rank test.
+- **Reviewed exception (M4b §13.13).** `contk_small_skew` still names
+  Kruskal–Wallis: with small skewed groups the spreads usually differ, and then it
+  answers a location question only under equal spreads. The report states that and
+  shows the per-group spreads. A k-sample Brunner–Munzel or Welch ANOVA on ranks
+  replaces it when M5 builds it; the methodologist's sign-off is pending.
+- **Power after the fact.** Observed or post-hoc power is a function of the p-value
+  and says nothing more (Hoenig & Heisey 2001). Report the minimum detectable effect
+  at the achieved n, α and the pack `stats.power`'s target power instead.
 - **SRM ignored.** `checks/srm.py` runs before any outcome comparison in an
   experiment; a failure gates to the owner (Fabijan et al. 2019).
 
@@ -92,5 +110,5 @@ Zimmerman 2004 · Rasch, Kubinger & Moder 2011 · Fagerland & Sandvik 2009 ·
 Hedges 1981 · Hedges & Olkin 1985 · Borenstein et al. 2009 · Lakens 2013 ·
 Cliff 1993 · Mann & Whitney 1947 · Hodges & Lehmann 1963 · Holm 1979 ·
 Games & Howell 1976 · Dunn 1964 · Cox 1972 · Grambsch & Therneau 1994 ·
-Fabijan et al. 2019 · Kohavi, Tang & Xu 2020 · Johari, Koomen, Pekelis & Walsh 2022
+Bonett 2008 (Psychol Methods 13:99) · Algina & Keselman 2003 · Fabijan et al. 2019 · Hoenig & Heisey 2001 · Karch 2021 · Brunner & Munzel 2000 · Kohavi, Tang & Xu 2020 · Johari, Koomen, Pekelis & Walsh 2022
 (Operations Research 70:1806) · Wasserstein & Lazar 2016.

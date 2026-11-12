@@ -1,0 +1,76 @@
+# Bake-off runner (contract §5.7). Run from the repo root, with DSA_BAKEOFF_DB_URL exported in the shell (process env only):
+#   docker compose -f compose.yaml -f prototypes/bakeoff/compose.bakeoff.yaml run --rm bakeoff-runner \
+#       python -m harness.run --proto {dbos|langgraph|reconciler}
+# The URL must be reachable *from this container*, e.g. postgresql://<user>:<password>@postgres:5432/postgres
+#   dbos, langgraph: databases dsa_bakeoff (+ dsa_bakeoff_dbos_sys); these re-runs still accept an admin URL (dsa_admin).
+#   reconciler (ADR-0001): its own database dsa_bakeoff_reconciler. The runner refuses a superuser URL
+#     (harness.db.require_createdb_only, review M0 #26) and needs a CREATEDB-only role. One-time setup, password never on a command line:
+#       PW=$(python -c "import secrets; print(secrets.token_urlsafe(24))")
+#       printf "CREATE ROLE dsa_bakeoff_runner LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '%s';\n" "$PW" \
+#         | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U dsa_admin -d dsa
+#     then, in the same shell (process env only, as the M0 throwaway runs did), before the run command above with --proto reconciler:
+#       export DSA_BAKEOFF_DB_URL="postgresql://dsa_bakeoff_runner:$PW@postgres:5432/postgres"
+# The image is pinned by digest (python:3.12-slim pulled 2026-11-02); BAKEOFF_PG_IMAGE_DIGEST may be exported on the host.
+# The reconciler's confirming run must export BAKEOFF_PG_IMAGE_DIGEST and BAKEOFF_RUNNER_IMAGE_DIGEST: results.decide_reconciler
+# refuses a result whose digests are "unrecorded" (ADR-0001: "with image digests").
+# Isolation (review M0 #6, #26): only prototypes/, src/, scripts/, pyproject.toml and uv.lock are mounted, read-only, so
+# /work/.env and .git/.claude do not exist in the container; only the results mount is writable; its host side is ./var/bakeoff-results, outside
+# pytest testpaths, so a planted conftest.py there never runs on the host (copy *.json to prototypes/bakeoff/results afterwards). No capabilities, read-only
+# root fs, deps installed from uv.lock with --require-hashes, uv itself installed by hash.
+services:
+  bakeoff-runner:
+    image: python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159
+    working_dir: /work
+    # root inside, but caps dropped: Docker Desktop shows bind mounts as root-owned 755, so a non-root uid cannot write results/.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:exec,mode=1777
+    volumes:
+      - ./prototypes:/work/prototypes:ro
+      - ./src:/work/src:ro
+      - ./scripts:/work/scripts:ro
+      - ./pyproject.toml:/work/pyproject.toml:ro
+      - ./uv.lock:/work/uv.lock:ro
+      - ./var/bakeoff-results:/work/prototypes/bakeoff/results
+    environment:
+      DSA_BAKEOFF_DB_URL: "${DSA_BAKEOFF_DB_URL:?}"
+      PYTHONPATH: /work/src:/work/prototypes/bakeoff
+      HOME: /tmp
+      UV_CACHE_DIR: /tmp/uv-cache
+      UV_LINK_MODE: copy
+      PYTHONDONTWRITEBYTECODE: "1"
+      BAKEOFF_RUNNER_IMAGE_DIGEST:
+      BAKEOFF_PG_IMAGE_DIGEST:
+    # Install uv by hash, then the locked dependencies of .[dev,bakeoff] (+ bakeoff-dbos / bakeoff-langgraph for those protos;
+    # the reconciler needs only psycopg from bakeoff) with --require-hashes into /tmp/venv, then exec.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        proto=""; take=0
+        for a in "$$@"; do
+          if [ "$$take" = 1 ]; then proto="$$a"; take=0; fi
+          case "$$a" in --proto) take=1 ;; --proto=*) proto="$${a#--proto=}" ;; esac
+        done
+        python -m venv /tmp/venv
+        cat > /tmp/uv-req.txt <<'EOF'
+        uv==0.11.21 \
+          --hash=sha256:b9ecdefa81db7e966d1655988cad6f840316228381dd69131ebc4ae9362bbccd \
+          --hash=sha256:00193e4e077c27ee3d66da356744dbf0b3aa59356dfbd9a9efb1dc8469af8ad7 \
+          --hash=sha256:4ed98ff3165bf7b339692d0df918b87e6d36eb0bed5183466330d27d5730d57b
+        EOF
+        /tmp/venv/bin/pip install --quiet --require-hashes --no-deps -r /tmp/uv-req.txt
+        extras="--extra dev --extra bakeoff"
+        case "$$proto" in dbos|langgraph) extras="$$extras --extra bakeoff-$$proto" ;; esac
+        /tmp/venv/bin/uv export --frozen --quiet --no-emit-project $$extras | /tmp/venv/bin/uv pip install --quiet --require-hashes --python /tmp/venv/bin/python -r -
+        PATH=/tmp/venv/bin:$$PATH
+        exec "$$@"
+      - --
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - dsa_core

@@ -1,0 +1,12 @@
+plan_id: bakeoff-v1
+gate_timeout_s: 86400          # criterion 7; the clock fake shortens it (§6), the overnight run does not
+steps:
+  - {id: s1, name: profile,  needs: [],       calls: [{kind: tool, latency_s: 60}]}
+  - {id: s2, name: research, needs: [],       calls: [{kind: tool, latency_s: 900, external: true}]}
+  - {id: s3, name: clean,    needs: [s1],     calls: [{kind: llm, latency_s: 5}, {kind: tool, latency_s: 5}]}
+  - {id: s4, name: approve,  needs: [s2],     gate: {kind: approve_l3, branch: A, default_on_timeout: reject}}
+  - {id: s5, name: model,    needs: [s3],     calls: [{kind: llm, latency_s: 10}, {kind: tool, latency_s: 10},
+                                                      {kind: llm, latency_s: 10}, {kind: tool, latency_s: 10},
+                                                      {kind: llm, latency_s: 10}]}
+  - {id: s6, name: report,   needs: [s4, s5], calls: [{kind: llm, latency_s: 5}, {kind: llm, latency_s: 5}]}
+  - {id: s7, name: publish,  needs: [s6],     effect: {kind: outbox, level: L3, effect_key: "publish:{run_id}"}}

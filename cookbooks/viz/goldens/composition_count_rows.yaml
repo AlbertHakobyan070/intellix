@@ -1,0 +1,27 @@
+# A composition with no y_column and agg count: the rows are counted per region (e 3, n 2, s 1). y_column is not required here.
+golden: viz.chart/composition_count_rows
+cookbook: viz.chart
+version_min: 1.0.2
+mode: hermetic
+params: {question_kind: composition, x_column: region, agg: count, requested_chart: none}
+inputs:
+  dataset:
+    csv: |
+      region
+      n
+      n
+      s
+      e
+      e
+      e
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.composition_nonnegative: pass, viz.marks_readable: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: composition, out.chart: hbar, out.order: value_desc, out.baseline: zero, tie: false}
+  truth: {n_points: 3, y_first: 3, y_last: 1, y_max: 3, y_min: 1, value_axis_min: 0, order_violations: 0, tolerance: {n_points: 0, y_first: 0, y_last: 0, y_max: 0, y_min: 0, value_axis_min: 0, order_violations: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

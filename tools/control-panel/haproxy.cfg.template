@@ -1,0 +1,59 @@
+# Replaces the image's stock rules (tecnativa/docker-socket-proxy v0.5.0, haproxy 3.4). The stock template cannot
+# express "restart these two containers only": its ALLOW_RESTARTS also opens stop and kill, and POST=1 plus CONTAINERS=1
+# lets create/delete/archive/update through. This file is a strict allow-list; everything else is denied (403).
+# ${BIND_CONFIG} is filled in by the image entrypoint (sed); ${LOG_LEVEL}, $SOCKET_PATH and ${PANEL_RESTART_NAMES}
+# are expanded by haproxy from the container environment.
+global
+    log stdout format raw daemon "${LOG_LEVEL}"
+    pidfile /run/haproxy.pid
+    maxconn 4000
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    option http-server-close
+    timeout http-request 10s
+    timeout queue 1m
+    timeout connect 10s
+    timeout client 10m
+    timeout server 10m
+    timeout http-keep-alive 10s
+    timeout check 10s
+    maxconn 3000
+    errorfile 400 /usr/local/etc/haproxy/errors/400.http
+    errorfile 403 /usr/local/etc/haproxy/errors/403.http
+    errorfile 408 /usr/local/etc/haproxy/errors/408.http
+    errorfile 500 /usr/local/etc/haproxy/errors/500.http
+    errorfile 502 /usr/local/etc/haproxy/errors/502.http
+    errorfile 503 /usr/local/etc/haproxy/errors/503.http
+    errorfile 504 /usr/local/etc/haproxy/errors/504.http
+
+backend dockerbackend
+    server dockersocket $SOCKET_PATH
+
+frontend dockerfrontend
+    bind ${BIND_CONFIG}
+    # KERNEL DENY-LIST (M4a contract 13.3, required compensating control for KERNEL_TOKEN in a kernel's env): any request
+    # for a kernel container (<stack>-k-<project>-<language>-<id>) or a project network (<stack>_sbx_<project>), whatever
+    # the method or endpoint (inspect, logs, stats, archive, exec, restart, ...), is 403 before any allow rule. These two
+    # lines MUST stay above every "http-request allow" (a test in logic.rs reads this file and enforces the order). The
+    # regexes are unanchored so a version prefix or a doubled slash cannot hide the segment; the panel enforces the same
+    # patterns itself (kernel_denied) because a container addressed by ID cannot be recognised here.
+    http-request deny deny_status 403 if { path,url_dec -m reg -i "/containers/[^/]*-k-" }
+    http-request deny deny_status 403 if { path,url_dec -m reg -i "/networks/[^/]*_sbx_" }
+    # A container addressed by ID (full or prefix: hex digits only) cannot be mapped to a name here, and the panel only ever
+    # uses names, so any such path is refused. No container of this stack is named with hex digits only.
+    http-request deny deny_status 403 if { path,url_dec -m reg -i "/containers/[0-9a-f]+(/|\$)" }
+    # read: ping, container list (State, Status, Labels)
+    http-request allow if METH_GET { path,url_dec -m reg -i "^(/v[0-9.]+)?/_ping\$" }
+    http-request allow if METH_GET { path,url_dec -m reg -i "^(/v[0-9.]+)?/containers/json\$" }
+    # NO per-container inspect: its Config.Env carries every secret (bot token, DB passwords, provider keys)
+    # read (v0.2): logs of exactly the bot's two containers and the panel itself; one-shot stats of any container (GET only)
+    http-request allow if METH_GET { path,url_dec -m reg "^(/v[0-9.]+)?/containers/(dsagents-gateway-1|dsagents-orchestrator-1|dsa-panel-panel-1)/logs\$" }
+    http-request allow if METH_GET { path,url_dec -m reg "^(/v[0-9.]+)?/containers/[A-Za-z0-9_.-]+/stats\$" }
+    # write: restart of the allow-listed containers only (PANEL_RESTART_NAMES, e.g. a|b)
+    http-request allow if METH_POST { path,url_dec -m reg "^(/v[0-9.]+)?/containers/(${PANEL_RESTART_NAMES})/restart\$" }
+    http-request deny
+    default_backend dockerbackend

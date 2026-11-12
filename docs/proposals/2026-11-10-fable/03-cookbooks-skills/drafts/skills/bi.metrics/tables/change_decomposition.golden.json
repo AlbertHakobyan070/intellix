@@ -1,0 +1,29 @@
+{
+  "table": "change_decomposition.csv",
+  "cases": [
+    {"name": "periods of different length: nothing is decomposed until they are normalised",
+     "given": {"metric": {"kind": "ratio"}, "dimensions": {"count": 3}, "history": {"periods": 20}, "periods": {"comparable": false}},
+     "expect": {"rule_id": "incomparable_periods", "out.decomposition": "none_until_periods_normalised"}},
+    {"name": "no dimensions, long history: the change in robust-z units only",
+     "given": {"metric": {"kind": "additive"}, "dimensions": {"count": 0}, "history": {"periods": 12}, "periods": {"comparable": true}},
+     "expect": {"rule_id": "no_dimensions_history", "out.noise_reference": "history_robust_z"}},
+    {"name": "no dimensions, short history: the change only, with the banner",
+     "given": {"metric": {"kind": "ratio"}, "dimensions": {"count": 0}, "history": {"periods": 3}, "periods": {"comparable": true}},
+     "expect": {"rule_id": "no_dimensions", "out.noise_reference": "none_labelled"}},
+    {"name": "an additive metric with dimensions and history: slice contributions and robust z",
+     "given": {"metric": {"kind": "additive"}, "dimensions": {"count": 2}, "history": {"periods": 8}, "periods": {"comparable": true}},
+     "expect": {"rule_id": "additive_history", "out.decomposition": "slice_contribution_additive", "out.noise_reference": "history_robust_z"}},
+    {"name": "a count metric with dimensions and short history",
+     "given": {"metric": {"kind": "count"}, "dimensions": {"count": 1}, "history": {"periods": 2}, "periods": {"comparable": true}},
+     "expect": {"rule_id": "additive", "out.noise_reference": "none_labelled"}},
+    {"name": "a ratio metric with dimensions and history: the two-term mix/rate decomposition",
+     "given": {"metric": {"kind": "ratio"}, "dimensions": {"count": 2}, "history": {"periods": 26}, "periods": {"comparable": true}},
+     "expect": {"rule_id": "ratio_history", "out.decomposition": "mix_rate_two_term"}},
+    {"name": "a mean metric is a ratio (sum over count)",
+     "given": {"metric": {"kind": "mean"}, "dimensions": {"count": 1}, "history": {"periods": 4}, "periods": {"comparable": true}},
+     "expect": {"rule_id": "ratio", "out.decomposition": "mix_rate_two_term", "out.noise_reference": "none_labelled"}},
+    {"name": "metric kind unknown: the tie; the owner says whether it is a sum or a rate",
+     "given": {"metric": {}, "dimensions": {"count": 2}, "history": {"periods": 26}, "periods": {"comparable": true}},
+     "expect": {"rule_id": "default", "tie": true, "options": ["slice_contribution_additive", "mix_rate_two_term"], "missing_inputs": ["metric.kind"]}}
+  ]
+}

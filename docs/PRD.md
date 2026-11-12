@@ -210,7 +210,7 @@ console (`web_app` deep link) on every card.
 
 ## 10. Assumptions and open questions
 
-- **A1**: Docker Desktop with WSL2 runs on the PC; `A:` is a local NTFS drive (M0 spike measures I/O).
+- **A1**: Docker Desktop with WSL2 runs on the PC; `A:` is a local NTFS drive (M0 measured I/O: ADR-0003 puts the CAS on ext4; the boot mode is still open, ADR-0002).
 - **A2**: Noetrix and ARGUS keep running as separate services; ARGUS accepts three small changes ([`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md)).
 - **A3**: The owner has an Anthropic API key for the `claude-max` / `hybrid` profiles; `free-proxy` works without one.
 - **Q1**: A domain on Cloudflare for a stable Mini App URL (else Tailscale Funnel or the quick tunnel).

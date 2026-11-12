@@ -1,0 +1,16 @@
+# Build context filter for images/ds-py/Dockerfile (docs/contracts/M4a.md section 5): BuildKit reads this per-Dockerfile file in
+# place of the root .dockerignore. The image needs src/ds_agents/kernel_agent/ and images/ds-py/, nothing else of the repository.
+**/.env
+**/.env.*
+.git
+.venv
+.claude
+var
+docs
+tests
+prototypes
+cookbooks
+skills
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache

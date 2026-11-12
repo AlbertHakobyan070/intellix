@@ -1,0 +1,45 @@
+# Known truth (B1: 'plot sales by month'): 24 orders, two per month; the monthly sum is 1000 + 100 m, so Jan 1100 and Dec 2200.
+golden: viz.chart/sales_by_month_known
+cookbook: viz.chart
+version_min: 1.0.0
+mode: hermetic
+params: {question_kind: trend, x_column: order_date, y_column: amount, agg: sum, time_grain: month, requested_chart: none, value_unit: USD}
+inputs:
+  dataset:
+    csv: |
+      order_date,amount
+      2025-01-05,650
+      2025-01-20,450
+      2025-02-05,700
+      2025-02-20,500
+      2025-03-05,750
+      2025-03-20,550
+      2025-04-05,800
+      2025-04-20,600
+      2025-05-05,850
+      2025-05-20,650
+      2025-06-05,900
+      2025-06-20,700
+      2025-07-05,950
+      2025-07-20,750
+      2025-08-05,1000
+      2025-08-20,800
+      2025-09-05,1050
+      2025-09-20,850
+      2025-10-05,1100
+      2025-10-20,900
+      2025-11-05,1150
+      2025-11-20,950
+      2025-12-05,1200
+      2025-12-20,1000
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, plot]
+    gates: [plan]
+  checks: {report.numbers_traced: pass, viz.alt_text_present: pass, viz.x_chronological: pass, viz.gaps_shown: pass, viz.chart_matches_choice: pass, viz.chart_data_matches_source: pass, viz.result_matches_chart_data: pass, viz.order_matches_choice: pass, viz.limitations_present: pass}
+  deliverables: [figure, chart_data, report]
+  method_choices:
+    select: {rule_id: trend, out.chart: line, out.order: chronological, out.baseline: data_range, tie: false}
+  truth: {n_points: 12, y_min: 1100, y_max: 2200, y_first: 1100, y_last: 2200, order_violations: 0, gap_rows: 0, tolerance: {n_points: 0, y_min: 0, y_max: 0, y_first: 0, y_last: 0, order_violations: 0, gap_rows: 0}}
+budget_max: {usd: 0.40, wall_s: 300}

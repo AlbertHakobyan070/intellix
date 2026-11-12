@@ -49,6 +49,7 @@ class ProviderSpec(BaseModel):
     base_url: str                                                    # may be overridden by base_url_env
     base_url_env: str | None = None
     api_key_env: str | None = None                                   # env var NAME; None for keyless local servers
+    trains_on_prompts: bool = False                                  # the provider may train on prompts: refused under redacted (L-50)
     api_key_optional: bool = False                                   # a blank key is allowed (sent as no auth)
     headers: dict[str, str] = {}                                     # e.g. OpenRouter HTTP-Referer / X-Title
     extra_body: dict = {}                                            # provider-level request fields; EngineSpec.extra_body merges over it
@@ -66,6 +67,7 @@ class ProviderSpec(BaseModel):
     quota_wait_s: float = 0.0                                        # after the quick tries, a 429 keeps waiting up to this total
     min_max_tokens: int | None = None                                # floor under every requested max_tokens (reasoning headroom)
     notes: str = ""                                                  # caveats shown in /engines and the console
+    native_tools: bool = False                                       # turn roles travel as native tool use (anthropic only, ADR-0014)
 
     @model_validator(mode="after")
     def _preference_keys_are_tiers(self) -> ProviderSpec:
@@ -79,6 +81,8 @@ class ProviderSpec(BaseModel):
     def _kind_constraints(self) -> ProviderSpec:
         if self.kind != "openai_compatible" and self.supports_json_mode:
             raise ValueError(f"provider {self.name}: supports_json_mode is an openai_compatible feature")
+        if self.native_tools and self.kind != "anthropic":
+            raise ValueError(f"provider {self.name}: native_tools is an anthropic feature (ADR-0014)")
         if self.kind == "noetrix" and self.models_endpoint:
             raise ValueError(f"provider {self.name}: a noetrix provider lists its aliases in known_models "
                              f"(models_endpoint must be false)")
@@ -226,6 +230,7 @@ class ResolvedBinding(BaseModel):                                    # concrete,
     on_exhausted: str
     retry_on_truncation: bool
     grounding: GroundingSpec | None = None
+    carriage: Literal["json", "native"] = "json"                     # how a step turn travels (ADR-0014); default is dropped from pins
 
     @model_validator(mode="after")
     def _role_and_policy(self) -> ResolvedBinding:

@@ -1,0 +1,18 @@
+{
+  "engine_tuple": [
+    29,
+    9,
+    2
+  ],
+  "engine_version": "29.9.2",
+  "host": {
+    "docker_server": "29.9.2",
+    "measured_at": "2026-11-01T18:41:32+00:00",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "windows_build": "10.0.26300",
+    "wsl_version": "3.0.3.0"
+  },
+  "probe_detail": "hi",
+  "spike": "volume_subpath",
+  "subpath_supported": true
+}

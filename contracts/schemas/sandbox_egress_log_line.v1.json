@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "bytes": {
+      "minimum": 0,
+      "title": "Bytes",
+      "type": "integer"
+    },
+    "host": {
+      "title": "Host",
+      "type": "string"
+    },
+    "method": {
+      "title": "Method",
+      "type": "string"
+    },
+    "status": {
+      "minimum": 0,
+      "title": "Status",
+      "type": "integer"
+    },
+    "ts": {
+      "minimum": 0,
+      "title": "Ts",
+      "type": "number"
+    }
+  },
+  "required": [
+    "ts",
+    "host",
+    "method",
+    "status",
+    "bytes"
+  ],
+  "title": "EgressLogLine",
+  "type": "object"
+}

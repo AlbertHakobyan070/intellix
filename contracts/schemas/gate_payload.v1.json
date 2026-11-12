@@ -1,0 +1,608 @@
+{
+  "$defs": {
+    "ChoiceBody": {
+      "additionalProperties": false,
+      "properties": {
+        "default_option": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Option"
+        },
+        "kind": {
+          "const": "method_choice",
+          "default": "method_choice",
+          "title": "Kind",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/ChoiceOption"
+          },
+          "minItems": 1,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "options"
+      ],
+      "title": "ChoiceBody",
+      "type": "object"
+    },
+    "ChoiceOption": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "why_not": {
+          "default": "",
+          "title": "Why Not",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "title": "ChoiceOption",
+      "type": "object"
+    },
+    "DeviationBody": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "deviation",
+          "default": "deviation",
+          "title": "Kind",
+          "type": "string"
+        },
+        "locked": {
+          "$ref": "#/$defs/Json"
+        },
+        "proposed": {
+          "$ref": "#/$defs/Json"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "locked",
+        "proposed",
+        "reason"
+      ],
+      "title": "DeviationBody",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "L2Body": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "approve_l2",
+          "default": "approve_l2",
+          "title": "Kind",
+          "type": "string"
+        },
+        "purpose": {
+          "title": "Purpose",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "usd": {
+          "minimum": 0,
+          "title": "Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "target",
+        "purpose",
+        "usd"
+      ],
+      "title": "L2Body",
+      "type": "object"
+    },
+    "L3Body": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "approve_l3",
+          "default": "approve_l3",
+          "title": "Kind",
+          "type": "string"
+        },
+        "writes": {
+          "items": {
+            "$ref": "#/$defs/WriteLine"
+          },
+          "title": "Writes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "writes"
+      ],
+      "title": "L3Body",
+      "type": "object"
+    },
+    "L4Body": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "confirm_l4",
+          "default": "confirm_l4",
+          "title": "Kind",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Objects",
+          "type": "array"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "title": "L4Body",
+      "type": "object"
+    },
+    "OutputEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*$",
+          "title": "Alias",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "alias",
+        "sha256"
+      ],
+      "title": "OutputEntry",
+      "type": "object"
+    },
+    "PhaseBody": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "phase",
+          "default": "phase",
+          "title": "Kind",
+          "type": "string"
+        },
+        "next_phase": {
+          "title": "Next Phase",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "next_phase"
+      ],
+      "title": "PhaseBody",
+      "type": "object"
+    },
+    "PlanBody": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_usd": {
+          "minimum": 0,
+          "title": "Budget Usd",
+          "type": "number"
+        },
+        "cookbooks": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cookbooks",
+          "type": "array"
+        },
+        "critic_notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Critic Notes",
+          "type": "array"
+        },
+        "diff": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Diff",
+          "type": "array"
+        },
+        "eta_p80_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P80 S"
+        },
+        "eta_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta S"
+        },
+        "eta_source": {
+          "default": "prior",
+          "enum": [
+            "prior",
+            "history"
+          ],
+          "title": "Eta Source",
+          "type": "string"
+        },
+        "kind": {
+          "const": "plan",
+          "default": "plan",
+          "title": "Kind",
+          "type": "string"
+        },
+        "preregistration": {
+          "$ref": "#/$defs/Json",
+          "default": null
+        },
+        "side_effects": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Side Effects",
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/PlanStepLine"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "steps",
+        "side_effects",
+        "budget_usd"
+      ],
+      "title": "PlanBody",
+      "type": "object"
+    },
+    "PlanStepLine": {
+      "additionalProperties": false,
+      "properties": {
+        "eta_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta S"
+        },
+        "id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "level": {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "usd": {
+          "minimum": 0,
+          "title": "Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "level",
+        "usd"
+      ],
+      "title": "PlanStepLine",
+      "type": "object"
+    },
+    "ReportBody": {
+      "additionalProperties": false,
+      "properties": {
+        "conflicts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Conflicts",
+          "type": "array"
+        },
+        "cut_numbers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Cut Numbers",
+          "type": "array"
+        },
+        "kind": {
+          "const": "report",
+          "default": "report",
+          "title": "Kind",
+          "type": "string"
+        },
+        "preview": {
+          "default": "",
+          "title": "Preview",
+          "type": "string"
+        }
+      },
+      "title": "ReportBody",
+      "type": "object"
+    },
+    "ReviewBody": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "review",
+          "default": "review",
+          "title": "Kind",
+          "type": "string"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OutputEntry"
+          },
+          "title": "Outputs",
+          "type": "array"
+        }
+      },
+      "title": "ReviewBody",
+      "type": "object"
+    },
+    "WriteLine": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Files"
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rows"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "title": "WriteLine",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "body": {
+      "discriminator": {
+        "mapping": {
+          "approve_l2": "#/$defs/L2Body",
+          "approve_l3": "#/$defs/L3Body",
+          "confirm_l4": "#/$defs/L4Body",
+          "deviation": "#/$defs/DeviationBody",
+          "method_choice": "#/$defs/ChoiceBody",
+          "phase": "#/$defs/PhaseBody",
+          "plan": "#/$defs/PlanBody",
+          "report": "#/$defs/ReportBody",
+          "review": "#/$defs/ReviewBody"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PlanBody"
+        },
+        {
+          "$ref": "#/$defs/L2Body"
+        },
+        {
+          "$ref": "#/$defs/L3Body"
+        },
+        {
+          "$ref": "#/$defs/L4Body"
+        },
+        {
+          "$ref": "#/$defs/DeviationBody"
+        },
+        {
+          "$ref": "#/$defs/ChoiceBody"
+        },
+        {
+          "$ref": "#/$defs/ReportBody"
+        },
+        {
+          "$ref": "#/$defs/ReviewBody"
+        },
+        {
+          "$ref": "#/$defs/PhaseBody"
+        }
+      ],
+      "title": "Body"
+    },
+    "kind": {
+      "enum": [
+        "plan",
+        "report",
+        "phase",
+        "approve_l2",
+        "approve_l3",
+        "confirm_l4",
+        "review",
+        "deviation",
+        "method_choice",
+        "argus_plan"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "prompt": {
+      "title": "Prompt",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "step_id": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Step Id"
+    },
+    "title": {
+      "maxLength": 200,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "title",
+    "prompt",
+    "run_id",
+    "revision",
+    "step_id",
+    "body"
+  ],
+  "title": "GatePayload",
+  "type": "object"
+}

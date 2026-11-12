@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ToolUse": {
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "title": "Input",
+          "type": "object"
+        },
+        "name": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "input"
+      ],
+      "title": "ToolUse",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The facade's canonical text of a reply's `tool_use` blocks, in content order (M3b section 7, Revision 1).",
+  "properties": {
+    "tool_calls": {
+      "items": {
+        "$ref": "#/$defs/ToolUse"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Tool Calls",
+      "type": "array"
+    }
+  },
+  "required": [
+    "tool_calls"
+  ],
+  "title": "ToolCalls",
+  "type": "object"
+}
