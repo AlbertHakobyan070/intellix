@@ -16,6 +16,8 @@ Contract:
   - "Bearer <token>" in any case, the token a b64token of at least 16 characters before its "=" padding;
   - a URL query parameter named key, api_key, apikey, token, access_token, password, secret, sig or signature, unless its value
     is one placeholder; the value stops at "&", "#", whitespace, a quote, "<", ">", "`", ")", "[" or "]";
+    a backslash is taken only with the next character, and only when that character does not end the value: an escape pair goes
+    whole, and a backslash before a terminator (an escaped quote included) or at the end of the text ends the value and stays;
   - an "sk-" key with at least 32 characters after "sk-" that starts a word (no letter or digit before it) or follows an escape
     (\n, \r, \t, \uXXXX, \xXX) or a percent-encoding (%XX), where the decoded text would start a word.
   The marker names the variable, not its value, so a rotated key leaves every hash unchanged. Deterministic: equal input, equal
@@ -41,8 +43,8 @@ Accepted costs (§9.6). Text can still match: "Bearer" followed by one word of 1
 or the next), and, in text without whitespace such as a CSV row, a URL with a host and port but no path followed later by an "@".
 Left in clear: a password that is exactly a placeholder; the part after an "@" that precedes a raw "?" or "#" inside a password;
 a Bearer token with fewer than 16 characters before its padding, and the part after a JSON-escaped `\/` inside one; an "sk-" key
-with fewer than 32 characters after "sk-" or glued to a letter or digit. A secret held in a secret-named variable is matched by
-its value whatever its shape.
+with fewer than 32 characters after "sk-" or glued to a letter or digit; a backslash right before a query value's terminator or
+at the end of the text. A secret held in a secret-named variable is matched by its value whatever its shape.
 
 TRD §Security: logs and journal bodies are redacted by the facade's `_redact` plus this scrubber. The journal (`durable_call`,
 §9.2) is its first user; logs and prompts (M2, M3) are the next.
@@ -79,7 +81,7 @@ _PATTERNS = (
     (re.compile(r'(://[^\s:/?#"]*+:)(?!' + _PH + r'@)(?:[^\s/?#"]*@|[^\s/@"]*+@)'), r"\1[redacted]@"),
     (re.compile(r"(?i)\b(bearer\s++)[A-Za-z0-9\-._~+/]{16,}+=*+"), r"\1[redacted]"),       # RFC 6750 b64token, 16 or more
     (re.compile(r"(?i)([?&](?:key|api_key|apikey|token|access_token|password|secret|sig|signature)=)(?!" + _PH
-                + r'''(?:[&#\s'"<>`)\[\]]|$))[^&#\s'"<>`)\[\]]++'''), r"\1[redacted]"),
+                + r'''(?:[&#\s'"<>`)\[\]]|$))(?:[^&#\s'"<>`)\[\]\\]|\\[^&#\s'"<>`)\[\]])++'''), r"\1[redacted]"),
     (re.compile(r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt])|(?<=\\u[0-9A-Fa-f]{4})|(?<=\\x[0-9A-Fa-f]{2})|(?<=%[0-9A-Fa-f]{2}))"
                 r"sk-[A-Za-z0-9_-]{32,}"), "[redacted:sk]"),                  # an sk- key: at a word start or after an escape
 )

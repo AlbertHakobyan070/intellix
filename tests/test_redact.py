@@ -357,3 +357,33 @@ def test_scrub_copies_a_json_value_and_scrubs_every_string_value_but_no_key():
 def test_scrub_reads_the_environment_by_default(monkeypatch):
     monkeypatch.setenv("M17_SCRUB_PASSWORD", "pa55word-xyz")
     assert scrub({"dsn": "user pa55word-xyz"}) == {"dsn": "user [redacted:M17_SCRUB_PASSWORD]"}
+
+
+# --- a quote after a query parameter: the escape of an escaped quote is not part of the value ---------------
+
+
+def test_an_escaped_quote_after_a_query_parameter_keeps_the_json_parseable():
+    text = json.dumps({"a": 'see ?token="abc" now'})
+    assert json.loads(scrub_text(text, {})) == {"a": 'see ?token="abc" now'}      # nothing to redact: the value starts at a quote
+    assert json.loads(scrub_text(json.dumps({"a": "?sig=abc123&b=1"}), {})) == {"a": "?sig=[redacted]&b=1"}
+
+
+def test_plain_slash_and_idempotent_query_values_are_handled_as_before():
+    assert scrub_text("GET /v1?token=abc123 ok", {}) == "GET /v1?token=[redacted] ok"
+    assert scrub_text("?token=a" + BS + "/b/c&x=1", {}) == "?token=[redacted]&x=1"
+    assert scrub_text("?token=[redacted]", {}) == "?token=[redacted]"
+    assert scrub_text("?token=ab" + BS + BS + "cd#z", {}) == "?token=[redacted]#z"
+
+
+def test_a_long_run_of_backslashes_and_quotes_after_a_query_parameter_is_linear():
+    started = time.perf_counter()
+    for text in ("?a=" + (BS + '"') * 100_000, "?token=" + (BS + '"') * 100_000, "?token=" + BS * 200_000):
+        scrub_text(text, {})
+    assert time.perf_counter() - started < 1
+
+
+def test_a_string_ending_in_a_backslash_after_a_query_parameter_keeps_the_json_parseable():
+    tab, lf = chr(9), chr(10)
+    for raw in ("?token=" + tab + "X" + BS, "?token=ab" + BS, "?token=" + BS, "see ?token={t}" + lf + "C:" + BS + "logs" + BS,
+                "?token=" + lf + "abc" + BS):
+        json.loads(scrub_text(json.dumps({"a": raw}), {}))

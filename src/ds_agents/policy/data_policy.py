@@ -21,25 +21,60 @@ Contract:
   writes from ``error {ename, evalue, traceback_tail}``).
 - ``profiler.profile`` text is a ``DataProfile`` JSON (M4b §7). M4b's model is not in the tree yet; ``validate_profile`` holds a
   field-for-field copy of §7 until it is, and the two must be reconciled then.
+
+FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings; ``DataPolicyFilter()`` uses it, ``DataPolicyFilter(FILTER_V1)`` gives V1's
+outputs and ``filtered_json`` None). Every V1 rule is unchanged. The new rules dispatch only when ``rules.version >= 2``; under
+``local_only`` they return ``scrub_text(text)`` like every V1 rule. Nothing below ever raises.
+- ``input:result.json|spec.json|method_choice.json:<name>`` (the result rule). The text is parsed with ``_json_loads`` and
+  ``jcs`` of the whole must succeed, else ``[withheld: not_json]`` (and ``filtered_json`` is None under every policy). Every
+  string of the parsed value is scrubbed first (ruling 9), and so is every key: a key that scrubs to something else is rebuilt as
+  ``k<position>`` (never merged with another). Then no string passes (every string, aggregate titles and
+  suppression-marker rows included, is ``"<value>"``); a value under a key in ``flagged`` is ``"<value>"``; every key is, in this
+  order, ``col_<hash>`` (``flagged``, ``redacted`` only; as written under ``cloud_ok``), ``lab_<hash>`` (``flagged_labels``),
+  itself when it fits ``^[a-z][a-z_]{0,63}$``, else ``k<position>`` (ruling 6). A rebuilt key equal to ``_withheld`` or to an
+  earlier key of its object drops the top-level member that holds it.
+  ``cloud_ok``: arrays keep ``cloud_ok_rows`` items plus ``"[… n withheld]"``; the top-level members are kept in key order while
+  the whole stays within ``cloud_ok_chars``, with one ``"_withheld": "[… n withheld]"`` member when any was withheld (ruling 7).
+  ``redacted``: a JSON object, else ``[withheld: not_json]``; only top-level members that pass ``aggregate_ok`` under the
+  *producer's* ``max_n`` (``producer``, never ``show``; None reads as blind) are kept, within ``show_max_rows`` rows and
+  ``cloud_ok_chars``; any dropped member adds ``"_withheld": "data_policy redacted"``, and a blind producer's whole preview is
+  that one member (rulings 1 and 5).
+- ``input:method_choice.platform:<name>`` must validate as ``MethodChoice`` (else ``[withheld: not_a_method_choice]``); under
+  ``redacted`` each value of ``inputs`` is ``"<value>"``. It reads no limits (ruling 11).
+- ``checks.run`` is ``jcs({check_id, status, message})`` of a ``CheckResult`` (else ``[withheld: not_a_check_result]``); the
+  message is kept for a named error code, else ``redacted``: fixed text; ``cloud_ok``:
+  ``scrub_text(scrub_values(message))`` cut to 300 for a platform id, fixed text for a pack's (ruling 13, Revisions 6 and 7).
+- ``input:report.model:<name>`` is ``scrub_text(text)`` under every policy (ruling 23).
+- ``filtered_json`` is the structure a locator reads (ruling 8, as M5a Revision 13 amends it). For the result and platform rules
+  under ``cloud_ok`` and ``redacted``, ``filter_text`` is ``scrub_text`` of its ``jcs``, or the rule's fixed text. It equals
+  ``jcs(filtered_json)`` except where a pattern's run ends, in the raw string, at a character JSON escapes: a control whitespace
+  after a query parameter or inside a URL password, a lone backslash that starts a query value, or a quote inside a
+  placeholder. The text-level pass then masks more; nothing leaks, because the parsed-value scrub is the authority.
+  ``flagged_columns`` and ``flagged_labels`` take profiles as ``unit_bound`` does (ruling 2).
+- Residuals (ADR-0015, proposed): a lowercase cell-chosen key that fits the key pattern, and a number-shaped value under a key not
+  in ``flagged``, reach a prompt.
 """
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import Field, ValidationError
 
-from ds_agents.plan.canonical import CanonicalizationError, jcs
-from ds_agents.plan.ir import DataPolicy, Frozen, ImageDigestStr, Json, NameStr, NonNegInt, PosInt, Sha256Str
-from ds_agents.redact import scrub_text
+from ds_agents.checks.models import CHECK_ERROR_CODES, PLATFORM_CHECK_IDS, CheckResult
+from ds_agents.plan.canonical import CanonicalizationError, jcs, nfc
+from ds_agents.plan.ir import DataPolicy, Frozen, ImageDigestStr, Json, MethodChoice, NameStr, NonNegInt, PosInt, Sha256Str
+from ds_agents.redact import scrub_text, secret_values
 from ds_agents.sandboxd.contract import SandboxError, ShowLimits
 
-__all__ = ["ENAME", "FILTER_V1", "PROFILED_KINDS", "PY312_BUILTIN_EXCEPTIONS", "RULES", "DataPolicyFilter", "FilterSettings",
-           "aggregate_ok", "blind_cause", "scrub_values", "show_limits", "unit_bound", "validate_profile"]
+__all__ = ["ENAME", "FILTER_V1", "FILTER_V2", "PROFILED_KINDS", "PY312_BUILTIN_EXCEPTIONS", "RULES", "DataPolicyFilter",
+           "FilterSettings", "aggregate_ok", "blind_cause", "flagged_columns", "flagged_labels", "scrub_values", "show_limits",
+           "unit_bound", "validate_profile"]
 
 # CPython 3.12's builtin exception classes, written out (never computed: the set is the version's, not the host's; Windows
 # adds the alias WindowsError, which is not in it).
@@ -77,6 +112,8 @@ FILTER_V1 = FilterSettings(
                                                           "ParserError", "EmptyDataError", "MergeError",
                                                           "KernelDied", "KernelSetupTimeout"}))
 
+FILTER_V2 = replace(FILTER_V1, version=2)        # M5a §7.7: the same limits; the new rules dispatch on the version
+
 AGG_MIME = "application/vnd.dsa.aggregate+json"
 _ENAME_WITHHELD = "<ename withheld>"
 _MARK_REDACTED = "[withheld: data_policy redacted; use dsa_kernel.show() for aggregates]"
@@ -85,6 +122,12 @@ _TB_WITHHELD = "[traceback withheld: ename]"
 _MALFORMED = "[withheld: malformed_blocks]"
 _NOT_A_PROFILE = "[withheld: not_a_profile]"
 _SHAPE = "[withheld: aggregate_shape]"
+_NOT_JSON = "[withheld: not_json]"
+_NOT_A_METHOD_CHOICE = "[withheld: not_a_method_choice]"
+_NOT_A_CHECK_RESULT = "[withheld: not_a_check_result]"
+_MSG_CLOUD = "message withheld: data_policy cloud_ok"
+_MSG_REDACTED = "message withheld: data_policy redacted"
+_WITHHELD_REDACTED = "data_policy redacted"
 _ARTIFACT_READ = "[withheld: read data through sandbox.exec, where it is masked; profiles arrive in the contract message]"
 
 
@@ -567,6 +610,239 @@ def _rule_input(text: str, source: str, policy: DataPolicy, rules: FilterSetting
     return f"[metadata only: {m.group(1)}]"
 
 
+# --- FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings) ----------------------------------------------------------------------
+
+def flagged_columns(profiles: Sequence[Any]) -> frozenset[str]:
+    """The `pii`-flagged column names of the `DataProfile` s (mappings or JSON texts; one that does not validate flags none)."""
+    return frozenset(c.name for p in filter(None, map(_as_profile, profiles)) for c in p.columns if c.pii)
+
+
+def flagged_labels(profiles: Sequence[Any]) -> frozenset[str]:
+    """The `arms.counts` keys of every arm column whose `pii` is not empty: the labels `_profile_json` hashes."""
+    out: set[str] = set()
+    for p in filter(None, map(_as_profile, profiles)):
+        if p.arms is not None and any(c.pii for c in p.columns if c.name == p.arms.column):
+            out.update(p.arms.counts)
+    return frozenset(out)
+
+
+class _Fixed(str):
+    """A rule's fixed text (as opposed to a JSON value, which may itself be a str)."""
+
+
+_KEY = re.compile(r"[a-z][a-z_]{0,63}")
+
+
+class _Collision(Exception):
+    """A rebuilt key equal to `_withheld` or to an earlier key of its object: the top-level member that holds it is dropped."""
+
+
+def _scrub_tree(v: Any, secrets: Mapping[str, str] | None = None, keys: bool = True) -> Any:
+    """`scrub_text` on every string and, when `keys`, every key (ruling 9; keys that scrub alike merge, the later winning).
+    The secrets are read once per call. The result rule passes keys=False and `_rekey` scrubs each key itself: a key that
+    changes under `scrub_text` becomes `k<i>`, so two such keys stay two members (a collision is counted, never merged)."""
+    secrets = secret_values() if secrets is None else secrets
+    if isinstance(v, str):
+        return scrub_text(v, secrets)
+    if isinstance(v, dict):
+        return {(scrub_text(k, secrets) if keys else k): _scrub_tree(x, secrets, keys) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_scrub_tree(x, secrets, keys) for x in v]
+    return v
+
+
+def _parse_scrubbed(text: str, secrets: Mapping[str, str], keys: bool = True) -> tuple[bool, Any]:
+    """(ok, the scrubbed parsed value); not ok on any parse failure, or when `jcs` of the whole refuses it (ruling 10)."""
+    try:
+        value = _json_loads(text)
+        jcs(value)
+        nfc(value)                                # keys equal after NFC, lone surrogates: a CanonicalizationError
+        return True, _scrub_tree(value, secrets, keys)
+    except (ValueError, RecursionError, CanonicalizationError):
+        return False, None
+
+
+def _rekey(key: str, i: int, redacted: bool, flagged: frozenset[str], labels: frozenset[str],
+           secrets: Mapping[str, str]) -> str:
+    if scrub_text(key, secrets) != key:                  # ruling 9: a key holding a secret is never shown, nor is its hash
+        return f"k{i}"
+    if key in flagged and redacted:
+        return f"col_{_hash8(key)}"
+    if key in flagged:
+        return key
+    if key in labels:
+        return f"lab_{_hash8(key)}"
+    return key if _KEY.fullmatch(key) else f"k{i}"
+
+
+def _walk(v: Any, redacted: bool, flagged: frozenset[str], labels: frozenset[str], cap: int | None,
+          secrets: Mapping[str, str]) -> Json:
+    """Rulings 3, 6 and 7 below the top level: strings and flagged values are "<value>", keys are rebuilt, arrays are capped."""
+    if isinstance(v, str):
+        return "<value>"
+    if isinstance(v, dict):
+        out: dict[str, Json] = {}
+        for i, (k, x) in enumerate(v.items(), 1):
+            nk = _rekey(k, i, redacted, flagged, labels, secrets)
+            if nk == "_withheld" or nk in out:
+                raise _Collision
+            out[nk] = "<value>" if k in flagged else _walk(x, redacted, flagged, labels, cap, secrets)
+        return out
+    if isinstance(v, list):
+        items = [_walk(x, redacted, flagged, labels, cap, secrets) for x in (v if cap is None else v[:cap])]
+        if cap is not None and len(v) > cap:
+            items.append(f"[… {len(v) - cap} withheld]")
+        return items
+    return v
+
+
+def _clen(v: Json) -> int:
+    return len(jcs(v).decode("utf-8"))
+
+
+def _cloud_ok_view(value: Any, rules: FilterSettings, flagged: frozenset[str], labels: frozenset[str],
+                   secrets: Mapping[str, str]) -> Json:
+    cap, limit = rules.cloud_ok_rows, rules.cloud_ok_chars
+    if isinstance(value, list):                       # items in order; the marker is the last item
+        kept: list[Json] = []
+        for x in value:
+            if len(kept) == cap:
+                break
+            try:
+                kept.append(_walk(x, False, flagged, labels, cap, secrets))
+            except _Collision:
+                pass
+        sizes = [_clen(x) for x in kept]
+        pre = [0, *itertools.accumulate(sizes)]
+        j = len(kept)
+        def list_total(j: int) -> int:
+            marker = _clen(f"[… {len(value) - j} withheld]") + 1 if len(value) > j else 0
+            return 2 + pre[j] + (j - 1) + marker
+        while j > 0 and list_total(j) > limit:
+            j -= 1
+        return [*kept[:j], f"[… {len(value) - j} withheld]"] if len(value) > j else kept[:j]
+    if not isinstance(value, dict):
+        return _walk(value, False, flagged, labels, cap, secrets)
+    members: dict[str, Json] = {}
+    dropped = 0
+    for i, (k, x) in enumerate(value.items(), 1):
+        nk = _rekey(k, i, False, flagged, labels, secrets)
+        try:
+            if nk == "_withheld" or nk in members:
+                raise _Collision
+            members[nk] = "<value>" if k in flagged else _walk(x, False, flagged, labels, cap, secrets)
+        except _Collision:
+            dropped += 1
+    order = sorted(members, key=lambda k: k.encode("utf-16-be"))
+    sizes = [_clen({k: members[k]}) - 2 for k in order]     # a member's characters without the braces
+    pre = [0, *itertools.accumulate(sizes)]
+    j = len(order)
+
+    def total(j: int) -> int:                                # the output's length with the first j members and the marker
+        w = len(order) - j + dropped
+        return 2 + pre[j] + max(j - 1, 0) + ((_clen({"_withheld": f"[… {w} withheld]"}) - 2 + (j > 0)) if w else 0)
+    while j > 0 and total(j) > limit:
+        j -= 1
+    out = {k: members[k] for k in order[:j]}
+    if len(order) - j + dropped:
+        out["_withheld"] = f"[… {len(order) - j + dropped} withheld]"
+    return out
+
+
+def _redacted_view(value: Any, rules: FilterSettings, producer: Any, flagged: frozenset[str],
+                   labels: frozenset[str], secrets: Mapping[str, str]) -> Json | _Fixed:
+    if not isinstance(value, dict):
+        return _Fixed(_NOT_JSON)
+    max_n = None if producer is None else _max_n(producer)
+    if not _is_int(max_n) or max_n < rules.small_cell_n:           # a blind producer: nothing of it is shown (ruling 5)
+        return {"_withheld": _WITHHELD_REDACTED}
+    limits = show_limits("redacted", rules, max_n=max_n)
+    rows_left, chars_left = rules.show_max_rows, rules.cloud_ok_chars
+    out: dict[str, Json] = {}
+    dropped = False
+    for k, x in value.items():
+        if k in flagged or not aggregate_ok(x, limits):
+            dropped = True
+            continue
+        nk = _rekey(k, len(out) + 1, True, flagged, labels, secrets)
+        try:
+            if nk == "_withheld" or nk in out:
+                raise _Collision
+            nv = _walk(x, True, flagged, labels, None, secrets)
+        except _Collision:
+            dropped = True
+            continue
+        rows, chars = max(1, _agg_size(x)[0]), _clen({nk: nv})
+        if rows > rows_left or chars > chars_left:
+            dropped = True
+            break                                                  # this member and every later one
+        rows_left, chars_left, out[nk] = rows_left - rows, chars_left - chars, nv
+    if dropped:
+        out["_withheld"] = _WITHHELD_REDACTED
+    return out
+
+
+def _platform_view(value: Any, policy: DataPolicy) -> Json | _Fixed:
+    try:
+        d = MethodChoice.model_validate(value).model_dump(mode="json")
+    except ValueError:
+        return _Fixed(_NOT_A_METHOD_CHOICE)
+    if policy == "redacted":
+        d["inputs"] = {k: "<value>" for k in d["inputs"]}
+    return d
+
+
+def _checks_view(text: str, policy: DataPolicy, secrets: Mapping[str, str]) -> Json | _Fixed:
+    try:
+        c = CheckResult.model_validate(_scrub_tree(_json_loads(text), secrets))
+        if c.status == "error" and c.message in CHECK_ERROR_CODES:
+            msg = c.message
+        elif policy == "redacted":
+            msg = _MSG_REDACTED
+        elif c.check_id in PLATFORM_CHECK_IDS:
+            msg = scrub_text(scrub_values(c.message), secrets)[:300]
+        else:
+            msg = _MSG_CLOUD
+        out: dict[str, Json] = {"check_id": c.check_id, "status": c.status, "message": msg}
+        jcs(out)
+    except (ValueError, RecursionError, CanonicalizationError):
+        return _Fixed(_NOT_A_CHECK_RESULT)
+    return out
+
+
+_JSON_KINDS = frozenset({"result.json", "spec.json", "method_choice.json"})
+
+
+def _v2_kind(source: str) -> str | None:
+    """`result`, `platform`, `report_model` or `checks` when `source` has a FILTER_V2 rule, else None."""
+    if source == "checks.run":
+        return "checks"
+    m = _INPUT.fullmatch(source)
+    if m is None:
+        return None
+    return ("result" if m.group(1) in _JSON_KINDS else "platform" if m.group(1) == "method_choice.platform"
+            else "report_model" if m.group(1) == "report.model" else None)
+
+
+def _v2_view(kind: str, text: str, policy: DataPolicy, rules: FilterSettings, producer: Any, flagged: frozenset[str],
+             labels: frozenset[str]) -> Json | _Fixed:
+    """The rule's structure under `cloud_ok` or `redacted`, or its fixed text; never raises."""
+    try:
+        secrets = secret_values()
+        if kind == "checks":
+            return _checks_view(text, policy, secrets)
+        ok, value = _parse_scrubbed(text, secrets, keys=kind == "platform")
+        if not ok:
+            return _Fixed(_NOT_JSON)
+        if kind == "platform":
+            return _platform_view(value, policy)
+        if policy == "redacted":
+            return _redacted_view(value, rules, producer, flagged, labels, secrets)
+        return _cloud_ok_view(value, rules, flagged, labels, secrets)
+    except RecursionError:
+        return _Fixed(_NOT_A_CHECK_RESULT if kind == "checks" else _NOT_JSON)
+
+
 Rule = Callable[[str, str, DataPolicy, FilterSettings, ShowLimits | None], str]
 RULES: dict[str, Rule] = {
     "sandbox.exec": _rule_exec,
@@ -577,12 +853,39 @@ RULES: dict[str, Rule] = {
 
 
 class DataPolicyFilter:
-    """`engine.runtime.EgressFilter` (M3b §6.1) with §6.3's rules; see the module docstring."""
+    """`engine.runtime.EgressFilter` (M3b §6.1) with §6.3's rules and, from FILTER_V2, M5a §7.7's; see the module docstring."""
 
-    def __init__(self, rules: FilterSettings = FILTER_V1) -> None:
+    def __init__(self, rules: FilterSettings = FILTER_V2) -> None:
         self.rules = rules
 
-    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str, show: ShowLimits | None = None) -> str:
+    def _kind(self, source: str) -> str | None:
+        return _v2_kind(source) if self.rules.version >= 2 else None
+
+    def filtered_json(self, text: str, *, data_policy: DataPolicy, source: str, producer: ShowLimits | None = None,
+                      flagged: frozenset[str] = frozenset(), flagged_labels: frozenset[str] = frozenset()) -> Json | None:
+        """The structure a locator reads (ruling 8): what `filter_text` serialises. None where the rule gives a fixed text, for
+        a source without a JSON rule, and under FILTER_V1; under `local_only` the parsed value, every string and key scrubbed."""
+        kind = self._kind(source)
+        if kind in (None, "report_model", "checks"):
+            return None
+        if data_policy == "local_only":
+            ok, value = _parse_scrubbed(text, secret_values())
+            return value if ok else None
+        view = _v2_view(kind, text, data_policy, self.rules, producer, flagged, flagged_labels)
+        return None if isinstance(view, _Fixed) else view
+
+    def filter_text(self, text: str, *, data_policy: DataPolicy, source: str, show: ShowLimits | None = None,
+                    producer: ShowLimits | None = None, flagged: frozenset[str] = frozenset(),
+                    flagged_labels: frozenset[str] = frozenset()) -> str:
+        kind = self._kind(source)
+        if kind is not None:
+            if data_policy == "local_only" or kind == "report_model":
+                return scrub_text(text)
+            view = _v2_view(kind, text, data_policy, self.rules, producer, flagged, flagged_labels)
+            try:
+                return scrub_text(view if isinstance(view, _Fixed) else jcs(view).decode("utf-8"))
+            except (RecursionError, CanonicalizationError):
+                return _NOT_A_CHECK_RESULT if kind == "checks" else _NOT_JSON
         rule = RULES["input:"] if _INPUT.fullmatch(source) else (None if source == "input:" else RULES.get(source))
         if rule is None:
             return scrub_text(f"[withheld: egress_rule_missing:{source}]")
