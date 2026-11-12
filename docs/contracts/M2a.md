@@ -1260,6 +1260,9 @@ changes. CONSENSUS D2 already covers the calls ("core methods + `do_api_request`
 - **§8.4.** `CardFollower(..., widgets: bool = False)`. With `widgets` true, the progress card of a run whose tier is not
   `T0` is a widget; a `T0` run keeps the text card. Which runs get a card, the fold, the triggers, the 3 s window, the
   start rules and the handling of `RetryAfter`, `NetworkError` and a gone message are unchanged.
+  - **Tier is read when the card is first sent:** a card already shown as a widget stays one if intake later sets the run
+    to `T0` (the `t1_none` "ask" answer); only a card not yet a widget is held back by `T0`.
+  - **Compose:** the gateway service forwards `DSA_TELEGRAM_WIDGETS: "${DSA_TELEGRAM_WIDGETS:-}"` (empty = off), also M2b §10.1.
   - **Send:** `sendWidget` with `chat_id` (the owner's), `html` (the constant file `gateway/widget_progress.html`, the
     same bytes for every run), `chat_data` (the state), `caption`, `protect_content` true and, when the card has buttons,
     `reply_markup`. Never `allow_queries`, `is_shared`, `public_data` or `parse_mode`. The row in `core.tg_messages` is

@@ -62,6 +62,7 @@ services:
       PGAPPNAME: dsa-gateway
       DSA_TELEGRAM_BOT_TOKEN: "${DSA_TELEGRAM_BOT_TOKEN:?}"
       DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
+      DSA_TELEGRAM_WIDGETS: "${DSA_TELEGRAM_WIDGETS:-}"   # GW-W1 (M2a §16): empty = off
     volumes:
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro   # M4b's documents

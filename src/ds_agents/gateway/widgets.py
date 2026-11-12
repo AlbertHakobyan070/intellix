@@ -11,7 +11,9 @@ Contract:
   `Bot.do_api_request` because python-telegram-bot 22.8 does not know them (CONSENSUS D2). `edit_progress` follows
   `outbox_consumer.edit_text`: "message is not modified" is success, "message to edit not found" is a gone message (False),
   every other error propagates.
-- The limits below are Telegram's, read from core.telegram.org/bots/api#sendwidget on 2026-11-11.
+- The limits below are Telegram's, re-read by the lead from core.telegram.org/bots/api (Bot API 10.4, 2026-11-09) on
+  2026-11-12: html 1-32768 bytes and at most 4096 bytes after zlib level 9, chat_data 0-1024 bytes, caption 0-1024 characters;
+  `editMessageWidgetData` returns True. Production sends widgets to private chats only.
 """
 from __future__ import annotations
 

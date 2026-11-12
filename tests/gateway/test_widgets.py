@@ -662,3 +662,13 @@ async def test_a_widget_from_the_database_stays_a_widget_after_widgets_unavailab
     db.event("step.completed", "a", 1, run_id=OTHER)                      # Second's text card is edited as text, at once
     await step(second, clock, OTHER)
     assert len(api.calls_to("editMessageText")) == 1 and len(api.calls_to("editMessageWidgetData")) == 1
+
+
+async def test_t1_run_reclassified_t0_keeps_its_widget_to_the_end(follower, db, api, clock):
+    await shown_widget(follower, db, api, clock)
+    db.runs[RUN]["tier"] = "T0"
+    db.event("step.completed", "profile", 1)
+    db.runs[RUN]["status"] = "completed"
+    db.event("run.completed")
+    await step(follower, clock)
+    assert RUN not in follower._dropped

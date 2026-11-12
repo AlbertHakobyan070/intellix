@@ -609,7 +609,7 @@ class CardFollower:
 
     async def _widget_view(self, run: RunView, card: _Card, spend, rendered) -> widgets.ProgressView | None:
         """The widget render of a card, or None when the card is a text card (M2a §16 Revision 1)."""
-        if run.tier == "T0" or card.text_only or not (self._widgets or card.widget is not None
+        if (run.tier == "T0" and card.widget is None) or card.text_only or not (self._widgets or card.widget is not None
                                                       or (self._configured and card.message_id is not None)):
             return None                                  # a widget already shown stays one after widgets_unavailable
         if self._html is None and card.message_id is None:   # only a send needs the widget's code

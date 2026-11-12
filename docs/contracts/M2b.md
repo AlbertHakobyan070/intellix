@@ -643,7 +643,8 @@ config or schema, 70 lost lease, pump lock, listener or database, 1 any other.
   - `environment`: `DS_AGENTS_HOME=/srv/dsa`, `DSA_PATHS_VIEW=container`, `DSA_LOG_FORMAT=json`, `PGHOST=postgres`,
     `PGPORT=5432`, `PGDATABASE=dsa`, `PGUSER=dsa_gateway`, `PGPASSWORD=${DSA_DB_GATEWAY_PASSWORD:?}`,
     `PGAPPNAME=dsa-gateway`, `DSA_TELEGRAM_BOT_TOKEN=${DSA_TELEGRAM_BOT_TOKEN:?}`,
-    `DSA_TELEGRAM_ALLOWED_USER_ID=${DSA_TELEGRAM_ALLOWED_USER_ID:-}`;
+    `DSA_TELEGRAM_ALLOWED_USER_ID=${DSA_TELEGRAM_ALLOWED_USER_ID:-}`, and (M2a §16 Revision 1, GW-W1)
+    `DSA_TELEGRAM_WIDGETS=${DSA_TELEGRAM_WIDGETS:-}` (empty is off);
   - the volume `${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox` (read-write: M2a §15);
   - `depends_on: postgres: service_healthy`.
 - **`orchestrator`**: the same image settings, plus:

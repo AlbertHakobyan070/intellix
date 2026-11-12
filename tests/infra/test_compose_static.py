@@ -156,7 +156,8 @@ def test_the_gateway_service_matches_section_10_1():
         "DS_AGENTS_HOME": "/srv/dsa", "DSA_PATHS_VIEW": "container", "DSA_LOG_FORMAT": "json", "PGHOST": "postgres",
         "PGPORT": "5432", "PGDATABASE": "dsa", "PGUSER": "dsa_gateway", "PGPASSWORD": "${DSA_DB_GATEWAY_PASSWORD:?}",
         "PGAPPNAME": "dsa-gateway", "DSA_TELEGRAM_BOT_TOKEN": "${DSA_TELEGRAM_BOT_TOKEN:?}",
-        "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"}
+        "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}",
+        "DSA_TELEGRAM_WIDGETS": "${DSA_TELEGRAM_WIDGETS:-}"}                       # GW-W1: forwarded, empty = off
     assert GATEWAY["volumes"] == ["${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox",   # rw
                                   # M4a M4-12: M4b's documents, read-only
                                   "${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro"]

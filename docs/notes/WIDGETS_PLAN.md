@@ -255,7 +255,8 @@ handling, a database column for the card's surface.
 4. **Degradation record.** Is a warning log plus one chat notice enough for `widgets_unavailable`, given the gateway
    cannot write events? An event kind needs an orchestrator-side change.
 5. **The owner's apps.** Which Telegram apps and versions (phone, desktop)? If the main one does not draw widgets yet,
-   the slice only adds a caption-only card there.
+   the slice only adds a caption-only card there. **Answered (owner, 2026-11-11):** Telegram on iOS and Android, and
+   Telegram Desktop on macOS and Windows. W4 therefore covers all four; versions are written down at the live rows.
 6. **T0 runs.** A widget for a run that ends in seconds is noise and resends the HTML each time. Recommendation: text
    card for T0, widget for the other tiers. This is one more branch; confirm before it is added.
 7. **Ticking elapsed time / ETA countdown** inside the widget (no bot calls). It needs a start time in the state and
