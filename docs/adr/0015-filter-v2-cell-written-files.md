@@ -71,13 +71,20 @@ What can still reach a cloud model (the kernel path might mask 1 and 2, unverifi
 6. **A platform method record copies its inputs.** Today every shipped `tables.evaluate` step binds only the profile and the
    plan's parameters. A cookbook that bound a cell-written file or a run input there (`$steps`, `$run` and `$inputs` references
    read a file's JSON) would show its strings whole under `cloud_ok`. The lead adds a compile check that allows only `$profile`
-   and `$params` in a `tables.evaluate` step's `inputs` (M5-3, in the next contract revision).
+   and `$params` in a `tables.evaluate` step's `inputs` (M5-3, in the next contract revision). M5a Revision 13 rules it as C013.
+7. **A pre-registration value locked from a step's output** (added 2026-11-12 by M5a Revision 13, S2). A `$steps`-locked value,
+   such as `cv_scheme: $steps.split.split_spec.scheme` (`ml/tabular_classification.md`), is written by that step's model or cell
+   and copied into the plan's pre-registration when it locks. It then reaches later prompts (`# Pre-registration`, `# prereg`,
+   the `prereg.deviate` approval text, the progress digest) and the deviation card unfiltered, under `cloud_ok` and `redacted`
+   too. Revision 13 wraps and scans it as data, which guards against injection, not disclosure. No shipped locked value is free
+   text today; M5-7's cookbooks may add some. The lead adds to option A a bound: M5-7 gives each such source a blocking platform
+   check that admits only a closed set or a number, so no free text is locked.
 
 ## Options
 
-- **A (recommended): accept the floor and residuals 1 to 6, with residual 6's compile check.** The critic, the reporter and the
-  grounding judge see results' numbers, identifier-shaped labels and the platform's method names, never a cell's free strings. On
-  residual 5 the reviews split. One (R2) argued that the record is platform-computed and the selected test must reach the analyst
+- **A (recommended): accept the floor and residuals 1 to 7, with residual 6's compile check and residual 7's bound.** The
+  critic, the reporter and the grounding judge see results' numbers, identifier-shaped labels and the platform's method names,
+  never a cell's free strings (residual 7's bound keeps it so for locked values). On residual 5 the reviews split. One (R2) argued that the record is platform-computed and the selected test must reach the analyst
   anyway. The other (R1), which ruling 19 took, said accepting it re-exposes what Revision 18 hides, so the decision is yours. For
   that decision the lead recommends accepting it, on R2's ground.
 - **B: A, plus identifier-like strings and keys under `cloud_ok`** (`John`, `Yerevan`, `cust_00123` and `alice.smith` would pass).
