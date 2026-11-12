@@ -46,7 +46,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "15396bec0e39c1e412f816eb25db40f8e2b7434ad7d6dbee5253396bd20e49cf",
+        "digest": "c3c01262f90d6d345cb5cf89cc63c16b84ad655004ddb3eca8e940f0ccdf6886",
         "steps": [
           "stats.ab_test.profile",
           "stats.ab_test.srm",
@@ -91,7 +91,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "15396bec0e39c1e412f816eb25db40f8e2b7434ad7d6dbee5253396bd20e49cf",
+        "digest": "c3c01262f90d6d345cb5cf89cc63c16b84ad655004ddb3eca8e940f0ccdf6886",
         "steps": [
           "stats.ab_test.profile",
           "stats.ab_test.srm",
@@ -132,7 +132,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "471e0a0bc3e62b020217241e54423a1392f6f203bb5cbeadf0ce03965a7de3bb",
+        "digest": "9fbbe68a0c50ee45352b81472ca5db8843d3ab49052db79539996a112e4b1979",
         "steps": [
           "stats.ab_test.profile",
           "stats.ab_test.srm",
@@ -164,7 +164,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "c287150a0bd7847e2d4f67876314ae049c4e37abf71ca80f5912857678d00ab3",
+        "digest": "70ab7351c63de8fc43f7eeea2160ecc5ae6f0d81fd59f409d7da217afab85e55",
         "steps": [
           "stats.ab_test.design",
           "stats.ab_test.memo",
@@ -260,7 +260,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "1ed0695d572d2cacbfcd745bff29f26abb2ed3f35a4fbf3e703aa42c116b108a",
+        "digest": "af4e142c1e4e95520897e8f217c35c69f554d6dbdd21e4b55b0d37d900f6ca72",
         "steps": [
           "ml.tabular_classification.profile",
           "ml.tabular_classification.split",

@@ -117,6 +117,7 @@ DECLARED: tuple[ToolDecl, ...] = (                    # policy.v1.json's tool_le
     _d("ask_owner", "L0"),
     _d("knowledge.ask", "L0", kind="knowledge"),
     _d("evidence.lookup", "L0", rows=True),
+    _d("prereg.deviate", "L0"),
     _d("sandbox.exec", "L1", kind="sandbox", rows=True),
     _d("sandbox.exec.*", "L1", kind="sandbox", rows=True),
     _d("artifact.write", "L1"),

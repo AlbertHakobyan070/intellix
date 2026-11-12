@@ -1044,7 +1044,7 @@ def test_c008_budget_errors(name, edit):
 def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_an_agent_run_step():
     def edit(d):
         adr = step_of(d, "adr")
-        adr["tools"] = ["sandbox.exec.py", "artifact.write"]
+        adr["tools"] = ["sandbox.exec", "artifact.write"]
         adr["budget"]["sandbox_cpu_s"] = "$params.rows"
     result = compile_(db_request(rows=0), variant(DB, edit))
     assert codes(result) == ["C008"] and "sandbox_cpu_s" in result.violations[0].message
@@ -1055,7 +1055,7 @@ def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_an_agent_run_step(
 
 def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_a_free_step():
     budget = {"usd": 0.1, "tokens": 1000, "wall_s": 60, "tool_calls": 2, "sandbox_cpu_s": "$params.rows"}
-    step = free_step(tools=["sandbox.exec.py"], budget=budget)
+    step = free_step(tools=["sandbox.exec"], budget=budget)
     result = compile_(make_request(select((DB, {"rows": 0}), free=(step,))))
     assert codes(result) == ["C008"] and result.violations[0].step == "free.extra"
     assert isinstance(compile_(make_request(select((DB, {"rows": 3}), free=(step,)))), Compiled)

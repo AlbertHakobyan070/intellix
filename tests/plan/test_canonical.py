@@ -227,10 +227,29 @@ EMPTY_PINS = {"engines_snapshot": "0" * 64, "cookbooks": [], "skills": [], "tabl
 
 @pytest.mark.parametrize("pins", [EMPTY_PINS, PLAN["pins"]], ids=["empty_tuples", "filled_tuples"])
 def test_a_full_pins_dumps_the_same_with_or_without_defaults(pins):
-    """Every Pins field is required today, so `exclude_defaults` drops none of them and no stored step key changes."""
+    """Every Pins field but the defaulted `prompts` (M5a section 2) is required, so `exclude_defaults` drops only that one, while
+    it is empty, and no stored step key changes; a plan that pins prompts keeps them in the dump."""
     model = Pins.model_validate(pins)
-    assert model.model_dump(mode="json", exclude={"seed_root"}, exclude_defaults=True) == model.model_dump(
-        mode="json", exclude={"seed_root"})
+    full = model.model_dump(mode="json", exclude={"seed_root"})
+    assert full.pop("prompts") == []
+    assert model.model_dump(mode="json", exclude={"seed_root"}, exclude_defaults=True) == full
+    pinned = Pins.model_validate({**pins, "prompts": [["protocol", "1" * 64]]})
+    assert pinned.model_dump(mode="json", exclude_defaults=True)["prompts"] == [["protocol", "1" * 64]]
+
+
+@pytest.mark.parametrize("prompts", [[["protocol", "1" * 64], ["charter:analyst", "2" * 64]],      # not sorted
+                                     [["protocol", "1" * 64], ["protocol", "2" * 64]],             # a name twice
+                                     [["charter:Analyst", "1" * 64]], [["whatever", "1" * 64]]])   # not a prompt name
+def test_pins_prompts_are_sorted_unique_and_named(prompts):
+    with pytest.raises(ValueError):
+        Pins.model_validate({**EMPTY_PINS, "prompts": prompts})
+
+
+def test_the_defaulted_m5a_fields_are_out_of_a_plans_dump_and_so_its_digest():
+    plan = PlanRevision.model_validate(PLAN)
+    dumped = plan.model_dump(mode="json", exclude_defaults=True)
+    assert "prompts" not in dumped["pins"]
+    assert not {"auto_approve_confirmatory", "report_auto_window_s"} & set(dumped["policy"])
 
 
 class _FuturePins(Pins):

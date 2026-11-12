@@ -38,7 +38,7 @@ steps:
     depends_on: [profile]
     inputs: [{name: series}, {name: profile, from: profile.profile}]
     outputs: [{name: diagnostics, kind: result.json, schema: diagnostics.v1}]
-    tools: [sandbox.exec.py]
+    tools: [sandbox.exec]
     budget: {usd: 0.10, tokens: 40000, wall_s: 200, tool_calls: 6, sandbox_cpu_s: 200}
   - id: research
     kind: knowledge
@@ -54,7 +54,7 @@ steps:
     depends_on: [diagnostics]
     inputs: [{name: series}]
     outputs: [{name: scores, kind: result.json, schema: ts_choice.v1}]
-    tools: [sandbox.exec.py]
+    tools: [sandbox.exec]
     acceptance:
       - {check: cmp.plain, args: {horizon: $params.horizon, window: $params.horizon * 2, freq: "every $params.freq"}}
     budget: {usd: 0.20, tokens: 60000, wall_s: $params.horizon * 30 + 120, tool_calls: 8, sandbox_cpu_s: $params.horizon * 20}
@@ -74,7 +74,7 @@ steps:
     agent: analyst
     depends_on: [pick]
     outputs: [{name: seasonal, kind: result.json}]
-    tools: [sandbox.exec.py]
+    tools: [sandbox.exec]
     budget: {usd: 0.10, tokens: 30000, wall_s: 150, tool_calls: 5, sandbox_cpu_s: 100}
   - id: forecast
     kind: agent_task
@@ -84,7 +84,7 @@ steps:
       - {name: choice, from: pick.choice}
       - {name: seasonal, from: seasonal_fit.seasonal, optional: true}
     outputs: [{name: forecast, kind: table.parquet}]
-    tools: [sandbox.exec.py, lake.write_table]
+    tools: [sandbox.exec, lake.write_table]
     budget: {usd: 0.15, tokens: 40000, wall_s: 200, tool_calls: 6, sandbox_cpu_s: 150}
   - id: report
     kind: agent_task

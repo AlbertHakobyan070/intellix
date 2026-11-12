@@ -37,19 +37,16 @@ DESK_TOKEN_CAP = 6000
 # the owner's fix removes the entry. Reported to the lead (M4b Revision 16).
 KNOWN_GAPS: dict[str, dict[str, str]] = {
     "ml/tabular_classification": {
-        "sandbox_grant": "its executors grant sandbox.exec.py, which no registered tool matches (not_granted)",
         "exec_cpu": "split, features, evaluate, explain author no sandbox_cpu_s (the step ends budget)",
         "profiler_cpu": "its profiler.profile step authors no sandbox_cpu_s",
     },
     "stats/ab_test": {
-        "sandbox_grant": "design, srm, analyze grant sandbox.exec.py, which no registered tool matches (not_granted)",
         "exec_cpu": "design, srm, analyze author no sandbox_cpu_s",
         "profile_first": "the design executor does not depend on the profile step",
     },
     "db/select_engine": {"desk": "charters/data_engineer.db_design.md is missing (desk_text_missing)"},
     "ts/forecast_univariate": {
         "desk": "charters/analyst.time_series.md is missing (desk_text_missing)",
-        "sandbox_grant": "its executors grant sandbox.exec.py, which no registered tool matches (not_granted)",
         "exec_cpu": "diagnostics, forecast author no sandbox_cpu_s",
         "profile_first": "a T1 cookbook that requires dataset.tabular has no profiler.profile step",
     },

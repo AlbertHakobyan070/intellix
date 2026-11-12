@@ -1,6 +1,6 @@
 ---
 id: ml.tabular_classification
-version: 1.3.0
+version: 1.3.1
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
 status: stable
@@ -70,7 +70,7 @@ steps:
     depends_on: [cv_select]
     inputs: [{name: dataset}, {name: profile, from: profile.profile}, {name: cv_choice, from: cv_select.cv_choice}]
     outputs: [{name: split_spec, kind: spec.json, schema: split_spec.v1}, {name: holdout_keys, kind: table.parquet}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: schema.json, args: {output: split_spec, schema: split_spec.v1}, on_fail: retry}
@@ -100,7 +100,7 @@ steps:
     depends_on: [split]
     inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: profile, from: profile.profile}]
     outputs: [{name: feature_pipeline, kind: model.sklearn_pipeline}, {name: feature_report, kind: result.json}]
-    tools: [sandbox.exec.py, artifact.write, knowledge.ask]
+    tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
       - {check: leak.preprocessing_in_pipeline, on_fail: retry}
@@ -117,7 +117,7 @@ steps:
     depends_on: [features, family_select]
     inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: feature_pipeline, from: features.feature_pipeline}, {name: family_choice, from: family_select.family_choice}]
     outputs: [{name: baseline_metrics, kind: result.json, schema: cv_metrics.v1}]
-    tools: [sandbox.exec.py, artifact.write, mlflow.log]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: model.baselines_present, args: {required: [dummy_most_frequent, dummy_stratified, logistic_regression_l2, gradient_boosting_default]}, on_fail: retry}
@@ -137,7 +137,7 @@ steps:
     depends_on: [baselines]
     inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: feature_pipeline, from: features.feature_pipeline}, {name: baseline_metrics, from: baselines.baseline_metrics}]
     outputs: [{name: tuned_model, kind: model.sklearn}, {name: tuning_metrics, kind: result.json, schema: cv_metrics.v1}]
-    tools: [sandbox.exec.py, artifact.write, mlflow.log]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: model.tuning_nested, on_fail: retry}
@@ -154,7 +154,7 @@ steps:
     depends_on: [baselines, tune]
     inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: holdout_keys, from: split.holdout_keys}, {name: tuned_model, from: tune.tuned_model, optional: true}, {name: baseline_metrics, from: baselines.baseline_metrics}]
     outputs: [{name: model, kind: model.sklearn}, {name: metrics, kind: result.json, schema: classification_metrics.v1}, {name: evaluation_figures, kind: figure.png}]
-    tools: [sandbox.exec.py, artifact.write, mlflow.log]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: model.holdout_fingerprint_match, args: {expected: $prereg.holdout_fingerprint}, on_fail: abort}
@@ -177,7 +177,7 @@ steps:
     depends_on: [evaluate]
     inputs: [{name: model, from: evaluate.model}, {name: dataset}, {name: split_spec, from: split.split_spec}]
     outputs: [{name: explanations, kind: result.json}, {name: explanation_figures, kind: figure.png}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: model.explanation_on_validation_data, on_fail: retry}
@@ -220,6 +220,7 @@ knowledge:
 goldens: [goldens/tabular_known_signal.yaml, goldens/tabular_leaky_feature_trap.yaml, goldens/tabular_temporal_trap.yaml, goldens/tabular_duplicates_across_splits_trap.yaml, goldens/tabular_imbalanced.yaml]
 changelog:
   - {version: 1.3.0, date: 2026-11-01, note: "table-driven CV and model-family choice, holdout fingerprint in the pre-registration, leakage checks as hard gates, critic rubric"}
+  - {version: 1.3.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
 ---
 
 # Tabular classification

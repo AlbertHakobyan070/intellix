@@ -1,0 +1,81 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "acknowledged_by": {
+      "pattern": "^owner:[0-9]+$",
+      "title": "Acknowledged By",
+      "type": "string"
+    },
+    "field": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Field",
+      "type": "string"
+    },
+    "gate_id": {
+      "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Gate Id",
+      "type": "string"
+    },
+    "locked": {
+      "$ref": "#/$defs/Json"
+    },
+    "proposed": {
+      "$ref": "#/$defs/Json"
+    },
+    "reason": {
+      "maxLength": 500,
+      "title": "Reason",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "gate_id",
+    "revision",
+    "field",
+    "locked",
+    "proposed",
+    "reason",
+    "acknowledged_by"
+  ],
+  "title": "PlanDeviationEvent",
+  "type": "object"
+}

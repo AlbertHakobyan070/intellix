@@ -289,12 +289,14 @@ def test_rebinding_an_alias_only_moves_forward(seeded):
 
 def test_the_account_budget_settings_are_seeded(pg_dsn):
     """'budget settings seeded'; 0012 seeds `projects.default` (M2a B-37), 0036 `questions.timeout_s` (M3b), 0046 the
-    M4b settings (M4b §10); nothing else is."""
+    M4b settings (M4b §10), 0050 the M5a settings (M5a §2); nothing else is."""
     with connect(pg_dsn) as conn:
         assert dict(conn.execute("SELECT key, value FROM core.settings").fetchall()) == {
             "budget.daily_usd": 10, "budget.monthly_usd": 100, "projects.default": "chat", "questions.timeout_s": 14400,
             "sandbox.queued_notice_s": 600, "sandbox.poll_s": 2, "profile.pii_sample_rows": 200, "publish.poll_s": 10,
-            "t1.result_documents_max": 5, "t1.result_text_chars": 1500, "t1.none_timeout_s": 3600}
+            "t1.result_documents_max": 5, "t1.result_text_chars": 1500, "t1.none_timeout_s": 3600,
+            "gates.auto_approve": {"max_usd": 3.0, "max_level": "L1", "confirmatory": False, "report_auto_window_s": 0},
+            "method_choice.timeout_s": 14400, "deviation.timeout_s": 86400, "check_gate.timeout_s": 86400}
 
 
 def test_every_multi_column_check_carries_its_own_name(pg_dsn):

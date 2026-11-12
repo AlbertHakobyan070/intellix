@@ -228,9 +228,9 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
         # V005 grants against the agent's profile
         if step.agent is not None:
             for grant in step.tools:
-                if grant.level == "L4":
-                    if step.agent not in context.l4_agents:
-                        add("V005", step.id, f"agent {step.agent} may not hold the L4 tool {grant.name}")
+                # an L4 grant also needs the agent in l4_agents (M5a section 5): the profile lists the L4 tools by name
+                if grant.level == "L4" and step.agent not in context.l4_agents:
+                    add("V005", step.id, f"agent {step.agent} may not hold the L4 tool {grant.name}")
                 elif not any(fnmatch.fnmatchcase(grant.name, p) for p in context.agent_tools.get(step.agent, ())):
                     add("V005", step.id, f"agent {step.agent} may not hold the tool {grant.name}")
 

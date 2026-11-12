@@ -51,6 +51,7 @@ ARTIFACT_REF = rf"^art://{_PROJECT}/(?:run_{_ULID}/(?:_run|{_STEP})/{_NAME}|sha2
 CLAIM_SOURCE = rf"^(?:{ARTIFACT_REF[1:-1]}(?:#.*)?|evidence:[0-9a-f]{{64}}:.+)$"
 DECIDED_BY = r"^(owner:[0-9]+|auto:[a-z0-9_.-]+|timeout)$"
 HYPOTHESIS_ID = r"^H[0-9]+$"
+PROMPT_NAME = r"^(?:charter:[a-z_]+|desk:[a-z_]+\.[a-z0-9_]+|critic:(?:plan|results|grounding)|protocol)$"
 ON_EXHAUSTED = r"^(replan|skip|ask_owner|abort|degrade:[a-z][a-z0-9_]*)$"
 
 RunIdStr = Annotated[str, Field(pattern=RUN_ID)]
@@ -121,7 +122,7 @@ StopRule = Literal["fixed_horizon", "sequential_msprt", "bayesian_expected_loss"
 ArtifactKind = Literal[                                  # closed; later milestones add members, never rename
     "dataset.tabular", "table.parquet", "result.json", "spec.json", "profile.json", "method_choice.json", "report.md",
     "figure.png", "model.sklearn", "model.sklearn_pipeline", "notebook.ipynb", "evidence.json", "ddl.sql",
-    "engines_snapshot.json", "file.blob",
+    "engines_snapshot.json", "file.blob", "report.html", "report.pdf",
 ]
 
 # --- the condition AST (section 2.6) ---------------------------------------------------------------------------------------
@@ -402,7 +403,7 @@ class MethodChoice(Frozen):
     # the IR's provenance
     choice_id: str                                      # unique within the plan: "<STEP_ID>:<table>"
     inputs: dict[str, Json]
-    decided_by: Literal["table", "llm", "owner", "timeout_default"]
+    decided_by: Literal["table", "llm", "owner", "timeout_default", "replan"]
     chosen: str | None = None                           # on a tie: the option picked; None when decided_by == "table"
 
     @field_validator("choice_id")
@@ -427,8 +428,11 @@ class Pins(Frozen):
     tables: tuple[tuple[str, Sha256Str], ...]                              # (table key, SHA256), sorted, unique
     images: tuple[tuple[str, ImageDigestStr], ...]                         # (name, IMAGE_DIGEST), sorted, unique
     seed_root: Annotated[int, Field(ge=0, le=MAX_SAFE_INT)]
+    # M5a section 2: prompt digests by name ("charter:<agent>", "desk:<agent>.<desk>", "critic:<plan|results|grounding>",
+    # "protocol"); defaulted, so a plan compiled without them keeps its digest
+    prompts: tuple[tuple[Annotated[str, Field(pattern=PROMPT_NAME)], Sha256Str], ...] = ()
 
-    @field_validator("cookbooks", "skills", "tables", "images")
+    @field_validator("cookbooks", "skills", "tables", "images", "prompts")
     @classmethod
     def _sorted_by_first_element_and_unique(cls, value: tuple[tuple[str, ...], ...]) -> tuple[tuple[str, ...], ...]:
         keys = [item[0] for item in value]
@@ -448,6 +452,8 @@ class GatePolicy(Frozen):
     auto_approve_max_usd: NonNegFloat
     auto_approve_max_level: Literal["L0", "L1", "L2"] = "L1"   # L3/L4 are never auto-approved (D17)
     degrade_banner_after: NonNegInt = 2
+    auto_approve_confirmatory: bool = False             # M5a section 2: a passing review may auto-approve a confirmatory plan
+    report_auto_window_s: NonNegInt | None = 0          # the report gate's auto-approve window; None never auto-approves
 
 
 class PlanRevision(Frozen):

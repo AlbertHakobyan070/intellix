@@ -1723,3 +1723,35 @@ that owns a plan, review or deviation gate in any status) before the stack runs 
 W0c-g waits for M4-9, so M5-R waits for M4-7 and M4-9: accepted, since M5 starts after M4b closes. (3) Under `local_only`
 a check-gate finding keeps the fixed text even for a closed-set error code (Revision 8's narrowing). (4) The trap 6
 estimator alternative goes to the methodologist at M5-7 with the frozen formula as the default.
+
+## Revision 9 (2026-11-12)
+
+The lead's rulings on W0c's review (one implementer, a contract reviewer and a security reviewer; L-101). Each binds the packages after it.
+
+1. **`Collect.kind` is closed at M4's kinds.** `tools/sandbox_tools.py` gains `CollectKind`, ArtifactKind without `report.html` and
+   `report.pdf`, which only the renderer writes (M5-D18): a cell cannot collect unsanitised HTML or a PDF under the renderer's kinds.
+   This keeps `sandbox.exec`'s model-visible schema, so `TOOL_DEFS_SHA256` and the JSON `# Tools` catalogue are unchanged (§2's
+   "each addition is defaulted, so every existing digest is unchanged" now holds for tool bytes too) and no drain or ADR-0014
+   amendment is needed. A test pins `CollectKind` as ArtifactKind minus those two.
+2. **`PlanDeviationEvent.acknowledged_by` is `^owner:[0-9]+$`**, not `DECIDED_BY` (CLAUDE.md: deviations are owner-acknowledged
+   events; §10.3: a timeout rejects). `event_plan_deviation.v1.json` is regenerated. The `proposed` bound (`len(jcs(proposed)) <= 500`,
+   §2 and Revision 3) is a validator, so the schema does not show it.
+3. **W0c's row is widened** to the regenerations the IR additions force: `event_artifact_registered`, `compile_request`,
+   `compile_result`, `cookbook`, `planner_selection` and `method_choice` schemas, `contracts/golden/schedule.v1.json` (plan dumps only),
+   `tests/db/test_ddl_behaviour.py` (the four 0050 seeds), `tests/test_cookbook_content.py` (three `KNOWN_GAPS` entries the renames close)
+   and `tests/engine/test_protocol.py` (unchanged after item 1). `compile_request` and `compile_result` stay M5-3's from here on.
+4. **The four shipped cookbooks get a patch version** and a changelog line for their grant changes (ab_test 1.2.1, select_engine 1.1.1,
+   tabular_classification 1.3.1, forecast_univariate 1.2.1), as for chart 1.0.6 and hypothesis_test 1.7.0.
+5. **`tests/fixtures/cookbooks/basic/cookbooks/demo/pick_method.md` keeps its grants:** it is a loader-only fixture whose bytes the
+   M3a loader golden pins, and V005 never runs on it. M5-1's acceptance "V005 passes every shipped and fixture cookbook step" excludes
+   the `basic` loader fixtures.
+6. **Frozen as W0c wrote them** (`checks/models.py`): `DeviationRef.decision` is `approved` or `rejected`; `CriticRef.status` takes the
+   critic verdict's statuses without `attention` (which is the grounding pass's, §11); `JudgeIdentity`'s fields are strings of 1 to 128
+   characters.
+7. **To the docs keeper at M5's close:** `plan/policy.py`'s comments on `agent_tools` (no longer patterns) and `l4_agents` (an L4 grant
+   also needs the profile), `settings_inventory.json`'s `gates.auto_approve` text and the four 0050 keys, TRD lines on the old wildcard
+   profiles, and the test name `test_the_agent_profiles_are_trds_verbatim`.
+8. **Dependencies:** `uv.lock` adds `jsonschema`, `markdown-it-py`, `nh3`, `xhtml2pdf` (with `reportlab`) and their dependencies from
+   PyPI; the lead installs them into the shared venv when no other process uses it, before M5-2 and M5-5.
+9. **Branching:** W0c is committed on `m5/w0c` and merges into `milestone/M0` after B9 closes, so B9's candidate does not move under it;
+   M5's later packages branch from it.

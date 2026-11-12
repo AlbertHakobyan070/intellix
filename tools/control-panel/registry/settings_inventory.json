@@ -3812,6 +3812,7 @@
     "ask_owner": "L0",
     "knowledge.ask": "L0",
     "evidence.lookup": "L0",
+    "prereg.deviate": "L0",
     "sandbox.exec": "L1",
     "sandbox.exec.*": "L1",
     "artifact.write": "L1",
@@ -3866,10 +3867,10 @@
    "description": "Tools the intake agent may use (patterns).",
    "type": "list",
    "current_value": [
+    "ask_owner",
     "catalog.search",
     "memory.search",
-    "noetrix.search",
-    "ask_owner"
+    "noetrix.search"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3885,11 +3886,10 @@
    "description": "Tools the planner agent may use (patterns).",
    "type": "list",
    "current_value": [
+    "ask_owner",
     "catalog.search",
     "memory.search",
-    "noetrix.search",
-    "ask_owner",
-    "method.choose"
+    "noetrix.search"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3905,12 +3905,14 @@
    "description": "Tools the researcher agent may use (patterns).",
    "type": "list",
    "current_value": [
-    "noetrix.*",
-    "web.search",
-    "web.fetch",
     "argus.research",
+    "ask_owner",
     "evidence.write",
-    "ask_owner"
+    "noetrix.chunk",
+    "noetrix.evidence_pack",
+    "noetrix.search",
+    "web.fetch",
+    "web.search"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3926,18 +3928,21 @@
    "description": "Tools the data_engineer agent may use (patterns).",
    "type": "list",
    "current_value": [
-    "sandbox.exec",
-    "sandbox.exec.*",
-    "artifact.*",
-    "lake.write_table",
-    "data.fetch_url",
+    "artifact.delete",
+    "artifact.read",
+    "artifact.write",
+    "ask_owner",
     "data.api_pull",
+    "data.fetch_url",
+    "data.sql_ddl_drop",
     "data.sql_read",
     "data.sql_write",
-    "image.build",
     "git.push",
+    "image.build",
     "knowledge.ask",
-    "ask_owner"
+    "lake.drop",
+    "lake.write_table",
+    "sandbox.exec"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3953,14 +3958,14 @@
    "description": "Tools the analyst agent may use (patterns).",
    "type": "list",
    "current_value": [
-    "sandbox.exec",
-    "sandbox.exec.*",
-    "artifact.*",
+    "artifact.read",
+    "artifact.write",
+    "ask_owner",
+    "knowledge.ask",
     "lake.write_table",
     "math.verify",
-    "method.choose",
-    "knowledge.ask",
-    "ask_owner"
+    "prereg.deviate",
+    "sandbox.exec"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3978,8 +3983,7 @@
    "current_value": [
     "artifact.read",
     "evidence.lookup",
-    "report.render",
-    "sandbox.exec.py"
+    "report.render"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3996,10 +4000,9 @@
    "type": "list",
    "current_value": [
     "artifact.read",
-    "evidence.lookup",
     "checks.run",
-    "math.verify",
-    "sandbox.exec.ro"
+    "evidence.lookup",
+    "math.verify"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",

@@ -1,0 +1,96 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "cut_numbers": {
+      "default": [],
+      "items": {
+        "maxLength": 64,
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Cut Numbers",
+      "type": "array"
+    },
+    "flags": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Flags",
+      "type": "array"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "rubric": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Rubric"
+    },
+    "score": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Score"
+    },
+    "stage": {
+      "enum": [
+        "plan",
+        "results",
+        "grounding"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "pass",
+        "revise",
+        "fail",
+        "attention",
+        "unreviewed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "verdict_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Verdict Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "revision",
+    "attempt",
+    "stage",
+    "status",
+    "score",
+    "rubric",
+    "verdict_sha256"
+  ],
+  "title": "CriticVerdictEvent",
+  "type": "object"
+}

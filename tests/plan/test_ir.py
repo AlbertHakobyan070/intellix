@@ -209,7 +209,7 @@ def test_literal_vocabularies_are_the_contracts():
     assert get_args(ArtifactKind) == (
         "dataset.tabular", "table.parquet", "result.json", "spec.json", "profile.json", "method_choice.json", "report.md",
         "figure.png", "model.sklearn", "model.sklearn_pipeline", "notebook.ipynb", "evidence.json", "ddl.sql",
-        "engines_snapshot.json", "file.blob")
+        "engines_snapshot.json", "file.blob", "report.html", "report.pdf")
     assert get_args(ir.GateKind) == ("plan", "report", "phase", "approve_l2", "approve_l3", "confirm_l4", "review", "deviation",
                                      "method_choice", "argus_plan")
     assert get_args(ir.GateStatus) == ("open", "approved", "edited", "rejected", "expired", "cancelled")

@@ -49,7 +49,7 @@ steps:
     outputs:
       - {name: split_spec, kind: spec.json, schema: split_spec.v1}
       - {name: train, kind: table.parquet}
-    tools: [sandbox.exec.py, lake.write_table]
+    tools: [sandbox.exec, lake.write_table]
     budget: {usd: 0.15, tokens: 50000, wall_s: 300, tool_calls: 10, sandbox_cpu_s: 300}
     on_exhausted: ask_owner
   - id: baseline
@@ -58,7 +58,7 @@ steps:
     depends_on: [split]
     inputs: [{name: split_spec, from: split.split_spec}]
     outputs: [{name: baseline_metrics, kind: result.json, schema: ml_metrics.v1}]
-    tools: [sandbox.exec.py]
+    tools: [sandbox.exec]
     budget: {usd: 0.10, tokens: 40000, wall_s: 200, tool_calls: 6, sandbox_cpu_s: 200}
   - id: tune
     kind: map
@@ -68,7 +68,7 @@ steps:
     depends_on: [split]
     inputs: [{name: train, from: split.train}]
     outputs: [{name: tuned, kind: spec.json}]
-    tools: [sandbox.exec.py]
+    tools: [sandbox.exec]
     budget: {usd: 0.20, tokens: 60000, wall_s: 300, tool_calls: 10, sandbox_cpu_s: 600}
   - id: fit
     kind: agent_task
@@ -77,7 +77,7 @@ steps:
     depends_on: [tune]
     inputs: [{name: tuned, from: tune.tuned}, {name: train, from: split.train}]
     outputs: [{name: predictions, kind: table.parquet}]
-    tools: [sandbox.exec.py]
+    tools: [sandbox.exec]
     budget: {usd: 0.30, tokens: 80000, wall_s: 400, tool_calls: 12, sandbox_cpu_s: 600}
   - id: evaluate
     kind: agent_task
@@ -85,7 +85,7 @@ steps:
     depends_on: [fit]
     inputs: [{name: predictions, from: fit.predictions}]
     outputs: [{name: metrics, kind: result.json, schema: ml_metrics.v1}]
-    tools: [sandbox.exec.py]
+    tools: [sandbox.exec]
     acceptance:
       - {check: cmp.ok, on_fail: retry}
     budget: {usd: 0.15, tokens: 50000, wall_s: 200, tool_calls: 8, sandbox_cpu_s: 200}

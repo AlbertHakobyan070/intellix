@@ -38,7 +38,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 from psycopg.types.json import Jsonb
 from pydantic import Field, field_validator, model_validator
@@ -47,7 +47,7 @@ from ds_agents.budget.reservation import CapExceeded
 from ds_agents.events.append import append_event
 from ds_agents.events.models import OutputEntry
 from ds_agents.plan.canonical import jcs, step_seed
-from ds_agents.plan.ir import ArtifactKind, Frozen, Json, NameStr
+from ds_agents.plan.ir import Frozen, Json, NameStr
 from ds_agents.policy.data_policy import AGG_MIME
 from ds_agents.sandboxd.client import SandboxClient
 from ds_agents.sandboxd.contract import (
@@ -92,10 +92,19 @@ class SandboxConfigError(RuntimeError):
 # --- arguments (section 5.1) ---------------------------------------------------------------------------------------------------
 
 
+# M5a Revision 9 (the lead): a collected file's kinds are ArtifactKind as M4 shipped it. report.html and report.pdf are written
+# only by the renderer (M5-D18), and a closed list keeps sandbox.exec's model-visible schema (TOOL_DEFS_SHA256) unchanged.
+CollectKind = Literal[
+    "dataset.tabular", "table.parquet", "result.json", "spec.json", "profile.json", "method_choice.json", "report.md",
+    "figure.png", "model.sklearn", "model.sklearn_pipeline", "notebook.ipynb", "evidence.json", "ddl.sql",
+    "engines_snapshot.json", "file.blob",
+]
+
+
 class Collect(Frozen):
     name: NameStr
     path: Annotated[str, Field(min_length=1, max_length=255, pattern=COLLECT_PATH)]
-    kind: ArtifactKind
+    kind: CollectKind
     media_type: str
 
     @field_validator("kind")

@@ -1348,3 +1348,18 @@ def test_the_header_names_a_null_kernel_seq_unknown_never_zero(seq, shown):
     # M4b Revision 12: 0 means a fresh kernel, so a null kernel_seq must not print as 0; the filter accepts "unknown".
     text = st.build_text(ExecuteResponse.model_validate(response(kernel_seq=seq)), code="x = 1", collect=(), recreated=False)
     assert f'kernel_seq="{shown}"' in text.split("\n", 1)[0]
+
+
+def test_a_collect_kind_is_artifact_kind_without_the_renderers_kinds() -> None:
+    # M5a Revision 9: report.html and report.pdf are the renderer's alone (M5-D18), and sandbox.exec's model-visible schema (and so
+    # TOOL_DEFS_SHA256) stays as M4 shipped it
+    import typing
+
+    from ds_agents.plan.ir import ArtifactKind
+    from ds_agents.tools.sandbox_tools import Collect, CollectKind
+
+    full, collect = typing.get_args(ArtifactKind), typing.get_args(CollectKind)
+    assert full[:len(collect)] == collect and set(full) - set(collect) == {"report.html", "report.pdf"}
+    for kind in ("report.html", "report.pdf"):
+        with pytest.raises(ValueError):
+            Collect(name="r", path="r.html", kind=kind, media_type="text/html")

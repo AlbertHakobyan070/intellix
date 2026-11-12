@@ -56,7 +56,7 @@ steps:
     agent: analyst
     desk: statistics
     outputs: [{name: design_spec, kind: spec.json, schema: ab_design.v1}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     acceptance:
       - {check: cmp.plain, on_fail: retry}
     budget: {usd: 0.15, tokens: 60000, wall_s: 300, tool_calls: 10, sandbox_cpu_s: 300}
@@ -79,7 +79,7 @@ steps:
     depends_on: [profile]
     inputs: [{name: events}, {name: profile, from: profile.profile}]
     outputs: [{name: srm, kind: result.json, schema: srm.v1}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     acceptance:
       - {check: cmp.ok, args: {alpha: 0.001, planned: $params.planned_ratios}}
     budget: {usd: 0.10, tokens: 40000, wall_s: 180, tool_calls: 8, sandbox_cpu_s: 300}
@@ -108,7 +108,7 @@ steps:
     outputs:
       - {name: analysis, kind: result.json, schema: ab_result.v1}
       - {name: effect_plot, kind: figure.png}
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     acceptance:
       - {check: cmp.plain, args: {choice: $steps.select.method, rule: $params.stop_rule}, on_fail: retry}
       - {check: cmp.soft, on_fail: gate}

@@ -1,62 +1,64 @@
 {
   "agent_tools": {
     "intake": [
+      "ask_owner",
       "catalog.search",
       "memory.search",
-      "noetrix.search",
-      "ask_owner"
+      "noetrix.search"
     ],
     "planner": [
+      "ask_owner",
       "catalog.search",
       "memory.search",
-      "noetrix.search",
-      "ask_owner",
-      "method.choose"
+      "noetrix.search"
     ],
     "researcher": [
-      "noetrix.*",
-      "web.search",
-      "web.fetch",
       "argus.research",
+      "ask_owner",
       "evidence.write",
-      "ask_owner"
+      "noetrix.chunk",
+      "noetrix.evidence_pack",
+      "noetrix.search",
+      "web.fetch",
+      "web.search"
     ],
     "data_engineer": [
-      "sandbox.exec",
-      "sandbox.exec.*",
-      "artifact.*",
-      "lake.write_table",
-      "data.fetch_url",
+      "artifact.delete",
+      "artifact.read",
+      "artifact.write",
+      "ask_owner",
       "data.api_pull",
+      "data.fetch_url",
+      "data.sql_ddl_drop",
       "data.sql_read",
       "data.sql_write",
-      "image.build",
       "git.push",
+      "image.build",
       "knowledge.ask",
-      "ask_owner"
+      "lake.drop",
+      "lake.write_table",
+      "sandbox.exec"
     ],
     "analyst": [
-      "sandbox.exec",
-      "sandbox.exec.*",
-      "artifact.*",
+      "artifact.read",
+      "artifact.write",
+      "ask_owner",
+      "knowledge.ask",
       "lake.write_table",
       "math.verify",
-      "method.choose",
-      "knowledge.ask",
-      "ask_owner"
+      "prereg.deviate",
+      "sandbox.exec"
     ],
     "reporter": [
       "artifact.read",
       "evidence.lookup",
-      "report.render",
-      "sandbox.exec.py"
+      "report.render"
     ],
     "critic": [
       "artifact.read",
-      "evidence.lookup",
       "checks.run",
-      "math.verify",
-      "sandbox.exec.ro"
+      "evidence.lookup",
+      "math.verify"
     ]
   },
   "l4_agents": [
@@ -109,6 +111,10 @@
     ],
     [
       "evidence.lookup",
+      "L0"
+    ],
+    [
+      "prereg.deviate",
       "L0"
     ],
     [

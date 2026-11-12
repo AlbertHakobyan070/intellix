@@ -1,6 +1,6 @@
 ---
 id: stats.ab_test
-version: 1.2.0
+version: 1.2.1
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
@@ -65,7 +65,7 @@ steps:
     desk: statistics
     skills: [stats.power, stats.experiment_design]
     outputs: [{name: design_spec, kind: spec.json, schema: ab_design.v1}]
-    tools: [sandbox.exec.py, artifact.write, knowledge.ask]
+    tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
       - {check: stat.power_recomputed, args: {tolerance: 0.02}, on_fail: retry}
@@ -83,7 +83,7 @@ steps:
     depends_on: [profile]
     inputs: [{name: events}, {name: profile, from: profile.profile}]
     outputs: [{name: srm, kind: result.json, schema: srm.v1}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: stat.srm, args: {alpha: 0.001, planned_ratios: $params.planned_ratios}, on_fail: gate}
@@ -113,7 +113,7 @@ steps:
     outputs:
       - {name: analysis, kind: result.json, schema: ab_result.v1}
       - {name: effect_plot, kind: figure.png}
-    tools: [sandbox.exec.py, artifact.write, knowledge.ask]
+    tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
       - {check: stat.method_matches_choice, args: {choice: $steps.select.method}, on_fail: retry}
@@ -163,6 +163,7 @@ knowledge:
 goldens: [goldens/ab_known_lift.yaml, goldens/ab_no_effect.yaml, goldens/ab_srm_trap.yaml, goldens/ab_peeking_trap.yaml, goldens/ab_design_known_n.yaml]
 changelog:
   - {version: 1.2.0, date: 2026-11-01, note: "pre-registration block, outcome-blind profiling, table-driven method choice, CUPED and sequential options"}
+  - {version: 1.2.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
 ---
 
 # A/B test

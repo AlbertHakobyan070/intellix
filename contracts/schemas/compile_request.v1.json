@@ -582,7 +582,8 @@
             "table",
             "llm",
             "owner",
-            "timeout_default"
+            "timeout_default",
+            "replan"
           ],
           "title": "Decided By",
           "type": "string"
@@ -683,7 +684,9 @@
             "evidence.json",
             "ddl.sql",
             "engines_snapshot.json",
-            "file.blob"
+            "file.blob",
+            "report.html",
+            "report.pdf"
           ],
           "title": "Kind",
           "type": "string"
@@ -885,7 +888,9 @@
             "evidence.json",
             "ddl.sql",
             "engines_snapshot.json",
-            "file.blob"
+            "file.blob",
+            "report.html",
+            "report.pdf"
           ],
           "title": "Kind",
           "type": "string"
