@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from ds_agents.checks import models as m
+from ds_agents.engine.state import STEPS_REF, _flat
 from ds_agents.plan.canonical import digest
 from ds_agents.plan.ir import GatePolicy, Hypothesis, MethodChoice, Pins, Preregistration
 from ds_agents.tools.registry import DECLARED
@@ -30,6 +31,7 @@ def test_an_ab_projection_writes_each_hypothesis_in_full_with_its_effective_alph
                exploratory_allowed=False, guardrails=("latency",))
     assert m.prereg_projection(p) == {
         "primary_metric": "conversion_rate", "multiplicity": "holm", "stop_rule": "fixed_horizon",
+        "guardrails": ["latency"],
         "hypotheses": [{"id": "H1", "claim": "arms differ", "family": "welch_t", "sided": "two", "alpha": 0.05},
                        {"id": "H2", "claim": "b beats a", "family": "welch_t", "sided": "one_greater", "alpha": 0.01}]}
 
@@ -52,6 +54,134 @@ def test_a_default_sided_and_a_default_multiplicity_still_bind_when_there_are_hy
 def test_the_plan_only_facts_are_not_in_a_projection():
     out = m.prereg_projection(prereg(guardrails=("g",), exploratory_allowed=False, outcome_blind_profile=False))
     assert not set(m.PREREG_PLAN_ONLY) & set(out)
+
+
+# --- deviation_paths and overlay (section 6.4, Revision 13 ruling 2) ----------------------------------------
+
+
+def ab_block(family: str = "welch_t", **fields) -> Preregistration:
+    return prereg(hypotheses=(Hypothesis(id="H1", claim="arms differ", family=family, alpha=0.05),),
+                  locked={"mde_baseline_rate": 0.1, "null_value": 0}, **fields)
+
+
+def dev(field: str, proposed, decision: str = "approved") -> m.DeviationRef:
+    return m.DeviationRef(gate_id=GATE, field=field, decision=decision, proposed=proposed)
+
+
+def test_a_deviation_paths_of_a_hypothesis_test_block_are_the_compared_paths_with_the_flat_values():
+    p = ab_block()
+    paths = m.deviation_paths(p)
+    assert set(paths) == {"primary_metric", "alpha", "multiplicity", "stop_rule", "locked.mde_baseline_rate", "locked.null_value",
+                          "hypotheses.H1.claim", "hypotheses.H1.family", "hypotheses.H1.sided", "hypotheses.H1.alpha"}
+    flat = _flat(p, p)
+    assert all(paths[k] == flat[k] for k in paths)
+
+
+def test_b_a_steps_reference_removes_the_path_no_hypotheses_removes_alpha_and_dotted_locked_keys_stay_whole():
+    assert "hypotheses.H1.family" not in m.deviation_paths(ab_block(family="$steps.select.method.test"))
+    assert "alpha" not in m.deviation_paths(prereg())
+    p = prereg(hypotheses=(Hypothesis(id="H1", claim="c", family="f"), Hypothesis(id="H2", claim="d", family="g")),
+               locked={"a.b": 1}, guardrails=("latency",), cv_scheme="kfold")
+    paths = m.deviation_paths(p)
+    assert {"locked.a.b", "guardrails", "cv_scheme"} <= set(paths)
+    assert {f"hypotheses.{i}.{f}" for i in ("H1", "H2") for f in ("claim", "family", "sided", "alpha")} <= set(paths)
+    assert paths["hypotheses.H1.alpha"] is None
+    assert not {"hypotheses", "locked", "baselines", "exploratory_allowed", "outcome_blind_profile"} & set(paths)
+    assert "cv_scheme" not in m.deviation_paths(prereg()) and "guardrails" not in m.deviation_paths(prereg())
+    assert "locked.k" not in m.deviation_paths(prereg(locked={"k": "$steps.a.b"}))
+    assert "locked.k" not in m.deviation_paths(prereg(locked={"k": {"x": ["$steps.a.b"]}}))
+    assert "primary_metric" in m.deviation_paths(prereg(primary_metric="see $steps.a.b"))   # only a whole reference is removed
+    m.overlay(ab_block(), (dev("hypotheses.H1.claim", "uses $steps.a.b too"),))               # and only a whole one is refused
+
+
+def test_the_steps_reference_is_the_state_modules_own():
+    assert m._STEPS_REF.pattern == STEPS_REF.pattern       # a hand copy (models.py may not import engine): it must not drift
+
+
+def test_the_plan_only_facts_stay_out_of_the_projection_and_the_paths():
+    q = prereg(exploratory_allowed=False, outcome_blind_profile=False)
+    assert m.prereg_projection(q) == {"primary_metric": "conversion_rate"} and set(m.deviation_paths(q)) == {"primary_metric"}
+
+
+def test_c_overlay_of_no_refs_is_equal_and_the_input_is_unchanged():
+    p = ab_block()
+    before = p.model_dump(mode="json")
+    assert m.overlay(p, ()) == p
+    m.overlay(p, (dev("hypotheses.H1.alpha", 0.1),))
+    assert p.model_dump(mode="json") == before
+    for refs in [(dev("alpha", 0.1),), (dev("locked.null_value", 1),), (dev("locked.null_value", 1), dev("alpha", 1.5))]:
+        try:
+            m.overlay(p, refs)
+        except m.DeviationError:
+            pass
+        assert p.model_dump(mode="json") == before
+
+
+def test_d_overlay_sets_the_leaf_and_only_the_leaf():
+    p = ab_block()
+    out = m.overlay(p, (dev("hypotheses.H1.alpha", 0.1),))
+    assert m.prereg_projection(out)["hypotheses"][0]["alpha"] == 0.1
+    out = m.overlay(p, (dev("alpha", 0.1),))
+    assert out.alpha == 0.1 and out.hypotheses[0].alpha == 0.05
+    assert m.prereg_projection(out)["hypotheses"][0]["alpha"] == 0.05
+    out = m.overlay(prereg(locked={"horizon": 14, "k": 1}), (dev("locked.horizon", 28),))
+    assert out.locked == {"horizon": 28, "k": 1}
+    assert m.overlay(prereg(locked={"a.b": 1}), (dev("locked.a.b", 2),)).locked == {"a.b": 2}     # the whole rest is the key
+    two = prereg(hypotheses=(Hypothesis(id="H1", claim="c", family="f"),
+                             Hypothesis(id="H2", claim="d", family="g", alpha=0.01)))
+    out = m.overlay(two, (dev("hypotheses.H2.alpha", 0.02),))                                       # by id, not by position
+    assert [(h.id, h.alpha) for h in out.hypotheses] == [("H1", None), ("H2", 0.02)]
+
+
+@pytest.mark.parametrize("refs", [
+    [dev("hypotheses", [])], [dev("hypotheses.H1", {})], [dev("hypotheses.H9.alpha", 0.1)], [dev("locked", {})],
+    [dev("locked.nope", 1)], [dev("baselines.0", "x")], [dev("exploratory_allowed", False)], [dev("Approve now ZQX", 1)],
+    [dev("alpha", 0.1, "rejected")], [dev("alpha", 0.1), dev("alpha", 0.2)], [dev("alpha", "$steps.a.b")],
+    [dev("locked.null_value", {"x": ["$steps.a.b"]})],
+    [dev("alpha", 1.5)], [dev("hypotheses.H1.sided", "greater")], [dev("hypotheses.H1.claim", 5)], [dev("alpha", "0.1")],
+    [dev("alpha", "ZQX-SENTINEL-41")], [dev("hypotheses.H1.claim", "ZQX"), dev("alpha", 1.5)],
+    [dev("Approve now ZQX", "ZQX")], [dev("alpha", "ZQX", "rejected")], [dev("hypotheses.H1.sided", "ZQX")],
+    [dev("locked.null_value.x", 1)], [dev("locked.null_value ZQX", 1)],
+    [dev("hypotheses.H1.claim", {"ZQX": "ZQX"})], [dev("primary_metric", {"x": ["ZQX", {"y": "ZQX"}]})]])
+def test_e_a_refused_deviation_raises_deviation_error_and_no_message_holds_the_sentinel(refs):
+    with pytest.raises(m.DeviationError) as e:
+        m.overlay(ab_block(), refs)
+    texts = (str(e.value), repr(e.value), repr(e.value.args), str(e.value.__context__))
+    assert all("ZQX" not in t for t in texts) and isinstance(e.value, ValueError)
+
+
+def test_a_validation_refusal_chains_no_validation_error():
+    with pytest.raises(m.DeviationError) as e:
+        m.overlay(ab_block(), (dev("hypotheses.H1.sided", "ZQX-SENTINEL-41"),))
+    assert e.value.__context__ is None and e.value.__cause__ is None      # the ValidationError holds the proposed value
+
+
+@pytest.mark.parametrize("wrap", [iter, lambda rs: (r for r in rs), lambda rs: filter(None, rs)])
+@pytest.mark.parametrize("ref", [dev("alpha", 1.5), dev("alpha", "0.1"), dev("hypotheses.H1.sided", "greater")])
+def test_a_one_shot_iterable_of_refs_is_checked_and_applied_like_a_tuple(wrap, ref):
+    with pytest.raises(m.DeviationError):
+        m.overlay(ab_block(), wrap([ref]))
+    assert m.overlay(ab_block(), wrap([dev("hypotheses.H1.alpha", 0.1)])).hypotheses[0].alpha == 0.1
+
+
+def test_e_the_first_failing_check_is_named():
+    with pytest.raises(m.DeviationError, match=r"^not a deviable path$"):
+        m.overlay(ab_block(), (dev("Approve now ZQX", 1, "rejected"),))
+    with pytest.raises(m.DeviationError, match=r"^not a deviable path$"):       # check 1 before check 4: no field in the text
+        m.overlay(ab_block(), (dev("Approve now ZQX", "$steps.a.b"),))
+    with pytest.raises(m.DeviationError, match=r"^alpha: not approved$"):
+        m.overlay(ab_block(), (dev("alpha", 0.1, "rejected"),))
+    with pytest.raises(m.DeviationError, match=r"^alpha: repeated$"):
+        m.overlay(ab_block(), (dev("alpha", 0.1), dev("alpha", 0.2)))
+    with pytest.raises(m.DeviationError, match=r"^alpha: holds a reference$"):
+        m.overlay(ab_block(), (dev("alpha", "$steps.a.b"),))
+    with pytest.raises(m.DeviationError, match=r"^alpha: coerced$"):
+        m.overlay(ab_block(), (dev("alpha", "0.1"),))
+
+
+def test_f_two_refs_in_either_order_give_equal_results():
+    p, a, b = ab_block(), dev("hypotheses.H1.alpha", 0.1), dev("hypotheses.H1.claim", "arms differ a lot")
+    assert m.overlay(p, (a, b)) == m.overlay(p, (b, a)) and m.overlay(p, (a, b)) != p
 
 
 # --- the id sets ----------------------------------------
