@@ -1755,3 +1755,98 @@ The lead's rulings on W0c's review (one implementer, a contract reviewer and a s
    PyPI; the lead installs them into the shared venv when no other process uses it, before M5-2 and M5-5.
 9. **Branching:** W0c is committed on `m5/w0c` and merges into `milestone/M0` after B9 closes, so B9's candidate does not move under it;
    M5's later packages branch from it.
+
+## Revision 10 (2026-11-12)
+
+The lead's rulings on the W0c-g and M5-10 reviews (a contract reviewer and a security reviewer on each package). Each binds the
+packages after it; where it differs from §7.5 or §10.3, it supersedes them.
+
+1. **The scheduler deviation slot is the run's and the diff's, not the revision's.** The slot is
+   `f"_run:deviation:{digest(prereg_diff(locked, proposed, limit=None))[:16]}"`: no `base`, and the digest is over the full
+   diff (every line, real values, never the `withhold` form), so under `local_only` the gate id equals its `cloud_ok` twin's and
+   two proposals that print alike under `withhold` still get two slots. An approved deviation is therefore not asked again
+   after a replan that keeps the same diff, and a still-open gate stays the one gate across a replan (`hide_underived` keeps
+   its row open); a different diff opens a new gate. This is §10.3's "each distinct deviation is acknowledged once", which the
+   formula with `base` contradicted. The gate id still holds the run id, so the slot is unique per run. `state.locked` is the
+   run's first locked pre-registration, so within one run the diff is a function of the proposed values alone. An empty full
+   diff while the two differ is a `ValueError` (no blank card). `schedule.py`, `tests/engine/test_schedule.py`
+   (`rejected_deviation` takes the diff), `tests/engine/test_schedule_m5.py` and `contracts/golden/schedule_m5.v1.json` are
+   updated. No stored deviation gate exists yet, so no stored id moves.
+2. **Only the owner's approval acknowledges a deviation.** A deviation gate's verdict is "approved" only for status `approved`
+   with `decided_by` `owner:<id>`. `expired` (whatever the stored action: approve, reject or choose), `rejected`, `cancelled`
+   and an `approved` row decided `auto:*` all give `FailRun(lock_deviation:<S>)` (or `lock_deviation:plan`). This holds in
+   `schedule.py` on its own, without relying on `gates.py` forcing `reject` and never expiring a deviation.
+3. **`Preregistration.hypotheses` refuses duplicate ids** (`plan/ir.py`, a field validator; `ValueError` "hypothesis ids
+   repeat: [...]"). A duplicate id would hide a change from `prereg_diff`, which keys hypotheses by id. A validator is not in
+   the JSON Schema, so no schema changes, and a plan without duplicates keeps its digest (the compile and digest goldens are
+   unchanged). `_flat` keeps the `hypotheses` id-list path for a reorder only.
+4. **`shown_under_local_only(field, value, *, locked_ids: Collection[str]) -> bool`.** True only for `hypotheses.<Hn>.sided`
+   and `hypotheses.<Hn>.alpha` where `<Hn>` matches `^H[0-9]+$` and is in `locked_ids` (the ids of the locked
+   pre-registration), by §7.5's value rule; for the path `hypotheses` when the value is a non-empty list of ids matching
+   `^H[0-9]+$` (the reorder line of item 3); and for `multiplicity`, `stop_rule`, `exploratory_allowed`,
+   `outcome_blind_profile` and `alpha` per §7.5. False for a bare `sided`, for an id the lock does not have, and for every
+   other path. `locked_ids` is keyword-only and required, so no caller can leave it out: `prereg_diff` passes the locked
+   side's ids, and M5-R passes the ids of the locked `plan.preregistration`.
+5. **The degraded-critic test can fail.**
+   `test_a_degraded_or_skipped_critic_or_an_unreadable_fact_gets_no_timeout_and_a_missing_fact_holds` now has a control (the
+   same passing verdict on a succeeded attempt gets the window) next to the degraded attempt with a readable passing verdict
+   (no window). Dropping `last.status == "succeeded"` from `schedule.py`'s report rule fails it.
+6. **The scheduler deviation reason is `action.prompt[:500]` exactly** (W0c-g's fix), not `cut_chars` (499 characters and an
+   ellipsis); `test_gates_withheld.py` asserts the exact text.
+7. **M5-10's edits to `tests/engine/test_schedule.py` beyond the report gate are accepted.** The three `lock_deviation` tests
+   (`test_a_relock_with_other_values_is_the_run_failure_lock_deviation_once_its_gate_is_rejected`,
+   `test_a_literal_preregistration_that_differs_from_the_locked_one_fails_at_once` and
+   `test_the_deviation_of_a_literal_preregistration_is_the_calls_only_failure_and_only_draining_comes_before_it`) now supply a
+   rejected deviation gate and still expect `FailRun`, and `test_apply_action_keeps_the_reference_bookkeeping` uses
+   `timeout_s=None`. §10.3 turning `lock_deviation` into a gate forced them.
+8. **M5-12 (the card).** A scheduler deviation card (`field == "*"`) renders the diff once, from `GatePayload.prompt`; it drops
+   the `Reason:` line, which repeats the prompt, for scheduler deviations; it never prints `Locked: null` or `Proposed: null`
+   for them; and it keeps the `No deadline: this waits for you.` line. An in-step deviation card keeps its `Locked:`,
+   `Proposed:` and `Reason:` lines.
+9. **M5-R (in-step deviations).** Under `local_only` M5-R must set `proposed_withheld` and `locked_withheld` through
+   `shown_under_local_only` (item 4) and store the fixed reason `reason withheld: data_policy local_only` (§7.5). The card
+   withholds only on the two flags and prints `reason`, `title` and `prompt` verbatim, so it has no second line of defence.
+   M5-R's acceptance case (a `local_only` `prereg.deviate` whose `gate_card` holds neither the value nor the reason) stays as
+   written.
+10. **`report_prompt`'s counts are the sums M5-10 chose.** Over every `GroundingReport` in `verdict.reports`: "numbers cut" is
+    the sum of `len(untraced)`, "claims unsupported" of `len(unsupported)`, "unjudged" of `len(unjudged)`, and "citations
+    unresolved" of `len(citations_unresolved)`. `unknown_anchors`, `false_claims` and `partial` are not counted in the line.
+11. **W0c-g's deploy rule is Revision 8's drain:** no live attempt owns a `plan`, `review` or `deviation` gate row, in any
+    status, before the stack runs W0c-g's code (a stored deviation payload without the new fields validates but re-hashes
+    differently, and `replay.py` compares that hash on a re-drive). No hash-recompute code. The commit text states the rule.
+
+**Verified in this revision (by running, in the M5 worktree):** `tests/engine/test_schedule_m5.py`,
+`tests/engine/test_schedule.py`, `tests/engine/test_schedule_props.py` and `tests/engine/test_gates_withheld.py` pass. The
+degraded-critic test fails with `last.status == "succeeded"` removed from `schedule.py` and passes once it is restored.
+`tests/engine`, `tests/gateway` and `tests/plan` pass, with the compile and digest goldens unchanged, and `ruff check src tests`
+passes. Read `gates.py`'s `scheduler_payload` deviation branch (`action.prompt[:500]`), `hide_underived` (open rows stay open
+across a replan), `gate_cards._body_lines` (the `Locked:`/`Proposed:`/`Reason:` lines) and `checks/models.py`'s
+`GroundingReport`.
+
+## Revision 11 (2026-11-12)
+
+The security recheck of Revision 10's fixes found no blocker and no major finding. The lead applied its four minor findings.
+Each binds the packages after it and supersedes the item it names.
+
+1. **The id sequence is a diff path whenever the two sequences differ** (supersedes the last sentence of Revision 10 (3)).
+   `_flat` wrote the `hypotheses` path only for a pure reorder (the same id set). A reorder that came with an added or removed
+   hypothesis therefore diffed the same as the addition alone: two different proposals shared one slot, and one approval
+   acknowledged both. The path now appears for any difference in order or membership, so a diff that adds a hypothesis also
+   carries `hypotheses: [...] -> [...]`, sorted first. Under `withhold` the path follows Revision 10 (4) unchanged (a list of
+   ids is shown; an empty list stays withheld). No deviation gate is stored yet, so no stored slot moves.
+2. **A str `locked_ids` is a `TypeError`** in `shown_under_local_only`. A str is a `Collection[str]`, and `in` on a str is a
+   substring test, so `H1` would count as locked when the ids are `"H12,H3"`. M5-R passes a set.
+3. **A scheduler deviation gate is titled `Deviation from the locked pre-registration`**, with or without a lock step
+   (W0c-g, `gates.scheduler_payload`). Without a lock step it was titled `Report`, the report gate's title; with one it carried
+   the lock step's title. The title is a fixed text, as §7.5 asks, and the card's head line already names the step. The
+   payload hash changes, but no deviation gate is stored, and Revision 10 (11) (Revision 8's drain) covers deviation rows.
+4. **Tests.** `tests/engine/test_schedule_m5.py` pins two properties that already held: the slot covers every diff line, past
+   the prompt's 20-line cap, so approving one proposal never acknowledges another that differs only there; and only the
+   owner acknowledges a deviation on the path without a lock step. It also pins items 1 and 2, and
+   `tests/engine/test_gates_withheld.py` pins item 3.
+   `test_prereg_diff_names_a_hypothesis_field_by_id_and_an_added_hypothesis_whole` now expects the id-sequence line first.
+
+**Verified in this revision (by running, in the M5 worktree):** `tests/engine/test_schedule_m5.py`,
+`tests/engine/test_schedule.py`, `tests/engine/test_schedule_props.py` and `tests/engine/test_gates_withheld.py` pass, and
+`ruff check src tests` passes. The recheck's own probes, run against the fixed code: its two plain probes pass, and its three
+`xfail(strict=True)` probes (items 1, 2 and 3) now pass, so pytest reports them as XPASS(strict).

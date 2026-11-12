@@ -1,0 +1,712 @@
+{
+ "cases": [
+  {
+   "actions": [
+    {
+     "attempt": null,
+     "default_action": "reject",
+     "gate_id": "gate_10A0WDXTRC513BDMFH2QN3ZAD3",
+     "gate_kind": "deviation",
+     "kind": "open_gate",
+     "prompt": "primary_metric: \"other\" -> \"auc\"",
+     "revision": 1,
+     "step_id": "t.l",
+     "timeout_s": null,
+     "when": "run"
+    }
+   ],
+   "name": "deviation_lock_step",
+   "plan": {
+    "budgets": {
+     "sandbox_cpu_s": 0,
+     "tokens": 0,
+     "tool_calls": 30,
+     "usd": 10.0,
+     "wall_s": 0
+    },
+    "choices": [],
+    "data_policy": "cloud_ok",
+    "goal": "g",
+    "inputs": [],
+    "params": {},
+    "parent_revision": null,
+    "pins": {
+     "cookbooks": [],
+     "engines_snapshot": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "images": [
+      [
+       "ds-py",
+       "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+     ],
+     "prompts": [],
+     "seed_root": 7,
+     "skills": [],
+     "tables": []
+    },
+    "policy": {
+     "auto_approve_confirmatory": false,
+     "auto_approve_max_level": "L1",
+     "auto_approve_max_usd": 0.0,
+     "degrade_banner_after": 2,
+     "report_auto_window_s": 0
+    },
+    "preregistration": {
+     "alpha": 0.05,
+     "baselines": [],
+     "cv_scheme": null,
+     "exploratory_allowed": true,
+     "guardrails": [],
+     "holdout_fingerprint": null,
+     "hypotheses": [],
+     "locked": {},
+     "multiplicity": "holm",
+     "outcome_blind_profile": true,
+     "primary_metric": "$steps.t.p.metric.name",
+     "stop_rule": "fixed_horizon"
+    },
+    "project": "proj-x",
+    "reason": "approved",
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "schema_v": 1,
+    "steps": [
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.p",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "metric",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.p",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": true,
+      "critic": null,
+      "depends_on": [
+       "t.p"
+      ],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.l",
+      "inputs": [
+       {
+        "name": "metric",
+        "optional": false,
+        "source": "t.p.metric"
+       }
+      ],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": true,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.l",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": true,
+      "critic": null,
+      "depends_on": [
+       "t.l"
+      ],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.c",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.c",
+      "tool": null,
+      "tools": [],
+      "when": null
+     }
+    ],
+    "success_criteria": [],
+    "tier": "T2"
+   },
+   "state": {
+    "attached": [],
+    "budget_left": {
+     "llm_usd": 10.0,
+     "sandbox_seconds": 1000.0,
+     "tool_calls": 100.0
+    },
+    "draining": false,
+    "facts": [
+     {
+      "output": "metric",
+      "step_id": "t.p",
+      "value": {
+       "fp": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+       "name": "auc"
+      }
+     }
+    ],
+    "gates": [],
+    "locked": {
+     "alpha": 0.05,
+     "baselines": [],
+     "cv_scheme": null,
+     "exploratory_allowed": true,
+     "guardrails": [],
+     "holdout_fingerprint": null,
+     "hypotheses": [],
+     "locked": {},
+     "multiplicity": "holm",
+     "outcome_blind_profile": true,
+     "primary_metric": "other",
+     "stop_rule": "fixed_horizon"
+    },
+    "memo": [],
+    "now": "2026-11-04T12:00:00Z",
+    "questions": [],
+    "replan_pending": false,
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "steps": [
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [
+         {
+          "name": "metric",
+          "sha256": "b8b4e9cea77ef29a5e958f13addd4855c35d2f04a060c3a869f8c955fd4c9a34"
+         }
+        ],
+        "resource": "batch",
+        "revision": 1,
+        "status": "succeeded",
+        "step_key": "912071eabc79eda683bf798ab6f47820a5cebc4e165132c63667838ef9dd07a2"
+       }
+      ],
+      "step_id": "t.p"
+     }
+    ]
+   }
+  },
+  {
+   "actions": [
+    {
+     "attempt": null,
+     "default_action": "reject",
+     "gate_id": "gate_12GB0DRZDS0NGJX401F9P9WT33",
+     "gate_kind": "deviation",
+     "kind": "open_gate",
+     "prompt": "alpha: 0.05 -> withheld\ncv_scheme: withheld -> withheld",
+     "revision": 1,
+     "step_id": null,
+     "timeout_s": null,
+     "when": "run"
+    }
+   ],
+   "name": "deviation_local_only",
+   "plan": {
+    "budgets": {
+     "sandbox_cpu_s": 0,
+     "tokens": 0,
+     "tool_calls": 30,
+     "usd": 10.0,
+     "wall_s": 0
+    },
+    "choices": [],
+    "data_policy": "local_only",
+    "goal": "g",
+    "inputs": [],
+    "params": {},
+    "parent_revision": null,
+    "pins": {
+     "cookbooks": [],
+     "engines_snapshot": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "images": [
+      [
+       "ds-py",
+       "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+     ],
+     "prompts": [],
+     "seed_root": 7,
+     "skills": [],
+     "tables": []
+    },
+    "policy": {
+     "auto_approve_confirmatory": false,
+     "auto_approve_max_level": "L1",
+     "auto_approve_max_usd": 0.0,
+     "degrade_banner_after": 2,
+     "report_auto_window_s": 0
+    },
+    "preregistration": {
+     "alpha": 0.0731986,
+     "baselines": [],
+     "cv_scheme": "kfold",
+     "exploratory_allowed": true,
+     "guardrails": [],
+     "holdout_fingerprint": null,
+     "hypotheses": [],
+     "locked": {},
+     "multiplicity": "holm",
+     "outcome_blind_profile": true,
+     "primary_metric": "m",
+     "stop_rule": "fixed_horizon"
+    },
+    "project": "proj-x",
+    "reason": "approved",
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "schema_v": 1,
+    "steps": [
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.a",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.a",
+      "tool": null,
+      "tools": [],
+      "when": null
+     }
+    ],
+    "success_criteria": [],
+    "tier": "T2"
+   },
+   "state": {
+    "attached": [],
+    "budget_left": {
+     "llm_usd": 10.0,
+     "sandbox_seconds": 1000.0,
+     "tool_calls": 100.0
+    },
+    "draining": false,
+    "facts": [],
+    "gates": [],
+    "locked": {
+     "alpha": 0.05,
+     "baselines": [],
+     "cv_scheme": "ZQX-SENTINEL-41",
+     "exploratory_allowed": true,
+     "guardrails": [],
+     "holdout_fingerprint": null,
+     "hypotheses": [],
+     "locked": {},
+     "multiplicity": "holm",
+     "outcome_blind_profile": true,
+     "primary_metric": "m",
+     "stop_rule": "fixed_horizon"
+    },
+    "memo": [],
+    "now": "2026-11-04T12:00:00Z",
+    "questions": [],
+    "replan_pending": false,
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "steps": []
+   }
+  },
+  {
+   "actions": [
+    {
+     "attempt": null,
+     "default_action": "approve",
+     "gate_id": "gate_1E9SCFAW70X83Y891H0Q1KTQRE",
+     "gate_kind": "report",
+     "kind": "open_gate",
+     "prompt": "Report: 0 numbers cut, 0 claims unsupported, 0 unjudged, 0 citations unresolved; status pass",
+     "revision": 1,
+     "step_id": null,
+     "timeout_s": 0,
+     "when": "run"
+    }
+   ],
+   "name": "report_gate_window_zero",
+   "plan": {
+    "budgets": {
+     "sandbox_cpu_s": 0,
+     "tokens": 0,
+     "tool_calls": 30,
+     "usd": 10.0,
+     "wall_s": 0
+    },
+    "choices": [],
+    "data_policy": "cloud_ok",
+    "goal": "g",
+    "inputs": [],
+    "params": {},
+    "parent_revision": null,
+    "pins": {
+     "cookbooks": [],
+     "engines_snapshot": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "images": [
+      [
+       "ds-py",
+       "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      ]
+     ],
+     "prompts": [],
+     "seed_root": 7,
+     "skills": [],
+     "tables": []
+    },
+    "policy": {
+     "auto_approve_confirmatory": false,
+     "auto_approve_max_level": "L1",
+     "auto_approve_max_usd": 0.0,
+     "degrade_banner_after": 2,
+     "report_auto_window_s": 0
+    },
+    "preregistration": null,
+    "project": "proj-x",
+    "reason": "approved",
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "schema_v": 1,
+    "steps": [
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "t.a",
+      "inputs": [],
+      "kind": "tool",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "t.a",
+      "tool": null,
+      "tools": [],
+      "when": null
+     },
+     {
+      "agent": null,
+      "args": {},
+      "ask": null,
+      "budget": {
+       "sandbox_cpu_s": 0,
+       "tokens": 0,
+       "tool_calls": 0,
+       "usd": 0.0,
+       "wall_s": 0
+      },
+      "checks": [],
+      "confirmatory": false,
+      "critic": null,
+      "depends_on": [
+       "t.a"
+      ],
+      "desk": null,
+      "eta_prior": null,
+      "gate": null,
+      "id": "critic.grounding",
+      "inputs": [],
+      "kind": "agent_task",
+      "map_item": null,
+      "map_over": null,
+      "on_exhausted": "abort",
+      "origin": null,
+      "outputs": [
+       {
+        "deliverable": false,
+        "kind": "result.json",
+        "name": "out",
+        "optional": false,
+        "schema_id": null
+       }
+      ],
+      "requires_lock": false,
+      "resource": "batch",
+      "retry": {
+       "fresh_context": true,
+       "larger_profile_on_oom": true,
+       "max_attempts": 2,
+       "on": [
+        "transient",
+        "acceptance_failed"
+       ]
+      },
+      "side_effect_max": "L1",
+      "skills": [],
+      "title": "critic.grounding",
+      "tool": null,
+      "tools": [],
+      "when": null
+     }
+    ],
+    "success_criteria": [],
+    "tier": "T2"
+   },
+   "state": {
+    "attached": [],
+    "budget_left": {
+     "llm_usd": 10.0,
+     "sandbox_seconds": 1000.0,
+     "tool_calls": 100.0
+    },
+    "draining": false,
+    "facts": [
+     {
+      "output": "grounding",
+      "step_id": "critic.grounding",
+      "value": {
+       "judge": null,
+       "not_reviewed": [],
+       "overridden": [],
+       "reports": [],
+       "same_family": false,
+       "schema_v": 1,
+       "status": "pass"
+      }
+     }
+    ],
+    "gates": [],
+    "locked": null,
+    "memo": [],
+    "now": "2026-11-04T12:00:00Z",
+    "questions": [],
+    "replan_pending": false,
+    "revision": 1,
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "steps": [
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [
+         {
+          "name": "grounding",
+          "sha256": "a77e39d1098de82a4fa01254f660098a90378b3fb57d2d89a950cbda204be043"
+         }
+        ],
+        "resource": "batch",
+        "revision": 1,
+        "status": "succeeded",
+        "step_key": "27fdfb6a08442cb355622f7487033357538d76d97e6430750c8f0f4635bb954a"
+       }
+      ],
+      "step_id": "critic.grounding"
+     },
+     {
+      "attempts": [
+       {
+        "attempt": 1,
+        "degradation": null,
+        "failure": null,
+        "outputs": [
+         {
+          "name": "out",
+          "sha256": "762069bc07a6e1b5df123a5ae7bd91c10daa04694fbaa17fba0cd6a8dcce8f22"
+         }
+        ],
+        "resource": "batch",
+        "revision": 1,
+        "status": "succeeded",
+        "step_key": "aa9f035c43ad28961b8975be830ab139292020367d36c8425116f6a7e597262b"
+       }
+      ],
+      "step_id": "t.a"
+     }
+    ]
+   }
+  }
+ ],
+ "source": "docs/contracts/M5a.md sections 10.3 and 10.4. The expected actions are written out by hand in tests/engine/test_schedule_m5.py, not produced by schedule(); slots come from M1's canonical.digest and ids from M3a section 6.4."
+}

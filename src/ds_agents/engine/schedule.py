@@ -6,6 +6,11 @@ Contract:
   reads each plan step's state from the state table (live, rejected, done, gated, skipped, failed, pending), then evaluates the
   numbered items in order - draining, gate expiry, old live attempts, resume, the per-step rules, start, the report gate and
   terminal - without mutating anything. One call reads one state: an action it emits affects other steps on the next call.
+- A pre-registration that differs from the locked one derives a scheduler `deviation` gate (M5a 10.3): absent opens it, open
+  waits (the lock step's turn ends; without `$steps` no new attempt starts), approved by the owner goes on, anything else
+  (rejected, cancelled, expired, an automatic approval) fails `lock_deviation`. Its slot is the run's and the full diff's, not
+  the revision's, so an approved deviation is not asked again after a replan (M5a Revision 10).
+  The report gate reads critic.grounding's verdict fact and its timeout follows the plan's `report_auto_window_s` (M5a 10.4).
 - A run failure (missing_output, an on_exhausted abort, the owner's abort, lock_failed, lock_deviation) makes the call's whole
   output CancelAttempt(run_failed) for every live attempt plus one FailRun for the first failure in plan order; only draining
   comes before it.
@@ -32,9 +37,10 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from ds_agents.plan.canonical import step_key, substrate_ref
+from ds_agents.checks.models import GroundingVerdict
+from ds_agents.plan.canonical import digest, step_key, substrate_ref
 from ds_agents.plan.conditions import evaluate, paths
-from ds_agents.plan.ir import DEFAULT_CAPACITY, Capacity, GateState, InputBinding, Json, PlanRevision, Step
+from ds_agents.plan.ir import DEFAULT_CAPACITY, Capacity, GateState, InputBinding, Json, PlanRevision, Preregistration, Step
 
 from .actions import (
     Action,
@@ -64,7 +70,9 @@ from .state import (
     _steps_refs,
     gate_id,
     lock_revision,
+    prereg_diff,
     question_id,
+    report_prompt,
     skip_key,
     step_image,
 )
@@ -159,6 +167,7 @@ class _Call:
         self.cancelled: set[tuple[str, int]] = set()
         self.waiting = state.replan_pending                      # terminal's "waiting"
         self.requests_replan = False
+        self.deviating = False                                   # a no-$steps deviation gate is open: no new attempt starts
 
     # --- the call --------------------------------------------------------------------------------------------------------
 
@@ -393,11 +402,37 @@ class _Call:
         return self.output()
 
     def deviation(self) -> tuple[str, str | None] | None:
+        """The no-$steps case (M5a 10.3): a failure once the gate is rejected, else None (an open one holds new starts)."""
         locked, prereg = self.state.locked, self.plan.preregistration
         if locked is None or self.prereg_refs or locked == prereg:
             return None
         lock_step = next((s.id for s in self.plan.steps if s.requires_lock), None)
-        return f"lock_deviation:{lock_step or 'plan'}", lock_step
+        verdict = self.deviation_gate(locked, prereg, lock_step)
+        if verdict == "rejected":
+            return f"lock_deviation:{lock_step or 'plan'}", lock_step
+        self.deviating = verdict != "approved"
+        return None
+
+    def deviation_gate(self, locked: Preregistration, proposed: Preregistration | None, lock_step: str | None) -> str:
+        """The scheduler gate of one distinct deviation: opens it when absent; its verdict otherwise. The slot is keyed on the
+        run and the full diff only (M5a Revision 10 (1)), so an approval survives a replan that keeps the same diff; only the
+        owner's approval acknowledges it (Revision 10 (2))."""
+        full = prereg_diff(locked, proposed, limit=None)
+        if not full:
+            raise ValueError("the proposed pre-registration differs from the locked one but prereg_diff is empty")
+        slot = f"_run:deviation:{digest(full)[:16]}"
+        g = self.gates.get(gate_id(self.run_id, slot))
+        if g is not None and (g.status == "expired" or g.status == "approved" and not g.decision.decided_by.startswith("owner:")):
+            return "rejected"                            # a timeout or an automatic decision never acknowledges a deviation
+        gid, g, verdict = self.gate(slot)
+        if verdict == "absent":
+            prompt = prereg_diff(locked, proposed, withhold=self.plan.data_policy == "local_only")
+            self.emit(_OPEN, OpenGate(gate_id=gid, gate_kind="deviation", step_id=lock_step, revision=self.r, attempt=None,
+                                      when="run", default_action="reject", timeout_s=None, prompt=prompt), step=lock_step)
+            self.waiting = True
+        elif verdict == "open":
+            self.hold(g, "reject")
+        return verdict
 
     # --- items 3 and 4: old live attempts, resume ------------------------------------------------------------------------
 
@@ -466,6 +501,8 @@ class _Call:
             return
         if step.requires_lock and self.plan.reason != LOCK_REASON and self.prereg_refs:
             self.locks.append(sid)
+            return
+        if self.deviating:
             return
         key = self.key(sid)
         if key is None:
@@ -576,8 +613,12 @@ class _Call:
             return
         if self.state.locked is None or self.state.locked == locked.preregistration:
             self.emit(_LOCK, LockPreregistration(revision=self.r, step_id=sid))
-        else:
-            self.fail(sid, f"lock_deviation:{sid}")
+        else:                                                    # the approved gate is the acknowledgement (M5a 10.3)
+            verdict = self.deviation_gate(self.state.locked, locked.preregistration, sid)
+            if verdict == "approved":
+                self.emit(_LOCK, LockPreregistration(revision=self.r, step_id=sid))
+            elif verdict == "rejected":
+                self.fail(sid, f"lock_deviation:{sid}")
 
     # --- items 6, 7 and 8 ------------------------------------------------------------------------------------------------
 
@@ -656,13 +697,29 @@ class _Call:
         return lengths
 
     def report(self) -> None:
-        """Item 7: the report gate after critic.grounding is done or skipped. It has no timeout in M3a (M3a-D13)."""
+        """Item 7 (M5a 10.4): the report gate after critic.grounding is done or skipped. A passing verdict gets the plan's
+        auto-approve window; a skipped, degraded or unreadable one, and attention or unreviewed, never auto-approve. A done
+        step whose fact is not loaded is a fact hold."""
         if "critic.grounding" not in self.steps or self.status("critic.grounding") not in ("done", "skipped"):
             return
         gid, g, verdict = self.gate(f"{self.base}:_run:report")
         if verdict == "absent":
+            timeout_s, prompt = None, "Approve the report"
+            last = self.latest("critic.grounding")
+            if (self.status("critic.grounding") == "done" and last.status == "succeeded"
+                    and self.has_output("critic.grounding", "grounding")):
+                if ("critic.grounding", "grounding") not in self.facts:
+                    self.waiting = True                          # a fact hold
+                    return
+                try:
+                    found = GroundingVerdict.model_validate(self.facts[("critic.grounding", "grounding")])
+                except ValidationError:
+                    found = None
+                if found is not None:
+                    prompt = report_prompt(found)
+                    timeout_s = self.plan.policy.report_auto_window_s if found.status == "pass" else None
             self.emit(_OPEN, OpenGate(gate_id=gid, gate_kind="report", step_id=None, revision=self.r, attempt=None, when="run",
-                                      default_action="approve", timeout_s=None, prompt="Approve the report"))
+                                      default_action="approve", timeout_s=timeout_s, prompt=prompt))
         elif verdict == "open":
             self.hold(g, "approve")
 

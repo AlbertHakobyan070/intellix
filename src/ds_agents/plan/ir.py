@@ -379,6 +379,14 @@ class Preregistration(Frozen):
     outcome_blind_profile: bool = True
     locked: dict[str, Json] = {}                        # every other key a cookbook's block locks; in the digest (D7)
 
+    @field_validator("hypotheses")
+    @classmethod
+    def _hypothesis_ids_are_unique(cls, value: tuple[Hypothesis, ...]) -> tuple[Hypothesis, ...]:
+        ids = [h.id for h in value]
+        if len(set(ids)) < len(ids):                    # M5a Revision 10 (3): a duplicate id would hide a change from the diff
+            raise ValueError(f"hypothesis ids repeat: {sorted({i for i in ids if ids.count(i) > 1})}")
+        return value
+
     @field_validator("holdout_fingerprint")
     @classmethod
     def _resolved_fingerprint_is_sha256(cls, value: str | None) -> str | None:
