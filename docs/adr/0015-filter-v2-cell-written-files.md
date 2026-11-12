@@ -84,9 +84,10 @@ What can still reach a cloud model (the kernel path might mask 1 and 2, unverifi
 
 - **A (recommended): accept the floor and residuals 1 to 7, with residual 6's compile check and residual 7's bound.** The
   critic, the reporter and the grounding judge see results' numbers, identifier-shaped labels and the platform's method names,
-  never a cell's free strings (residual 7's bound keeps it so for locked values). On residual 5 the reviews split. One (R2) argued that the record is platform-computed and the selected test must reach the analyst
-  anyway. The other (R1), which ruling 19 took, said accepting it re-exposes what Revision 18 hides, so the decision is yours. For
-  that decision the lead recommends accepting it, on R2's ground.
+  never a cell's free strings (residual 7's bound keeps it so for locked values). On residual 5 the reviews split. One (R2)
+  argued that the record is platform-computed and the selected test must reach the analyst anyway. The other (R1), which ruling
+  19 took, said accepting it re-exposes what Revision 18 hides, so the decision is yours. For that decision the lead recommends
+  accepting it, on R2's ground.
 - **B: A, plus identifier-like strings and keys under `cloud_ok`** (`John`, `Yerevan`, `cust_00123` and `alice.smith` would pass).
   Previews read better, but first names, cities and customer ids reach cloud prompts unmasked, against D17's "masked".
 - **C: A, but remove residual 5** by having the decision table read the redacted profile's nulls for small-data steps. This
