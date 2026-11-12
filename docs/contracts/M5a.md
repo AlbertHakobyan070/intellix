@@ -3440,3 +3440,76 @@ this contract text to amend; the code follows it.
    detect (ruling 10); `filtered_json` returns None for `checks.run` (ruling 8; REV-5).
 6. **Every secret path has a test** (NS-2): one red-team test walks every path the threaded secrets mapping takes (nested
    `cloud_ok` members and array items, the platform rule under both policies, `local_only`), so a reversion on any path fails.
+
+## Revision 14 (2026-11-12)
+
+Two things since Revision 13. M5-R's first commit (rulings 3, 4, 9, 10, 14, 15 and 21, M5-F rulings 11, 16, 17 and 23, and the
+items N1, N2, N5, N8 and S5) was built, reviewed twice (run engine and contract; security and data policy), fixed and rechecked
+(ca09e17); it left contract text to amend. And ruling 26's live gate for `db.select_engine` proved impossible (DECISIONS L-108 on
+`milestone/M0`). Each item binds the packages it names and supersedes the text it names.
+
+### Ruling 26 restated
+
+1. **`db.select_engine` is a named residual of the train; its first live gate is M5b's C1** (ruling 26's own fallback). Binds the
+   lead and M5-7. Supersedes ruling 26's "stage 2a runs `db_unknown_inputs_tie` live".
+   - The four goldens are written (`m5/db-goldens`, 6dbd9b3), but the cookbook has never compiled at T1. On `milestone/M0` it
+     fails V006 (`resolve_tie` grants `method.select` and `owner.ask`, which have no level there). On the M5 line it fails V009
+     (four 6.4 platform checks, until M5-2 registers them), V011 (the longest path needs 540 s, above 0.85 x 300) and V012 (two
+     executor steps at T1).
+   - No golden content can make the tie golden run live: the live runner refuses a golden with no input
+     (`live_inputs_unsupported`, M4b Revision 16), never answers the elicit question, and the cookbook does not compile at T1.
+     While intake skips the cookbook (M4b-D3: an invalid candidate goes to the rationale, and the `t1_none` card follows when none
+     compiles), the M5-1 data-engineer charters it would send reach no run.
+   - Open items (M5-7's unless named):
+     - **B-80** `db.select_engine`'s T1 shape: `resolve_tie` becomes a late-bound gate step of kind `choose` (its options from the
+       select step's tie record), and the step budgets fit the T1 cap (the methodologist simulated `select` 15 s and `adr` 180 s;
+       the four goldens then pass unchanged). Version 1.2.0.
+     - **B-81** `cli_cookbook.py`'s pure half refuses a golden with `method_choices` on a plan without a profiler step
+       (`no_profiler_step`), although compile stage 4 records the choice in `plan.choices`. When the plan has no profiler step and
+       no `tables.evaluate` input holds `$steps`, it compares against `plan.choices`. An M4b file, assigned with B-80 together
+       with its test in `tests/test_cli_cookbook.py`.
+     - **B-82** `skills/db.selection/tables/db_selection.csv` sends a vector shape with an unknown volume to a confident
+       non-vector engine. Add a `vector_volume_unknown` tie row (`pgvector`, `qdrant`) and its table golden case (COOKBOOKS 4.3,
+       4.5).
+     - **B-83** the catalogue refuses `ts.forecast_univariate` on `milestone/M0` (L007: `$diagnostics.*` is not a reference;
+       L008: `backtest` is produced by no step), which B-60's `KNOWN_GAPS` does not record; it is never a T1 candidate.
+
+### M5-R, commit 1: errata and adopted readings
+
+2. **Errata** from the fix round (both rechecks verified each fix and found nothing new). The code follows them.
+   - (a) 7.1's wrapper is `<data source="<_attr(scrub_text(source))>" provenance="<_attr(scrub_text(provenance))>"
+     sha256="<sha256>">`, and a `security.injection_suspect` event's `source` (Revisions 5 and 6) is
+     `_attr(scrub_text(<the part's source>))`. The label is scrubbed before it is cut, so a secret across the cut is masked. The
+     scan still reads the raw source, and a label that holds no secret keeps its bytes.
+   - (b) N5's `AttemptEnded(status, failure, message)` takes `failure: Failure` (engine/state.py). A status other than `failed`
+     or `cancelled`, or a failure outside `Failure`, raises `ValueError` at construction, so the mistake surfaces in the caller's
+     tests instead of losing the attempt's `later()` events.
+   - (c) Ruling 15: loop previews take the producer attempt per binding, the one `resolve_inputs` chose for that output. The
+     frozen `producer_view(ctx, producer)` returns None (blind) when the reader's bindings of that producer resolve to more than
+     one attempt. Both reviews showed that one attempt per producer previews an older blind `result.json` with a newer attempt's
+     limits under `redacted`.
+   - (d) `DataPart.sha256` enforces 7.1's `Sha256Str | None`: any other value raises `ValueError`.
+3. **The builder's readings where the text was open, adopted by the lead** (neither review nor recheck faulted them):
+   - In `input:<kind>:<name>`, `input:method_choice.platform:<name>` and `input:report.model:<name>`, `<name>` is the binding's
+     name, as previews have always used (ruling 21).
+   - S5's `profile_too_large` or `profile_invalid` degradation is recorded when a result-rule source is first withheld, never
+     eagerly and never under `local_only`, so an attempt that withholds nothing keeps M4b's event order.
+   - Ruling 17's cut of the JSON kinds and of `report.model` records the existing `profile_preview_cut`.
+   - Ruling 10's guards apply live too: a live `EngineDegraded` on a role outside `DEGRADABLE_ROLES`, or a live `EngineSkipped`
+     outside `SKIPPABLE_ROLES`, raises `RecordedCallError`, as its re-drive does.
+   - `attempt_calls` is synchronous and cannot read the CAS. Under `cloud_ok` and `redacted` it refuses
+     (`StepKindUnavailable`, `reads profiles`) a step that reads a `profile.json` or has an ancestor that does, rather than filter
+     with empty flagged sets (fail closed). Intake's `plan_t2` reads no profile; if M5-6 needs one, it makes `attempt_calls`
+     async or passes the flagged sets in.
+   - `events()` returns `(kind, data, level, actor)` tuples (N8), including a `budget.exhausted` when a stop rule ended a call;
+     the caller's finish appends them.
+   - Ruling 9 is `stop_rule` on non-tool steps (it holds the wall term) and `wall_rule` on tool steps: the same outcome with one
+     `call_seconds` query.
+   - The reservation merges a caller's estimate under the runtime's keys, `{**estimate, "llm_usd": <runtime>, "llm_calls": 1}`,
+     so a caller cannot under-reserve; a test pins the order.
+   - On `attempt_calls`' path a ledger `BudgetExceeded` at reserve propagates unchanged, as from intake's own calls today. Only
+     the stop or wall rule's end and a drain become `AttemptEnded`.
+   - `calls.filter_text` and `calls.filtered_json` apply ruling 17's byte bound to sources previewed whole, since no consumer
+     filters itself (M5-F ruling 16).
+   - Tool-output filtering (`peek_filtered`) passes no flagged sets: the tool-source rules do not read them, and M4b's filter
+     fakes keep their calls.
