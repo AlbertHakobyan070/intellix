@@ -1850,3 +1850,774 @@ Each binds the packages after it and supersedes the item it names.
 `tests/engine/test_schedule.py`, `tests/engine/test_schedule_props.py` and `tests/engine/test_gates_withheld.py` pass, and
 `ruff check src tests` passes. The recheck's own probes, run against the fixed code: its two plain probes pass, and its three
 `xfail(strict=True)` probes (items 1, 2 and 3) now pass, so pytest reports them as XPASS(strict).
+
+## Revision 12 (2026-11-12)
+
+M5-F and M5-1 were settled before they were built. A read-only design check compared each package's frozen text with the code on
+the rebased branch. It found 1 blocker, 6 majors and 7 minors for M5-F, and 2 blockers, 6 majors and 5 minors for M5-1. The two
+"wrong base" blockers were the stale base, resolved when `m5/wave1` was rebased onto `milestone/M0` after B9 closed (L-104, L-105).
+Two independent reviews per package checked every finding and judged its proposed ruling: security and contract for M5-F, and
+contract and DS method for M5-1. A drafter per package then wrote the rulings, taking the stricter option where the reviews
+disagreed. The lead settled every such item as drafted, except M5-F rulings 17 and 18, which the lead overrode (each says how), and
+ruled on the items one review raised (M5-F rulings 22 to 24, M5-1 rulings 20 to 29). Owner decisions go to ADR-0015 (proposed):
+FILTER_V2's disclosure floor and its residuals (M5-F rulings 3, 4 and 19). M5-F does not merge to `milestone/M0` before the owner
+accepts it, and it merges together with M5-R (M5-F ruling 15). Each ruling binds the packages it names and supersedes the text it
+names; the line numbers are those of `m5/wave1` on 932f2be.
+
+### M5-F
+
+These rulings settle M5-F's design check (`af1b1535dbb6fb011`, items M5F-01 to M5F-14) and its two reviews. R1 and R2 are the two reviews, in the order given. Each ruling binds M5-F and the packages it names, and supersedes the text it names. Line numbers refer to `m5/wave1` rebased onto `milestone/M0` 932f2be.
+
+**M5F-02 is resolved by the rebase, as is M5-1-01 (outside this section).** `dd6a37a` is an ancestor of the branch, and `data_policy.py:535-537` carries Revision 18's condition. No ruling.
+
+1. **The redacted result rule reads the producing step's limits, from a separate keyword `producer`** (M5F-01, M5F-13).
+   - `filter_text` gains the keyword-only `producer: ShowLimits | None = None`. It holds the limits of the producing step's attempt: `show_limits(policy, max_n=unit_bound(P, S))`, by `step_limits`' code (ruling 16).
+     - P is that step's bound `profile.json` inputs of at most `PROFILE_MAX_BYTES`.
+     - S is the `(kind, sha256)` of every input it binds.
+   - Under `redacted` the result rule (ruling 11) reads only `producer.max_n` and never `show`. A None `producer` or `max_n` reads as 0, so no member passes `aggregate_ok` (as in `_rule_exec`, `data_policy.py:387`).
+   - A run input has no producer. `cloud_ok` does not read `producer`.
+   - `show` keeps M4a Revision 17's meaning, and only `sandbox.exec` reads it. M3b Revision 4's "every source other than `sandbox.exec` (they ignore `show`)" (M3b.md:1145) therefore stays true.
+   - The M5-F row's line "an aggregate member with a per-row `n` of at least `small_cell_n` passes under `redacted`" now reads: "is kept under `redacted` when `producer.max_n` is at least its `n`; it is withheld at `producer.max_n` 0, with `producer` None whatever `show` is, and with an `n` above `producer.max_n`". It is modelled on `tests/policy/test_data_policy.py:408-417`.
+   - Tests:
+     - `{title, values: {mean_x: 7319.8642}, n: 10}` is withheld at `producer.max_n` 0, and also with `producer` None and `show=show_limits("redacted", max_n=10000)`;
+     - `n` 5000 is withheld at 24 and kept at 10000;
+     - `n` 10 is kept at 50.
+   - **Settled by the lead.**
+     - R1: use a separate keyword whose absence means blind, so a caller that passes the reader's `show` (today's `filtered()`, `runtime.py:836-837`) fails closed, and M3b needs no amendment.
+     - R2: redefine `show` for these sources as the producer's limits, and amend M3b Revision 4, M4a Revision 17's comment (M4a.md:575-576) and both docstrings.
+     - Taken: R1's, because it fails closed when unwired.
+
+2. **`flagged` and `flagged_labels` cover the reading step and all its ancestors** (M5F-03, M5F-04 (c)).
+   - `filter_text` and `filtered_json` (ruling 8) gain two keyword-only parameters:
+     - `flagged: frozenset[str] = frozenset()`: the `pii`-flagged column names;
+     - `flagged_labels: frozenset[str] = frozenset()`: the `arms.counts` keys of every arm column whose `pii` is not empty, the labels `_profile_json` hashes (`data_policy.py:531`).
+   - Both are taken over every `profile.json` that the reading step or one of its transitive ancestors binds, or that one of those ancestors produces.
+     - A previewed artifact always comes from the reading step or an ancestor: V003 covers bindings (Revision 7), and §6.6 resolves a claim source only to the step's inputs or its own writes.
+     - So the set contains the producer's own profiles.
+   - M5-F adds the pure public `flagged_columns(profiles) -> frozenset[str]` and `flagged_labels(profiles) -> frozenset[str]`, which take profiles as `unit_bound` does.
+     - A profile that does not validate (as `_as_profile` validates) contributes nothing.
+     - M5-R decodes no blob above `PROFILE_MAX_BYTES`.
+   - M5-R passes each keyword only when it differs from its default. The six fakes therefore stay unchanged, and so do M3b's and M4b's runtime suites. The fakes are at `tests/engine/test_runtime.py:140` and `:1387`, `tests/engine/test_runtime_m4b.py:430`, `:511` and `:616`, and `tests/tools/test_sandbox_tools.py:689`.
+   - Supersedes §7.7's "of the step's `profile.json` inputs" (M5a.md:779-780).
+   - Tests:
+     - under `redacted`, a top-level key and an aggregate label equal to a flagged name become `col_<sha256(name)[:8]>`;
+     - under both policies, a key equal to a flagged label becomes `lab_<sha256(label)[:8]>`;
+     - an invalid profile flags nothing.
+   - **Settled by the lead.**
+     - R1: use the reading step's ancestors (a superset that only aliases more), plus a labels keyword.
+     - R2: use only the producer's own bound profiles, so an artifact previews alike for every reader; no labels keyword, because labels inside aggregates are an accepted residual of the kernel path.
+     - Taken: the union above, which contains both sets, plus the labels keyword. The kernel's `_scrub` masks a passing aggregate's string keys as well as its values (`kernel_agent/outputs.py:139-149`, keys at `:144`), so R2's premise (M4a.md:519 names values only) does not match the code.
+
+3. **No string passes the result rule under `cloud_ok` or `redacted`** (M5F-04, M5F-10).
+   - At any depth:
+     - every string value becomes `"<value>"`, including an aggregate's `title`, its string cells and suppression-marker rows;
+     - a value whose key, as written, is in `flagged` becomes `"<value>"`, numbers included (TRD.md:1103: PII columns masked);
+     - keys follow ruling 6;
+     - numbers, booleans and null otherwise pass; under `redacted` only inside kept aggregates (ruling 5).
+   - The platform's own markers (rulings 5 and 7) are added after this.
+   - No string is cut, so V1's `_cut_text`, which appends `…` (`data_policy.py:295-297`), is not used. If ruling 4's ADR later admits strings, they are cut to `s[:cell_chars]` with no ellipsis (`images/ds-py/dsa_kernel/show.py:92-93`), and keys likewise.
+   - §7.7 states the residual. Presidio would mask both items in a kernel output:
+     - cell-chosen keys that fit the key pattern (a lowercase first name or city);
+     - number-shaped PII written as a JSON number under a key not in `flagged` (a phone or card number).
+   - Supersedes the `cloud_ok` cell's "every string cut to `cell_chars`" and the `redacted` cell's whole aggregates (M5a.md:757).
+   - The golden's `cloud_ok` half (M5a.md:786-787) now reads: "at most 20 items survive, and neither `ZQX-SENTINEL-41` nor the e-mail".
+   - Tests:
+     - under `redacted` at `producer.max_n` 50, a kept aggregate whose `title`, a `values` key and a string value are e-mails gives no `@`;
+     - under `cloud_ok`, `{"alice@example.com": 1}` gives no `@`.
+   - **Settled by the lead.**
+     - R1: every string becomes `"<value>"`, and keys follow the lowercase key pattern.
+     - R2: under `cloud_ok`, a string or key passes when it fully matches `ENAME` (`data_policy.py:72`), which accepts `John`, `Yerevan` and `cust_00123` (ran); the suppression-marker row stays.
+     - Taken: R1's.
+
+4. **The owner accepts an ADR on M4a-D11 and D17 before M5-F merges** (M5F-04 (1); raised by both reviews).
+   - M5-D9 revises M4a-D11. That decision keeps input previews metadata-only "because the orchestrator cannot mask" until "a masking path outside the kernel exists" (M4a.md:37).
+   - It also narrows D17's "≤ 20 masked rows" (CONSENSUS.md:74) for files a cell writes.
+   - No such masking path exists (M4a-D10; TRD.md:1110).
+   - §15's "None is required" (M5a.md:1303) is withdrawn.
+   - The lead takes an ADR (`adr-panel`) to the owner whose content is ruling 3's floor and residual. M5-F does not merge to `milestone/M0` before the owner accepts it.
+   - **Settled by the lead.**
+     - R1: the ADR goes to the owner before M5-F merges.
+     - R2: the ADR is accepted before FILTER_V2 is deployed.
+     - Taken: both conditions, so the ADR is accepted before the merge.
+
+5. **Under `redacted` the rebuilt object holds aggregates only, and a blind producer's holds none** (M5F-05; open question 5).
+   - The rule needs a JSON object, else `[withheld: not_json]` (frozen). Top-level members are read in source order.
+   - A member is kept when two conditions hold:
+     - its value passes `aggregate_ok` under `show_limits("redacted", rules, max_n=<producer.max_n, or 0>)`;
+     - together with the members kept before it, it stays within `show_max_rows` aggregate rows (`_agg_size`'s count) and within `cloud_ok_chars` characters, counting `len(jcs({key: value}))` of each member as rebuilt.
+   - At the first passing member past either bound, it and every later member are dropped.
+   - Every other member is also dropped, never shown as `"<value>"`: strings, numbers, booleans, arrays, null, a top-level `n`, a non-aggregate object, a failing aggregate, and any member under a key in `flagged`.
+   - When any member was dropped, the object gains exactly one member, `"_withheld": "data_policy redacted"`. It is a constant with no count, and no kept key can equal it (ruling 6).
+   - The output is `jcs` of the rebuilt object.
+   - A blind producer is one whose `producer` is None, or whose `max_n` is None or below `small_cell_n`. Its preview is `{"_withheld":"data_policy redacted"}`, which is `sandbox.exec`'s blind shape (M4a.md:682-691), and every locator into it gives `"<value>"`.
+   - Supersedes the `redacted` cell's "every other member value … becomes `"<value>"`" (M5a.md:757).
+   - Goldens:
+     - 7,320 digit-keyed scalar members give only `_withheld`, and no `7319`;
+     - 7,320 digit-keyed aggregates keep at most `show_max_rows`, none above `k50`, and no `7319`;
+     - `{"premium_tier_x": 3}` gives no `premium_tier_x`;
+     - 60 one-row aggregates that fit `cloud_ok_chars` give 50 plus `_withheld`;
+     - a blind producer's `{"p_value": 0.03, "label": "ZQX-SENTINEL-41", "x": 7319.8642, "premium_tier_x": 1}` gives exactly the one member;
+     - the acceptance case "`cust_00123` becomes `k<position>`" uses a key on an aggregate.
+   - **Settled by the lead.**
+     - R1: drop every non-aggregate member, and show a blind producer as that one member.
+     - R2: keep up to `show_max_rows` top-level members, with non-aggregates shown as `"<value>"` under their keys, and show a blind producer as the fixed text `[withheld: no_unit_bound]` (with `filtered_json` None).
+     - Taken: R1's. No cell-chosen key outside an aggregate reaches a prompt, the shape matches `sandbox.exec`'s, and a blind producer cannot be told from one whose members all failed.
+
+6. **Every key is rebuilt by one order of precedence** (M5F-11; M5F-04 (2)).
+   - Under `cloud_ok` and `redacted`, each key of the result rule's output, at any depth (aggregate labels included), becomes the first that applies:
+     1. a name in `flagged`: `col_<sha256(name)[:8]>` under `redacted`, and the name as written under `cloud_ok`, where column names pass (TRD.md:1106);
+     2. a label in `flagged_labels`: `lab_<sha256(label)[:8]>`;
+     3. a key that fully matches `^[a-z][a-z_]{0,63}$`: the key itself;
+     4. otherwise: `k<i>`.
+   - How `i` is counted:
+     - under `redacted`, `i` counts the object's kept members from 1 in source order, so at top level `i <= show_max_rows`;
+     - under `cloud_ok`, `i` is the member's position among all the object's members, from 1; a `cloud_ok` marker may carry a count (M4a.md:680).
+   - A key produced by step 1 or 2 is never re-tested against the pattern.
+   - Collisions: a rebuilt key equal to `_withheld`, or to an earlier rebuilt key of the same object, drops the top-level member that holds it (at top level, the later member). It counts as dropped. This matches the kernel, which withholds a colliding aggregate (`kernel_agent/outputs.py:145-146`, `:157`). A cell key of `col_` plus eight letters from a to f fits the pattern and can equal an alias (ran).
+   - An aggregate label is a key of the aggregate's `values` mapping or of a table row.
+   - Supersedes the `redacted` cell's top-level key sentence (M5a.md:757).
+   - Tests:
+     - a key equal to a flagged name that contains a digit becomes its `col_` alias, not `k<i>`;
+     - a cell key equal to an all-letter alias drops the later member.
+   - **Settled by the lead.**
+     - R1: the rule covers every key, including an aggregate's labels and its `title`, `values` and `n`.
+     - R2: labels inside a kept aggregate pass unless flagged, and the structural keys are never aliased or masked.
+     - Taken: R1's. It shows no more than the kernel path, which masks keys (ruling 2).
+
+7. **Under `cloud_ok` the structure is bounded before anything is located** (M5F-07, M5F-10).
+   - After rulings 3 and 6, every array keeps its first `cloud_ok_rows` items. When it had more, it gains `"[… n withheld]"` as an extra last entry, where `n` is the number dropped (M4a.md:680).
+   - The top-level members are then kept in `jcs` key order (for a top-level array, its items in order) while the whole output, marker included, stays within `cloud_ok_chars`.
+   - At the first member that does not fit, it and every later member are withheld. One member `"_withheld": "[… n withheld]"` is added, where `n` is the number of top-level members withheld, collisions included.
+   - The output is that structure's `jcs` with no character cut, so it always parses.
+   - Supersedes the `cloud_ok` cell's "cut at `cloud_ok_chars`" (M5a.md:757) and Revision 3's "before the rule's final `cloud_ok_chars` cut" (M5a.md:789-790).
+   - Tests:
+     - a 6,000-character artifact's output parses and is at most `cloud_ok_chars`;
+     - a pointer to a member past the bound gives `"<value>"` (the design check's test, inverted).
+   - **Settled by the lead.**
+     - R1: bound the structure, so a located value is always one the preview could show.
+     - R2: keep Revision 3, so a pointer into the part the final cut removes still locates.
+     - Taken: R1's. `Submit.claims` is unbounded (`engine/protocol.py:55`), so claims could otherwise page the grounding judge through values the preview withheld.
+
+8. **`DataPolicyFilter.filtered_json` is the only structure a locator reads** (M5F-07).
+   - Frozen signatures:
+     - `filter_text(self, text, *, data_policy, source, show=None, producer=None, flagged=frozenset(), flagged_labels=frozenset()) -> str`;
+     - `filtered_json(self, text, *, data_policy, source, producer=None, flagged=frozenset(), flagged_labels=frozenset()) -> Json | None`, a pure, total method.
+   - `filtered_json` returns:
+     - under `cloud_ok`, the bounded structure (ruling 7);
+     - under `redacted`, the rebuilt object (rulings 5 and 6);
+     - under `local_only`, the parsed value with every string and key scrubbed (ruling 9);
+     - None for any other source, where the rule gives a fixed text, or under FILTER_V1 (ruling 14).
+   - For the result and platform rules, `filter_text` under `cloud_ok` and `redacted` is `jcs(filtered_json(...))` or the rule's fixed text. Under `local_only` it stays `scrub_text(text)`.
+   - §7.7's locating rule (M5a.md:789-792) reads only `filtered_json`'s result. An absent pointer or a None result gives `"<value>"`.
+   - M5-4's grounding pass is the only locator. M5-5 never locates: `verify_payload` takes M5-4's values (M5a.md:830-833).
+   - Tests:
+     - on every §7.7 case, `filter_text` equals `jcs(filtered_json(...))` under `cloud_ok` and `redacted`;
+     - a pointer to a dropped `redacted` member gives `"<value>"`.
+   - **Settled by the lead.**
+     - R1: a module-level function.
+     - R2: a method, so it follows `self.rules`.
+     - Taken: R2's, because it keeps ruling 14's version gate.
+
+9. **Secrets are scrubbed in the parsed value before any test, cut or location** (raised by both reviews).
+   - Wherever these rules or `filtered_json` parse a text, `scrub_text` is applied to every string and every key of the parsed value before anything else. Three verified facts require this:
+     - `redact.scrub` leaves keys unchanged (`redact.py:107-108`);
+     - an `sk-` token whose `s` or `-` is written as a JSON escape passes text-level `scrub_text` unchanged, but is secret-shaped once parsed (ran);
+     - a cut can leave an `sk-` run that its pattern no longer matches (ran: `key sk-` plus 40 characters, cut to 30).
+   - Tests:
+     - under `local_only`, `filtered_json` of a value written as `"\u0073k-"` plus 40 characters gives `[redacted:sk]`;
+     - an `sk-` key that straddles `checks.run`'s 300-character cut leaves no `sk-` run.
+
+10. **Parsing and the canonical form are checked once, on the whole value** (M5F-09).
+    - The result and platform rules parse with `_json_loads` (`data_policy.py:178-188`). Then `jcs` of the whole parsed value must succeed before any rule runs.
+    - Any of these failures gives `[withheld: not_json]` under `cloud_ok` and `redacted`, and makes `filtered_json` return None under every policy:
+      - a `ValueError`: bad JSON, a duplicate key, NaN or Infinity;
+      - a `RecursionError`;
+      - a `CanonicalizationError`: an integer beyond 2^53 − 1, a float parsed to ±inf such as `1e999`, a lone surrogate, or keys equal after NFC.
+    - The walk is iterative, or it catches `RecursionError`.
+    - Tests, under both policies: a duplicate key, NaN, `2**60`, `1e999`, a lone surrogate and nesting 10,000 deep each give `[withheld: not_json]`.
+    - **Settled by the lead.**
+      - R1: withhold the whole artifact whenever `jcs` fails anywhere.
+      - R2: show a leaf that `jcs` cannot carry as `"<value>"`, so a cell's nanosecond timestamp does not hide a whole `result.json`; withhold only for keys equal after NFC.
+      - Taken: R1's. It is one total rule whose outcome never depends on where a value sits.
+
+11. **A platform record gets its own source name, and an agent's `method_choice.json` gets the result rule** (M5F-06, M5F-12).
+    - The platform rule's source becomes `input:method_choice.platform:<name>`.
+      - `method_choice.platform` is not an `ArtifactKind` (a closed set, `plan/ir.py:122-126`), so no `OutputContract` can yield it.
+      - The runtime uses it only for a `method_choice.json` whose producing step in the plan is a `tool` step with tool `tables.evaluate`. §9.3's selector also uses it (ruling 12).
+      - Any other `method_choice.json` is previewed as `input:method_choice.json:<name>`, never as `input:result.json`.
+      - This supersedes §7.7's "Which source the runtime names" (M5a.md:776-778).
+    - `input:method_choice.json:<name>` is the name today's runtime gives every such input (`runtime.py:895-897`). It gets the result rule (rulings 1 to 10), so a stack without M5-R fails closed.
+    - The platform rule:
+      - the text must validate as `MethodChoice`, else `[withheld: not_a_method_choice]`;
+      - under `cloud_ok` the record passes whole;
+      - under `redacted`, each value of `inputs` becomes `"<value>"`, its keys stay, and every other field passes;
+      - the output still validates as `MethodChoice`;
+      - it reads no limits.
+    - The `inputs` keys are `tables.evaluate`'s `args.inputs` names (`tools/builtin.py:206`, `:221`), for example `workload`, `data`, `ops` and `deploy` in `cookbooks/db/select_engine.md:45-49`. They are not the table's dotted headers: R2's correction of the finding holds, and the ruling is the same either way.
+    - Supersedes §7.7's method-choice row, "with `inputs` rebuilt by the `redacted` result rule" (M5a.md:758).
+    - M5-F tests:
+      - `input:method_choice.json:m`, whose body validates as `MethodChoice` and whose `why_not` holds `ZQX-SENTINEL-41` and an e-mail, shows neither under `cloud_ok` or `redacted`;
+      - `input:method_choice.platform:m` passes by its row.
+    - M5-R acceptance gains: an analyst-collected `method_choice.json` is previewed as `input:method_choice.json`, and a `tables.evaluate` one as `input:method_choice.platform`.
+    - **Settled by the lead.**
+      - R1: use a name today's runtime never produces, so the trust is structural.
+      - R2: keep the frozen names, and deploy M5-F only together with M5-R.
+      - Taken: R1's, with R2's deploy rule as well (ruling 15).
+
+12. **§9.3's selector filters the whole record** (raised by both reviews).
+    - Step 2's data part (M5a.md:935-936) sent `{inputs, options}` through the method-choice rule. That rule needs a whole `MethodChoice`, so it always gave `[withheld: not_a_method_choice]`.
+    - Now the selector passes `jcs(record)` to `calls.filter_text(..., source="input:method_choice.platform:<output>")` (ruling 16). It parses the result and sends `jcs` of its `inputs` and `options`. A fixed-text result is sent as it is.
+    - M5-3 tests: under `cloud_ok` the data part holds the inputs; under `redacted` their values are `"<value>"`.
+
+13. **`checks.run` returns `jcs({check_id, status, message})`** (M5F-08).
+    - Under `cloud_ok` and `redacted`, the rule parses with `_json_loads` and validates as `checks.models.CheckResult` (`checks/models.py:70-75`).
+    - It gives `[withheld: not_a_check_result]` when parsing or validation fails (a `ValueError`, which pydantic's `ValidationError` is, or a `RecursionError`), and also when the output's `jcs` raises `CanonicalizationError`.
+    - Otherwise `details` and `citation` are dropped, and `message` is the first that applies:
+      - unchanged, when `status` is `error` and the message is in `CHECK_ERROR_CODES` (Revision 7);
+      - under `redacted`, `message withheld: data_policy redacted`;
+      - under `cloud_ok`, for an id in `PLATFORM_CHECK_IDS`, `scrub_values(message)[:300]` (the message is already scrubbed by ruling 9);
+      - under `cloud_ok`, for any other id, `message withheld: data_policy cloud_ok`.
+    - Under `local_only` the rule returns `scrub_text(text)`.
+    - §7.3 item 4 (M5-R) gains:
+      - a filtered text that does not parse as a JSON object becomes the outcome's message whole; this covers `[withheld: not_a_check_result]` and `[withheld: egress_rule_missing:checks.run]`;
+      - for `[withheld: not_a_check_result]` the outcome's status is `error`;
+      - §7.3's cut to 300 stays.
+    - Tests:
+      - a message holding a lone surrogate gives `[withheld: not_a_check_result]`, because `CheckResult` refuses it (ran);
+      - the Revision 6 and 7 acceptance lines hold on the parsed output;
+      - the output parses under both policies.
+
+14. **The new rules dispatch only under FILTER_V2** (raised by both reviews).
+    - `RULES` is module-level, and `filter_text` never reads `self.rules.version` (`data_policy.py:570-591`). New entries would therefore change FILTER_V1's output, against M4a-D20 (M4a.md:46).
+    - The result, platform and `checks.run` rules apply only when `self.rules.version >= 2`. Under FILTER_V1:
+      - the three kinds and the platform source stay `[metadata only: <kind>]`;
+      - `checks.run` stays `[withheld: egress_rule_missing:checks.run]`;
+      - `filtered_json` returns None.
+    - Tests:
+      - `DataPolicyFilter(FILTER_V1)` gives `[metadata only: result.json]` and `[withheld: egress_rule_missing:checks.run]`, which is today's output (ran);
+      - `DataPolicyFilter()` uses FILTER_V2;
+      - `FILTER_V1.version` is 1.
+
+15. **M5-F reaches `milestone/M0` only in the same merge as M5-R** (M5F-06; both reviews' deploy window).
+    - Production builds `DataPolicyFilter()` with the default rules (`orchestrator.py:264`), which M5-F makes FILTER_V2.
+    - Today's runtime passes no `flagged` (`runtime.py:836-837`). With M5-F alone, a number under a flagged key would reach a `cloud_ok` prompt.
+    - The two packages land together, and the stack takes them in one drained deploy (M4a-D20). This is added to §13's order paragraph (M5a.md:1244-1245) and to the M5-F row's dependencies.
+    - M5-R acceptance gains: under `redacted`, a `result.json` input whose producer is blind previews as `{"_withheld":"data_policy redacted"}`, even when the reader's own `max_n` is 10000.
+    - **Settled by the lead.**
+      - R1: the coupling is unneeded once rulings 1 and 11 make a stack without M5-R fail closed.
+      - R2: the coupling is required.
+      - Taken: R2's, because ruling 2's `flagged` still needs M5-R.
+
+16. **M5-R computes the limits and the flagged sets, and `AttemptCalls` carries the filter** (open question 1; both reviews on the seam and on tool-result limits).
+    - `runtime.py` gains `async def producer_view(ctx: StepContext, producer: str | None) -> ShowLimits | None`.
+      - It returns the named step's attempt limits, by `step_limits`' code.
+      - It resolves that step's bindings as `resolve_inputs` resolves a step's own (`runtime.py:337-355`).
+      - `step_limits` calls it for its own step.
+      - A run input, or any failure to compute, gives None, which reads as blind.
+    - The attempt computes `flagged` and `flagged_labels` once, beside `self.show` (ruling 2).
+    - §7.1's `AttemptCalls` gains:
+      - `filter_text(text, *, source, show=None, producer=None) -> str`;
+      - `filtered_json(text, *, source, producer=None) -> Json | None`.
+    - Both call `deps.egress_filter` under the run's `data_policy`, with the attempt's flagged sets. With no filter they give `[withheld: egress_filter_missing]` or None, plus the `egress_filter_missing` degradation (M3b-D7), as `filtered()` does (`runtime.py:831-839`).
+    - The `EgressFilter` Protocol (`runtime.py:173-174`) gains ruling 8's keywords and `filtered_json`. No consumer builds a filter or computes limits itself.
+    - Callers:
+      - loop previews pass each input's `producer_view`;
+      - the results critic passes `producer_view(ctx, ctx.step.id)`, its own attempt's limits (§7.3 item 3);
+      - M5-4's grounding pass passes each artifact's `producer_view`, and for a tool-result value passes `show=producer_view(<the step whose attempt made the call>)` (§11.3 step 3, "the text the agent saw"); a None `show` would withhold every aggregate under `redacted` (`data_policy.py:386-388`);
+      - M5-3's selector passes neither.
+    - `max_n` is not recorded at registration: `OutputEntry` holds only `name`, `alias` and `sha256` (`events/models.py:176-179`).
+    - Amends §7.1, §11.3 step 3 and the M5-R, M5-3 and M5-4 rows. `select_method`'s signature (M5a.md:928) and the runner protocols are unchanged.
+    - M5-4 acceptance gains, under `redacted`:
+      - a tool-result value from a non-blind attempt keeps its aggregate in the grounding batch;
+      - a blind producer's `result.json` gives `"<value>"` for every located claim.
+
+17. **The three JSON kinds reach the filter whole, up to `PROFILE_MAX_BYTES`** (open question 2).
+    - On every path (loop previews, the critic, the grounding pass), M5-R gives the filter a `result.json`, `spec.json` or `method_choice.json` input whole, up to `PROFILE_MAX_BYTES` (`runtime.py:127`). The preview and the locator then see one structure.
+    - Above that bound the blob is not decoded, the preview is `[withheld: input_too_large]`, and the attempt records the degradation `input_too_large`, as profiles do (`runtime.py:901-903`).
+    - The loop preview of these three kinds is cut as a profile's is, at `PROFILE_PREVIEW_CHARS` (`runtime.py:126`), not at
+      `PREVIEW_CHARS`. Under `cloud_ok` and `redacted` the filter's own bound (`cloud_ok_chars`, rulings 5 and 7) is smaller, so the
+      preview is the whole filtered structure and always parses. Under `local_only` the cut bounds the scrubbed text.
+    - Amends M4b §4 Revision 20 (M4b.md:1876-1881): its residual "under `cloud_ok` and `redacted` such an input is metadata only" no longer holds for these kinds.
+    - M5-R test: a 20,000-character `result.json` under `cloud_ok` previews as its whole filtered JSON (at most `cloud_ok_chars`), which
+      parses, never `[withheld: not_json]`.
+    - **Settled by the lead.**
+      - R1: keep the `PREVIEW_CHARS` (600) cut.
+      - R2: cut at `PROFILE_PREVIEW_CHARS` (24,000, `runtime.py:126`) with a named cut degradation, so the reporter is not left nearly blind.
+      - Overridden by the lead: neither cut. The filter already bounds what is shown (rulings 5 and 7). A 600-character cut adds no
+        protection, makes the JSON unparseable, and leaves the reporter without the numbers it must anchor (M5-1 ruling 14).
+
+18. **M5-2 writes every string from a cell- or model-written artifact in a platform message as `json.dumps(value)`** (open question 3).
+    - Never bare, and never as `f'"{value}"'`. With `v = 'x" alice@example.com "y'`, `scrub_values` leaves the e-mail in the f-string form, and turns the `json.dumps` form into one `"<value>"` (ran).
+    - Amends §6.4 (M5-2).
+    - M5-2 test: for each platform check, plant `alice@example.com`, `ZQX-SENTINEL-41` and `7319.8642` in every artifact field it reads; none of the three survives `filter_text(..., source="checks.run")` under `cloud_ok`.
+    - **Settled by the lead.**
+      - R1: quote every string taken from any artifact, platform-built ones included.
+      - R2: quote only strings from an artifact a cell or a model wrote, and print plan values, pinned-table values and platform counts bare, so a fix round can still read the chosen method.
+      - Overridden by the lead: R2's. Plan values, pinned-table values and platform-computed counts print bare: under `cloud_ok`
+        they are already in the step's prompt, and under `redacted` ruling 13 withholds every message. Quoting them as well would
+        leave a fix round unable to read the chosen method. Every string from an artifact a cell or a model wrote is quoted.
+
+19. **The platform record's one-bit residual under `redacted` is the owner's decision** (open question 4).
+    - §7.7 states the residual. A platform `method_choice.json` shows `rule_id`, `selected`, `alternatives` and `rule_or_rationale` whole. For a small-unit step these name the matched row, so they can carry the `skew_severe` bit that Revision 18 hides in the profile preview (`data_policy.py:535-537`).
+    - §14 gains an owner item with two options:
+      - accept the bit;
+      - have the table read the redacted profile's nulls for small-unit steps, which changes method choices (an M4a revision, with the methodologist).
+    - §7.7 says "accepted" only after the owner answers. Meanwhile M5-F builds ruling 11's platform rule.
+    - **Settled by the lead.**
+      - R1: the owner decides, because accepting re-exposes what Revision 18 hides.
+      - R2: accept the bit now: it is platform-computed, the chosen test must reach the executor, and Revision 18 keeps method choices unchanged on purpose (M4a.md:1547).
+      - Taken: R1's.
+
+20. **§14 item 9 is corrected** (M5F-14).
+    - Under `cloud_ok`, a platform check's message goes through `scrub_values`. A `report.numbers_traced` fix round therefore keeps the count of untraced numbers, and only the numbers of 1 to 3 characters. Ran: `untraced: 1234, 5678, 12.3, 7, 0.05, 41.7%` gives `untraced: <value>, <value>, <value>, 7, <value>, <value>%`.
+    - The rule is unchanged. An exception for this check would be a decision for the security auditor and the owner.
+    - From R2, §6.4's `report.numbers_traced` row (M5-2) gains: the message names each untraced number by its report line number (`line 12`), with its anchor id written per ruling 18, and never by its value. The value stays in `details.untraced`.
+
+21. **Work-package rows.**
+    - M5-F owns `policy/data_policy.py` and `tests/policy/test_data_policy_v2.py`. In `data_policy.py` it owns:
+      - FILTER_V2, and the result, platform and `checks.run` rules behind the version gate;
+      - ruling 8's signatures;
+      - `flagged_columns` and `flagged_labels`;
+      - the fixed texts `[withheld: not_json]`, `[withheld: not_a_method_choice]`, `[withheld: not_a_check_result]`, `message withheld: data_policy cloud_ok` and `message withheld: data_policy redacted`, and the `_withheld` member's two values;
+      - the module docstring's FILTER_V2 section.
+    - M5-F depends on W0c, on M4-6 closed, on ruling 4's ADR and on ruling 15's joint merge.
+    - M5-F's acceptance gains every test in rulings 1 to 14. "Every M4a M4-6 test unchanged against FILTER_V2" is measured on this base, which has Revision 18.
+    - Other rows:
+      - M5-R gains rulings 11, 13 (§7.3 item 4), 15, 16 and 17;
+      - M5-4 gains ruling 16;
+      - M5-3 gains ruling 12;
+      - M5-2 gains rulings 18 and 20.
+    - M3b §6.1's `EgressFilter` block gains ruling 8's keywords and `filtered_json`. This is additive, for the docs keeper at M5's close.
+    - The package order is unchanged.
+
+**The lead's rulings on the items one review raised** (binding, numbered on from 21):
+
+22. **A check result names its own spec** (R1, `check_id`). M5-2's runner treats a `CheckResult` whose `check_id` differs from its
+    `CheckSpec`'s id as `checks_output_invalid` (a §7.7 code), so the id the filter passes under `redacted` is always the pinned
+    spec's. M5-2 test: a pack check that returns another id gives status `error` with the message `checks_output_invalid`.
+23. **A model-written `report.md` is visible to its critic** (R2, `report.md`). M5-R names a `report.md` input whose producing step has
+    no `sandbox.exec*` grant (M3b-D11's predicate) `input:report.model:<name>`, a name today's runtime never produces, so a stack
+    without M5-R fails closed. M5-F's rule for that source returns `scrub_text(text)` under every policy (behind ruling 14's version
+    gate), and the runtime cuts it as ruling 17 cuts the JSON kinds. Every other `report.md` stays `[metadata only: report.md]`,
+    because a cell can collect one. Such a step's model saw only filtered values, the reasoning M3b-D11 applies to claim text.
+    M5-F tests: the new source under all three policies, and `input:report.md:<name>` still metadata only. M5-R acceptance:
+    `db.select_engine`'s `adr` output previews under the new name.
+24. **Replay audits across FILTER_V2 and M5-1's charters** (R2, replay; M5-1's F-R1-4). `dsa replay --audit` builds production
+    deps, so a run recorded before FILTER_V2 or before M5-1's charter edits diverges at its first affected preview or model call.
+    The joint deploy note (ruling 15) says so, and B8's replay runs from a 932f2be checkout. A `Pins.filter` that pins the filter
+    version is backlog item B-76.
+
+R1's locator-bound finding is ruling 7.
+
+**For the owner: ADR-0015 (proposed).** Ruling 4's ADR, whose content is ruling 3's floor and its residual, together with R2's
+alternative (admit `ENAME`-shaped strings and keys under `cloud_ok`), and ruling 19's one-bit residual in a platform record under
+`redacted`. M5-F does not merge before the owner accepts it.
+
+**Verified for this section.** All checks ran on the rebased tree, read-only; Python ran on stdin with the venv, and nothing was written.
+- `git merge-base --is-ancestor` exits 0 for `dd6a37a` and for `932f2be`.
+- Read in the code:
+  - `data_policy.py:41-42`, `:72`, `:91-96`, `:125-150`, `:159-188`, `:282-297`, `:348-388`, `:459-591`;
+  - `runtime.py:125-130`, `:173-174`, `:337-355`, `:831-916`, `:976-977`;
+  - `kernel_agent/outputs.py:139-157`, `dsa_kernel/show.py:92-93`, `redact.py:77-108`;
+  - `checks/models.py:38-46` and `:70-75`; `plan/ir.py:40`, `:122-126`, `:398-416`;
+  - `tools/builtin.py:195-222`, `events/models.py:176-179`, `engine/protocol.py:55`, `orchestrator.py:264`, `cli_replay.py:140`, `engine/replay.py:5`;
+  - the six fakes, and `tests/policy/test_data_policy.py:323-331` and `:408-417`.
+- Read in the docs: M3b.md:453-456 and :1145; M4a.md:36-37, :46, :514-519, :572-576, :680-691 and :1541-1547; M4b.md:1876-1881; TRD.md:1100-1111; CONSENSUS.md:74; `cookbooks/db/select_engine.md:40-81`; `cookbooks/stats/ab_test.md:96-104`; M5a §6.6, §7, §8.3, §9.3, §11 and §13 to §15.
+- Ran:
+  - `aggregate_ok` refuses the blind member at `max_n` 0 and keeps it at 10000; it refuses `n` 5000 at 24 and keeps it at 10000; it keeps the all-e-mail aggregate at 50.
+  - `ENAME` accepts `John`, `Yerevan`, `cust_00123` and `alice.smith`, and refuses `alice@example.com` and `ZQX-SENTINEL-41`. `^[a-z][a-z_]{0,63}$` refuses all six and accepts `col_abcdefab`.
+  - `_json_loads` accepts `1e999` as inf, and raises `RecursionError` at 10,000 levels of nesting.
+  - `jcs` raises on inf, `2**53`, `2**60` and a lone surrogate, and accepts `2**53 - 1`.
+  - `CheckResult` refuses a parsed lone surrogate with `ValidationError`. R1's stated reason ("validates as a str, then `jcs` raises") is therefore wrong, but its ruling holds.
+  - The escaped-`sk-` and cut cases behind ruling 9, the `scrub_values` cases behind rulings 18 and 20, and today's FILTER_V1 outputs behind ruling 14.
+- Not verified:
+  - That no source step re-runs in a later revision between a producer's run and a reader's re-drive. `resolve_inputs` takes the latest succeeded or degraded attempt (`runtime.py:346-348`), and ruling 16's re-drive determinism assumes this.
+  - Whether a shipped plan has a reader whose bound exceeds a blind producer's.
+  - Presidio's behaviour on single-word entities.
+
+### M5-1
+
+These are the lead's rulings on M5-1's design check and its two reviews. R1 and R2 are the reviews in the order received. Each ruling binds M5-1 and the packages it names, and supersedes the text it names. The design check ran on base 136cd0b. The line numbers below are from the rebased tree (`m5/wave1` at db7bdd6, on 932f2be). Where the reviews disagreed, the drafter took the stricter, fail-closed option, and the lead settled each such item (marked **Settled by the lead**).
+
+**M5-1-01 (wrong base) is dropped.** Both reviews mark it resolved by the rebase: the merge-base is 932f2be, and dd6a37a, 7e0c9ac, fce56ef, 3dcf3c4 and 136cd0b are ancestors of db7bdd6. `data_policy.py:535` carries M4a Revision 18. R1's one surviving constraint is ruling 12.
+
+1. **M5-1's row is widened to three edits of `tests/test_cookbook_content.py`** (M5-1-02). This amends §13's M5-1 Owns cell, as Revision 9 item 3 did for W0c; B9 is closed (L-104).
+   - (1) Delete `KNOWN_GAPS["db/select_engine"]`, whose only entry is `desk`, and delete `KNOWN_GAPS["ts/forecast_univariate"]["desk"]` (:47, :49).
+   - (2) Replace the local `DESK_TOKEN_CAP = 6000` (:34) with `from ds_agents.agents.prompts import DESK_TOKEN_CAP`.
+   - (3) In `test_every_desk_a_t1_cookbook_names_has_its_text_and_fits_the_cap` (:193-203), measure each desk against its own agent's charter, `CHARTERS / f"{desk.name.split('.')[0]}.md"`, instead of `CHARTER`.
+   - No other line changes. `CHARTER_FACTS`, the forbidden-string test and the L-97/L-98 tests stay byte-identical.
+   - Why: `_verify` (:70-75) fails any listed gap that no longer fails. The two T1 desks M5-1 writes would therefore turn the test red, and the data_engineer desk would be measured against `analyst.md`.
+
+2. **"The analyst charter" in M5-1's acceptance means `analyst.md` plus its desks** (M5-1-03). This amends the §13 M5-1 clause "keeps M4b §11.1's rules".
+   - The clause is met when the charter tests in `tests/test_cookbook_content.py` (:327-419) pass with no assertion changed. Those are `CHARTER_FACTS` over the statistics desk plus `analyst.md`, the forbidden list, and the L-97 and L-98 phrases.
+   - M5-1 adds no second copy of those facts.
+   - The forbidden list for `analyst.md` stands. Its new text therefore never contains `method_used`, `## Result`, `stat.`, `hypothesis_result` or `ci_level`, so `stat.prereg_followed` cannot appear there.
+   - Interval-level anchoring goes in the statistics desk and in `reporter.md`. Ruling 4's grep targets `analyst.md` alone.
+
+3. **Executor anchors cite claims of kind `fact`, at a leaf or at a numeric array** (M5-1-04). This amends §6.5 rule 5, `SourceValues.p_values`, §6.5's golden list, and the §13 M5-1 and M5-2 rows.
+   - (a) `analyst.md` keeps every existing byte and appends these rules:
+     - Each number `report.md` takes from data is followed in its sentence by `[^<id>]`, where `<id>` is a fixed identifier written in the cell's code. No id and no pointer is ever built from a data value.
+     - For each anchor, the submit carries one claim of kind `fact` with value null. Its single source is the output's `art://` reference from its `# Required outputs` line, then `#` and the RFC 6901 pointer to the value (`…/result#/estimate`).
+     - An interval is written `CI <low> to <high>` after its level. It cites the array (`#/ci`) and takes one anchor, after its upper bound. An anchor after the lower bound breaks `_CI_STATED` (`hypothesis_checks.py:34-45`).
+     - A file written with `artifact.write` or a tool result is never a source (§6.6: `not_cell_derived`).
+     - No claim is ever of kind `number`.
+     - **Settled by the lead (kind `number`).** R1 keeps kind `number` for a value `dsa_kernel.show` displayed, copied exactly. R2 forbids it, because one retyped or rounded value puts the claim in `false_claims` and cuts every number bound to it. Taken: R2's position, the stricter.
+   - (b) `analyst.statistics.md` appends one sentence: the level before `CI` traces to `ci_level` (§6.5 rule 6 (b)) and needs no anchor.
+   - (c) Two additions to §6.5 for M5-2:
+     - Among artifact sources, a token bound to a claim whose kind is not `number` traces only against a source whose locator resolves to a number or to an all-numeric array (`SourceValues.array_len` set). Any other artifact source, such as the whole artifact or an object, leaves the token `untraced`. Kind `number` keeps its value rule and `GROUNDING_LOCATOR_MAX`.
+     - `SourceValues.p_values` also holds the located value itself when the locator's last token matches M4b's p-key pattern (`^(?:p|p_value|pvalue)$|_p$`, `artifacts/numbers.py:43`). A `p` anchor at `/p` therefore traces. Both reviews raised this.
+     - Why the first addition is needed: without it, a fact claim that cites a whole `result.json` traces any token equal to any leaf. That is exactly M5-D10's swapped-label case.
+     - **Settled by the lead (objects).** R1's rule leaves a count cited at its per-arm object untraced; `hypothesis_result.v1`'s `n` is an object keyed by arm label. R2 proposes no such rule and has the executor cite the object and repeat its anchor after each count, which traces against any leaf of the object. Taken: R1's position, the stricter. Consequence: a blind executor's per-arm counts are cut from a grounded report until the lead allows small all-numeric objects (R2) or kind `number` (R1).
+   - (d) `contracts/golden/number_matcher.v1.json` gains these cases. All claims are of kind `fact`.
+
+     | Source | Claim | Sentence | Expected |
+     |---|---|---|---|
+     | `{"p": 0.03, "g": 0.6912, "ci": [0.41, 0.97], "n": [500, 500]}` | `g` at `/g` | "Hedges g = 0.6912[^g]" | `traced` |
+     | same | `g` at `/g` | "Hedges g = 0.03[^g]" | `untraced` |
+     | same | `g` citing the whole artifact | both sentences above | both `untraced` |
+     | same | `p` at `/p` | "p = 0.03[^p]" | `traced` |
+     | `{"p": 0.0031}` | `p` at `/p` | "p = 0.003[^p]" | `traced` |
+     | result with `ci_level` 0.95 | `md` at `/mean_difference`, `ci` at `/ci` | "Mean difference 0.35[^md] (95% CI 0.11 to 0.59)[^ci]." | every token `traced` or `literal` |
+     | Revision 3's risk-difference source | `rd` and `ci` | Revision 3's risk-difference sentence | the same statuses as with number claims |
+     | `{"n": {"control": 500, "treatment": 520}}` | `n` at `/n` | "control 500[^n]" | `untraced` |
+
+   - (e) M5-1's test checks the appended rules by fixed phrases that it lists. At minimum: `[^`, kind `fact`, `RFC 6901` and `upper bound` in `analyst.md`, and `needs no anchor` in the statistics desk.
+
+4. **The `prereg` echo is frozen** (M5-1-05). This amends §6.4's last paragraph, §7.5's result text, and the §13 M5-1, M5-R and M5-2 rows.
+   - (a) M5-R adds a `# prereg` section right after `# Pre-registration`. It goes in the step message of every step that has `stat.prereg_followed` and, per ruling 7 (b), of every confirmatory step with a `report.md` output. The section is the heading line, then `jcs(prereg_projection(<the attempt's revision's pre-registration>))` on one line. `# Pre-registration` keeps its bytes.
+   - (b) §7.5's approved result text becomes `approved: proceed under the deviation; it is recorded and reported; prereg is now <jcs(prereg_projection(overlay(p, <this attempt's approved DeviationRefs, this one included>)))>`.
+     - The rejected text is unchanged.
+     - Both texts stay deterministic from the gate rows, because `overlay` is pure.
+     - **Settled by the lead.** R1 has the approval text carry the overlaid projection, which the cell copies. R2 leaves §7.5's text unchanged and has the cell set the approved leaf of `PREREG` itself. Taken: R1's position, the stricter, because the platform computes the overlay and the model derives nothing.
+   - (c) `analyst.md` appends these rules:
+     - When the step message has a `# prereg` line, the cell sets `PREREG = json.loads(r'''<that line, verbatim>''')`. After an approved deviation, it uses the JSON the approval gives instead.
+     - The cell reads every pre-registered value it uses from `PREREG` and never retypes one. That covers each hypothesis's `alpha`, `sided` and `family`, and the `locked` values.
+     - The cell writes `PREREG` as the top-level `prereg` of every `result.json` the step declares. The member has exactly these keys, none added, dropped or edited: `primary_metric`; `hypotheses` with `id`, `claim`, `family`, `sided` and `alpha`; `multiplicity`; `stop_rule`; `cv_scheme`; `baselines`; `holdout_fingerprint`; `locked`.
+     - To use another value, the analyst calls `prereg.deviate` alone in a reply before that cell. It does so only for a design fact the inputs show, and never once a result, a p or a check message has reached it.
+     - The call names the hypothesis's own path (`hypotheses.H1.alpha`), never the block `alpha`. A block-`alpha` change does nothing when the hypothesis sets its own α.
+     - If the deviation is rejected, the analyst keeps the line.
+     - These are not deviations: a fallback the choice names, a test that did not run, a tie, a separation.
+     - A failed pre-registration check is fixed by computing with the line and echoing it, never by a deviation.
+   - (d) M5-1's test greps `analyst.md` for:
+     - `prereg`, `# prereg` and `prereg.deviate`;
+     - every top-level and hypothesis key of `prereg_projection(P)`, where `P` is a fixture with one hypothesis and every field non-default.
+
+     It still finds no `stat.` and no `ci_level` there.
+   - (e) M5-2's `tests/checks/test_platform_prereg.py` gains three cases on `stats.hypothesis_test` 1.8.2's block, where H1 sets `alpha` 0.05 and `locked` holds `mde_baseline_rate` and `null_value`:
+     - A member equal to the `# Pre-registration` excerpt fails (it has an extra `alpha` and lacks `stop_rule`).
+     - An approved block-`alpha` deviation to 0.1, echoed with H1 `alpha` 0.1, fails.
+     - An approved `hypotheses.H1.alpha` deviation to 0.1, with the same echo, passes.
+
+     M5-R's acceptance gains two cases on the same block:
+     - The approval text of a `hypotheses.H1.alpha` deviation to 0.1 holds H1 `alpha` 0.1.
+     - The approval text of a block-`alpha` deviation holds H1 `alpha` 0.05.
+
+5. **The `protocol` digest covers both protocol texts** (M5-1-06). This amends §4.1's comment.
+   - `prompt_digests(...)["protocol"] = plan.canonical.digest([PROTOCOL_TEXT, NATIVE_PROTOCOL_TEXT])`, which is the sha256 of the jcs of the two strings in that order.
+   - Both texts are ASCII constants with LF line ends, so `normalise_text` of each one's UTF-8 returns it unchanged. The test asserts this.
+   - §4.1's comment becomes `"protocol" (PROTOCOL_TEXT and NATIVE_PROTOCOL_TEXT)`.
+   - A change to either text fails a pinned run with `prompt_changed:protocol`, whatever its carriage. Native carriage ends the system prompt with `NATIVE_PROTOCOL_TEXT` (`runtime.py:450`), and the carriage comes from the pinned snapshot (`:971`).
+   - There is no change to the IR, to `PROMPT_NAME` or to any schema.
+   - Test: monkeypatching either text changes the digest.
+
+6. **Critic texts** (M5-1-07). This amends §11.1's last sentence, §11.3 step 3, and the §13 M5-1 and M5-4 rows.
+   - (a) §11.1's last sentence becomes: "Every shipped rubric and `critic.plan.md` parse (a test); `critic.results.md` and `critic.grounding.md` are judge instructions without a rubric table."
+   - (b) `critic.plan.md` is a rubric:
+     - Front matter: `rubric`, `version`, `applies_to`, `pass_score: 0.7`, `judge_role: plan.review` and `blocking_dimensions: [2, 4]`.
+     - The exact §11.1 table header, with decimal weights that sum to 1 as `Fraction`s.
+     - A `**Blocking conditions**` paragraph naming "dimension 2 or 4 scored 0".
+     - `JudgeReply`'s shape, stated in a paragraph that starts `**Reply format**`. It must not start `**Output contract**`, because the judge never sees such a paragraph.
+     - Seven dimensions, each judgeable from the plan summary alone:
+
+       | # | Dimension | Weight |
+       |---|---|---|
+       | 1 | Question and cookbook fit | 0.15 |
+       | 2 | Pre-registration complete before any outcome is seen: primary metric; each hypothesis with α and sidedness; multiplicity; stop rule; CV scheme, holdout fingerprint and baselines for a model; horizon, backtest and interval levels for a forecast; an outcome-blind profile before the lock | 0.25 |
+       | 3 | Every method comes from a decision table, `method.select` or the owner, with `why_not` | 0.15 |
+       | 4 | Validity floor: unit of analysis and clustering named; an SRM gate on arm data; `stat.srm` and `leak.*` entries gating; time order kept by the split | 0.20 |
+       | 5 | Power or data sufficiency | 0.10 |
+       | 6 | Side effects and data policy | 0.10 |
+       | 7 | Budget proportionate | 0.05 |
+
+   - (c) `critic.results.md` states `JudgeReply` (§11.2) and tells the judge:
+     - judge only what the data parts show;
+     - `<value>`, `[withheld: …]` and `[metadata only: …]` are unseen evidence, counting neither for nor against;
+     - never score 1 on unseen evidence;
+     - never recompute.
+   - (d) The `review.grounding` reply is frozen now:
+
+     ```
+     {"claims": [{"id": <claim id>, "verdict": "supported" | "partial" | "unsupported" | "unjudged", "note": <at most 300 characters>}]}
+     ```
+
+     - `supported`: the shown value or quote entails the claim as worded, including direction, size, scope and causal wording.
+     - `partial`: entailed, but overstated or stated without its uncertainty.
+     - `unsupported`: contradicted or unrelated.
+     - `unjudged`: every source value of the claim is unseen.
+     - A batch claim that the reply omits, repeats or marks `unjudged` is counted in `GroundingReport.unjudged`.
+     - `critic.grounding.md` states this shape. M5-4 owns its model and schema and validates the reply.
+     - **Settled by the lead.** R1 freezes the field as `status`, with three values. R2 freezes it as `verdict` and adds `unjudged`, so a judge that sees only `<value>` (a redacted `hypothesis_result` preview) is not forced to call an unseen claim supported. Taken: R2's position, the stricter.
+   - (e) `critic.md` is never part of a judge prompt.
+   - (f) Tests.
+     - M5-1's test reads `critic.plan.md` with a local reader: the front-matter keys, the header, the `Fraction` sum, the blocking paragraph against `blocking_dimensions`, and `JudgeReply`'s field names outside any `**Output contract**` paragraph.
+     - It greps `critic.results.md` for `dimensions`, `blocking` and `requests`, and `critic.grounding.md` for `claims`, `verdict` and `unjudged`.
+     - M5-4's acceptance gains `parse_rubric(critic.plan.md)` with `blocking_dimensions == (2, 4)`, plus three grounding replies: an omitted claim, a repeated claim and an `unjudged` claim, each counted `unjudged`.
+
+7. **The reporter** (M5-1-08). This amends §8.2, `build_contract`'s excerpt, and the §13 M5-1, M5-5 and M5-R rows.
+   - (a) §8.2 changes so that `submit()` can bind the report:
+     - `report.render`'s answer starts with `artifact.write`'s line: `wrote <name>: <alias> (identity <ref>, sha256 <sha>, <n> bytes)` (`tools/builtin.py:117-120`), where the alias is `art://<p>/<run>/<step>/<name>`.
+     - Its `ToolOutput.written` holds that `OutputEntry`, so `submit()` binds it as it binds an `artifact.write` (`runtime.py:1238-1240`, `:1410-1421`).
+     - The anchor ids, resolved figures and `number_tokens` counts follow the line.
+     - M5-5's acceptance gains: a fake reporter that submits that alias has its output bound.
+   - (b) M5-R gives every confirmatory step with a `report.md` output ruling 4's `# prereg` section.
+     - The `# Pre-registration` excerpt gains `"exploratory_allowed": false` only when the block sets it to false.
+     - No shipped cookbook, skill or fixture sets that field, so every shipped excerpt keeps its bytes.
+     - **Settled by the lead.** R1 has the reporter write `## Pre-registration` from the existing excerpt. R2 also gives report steps `# prereg`, which carries the stop rule, CV scheme, baselines and holdout fingerprint that `docs/SPEC.md:83-84` requires. Taken: R2's position, the stricter.
+   - (c) `reporter.md` states §8.1 and these rules:
+     - Submit each `report.md` output by the alias `report.render`'s answer gives.
+     - Write `## Pre-registration` from `# prereg`: the primary metric; each hypothesis's id, α as given there (already the effective one) and sidedness; the multiplicity; the stop rule; and for a model or a forecast, the CV scheme, baselines, holdout fingerprint and locked values.
+     - Put each result the pre-registration does not name under its own heading containing `Exploratory`, never beside a confirmatory result. Use the pack template's heading where there is one, otherwise `## Exploratory (not pre-registered)`.
+     - When the excerpt shows `"exploratory_allowed": false`, report nothing beyond the pre-registered hypotheses and write no heading containing `Exploratory`.
+     - Never write a deviations section; the publisher writes it (M5-D22).
+     - Write a number only when an input preview or a tool result showed it, and copy it. Fewer decimals, or a proportion printed as a percentage, are allowed. A difference, ratio or lift the reporter computes is not.
+     - Follow each number with its anchor: a claim of kind `fact`, value null, citing the input's alias from `# Inputs`, then `#` and the RFC 6901 pointer to the leaf.
+     - A value that arrived as `<value>`, `[withheld: …]` or `[… n withheld]`, or was cut off, is unavailable. The sentence says so without the value and never estimates it.
+     - Write an interval as `CI <low> to <high>` after its level, with one anchor after the upper bound. Outside `## Pre-registration`, anchor interval levels to a claim at `<result alias>#/interval_levels` (Revision 5).
+     - Put the estimate and its interval before any p, and restate the statistics desk's `p` notation rules.
+     - An interval that includes the null means "no evidence of a difference at this sample", never "no difference".
+     - No causal wording beyond a randomised comparison.
+     - M5-1's test greps `reporter.md` for `report.render`, `# prereg`, `## Pre-registration`, `Exploratory`, `exploratory_allowed`, `/interval_levels`, `[^` and `<value>`.
+     - **Settled by the lead (Exploratory).** R1: the reporter never writes a heading containing "Exploratory", and labels an exploratory result in its own sentence. R2: exploratory results go under their own Exploratory heading, and none are reported when `exploratory_allowed` is false. Taken: R2's position, the stricter, for three reasons:
+       - R1's rule hides the heading that `report.prereg_adherence` looks for while keeping the content.
+       - ab.v1's dimension 1 gives a score of 1 only to results "labelled and separated".
+       - The shipped `ab_result.md` template has the heading `## Exploratory (not confirmatory)`.
+
+8. **Prompt names per step** (M5-1-09). This amends §4.1's `used_prompts` comment, §4.3's "names of `used_prompts` for this step", and the §13 M5-1 and M5-4 rows.
+   - `agents/prompts.py` adds `step_prompts(step: Step) -> tuple[str, ...]`, which is pure and returns a sorted tuple:
+     - for step id `critic.grounding`: `("critic:grounding",)`;
+     - for a step of kind `agent_task`, `free`, `map` or `reduce` with `agent` set: `charter:<agent>`, `desk:<step.desk>` when a desk is set, `protocol`, and `critic:results` when `step.critic` is set;
+     - for any other step: `()`.
+   - `used_prompts(plan)` is the sorted union of `step_prompts` over `plan.steps`. `critic:plan` therefore never appears, because the plan pass is not a step.
+   - `prompt_digests(dir)` reads every `*.md` directly in `dir`:
+     - `<a>.md` gives `charter:<a>`;
+     - `<a>.<d>.md` gives `desk:<a>.<d>`;
+     - `critic.plan.md`, `critic.results.md` and `critic.grounding.md` also give `critic:plan`, `critic:results` and `critic:grounding`, with the same digest;
+     - `protocol` is added (ruling 5);
+     - a file whose name gives no `PROMPT_NAME` match raises a `ValueError` naming the file.
+   - M5-R checks `step_prompts(step)` when it assembles the prompt.
+   - M5-4's acceptance gains two cases:
+     - a `GroundingPass` with a pinned `critic:grounding` and a changed `critic.grounding.md` fails `prompt_changed:critic:grounding` before any judge call;
+     - a `ResultsCritic` with a pinned `critic:results` and a changed `critic.results.md` fails `prompt_changed:critic:results` the same way.
+   - **Settled by the lead.** R1 has the critic files also give `desk:critic.<stage>`, so a critic step with a desk can never run an unpinned desk (M5-D3). R2 has them give `critic:<stage>` only. Taken: R1's position, the stricter.
+
+9. **Digests and the token cap are computed on normalised text** (M5-1-10). This amends §4.1.
+   - Each file's digest is `content_sha256(path.read_bytes(), path=f"agents/charters/{path.name}", require_nfc=True)`.
+   - The cap is checked with `est_tokens` over `normalise_text(<bytes>, path=…, require_nfc=True)` of the charter plus that of the desk, for every charter-and-desk pair. A charter with no desk is measured alone.
+   - Tests:
+     - a copy of the charters directory with every LF replaced by CRLF gives an equal digest dict;
+     - a file with a lone CR raises `ContentError`, so a digested file always equals the text `read_text` sends.
+   - M5-1's files are committed as LF blobs, checked with `git ls-files --eol` (as in L-103).
+
+10. **Profiles** (M5-1-11; §5). Both reviews agree.
+    - `policy_rows` returns JSON lists: `agent_tools` keyed in `AgentId` order and `l4_agents` ordered by `AgentId`.
+    - Tests import it under an alias, because `tools.registry.policy_rows` (`registry.py:165-168`) already exists with another signature.
+    - Validators:
+      - `tools` sorted and unique;
+      - `desks` sorted and unique;
+      - `charter == f"{agent}.md"`, since the runtime reads only that file (`runtime.py:796`).
+    - The test asserts that each profile tool is exactly the pattern of a `DECLARED` row.
+    - `load_agent_profiles(directory)` reads `<directory>/*.yaml` through `normalise_text(..., require_nfc=True)` and then `load_yaml(text, path=…, first_line=1)`. `path` is keyword-only and required (`content.py:328`).
+    - It raises `ValueError` naming the file. A `ContentError` counts, because it subclasses `ValueError` (`content.py:66`).
+    - The test passes the repo-root `config/agents`, which is `paths().config` (`config.py:81-83`).
+    - The golden is `{agent: model_dump(mode="json")}` for all seven agents.
+    - The schema is serialised as in `tests/plan/test_schemas.py:40-41`.
+
+11. **`agents/prompts.py` never imports `engine.runtime`** (M5-1-12; §12).
+    - Its only `ds_agents` imports are `plan.canonical`, `plan.content`, `plan.ir` and `engine.protocol`.
+    - Tests import `est_tokens` from `engine.runtime`.
+    - Test: importing `ds_agents.agents.prompts` in a fresh interpreter leaves `ds_agents.engine.runtime` out of `sys.modules`.
+    - **Settled by the lead.** R1 lists those four modules. R2 lists only `plan.content` and `engine.protocol`. Taken: R1's list, because R2's leaves out the `digest` that ruling 5 needs and the types the signatures use. Neither list reaches `engine.runtime`, which is the point of the finding.
+
+12. **Hand-offs, and edits to the B9-validated texts** (M5-1-13 and open question 1). This amends §13's hand-offs and the receivers' Owns cells, including M5b §12's M5-7 row, which owns no charters today.
+    - **Within M5-1:**
+      - `analyst.md` and `analyst.statistics.md` change only by appending: new lines after the current last line, with every existing byte kept.
+      - `analyst.maths.md` and `analyst.visualisation.md` stay byte-equal. The exception is a B1 (or deploy) finding that the lead routes to M5-1; M5-1 then makes it as its own append-only commit citing the finding.
+    - **When M5-1 closes**, these files pass to these packages:
+
+      | Files | Receiver |
+      |---|---|
+      | `critic.md`, `critic.plan.md`, `critic.results.md`, `critic.grounding.md` | M5-4 |
+      | `reporter.md` | M5-5 |
+      | `planner.md` | M5-6 |
+      | `researcher.md`, `data_engineer.md`, `data_engineer.acquisition.md`, `data_engineer.db_design.md`, `analyst.eda.md`, `analyst.ml.md`, `analyst.time_series.md` | M5-7, for Wave 1 content |
+      | `analyst.statistics.md`, append-only (its `stats.hypothesis_test` text is live-validated, L-100 and L-102) | M5-7 |
+      | `analyst.md`, `analyst.maths.md`, `analyst.visualisation.md` | no package; any change is a lead ruling |
+
+    - Every receiver keeps every pair within `DESK_TOKEN_CAP`.
+    - Any later edit of `analyst.md` or of a B9 desk must:
+      - append only;
+      - keep every sentence pinned by `tests/test_cookbook_content.py:361-419` and `tests/policy/test_kernel_helpers.py:42-45`;
+      - when it changes a stable T1 cookbook's prompt, wait for ruling 13's stage-1 re-run before it merges.
+    - Before M5-7 starts, the lead narrows the `agents/charters/**` grant on `.claude/workflows/cookbook-factory.js:21` to these exact paths under `src/ds_agents/agents/charters/`. The same line also says "Never edit src/**", which contradicts the grant.
+    - **Settled by the lead.** R1: `analyst.md`, the maths desk and the visualisation desk pass to no package, and M5-1 edits the maths desk only when the lead routes a finding to it. R2: `analyst.md` and every analyst desk pass to M5-7, and M5-1 may fix a B1 maths finding itself; every later edit appends and is re-run live. Taken: R1's ownership combined with R2's append-only rule and live re-run, as the stricter combination.
+
+13. **Live gates for the analyst prompt change** (open question 2). This amends §13's Order and M5b's live table.
+    - M5b's C1 does not cover this change. C1 runs only stable Wave 1 cookbooks (`M5b.md:564`), and the list at `M5b.md:231-233` has neither `stats.hypothesis_test` nor `viz.chart`.
+    - **Stage 1, before M5-1 closes.** The lead runs, on the check stack and under `redacted` (L-100's pattern):
+      - `stats.hypothesis_test` trap15, one blind golden and `paired_const12`;
+      - one `viz.chart` golden.
+
+      Stage 1 passes when every B9 `expect.checks` still passes and every submitted claim's pointer exists in the written `result.json`. `paired_const12` can meet the second condition only after the lead rules on F-R2-1 below. The `# prereg` rule stays dormant until M5-R writes the line.
+    - **Stage 2, before M5-R, M5-3 and M5-2 close, and before any M5 tree reaches the owner's stack:**
+      - `stats.hypothesis_test`'s goldens, with `stat.prereg_followed: pass`;
+      - one `viz.chart` golden under `redacted`.
+    - M5b's live table gains row C1b: `dsa cookbook test --live stats.hypothesis_test` and `viz.chart`, every golden passing, with `stat.prereg_followed: pass` on `stats.hypothesis_test`'s goldens.
+    - R1's concern about which commit the M4 deploy is cut from is already met by L-105: M5 merges into `milestone/M0` only after the M4 deploy.
+    - **Settled by the lead.** R1: M5-1 closes on hermetic acceptance (§13: no Docker in M5a), and only the owner's stack waits for a check-stack gate. R2: stage 1 gates M5-1's close. Taken: R2's position, the stricter. Consequence: M5-R, which depends on M5-1, waits for the live run.
+
+14. **What the reporter can see is a named gap, not M5-1's to fix** (open question 3).
+    - Three limits apply:
+      - `artifact.read` answers with fixed text under `cloud_ok` and `redacted` (`data_policy.py:88`);
+      - input previews are cut to `PREVIEW_CHARS`, which is 600 (`runtime.py:125`), except the three JSON kinds, which M5-F
+      ruling 17 (as settled) previews whole within the filter's bound;
+      - under `redacted`, FILTER_V2 keeps only `{title, values, n}` aggregates (`aggregate_ok`, `data_policy.py:125-150`).
+    - `reporter.md` carries ruling 7 (c)'s number rule.
+    - M5b records a named gap for M5-7, M5-R and M5-F with two needs:
+      - result templates need a `{title, values, n}` summary member for their reportable values;
+      - (settled by M5-F ruling 17) `result.json` previews are cut as profiles are, within the filter's bound.
+    - Until result templates carry such a member, a redacted grounded report carries no result number that sits outside an
+      aggregate.
+
+15. **`planner.md` is also the system text of `plan.draft` and `plan.repair`; `resolve_tie` is removed** (open question 4). This amends §10.2 step 1 and the §13 M5-6 row, and binds M5-7 under M5b §7.
+    - M5-6 passes `planner.md` as the system text of `plan.draft` and `plan.repair`, and appends its own fixed block (`PlannerSelection`'s shape and the T2 catalogue). This is how intake appends its catalogue to `intake.md` (`intake.py:575-577`).
+    - `planner.md` is also `charter:planner` for any planner step.
+    - It carries no reply format. It states: you never choose a method, a test or an engine; a choice comes from a decision table, the `method.select` role or the owner (M5-D2).
+    - `db.select_engine`'s `resolve_tie` step (`select_engine.md:51-66`) can never bind `db_choice`, because the planner has neither `artifact.write` nor `sandbox.exec` (§5).
+    - M5-7 removes `resolve_tie` through the lead, with a patch version and a changelog line as in Revision 9 item 4.
+    - After removal, a T1 tie stays a tie (M4b §6.4), and at T2 and T3 §7.2 resolves it. Neither `planner.md` nor §5 changes for this.
+    - **Settled by the lead.** R1: `planner.md` is the system text of `plan.draft` and `plan.repair`. R2: it is only the charter of planner steps, which M5-6 may reuse, and it adds "on a tie, ask the owner with `ask_owner`, listing the record's options and recommending none". Taken: R1's position, the stricter. The tie sentence is dropped, because `plan.draft` has no `ask_owner` and no planner step remains once `resolve_tie` goes.
+
+16. **New desks** (open question 5).
+    - Every new desk states its scope, says that files, headings and schemas come from the step text and the pack template, and states only rules that hold for every cookbook using it. `data_engineer.md`, `data_engineer.db_design.md` and `critic.md` follow the same rule.
+    - `analyst.eda.md`:
+      - descriptive only: no test, no p, no "significant", no model or method selection;
+      - never summarise a pre-registered primary metric by arm or treatment (outcome-blind profiling, `docs/SPEC.md:84`);
+      - report missing, duplicate and constant columns with counts.
+    - `data_engineer.acquisition.md`:
+      - record provenance for each dataset: source, query or URL, row count, sha256;
+      - change no value on ingest, only types and names;
+      - drop rows only by a declared key, stating the count;
+      - triage licence and PII;
+      - send nothing beyond the project's `data_policy`.
+    - `researcher.md`:
+      - every factual sentence cites an `evidence:<sha>:<item>`;
+      - `generated` provenance is never evidence (D9, §6.6);
+      - quote verbatim;
+      - write no number without a citation;
+      - when there is no evidence, say so; never answer from memory.
+    - `analyst.ml.md` is a full desk built from its cookbook's checks:
+      - preprocessing fitted inside the CV pipeline, per fold;
+      - the holdout scored once and matched to its fingerprint;
+      - the threshold chosen on validation folds;
+      - nested tuning;
+      - calibration with the Brier score and a reliability curve;
+      - the fold standard deviation reported.
+    - `analyst.time_series.md` is a full desk built from its cookbook's checks:
+      - a rolling-origin backtest from `backtest_spec`;
+      - identical windows for every model;
+      - MASE scaled by the in-sample seasonal naive forecast;
+      - the locked horizon and interval levels;
+      - the forecast cell writes `interval_levels` (taken from `PREREG`'s `locked`) and the backtest coverage per level at the top level of `residual_checks` (see F-R2-3).
+    - Desks carry rules, not citations: they are prompt text under `DESK_TOKEN_CAP`. The references R2 gave (Kaufman et al. 2012
+      on leakage; Cawley and Talbot 2010 on selection bias in model selection; Hyndman and Koehler 2006 on MASE) may go in
+      `docs/COOKBOOKS.md`.
+    - **Settled by the lead.** R1: the ML and time-series desks are short scope statements that M5-7 extends, because full text written now freezes method rules that no golden checks. R2: both are full desks built from their cookbooks' checks. Taken: R2's position, the stricter.
+
+17. **M5 adds no check of a step's desk against the profiles** (open question 6). Both reviews agree.
+    - V005 checks grants only.
+    - A desk with no file is the named run-time degradation `desk_text_missing` (`runtime.py:801-806`).
+    - M5-1's "every desk file is listed" test reads only the shipped charters directory.
+    - The fixture desks `analyst.forecasting`, `analyst.modelling` and `data_engineer.etl` stay unpinned, because `prompt_digests` holds no such names.
+    - A compile-time check, if wanted, belongs to M9.
+
+18. **`PROTOCOL_TEXT`'s `artifact.write` sentence stays unchanged in M5** (open question 7). Both reviews agree.
+    - No M5 package edits `engine/protocol.py`, for three reasons:
+      - `PROTOCOL_TEXT` is pinned as "never changes" (`tests/engine/test_protocol.py:93`, `:213`);
+      - `NATIVE_PROTOCOL_TEXT` is M3b's frozen block (`:209-212`);
+      - `SUBMIT_TOOL`'s description is the native text's third paragraph (`protocol.py:189`), so any edit moves `TOOL_DEFS_SHA256` and needs an M3b revision, an ADR-0014 amendment and a drain.
+    - The charters carry the exceptions instead: `analyst.md:21-22` (a collected file counts as written) and `reporter.md` (ruling 7 (a)).
+    - The lead records the contradiction for an M3b amendment after 11-13. If that amendment is made, it is an intended move of the `protocol` pin and is deployed drained. A run pinned earlier that re-drives then fails `prompt_changed:protocol`, a named failure.
+
+19. **M5-1's acceptance additions.** These are added to the §13 cell, whose frozen items stay. Tests live in `tests/agents/test_profiles.py` unless named otherwise.
+    - Ruling 1's three edits, with `tests/test_cookbook_content.py` green.
+    - The 932f2be versions of `analyst.md` and `analyst.statistics.md` are byte prefixes of M5-1's versions; the test pins each one's sha256 and length. `analyst.maths.md` and `analyst.visualisation.md` are byte-equal to 932f2be.
+    - The greps of rulings 3 (e), 4 (d), 6 (f) and 7 (c), and the `critic.plan.md` reader.
+    - The `protocol` digest and its monkeypatch case.
+    - `step_prompts` for `critic.grounding`, for an analyst step with a desk and a critic, for a reporter step and for a tool step, and the `ValueError` for a badly named file.
+    - The CRLF copy, the lone CR, and the cap on normalised text.
+    - The profile golden, the schema, the validators and the `DECLARED` patterns.
+    - `prompts` importable without loading `engine.runtime`.
+    - Ruling 13's stage 1.
+
+Folded into rulings: R1's missed item 2 and R2's missed item 2 (ruling 3 (c)), R2's missed item 6 (ruling 4 (c)), and R2's missed item 8 (ruling 7 (b)).
+
+**The lead's rulings on the items one review raised** (binding, numbered on from 19):
+
+20. **T1 plans are prompt-pinned** (F-R1-1). M5-11 (M5b) also passes `prompts=prompt_digests(<charters dir>)` in intake's T1
+    `CompileRequest`, so a T1 run that waits at a gate across a deploy fails `prompt_changed:<name>` instead of running changed text.
+    Acceptance: a T1 compile of `stats.hypothesis_test` pins `charter:analyst`, `desk:analyst.statistics` and `protocol`. The T1
+    compile goldens move once, in M5-11's commit. M5b's row is amended in its next revision.
+21. **M5-1's close note states every charter-and-desk pair's measured tokens and its headroom** (F-R1-3). The statistics pair, which
+    `stats.hypothesis_test` and `stats.ab_test` share, has the least.
+22. **The pre-registration reaches every step that `report.prereg_adherence` checks** (F-R1-5). M5-R shows `# Pre-registration` and
+    `# prereg` to any step that has `report.prereg_adherence` when `plan.preregistration` is set, confirmatory or not.
+23. **Named residual: prompt pins do not cover the tool catalogue** (F-R1-6). The `# Tools` section and the native tool schemas come
+    from code; `TOOL_DEFS_SHA256` and the drain rule protect them.
+24. **The statistics desk maps sidedness** (F-R2-4). M5-1 appends: `sided: one_greater` uses scipy's `alternative='greater'` and
+    `one_less` uses `alternative='less'`, with the effect computed second minus first; `p` is then the one-sided p; the interval
+    stays two-sided at 1 − alpha, with a limitation line; the CI-p inversion sentence applies to two-sided tests only. Without it a
+    one-sided pre-registration is echoed but runs a two-sided test. The methodologist reviews the text in M5-1's review, and ruling
+    13's stage 1 covers it. A one-sided golden (p 0.03 one-sided against 0.06 two-sided) is M5-7's content, run in stage 2.
+25. **`# Required outputs` omits outputs named `claims` and `checks`** (F-R2-7; M5-R, `build_contract`). The runtime writes them
+    (§7.4), so listing them costs a fix round per step.
+26. **At T1 the publisher strips anchors** (F-R2-9; M5-11, M5b): `\[\^[a-z][a-z0-9_]*\]` is removed before publishing, so a T1
+    deliverable never shows a raw `[^id]`. Amended in M5b's next revision.
+27. **Open item B-77 (the drafter's note): an approved α deviation at T1 `stats.hypothesis_test` ends in fix rounds,** because
+    `stat.effect_ci_present` binds `alpha: $params.alpha` and §6.4's overlay reaches platform checks only. M5-2 and M5-3, with the
+    lead, bind such pack-check arguments to the pre-registered value so that the overlay reaches them. Until then an α deviation at
+    T1 is a named limitation.
+28. **An unanchored claim that does not resolve is dropped with a warning** (F-R2-1). This is the lead's ruling, not an owner
+    decision: a claim that no report anchors carries no number into a deliverable, so every number still traces. M5-R, at submit,
+    drops a claim that no `report.md` output of the step anchors and whose source does not resolve, with `check.warn
+    claim_unanchored:<id>`. An anchored claim that does not resolve still fails. `paired_const12` meets ruling 13's stage 1 under it.
+29. **Deferred to before M5-4 closes: a judge that cannot see the work** (F-R2-5). The lead leans to R2's `JudgeReply.unseen`
+    (`unreviewed` with `check.warn critic not_reviewed`, never `pass`, and no fix round that cannot fix what the judge cannot see)
+    and rules on it with M5-4's contract check. M5-4 does not close before that ruling.
+
+F-R2-3 (`/interval_levels` has no producer) is closed by ruling 16's time-series desk.
+
+**Verified for this section.**
+
+- **By git** (in the worktree): HEAD is db7bdd6; the merge-base with `milestone/M0` is 932f2be; the commits named above are ancestors. L-105 was read on `milestone/M0` (92c3774).
+- **By reading** (rebased tree):
+  - charters: `analyst.md` (:9-55) and `analyst.statistics.md` (:11-128);
+  - tests: `tests/test_cookbook_content.py` (:25-75, :188-203, :327-419), `tests/policy/test_kernel_helpers.py:38-47`, `tests/engine/test_protocol.py` (:93, :209-213), `tests/plan/test_schemas.py:40-41`;
+  - skill pack: `hypothesis_result.v1.schema.json` (`n` is an object of per-arm integers) and `hypothesis_checks.py` (:34-45, :96-112);
+  - plan and checks code: `artifacts/numbers.py` (:9, :43), `plan/ir.py` (:51, :54, :113, :368-380, :586-597), `checks/models.py:48-64`, `plan/content.py` (:66, :94, :138, :328), `plan/canonical.py` (:130, :162), `plan/policy.v1.json:1-66`, `plan/compiler.py` (:702-708, :1144-1153, :1200-1212), `config.py:81-83`;
+  - engine and tools: `engine/runtime.py` (:125, :209-210, :441-451, :484-501, :791-807, :971, :1232-1240, :1410-1421), `engine/protocol.py` (:20-30, :134-189), `tools/builtin.py:107-120`, `tools/registry.py:165-168`, `engine/replay.py:141-143`, `tests/engine/test_cli_replay_m4b.py:63`;
+  - policy and intake: `policy/data_policy.py` (:84-88, :125-150, :535, :555-591), `agents/intake.py` (:448-455, :574-577);
+  - cookbooks: `stats/hypothesis_test.md`, `stats/ab_test.md`, `viz/chart.md`, `db/select_engine.md:49-68`, `ts/forecast_univariate.md:118`;
+  - rubrics and templates: `ab.v1.md`, `ab_result.md`, `hypothesis_report.md`, `chart.v1.md:13-19`;
+  - docs and workflow: `docs/SPEC.md:82-86`, `M5b.md` (:23, :229-233, :562-566, the M5-7 and M5-11 rows), `cookbook-factory.js:15-24`.
+- **By git grep:**
+  - no `exploratory_allowed` under `cookbooks/`, `skills/` or `tests/fixtures/`;
+  - no `interval_levels` under `skills/`;
+  - no anchor handling under `src/ds_agents/artifacts/`.
+- **By running** (the shared venv's python with `-B` and the worktree's `src`; nothing written):
+  - `est_tokens` on normalised text: `analyst.md` 1,500; with the statistics desk 4,872; with maths 2,000; with visualisation 2,503; `intake.md` 388.
+  - `content_sha256(..., require_nfc=True)` is equal for every current charter and its CRLF copy.
+  - `prereg_projection` of the `hypothesis_test` block has keys `hypotheses, locked, multiplicity, primary_metric, stop_rule`; the excerpt has `alpha, hypotheses, locked, multiplicity, primary_metric`.
+  - A block-`alpha` change to 0.1 leaves H1's α at 0.05.
+  - `digest([PROTOCOL_TEXT, NATIVE_PROTOCOL_TEXT])` equals `sha256(jcs(...))`; both texts are ASCII, and `normalise_text` returns each unchanged.
+  - Importing `plan.canonical`, `plan.content`, `plan.ir` and `engine.protocol` does not load `engine.runtime`.
+- **Not verified:** R2's literature citations; `test_viz_checks.py:597`; whether an intake test pins a T1 plan digest; M5-7's `report.analysis_or_slides`.
