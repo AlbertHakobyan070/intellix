@@ -10,7 +10,8 @@ owner's course vault" exactly like it is bound to a model.
   an endpoint or a key per request.
 - ``extra_body`` carries retrieval knobs (``preset``, ``top_k``, ``rerank``…).
 - ``confidence == "ERROR"`` is a failed attempt; ``LOW`` is an answer.
-- Sources and citations are kept in ``DriverResponse.extra`` for provenance.
+- Sources, citations and 0.33's citation ``audit`` (when one ran) are kept in
+  ``DriverResponse.extra``, so they reach the call record.
 """
 from __future__ import annotations
 
@@ -59,4 +60,4 @@ class NoetrixDriver:
             extra={"confidence": res.confidence, "citations": res.citations,
                    "sources": [{"id": s.id, "n": s.n, "label": s.label, "provenance": s.provenance,
                                 "lookup_available": s.lookup_available} for s in res.sources],
-                   "retrieval": res.retrieval})
+                   "retrieval": res.retrieval, "audit": res.audit})

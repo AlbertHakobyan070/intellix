@@ -14,8 +14,12 @@ Facts this client relies on (``docs/api.md`` and ``serve_api.py`` of Noetrix):
   a failed rerank is HTTP 200 with ``"error"`` and empty results; route mode
   unavailable is 409; a loading or failed service answers 503.
 - ``POST /query`` → ``{"answer", "confidence", "citations", "sources",
-  "retrieval", "generation"}``; ``confidence == "ERROR"`` is a failed answer
-  (its sources are kept); ``LOW`` is a real answer, not an error.
+  "retrieval", "generation", "audit"}``; ``confidence == "ERROR"`` is a failed answer
+  (its sources are kept); ``LOW`` is a real answer, not an error. ``audit`` (0.33) is
+  the citation audit (``flagged``, ``reasons``, …), null when none ran: a signal, never proof.
+- 0.33's knobs pass through ``**knobs``: ``profile`` (fast | balanced | strict),
+  ``rerank_pool`` (how many fused candidates reach the reranker; 0 = all) and, on
+  ``/query``, ``audit_mode``.
 - ``POST /evidence_pack`` → ``{"evidence", "coverage", "gaps", "generated_only",
   "provenance_mix", …}``; a bad request is 400; failures are 200 with ``error``.
 - A Source: ``id``, ``origin_id``, ``lookup_available``, ``n``, ``label``,
@@ -108,6 +112,7 @@ class QueryResult:
     sources: list[Evidence]
     retrieval: dict
     generation: dict
+    audit: dict | None = None           # 0.33's citation audit; None when no audit ran or the server predates it
 
 
 class NoetrixClient:
@@ -205,7 +210,8 @@ class NoetrixClient:
         return QueryResult(answer=str(data.get("answer") or ""), confidence=str(data.get("confidence") or "UNKNOWN"),
                            citations=list(data.get("citations") or []),
                            sources=[Evidence.from_json(d) for d in data.get("sources") or []],
-                           retrieval=data.get("retrieval") or {}, generation=data.get("generation") or {})
+                           retrieval=data.get("retrieval") or {}, generation=data.get("generation") or {},
+                           audit=data.get("audit"))
 
     # -- the agent guide's escalation ladder ---------------------------------------------------
     def ladder_search(self, q: str, *, preset: str | None = None, scope_words: str = "",
@@ -214,13 +220,15 @@ class NoetrixClient:
         """Search, and climb the cheapest-first ladder ONCE when the result is
         empty or weak: (0) as asked → (1) scope words prepended (the scope
         router fires on course/domain/library names) and wider candidate
-        pools → (2) parent context. Never HyDE for ``preset="code"``. Returns
+        pools, every fused candidate reranked (``rerank_pool: 0``: 0.33 caps the
+        reranker's input, and the widened tail is what the cap cuts first) →
+        (2) parent context. Never HyDE for ``preset="code"``. Returns
         the first rung that produced usable evidence, else the last rung."""
         scoped = f"{scope_words} {q}".strip() if scope_words else q
         rungs = [
             {"q": q},
-            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40},
-            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40, "parent_context": True},
+            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40, "rerank_pool": 0},
+            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40, "rerank_pool": 0, "parent_context": True},
         ]
         result = SearchResult(evidence=[], retrieval={})
         for i, rung in enumerate(rungs):
