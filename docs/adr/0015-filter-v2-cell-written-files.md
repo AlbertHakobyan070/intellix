@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed (2026-11-12, the lead). Package M5-F merges into `milestone/M0` only after the owner accepts option A, B or C; under option D its rules are re-ruled |
+| Status | Accepted: option A (the owner, 2026-11-12 15:15Z, on the status page; recorded in `docs/notes/DECISIONS.md` L-114). Proposed 2026-11-12 by the lead |
 | Date | 2026-11-12 |
 | Decides | Whether FILTER_V2 may preview `result.json`, `spec.json` and `method_choice.json` to cloud models, and on what floor; and whether a model-written `report.md` may pass, secret-scrubbed only (M5-F ruling 23). Both revise M4a-D11; the first also narrows CONSENSUS D17's "≤ 20 masked rows" for files a cell writes |
 | Sources | `docs/contracts/M5a.md` M5-D9, §7.7 and Revision 12's M5-F rulings 1 to 7, 11, 15, 17, 18, 19, 23 and 24 (branch `m5/wave1`); `docs/contracts/M4a.md` M4a-D10, M4a-D11, §6.2, §13.8 and Revisions 17-18; `docs/debate/CONSENSUS.md` D17; `docs/TRD.md` Data policy |
