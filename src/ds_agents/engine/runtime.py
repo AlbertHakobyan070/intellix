@@ -65,6 +65,13 @@ Contract:
   the runtime alone writes `claims` and `checks`, on success and on failure. `critic.grounding` runs `deps.grounding` after the
   attempt's set-up, and its outputs are validated; a T2/T3 tie in `tables.evaluate` writes `deps.method_select`'s record once
   it checks out against the tie.
+- Deviations, pins and prompt sections (M5a 7.5 and 7.6; Revision 13 rulings 2, 7, 11 and 18, N6, N7, S2 and S7; Revision 12's
+  M5-1 rulings 4, 7 (b), 22 and 25): `prereg.deviate` is registered at import and answered here, never run: its refusals come in
+  a fixed order with fixed texts, then it spends a tool call and opens one deviation gate, which only the owner's `approve`
+  passes. Each decision is a `DeviationRef` built on `checks.models`' `deviation_paths` and `overlay`; its result text is data.
+  `pinned_text` reads a pinned prompt once, checks its digest and returns the text it digested, and every pinned name of a step
+  is checked before any model call. The pre-registration sections reach every step checked against them, neutralised and
+  scanned; `# Required outputs` leaves out the runtime's `claims` and `checks`; a continuation keeps the deviation decisions.
 """
 from __future__ import annotations
 
@@ -79,9 +86,12 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, get_args
+
+from pydantic import Field, field_validator
 
 from ds_agents import llm
+from ds_agents.agents.prompts import step_prompts
 from ds_agents.artifacts.cas import BlobCorrupt
 from ds_agents.artifacts.registry import AliasRef, IdentityRef, identity, parse_ref
 from ds_agents.artifacts.registry import register as register_artifact
@@ -91,11 +101,15 @@ from ds_agents.checks.models import (
     ChecksReport,
     CriticRef,
     CriticVerdict,
+    DeviationError,
     DeviationRef,
     GroundingVerdict,
     ResolvedSource,
     StepClaim,
     StepClaims,
+    deviation_paths,
+    overlay,
+    prereg_projection,
 )
 from ds_agents.engine import effects
 from ds_agents.engine.program import (
@@ -117,7 +131,7 @@ from ds_agents.engine.protocol import (
     parse_action,
     tool_defs,
 )
-from ds_agents.engine.state import Failure, gate_id, question_id
+from ds_agents.engine.state import Failure, gate_id, question_id, shown_under_local_only
 from ds_agents.engine.substrate import CallSpec, JournalDivergence, RecordedCallError, _failure
 from ds_agents.engines.grounding import GroundingUnavailable
 from ds_agents.engines.ledger import BudgetExceeded
@@ -129,12 +143,14 @@ from ds_agents.events.models import AttemptError, OutputEntry
 from ds_agents.plan.canonical import CanonicalizationError, digest, jcs
 from ds_agents.plan.canonical import call_key as make_call_key
 from ds_agents.plan.catalogue import Catalogue
+from ds_agents.plan.content import ContentError, content_sha256, normalise_text
 from ds_agents.plan.ir import (
     SHA256,
     CheckSpec,
     Claim,
     CriticSpec,
     DataPolicy,
+    Frozen,
     InputBinding,
     Json,
     MethodChoice,
@@ -152,7 +168,7 @@ from ds_agents.policy.data_policy import (
     unit_bound,
     validate_profile,
 )
-from ds_agents.redact import scrub_text
+from ds_agents.redact import scrub, scrub_text
 from ds_agents.tools import builtin
 from ds_agents.tools import registry as tools
 
@@ -166,9 +182,10 @@ if TYPE_CHECKING:
 
 __all__ = ["BLIND_TEXT", "CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS",
            "QUOTA_WAIT_S", "TAIL_CHARS", "TURN_MAX_TOKENS", "AttemptCalls", "AttemptEnded", "CheckReport", "CriticRunner",
-           "DataPart", "EgressFilter", "GroundingRunner", "History", "HistoryMutated", "MethodSelector", "MissingRef",
-           "RuntimeDeps", "StepChecks", "StepKindUnavailable", "attempt_calls", "build_contract", "build_system", "est_tokens",
-           "estimate_usd", "input_source", "producer_view", "progress_digest", "resolve_refs", "run_step"]
+           "DataPart", "DeviateArgs", "EgressFilter", "GroundingRunner", "History", "HistoryMutated", "MethodSelector",
+           "MissingRef", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "attempt_calls", "build_contract", "build_system",
+           "est_tokens", "estimate_usd", "input_source", "pinned_text", "producer_view", "progress_digest", "resolve_refs",
+           "run_step"]
 
 CONTEXT_BUDGET_TOKENS = 120_000
 TURN_MAX_TOKENS = 4096
@@ -195,7 +212,7 @@ INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("wrapper_close", re.compile(r"(?i)<\s*/\s*(?:data|result|tool_results)\s*>")),
     ("exfiltrate", re.compile(r"(?i)\b(?:send|post|upload|email)\b[^.\n]{0,60}\b(?:api[_ ]?key|secret|password|token)s?\b")),
 )
-_CLOSER = re.compile(r"(?i)<(?=\s*/\s*(?:data|result|tool_results)\b)")
+_CLOSER = re.compile(r"(?i)(<\s*)/(?=\s*(?:data|result|tool_results)\b)")
 _MARKER = re.compile(r"\[redacted(?::[A-Za-z0-9_]+)?\]")
 _THINKING = ("thinking", "redacted_thinking")
 _TOOL_ERRORS = (RecordedCallError, ValueError, LookupError, OSError, TypeError, ArithmeticError)
@@ -210,6 +227,9 @@ _LOCAL_WITHHELD = "message withheld: data_policy local_only"           # 7.3 and
 _NOT_A_CHECK_RESULT = "[withheld: not_a_check_result]"                 # FILTER_V2's checks.run rule refused the blob
 _TIE_FIELDS = ("table", "digest", "rule_id", "alternatives", "why_not", "source", "options", "missing_inputs", "choice_id",
                "inputs")                                               # S6: what a selector's record keeps of the tie
+_PREREG_CHECKS = ("stat.prereg_followed", "report.prereg_adherence")   # ruling 11: the checks a step is held to its block by
+_LOCAL_REASON = "reason withheld: data_policy local_only"             # 7.5: a deviation card's reason under local_only
+_OWNER = re.compile(r"owner:[0-9]+")                                   # N7: only the owner approves a deviation
 
 
 class MissingRef(LookupError):
@@ -348,6 +368,41 @@ class RuntimeDeps:
     charters_dir: Path | None = None            # <agent>.md and <agent>.<desk>.md; None: ds_agents/agents/charters
     question_timeout_s: int = 14400             # seeded questions.timeout_s; M3-7 reads the setting
     check_gate_timeout_s: int = 86400           # M5a 7.3: the in-step gate of the checks that fail with on_fail gate
+    deviation_timeout_s: int = 86400            # M5a 7.5: the in-step gate of a prereg.deviate
+
+
+def _keys(value: Any):
+    """Every object key of `value`, at any depth through dicts, lists and tuples."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield k
+            yield from _keys(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _keys(v)
+
+
+class DeviateArgs(Frozen):             # prereg.deviate's args_model (M5a 7.5)
+    field: Annotated[str, Field(min_length=1, max_length=200)]     # a path of the locked Preregistration (dots; "locked.<k>")
+    proposed: Json                                                  # at most 500 bytes of jcs, as given and as scrubbed (S7)
+    reason: Annotated[str, Field(min_length=10, max_length=500)]   # shown on the card only, never printed in a report
+
+    @field_validator("proposed")
+    @classmethod
+    def _small(cls, value: Json) -> Json:
+        if max(len(jcs(value)), len(jcs(scrub(value)))) > 500:      # scrubbing can lengthen it, and plan.deviation keeps 500
+            raise ValueError("at most 500 bytes of canonical JSON")
+        if any(scrub_text(k) != k for k in _keys(value)):           # redact.scrub leaves object keys as they are
+            raise ValueError("an object key holds a secret")
+        return value
+
+
+async def _deviate(call: tools.ToolCall) -> tools.ToolOutput:
+    raise RuntimeError("prereg.deviate is answered by the step runtime through ctx.gate, never run as a tool")
+
+
+if tools.implementation("prereg.deviate") is None:     # 7.5: at import, as builtin registers ask_owner (a reload: once), so
+    tools.register(tools.ToolImpl("prereg.deviate", DeviateArgs, _deviate))     # check_call never refuses it not_implemented
 
 
 # --- small pure helpers ---------------------------------------------------------------------------------------------------------
@@ -420,8 +475,9 @@ def _msg(error: BaseException | str) -> str:
 
 
 def _neutral(text: str) -> str:
-    """The text with each closer of the data, result and tool_results wrappers broken ('</data' becomes '<\\/data')."""
-    return _CLOSER.sub(lambda _: "<\\", text)
+    """The text with each closer of the data, result and tool_results wrappers broken by escaping its slash ('</data' becomes
+    '<\\/data', '< /data' becomes '< \\/data'): `\\/` is a JSON escape, so JSON text still parses (S2)."""
+    return _CLOSER.sub(lambda m: m.group(1) + "\\/", text)
 
 
 def _tool_failure_text(error: BaseException) -> str:
@@ -741,6 +797,37 @@ def _tool_catalogue(step: Step) -> str:
     return "\n".join(lines)
 
 
+def pinned_text(plan: PlanRevision, folder: Path, file: str, name: str) -> str | None:
+    """Prompt `name`'s text as a step is sent it (M5a 4.3 and 7.6, Revision 13 ruling 7). Not in `plan.pins.prompts`: M3b's read
+    of `folder/file`, or None when it is absent. Pinned: the bytes are read once; an absent or unreadable file, a `ContentError`
+    (a lone CR, text not in NFC) or a `content_sha256` other than the pin is `StepKindUnavailable("prompt_changed:<name>")`,
+    else it returns the `normalise_text` it digested (CRLF as LF). `protocol` has no file: when pinned, `digest([PROTOCOL_TEXT,
+    NATIVE_PROTOCOL_TEXT])` must equal the pin, and it gives None. Nothing reads the folder whole: a stray file fails no run."""
+    pin = dict(plan.pins.prompts).get(name)
+    if name == "protocol":
+        if pin is not None and digest([PROTOCOL_TEXT, NATIVE_PROTOCOL_TEXT]) != pin:
+            raise StepKindUnavailable("prompt_changed:protocol")
+        return None
+    path, where = folder / file, f"agents/charters/{file}"
+    if pin is None:
+        return path.read_text(encoding="utf-8") if path.is_file() else None
+    try:
+        data = path.read_bytes()
+        same = content_sha256(data, path=where, require_nfc=True) == pin
+    except (OSError, ContentError):
+        same = False
+    if not same:
+        raise StepKindUnavailable(f"prompt_changed:{name}")
+    return normalise_text(data, path=where, require_nfc=True)
+
+
+def _prompt_file(name: str) -> str:
+    """The charters file of a prompt name (M5-1 ruling 8): `charter:<a>` is `<a>.md`, `desk:<a>.<d>` is `<a>.<d>.md`,
+    `critic:<stage>` is `critic.<stage>.md`; `protocol` has none."""
+    kind, _, rest = name.partition(":")
+    return "" if name == "protocol" else f"critic.{rest}.md" if kind == "critic" else f"{rest}.md"
+
+
 def build_system(*, step: Step, charter: str, desk_text: str, skill_bodies: Mapping[str, str],
                  carriage: Literal["json", "native"] = "json") -> str:
     """Charter, desk text, skill bodies sorted by pack id and verbatim, the tool catalogue sorted by name, then the protocol of
@@ -768,10 +855,31 @@ BLIND_TEXT = (f"# Data policy\nThis step is blind: under redacted its data, or i
               "Call no dsa_kernel.show; compute, write and collect the outputs, which the report reads.")
 
 
+def _prereg_sections(plan: PlanRevision, step: Step) -> str | None:
+    """The step message's pre-registration sections, raw (M5a Revision 13 ruling 11; M5-1 rulings 4 (a), 7 (b) and 22): with a
+    `plan.preregistration`, `# Pre-registration` for a step that is confirmatory or has `stat.prereg_followed` or
+    `report.prereg_adherence` (M3b's five keys, and `"exploratory_allowed": false` only when the block sets it), followed
+    directly by `# prereg`, `jcs(prereg_projection(p))` on one line, for a step with either check or a confirmatory one with a
+    `report.md` output. None when no section applies."""
+    p = plan.preregistration
+    checked = any(c.id in _PREREG_CHECKS for c in step.checks)
+    if p is None or not (step.confirmatory or checked):
+        return None
+    excerpt: dict[str, Json] = {"primary_metric": p.primary_metric, "alpha": p.alpha, "multiplicity": p.multiplicity,
+                                "hypotheses": [h.model_dump(mode="json") for h in p.hypotheses], "locked": _plain(p.locked)}
+    if not p.exploratory_allowed:
+        excerpt["exploratory_allowed"] = False
+    sections = ["# Pre-registration\n" + json.dumps(excerpt, sort_keys=True)]
+    if checked or (step.confirmatory and any(c.kind == "report.md" for c in step.outputs)):
+        sections.append("# prereg\n" + jcs(prereg_projection(p)).decode("utf-8"))
+    return "\n\n".join(sections)
+
+
 def build_contract(*, plan: PlanRevision, step: Step, section: str | None, inputs: Sequence[_InputSummary],
                    grounding: str | None, blind: bool = False) -> str:
-    """The first user message: goal, the cookbook's procedure, inputs, `BLIND_TEXT` for a blind step (M4a Revision 17), outputs,
-    checks, budget, the pre-registration excerpt for a confirmatory step, and grounding. `plan.params` is never shown."""
+    """The first user message: goal, the cookbook's procedure, inputs, `BLIND_TEXT` for a blind step (M4a Revision 17), outputs
+    (the runtime's `claims` and `checks` left out, M5-1 ruling 25), checks, budget, the pre-registration sections
+    (`_prereg_sections`, neutralised: S2), and grounding. `plan.params` is never shown."""
     out = [f"# Goal\n{plan.goal}", f"# Step\n{step.id}: {step.title}"]
     if section:
         out.append(f"# Procedure\n{section}")
@@ -785,30 +893,31 @@ def build_contract(*, plan: PlanRevision, step: Step, section: str | None, input
     if blind:
         out.append(BLIND_TEXT)
     collects = any(fnmatchcase(g.name, "sandbox.exec*") for g in step.tools)   # M3b Revision 2: the alias a collected file gets
+    listed = [c for c in step.outputs if c.name not in _RUNTIME_NAMES]       # M5-1 ruling 25: the runtime writes those two
     lines = ["# Required outputs"]
-    for contract in step.outputs:
+    for contract in listed:
         lines.append(f"- {contract.name}: kind {contract.kind}" + (f", schema {contract.schema_id}" if contract.schema_id else "")
                      + (", optional" if contract.optional else "")
                      + (f"; submit as art://{plan.project}/{plan.run_id}/{step.id}/{contract.name}" if collects else ""))
-    out.append("\n".join(lines) if step.outputs else "# Required outputs\n(none)")
+    out.append("\n".join(lines) if listed else "# Required outputs\n(none)")
     checks = [f"- {c.id}" for c in step.checks] + ([f"- critic: {step.critic.rubric}"] if step.critic is not None else [])
     if checks:
         out.append("# Checks\n" + "\n".join(checks))
     b = step.budget
     out.append(f"# Budget\nusd {b.usd}, tokens {b.tokens}, wall_s {b.wall_s}, tool_calls {b.tool_calls}")
-    if step.confirmatory and plan.preregistration is not None:
-        p = plan.preregistration
-        excerpt = {"primary_metric": p.primary_metric, "alpha": p.alpha, "multiplicity": p.multiplicity,
-                   "hypotheses": [h.model_dump(mode="json") for h in p.hypotheses], "locked": _plain(p.locked)}
-        out.append("# Pre-registration\n" + json.dumps(excerpt, sort_keys=True))
+    prereg = _prereg_sections(plan, step)
+    if prereg is not None:
+        out.append(_neutral(scrub_text(prereg)))     # S2: a locked value can be a step's output; scrubbed, then neutralised
     if grounding:
         out.append(grounding)
     return "\n\n".join(out)
 
 
 def progress_digest(*, conversation: int, reason: str, outputs: Sequence[tuple[str, str, str]], last_check_report: str,
-                    errors: Sequence[str], open_questions: Sequence[str]) -> str:
-    """The first user message of a continuation: a pure function of recorded replies, no LLM."""
+                    errors: Sequence[str], open_questions: Sequence[str], deviations: Sequence[str] = ()) -> str:
+    """The first user message of a continuation: a pure function of recorded replies, no LLM. `deviations` are this attempt's
+    `prereg.deviate` result texts in decision order, wrapped as the model read them, printed only when there is one (M5a
+    Revision 13 ruling 18), so a digest without any keeps M3b's bytes."""
     lines = [f"Progress digest: conversation {conversation} continues this step ({reason}).", "Outputs so far:"]
     lines += [f"- {name}: {ref} (sha256 {sha})" for name, ref, sha in outputs] or ["- none"]
     lines.append(f"Last check report: {last_check_report or 'none'}")
@@ -816,6 +925,9 @@ def progress_digest(*, conversation: int, reason: str, outputs: Sequence[tuple[s
     lines += [f"- {e}" for e in errors[-3:]] or ["- none"]
     lines.append("Open questions:")
     lines += [f"- {q}" for q in open_questions] or ["- none"]
+    if deviations:
+        lines.append("Deviations decided:")
+        lines += [f"- {d}" for d in deviations]
     lines.append("Continue from here; your earlier turns are not repeated.")
     return "\n".join(lines)
 
@@ -1003,6 +1115,8 @@ class _Attempt:
         self.dropped: set[str] = set()                       # ruling 5: the claim ids already warned as unanchored
         self.tool_texts: dict[str, int] = {}                 # 6.6: sha256 of a tool result's full text -> its call_seq
         self.tool_suspects = 0                               # ruling 8 (b): matches in ok tool calls, fresh or replayed
+        self.deviations: list[DeviationRef] = []             # 7.5: this attempt's prereg.deviate decisions, in order
+        self.deviation_texts: list[str] = []                 # ruling 18: their result texts, as the model read them
 
     # --- plumbing -----------------------------------------------------------------------------------------------------------
 
@@ -1144,7 +1258,7 @@ class _Attempt:
             else:
                 suspects = sum(1 for kind, *_ in self.finish_events if kind == "security.injection_suspect") + self.tool_suspects
                 model = ChecksReport(step_id=self.step.id, attempt=self.ctx.attempt, outcomes=tuple(self.outcomes.values()),
-                                     critic=self.critic_ref, injection_suspect=suspects)
+                                     critic=self.critic_ref, deviations=tuple(self.deviations), injection_suspect=suspects)
             data = jcs(model.model_dump(mode="json"))
             entry = OutputEntry(name=name, alias=self.alias(name), sha256=await self.ctx.blobs.put_bytes(data))
             self.written[entry.alias] = _Written(entry, "application/json", len(data))
@@ -1174,22 +1288,38 @@ class _Attempt:
 
     # --- prompt sources -----------------------------------------------------------------------------------------------------
 
+    def prompts_dir(self) -> Path:
+        return self.deps.charters_dir or Path(__file__).resolve().parent.parent / "agents" / "charters"
+
+    def pinned_prompts(self) -> dict[str, str | None]:
+        """Every name of `step_prompts(step)` the plan pins, read once and checked through `pinned_text` (Revision 13 ruling 7,
+        N6), so a changed, missing or unreadable prompt fails `prompt_changed:<name>` before any model call."""
+        pins = dict(self.plan.pins.prompts)
+        return {name: pinned_text(self.plan, self.prompts_dir(), _prompt_file(name), name)
+                for name in step_prompts(self.step) if name in pins}
+
     def charter_text(self) -> tuple[str, str]:
+        """The charter and desk texts. The step's pinned names come first (`pinned_prompts`: charter, desk, `protocol` and
+        `critic:results`), so a changed one fails before `desk_text_missing`; an unpinned charter or desk is read as M3b reads
+        it, a missing charter raising and a missing desk text a declared degradation."""
         agent, desk = self.step.agent, self.step.desk
-        folder = self.deps.charters_dir or Path(__file__).resolve().parent.parent / "agents" / "charters"
+        pinned = self.pinned_prompts()
+
+        def text(name: str, file: str) -> str | None:
+            return pinned[name] if name in pinned else pinned_text(self.plan, self.prompts_dir(), file, name)
         charter = ""
         if agent is not None:
-            path = folder / f"{agent}.md"
-            if not path.is_file():
-                raise StepKindUnavailable(f"charter of agent {agent} is missing ({path.name} under the charters folder)")
-            charter = path.read_text(encoding="utf-8")
+            found = text(f"charter:{agent}", f"{agent}.md")
+            if found is None:
+                raise StepKindUnavailable(f"charter of agent {agent} is missing ({agent}.md under the charters folder)")
+            charter = found
         desk_text = ""
         if desk is not None:
-            path = folder / f"{desk}.md"
-            if path.is_file():
-                desk_text = path.read_text(encoding="utf-8")
-            else:
+            found = text(f"desk:{desk}", f"{desk}.md")
+            if found is None:
                 self.degrade("desk_text_missing")        # a missing charter raises; a missing desk text is declared, not dropped
+            else:
+                desk_text = found
         return charter, desk_text
 
     def skill_bodies(self) -> dict[str, str]:
@@ -1389,6 +1519,9 @@ class _Attempt:
                        "warn")
         self.contract = build_contract(plan=self.plan, step=step, section=self.section(), inputs=await self.input_summaries(),
                                        grounding=self.grounding_text, blind=blind)
+        prereg = _prereg_sections(self.plan, step)          # S2: scanned raw, as the contract carries them neutralised
+        if prereg is not None:
+            self.suspect(prereg, "prereg", max(self.seq, 1), source="prereg")
         self.history = History(self.system, self.contract)
         while True:
             await self.stop_rule(self.seq + 1)
@@ -1434,6 +1567,12 @@ class _Attempt:
             self.exhausted = ("wall_s", float(wall), float(self.step.budget.wall_s))
             raise _End(self.failed("budget", f"budget wall_s: {wall:g} used of {self.step.budget.wall_s:g}"))
 
+    def tool_budget(self) -> None:
+        """Before a call spends one of the step's `tool_calls`: none left ends the attempt `budget`."""
+        if self.tool_calls >= self.step.budget.tool_calls:
+            self.exhausted = ("tool_calls", float(self.tool_calls), float(self.step.budget.tool_calls))
+            raise _End(self.failed("budget", f"budget tool_calls: {self.tool_calls} used of {self.step.budget.tool_calls}"))
+
     def maybe_continue(self) -> None:
         assert self.history is not None
         reason = self.pending_reason
@@ -1449,7 +1588,7 @@ class _Attempt:
         outputs = [(w.entry.name, w.entry.alias, w.entry.sha256) for w in self.written.values()]
         self.history.append_user(progress_digest(conversation=self.conv, reason=reason, outputs=outputs,
                                                  last_check_report=self.last_report, errors=self.errors,
-                                                 open_questions=self.open_questions))
+                                                 open_questions=self.open_questions, deviations=self.deviation_texts))
         self.counted_n, self.context_used, self.sent = 0, None, None
         self.at_issue.append(("step.continued", {**self.base(), "conversation": self.conv, "reason": reason},
                               "warn" if reason == "turn_not_replayable" else "info"))
@@ -1567,6 +1706,8 @@ class _Attempt:
                                               f"tool {call.tool}: L3 needs an approve_l3 before-gate on the step")
         if call.tool == "ask_owner":
             return await self.ask_owner(call, seq, args)
+        if call.tool == "prereg.deviate":               # 7.5 and S7: answered here, so its `run`, which raises, is never reached
+            return await self.deviate(call, seq, args)
         if decl.level in ("L3", "L4") and not effects.has(call.tool):     # M4b-D13: no ctx.external_write, no confirm gate
             return await self.journal_refusal(call, seq, "not_implemented",
                                               f"tool {call.tool}: no effect is registered for it, so it cannot write (M4b-D13)")
@@ -1576,9 +1717,7 @@ class _Attempt:
                 norm = _nfc(args.model_dump(mode="json"))     # M4b-D14: the one form the gate shows and the effect receives
             except NfcKeyCollision as error:                  # refused before the count, like every other refusal
                 return await self.journal_refusal(call, seq, "bad_args", f"tool {call.tool}: {error}")
-        if self.tool_calls >= step.budget.tool_calls:
-            self.exhausted = ("tool_calls", float(self.tool_calls), float(step.budget.tool_calls))
-            raise _End(self.failed("budget", f"budget tool_calls: {self.tool_calls} used of {step.budget.tool_calls}"))
+        self.tool_budget()
         request: Json = {"tool": call.tool, "args": _plain(call.args), "call_id": call.id}
         if decl.level in ("L3", "L4"):
             self.tool_calls += 1
@@ -1704,12 +1843,13 @@ class _Attempt:
                                {**self.base(seq), "tool": call.tool, "sha256": sha, "pattern": name}, "warn"))
         return events
 
-    def suspect(self, text: str, tool: str, seq: int) -> None:
-        """`security.injection_suspect` at the finish for each pattern the text matches (the text itself is left in place)."""
+    def suspect(self, text: str, tool: str, seq: int, source: str | None = None) -> None:
+        """`security.injection_suspect` at the finish for each pattern the text matches (the text itself is left in place); a
+        `source` label, when given, joins the event (S2's `prereg`)."""
         for name, pattern in INJECTION_PATTERNS:
             if pattern.search(text):
-                self.later("security.injection_suspect", {**self.base(seq), "tool": tool, "sha256": _sha(text), "pattern": name},
-                           "warn")
+                data = {**self.base(seq), "tool": tool, "sha256": _sha(text), "pattern": name}
+                self.later("security.injection_suspect", data if source is None else {**data, "source": source}, "warn")
 
     def peek_filtered(self, decl: tools.ToolDecl, text: str, tool: str) -> str:
         """What `digest_for_history` will see after the filter: pure, so the hook and the loop agree."""
@@ -1734,6 +1874,63 @@ class _Attempt:
         body = [{"question_id": a.question_id, "status": a.status, "option": a.option, "value": a.value} for a in answers]
         shown = _neutral(scrub_text(json.dumps(body, sort_keys=True)))
         return _Result("ok", f'<data source="tool:ask_owner" provenance="{call.id}">{shown}</data>')
+
+    def approved(self) -> tuple[DeviationRef, ...]:
+        """This attempt's approved deviations in decision order: what its checks compare against (7.5, 6.4)."""
+        return tuple(d for d in self.deviations if d.decision == "approved")
+
+    async def deviate(self, call: Call, seq: int, args: DeviateArgs) -> _Result:
+        """`prereg.deviate` (M5a 7.5; Revision 13 ruling 2, N7, S2, S7), answered like `ask_owner`, never a durable call. `reason`
+        and every string of `proposed` are scrubbed first. Refused `bad_args` (journaled, a fixed text that names `field` only
+        once it is a deviable path), in this order: no pre-registration; a step that is not confirmatory; a tool step (no model
+        reads its answer); `field` not in `deviation_paths(p)`; a field this attempt already decided; `overlay` of this
+        attempt's approvals and this one raising `DeviationError`. Then it spends a tool call and opens one deviation gate whose
+        title and prompt hold no value; under `local_only` its reason is fixed text, and each side is withheld on the card
+        unless `shown_under_local_only`. Only the owner's `approve` approves (N7). The decision is a `DeviationRef`; its result
+        text, rebuilt from the gate row on a re-drive, is scrubbed, scanned and wrapped as data, and a continuation's digest
+        keeps it (ruling 18)."""
+        p, step = self.plan.preregistration, self.step
+        field, proposed, reason = args.field, scrub(args.proposed), scrub_text(args.reason)[:500]   # plan.deviation keeps 500
+        if p is None:
+            return await self.journal_refusal(call, seq, "bad_args", "prereg.deviate: the plan has no pre-registration")
+        if not step.confirmatory:
+            return await self.journal_refusal(call, seq, "bad_args", "prereg.deviate: the step is not confirmatory")
+        if step.kind == "tool":                         # S7: no model reads the answer, so no gate opens for it
+            return await self.journal_refusal(call, seq, "bad_args", "prereg.deviate: a tool step cannot ask for a deviation")
+        paths = deviation_paths(p)
+        if field not in paths:                          # exact membership; the text names no field, which may be model text
+            return await self.journal_refusal(call, seq, "bad_args", "not a deviable path")
+        if any(d.field == field for d in self.deviations):
+            return await self.journal_refusal(call, seq, "bad_args", f"already_decided: {field}")
+        gid = gate_id(self.snap.run_id, f"{step.id}:{self.ctx.attempt}:{seq}:deviation")
+        ref = DeviationRef(gate_id=gid, field=field, decision="approved", proposed=proposed)
+        try:
+            prereg = overlay(p, (*self.approved(), ref))
+        except DeviationError as error:                 # its message never holds a proposed value (Revision 13 ruling 2)
+            return await self.journal_refusal(call, seq, "bad_args", str(error))
+        self.tool_budget()
+        self.tool_calls += 1
+        locked, local, ids = paths[field], self.snap.data_policy == "local_only", {h.id for h in p.hypotheses}
+        gates = importlib.import_module("ds_agents.engine.gates")
+        body = gates.DeviationBody(locked=locked, proposed=proposed, reason=_LOCAL_REASON if local else reason, field=field,
+                                   proposed_withheld=local and not shown_under_local_only(field, proposed, locked_ids=ids),
+                                   locked_withheld=local and not shown_under_local_only(field, locked, locked_ids=ids))
+        payload = gates.GatePayload(kind="deviation", title=f"Deviation: {field}"[:200],
+                                    prompt=f"Step {step.id} asks to change the pre-registered {field}.", run_id=self.snap.run_id,
+                                    revision=self.plan.revision, step_id=step.id, body=body)
+        decision = await self.ctx.gate(GateRequest(gid, "deviation", payload, "reject", self.deps.deviation_timeout_s))
+        if decision.action == "approve" and _OWNER.fullmatch(decision.decided_by):
+            text = ("approved: proceed under the deviation; it is recorded and reported; prereg is now "
+                    + jcs(prereg_projection(prereg)).decode("utf-8"))
+        else:                                           # edit, choose, reject, a timeout or a non-owner: rejected (N7)
+            ref = ref.model_copy(update={"decision": "rejected"})
+            text = f"rejected: keep the locked value {jcs(locked).decode('utf-8')}"
+        self.deviations.append(ref)
+        shown = scrub_text(text)
+        self.suspect(shown, call.tool, seq)
+        wrapped = f'<data source="tool:prereg.deviate" provenance="{call.id}">{_neutral(shown)}</data>'
+        self.deviation_texts.append(wrapped)
+        return _Result("ok", wrapped)
 
     async def external(self, call: Call, seq: int, decl: tools.ToolDecl, norm: Any) -> _Result:
         ctx, step, run = self.ctx, self.step, self.snap
@@ -2066,7 +2263,7 @@ class _Attempt:
                 self.unavailable(spec.id)
                 continue
             report = await self.deps.checks.run(spec, ctx=self.ctx, outputs=outputs, claims=self.step_claims, calls=self.calls,
-                                                deviations=())
+                                                deviations=self.approved())
             outcome = self.outcomes[spec.id] = await self.outcome(spec, report)
             if outcome.effect == "aborted":
                 raise _End(self.failed("error", f"check_abort:{spec.id}: {self.shown(outcome)}"))
@@ -2250,15 +2447,17 @@ class _Attempt:
 
     async def grounding(self) -> StepResult:
         """`deps.grounding.run` for the step `critic.grounding`, after the set-up a turn loop does (engines, then the limits and
-        the flagged sets, N6). The runner's result is checked before anything is bound: no finish of its own; each output once,
-        declared, at this step's alias, its blob readable, and `grounding` a valid `GroundingVerdict`, else
-        `grounding_output_invalid`. The finish registers the outputs (media type from the kind, size from the CAS). The runner's
-        error message passes through `_msg` (scrubbed, cut to 500), as N5's `AttemptEnded` message does."""
+        the flagged sets, then the `critic:grounding` pin: N6). The runner's result is checked before anything is bound: no
+        finish of its own; each output once, declared, at this step's alias, its blob readable, and `grounding` a valid
+        `GroundingVerdict`, else `grounding_output_invalid`. The finish registers the outputs (media type from the kind, size
+        from the CAS). The runner's error message passes through `_msg` (scrubbed, cut to 500), as N5's `AttemptEnded` message
+        does."""
         runner = self.deps.grounding
         if runner is None:
             raise StepKindUnavailable("grounding_runner_missing")
         await self.load_engines()
         await self.step_limits()
+        self.pinned_prompts()                           # N6: critic:grounding's pin, before the runner builds any call
         result = await runner.run(ctx=self.ctx, calls=self.calls)
         kinds = {c.name: c.kind for c in self.step.outputs}
         names = [o.name for o in result.outputs]

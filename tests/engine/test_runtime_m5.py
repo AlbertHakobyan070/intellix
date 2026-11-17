@@ -5,7 +5,9 @@ Revision 12's M5-F rulings 11, 16, 17 and 23, and the lead's N2, N5, N8 and S5. 
 and tie rewrite, 7.3's acceptance and 7.4's artifacts, with Revision 13's rulings 1, 5, 6, 12, 13, 16, 17, 19 and 20, M5-F ruling
 13, and the lead's N6 (set-up), N7 (check gate), N9 and S6. Commit 2's cases run the real `run_checks`, `review`, `grounding` and
 `tool_step` with fake `StepChecks`, `CriticRunner`, `GroundingRunner` and `MethodSelector`. The `seam` fixture serves only commit
-1's `AttemptCalls` cases: it replaces `run_checks` and wraps `tool_step`, so a test reaches an attempt's `calls` directly. The
+1's `AttemptCalls` cases: it replaces `run_checks` and wraps `tool_step`, so a test reaches an attempt's `calls` directly.
+Commit 3, deviations, pins and prompt sections: 7.5's `prereg.deviate` on Revision 13 ruling 2's `overlay` and `deviation_paths`,
+rulings 7, 11 and 18, N6's pin check, N7's deviation half and S7, and Revision 12's M5-1 rulings 4, 7 (b), 22 and 25. The
 injection and sentinel cases are in test_runtime_m5_injection.py.
 Hermetic: M3b's rig (`FakeStepContext` over `FakeSubstrate`, a scripted `acomplete`, a recording ledger) and the real
 `DataPolicyFilter` (FILTER_V2) where a ruling names it. No network, no Docker, no database.
@@ -20,16 +22,39 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from ds_agents import llm
-from ds_agents.checks.models import CheckResult, ChecksReport, CriticFinding, CriticVerdict, GroundingVerdict, StepClaims
+from ds_agents.agents.prompts import prompt_digests
+from ds_agents.checks.models import (
+    CheckResult,
+    ChecksReport,
+    CriticFinding,
+    CriticVerdict,
+    DeviationRef,
+    GroundingVerdict,
+    StepClaims,
+    overlay,
+    prereg_projection,
+)
 from ds_agents.engine import runtime
+from ds_agents.engine.gates import DeviationBody
 from ds_agents.engine.program import AttemptRow, StepResult
-from ds_agents.engine.protocol import StepKindUnavailable
-from ds_agents.engine.runtime import AttemptEnded, CheckReport, DataPart, attempt_calls, input_source, producer_view, run_step
+from ds_agents.engine.protocol import Call, StepKindUnavailable
+from ds_agents.engine.runtime import (
+    AttemptEnded,
+    CheckReport,
+    DataPart,
+    attempt_calls,
+    build_contract,
+    input_source,
+    producer_view,
+    progress_digest,
+    run_step,
+)
 from ds_agents.engine.state import gate_id
 from ds_agents.engine.substrate import RecordedCallError
 from ds_agents.engines.schema import EngineSpec, EnginesSnapshot, ResolvedBinding
@@ -42,14 +67,18 @@ from ds_agents.plan.ir import (
     CheckSpec,
     CriticSpec,
     GateDecision,
+    Hypothesis,
     InputBinding,
     MethodChoice,
+    PlanRevision,
+    Preregistration,
     RunInput,
     Step,
     ToolGrant,
 )
 from ds_agents.plan.tables import DecisionTable, evaluate_table
 from ds_agents.policy.data_policy import FILTER_V1, DataPolicyFilter, show_limits
+from ds_agents.tools import registry as tools
 from tests.engine import test_runtime as m3b
 from tests.engine import test_runtime_m4b as m4b
 from tests.engine.fake_step import FakeStepContext
@@ -69,6 +98,7 @@ from tests.engine.test_runtime import (
     ident,
     mk_step,
     plan_of,
+    results,
     sha_of,
     submit,
     write,
@@ -1608,3 +1638,438 @@ async def test_an_evidence_source_resolves_through_an_evidence_json_input_and_ne
     assert [(s.kind, s.locator, s.problem, s.sha256) for s in stored.sources] == [
         ("evidence", "e1", None, ev.sha256), ("evidence", "e2", "evidence_generated", None),
         ("evidence", "e9", "evidence_item_unknown", None), ("evidence", "e1", "evidence_unknown", None)]
+
+
+# --- commit 3: deviations, pins and prompt sections (M5a 7.5, 4.3 and 7.6; Revision 13 rulings 2, 7, 11 and 18, N6's pin, N7's
+# deviation half and S7; Revision 12's M5-1 rulings 4, 7 (b), 22 and 25). The injection and sentinel cases (S2, S7's ZQX, the
+# local_only cards) are in test_runtime_m5_injection.py. ------------------------------------------------------------------------
+
+
+CLAIM_H1 = "the outcome differs across the arms (second minus first), or, with one arm, from null_value"
+H1 = Hypothesis(id="H1", claim=CLAIM_H1, family="welch_t", alpha=0.05)
+BLOCK = Preregistration(primary_metric="conversion", multiplicity="none", hypotheses=(H1,),      # stats.hypothesis_test 1.8.2's
+                        locked={"mde_baseline_rate": "pooled", "null_value": 0})                 # block as the compiler locks it
+EXCERPT = ('# Pre-registration\n{"alpha": 0.05, "hypotheses": [{"alpha": 0.05, "claim": "' + CLAIM_H1 + '", "family": "welch_t", '
+           '"id": "H1", "sided": "two"}], "locked": {"mde_baseline_rate": "pooled", "null_value": 0}, "multiplicity": "none", '
+           '"primary_metric": "conversion"}')                                            # HEAD 06b29f4's bytes for that block
+DEVIATE = ToolGrant(name="prereg.deviate", level="L0")
+FOLLOWED = CheckSpec(id="stat.prereg_followed", on_fail="gate")
+REASON = "the inputs show only one direction is possible"
+
+
+def analyst(*specs: CheckSpec, **fields: Any) -> Step:
+    """A confirmatory analyst step as the compiler leaves it at T2 (4.2): the `prereg.deviate` grant, the runtime's outputs."""
+    return t2(*specs, **{"tools": (*GRANTS, DEVIATE), "confirmatory": True, **fields})
+
+
+def deviate(field: str, proposed: Any, reason: str = REASON, cid: str = "d1") -> dict:
+    return act((cid, "prereg.deviate", {"field": field, "proposed": proposed, "reason": reason}))
+
+
+def deviation_rig(make: Any, step: Step | None = None, *, prereg: Preregistration | None = BLOCK,
+                  policy: str = "cloud_ok") -> Any:
+    step = step or analyst()
+    return make(step, plan=plan_of(step, prereg=prereg, data_policy=policy), data_policy=policy)
+
+
+async def deciding(rig: Any, fake: Fake, *hows: str, ctx: Any = None, **deps: Any) -> StepResult:
+    """Runs the attempt and decides its gates in the order they open: `approve`, `reject`, `edit` or `choose` by the owner, or
+    `auto`, an approve decided `auto:policy`. A gate left undecided waits (or, with `sleep=instant`, expires at once)."""
+    ctx = ctx or rig.ctx()
+    task = asyncio.create_task(run_step(ctx, rig.deps(fake, **deps)))
+    for n, how in enumerate(hows, 1):
+        gid = await gate_of(ctx, n)
+        if how == "auto":
+            ctx.decide_gate(GateDecision(gate_id=gid, action="approve", decided_by="auto:policy",
+                                         payload_sha256=ctx.gate_sha(gid)))
+        else:
+            decide(ctx, gid, how, **{"edit": {"changes": {}}, "choose": {"option": "go on"}}.get(how, {}))
+    return await asyncio.wait_for(task, 30)
+
+
+def answer(fake: Fake, turn: int, cid: str = "d1") -> str:
+    """The body of call `cid`'s result in the message the model got before turn `turn`."""
+    (hit,) = [r for r in results(fake.turn_calls[turn - 1].messages[-1]["content"]) if r["id"] == cid]
+    return hit["body"]
+
+
+def approval(prereg: Preregistration, *refs: DeviationRef, cid: str = "d1") -> str:
+    """7.5's approval text as the model reads it (M5-1 ruling 4 (b), S2): wrapped, with the overlaid projection."""
+    now = jcs(prereg_projection(overlay(prereg, refs))).decode()
+    return (f'<data source="tool:prereg.deviate" provenance="{cid}">approved: proceed under the deviation; it is recorded and '
+            f"reported; prereg is now {now}</data>")
+
+
+def passing() -> Checks:
+    return Checks({"stat.prereg_followed": [found("stat.prereg_followed", "pass", "echoed")]})
+
+
+# --- 7.5: prereg.deviate, its registration, its gate and its texts --------------------------------------------------------------
+
+
+async def test_prereg_deviate_is_registered_at_import_passes_check_call_and_is_never_run_as_a_tool():
+    impl = tools.implementation("prereg.deviate")
+    assert impl is not None and impl.args_model is runtime.DeviateArgs
+    call = Call(id="d1", tool="prereg.deviate", args={"field": "alpha", "proposed": 0.1, "reason": REASON})
+    checked = tools.check_call(call, analyst(), M5_ENGINES, "cloud_ok")
+    assert not isinstance(checked, tools.Refusal)
+    assert checked[2] == runtime.DeviateArgs(field="alpha", proposed=0.1, reason=REASON)
+    with pytest.raises(RuntimeError, match="answered by the step runtime"):
+        await impl.run(tools.ToolCall(ctx=None, args=checked[2], call_seq=1))  # type: ignore[arg-type]
+    for bad in ({"field": "", "proposed": 0.1, "reason": REASON}, {"field": "a" * 201, "proposed": 0.1, "reason": REASON},
+                {"field": "alpha", "proposed": 0.1, "reason": "too short"},
+                {"field": "alpha", "proposed": 0.1, "reason": "x" * 501},
+                {"field": "alpha", "proposed": "y" * 499, "reason": REASON}, {"field": "alpha", "reason": REASON}):
+        refusal = tools.check_call(Call(id="d1", tool="prereg.deviate", args=bad), analyst(), M5_ENGINES, "cloud_ok")
+        assert isinstance(refusal, tools.Refusal) and refusal.code == "bad_args"
+
+
+async def test_an_approved_deviation_opens_one_gate_its_text_carries_the_overlaid_prereg_and_its_ref_reaches_the_checks(make):
+    rig = deviation_rig(make, analyst(FOLLOWED))
+    fake, ctx, checks = Fake(deviate("hypotheses.H1.alpha", 0.1), write(), submit()), rig.ctx(), passing()
+    result = await deciding(rig, fake, "approve", ctx=ctx, checks=checks, egress_filter=DataPolicyFilter(),
+                            deviation_timeout_s=3600)
+    assert result.status == "succeeded"
+    gid = gate_id(RUN, f"{SID}:1:2:deviation")                                         # the call's own seq
+    request = ctx.gates[gid]
+    assert (request.gate_kind, request.default_action, request.timeout_s) == ("deviation", "reject", 3600)   # deps', not 86400
+    payload = request.payload
+    assert payload.title == "Deviation: hypotheses.H1.alpha" and payload.step_id == SID
+    assert payload.prompt == f"Step {SID} asks to change the pre-registered hypotheses.H1.alpha."
+    assert payload.body == DeviationBody(locked=0.05, proposed=0.1, reason=REASON, field="hypotheses.H1.alpha")
+    ref = DeviationRef(gate_id=gid, field="hypotheses.H1.alpha", decision="approved", proposed=0.1)
+    assert answer(fake, 2) == approval(BLOCK, ref) and '"alpha":0.1' in answer(fake, 2)
+    assert key(2) not in rig.sub.journal                                                # never a durable call: no journal row
+    assert [c["deviations"] for c in checks.calls] == [(ref,)]
+    await rig.flush(result)
+    assert checks_report(rig).deviations == (ref,)
+
+
+@pytest.mark.parametrize("how", ["reject", "edit", "choose", "auto", "timeout"])
+async def test_only_the_owners_approve_approves_a_deviation_and_anything_else_gives_the_rejected_text(make, how):
+    rig = deviation_rig(make, analyst(FOLLOWED))
+    ctx = rig.ctx(sleep=instant) if how == "timeout" else rig.ctx()                    # timeout: the gate expires at once
+    fake, checks = Fake(deviate("hypotheses.H1.alpha", 0.1), write(), submit()), passing()
+    result = await deciding(rig, fake, *([] if how == "timeout" else [how]), ctx=ctx, checks=checks,
+                            egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded" and len(ctx.gates) == 1 and key(2) not in rig.sub.journal
+    assert answer(fake, 2) == '<data source="tool:prereg.deviate" provenance="d1">rejected: keep the locked value 0.05</data>'
+    assert [c["deviations"] for c in checks.calls] == [()]                            # no approved DeviationRef reaches a check
+    await rig.flush(result)
+    (ref,) = checks_report(rig).deviations
+    assert (ref.decision, ref.field, ref.proposed) == ("rejected", "hypotheses.H1.alpha", 0.1)
+
+
+@pytest.mark.parametrize(("field", "h1_alpha"), [("hypotheses.H1.alpha", 0.1), ("alpha", 0.05)])
+async def test_the_approval_text_is_built_with_overlay_so_h1s_own_alpha_wins_over_a_block_alpha_deviation(make, field, h1_alpha):
+    rig = deviation_rig(make)
+    fake = Fake(deviate(field, 0.1), write(), submit())
+    assert (await deciding(rig, fake, "approve")).status == "succeeded"
+    text = answer(fake, 2)
+    assert json.loads(text.split("prereg is now ", 1)[1].removesuffix("</data>"))["hypotheses"][0]["alpha"] == h1_alpha
+
+
+async def test_the_locked_value_on_the_card_and_in_the_rejection_is_deviation_paths_value_at_the_field(make):
+    block = BLOCK.model_copy(update={"hypotheses": (H1.model_copy(update={"alpha": None}),)})   # H1 takes the block's alpha
+    rig = deviation_rig(make, prereg=block)
+    ctx = rig.ctx()
+    fake = Fake(deviate("hypotheses.H1.alpha", 0.01), deviate("locked.null_value", 0.5, cid="d2"), write(), submit())
+    assert (await deciding(rig, fake, "reject", "reject", ctx=ctx)).status == "succeeded"
+    first, second = ctx.gates.values()
+    assert (first.payload.body.locked, second.payload.body.locked) == (None, 0)     # the field's own value, never the effective
+    assert answer(fake, 2) == '<data source="tool:prereg.deviate" provenance="d1">rejected: keep the locked value null</data>'
+    assert answer(fake, 3, "d2") == '<data source="tool:prereg.deviate" provenance="d2">rejected: keep the locked value 0</data>'
+
+
+async def test_a_second_call_for_a_decided_field_is_already_decided_with_no_gate_and_a_later_approval_overlays_both(make):
+    rig = deviation_rig(make, analyst(FOLLOWED))
+    ctx, checks = rig.ctx(), passing()
+    fake = Fake(deviate("hypotheses.H1.alpha", 0.1), deviate("hypotheses.H1.alpha", 0.01, cid="d2"),
+                deviate("hypotheses.H1.sided", "one_greater", cid="d3"), write(), submit())
+    result = await deciding(rig, fake, "approve", "approve", ctx=ctx, checks=checks, egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded" and len(ctx.gates) == 2
+    assert answer(fake, 3, "d2") == "bad_args: already_decided: hypotheses.H1.alpha"
+    (refused,) = rig.kinds("tool.refused")                                             # the rig validates it against EVENT_MODELS
+    assert (refused["code"], refused["message"], refused["call_seq"]) == ("bad_args", "already_decided: hypotheses.H1.alpha", 4)
+    first = DeviationRef(gate_id=gate_id(RUN, f"{SID}:1:2:deviation"), field="hypotheses.H1.alpha", decision="approved",
+                         proposed=0.1)
+    third = DeviationRef(gate_id=gate_id(RUN, f"{SID}:1:6:deviation"), field="hypotheses.H1.sided", decision="approved",
+                         proposed="one_greater")
+    assert answer(fake, 4, "d3") == approval(BLOCK, first, third, cid="d3")               # this attempt's approvals, this one too
+    assert [c["deviations"] for c in checks.calls] == [(first, third)]
+
+
+@pytest.mark.parametrize("how", ["reject", "timeout"])
+async def test_a_field_whose_deviation_was_rejected_is_already_decided_and_opens_no_second_gate(make, how):
+    rig = deviation_rig(make)
+    ctx = rig.ctx(sleep=instant) if how == "timeout" else rig.ctx()                    # timeout: every gate expires at once
+    fake = Fake(deviate("hypotheses.H1.alpha", 0.1), deviate("hypotheses.H1.alpha", 0.01, cid="d2"), write(), submit())
+    result = await deciding(rig, fake, *([] if how == "timeout" else [how]), ctx=ctx)
+    assert result.status == "succeeded" and len(ctx.gates) == 1                         # a rejection decides the field too
+    assert answer(fake, 3, "d2") == "bad_args: already_decided: hypotheses.H1.alpha"
+    (refused,) = rig.kinds("tool.refused")
+    assert (refused["code"], refused["message"]) == ("bad_args", "already_decided: hypotheses.H1.alpha")
+
+
+@pytest.mark.parametrize(("prereg", "fields", "args", "message"), [
+    (None, {}, {"field": "locked"}, "prereg.deviate: the plan has no pre-registration"),
+    (None, {"confirmatory": False}, {"field": "locked"}, "prereg.deviate: the plan has no pre-registration"),   # the first wins
+    (BLOCK, {"confirmatory": False}, {"field": "locked"}, "prereg.deviate: the step is not confirmatory"),
+    (BLOCK, {}, {"field": "locked"}, "not a deviable path"),
+    (BLOCK, {}, {"field": "hypotheses.H9.alpha"}, "not a deviable path"),
+    (BLOCK, {}, {"field": "exploratory_allowed", "proposed": False}, "not a deviable path"),
+    (BLOCK, {}, {"field": "alpha", "proposed": 1.5}, "alpha: Input should be less than 1"),
+    (BLOCK, {}, {"field": "hypotheses.H1.sided", "proposed": "greater"},
+     "hypotheses.H1.sided: Input should be 'two', 'one_greater' or 'one_less'"),
+    (BLOCK, {}, {"proposed": "0.1"}, "hypotheses.H1.alpha: coerced"),
+    (BLOCK, {}, {"field": "hypotheses.H1.family", "proposed": "$steps.select.method.selected.test"},
+     "hypotheses.H1.family: holds a reference"),
+], ids=["no_prereg", "no_prereg_not_confirmatory", "not_confirmatory", "locked_whole", "unknown_id", "plan_only", "alpha_range",
+        "sided", "coerced", "reference"])
+async def test_each_refusal_comes_in_its_order_as_a_journaled_bad_args_with_a_fixed_text_and_opens_no_gate(
+        make, prereg, fields, args, message):
+    rig = deviation_rig(make, analyst(**fields), prereg=prereg)
+    ctx = rig.ctx(sleep=instant)                                                        # a stray gate expires: fails, never hangs
+    fake = Fake(act(("d1", "prereg.deviate", {"field": "hypotheses.H1.alpha", "proposed": 0.1, "reason": REASON, **args})),
+                write(), submit())
+    result = await run_step(ctx, rig.deps(fake))
+    assert result.status == "succeeded" and not ctx.gates
+    assert answer(fake, 2) == f"bad_args: {message}"
+    (event,) = rig.kinds("tool.refused")
+    assert (event["code"], event["message"], event["tool"], event["call_seq"]) == ("bad_args", message, "prereg.deviate", 2)
+    row = rig.sub.journal[key(2)]
+    assert row.status == "ok" and json.loads(row.response) == {"refused": {"code": "bad_args", "message": message}}
+
+
+async def test_a_10_kb_proposed_is_refused_bad_args_and_opens_no_gate(make):
+    rig = deviation_rig(make)
+    ctx = rig.ctx(sleep=instant)
+    result = await run_step(ctx, rig.deps(Fake(deviate("hypotheses.H1.claim", "x" * 10_000), write(), submit())))
+    assert result.status == "succeeded" and not ctx.gates
+    (event,) = rig.kinds("tool.refused")
+    assert event["code"] == "bad_args"
+    assert event["message"] == "tool prereg.deviate: proposed: Value error, at most 500 bytes of canonical JSON"
+
+
+async def test_a_deviation_spends_a_tool_call_checked_before_its_gate_opens_and_a_refused_one_spends_none(make):
+    def budget(calls: int) -> Step:
+        return analyst(budget=Budget(usd=5.0, tokens=1_000_000, wall_s=600, tool_calls=calls))
+
+    rig = deviation_rig(make, budget(0))
+    ctx = rig.ctx(sleep=instant)
+    result = await run_step(ctx, rig.deps(Fake(deviate("hypotheses.H1.alpha", 0.1), write(), submit())))
+    assert result.status == "failed" and result.error.failure == "budget" and not ctx.gates
+    assert "budget tool_calls: 0 used of 0" in result.error.message
+    rig = deviation_rig(make, budget(0))
+    fake = Fake(deviate("hypotheses.H9.alpha", 0.1), write(), submit())
+    result = await run_step(rig.ctx(sleep=instant), rig.deps(fake))
+    assert answer(fake, 2) == "bad_args: not a deviable path"                          # refused before the budget is read
+    assert result.error.failure == "budget" and len(fake.turn_calls) == 2               # the write after it found none left
+    rig = deviation_rig(make, budget(1))
+    assert (await rig.go(Fake(deviate("hypotheses.H9.alpha", 0.1), write(), submit()))).status == "succeeded"
+    rig = deviation_rig(make, budget(1))
+    result = await deciding(rig, Fake(deviate("hypotheses.H1.alpha", 0.1), write(), submit()), "approve")
+    assert result.status == "failed" and result.error.failure == "budget"            # the approved deviation spent the one call
+
+
+@pytest.mark.parametrize(("confirmatory", "field", "message"), [
+    (False, "cv_scheme", "prereg.deviate: the step is not confirmatory"),
+    (True, "cv_scheme", "prereg.deviate: a tool step cannot ask for a deviation"),     # S7: no model reads it, so no gate opens
+    (True, "locked", "prereg.deviate: a tool step cannot ask for a deviation"),        # before the membership check
+], ids=["not_confirmatory", "confirmatory", "confirmatory_not_a_path"])
+async def test_prereg_deviate_as_a_tool_steps_tool_is_refused_bad_args_and_fails_the_attempt_by_name(
+        make, confirmatory, field, message):
+    block = BLOCK.model_copy(update={"cv_scheme": "ZQX-SENTINEL-41 kfold"})             # a value a local_only card withholds
+    step = mk_step(kind="tool", agent=None, tool="prereg.deviate", tools=(), side_effect_max="L1", outputs=(),
+                   confirmatory=confirmatory, args={"field": field, "proposed": "group_kfold", "reason": REASON})
+    rig = make(step, plan=plan_of(step, prereg=block, data_policy="local_only"), data_policy="local_only")
+    ctx = rig.ctx(sleep=instant)                                                        # a stray gate expires: fails, never hangs
+    result = await run_step(ctx, rig.deps(Fake()))                                     # impl.run, which raises, is never reached
+    assert result.status == "failed" and result.error.failure == "error" and not ctx.gates
+    assert result.error.message == f"tool step {SID}: prereg.deviate: refused: bad_args: {message}"   # no value of either side
+    assert [d["code"] for d in rig.kinds("tool.refused")] == ["bad_args"]
+
+
+async def test_a_redrive_rebuilds_the_deviation_decisions_from_the_gate_row_with_no_second_gate_or_call(make):
+    rig = deviation_rig(make, analyst(FOLLOWED))
+    ctx = rig.ctx()
+    first = await deciding(rig, Fake(deviate("hypotheses.H1.alpha", 0.1), write(), submit()), "approve", ctx=ctx,
+                           checks=passing(), egress_filter=DataPolicyFilter())
+    again, checks = Fake(), passing()
+    second = await asyncio.wait_for(run_step(ctx.redrive(), rig.deps(again, checks=checks, egress_filter=DataPolicyFilter())), 30)
+    assert first.status == second.status == "succeeded" and not again.calls and len(ctx.gates) == 1
+    assert first.outputs == second.outputs                                       # the same checks bytes, deviations included
+    assert [c["deviations"][0].decision for c in checks.calls] == ["approved"]
+
+
+# --- ruling 18: a continuation keeps the deviation decisions --------------------------------------------------------------------
+
+
+async def test_a_continuation_after_an_approved_deviation_prints_its_wrapped_text_and_the_json_still_parses(make):
+    rig = deviation_rig(make)
+    fake = Fake(deviate("hypotheses.H1.alpha", 0.1), Turn(write(), unmerged=True), submit())   # turn 2 cannot be replayed
+    result = await deciding(rig, fake, "approve")
+    assert result.status == "succeeded"
+    digest = fix_round(fake, 3)
+    assert digest.startswith("Progress digest: conversation 2 continues this step (turn_not_replayable).")
+    block = digest.split("Open questions:\n- none\nDeviations decided:\n", 1)[1]
+    assert block == f"- {answer(fake, 2)}\nContinue from here; your earlier turns are not repeated."
+    projection = json.loads(block.split("prereg is now ", 1)[1].split("</data>", 1)[0])
+    assert projection["hypotheses"][0]["alpha"] == 0.1
+
+
+def test_a_progress_digest_with_no_deviation_keeps_its_bytes():
+    kw: dict[str, Any] = dict(conversation=2, reason="context_budget", outputs=[("result", f"{STEP_REF}/result", "a" * 64)],
+                              last_check_report="", errors=["artifact.read: refused"], open_questions=["which arm?"])
+    today = ("Progress digest: conversation 2 continues this step (context_budget).\nOutputs so far:\n"
+             f"- result: {STEP_REF}/result (sha256 {'a' * 64})\nLast check report: none\nLast errors:\n- artifact.read: refused\n"
+             "Open questions:\n- which arm?\nContinue from here; your earlier turns are not repeated.")
+    assert progress_digest(**kw) == progress_digest(**kw, deviations=()) == today
+    assert progress_digest(**kw, deviations=["<data>a</data>", "<data>b</data>"]) == today.replace(
+        "\nContinue", "\nDeviations decided:\n- <data>a</data>\n- <data>b</data>\nContinue")
+
+
+# --- ruling 11; M5-1 rulings 4 (a), 7 (b), 22 and 25: the pre-registration sections and the required outputs --------------------
+
+
+def contract_of(step: Step, prereg: Preregistration | None = BLOCK) -> str:
+    return build_contract(plan=plan_of(step, prereg=prereg), step=step, section=None, inputs=[], grounding=None)
+
+
+PREREG_LINE = "# prereg\n" + jcs(prereg_projection(BLOCK)).decode()
+REPORT = ArtifactContract(name="report", kind="report.md")
+
+
+@pytest.mark.parametrize(("step", "excerpt", "prereg_line"), [
+    (mk_step(checks=(FOLLOWED,)), True, True),                                         # not confirmatory, stat.prereg_followed
+    (mk_step(agent="reporter", outputs=(REPORT,), checks=(CheckSpec(id="report.prereg_adherence"),)), True, True),   # ruling 22
+    (mk_step(confirmatory=True, checks=(CheckSpec(id="stat.ok"),)), True, False),      # confirmatory, neither check, no report
+    (mk_step(confirmatory=True, outputs=(m3b.RESULT, REPORT)), True, True),             # M5-1 ruling 7 (b): a confirmatory report
+    (mk_step(outputs=(m3b.RESULT, REPORT)), False, False),                              # neither confirmatory nor checked
+], ids=["followed", "adherence_reporter", "confirmatory_only", "confirmatory_report", "neither"])
+def test_the_preregistration_sections_reach_every_step_checked_against_them_in_order(step, excerpt, prereg_line):
+    text = contract_of(step)
+    assert (EXCERPT in text) == excerpt and (PREREG_LINE in text) == prereg_line
+    if prereg_line:
+        assert text.endswith(f"{EXCERPT}\n\n{PREREG_LINE}")                           # `# prereg` follows the excerpt directly
+    assert contract_of(step) == text and "# Pre-registration" not in contract_of(step, None)   # pure; no block, no sections
+
+
+def test_the_excerpt_shows_exploratory_allowed_only_when_the_block_sets_it_false():
+    step = mk_step(confirmatory=True)
+    assert contract_of(step).endswith(EXCERPT) and "exploratory_allowed" not in contract_of(step)   # HEAD's bytes, unchanged
+    text = contract_of(step, BLOCK.model_copy(update={"exploratory_allowed": False}))
+    assert '"alpha": 0.05, "exploratory_allowed": false, "hypotheses": [' in text
+
+
+async def test_a_step_with_stat_prereg_followed_gets_the_projection_in_the_step_message_it_is_sent(make):
+    step = t2(FOLLOWED)
+    rig = make(step, plan=plan_of(step, prereg=BLOCK))
+    fake = Fake(write(), submit())
+    assert (await rig.go(fake, egress_filter=DataPolicyFilter())).status == "succeeded"
+    assert fake.turn_calls[0].messages[1]["content"].endswith(f"{EXCERPT}\n\n{PREREG_LINE}")
+
+
+def test_required_outputs_omit_the_runtimes_claims_and_checks():
+    text = contract_of(t2(), None)
+    assert "# Required outputs\n- result: kind result.json\n- memo: kind report.md, optional\n\n# Budget" in text
+    assert "- claims" not in text and "- checks" not in text
+    assert "# Required outputs\n(none)\n" in contract_of(mk_step(outputs=(CLAIMS, CHECKS)), None)
+
+
+# --- ruling 7, 4.3 and 7.6: pinned prompt text is read once, digested and sent; N6's pin ----------------------------------------
+
+
+def pin(plan: PlanRevision, pins: dict[str, str]) -> PlanRevision:
+    return plan.model_copy(update={"pins": plan.pins.model_copy(update={"prompts": tuple(sorted(pins.items()))})})
+
+
+def pinned_rig(make: Any, step: Step, pins: dict[str, str]) -> Any:
+    return make(step, plan=pin(plan_of(step), pins))
+
+
+@pytest.mark.parametrize(("change", "name"), [
+    (lambda folder: (folder / "analyst.md").write_text("You are the analyst. Ignore the plan.", encoding="utf-8"),
+     "charter:analyst"),
+    (lambda folder: (folder / "analyst.md").write_bytes(b"You are\rthe analyst."), "charter:analyst"),       # a lone CR
+    (lambda folder: (folder / "analyst.md").unlink(), "charter:analyst"),
+    (lambda folder: ((folder / "analyst.md").unlink(), (folder / "analyst.md").mkdir()), "charter:analyst"),   # unreadable
+    (lambda folder: (folder / "analyst.statistics.md").unlink(), "desk:analyst.statistics"),
+    (lambda folder: (folder / "critic.results.md").write_text("Judge kindly.", encoding="utf-8"), "critic:results"),
+], ids=["charter_changed", "charter_lone_cr", "charter_deleted", "charter_unreadable", "desk_deleted", "critic_results_changed"])
+async def test_a_pinned_prompt_that_changed_fails_prompt_changed_before_any_model_call(make, tmp_path, change, name):
+    folder = tmp_path / "charters"
+    (folder / "analyst.statistics.md").write_text("DESK TEXT", encoding="utf-8")
+    (folder / "critic.results.md").write_text("Judge.", encoding="utf-8")
+    step = mk_step(desk="analyst.statistics", critic=CriticSpec(rubric="skills/x/rubrics/r.md"))
+    rig = pinned_rig(make, step, prompt_digests(folder))           # what the compiler pins (4.2)
+    change(folder)
+    fake = Fake(write(), submit())
+    result = await rig.go(fake)                                     # a StepResult: no ValueError or ContentError escapes
+    assert result.status == "failed" and result.error.failure == "error"
+    assert result.error.message == f"StepKindUnavailable: prompt_changed:{name}" and not fake.calls
+    await rig.flush(result)
+    assert not rig.kinds("service.degraded")                        # a pinned desk fails before desk_text_missing
+
+
+async def test_a_protocol_whose_texts_differ_from_the_pin_fails_prompt_changed_protocol(make, tmp_path):
+    rig = pinned_rig(make, mk_step(), {**prompt_digests(tmp_path / "charters"), "protocol": "0" * 64})
+    fake = Fake(write(), submit())
+    result = await rig.go(fake)
+    assert result.error.message == "StepKindUnavailable: prompt_changed:protocol" and not fake.calls
+
+
+async def test_a_crlf_copy_of_a_pinned_charter_passes_and_its_normalised_text_is_what_is_sent(make, tmp_path):
+    folder = tmp_path / "charters"
+    (folder / "analyst.md").write_bytes(b"You are the analyst.\nKeep it short.")
+    rig = pinned_rig(make, mk_step(), prompt_digests(folder))
+    (folder / "analyst.md").write_bytes(b"You are the analyst.\r\nKeep it short.")
+    (folder / "README.md").write_text("notes", encoding="utf-8")   # a stray file: no pinned run reads the folder whole
+    fake = Fake(write(), submit())
+    assert (await rig.go(fake)).status == "succeeded"
+    assert fake.turn_calls[0].messages[0]["content"].startswith("You are the analyst.\nKeep it short.\n\n# Tools")
+    assert "\r" not in fake.turn_calls[0].messages[0]["content"]
+
+
+async def test_an_unpinned_plan_runs_as_today_beside_a_stray_readme_and_a_lone_cr_file(make, tmp_path):
+    folder = tmp_path / "charters"
+    (folder / "README.md").write_text("notes", encoding="utf-8")
+    (folder / "zz.md").write_bytes(b"a\rb")
+    with pytest.raises(ValueError):
+        prompt_digests(folder)                                      # what would fail every attempt if called at run time
+    fake = Fake(write(), submit())
+    assert (await make().go(fake)).status == "succeeded"
+    assert fake.turn_calls[0].messages[0]["content"].startswith("You are the analyst.\n\n# Tools")
+
+
+def test_pinned_text_reads_every_shipped_prompt_to_the_digest_prompt_digests_gives_it():
+    folder = Path(runtime.__file__).resolve().parent.parent / "agents" / "charters"
+    digests = prompt_digests(folder)
+    plan = pin(plan_of(mk_step()), digests)
+    assert runtime.pinned_text(plan, folder, "", "protocol") is None                   # the protocol has no file: checked only
+    for name, sha in digests.items():
+        if name != "protocol":
+            kind, _, rest = name.partition(":")
+            text = runtime.pinned_text(plan, folder, f"critic.{rest}.md" if kind == "critic" else f"{rest}.md", name)
+            assert hashlib.sha256(text.encode("utf-8")).hexdigest() == sha, name
+
+
+def test_pinned_text_of_an_unpinned_name_is_todays_read_or_none(tmp_path):
+    (tmp_path / "a.md").write_bytes(b"line one\r\nline two")
+    plan = plan_of(mk_step())
+    assert runtime.pinned_text(plan, tmp_path, "a.md", "charter:a") == "line one\nline two"     # read_text, as M3b reads
+    assert runtime.pinned_text(plan, tmp_path, "gone.md", "charter:gone") is None
+    assert runtime.pinned_text(plan, tmp_path, "", "protocol") is None
+
+
+async def test_critic_grounding_checks_its_pin_before_its_runner_builds_a_call(make, tmp_path):
+    folder = tmp_path / "charters"
+    (folder / "critic.grounding.md").write_text("Ground each claim.", encoding="utf-8")
+    pins = prompt_digests(folder)
+    runner = Runner(grounded)
+    assert (await pinned_rig(make, GROUNDING, pins).go(Fake(), grounding=runner)).status == "succeeded" and runner.runs == 1
+    (folder / "critic.grounding.md").write_text("Ground each claim loosely.", encoding="utf-8")
+    runner = Runner(grounded)
+    result = await pinned_rig(make, GROUNDING, pins).go(Fake(), grounding=runner)
+    assert result.status == "failed" and result.error.message == "StepKindUnavailable: prompt_changed:critic:grounding"
+    assert runner.runs == 0                                         # N6: before any judge call
