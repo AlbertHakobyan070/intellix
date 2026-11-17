@@ -66,7 +66,7 @@ steps:
     args:
       table: skills/cmp.extra/tables/other.csv
       inputs:
-        season: {length: $steps.diagnostics.diagnostics.season_length}
+        season: {length: $profile.n_rows}
     outputs: [{name: choice, kind: method_choice.json, schema: method_choice.v1}]
   - id: seasonal_fit
     kind: agent_task

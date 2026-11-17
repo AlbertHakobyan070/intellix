@@ -922,6 +922,30 @@
       "title": "NeedsAnswers",
       "type": "object"
     },
+    "NeedsChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "choices": {
+          "items": {
+            "$ref": "#/$defs/MethodChoice"
+          },
+          "minItems": 1,
+          "title": "Choices",
+          "type": "array"
+        },
+        "status": {
+          "const": "needs_choice",
+          "default": "needs_choice",
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "choices"
+      ],
+      "title": "NeedsChoice",
+      "type": "object"
+    },
     "Origin": {
       "additionalProperties": false,
       "properties": {
@@ -1938,7 +1962,8 @@
     "mapping": {
       "compiled": "#/$defs/Compiled",
       "invalid": "#/$defs/Invalid",
-      "needs_answers": "#/$defs/NeedsAnswers"
+      "needs_answers": "#/$defs/NeedsAnswers",
+      "needs_choice": "#/$defs/NeedsChoice"
     },
     "propertyName": "status"
   },
@@ -1948,6 +1973,9 @@
     },
     {
       "$ref": "#/$defs/NeedsAnswers"
+    },
+    {
+      "$ref": "#/$defs/NeedsChoice"
     },
     {
       "$ref": "#/$defs/Invalid"

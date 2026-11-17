@@ -163,6 +163,7 @@ from ds_agents.plan.ir import (
     Step,
     ToolGrant,
 )
+from ds_agents.plan.tables import resolved
 from ds_agents.policy.data_policy import (
     FILTER_V1,
     blind_cause,
@@ -2460,15 +2461,18 @@ class _Attempt:
     async def method_choice(self, data: Json) -> Json:
         """M5a 7.2 with S6: at T2 or T3, a tie record (`tie` true, `chosen` None) goes to `deps.method_select`, and its answer is
         the record written instead, once it equals the tie in every field the tie fixes, keeps `tie`, picks one of the
-        `options` and is decided by llm, owner or timeout_default; else `method_select_invalid` and nothing is written. At T1, or
-        with no selector, the record is written as it is."""
+        `options`, is decided by llm, owner or timeout_default and is `tables.resolved`'s record of the tie (M5a Revision 16,
+        M5-3 ruling 4); an `llm` record also names the attempt's latest call, which is not suspect (S2, 7.1's suspect rule).
+        Else `method_select_invalid` and nothing is written. At T1, or with no selector, the record is written as it is."""
         select = self.deps.method_select
         if (select is None or self.plan.tier not in ("T2", "T3") or not isinstance(data, dict) or data.get("tie") is not True
                 or data.get("chosen") is not None):
             return data
         tie = MethodChoice.model_validate(data)
         chosen = await select(tie, ctx=self.ctx, calls=self.calls)
-        if not _resolves(tie, chosen):
+        last = self.calls.last
+        if not _resolves(tie, chosen) or (chosen.decided_by == "llm" and (
+                last is None or last[0] in self.calls.suspect or chosen.rule_or_rationale != f"llm:method.select@{last[1]}")):
             raise StepKindUnavailable("method_select_invalid")
         return chosen.model_dump(mode="json")
 
@@ -2701,16 +2705,20 @@ def _media(kind: str) -> str:
 
 def _resolves(tie: MethodChoice, chosen: Any) -> bool:
     """S6: `chosen` is a valid `MethodChoice` equal to `tie` in `_TIE_FIELDS` (by `jcs`), with `tie` true, `chosen` one of the
-    options and `decided_by` llm, owner or timeout_default."""
+    options and `decided_by` llm, owner or timeout_default, and equal whole to `tables.resolved` of `tie` with its own
+    `chosen`, `decided_by` and rationale (M5a Revision 16, M5-3 ruling 4): only the tie key of `selected` moved, and the
+    rationale has its `decided_by`'s form. A `ValueError` of `resolved` is not equal; the rule lives in `tables.py` only."""
     if not isinstance(chosen, MethodChoice):
         return False
     try:
         record = MethodChoice.model_validate(chosen.model_dump(mode="json"))     # a model_copy skips the validators
         a, b = tie.model_dump(mode="json"), record.model_dump(mode="json")
         same = all(jcs(a[f]) == jcs(b[f]) for f in _TIE_FIELDS)
+        again = resolved(tie, chosen=chosen.chosen, decided_by=chosen.decided_by,  # type: ignore[arg-type]
+                         rationale=chosen.rule_or_rationale)
     except (ValueError, CanonicalizationError):
         return False
-    return (same and record == chosen and record.tie and record.chosen in record.options
+    return (same and record == chosen == again and record.tie and record.chosen in record.options
             and record.decided_by in ("llm", "owner", "timeout_default"))
 
 
