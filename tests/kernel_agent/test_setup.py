@@ -15,11 +15,12 @@ import sys
 import types
 from pathlib import Path
 
-import numpy
 import pytest
 
 from ds_agents.kernel_agent import setup as cell_source
 from ds_agents.kernel_agent.setup import setup_code
+
+numpy = pytest.importorskip("numpy")  # the `checks` extra; CI installs only `dev`
 
 RUN = "run_01JC000000000000000000000G"
 OUT_ROOT = f"/work/out/0123456789abcdef/{RUN}/analysis.fit/1"

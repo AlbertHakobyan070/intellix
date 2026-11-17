@@ -28,7 +28,6 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
-import dsa_kernel.profile as kprofile
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -50,6 +49,11 @@ from tests.conftest import TEST_CONFIG
 from tests.events.support import record
 from tests.policy import fake_pii
 from tests.tools.test_sandbox_tools import IMAGE_DIGEST, FakeSandboxd
+
+pytest.importorskip("numpy")  # dsa_kernel.profile needs the `checks` extra; CI installs only `dev`
+pytest.importorskip("pandas")
+pytest.importorskip("scipy")
+import dsa_kernel.profile as kprofile  # noqa: E402
 
 ROOT = Path(__file__).parents[2]
 GIB = 1 << 30

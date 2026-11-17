@@ -5,11 +5,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import dsa_kernel.design as design
-import pandas as pd
+import pytest
 
 from ds_agents.artifacts.publisher import decisive_nulls
 from ds_agents.plan.tables import evaluate_table, load_table
+
+pytest.importorskip("numpy")  # dsa_kernel.design needs the `checks` extra; CI installs only `dev`
+pytest.importorskip("scipy")
+pd = pytest.importorskip("pandas")
+import dsa_kernel.design as design  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 WIDE = {"value_columns": ["A", "B"], "paired": True, "declared_outcome_type": "continuous"}

@@ -26,6 +26,12 @@ def run(argv, capsys):
     return code, captured.out, captured.err
 
 
+def shows_passfile(dsn, text):
+    """Whether `text` names the DSN's passfile. CI's Postgres trusts its clients, so its DSN has no passfile to leak."""
+    passfile = conninfo_to_dict(dsn).get("passfile")
+    return passfile is not None and passfile in text
+
+
 # --- --version ----------------------------------------------------------------------------------------------------------
 
 
@@ -123,7 +129,7 @@ def test_migrate_lists_what_it_applied_then_has_nothing_to_apply(pg_template, pg
     assert code == 0 and err == ""
     assert out.splitlines() == [f"applied {m.version:04d}_{m.name}" for m in discover()]
     assert run(["db", "migrate"], capsys) == (0, "nothing to apply\n", "")
-    assert pg_empty_dsn not in out and conninfo_to_dict(pg_empty_dsn)["passfile"] not in out
+    assert pg_empty_dsn not in out and not shows_passfile(pg_empty_dsn, out)
 
 
 def test_migrate_reads_the_libpq_environment_when_there_is_no_url(pg_template, pg_empty_dsn, monkeypatch, capsys):
@@ -156,7 +162,7 @@ def test_migrate_exits_1_naming_the_version_on_a_checksum_mismatch(pg_template, 
         conn.execute("UPDATE core.schema_migrations SET sha256 = repeat('0', 64) WHERE version = 3")
     code, out, err = run(["db", "migrate"], capsys)
     assert code == 1 and out == "" and "0003_triggers" in err
-    assert pg_empty_dsn not in err and conninfo_to_dict(pg_empty_dsn)["passfile"] not in err
+    assert pg_empty_dsn not in err and not shows_passfile(pg_empty_dsn, err)
 
 
 def test_migrate_exits_1_with_the_sqlstate_when_a_file_fails(pg_empty_dsn, monkeypatch, capsys):
@@ -229,4 +235,4 @@ def test_a_server_error_that_is_no_migration_failure_exits_1_with_its_class_and_
     monkeypatch.setenv("DSA_DB_ADMIN_URL", pg_empty_dsn)
     code, out, err = run(["db", "migrate"], capsys)
     assert code == 1 and out == "" and err.endswith(": DivisionByZero (22012): division by zero\n")
-    assert f"database error on {describe(pg_empty_dsn)}: " in err and conninfo_to_dict(pg_empty_dsn)["passfile"] not in err
+    assert f"database error on {describe(pg_empty_dsn)}: " in err and not shows_passfile(pg_empty_dsn, err)
