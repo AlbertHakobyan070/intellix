@@ -8,13 +8,20 @@ Contract:
 - ``deviation_paths(p)`` maps each path ``stat.prereg_followed`` compares (and so a ``prereg.deviate`` may change) to its current
   value; ``overlay(p, refs)`` applies approved ``DeviationRef`` decisions to ``p`` and raises ``DeviationError`` (a message that
   never holds a proposed value) for any ref it cannot apply (Revision 13 ruling 2). Both exist once, here.
-- ``PLATFORM_CHECK_IDS`` is the id set of section 6.4's table (a pack can never declare one, M5-D24); ``CHECK_ERROR_CODES``
-  are the named ``error`` messages that pass FILTER_V2 under ``cloud_ok`` and ``redacted`` (section 7.7, Revision 7).
+- ``unlocked_paths(p)`` is the set of paths ``deviation_paths`` leaves out because their value still holds a whole ``$steps``
+  reference; ``drop_paths(projection, paths)`` is a new projection without those paths, which ``stat.prereg_followed`` removes
+  from both sides of its comparison (Revision 16, M5-2 ruling 19).
+- ``PLATFORM_CHECK_IDS`` is the id set of section 6.4's table (a pack can never declare one, M5-D24) and
+  ``PLATFORM_CHECK_DEFAULTS`` (read-only) its ``(on_fail_default, blocking_default)`` per id, which ``plan/catalogue.py``
+  registers (Revision 16, M5-2 ruling 5); ``CHECK_ERROR_CODES`` are the named ``error`` messages that pass FILTER_V2 under
+  ``cloud_ok`` and ``redacted`` (section 7.7, Revision 7).
 """
 from __future__ import annotations
 
+import copy
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError
@@ -37,15 +44,23 @@ from ds_agents.plan.ir import (
 )
 
 __all__ = [
-    "CHECK_ERROR_CODES", "PLATFORM_CHECK_IDS", "PREREG_PLAN_ONLY", "CheckOutcome", "CheckResult", "ChecksReport", "CriticFinding",
-    "CriticRef", "CriticVerdict", "DeviationError", "DeviationRef", "GroundingReport", "GroundingVerdict", "JudgeDimension",
-    "JudgeIdentity", "ResolvedSource", "StepClaim", "StepClaims", "deviation_paths", "overlay", "prereg_projection"]
+    "CHECK_ERROR_CODES", "PLATFORM_CHECK_DEFAULTS", "PLATFORM_CHECK_IDS", "PREREG_PLAN_ONLY", "CheckOutcome", "CheckResult",
+    "ChecksReport", "CriticFinding", "CriticRef", "CriticVerdict", "DeviationError", "DeviationRef", "GroundingReport",
+    "GroundingVerdict", "JudgeDimension", "JudgeIdentity", "ResolvedSource", "StepClaim", "StepClaims", "deviation_paths",
+    "drop_paths", "overlay", "prereg_projection", "unlocked_paths"]
 
 PLATFORM_CHECK_IDS: frozenset[str] = frozenset({
     "report.numbers_traced", "report.citations_resolve", "report.claims_cited", "report.sections_present",
     "report.limitations_present", "report.prereg_adherence", "report.why_not_present", "schema.json",
     "schema.method_choice_within_options", "schema.scheme_matches_choice", "stat.method_matches_choice",
     "stat.prereg_followed", "repro.seeded"})
+
+PLATFORM_CHECK_DEFAULTS: Mapping[str, tuple[OnFail, bool]] = MappingProxyType({   # section 6.4's last column
+    "report.numbers_traced": ("retry", True), "report.citations_resolve": ("retry", True), "report.claims_cited": ("retry", True),
+    "report.sections_present": ("retry", True), "report.limitations_present": ("retry", True),
+    "report.prereg_adherence": ("gate", True), "report.why_not_present": ("retry", True), "schema.json": ("retry", True),
+    "schema.method_choice_within_options": ("retry", True), "schema.scheme_matches_choice": ("gate", True),
+    "stat.method_matches_choice": ("retry", True), "stat.prereg_followed": ("gate", True), "repro.seeded": ("warn", False)})
 
 CHECK_ERROR_CODES: frozenset[str] = frozenset({
     "checks_kernel_unavailable", "checks_payload_too_large", "checks_output_invalid", "no_time_column", "unparseable_time",
@@ -89,9 +104,8 @@ def _holds_ref(value: Any) -> bool:
     return False
 
 
-def deviation_paths(p: Preregistration) -> dict[str, Json]:
-    """Every path ``stat.prereg_followed`` compares, with its current value (``p.model_dump(mode="json")``'s, as
-    ``state._flat`` holds it); a path whose value holds a whole ``$steps`` reference is not locked yet and is left out."""
+def _paths(p: Preregistration) -> dict[str, Json]:
+    """Every path of ``deviation_paths``' grammar with its current value, the ``$steps``-bound ones included."""
     d = p.model_dump(mode="json")
     paths: dict[str, Json] = {k: d[k] for k in prereg_projection(p) if k not in ("hypotheses", "locked")}
     if p.hypotheses:
@@ -99,7 +113,41 @@ def deviation_paths(p: Preregistration) -> dict[str, Json]:
     paths.update({f"locked.{k}": v for k, v in d["locked"].items()})
     for h in d["hypotheses"]:
         paths.update({f"hypotheses.{h['id']}.{f}": h[f] for f in _HYPOTHESIS_FIELDS})
-    return {k: v for k, v in paths.items() if not _holds_ref(v)}
+    return paths
+
+
+def deviation_paths(p: Preregistration) -> dict[str, Json]:
+    """Every path ``stat.prereg_followed`` compares, with its current value (``p.model_dump(mode="json")``'s, as
+    ``state._flat`` holds it); a path whose value holds a whole ``$steps`` reference is not locked yet and is left out."""
+    return {k: v for k, v in _paths(p).items() if not _holds_ref(v)}
+
+
+def unlocked_paths(p: Preregistration) -> frozenset[str]:
+    """The paths ``deviation_paths`` leaves out: those whose value holds, at any depth, a string that is a whole ``$steps``
+    reference (a skipped producer's fact is never locked, so its reference survives the lock; Revision 16, M5-2 ruling 19)."""
+    return frozenset(k for k, v in _paths(p).items() if _holds_ref(v))
+
+
+def drop_paths(projection: dict[str, Json], paths: Iterable[str]) -> dict[str, Json]:
+    """A new ``projection`` without each of ``paths`` (``deviation_paths``' grammar): a top-level key, ``locked.<k>``, or key
+    ``<f>`` of the hypothesis whose ``id`` is ``<id>`` for ``hypotheses.<id>.<f>``; an emptied ``locked`` stays ``{}``. A path the
+    projection does not hold (a cell-written member may lack it) removes nothing. Pure: the input is unchanged and shares nothing
+    with the result."""
+    out = copy.deepcopy(projection)
+    for path in paths:
+        if path.startswith("locked."):
+            locked = out.get("locked")
+            if isinstance(locked, dict):
+                locked.pop(path.removeprefix("locked."), None)
+        elif path.startswith("hypotheses."):
+            hid, key = path.removeprefix("hypotheses.").split(".", 1)
+            hypotheses = out.get("hypotheses")
+            for h in hypotheses if isinstance(hypotheses, list) else ():
+                if isinstance(h, dict) and h.get("id") == hid:
+                    h.pop(key, None)
+        else:
+            out.pop(path, None)
+    return out
 
 
 def _leaf(d: dict[str, Any], field: str) -> tuple[dict[str, Any], str]:

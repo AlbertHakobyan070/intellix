@@ -1,6 +1,6 @@
 ---
 id: math.derive_verify
-version: 1.4.0
+version: 1.4.1
 title: Derive and verify — a derivation is written by the analyst and judged by sympy and mpmath
 area: math
 status: stable
@@ -35,7 +35,7 @@ steps:
     tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
-      - {check: math.verdicts_consistent, on_fail: retry}
+      - {check: math.verdicts_consistent, on_fail: retry, args: {n_points: $params.n_points, claims: $params.claims}}
       - {check: critic, rubric: skills/math.verify/rubrics/derivation.v1.md, min_score: 0.7, blocking: true}
     budget: {usd: 0.20, tokens: 90000, wall_s: 240, tool_calls: 12, sandbox_cpu_s: 200}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
@@ -51,6 +51,7 @@ knowledge:
   argus: never
 goldens: [goldens/known_truth_all_kinds.yaml, goldens/trap_wrong_derivative.yaml, goldens/trap_antiderivative_constant.yaml, goldens/trap_domain_log.yaml, goldens/trap_unparseable.yaml, goldens/trap_removable_singularity.yaml, goldens/trap_wide_interval.yaml, goldens/trap_antiderivative_jump.yaml, goldens/trap_series_extra_terms.yaml, goldens/trap_inequality_no_domain.yaml, goldens/trap_bound_rounding.yaml, goldens/trap_diff_not_an_answer.yaml, goldens/trap_antiderivative_jump_no_domain.yaml, goldens/trap_parameter_domain.yaml, goldens/trap_never_raises.yaml, goldens/trap_closed_grammar.yaml, goldens/trap_ode_initial_condition_pi.yaml, goldens/trap_limit_series_param_domain.yaml, goldens/trap_ode_param_domain.yaml, goldens/trap_strict_inequality_tiny_gap.yaml, goldens/trap_huge_integer.yaml, goldens/trap_param_interior_pole.yaml, goldens/trap_exp_tower_domain.yaml, goldens/trap_huge_bound.yaml]
 changelog:
+  - {version: 1.4.1, date: 2026-11-17, note: "the acceptance entry of math.verdicts_consistent passes n_points and claims as args from the plan's params, and the math.verify registry binds them through args, so the check reads the values the plan gate froze (M5a Revision 16, M5-2 ruling 2 (b))"}
   - {version: 1.4.0, date: 2026-11-10, note: "closing fix (M4b Revision 16): a finite domain bound above 1e15 in magnitude is refused by name (domain_bound_too_large, unverifiable) instead of building a huge number; limitations state the 8-claim cap is enforced by the cell only and that the pack's verify module is not in the kernel image until M5-2k (draft, not in M4b's live set); stale 1.2.0 note corrected"}
   - {version: 1.3.0, date: 2026-11-10, note: "review fixes round 2 (M4b Revision 16): the antiderivative continuity check runs per parameter point (a parameter no longer hides a jump); exp, sinh and cosh of a constant above 1e4 are refused before they are sized, and an OverflowError inside sympy is unproved, never a crash; a parse_timeout row has its own check branch; the default var counts as a variable of an identity only when the claim uses it, and an inequality must name its variable in var (an unused var is unverifiable); a MemoryError in a tier is inconclusive (numeric_resource) or unproved, never a crash; a claim cap of 8 and underscore digit separators in a literal's exponent are bounded; analyst.maths charter"}
   - {version: 1.2.0, date: 2026-11-10, note: "review fixes (M4b Revision 16): parameter domains honoured for limit, series and ode constants in the numeric tier; inside the tolerance the exact sign decides a point for every inequality op (an exact tie refutes < and >); the parser bounds integer constants and exponents (refused, never a hang); the interior-pole guard runs per sampled parameter point; the host re-judge runs under a wall-clock limit; the verdict table in the docstring lists the timeout rows; underscore digit separators in an exponent are bounded; the realness of an antiderivative's claimed side is checked; numeric_timeout rows have their own check branch; at most 8 claims per cell and a cell budget that cuts the per-phase deadline; the default var counted only when the inequality used it (revised in 1.3.0: an inequality must name its var)"}

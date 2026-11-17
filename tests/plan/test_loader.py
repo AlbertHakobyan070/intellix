@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from ds_agents.checks.models import PLATFORM_CHECK_IDS
 from ds_agents.plan import content as content_module
 from ds_agents.plan.canonical import MAX_SAFE_INT, digest, jcs, round_computed
 from ds_agents.plan.catalogue import Catalogue, load_catalogue
@@ -2208,6 +2209,7 @@ PROVIDES_BLOCK = SKILL[SKILL.index("provides:\n") : SKILL.index("loads_for:")]
 COVERED = [
     "SKILL.md",
     "checks/checks.yaml",
+    "checks/demo.py",
     "rubrics/pick.v1.md",
     "tables/pick.csv",
     "tables/pick.golden.json",
@@ -2733,19 +2735,19 @@ CHECK_ERRORS = [
         id="a-null-blocking_default",
     ),
     pytest.param(
-        "demo.check_three:\n  entry: demo:check_three\n",
+        'demo.check_three:\n  entry: demo:check_three\n  citation: "test fixture (M5a 6.2)"\n',
         "demo.check_three: 5\n",
         [("L014", "demo.check_three: 5", 1, "must be a mapping")],
         id="an-entry-that-is-a-number",
     ),
     pytest.param(
-        "demo.check_three:\n  entry: demo:check_three\n",
+        'demo.check_three:\n  entry: demo:check_three\n  citation: "test fixture (M5a 6.2)"\n',
         "demo.check_three:\n",
         [("L014", "demo.check_three:", 1, "must be a mapping")],
         id="an-entry-with-no-value",
     ),
     pytest.param(
-        "demo.check_three:\n  entry: demo:check_three\n",
+        'demo.check_three:\n  entry: demo:check_three\n  citation: "test fixture (M5a 6.2)"\n',
         "demo.check_three: [entry]\n",
         [("L014", "demo.check_three:", 1, "must be a mapping")],
         id="an-entry-that-is-a-list",
@@ -3037,10 +3039,23 @@ def test_the_basic_content_root_loads_whole(tmp_path):
     assert catalogue.cookbooks["demo.pick_method"] == load_cookbook(root / GOOD_PATH, root=root)
     assert list(catalogue.packs) == [PACK] and catalogue.packs[PACK] == load_pack(root / PACK_DIR, root=root)
     assert catalogue.tables == {"pick.csv": load_table(root / PACK_DIR / "tables" / "pick.csv", root=root, pack=PACK)}
-    assert sorted(catalogue.checks) == ["demo.check_one", "demo.check_three", "demo.check_two"]
+    pack_entries = {k: v for k, v in catalogue.checks.items() if v.pack != "platform"}
+    assert sorted(pack_entries) == ["demo.check_one", "demo.check_three", "demo.check_two"]
     assert catalogue.checks["demo.check_one"] == CheckInfo(
         id="demo.check_one", pack=PACK, on_fail_default="gate", blocking_default=True
     )
+    defaults = {  # M5a 6.4's on_fail_default and blocking_default of each platform check
+        "report.numbers_traced": ("retry", True), "report.citations_resolve": ("retry", True),
+        "report.claims_cited": ("retry", True), "report.sections_present": ("retry", True),
+        "report.limitations_present": ("retry", True), "report.prereg_adherence": ("gate", True),
+        "report.why_not_present": ("retry", True), "schema.json": ("retry", True),
+        "schema.method_choice_within_options": ("retry", True), "schema.scheme_matches_choice": ("gate", True),
+        "stat.method_matches_choice": ("retry", True), "stat.prereg_followed": ("gate", True), "repro.seeded": ("warn", False),
+    }
+    assert set(defaults) == PLATFORM_CHECK_IDS and {k: v for k, v in catalogue.checks.items() if v.pack == "platform"} == {
+        i: CheckInfo(id=i, pack="platform", on_fail_default=on_fail, blocking_default=blocking)
+        for i, (on_fail, blocking) in defaults.items()
+    }
     assert catalogue.schema_ids == frozenset({"tabular.v1", "method_choice.v1", "pick_result.v1"})
     assert catalogue.issues == ()
     assert load_catalogue(root) == catalogue  # reading is repeatable
@@ -3087,7 +3102,8 @@ def test_a_cookbook_with_issues_is_left_out_and_its_issues_are_kept(tmp_path):
 )
 def test_a_pack_with_any_issue_is_left_out_whole(tmp_path, name, text, code):
     catalogue = load_catalogue(make_content(tmp_path, {f"{PACK_DIR}/{name}": text}))
-    assert (catalogue.packs, catalogue.tables, catalogue.checks) == ({}, {}, {})
+    pack_entries = {k: v for k, v in catalogue.checks.items() if v.pack != "platform"}
+    assert (catalogue.packs, catalogue.tables, pack_entries) == ({}, {}, {})
     assert catalogue.schema_ids == frozenset({"tabular.v1", "method_choice.v1"})  # the pack's own schema id is gone too
     assert [i.code for i in catalogue.issues] == [code] and catalogue.issues[0].path == f"{PACK_DIR}/{name}"
     assert list(catalogue.cookbooks) == ["demo.pick_method"]  # a cookbook is not checked against packs
@@ -3095,7 +3111,8 @@ def test_a_pack_with_any_issue_is_left_out_whole(tmp_path, name, text, code):
 
 def test_two_packs_with_a_table_of_the_same_basename_are_both_out_l013(tmp_path):
     catalogue = load_catalogue(make_content(tmp_path, second_pack("demo.other")))
-    assert (catalogue.packs, catalogue.tables, catalogue.checks) == ({}, {}, {})
+    pack_entries = {k: v for k, v in catalogue.checks.items() if v.pack != "platform"}
+    assert (catalogue.packs, catalogue.tables, pack_entries) == ({}, {}, {})
     assert [(i.code, i.path, i.message) for i in catalogue.issues] == [
         ("L013", "skills/demo.other/tables/pick.csv", "table pick.csv is also in pack demo.picking"),
         ("L013", f"{PACK_DIR}/tables/pick.csv", "table pick.csv is also in pack demo.other"),
@@ -3117,7 +3134,8 @@ def test_two_packs_that_differ_in_their_table_names_are_both_kept(tmp_path):
     assert catalogue.issues == () and list(catalogue.packs) == ["demo.other", PACK]
     assert sorted(catalogue.tables) == ["other.csv", "pick.csv"] and catalogue.tables["other.csv"].pack == "demo.other"
     assert catalogue.tables["other.csv"].path == "skills/demo.other/tables/other.csv"
-    assert sorted(catalogue.checks) == [
+    pack_entries = {k: v for k, v in catalogue.checks.items() if v.pack != "platform"}
+    assert sorted(pack_entries) == [
         "demo.check_one",
         "demo.check_three",
         "demo.check_two",
@@ -3125,19 +3143,32 @@ def test_two_packs_that_differ_in_their_table_names_are_both_kept(tmp_path):
         "other.check_three",
         "other.check_two",
     ]
-    assert {check.pack for check in catalogue.checks.values()} == {PACK, "demo.other"}
+    assert {check.pack for check in pack_entries.values()} == {PACK, "demo.other"}
 
 
 def test_a_check_id_defined_in_two_packs_puts_both_packs_out_l014(tmp_path):
     changes = second_pack("demo.other", table="other.csv", checks=CHECKS.replace("demo.check_two", "demo.second_two"))
     catalogue = load_catalogue(make_content(tmp_path, changes))
-    assert (catalogue.packs, catalogue.tables, catalogue.checks) == ({}, {}, {})
+    pack_entries = {k: v for k, v in catalogue.checks.items() if v.pack != "platform"}
+    assert (catalogue.packs, catalogue.tables, pack_entries) == ({}, {}, {})
     assert [(i.code, i.path, i.message) for i in catalogue.issues] == [
         ("L014", "skills/demo.other/checks/checks.yaml", "check demo.check_one is also defined in pack demo.picking"),
         ("L014", "skills/demo.other/checks/checks.yaml", "check demo.check_three is also defined in pack demo.picking"),
         ("L014", f"{PACK_DIR}/checks/checks.yaml", "check demo.check_one is also defined in pack demo.other"),
         ("L014", f"{PACK_DIR}/checks/checks.yaml", "check demo.check_three is also defined in pack demo.other"),
     ]
+
+
+def test_a_pack_that_declares_a_platform_check_id_is_left_out_l014_and_the_platform_entry_stays(tmp_path):
+    text = CHECKS + 'report.numbers_traced:\n  entry: demo:check_one\n  citation: "a fixture citation"\n'
+    catalogue = load_catalogue(make_content(tmp_path, {f"{PACK_DIR}/checks/checks.yaml": text}))
+    assert (catalogue.packs, catalogue.tables) == ({}, {}) and "pick_result.v1" not in catalogue.schema_ids
+    message = "check report.numbers_traced is a platform check (M5a 6.4); a pack cannot define it"
+    assert [(i.code, i.path, i.message) for i in catalogue.issues] == [("L014", f"{PACK_DIR}/checks/checks.yaml", message)]
+    assert catalogue.checks["report.numbers_traced"] == CheckInfo(
+        id="report.numbers_traced", pack="platform", on_fail_default="retry", blocking_default=True
+    )
+    assert {check.pack for check in catalogue.checks.values()} == {"platform"} and set(catalogue.checks) == PLATFORM_CHECK_IDS
 
 
 def test_a_pack_that_shares_nothing_survives_a_neighbours_trouble(tmp_path):

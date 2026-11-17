@@ -4,9 +4,12 @@ demo.check_one:
   binds: {x: "$artifact.analysis.x"}
   on_fail_default: gate
   blocking_default: true
+  citation: "test fixture (M5a 6.2)"
 demo.check_two:
   entry: demo:check_two
   on_fail_default: warn
   blocking_default: false
+  citation: "test fixture (M5a 6.2)"
 demo.check_three:
   entry: demo:check_three
+  citation: "test fixture (M5a 6.2)"

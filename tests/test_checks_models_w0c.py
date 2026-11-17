@@ -1,9 +1,12 @@
 """W0c (docs/contracts/M5a.md sections 2, 5, 6.1, 6.4, 7.7, 11): the shared pure models in `checks/models.py`, the profile
 table in `policy.v1.json`, and the defaulted IR additions. M5-2 owns `tests/checks/**` and extends these; this file is W0c's."""
+import copy
 import json
+import os
 import subprocess
 import sys
 from importlib.resources import files
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -206,6 +209,93 @@ def test_the_module_is_pure_it_imports_no_engine_policy_or_llm_code():
             "(['ds_agents', 'engine'], ['ds_agents', 'policy'], ['ds_agents', 'llm'], ['ds_agents', 'engines'])]; print(bad)")
     out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
+
+
+# --- the platform defaults, unlocked_paths and drop_paths (Revision 16, M5-2 rulings 5 and 19) ----------------------
+
+
+def test_the_platform_check_defaults_are_section_6_4s_for_each_platform_id_and_read_only():
+    assert set(m.PLATFORM_CHECK_DEFAULTS) == m.PLATFORM_CHECK_IDS
+    assert dict(m.PLATFORM_CHECK_DEFAULTS) == {
+        "report.numbers_traced": ("retry", True), "report.citations_resolve": ("retry", True),
+        "report.claims_cited": ("retry", True), "report.sections_present": ("retry", True),
+        "report.limitations_present": ("retry", True), "report.prereg_adherence": ("gate", True),
+        "report.why_not_present": ("retry", True), "schema.json": ("retry", True),
+        "schema.method_choice_within_options": ("retry", True), "schema.scheme_matches_choice": ("gate", True),
+        "stat.method_matches_choice": ("retry", True), "stat.prereg_followed": ("gate", True), "repro.seeded": ("warn", False)}
+    with pytest.raises(TypeError):
+        m.PLATFORM_CHECK_DEFAULTS["repro.seeded"] = ("retry", True)      # type: ignore[index]
+
+
+def projection_paths(p: Preregistration) -> set[str]:
+    """Every path of the projection in deviation_paths' grammar: a top-level key, locked.<k>, hypotheses.<id>.<f>."""
+    out: set[str] = set()
+    for key, value in m.prereg_projection(p).items():
+        if key == "locked":
+            out |= {f"locked.{k}" for k in value}
+        elif key == "hypotheses":
+            out |= {f"hypotheses.{h['id']}.{f}" for h in value for f in h if f != "id"}
+        else:
+            out.add(key)
+    return out
+
+
+ML_BLOCK = prereg(cv_scheme="$steps.split.spec.scheme", baselines=("majority", "$steps.a.b"),
+                  holdout_fingerprint="$steps.s.fp",
+                  locked={"horizon": 14, "backtest": {"folds": ["$steps.ts.plan.folds"]}, "k": [[{"x": "$steps.a.b"}]]})
+BLOCKS = [ab_block(), ab_block(family="$steps.select.method.test"), prereg(), ML_BLOCK,
+          prereg(primary_metric="see $steps.a.b", guardrails=("latency",), locked={"a.b": "$steps.a.b"}),
+          prereg(hypotheses=(Hypothesis(id="H1", claim="c", family="$steps.s.m.test"),
+                             Hypothesis(id="H2", claim="d", family="g")))]
+
+
+@pytest.mark.parametrize("p", BLOCKS)
+def test_unlocked_paths_with_deviation_paths_minus_alpha_are_the_projections_whole_path_set(p):
+    unlocked = m.unlocked_paths(p)
+    assert isinstance(unlocked, frozenset) and not unlocked & set(m.deviation_paths(p))
+    assert unlocked | (set(m.deviation_paths(p)) - {"alpha"}) == projection_paths(p)
+
+
+def test_a_whole_steps_reference_at_any_depth_makes_its_path_unlocked():
+    assert m.unlocked_paths(prereg(cv_scheme="$steps.select.cv.scheme", baselines=("majority",))) == {"cv_scheme"}
+    assert m.unlocked_paths(ML_BLOCK) == {"cv_scheme", "baselines", "holdout_fingerprint", "locked.backtest", "locked.k"}
+    assert m.unlocked_paths(BLOCKS[4]) == {"locked.a.b"} and m.unlocked_paths(BLOCKS[5]) == {"hypotheses.H1.family"}
+    assert m.unlocked_paths(ab_block()) == frozenset()
+
+
+def test_drop_paths_removes_a_top_level_key_a_locked_key_and_a_hypothesis_field_and_leaves_its_input_unchanged():
+    projection = m.prereg_projection(ab_block(cv_scheme="kfold"))
+    before = copy.deepcopy(projection)
+    out = m.drop_paths(projection, ("cv_scheme", "locked.null_value", "hypotheses.H1.family"))
+    assert out == {"primary_metric": "conversion_rate", "locked": {"mde_baseline_rate": 0.1}, "multiplicity": "holm",
+                   "stop_rule": "fixed_horizon",
+                   "hypotheses": [{"id": "H1", "claim": "arms differ", "sided": "two", "alpha": 0.05}]}
+    assert projection == before and out is not projection
+    out["hypotheses"][0]["claim"], out["locked"]["new"] = "changed", 1          # the result shares nothing with its input
+    assert projection == before
+    emptied = prereg(locked={"k": "$steps.a.b"})
+    dropped = m.drop_paths(m.prereg_projection(emptied), m.unlocked_paths(emptied))
+    assert dropped == {"primary_metric": "conversion_rate", "locked": {}}       # an emptied locked stays {}
+    assert m.drop_paths(projection, ("hypotheses.H9.family", "locked.nope", "nope")) == before     # nothing there to remove
+    assert m.drop_paths(projection, iter(["cv_scheme"])) == {k: v for k, v in before.items() if k != "cv_scheme"}
+
+
+# --- the generated schemas (Revision 16, M5-2 ruling 5) ----------------------------------------
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_MODELS = {"check_result": m.CheckResult, "checks_report": m.ChecksReport, "step_claims": m.StepClaims}
+
+
+@pytest.mark.parametrize("name", SCHEMA_MODELS)
+def test_the_three_schema_files_are_their_models_generated_text(name):
+    path = ROOT / "contracts" / "schemas" / f"{name}.v1.json"
+    schema = SCHEMA_MODELS[name].model_json_schema()
+    expected = (json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("ascii")
+    if os.environ.get("DSA_WRITE_SCHEMAS") == "1":
+        path.write_bytes(expected)
+    assert path.is_file(), f"{path} is missing; run with DSA_WRITE_SCHEMAS=1"
+    # git on Windows may check text files out with CRLF (core.autocrlf); the committed file has LF line ends
+    assert path.read_bytes().replace(b"\r\n", b"\n") == expected
 
 
 # --- the shared models ----------------------------------------

@@ -3,9 +3,12 @@ cmp.ok:
   entry: cmp:ok
   on_fail_default: gate
   blocking_default: true
+  citation: "test fixture (M5a 6.2)"
 cmp.soft:
   entry: cmp:soft
   on_fail_default: warn
   blocking_default: false
+  citation: "test fixture (M5a 6.2)"
 cmp.plain:
   entry: cmp:plain
+  citation: "test fixture (M5a 6.2)"

@@ -7,7 +7,7 @@ leak.temporal_split:
     embargo: "$args.embargo"                           # the forecast horizon / label look-ahead; null = none
   on_fail_default: abort
   blocking_default: true
-  skip_when: "$artifact.split_spec.time_column is null"
+  skip_when: "args.time_column is null and artifact.profile.time_index.present == false"
   citation: "Bergmeir & Benitez 2012; Lopez de Prado 2018 ch. 7"
 leak.split_disjoint:
   entry: no_temporal_leakage:check_split_disjoint
@@ -26,5 +26,5 @@ leak.feature_after_label:
     tolerance: "$args.tolerance"
   on_fail_default: gate
   blocking_default: true
-  skip_when: "$args.label_time_column is null"
+  skip_when: "args.label_time_column is null"
   citation: "Kapoor & Narayanan 2023"
