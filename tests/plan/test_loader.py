@@ -1093,6 +1093,12 @@ SHAPE_ERRORS = [
         id="tables.evaluate-needs-a-pack-table-path",
     ),
     pytest.param(
+        "      table: skills/demo.picking/tables/pick.csv\n",
+        "      table: skills/demo.picking/tables/" + "p" * 147 + ".csv\n",          # a 151-character file name
+        [("L004", "id: pick\n", 1, "args.table")],
+        id="tables.evaluate-table-name-at-most-150-characters",
+    ),
+    pytest.param(
         "      inputs:\n        profile: {n_rows: $profile.n_rows}\n        task: {mode: $params.mode}\n",
         "      inputs: $params.mode\n",
         [("L004", "id: pick\n", 1, "args.inputs")],

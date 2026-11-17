@@ -85,7 +85,7 @@ def _expected(what: str) -> WrapValidator:
 PARAM_TYPE = (r"^(string|int|float|bool|enum|column_ref|column_list|table_ref|date|duration|json"
               r"|list\[(string|int|float|bool|date|duration|column_ref|json)\])$")
 RUBRIC_PATH = r"^skills/[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*/rubrics/[A-Za-z0-9_][A-Za-z0-9_.-]*\.md$"
-TABLE_PATH = r"^skills/([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)/tables/([A-Za-z0-9_][A-Za-z0-9_.-]*\.csv)$"
+TABLE_PATH = r"^skills/([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)/tables/([A-Za-z0-9_][A-Za-z0-9_.-]{0,145}\.csv)$"  # name <= 150 (B3)
 SOURCE = r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$"                      # "<step>.<output>"
 FREE_SOURCE = r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$"                  # a free step's "<plan step id>.<output>" (section 4.4)
 FREE_DEPENDENCY = r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$"              # a free step's plan step id

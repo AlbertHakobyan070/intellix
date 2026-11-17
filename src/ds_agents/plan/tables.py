@@ -13,7 +13,11 @@ Contract:
   every `evaluate_table`, which is cheap for tables of this size. Cells are never evaluated as code.
 - `evaluate_table` returns the reference's record: `{table, digest, rule_id, selected, alternatives, rule_or_rationale, why_not,
   source, tie, options, missing_inputs}` with `rule_or_rationale = table:<key>@<digest[:12]>#<rule_id>`.
-- `run_goldens` returns the failure messages of a `<table>.golden.json` as the reference words them; `()` means all pass.
+- `run_goldens` returns the failure messages of a `<table>.golden.json` as the reference words them; `()` means all pass. M5-3
+  adds the key `expect.default_option`: `options[0]` on a tie, else None, compared as it is (M5a Revision 16, M5-3 ruling 18).
+- M5a 9.1 (M5-3; Revision 16 rulings 4 and 18): `resolved` builds every resolved `MethodChoice` (a tie record, an option and
+  a rationale of its `decided_by`'s form; only the one `selected` key valued `tie` moves, to the option), and
+  `next_alternative` gives the replanner the selected row's own `out.fallback`, never a more general row.
 
 `load_table` reads one file; everything else is pure."""
 from __future__ import annotations
@@ -25,13 +29,14 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .content import ContentError, ContentIssue, new_issue, normalise_text, sha256_hex
 from .cookbooks import TABLE_PATH, refuse_links, relative_path
-from .ir import Frozen, Json
+from .ir import GATE_ID, Frozen, Json, MethodChoice
 
-__all__ = ["Cell", "DecisionTable", "TableError", "evaluate_table", "load_table", "parse_cell", "parse_table", "run_goldens"]
+__all__ = ["Cell", "DecisionTable", "TableError", "evaluate_table", "load_table", "next_alternative", "parse_cell", "parse_table",
+           "resolved", "run_goldens"]
 
 WILDCARD = "*"
 RESERVED = ("rule_id", "why_not", "source", "notes")
@@ -46,6 +51,11 @@ RE_RULE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 RE_SET = re.compile(r"^(!?)\{(.*)\}$", re.DOTALL)
 RE_RANGE = re.compile(rf"^([\[(])\s*({_NUM})\s*,\s*({_NUM})\s*([\])])$")
 RE_CMP = re.compile(rf"^(<=|>=|!=|<|>)\s*({_NUM}|{_IDENT})$")
+_RATIONALE = {                          # M5a 9.3's own forms (Revision 16, M5-3 ruling 4): a call_key, or a gate id
+    "llm": re.compile(r"llm:method\.select@[0-9a-f]{64}"),
+    "owner": re.compile(f"owner:{GATE_ID[1:-1]}"),
+    "timeout_default": re.compile(f"timeout_default:{GATE_ID[1:-1]}"),
+}
 
 
 class TableError(ValueError):
@@ -344,9 +354,43 @@ def evaluate_table(table: DecisionTable, inputs: Mapping[str, Json]) -> dict[str
     }
 
 
+# --- method choices (M5a 9.1, M5-3) ---------------------------------------------------------------------------------------------
+
+
+def resolved(record: MethodChoice, *, chosen: str, decided_by: Literal["llm", "owner", "timeout_default"],
+             rationale: str) -> MethodChoice:
+    """`record`, a tie, resolved to `chosen` (M5a 9.1; Revision 16, M5-3 ruling 4). `ValueError`, whose message holds no value,
+    unless `rationale` fullmatches the form of `decided_by` (`llm:method.select@<call_key>`, `owner:<gate id>` or
+    `timeout_default:<gate id>`), `record.tie` holds, `chosen` is one of `record.options` and exactly one key of
+    `record.selected` holds `tie`. The result, validated, differs from `record` only in `chosen`, `decided_by`,
+    `rule_or_rationale` and that key, which holds `chosen`: every `$steps.<s>.<output>.selected.<k>` reference then reads the
+    chosen method. It never takes `selected` from the chosen option's row, which this data did not match."""
+    form = _RATIONALE.get(decided_by)
+    if form is None or not isinstance(rationale, str) or form.fullmatch(rationale) is None:
+        raise ValueError("resolved: the rationale does not have the form of its decided_by")
+    if not record.tie or chosen not in record.options:
+        raise ValueError("resolved: the record is no tie, or the choice is not one of its options")
+    keys = [key for key, value in record.selected.items() if value == "tie"]
+    if len(keys) != 1:
+        raise ValueError(f"resolved: {len(keys)} keys of selected hold tie, not one")
+    return MethodChoice.model_validate({**record.model_dump(mode="json"), "selected": {**record.selected, keys[0]: chosen},
+                                        "chosen": chosen, "decided_by": decided_by, "rule_or_rationale": rationale})
+
+
+def next_alternative(record: MethodChoice) -> dict[str, str] | None:
+    """For the replanner (M5a 9.1, Revision 3; Revision 16, M5-3 ruling 18): the selected row's own `out.fallback` as `test`,
+    with `rule_id` kept so `schema.method_choice_within_options` still finds the row; None when the row has no fallback, or
+    `*` or `none` (`replan_failed`). Never a more general row, whose test the selected row's own `why_not` may reject."""
+    fallback = record.selected.get("fallback")
+    if fallback is None or fallback in (WILDCARD, "none"):
+        return None
+    return {**record.selected, "rule_id": record.rule_id, "test": fallback}
+
+
 def run_goldens(table: DecisionTable, golden: Json) -> tuple[str, ...]:
     """Run a parsed `<table>.golden.json`: `{"table": "<file>", "cases": [{"name", "given", "expect": {"rule_id": ...,
-    "out.<name>": ..., "tie": ..., "options": [...], "missing_inputs": [...]}}]}`. Returns the failures; `()` means all pass."""
+    "out.<name>": ..., "tie": ..., "options": [...], "missing_inputs": [...], "default_option": ...}}]}`. Returns the failures;
+    `()` means all pass. `default_option` is `options[0]` on a tie, else None, compared unsorted (M5-3 ruling 18)."""
     failures: list[str] = []
     if golden.get("table") != table.key:
         failures.append(f"golden file names table {golden.get('table')!r}, not {table.key!r}")
@@ -367,6 +411,8 @@ def run_goldens(table: DecisionTable, golden: Json) -> tuple[str, ...]:
             elif key == "missing_inputs":
                 actual = sorted(result["missing_inputs"])
                 expected = sorted(expected)
+            elif key == "default_option":   # the table's documented default, first in out.options (M5a 9.3)
+                actual = next(iter(result["options"]), None) if result["tie"] else None
             elif key.startswith(OUT_PREFIX):
                 actual = result["selected"].get(key[len(OUT_PREFIX):])
             else:

@@ -333,9 +333,10 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
     if not any(o.deliverable for s in steps for o in s.outputs):
         add("V014", None, "the plan has no deliverable output")
 
-    # V015 / V016 engines
+    # V015 / V016 engines; at T2 and T3 the runtime calls method.select on a tables.evaluate tie (M5a Revision 16, M5-3 ruling 17)
     for step in steps:
-        for role in step_roles(step, context):
+        selects = plan.tier in ("T2", "T3") and step.tool == "tables.evaluate"
+        for role in sorted({*step_roles(step, context), *(("method.select",) if selects else ())}):
             binding = engines.roles.get(role)
             if plan.data_policy == "local_only":
                 if binding is None:
