@@ -8,7 +8,8 @@ and tie rewrite, 7.3's acceptance and 7.4's artifacts, with Revision 13's ruling
 1's `AttemptCalls` cases: it replaces `run_checks` and wraps `tool_step`, so a test reaches an attempt's `calls` directly.
 Commit 3, deviations, pins and prompt sections: 7.5's `prereg.deviate` on Revision 13 ruling 2's `overlay` and `deviation_paths`,
 rulings 7, 11 and 18, N6's pin check, N7's deviation half and S7, and Revision 12's M5-1 rulings 4, 7 (b), 22 and 25. The
-injection and sentinel cases are in test_runtime_m5_injection.py.
+injection and sentinel cases are in test_runtime_m5_injection.py. The follow-up commit (Revision 16): M5-2 ruling 11's `max_bytes`
+and `RefTooLarge`, ruling 15's `tool_results` and M5-2's S7 (an evidence bundle counts only from a trusted producer).
 Hermetic: M3b's rig (`FakeStepContext` over `FakeSubstrate`, a scripted `acomplete`, a recording ledger) and the real
 `DataPolicyFilter` (FILTER_V2) where a ruling names it. No network, no Docker, no database.
 """
@@ -55,7 +56,7 @@ from ds_agents.engine.runtime import (
     progress_digest,
     run_step,
 )
-from ds_agents.engine.state import gate_id
+from ds_agents.engine.state import LOCK_REASON, gate_id
 from ds_agents.engine.substrate import RecordedCallError
 from ds_agents.engines.schema import EngineSpec, EnginesSnapshot, ResolvedBinding
 from ds_agents.events.models import EVENT_MODELS, AttemptError, OutputEntry
@@ -67,6 +68,7 @@ from ds_agents.plan.ir import (
     CheckSpec,
     CriticSpec,
     GateDecision,
+    GateSpec,
     Hypothesis,
     InputBinding,
     MethodChoice,
@@ -95,6 +97,7 @@ from tests.engine.test_runtime import (
     Passthrough,
     Turn,
     act,
+    approved_l3,
     ident,
     mk_step,
     plan_of,
@@ -108,6 +111,7 @@ from tests.events.support import record
 
 make = m3b.make                       # the M3b suite's rig-builder fixture, visible to this module's tests
 install = m4b.install                 # the M4b suite's fake sandbox.exec, for collects
+writers = m3b.writers                 # the M3b suite's registered L3 effects (M4b-D13), for the external-write path
 
 
 # --- the world ---------------------------------------------------------------------------------------------------------------
@@ -919,8 +923,10 @@ class Checks:
     def known(self, check_id: str) -> bool:
         return check_id in self.reports
 
-    async def run(self, spec: CheckSpec, *, ctx: Any, outputs: Any, claims: Any, calls: Any, deviations: Any) -> Any:
-        self.calls.append({"id": spec.id, "outputs": outputs, "claims": claims, "deviations": deviations})
+    async def run(self, spec: CheckSpec, *, ctx: Any, outputs: Any, claims: Any, calls: Any, deviations: Any,
+                  tool_results: Any) -> Any:
+        self.calls.append({"id": spec.id, "outputs": outputs, "claims": claims, "deviations": deviations,
+                           "tool_results": tool_results})
         queue = self.reports[spec.id]
         item = queue.pop(0) if len(queue) > 1 else queue[0]
         return await item(calls) if callable(item) else item
@@ -2073,3 +2079,263 @@ async def test_critic_grounding_checks_its_pin_before_its_runner_builds_a_call(m
     result = await pinned_rig(make, GROUNDING, pins).go(Fake(), grounding=runner)
     assert result.status == "failed" and result.error.message == "StepKindUnavailable: prompt_changed:critic:grounding"
     assert runner.runs == 0                                         # N6: before any judge call
+
+
+# --- the follow-up commit (M5a Revision 16): M5-2 rulings 11 and 15, M5-2's S7 -------------------------------------------------
+
+
+async def test_resolve_refs_with_max_bytes_raises_ref_too_large_before_it_decodes_a_longer_blob(make):
+    big = b"x" * (runtime.PROFILE_MAX_BYTES + 1)                       # not JSON: decoding it first raises a JSON error
+    small = b'{"n": 5}'
+    run_small = RunInput(name="data", kind="result.json", sha256=sha_of(small), alias=f"art://{PROJECT}/{RUN}/_run/data")
+    step = mk_step(inputs=(InputBinding(name="p", source="demo.profile.profile"), InputBinding(name="d", source="run.data")))
+    plan = plan_of(step, m3b.PRODUCER, inputs=(run_small,), prereg=Preregistration(primary_metric="auc", alpha=0.05))
+    producer = m3b.profile_attempt(sha_of(big))
+    rig = make(step, plan=plan, attempts=(producer,))
+    for blob in (big, small):
+        await rig.blobs.put_bytes(blob)
+    ctx = rig.ctx()
+    bound = runtime.resolve_inputs(ctx)
+
+    async def resolved(value: Any, max_bytes: int | None) -> Any:
+        return await runtime.resolve_refs(value, ctx=ctx, inputs=bound, max_bytes=max_bytes)
+    steps_n = "$steps.demo.profile.profile.n"
+    for value, ref in ((steps_n, steps_n), ("$inputs.p.n", "$inputs.p.n"), ({"a": ["plain", steps_n]}, steps_n)):
+        with pytest.raises(runtime.RefTooLarge) as raised:
+            await resolved(value, runtime.PROFILE_MAX_BYTES)
+        assert isinstance(raised.value, runtime.MissingRef)                # so every `except MissingRef` still holds
+        assert str(raised.value) == f"{ref}: the blob is longer than {runtime.PROFILE_MAX_BYTES} bytes"     # no blob byte
+    with pytest.raises(json.JSONDecodeError):                                # None, as the tool step passes: decoded, unbounded
+        await resolved("$steps.demo.profile.profile.n", None)
+    assert await resolved("$run.data.n", len(small)) == 5                    # exactly max_bytes long: decoded
+    with pytest.raises(runtime.RefTooLarge):
+        await resolved("$run.data.n", len(small) - 1)
+    assert await resolved("$steps.demo.profile.profile", 0) == producer.outputs[0].alias     # a bare reference reads nothing
+    assert await resolved("$prereg.alpha", 0) == 0.05                                        # a $prereg path reads no blob
+
+
+async def test_a_tool_step_still_resolves_a_path_into_a_blob_longer_than_profile_max_bytes(make):
+    big = json.dumps({"n": 5, "pad": "x" * runtime.PROFILE_MAX_BYTES}).encode()            # JSON, longer than the checks' bound
+    step = table_step(args={"table": "pick.csv", "inputs": {"x": "$steps.demo.profile.profile.n"}},
+                      inputs=(InputBinding(name="profile", source="demo.profile.profile"),))
+    rig = make(step, plan=plan_of(step, m3b.PRODUCER), attempts=(m3b.profile_attempt(sha_of(big)),))
+    await rig.blobs.put_bytes(big)
+    result = await rig.go(Fake(), catalogue=TABLES)
+    assert result.status == "succeeded", result.error                         # ruling 11: a tool step passes no max_bytes
+    assert json.loads(rig.blobs.blobs[result.outputs[0].sha256])["inputs"] == {"x": 5}
+
+
+async def test_two_sandbox_calls_with_the_same_text_pass_two_equal_pairs_in_call_order_and_a_redrive_passes_the_same(
+        make, install):
+    probe = install()                                                        # sandbox.exec returns "ran" every time
+    rig = make(m4b.agent_step(checks=(CheckSpec(id="a.b"),)))
+    refused = ("r1", "no.such_tool", {})                                     # journal_refusal: an ok L0 row, not a tool result
+    failing = ("w0", "artifact.write", {"name": "nope", "media_type": "text/plain", "text": "x"})    # not an output: error_result
+    script = (act(("x1", "sandbox.exec", {})), act(refused, failing), act(("x2", "sandbox.exec", {})), write(), submit())
+    ctx, first, second = rig.ctx(), Checks({"a.b": [found("a.b", "pass", "ok")]}), Checks({"a.b": [found("a.b", "pass", "ok")]})
+    result = await run_step(ctx, rig.deps(Fake(*script), checks=first, egress_filter=Passthrough()))
+    again = Fake()
+    replayed = await run_step(ctx.redrive(), rig.deps(again, checks=second, egress_filter=Passthrough()))
+    assert result.status == replayed.status == "succeeded" and not again.calls and probe.runs == 2     # replayed, not re-run
+    wrote = f"wrote result: {STEP_REF}/result (identity {ident('hello')}, sha256 {sha_of('hello')}, 5 bytes)"
+    ran = ("sandbox.exec", sha_of("ran"))                                    # tool_texts keeps one entry for both
+    assert [c["tool_results"] for c in first.calls] == [c["tool_results"] for c in second.calls] == [
+        (ran, ran, ("artifact.write", sha_of(wrote)))]                       # not a palindrome: a reversed order fails
+    assert rig.blobs.blobs[sha_of("ran")] == b"ran"                          # the sha256 of the stored text
+
+
+WROTE = f"wrote result: {STEP_REF}/result (identity {ident('hello')}, sha256 {sha_of('hello')}, 5 bytes)"   # write()'s result
+
+
+class Upper:
+    """An egress filter that changes every text it is given."""
+
+    def filter_text(self, text: str, *, data_policy: str, source: str, show: Any = None) -> str:
+        return text.upper()
+
+
+async def test_the_pair_holds_the_stored_texts_sha256_when_the_egress_filter_changes_the_text_the_model_reads(make, install):
+    install()
+    rig = make(m4b.agent_step(checks=(CheckSpec(id="a.b"),)))
+    checks = Checks({"a.b": [found("a.b", "pass", "ok")]})
+    result = await rig.go(Fake(act(("x1", "sandbox.exec", {})), write(), submit()), checks=checks, egress_filter=Upper())
+    assert result.status == "succeeded", result.error
+    assert rig.blobs.blobs[sha_of("ran")] == b"ran"                          # stored as returned; the model read "RAN"
+    assert [c["tool_results"] for c in checks.calls] == [(("sandbox.exec", sha_of("ran")), ("artifact.write", sha_of(WROTE)))]
+
+
+async def test_a_second_rounds_checks_get_every_ok_durable_call_of_the_attempt_not_only_that_rounds(make, install):
+    install()
+    rig = make(m4b.agent_step(checks=(CheckSpec(id="a.b"),)))
+    script = (act(("x1", "sandbox.exec", {})), write(), submit(), act(("x2", "sandbox.exec", {})), submit())
+    checks = Checks({"a.b": [found("a.b", "fail", "not yet"), found("a.b", "pass", "ok")]})    # a fix round, then a pass
+    result = await rig.go(Fake(*script), checks=checks, egress_filter=Passthrough())
+    assert result.status == "succeeded", result.error
+    ran, wrote = ("sandbox.exec", sha_of("ran")), ("artifact.write", sha_of(WROTE))
+    assert [c["tool_results"] for c in checks.calls] == [(ran, wrote), (ran, wrote, ran)]
+
+
+@pytest.mark.parametrize(("how", "approved"), [("approve", 1), ("reject", 0)])
+async def test_a_deviation_adds_nothing_to_tool_results(make, how, approved):
+    rig = deviation_rig(make, analyst(FOLLOWED))
+    fake, checks = Fake(deviate("hypotheses.H1.alpha", 0.1), write(), submit()), passing()
+    result = await deciding(rig, fake, how, checks=checks, egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    assert [len(c["deviations"]) for c in checks.calls] == [approved]         # either way answered, never a durable call (7.5)
+    assert [c["tool_results"] for c in checks.calls] == [(("artifact.write", sha_of(WROTE)),)]
+
+
+async def test_an_owner_question_adds_nothing_to_tool_results(make):
+    rig = make(mk_step(checks=(CheckSpec(id="a.b"),)))
+    ask = act(("q1", "ask_owner", {"questions": [{"text": "Key?", "options": ["a"], "default_option": "a"}]}))
+    ctx, checks = rig.ctx(sleep=instant), Checks({"a.b": [found("a.b", "pass", "ok")]})      # the question defaults at once
+    result = await rig.go(Fake(ask, write(), submit()), ctx=ctx, checks=checks)
+    assert result.status == "succeeded", result.error
+    assert len(ctx.question_rows) == 1
+    assert [c["tool_results"] for c in checks.calls] == [(("artifact.write", sha_of(WROTE)),)]
+
+
+L3_GATE = GateSpec(when="before", kind="approve_l3", prompt="ok?")
+
+
+@pytest.mark.parametrize(("case", "passed"), [("tool_path", []), ("external_write", []),
+                                              ("external_write_in_a_loop", ["data.sql_write", "artifact.write"])])
+async def test_a_tool_steps_own_call_is_not_in_tool_results_on_either_path_and_a_loop_steps_external_write_is(
+        make, writers, case, passed):
+    check = (CheckSpec(id="a.b"),)
+    step = {"tool_path": table_step(checks=check),                           # returns before digest_for_history
+            "external_write": mk_step(kind="tool", agent=None, tool="data.sql_write", tools=(), side_effect_max="L3",
+                                      gate=L3_GATE, checks=check),           # reaches it, as test_runtime.py's L3 tool step
+            "external_write_in_a_loop": mk_step(tools=(*GRANTS, ToolGrant(name="data.sql_write", level="L3")),
+                                                side_effect_max="L3", gate=L3_GATE, checks=check)}[case]
+    rig = make(step)
+    kw = {"catalogue": TABLES} if case == "tool_path" else {"ctx": await approved_l3(rig)}
+    fake = Fake(act(("c1", "data.sql_write", {})), write(), submit()) if case == "external_write_in_a_loop" else Fake()
+    checks = Checks({"a.b": [found("a.b", "pass", "ok")]})
+    result = await rig.go(fake, checks=checks, **kw)
+    assert result.status == "succeeded", result.error
+    assert [[tool for tool, _ in c["tool_results"]] for c in checks.calls] == [passed]     # ruling 15: never a tool step's own
+
+
+@pytest.mark.parametrize("size", [10, 4 * runtime.DIGEST_ABOVE_TOKENS + 10])    # the second is digested when a model reads it
+async def test_an_l3_tool_step_on_the_compilers_budget_succeeds_with_one_write_however_long_the_effects_result(
+        make, writers, size):
+    step = mk_step(kind="tool", agent=None, tool="data.sql_write", tools=(), side_effect_max="L3", gate=L3_GATE,
+                   budget=Budget(usd=0, tokens=0, wall_s=120, tool_calls=1))       # the compiler's tool-step budget
+    rig = make(step)
+
+    async def effect(write_: Any) -> Any:
+        return {"rows": "x" * size}
+    ctx = await approved_l3(rig, effect=effect)
+    result = await rig.go(Fake(), ctx=ctx)
+    assert result.status == "succeeded", result.error                      # no model reads it: no digest call, no budget end
+    assert len(ctx.effects) == 1
+    assert json.loads(rig.blobs.blobs[result.outputs[0].sha256]) == {"rows": "x" * size}
+
+
+@pytest.mark.parametrize("kind", ["agent_task", "knowledge", "map", "reduce", "free"])     # every agent-run kind (the compiler's)
+async def test_an_evidence_bundle_counts_only_from_a_run_input_or_a_tool_steps_output_never_an_agent_steps(make, kind):
+    ev = ArtifactContract(name="ev", kind="evidence.json")
+    collected = json.dumps({"items": [{"id": "e1", "provenance": "retrieved"}]}).encode()    # an analyst's cell collected it
+    fetched = json.dumps({"items": [{"id": "e2", "provenance": "retrieved"}]}).encode()      # a tool step wrote it
+    analyze = mk_step(id="demo.analyze", kind=kind, tools=SB_GRANTS, outputs=(ev,))
+    fetch = mk_step(id="demo.fetch", kind="tool", agent=None, tool="artifact.read", tools=(), side_effect_max="L1", outputs=(ev,))
+    reader = t2(inputs=(InputBinding(name="a", source="demo.analyze.ev"), InputBinding(name="f", source="demo.fetch.ev")),
+                depends_on=("demo.analyze", "demo.fetch"))
+    attempts = (done("demo.analyze", {"ev": sha_of(collected)}, started=0, finished=1),
+                done("demo.fetch", {"ev": sha_of(fetched)}, started=0, finished=1))
+    rig = make(reader, plan=plan_of(reader, analyze, fetch), attempts=attempts)
+    for blob in (collected, fetched):
+        await rig.blobs.put_bytes(blob)
+    claim = {"id": "c1", "text": "a fact", "kind": "fact",
+             "sources": [f"evidence:{sha_of(collected)}:e1", f"evidence:{sha_of(fetched)}:e2"]}
+    result = await rig.go(Fake(write(), submit(claims=[claim])), egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded"
+    await rig.flush(result)
+    (stored,) = step_claims(rig).claims
+    assert [(s.kind, s.locator, s.problem, s.sha256) for s in stored.sources] == [
+        ("evidence", "e1", "evidence_unknown", None), ("evidence", "e2", None, sha_of(fetched))]
+
+
+COLLECTED_EV = json.dumps({"items": [{"id": "e1", "provenance": "retrieved"}]}).encode()     # an item that says it is retrieved
+EV = ArtifactContract(name="ev", kind="evidence.json")
+SKIPPED_X = AttemptRow(revision=2, step_id="demo.x", attempt=2, status="skipped", step_key=KEY, resource="batch",
+                       substrate_ref="s", outputs=(), error=None, started_at=None, finished_at=None)
+
+
+async def cited(make: Any, reader: Step, plan: PlanRevision, attempts: tuple[AttemptRow, ...]) -> Any:
+    """How a fact claim's source `evidence:<COLLECTED_EV's sha256>:e1` resolves in `reader` (the claim also cites the step's
+    own result, so it is kept)."""
+    rig = make(reader, plan=plan, attempts=attempts)
+    await rig.blobs.put_bytes(COLLECTED_EV)
+    claim = {"id": "c1", "text": "a fact", "kind": "fact", "sources": [f"evidence:{sha_of(COLLECTED_EV)}:e1", RESULT_AT]}
+    result = await rig.go(Fake(write(), submit(claims=[claim])), egress_filter=DataPolicyFilter())
+    assert result.status == "succeeded", result.error
+    await rig.flush(result)
+    (stored,) = step_claims(rig).claims
+    return stored.sources[0]
+
+
+@pytest.mark.parametrize(("reason", "made_in", "later", "problem"), [("replanned", 1, (SKIPPED_X,), "evidence_unknown"),
+                                                                     (LOCK_REASON, 1, (), None), (LOCK_REASON, 2, (), None)],
+                         ids=["replan", "lock", "lock_own"])
+async def test_a_bundle_counts_only_from_a_tool_steps_attempt_in_the_plans_revision_or_the_parent_a_lock_continues(
+        make, reason, made_in, later, problem):
+    """Revision 1's demo.x collected the bundle. Replanned, revision 2 makes demo.x a tool step and skips it, and `_resolve` binds
+    revision 1's bundle to the reader's optional input anyway: no tool step of this revision made it. A lock revision continues
+    revision 1, whose attempts are its own (the scheduler's rule): there demo.x was the same tool step, and its bundle counts, as
+    one demo.x made in the lock revision itself does."""
+    x = mk_step(id="demo.x", kind="tool", agent=None, tool="artifact.read", tools=(), side_effect_max="L1", outputs=(EV,))
+    reader = t2(inputs=(InputBinding(name="a", source="demo.x.ev", optional=True),), depends_on=("demo.x",))
+    plan = plan_of(reader, x).model_copy(update={"revision": 2, "parent_revision": 1, "reason": reason})
+    made = replace(done("demo.x", {"ev": sha_of(COLLECTED_EV)}, started=0, finished=1), revision=made_in)
+    source = await cited(make, reader, plan, (made, *later))
+    assert (source.problem, source.sha256) == (problem, None if problem else sha_of(COLLECTED_EV))
+
+
+@pytest.mark.parametrize("relay", [False, True], ids=["no_relay", "relay"])
+async def test_an_older_bundle_is_evidence_unknown_when_the_tool_steps_own_attempt_in_the_revision_made_other_bytes(
+        make, relay):
+    """Revision 1's demo.x collected the bundle. Edited, revision 2 makes demo.x an `artifact.write` tool step whose `ev` is
+    optional, and its attempt succeeds writing only `other`, so `_resolve` binds revision 1's bundle to the reader's optional
+    input. That demo.x made other bytes in this revision does not count, nor does a revision-2 tool step bound to nobody that
+    made these bytes (demo.relay): a bundle counts only when the binding's own step made those bytes."""
+    x = mk_step(id="demo.x", kind="tool", agent=None, tool="artifact.write", tools=(), side_effect_max="L1",
+                outputs=(ArtifactContract(name="ev", kind="evidence.json", optional=True),
+                         ArtifactContract(name="other", kind="result.json")))
+    copier = mk_step(id="demo.relay", kind="tool", agent=None, tool="artifact.write", tools=(), side_effect_max="L1",
+                     outputs=(ArtifactContract(name="copy", kind="result.json"),))
+    reader = t2(inputs=(InputBinding(name="a", source="demo.x.ev", optional=True),), depends_on=("demo.x",))
+    steps = (x, copier) if relay else (x,)
+    plan = plan_of(reader, *steps).model_copy(update={"revision": 2, "parent_revision": 1, "reason": "edit"})
+    attempts = (done("demo.x", {"ev": sha_of(COLLECTED_EV)}, started=0, finished=1),           # revision 1's demo.x
+                replace(done("demo.x", {"other": sha_of(b"{}")}, started=1, finished=2, n=2), revision=2))
+    if relay:
+        attempts += (replace(done("demo.relay", {"copy": sha_of(COLLECTED_EV)}, started=1, finished=2), revision=2),)
+    source = await cited(make, reader, plan, attempts)
+    assert (source.problem, source.sha256) == ("evidence_unknown", None)
+
+
+async def test_an_agent_steps_bundle_is_no_run_input_when_its_step_id_begins_with_run(make):
+    collect = mk_step(id="run.collect", tools=SB_GRANTS, outputs=(EV,))           # a valid STEP_ID: no prefix is reserved
+    reader = t2(inputs=(InputBinding(name="a", source="run.collect.ev"),), depends_on=("run.collect",))
+    attempts = (done("run.collect", {"ev": sha_of(COLLECTED_EV)}, started=0, finished=1),)
+    source = await cited(make, reader, plan_of(reader, collect), attempts)
+    assert source.problem == "evidence_unknown"                    # a run source's head is `run`, split at the last dot
+
+
+@pytest.mark.parametrize("copy_kind", ["result.json", "evidence.json"])
+@pytest.mark.parametrize("kind", ["agent_task", "knowledge", "map", "reduce", "free"])     # every agent-run kind (the compiler's)
+async def test_an_agent_steps_bundle_is_evidence_unknown_when_a_tool_step_of_the_revision_made_the_same_bytes(
+        make, kind, copy_kind):
+    """A made bundle counts only through its own producer's binding. demo.relay, a tool step of the same revision that is bound
+    to nobody and is no ancestor of the reader, wrote the analyst's bytes again (an `artifact.write` tool step whose `json` is a
+    `$steps` path into the analyst's bundle does): the reader's binding is still the analyst's."""
+    analyze = mk_step(id="demo.analyze", kind=kind, tools=SB_GRANTS, outputs=(EV,))
+    relay = mk_step(id="demo.relay", kind="tool", agent=None, tool="artifact.write", tools=(), side_effect_max="L1",
+                    outputs=(ArtifactContract(name="copy", kind=copy_kind),))
+    reader = t2(inputs=(InputBinding(name="a", source="demo.analyze.ev"),), depends_on=("demo.analyze",))
+    attempts = (done("demo.analyze", {"ev": sha_of(COLLECTED_EV)}, started=0, finished=1),
+                done("demo.relay", {"copy": sha_of(COLLECTED_EV)}, started=1, finished=2))
+    source = await cited(make, reader, plan_of(reader, analyze, relay), attempts)
+    assert (source.problem, source.sha256) == ("evidence_unknown", None)

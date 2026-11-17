@@ -72,6 +72,10 @@ Contract:
   `pinned_text` reads a pinned prompt once, checks its digest and returns the text it digested, and every pinned name of a step
   is checked before any model call. The pre-registration sections reach every step checked against them, neutralised and
   scanned; `# Required outputs` leaves out the runtime's `claims` and `checks`; a continuation keeps the deviation decisions.
+- What the checks read (M5a Revision 16: M5-2 rulings 11 and 15, M5-2's S7): `resolve_refs(..., max_bytes=)` raises `RefTooLarge`
+  before it decodes a longer blob (a tool step passes none); each check gets `tool_results`, the `(tool, sha256)` of every ok
+  durable tool call of the attempt in call order, fresh or replayed (a tool step's own call is not one); an evidence bundle counts
+  only from a run input or a tool step's output made in the plan's revision (in a lock revision, also in the parent it continues).
 """
 from __future__ import annotations
 
@@ -131,7 +135,7 @@ from ds_agents.engine.protocol import (
     parse_action,
     tool_defs,
 )
-from ds_agents.engine.state import Failure, gate_id, question_id, shown_under_local_only
+from ds_agents.engine.state import LOCK_REASON, Failure, gate_id, question_id, shown_under_local_only
 from ds_agents.engine.substrate import CallSpec, JournalDivergence, RecordedCallError, _failure
 from ds_agents.engines.grounding import GroundingUnavailable
 from ds_agents.engines.ledger import BudgetExceeded
@@ -183,9 +187,9 @@ if TYPE_CHECKING:
 __all__ = ["BLIND_TEXT", "CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS",
            "QUOTA_WAIT_S", "TAIL_CHARS", "TURN_MAX_TOKENS", "AttemptCalls", "AttemptEnded", "CheckReport", "CriticRunner",
            "DataPart", "DeviateArgs", "EgressFilter", "GroundingRunner", "History", "HistoryMutated", "MethodSelector",
-           "MissingRef", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "attempt_calls", "build_contract", "build_system",
-           "est_tokens", "estimate_usd", "input_source", "pinned_text", "producer_view", "progress_digest", "resolve_refs",
-           "run_step"]
+           "MissingRef", "RefTooLarge", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "attempt_calls", "build_contract",
+           "build_system", "est_tokens", "estimate_usd", "input_source", "pinned_text", "producer_view", "progress_digest",
+           "resolve_refs", "run_step"]
 
 CONTEXT_BUDGET_TOKENS = 120_000
 TURN_MAX_TOKENS = 4096
@@ -234,6 +238,11 @@ _OWNER = re.compile(r"owner:[0-9]+")                                   # N7: onl
 
 class MissingRef(LookupError):
     """A `$steps`, `$inputs`, `$run` or `$prereg` reference has no value at run time: failure `error`."""
+
+
+class RefTooLarge(MissingRef):
+    """A reference's path reads a blob longer than the caller's `max_bytes`, which is never decoded (M5-2 ruling 11). A
+    `MissingRef`, so a `LookupError`: every existing `except` of either still holds."""
 
 
 class NfcKeyCollision(ValueError):
@@ -338,7 +347,8 @@ class CheckReport:
 class StepChecks(Protocol):             # M5a 7.1, Revision 13 rulings 1 and 17: the runtime passes every keyword, always
     def known(self, check_id: str) -> bool: ...
     async def run(self, spec: CheckSpec, *, ctx: StepContext, outputs: tuple[OutputEntry, ...], claims: tuple[StepClaim, ...],
-                  calls: AttemptCalls, deviations: tuple[DeviationRef, ...] = ()) -> CheckReport: ...
+                  calls: AttemptCalls, deviations: tuple[DeviationRef, ...] = (),
+                  tool_results: tuple[tuple[str, Sha256Str], ...] | None = None) -> CheckReport: ...   # M5-2 ruling 15
 
 
 class CriticRunner(Protocol):           # M5a 7.1: the results pass, given this round's check outcomes
@@ -562,10 +572,13 @@ def _resolve(step: Step, plan: PlanRevision, attempts: Sequence[AttemptRow]) -> 
     return found
 
 
-async def _walk(ctx: StepContext, bound: _Bound, path: list[str], text: str) -> Json:
+async def _walk(ctx: StepContext, bound: _Bound, path: list[str], text: str, max_bytes: int | None) -> Json:
     if not path:
         return bound.alias
-    node: Any = json.loads(await ctx.blobs.get_bytes(bound.sha256))
+    data = await ctx.blobs.get_bytes(bound.sha256)
+    if max_bytes is not None and len(data) > max_bytes:          # M5-2 ruling 11: checked before the blob is decoded
+        raise RefTooLarge(f"{text}: the blob is longer than {max_bytes} bytes")
+    node: Any = json.loads(data)
     return _descend(node, path, text)
 
 
@@ -580,7 +593,7 @@ def _descend(node: Any, path: list[str], text: str) -> Json:
     return node
 
 
-async def _resolve_one(text: str, *, ctx: StepContext, inputs: Mapping[str, _Bound]) -> Json:
+async def _resolve_one(text: str, *, ctx: StepContext, inputs: Mapping[str, _Bound], max_bytes: int | None) -> Json:
     if text.startswith("$steps."):
         rest = text[len("$steps."):]
         ids = sorted((s.id for s in ctx.plan.steps if rest.startswith(s.id + ".")), key=len, reverse=True)
@@ -591,20 +604,20 @@ async def _resolve_one(text: str, *, ctx: StepContext, inputs: Mapping[str, _Bou
         bound = inputs.get(source)
         if bound is None:
             raise MissingRef(f"{text}: no input of the step is bound to {source}")
-        return await _walk(ctx, bound, tail[1:], text)
+        return await _walk(ctx, bound, tail[1:], text, max_bytes)
     if text.startswith("$inputs."):
         name, *path = text[len("$inputs."):].split(".")
         binding = next((b for b in ctx.step.inputs if b.name == name), None)
         bound = inputs.get(binding.source) if binding is not None else None
         if bound is None:
             raise MissingRef(f"{text}: the step has no available input {name!r}")
-        return await _walk(ctx, bound, path, text)
+        return await _walk(ctx, bound, path, text, max_bytes)
     if text.startswith("$run."):
         name, *path = text[len("$run."):].split(".")
         bound = inputs.get(f"run.{name}")
         if bound is None:
             raise MissingRef(f"{text}: the step has no run input {name!r}")
-        return await _walk(ctx, bound, path, text)
+        return await _walk(ctx, bound, path, text, max_bytes)
     key, *path = text[len("$prereg."):].split(".")
     prereg = ctx.plan.preregistration
     if prereg is None:
@@ -617,18 +630,20 @@ async def _resolve_one(text: str, *, ctx: StepContext, inputs: Mapping[str, _Bou
     raise MissingRef(f"{text}: the pre-registration has no field or locked key {key!r}")
 
 
-async def resolve_refs(value: Json, *, ctx: StepContext, inputs: Mapping[str, _Bound]) -> Json:
+async def resolve_refs(value: Json, *, ctx: StepContext, inputs: Mapping[str, _Bound], max_bytes: int | None = None) -> Json:
     """`value` with every whole-string `$steps`, `$inputs`, `$run` and `$prereg` reference replaced, each through the input bound
     to its source (M3a section 12). A reference with no path is the artifact's alias; with a path it is the value in the
-    artifact's JSON. A missing path raises `MissingRef`."""
+    artifact's JSON. A missing path raises `MissingRef`. With `max_bytes` (M5-2 ruling 11: the checks runner passes
+    `PROFILE_MAX_BYTES`), a path into a longer blob raises `RefTooLarge` before the blob is decoded; a bare reference and a
+    `$prereg` path read no blob. A tool step passes None: unbounded, as before."""
     if isinstance(value, str):
         if value.startswith(("$steps.", "$inputs.", "$run.", "$prereg.")):
-            return await _resolve_one(value, ctx=ctx, inputs=inputs)
+            return await _resolve_one(value, ctx=ctx, inputs=inputs, max_bytes=max_bytes)
         return value
     if isinstance(value, Mapping):
-        return {k: await resolve_refs(v, ctx=ctx, inputs=inputs) for k, v in value.items()}
+        return {k: await resolve_refs(v, ctx=ctx, inputs=inputs, max_bytes=max_bytes) for k, v in value.items()}
     if isinstance(value, list | tuple):
-        return [await resolve_refs(v, ctx=ctx, inputs=inputs) for v in value]
+        return [await resolve_refs(v, ctx=ctx, inputs=inputs, max_bytes=max_bytes) for v in value]
     return value
 
 
@@ -1114,6 +1129,7 @@ class _Attempt:
         self.step_claims: tuple[StepClaim, ...] = ()         # rulings 5 and 17: the latest submit's claims, resolved once
         self.dropped: set[str] = set()                       # ruling 5: the claim ids already warned as unanchored
         self.tool_texts: dict[str, int] = {}                 # 6.6: sha256 of a tool result's full text -> its call_seq
+        self.tool_results: list[tuple[str, str]] = []        # M5-2 ruling 15: (tool, sha256 of that text) per call, in order
         self.tool_suspects = 0                               # ruling 8 (b): matches in ok tool calls, fresh or replayed
         self.deviations: list[DeviationRef] = []             # 7.5: this attempt's prereg.deviate decisions, in order
         self.deviation_texts: list[str] = []                 # ruling 18: their result texts, as the model read them
@@ -1952,12 +1968,17 @@ class _Attempt:
         done = await ctx.external_write(ExternalWrite(key, call.tool, decl.level, gid, payload))  # type: ignore[arg-type]
         text = scrub_text(json.dumps(done, sort_keys=True))
         self.last_body = {"text": text, "data": done, "written": []}
+        if not self.model_reads:                            # a tool step, as on the tool path: none of 6.5 runs
+            return _Result("ok", text)
         return await self.digest_for_history(call, seq, decl, text)
 
     async def digest_for_history(self, call: Call, seq: int, decl: tools.ToolDecl, text: str) -> _Result:
         """Section 6.5, in order: the full output to the CAS, the egress filter, the digest, the wrapper."""
         sha = await self.ctx.blobs.put_bytes(text.encode("utf-8"))
         self.tool_texts.setdefault(sha, seq)                # 6.6: a claim may cite the identity of a tool result's full text
+        if self.model_reads:                                # M5-2 ruling 15: each ok durable call, fresh or replayed, in order;
+            self.tool_results.append((call.tool, sha))      # a tool step's own call is not one. Defensive: both callers return
+                                                            # first for a step with no model reads
         ref = identity(self.snap.project_id, sha)
         status: Literal["ok", "refused"] = "ok"
         if decl.data_derived and self.deps.egress_filter is None:
@@ -2220,14 +2241,22 @@ class _Attempt:
         return None
 
     async def evidence(self, ref: str, bound: Mapping[str, _Bound]) -> ResolvedSource:
-        """`evidence:<sha>:<item>` (6.6): `<sha>` an `evidence.json` input of the step, `<item>` one of its `items[].id` whose
-        `provenance` is not `generated` (D9: Noetrix generated text is never evidence)."""
+        """`evidence:<sha>:<item>` (6.6 with M5-2's S7): `<sha>` an `evidence.json` input of the step bound to a run input
+        (`run.<name>`) or to an output of a plan step of kind `tool` that an attempt of that same step produced in this revision
+        (or, in a 'preregistration locked' revision, in the parent it continues: the scheduler's rule), `<item>` one of its
+        `items[].id` whose `provenance` is not `generated` (D9: Noetrix generated text is never evidence). Any other bundle (an
+        agent-run step's cell can collect one, `CollectKind`, even with the bytes a tool step also wrote; `_resolve` may bind an
+        older revision's) is `evidence_unknown`, as an unknown bundle is: its `provenance` is the model's word."""
         _, sha, item = ref.split(":", 2)
 
         def unresolved(problem: str) -> ResolvedSource:
             return ResolvedSource(ref=ref, sha256=None, kind="evidence", locator=item, problem=problem)
-        bundles = {bound[b.source].sha256 for b in self.step.inputs
-                   if b.source in bound and self.input_kind(b) == "evidence.json"}
+        tool_ids = {s.id for s in self.plan.steps if s.kind == "tool"}           # S7: the producers a bundle may come from
+        revs = (self.plan.revision, self.plan.parent_revision if self.plan.reason == LOCK_REASON else self.plan.revision)
+        made = {(a.step_id, o.sha256) for a in self.snap.attempts if a.step_id in tool_ids and a.revision in revs
+                for o in a.outputs}                                               # keyed by producer: the binding's own step
+        bundles = {bound[b.source].sha256 for b in self.step.inputs if b.source in bound and self.input_kind(b) == "evidence.json"
+                   and ((head := b.source.rpartition(".")[0]) == "run" or (head, bound[b.source].sha256) in made)}
         if sha not in bundles:
             return unresolved("evidence_unknown")
         if (problem := await self.json_at(sha, "/items")) is not None:
@@ -2263,7 +2292,7 @@ class _Attempt:
                 self.unavailable(spec.id)
                 continue
             report = await self.deps.checks.run(spec, ctx=self.ctx, outputs=outputs, claims=self.step_claims, calls=self.calls,
-                                                deviations=self.approved())
+                                                deviations=self.approved(), tool_results=tuple(self.tool_results))
             outcome = self.outcomes[spec.id] = await self.outcome(spec, report)
             if outcome.effect == "aborted":
                 raise _End(self.failed("error", f"check_abort:{spec.id}: {self.shown(outcome)}"))
