@@ -10,7 +10,6 @@
   mounts §3.1's eight modules, each with an empty table, `home_view` has §5.3's signature, and nothing under `src` outside
   `api/` imports the api package."""
 import ast
-import asyncio
 import dataclasses
 import inspect
 import json
@@ -545,24 +544,30 @@ MODULES = ("ds_agents.api.routes.core", "ds_agents.api.routes.catalogue", "ds_ag
            "ds_agents.api.studio")
 
 
-def test_the_route_modules_are_listed_in_the_contracts_order_each_with_an_empty_table():
+# The packages that own these modules fill their tables and may add a `setup` hook (the lead's W0g ruling 10), so these
+# tests pin the shape and `add_routes`, not the stubs' emptiness (the lead's pre-step before M7-2a and M7-3, 2026-11-18).
+def test_the_route_modules_are_listed_in_the_contracts_order_each_with_a_table_and_at_most_a_callable_hook():
     assert tuple(module.__name__ for module in routes.MODULES) == MODULES
     for module in routes.MODULES:
-        assert isinstance(module.routes, web.RouteTableDef) and len(module.routes) == 0, module.__name__
-        assert not hasattr(module, "setup"), module.__name__      # a stub has no hook; its package may add one
+        assert isinstance(module.routes, web.RouteTableDef), module.__name__
+        assert callable(getattr(module, "setup", print)), module.__name__
 
 
-def test_add_routes_mounts_every_stub_with_no_route():
+def test_add_routes_mounts_nothing_but_the_tables(monkeypatch):
+    for module in routes.MODULES:
+        monkeypatch.setattr(module, "routes", web.RouteTableDef())
     app = web.Application()
     assert routes.add_routes(app) is None
     assert list(app.router.routes()) == [] and list(app.router.resources()) == []
 
 
 def test_add_routes_adds_the_tables_in_order(monkeypatch):
-    """Once a package fills its table, `add_routes` mounts it: here two stubs each get one route, restored afterwards."""
+    """Once a package fills its table, `add_routes` mounts it: here two tables each get one route, restored afterwards."""
     async def handler(request):
         raise AssertionError("never called")
 
+    for module in routes.MODULES:
+        monkeypatch.setattr(module, "routes", web.RouteTableDef())
     first, last = routes.MODULES[0], routes.MODULES[-1]
     for module, path in ((first, "/api/first"), (last, "/api/last")):
         table = web.RouteTableDef()
@@ -573,11 +578,9 @@ def test_add_routes_adds_the_tables_in_order(monkeypatch):
     assert [r.resource.canonical for r in app.router.routes() if r.method == "GET"] == ["/api/first", "/api/last"]
 
 
-def test_home_view_has_the_frozen_signature_and_no_body_yet():
+def test_home_view_has_the_frozen_signature():
     from ds_agents.api.routes import core
 
     assert inspect.iscoroutinefunction(core.home_view)
     assert list(inspect.signature(core.home_view).parameters) == ["conn", "deps"]
     assert typing.get_type_hints(core.home_view) == {"conn": AsyncConnection, "deps": api.ApiDeps, "return": m.HomeView}
-    with pytest.raises(NotImplementedError):
-        asyncio.run(core.home_view(None, None))
