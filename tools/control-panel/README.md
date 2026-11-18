@@ -116,7 +116,7 @@ needs the owner's decision.
 2. Add the handler and route in `src/main.rs`; mutating routes are covered by the CSRF guard automatically.
 3. Return the action in `actions` and drop `locked` for that service in `container_services` / `status`.
 4. If the action needs another Docker API call, add exactly that rule to `haproxy.cfg.template` (the stock env switches are not used).
-5. Flip the matching entry in `registry/features.json` from planned to active.
+5. Update the matching entry in `registry/features.json` (its `status` is one of `done`, `live`, `partial`, `planned`).
 
 ## Versions
 

@@ -16,6 +16,11 @@ export function msProgress(items) {
   return { c, total, pct };
 }
 
+/* A milestone's own state from the registry's optional "milestones" list (features.json version 2): [label, status tag]. */
+export const MS_STATE = { signed_off: ["signed off", "good"], closed: ["closed", "good"], live: ["live", "good"], building: ["building", "warning"], contract: ["contract", "idle"], planned: ["planned", "idle"] };
+export function msInfo(f) { return Object.fromEntries((f.milestones || []).map((m) => [m.id, m])); }
+export function msLabel(st) { return (MS_STATE[st] || [String(st).replace(/_/g, " "), "idle"]); }
+
 export function mount(root) {
   let first = true;
   let drawn = false;
@@ -140,13 +145,14 @@ export function mount(root) {
     if (!features) return;
     ms.removeAttribute("aria-busy");
     const all = features.areas.flatMap((a) => a.items);
+    const info = msInfo(features);
     ms.replaceChildren(...MILESTONES.map((m) => {
       const items = all.filter((i) => i.milestone === m);
       if (!items.length) return null;
       const p = msProgress(items);
       const bar = h("div", { class: "bar", role: "img", "aria-label": `${m} ${p.pct} percent` }, h("i"));
       setBar(bar, p.pct);
-      return h("div", { class: "ms" }, h("div", { class: "ms-top" }, h("b", { text: m }), h("span", { text: `${p.pct}%` })), bar,
+      return h("div", { class: "ms" }, h("div", { class: "ms-top" }, h("b", { text: m }), h("span", { text: info[m] ? `${msLabel(info[m].state)[0]}, ${p.pct}%` : `${p.pct}%` })), bar,
         h("small", { text: `${p.c.done + p.c.live} done or live, ${p.c.partial} partial, ${p.c.planned} planned` }));
     }).filter(Boolean));
   }
