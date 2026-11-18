@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -108,7 +109,7 @@ async def make_harness(tmp_path):
     async def make(*, owner_id: int | None = OWNER_ID, announced=frozenset(), console_url=None, **inbox_settings) -> Harness:
         api, store = FakeBotApi(), FakeStore()
         config = GatewayConfig(bot_token=api.token, owner_id=owner_id, console_url=console_url, inbox=tmp_path / "inbox",
-                               **inbox_settings)
+                               tag_key=secrets.token_bytes(32), **inbox_settings)
         deps = Deps(config=config, store=store, status=_status, announced_down=lambda: announced)
         app = Application.builder().bot(make_bot(api)).updater(None).build()
         register(app, deps)
@@ -137,13 +138,13 @@ async def h(make_harness) -> Harness:
 def test_config_reads_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path))
     config = GatewayConfig.from_env({"DSA_TELEGRAM_BOT_TOKEN": " tok:en ", "DSA_TELEGRAM_ALLOWED_USER_ID": "42",
-                                     "DS_WEBAPP_PUBLIC_URL": "https://console.example.org"})
+                                     "DS_WEBAPP_PUBLIC_URL": "https://console.example.org", "DSA_TAG_KEY": secrets.token_hex(32)})
     assert (config.bot_token, config.owner_id, config.console_url) == ("tok:en", 42, "https://console.example.org")
     assert config.inbox == tmp_path / "workspace" / "inbox"
 
 
 def test_the_inbox_settings_default_to_4_gib_and_5_seconds_and_read_their_variables():
-    base = {"DSA_TELEGRAM_BOT_TOKEN": "tok"}
+    base = {"DSA_TELEGRAM_BOT_TOKEN": "tok", "DSA_TAG_KEY": secrets.token_hex(32)}
     config = GatewayConfig.from_env(base)
     assert (config.inbox_max_bytes, config.inbox_settle_s) == (4294967296, 5)
     config = GatewayConfig.from_env(base | {"DSA_INBOX_MAX_BYTES": " 1000 ", "DSA_INBOX_SETTLE_S": "2"})
@@ -154,7 +155,8 @@ def test_the_inbox_settings_default_to_4_gib_and_5_seconds_and_read_their_variab
 
 @pytest.mark.parametrize("owner", [None, "", "  "])
 def test_config_without_an_owner_is_setup_mode(owner, monkeypatch):
-    env = {"DSA_TELEGRAM_BOT_TOKEN": "tok"} | ({"DSA_TELEGRAM_ALLOWED_USER_ID": owner} if owner is not None else {})
+    env = {"DSA_TELEGRAM_BOT_TOKEN": "tok", "DSA_TAG_KEY": secrets.token_hex(32)} | (
+        {"DSA_TELEGRAM_ALLOWED_USER_ID": owner} if owner is not None else {})
     config = GatewayConfig.from_env(env)
     assert config.owner_id is None and config.console_url is None
 
@@ -737,7 +739,8 @@ async def test_inbox_use_writes_one_drop_ingest_row_shaped_like_the_golden_and_a
         "tg_file_unique_id": None, "drop_mtime_ns": NOON, "caption": "is the mean of A different from B"}
     Ingest.model_validate(row["payload"])
     assert h.api.texts() == [f"📥 Reading drop/drive/sales 2026.CSV ({fmt_bytes(len(data))})…",
-                             f"📥 Using drop/drive/sales 2026.CSV ({fmt_bytes(len(data))}, sha256 {sha[:12]}…)."]
+                             f"📥 Using drop/drive/sales 2026.CSV ({fmt_bytes(len(data))})."]     # no hash prefix (M7 §16.31)
+    assert not any(sha[:6] in text for text in h.api.texts())
     assert path.read_bytes() == data and no_wait == []                                  # `use` does not wait
 
 
@@ -754,7 +757,7 @@ async def test_inbox_use_adds_the_queued_warning_while_the_orchestrator_is_down(
     h.store.ages["orchestrator"] = None
     drop_file(tmp_path, "a.csv", b"x")
     await h.feed(command_update("inbox", f"use {drop_ref('drop/a.csv', 1, NOON)} go", message_id=306))
-    assert h.api.texts()[-1].endswith("…).\n" + QUEUED_NEVER)
+    assert h.api.texts()[-1].endswith(f" ({fmt_bytes(1)}).\n" + QUEUED_NEVER)
 
 
 async def test_inbox_use_of_a_file_changed_after_the_card_no_longer_matches_its_ref(h, tmp_path, no_wait):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import secrets
 import signal
 import threading
 import time
@@ -88,7 +89,8 @@ class Orchestrators:
     def start(self, **kw) -> asyncio.Task:
         args = {"program": TestProgram(calls=1), "blobs": MemoryBlobs(), "die": self.die, "pump_poll_s": 0.2, "interval_s": 0.3,
                 "stop_grace_s": 5.0, "probes": quiet_probes, **kw}
-        task = asyncio.create_task(serve(OrchestratorConfig(self.dsn, self.tmp / "cas"), **args), name="serve")
+        config = OrchestratorConfig(self.dsn, self.tmp / "cas", tag_key=secrets.token_bytes(32))    # M7 §16 item 31
+        task = asyncio.create_task(serve(config, **args), name="serve")
         self.tasks.append(task)
         return task
 
@@ -165,11 +167,14 @@ def test_a_view_without_the_cas_is_refused_naming_the_variable_never_a_value(vie
 
 
 def test_a_valid_environment_gives_the_conninfo_and_the_container_cas():
-    url = f"postgresql://dsa:{SECRET}@db/dsa"
-    config = OrchestratorConfig.from_env({"DSA_DB_URL": url, "DSA_PATHS_VIEW": "container", "DS_AGENTS_HOME": "/srv/dsa"})
+    url, key = f"postgresql://dsa:{SECRET}@db/dsa", secrets.token_hex(32)                 # M7 §16 item 31: a test key
+    config = OrchestratorConfig.from_env({"DSA_DB_URL": url, "DSA_PATHS_VIEW": "container", "DS_AGENTS_HOME": "/srv/dsa",
+                                          "DSA_TAG_KEY": key})
     assert config.conninfo == url
     assert config.cas_root == Paths(home=Path("/srv/dsa"), view="container").cas
-    by_pg = OrchestratorConfig.from_env({"PGHOST": "postgres", "DSA_PATHS_VIEW": "container", "DS_AGENTS_HOME": "/srv/dsa"})
+    assert config.tag_key == bytes.fromhex(key)
+    by_pg = OrchestratorConfig.from_env({"PGHOST": "postgres", "DSA_PATHS_VIEW": "container", "DS_AGENTS_HOME": "/srv/dsa",
+                                         "DSA_TAG_KEY": key})
     assert by_pg.conninfo == ""                                                 # libpq reads the PG* variables itself
 
 
@@ -183,8 +188,8 @@ def test_the_cli_exits_2_on_a_config_error_and_names_the_variable(monkeypatch, c
 
 async def test_a_database_without_the_schema_exits_2(pg_empty_dsn, engines, tmp_path):
     with pytest.raises(OrchestratorExit) as err:
-        await serve(OrchestratorConfig(pg_empty_dsn, tmp_path / "cas"), program=TestProgram(), blobs=MemoryBlobs(),
-                    probes=quiet_probes)
+        await serve(OrchestratorConfig(pg_empty_dsn, tmp_path / "cas", tag_key=secrets.token_bytes(32)), program=TestProgram(),
+                    blobs=MemoryBlobs(), probes=quiet_probes)
     assert err.value.code == 2
 
 

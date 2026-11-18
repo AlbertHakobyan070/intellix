@@ -41,8 +41,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-  # M2b (docs/contracts/M2b.md §10.1): the two services. Each gets only its own secrets: the gateway its database password and
-  # the Telegram token; the orchestrator its PG* and provider keys from .env.orchestrator (`dsa secrets split`), never the token.
+  # M2b (docs/contracts/M2b.md §10.1): the two services. Each gets only its own secrets: the gateway its database password, the
+  # Telegram token and DSA_TAG_KEY (M7 §8.4);
+  # the orchestrator its PG* and provider keys from .env.orchestrator (`dsa secrets split`), never the token.
   gateway:
     image: dsa/core:${DSA_VERSION:-dev}
     build: {context: ., dockerfile: images/core/Dockerfile}
@@ -63,6 +64,7 @@ services:
       DSA_TELEGRAM_BOT_TOKEN: "${DSA_TELEGRAM_BOT_TOKEN:?}"
       DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
       DSA_TELEGRAM_WIDGETS: "${DSA_TELEGRAM_WIDGETS:-}"   # GW-W1 (M2a §16): empty = off
+      DSA_TAG_KEY: "${DSA_TAG_KEY:?}"   # M7 §8.4, §16.31: the chat buttons' key (k_chat); `dsa secrets tag-key` writes it
     volumes:
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro   # M4b's documents

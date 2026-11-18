@@ -14,7 +14,8 @@ Contract:
 - Texts are plain text (M2a-D2); a reply is cut to Telegram's limit.
 - `/task <request>` is `/ask`'s path with `tier="T1"` (M4b-D16). `/inbox` lists the files dropped into `workspace\\inbox\\drop`
   (scan, settle, scan again, minus the used ones) and `/inbox use <ref> <request>` hashes one and writes an `ingest` command with
-  `source="drop"` (M4b §8.1); the gateway reads a drop file only to hash it.
+  `source="drop"` (M4b §8.1); the gateway reads a drop file only to hash it, and its reply names the file and its size, never
+  a prefix of the hash (a file Telegram never carried; docs/contracts/M7.md §16 item 31).
 """
 from __future__ import annotations
 
@@ -327,7 +328,7 @@ class _Handlers:
             dedupe_key=f"tg:{chat_id}:{message.message_id}")
         if not inserted:
             return                                                        # a redelivered update: nothing more
-        reply = f"📥 Using {file.inbox_path} ({fmt_bytes(size)}, sha256 {sha256[:12]}…)."
+        reply = f"📥 Using {file.inbox_path} ({fmt_bytes(size)})."        # no hash prefix: Telegram never carried it (M7 §16.31)
         if warning := await _queued_warning(self.deps):
             reply += "\n" + warning
         await _send(bot, chat_id, reply)

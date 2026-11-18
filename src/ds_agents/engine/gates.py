@@ -11,6 +11,12 @@ Contract:
   that was inserted, so a re-drive after a crash opens nothing twice (L-37). Event actors: `service:orchestrator` for opening and
   cancelling, `system` for expiry, `owner:<id>` for a decision. The card's dedupe key is `<run_id>:gate:<seq>`, an edit's
   `<run_id>:notice:<seq>`. A run with no `reply_to` gets no card and a `service.degraded` (`gateway_cards`, `gate_card_no_chat`).
+- A card's buttons carry `gate_cards.chat_tag(chat_key(), payload_sha256)` (docs/contracts/M7.md §16 item 31; C10-1): `chat_key()`
+  is k_chat, `tag_key.derive(tag_key.read_tag_key(), tag_key.CHAT)`, read from the process environment on first use (never at
+  import) and cached for the process life once a read succeeds; an unset or malformed `DSA_TAG_KEY` raises `TagKeyError` on every
+  call (no default, no plain prefix, no card without buttons), which rolls the caller's transaction back. Only `open_gate` and
+  `hide_underived` read it, where they build a card with buttons; a run with no chat, `schedule()` and `derived_ids` never do. The
+  cached value is in no log, repr, event or row; only the tests forget it.
   A cancelled gate's card shows `questions.shown_reason` (the reason under `cloud_ok` only: the lead's security fix of 2026-11-17,
   round 5, ruling 1), cut to 100 characters; the `gate.cancelled` event keeps `reason[:140]`.
 - Only the owner decides (`telegram:<id>` or `console:<id>`; `cli` and `system` are `invalid_payload`). A `confirm_l4` gate
@@ -31,6 +37,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 from psycopg.types.json import Jsonb
 from pydantic import Field, ValidationError, model_validator
 
+from ds_agents import tag_key
 from ds_agents.artifacts import registry as artifacts
 from ds_agents.engine import lifecycle, questions
 from ds_agents.engine.actions import AskOwner, OpenGate
@@ -70,7 +77,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "apply_lock_revision", "auto_ok", "cancel_all",
-    "cancel_owned", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
+    "cancel_owned", "chat_key", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
     "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "run_gate_step", "scheduler_payload"]
 
 ORCHESTRATOR = "service:orchestrator"
@@ -252,6 +259,24 @@ def _decided_event(row: GateRow, decision: GateDecision) -> dict[str, Json]:
             "payload_sha256": row.payload_sha256, "option": decision.option, "feedback": decision.feedback}
 
 
+_K_CHAT: bytes | None = None
+
+
+def chat_key() -> bytes:
+    """k_chat (M7 §16 item 31, C10-1): read from the process environment on first use, then this process's cached value. Only a
+    successful read is cached; an unset or malformed `DSA_TAG_KEY` raises `TagKeyError`, naming it, on every call."""
+    global _K_CHAT
+    if _K_CHAT is None:
+        _K_CHAT = tag_key.derive(tag_key.read_tag_key(), tag_key.CHAT)
+    return _K_CHAT
+
+
+def reset_chat_key() -> None:
+    """Tests only: forget the cached k_chat, so the next `chat_key()` reads the environment again."""
+    global _K_CHAT
+    _K_CHAT = None
+
+
 async def _settled_card(conn: AsyncConnection, row: GateRow, status: str, decided_by: str, seq: int, *, note: str = "") -> None:
     """Edit the gate's card to its outcome; none when the run has no chat (no card was sent)."""
     if await questions.chat_of(conn, row.run_id) is None:
@@ -302,7 +327,7 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
         await append_event(conn, run_id, "service.degraded", actor=ORCHESTRATOR, level="warn",
                            data={"service": "gateway_cards", "reason": "gate_card_no_chat"})
     else:
-        card = gate_cards.gate_card(chat.chat_id, gate_id, payload, sha, default_action=default_action,
+        card = gate_cards.gate_card(chat.chat_id, gate_id, payload, sha, chat_key=chat_key(), default_action=default_action,
                                     deadline_at=row.deadline_at, reply_to_message_id=chat.message_id)
         await enqueue_tg(conn, card, dedupe_key=f"{run_id}:gate:{seq}", run_id=run_id, gate_id=gate_id)
     return row
@@ -818,8 +843,8 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
                 await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{row.gate_id}:{plan.revision}", run_id=run_id,
                                  gate_id=row.gate_id)
         elif chat is not None and await _is_hidden(conn, run_id, row.gate_id):
-            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, default_action=row.default_action,
-                                                 deadline_at=row.deadline_at)
+            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, chat_key=chat_key(),
+                                                 default_action=row.default_action, deadline_at=row.deadline_at)
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:{plan.revision}", run_id=run_id,
                              gate_id=row.gate_id)
     cur = await conn.execute("SELECT id, batch_id, step_id FROM core.questions WHERE run_id = %s AND status = 'open' "

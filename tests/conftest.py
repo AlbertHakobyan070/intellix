@@ -171,3 +171,27 @@ async def pg_conn(pg_dsn) -> AsyncIterator[psycopg.AsyncConnection]:
         yield conn
     finally:
         await conn.close()
+
+
+# --- M7 §16 item 31 (C10-1, R10-1): the test session's DSA_TAG_KEY ------------------------------------------------------------
+# k_chat is read from the process environment on first use, so every Worker a test builds in process, and every child a test
+# starts with `subprocess.Popen` and no `env=` (which inherits this environment), reads this session's key; no file of the frozen
+# reconciler's tests is edited or handed one. A test that needs its own key sets the name with `monkeypatch.setenv` (and calls
+# `gates.reset_chat_key()` before and after); a test that needs it unset removes it with `monkeypatch.delenv`.
+import secrets  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _session_tag_key() -> Iterator[None]:
+    """Set DSA_TAG_KEY to a fresh random key for the whole session, whatever the shell held, and restore the earlier state at
+    the end. The value is never printed, fixed or written down."""
+    name = "DSA_TAG_KEY"
+    earlier = os.environ.get(name)
+    os.environ[name] = secrets.token_hex(32)
+    try:
+        yield
+    finally:
+        if earlier is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = earlier
