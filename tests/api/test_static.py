@@ -381,7 +381,9 @@ def test_the_shells_own_files_name_no_other_origin_but_the_sdk(rel):
 def test_the_only_dynamic_import_takes_its_name_from_the_route_table():
     """The module a route loads is one of the table's literals, never a value of the URL."""
     found = {rel: re.findall(r"\bimport\s*\(([^)]*)\)", _code(rel)) for rel in APP_JS}
-    assert found == {"app.js": ["`./views/${hit.name}.js`"], "api.js": [], "auth.js": [], "views/common.js": []}
+    assert found.pop("app.js") == ["`./views/${hit.name}.js`"]
+    for rel, names in found.items():                                        # section 6.5: a later module's own, by name
+        assert all(re.fullmatch(r'"\.{1,2}/[a-z/]+\.js"', name) for name in names), (rel, names)
     table = re.search(r"const ROUTES = \[\n(.*?)\n\];", _code("app.js"), re.S).group(1)
     rows = [re.fullmatch(r'\s*\[/\^.*\$/, "([a-z]+)", \[[^\]]*\], "[a-z]+"\],', row) for row in table.splitlines()]
     assert all(rows), table
@@ -477,7 +479,10 @@ def test_the_token_reaches_no_log_and_no_url(rel):
     assert not re.search(r"""[?&][\w-]*=[^;\n]*\btoken\b""", code), rel            # no query built with it
     uses = [line.strip() for line in re.findall(r"[^\n]*\btoken\(\)[^\n]*", code)]
     assert uses == {"api.js": ["if (token()) headers.Authorization = `Bearer ${token()}`;"],
-                    "auth.js": ["export function token() {"]}.get(rel, []), (rel, uses)
+                    "auth.js": ["export function token() {"],
+                    "stream.js": ['const headers = { Authorization: "Bearer " + token(), Accept: "text/event-stream" };',
+                                  'const response = await fetch(target, { headers: { Authorization: "Bearer " + token() },'
+                                  " signal: controller.signal });"]}.get(rel, []), (rel, uses)
     own = {"session.token": ["  return session ? session.token : null;"],
            "out.token": ["    session = { token: out.token, expiresAt: out.expires_at };"]}
     for name, lines in own.items():
@@ -498,6 +503,24 @@ def test_the_bearer_goes_only_to_the_consoles_own_api(tmp_path):
                                                         "api/me", "/apix", "https://evil.example/api/me",
                                                         "//evil.example/api/me")]
     assert signed_in[0] == "/api/session"                                    # the sign-in: no query, no other URL
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH: the client's own guard is not run here")
+def test_the_stream_sends_the_bearer_only_to_the_consoles_own_api(tmp_path):
+    """openStream refuses a stream or poll path that is not `/api/...` before anything is fetched (the lead, M7-3's merge)."""
+    hostile = ("https://evil.example/api/stream", "//evil.example/api/stream", "/static/x", "api/stream")
+    pairs = json.dumps([[h, None] for h in hostile] + [["/api/stream", h] for h in hostile])
+    probe = tmp_path / "stream_probe.mjs"
+    probe.write_text(BEARER_PROBE.split("const { api }")[0] + "await auth.signIn();\n"
+                     'const { openStream } = await import(S + "stream.js");\n'
+                     f"for (const [url, pollUrl] of {pairs}) {{\n"
+                     "  try { openStream({ url, pollUrl, lastId: null, onEvent() {}, onState() {} }); refused.push('opened'); }\n"
+                     "  catch (e) { refused.push(e.name); }\n}\n"
+                     "process.stdout.write(JSON.stringify([sent.slice(1), refused]));\n", encoding="utf-8", newline="\n")
+    done = subprocess.run(["node", str(probe), STATIC.as_uri() + "/"], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-400:]
+    sent, refused = json.loads(done.stdout)
+    assert sent == [] and refused == ["TypeError"] * (2 * len(hostile))
 
 
 def test_the_modules_export_section_6_2s_names():
