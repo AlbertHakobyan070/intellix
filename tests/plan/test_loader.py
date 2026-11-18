@@ -2300,10 +2300,14 @@ def test_the_good_pack_loads_with_every_field_of_the_contract(tmp_path):
     )
     assert (pack.path, pack.tables, pack.schema_ids) == (PACK_DIR, ("pick.csv",), ("pick_result.v1",))
     assert pack.rubrics == (f"{PACK_DIR}/rubrics/pick.v1.md",)
+    cite = "test fixture (M5a 6.2)"
     assert pack.checks == (
-        CheckInfo(id="demo.check_one", pack=PACK, on_fail_default="gate", blocking_default=True),
-        CheckInfo(id="demo.check_three", pack=PACK),
-        CheckInfo(id="demo.check_two", pack=PACK, on_fail_default="warn", blocking_default=False),
+        CheckInfo(id="demo.check_one", pack=PACK, on_fail_default="gate", blocking_default=True,
+                  entry={"entry": "demo:check_one", "binds": {"x": "$artifact.analysis.x"}, "on_fail_default": "gate",
+                         "citation": cite}),
+        CheckInfo(id="demo.check_three", pack=PACK, entry={"entry": "demo:check_three", "citation": cite}),
+        CheckInfo(id="demo.check_two", pack=PACK, on_fail_default="warn", blocking_default=False,
+                  entry={"entry": "demo:check_two", "on_fail_default": "warn", "blocking_default": False, "citation": cite}),
     )
     assert pack.digest == pack_digest(root)
 
@@ -2812,19 +2816,44 @@ def test_every_checks_yaml_problem_is_reported(tmp_path):
     )
 
 
-def test_checks_yaml_reads_only_the_ids_and_the_two_defaults(tmp_path):
+def test_checks_yaml_entries_follow_the_frozen_format(tmp_path):
+    """M5a 6.2 and Revision 16's N2: a full entry loads; an unknown key, a binding outside BIND, a list `skip_when`, a missing
+    `entry` and a missing `citation` are each L014 at their line (a missing field at the entry's key)."""
     text = (
-        "a.one:\n  entry: x:y\n  binds: {k: v}\n  skip_when: ['a exists']\n  citation: Someone 2020\n"
-        "  anything_else: [1, {b: 2}]\n  nested: {deep: {deeper: 1}}\n"
-        "a1.b_2:\n  on_fail_default: abort\nx.0: {}\n"
+        'a.one:\n  entry: demo:check_one\n  binds: {k: "$artifact.result.x", s: "$run.seed", d: "$dataset.rows"}\n'
+        "  args: {alpha: 0.05, nested: [1, {b: 2}]}\n  on_fail_default: abort\n  blocking_default: false\n"
+        "  kind: estimator\n  skip_when: 'artifact.result.n < 10'\n  citation: Someone 2020\n"
+        "a1.b_2:\n  entry: demo:check_two\n  citation: Someone 2020\n"
     )
-    checks = the_pack(make_root(tmp_path, {"checks/checks.yaml": text})).checks
-    assert [(c.id, c.on_fail_default, c.blocking_default) for c in checks] == [
-        ("a.one", None, None),
-        ("a1.b_2", "abort", None),
-        ("x.0", None, None),
+    checks = the_pack(make_root(tmp_path / "full", {"checks/checks.yaml": text})).checks
+    assert [(c.id, c.pack, c.on_fail_default, c.blocking_default) for c in checks] == [
+        ("a.one", PACK, "abort", False),
+        ("a1.b_2", PACK, None, None),
     ]
-    assert all(c.pack == PACK for c in checks)
+    entry = checks[0].entry
+    assert (entry.binds, entry.args, entry.kind, entry.skip_when) == (
+        {"k": "$artifact.result.x", "s": "$run.seed", "d": "$dataset.rows"},
+        {"alpha": 0.05, "nested": (1, {"b": 2})},
+        "estimator",
+        "artifact.result.n < 10",
+    )
+    assert (checks[1].entry.on_fail_default, checks[1].entry.blocking_default, checks[1].entry.kind) == ("retry", True, "check")
+    bad = (
+        "a.one:\n  entry: demo:check_one\n  binds: {k: v}\n  skip_when: ['a exists']\n  citation: Someone 2020\n"
+        "  anything_else: [1, {b: 2}]\n"
+        "a1.b_2:\n  on_fail_default: abort\n  citation: Someone 2020\nx.0:\n  entry: demo:check_two\n"
+    )
+    expect_pack(
+        tmp_path / "bad",
+        {"checks/checks.yaml": bad},
+        [
+            ("L014", "checks/checks.yaml", "k: v", "binds.k"),
+            ("L014", "checks/checks.yaml", "skip_when:", "skip_when"),
+            ("L014", "checks/checks.yaml", "anything_else:", "anything_else"),
+            ("L014", "checks/checks.yaml", "a1.b_2:", "entry: Field required"),
+            ("L014", "checks/checks.yaml", "x.0:", "citation: Field required"),
+        ],
+    )
 
 
 def test_a_pack_without_checks_yaml_has_no_checks(tmp_path):
@@ -3048,7 +3077,9 @@ def test_the_basic_content_root_loads_whole(tmp_path):
     pack_entries = {k: v for k, v in catalogue.checks.items() if v.pack != "platform"}
     assert sorted(pack_entries) == ["demo.check_one", "demo.check_three", "demo.check_two"]
     assert catalogue.checks["demo.check_one"] == CheckInfo(
-        id="demo.check_one", pack=PACK, on_fail_default="gate", blocking_default=True
+        id="demo.check_one", pack=PACK, on_fail_default="gate", blocking_default=True,
+        entry={"entry": "demo:check_one", "binds": {"x": "$artifact.analysis.x"}, "on_fail_default": "gate",
+               "citation": "test fixture (M5a 6.2)"},
     )
     defaults = {  # M5a 6.4's on_fail_default and blocking_default of each platform check
         "report.numbers_traced": ("retry", True), "report.citations_resolve": ("retry", True),
@@ -3439,8 +3470,9 @@ def cookbook_nested(depth: int, text: str = GOOD) -> str:
 
 
 def checks_nested(depth: int) -> str:
-    """The good checks.yaml with a list nested so that the deepest collection is `depth` deep (an entry sits at depth 2)."""
-    return edit("  entry: demo:check_one\n", f"  entry: demo:check_one\n  extra: {nested(depth - 2)}\n", CHECKS)
+    """The good checks.yaml with a list nested so that the deepest collection is `depth` deep (an entry sits at depth 2, its
+    `args` at depth 3)."""
+    return edit("  entry: demo:check_one\n", f"  entry: demo:check_one\n  args: {{extra: {nested(depth - 3)}}}\n", CHECKS)
 
 
 def template_nested(depth: int) -> str:
@@ -3467,7 +3499,7 @@ def test_checks_yaml_32_deep_loads_and_33_is_l003_at_the_bracket(tmp_path):
     assert list(load_catalogue(make_content(tmp_path / "a", {CHECKS_PATH: checks_nested(32)})).packs) == [PACK]
     text = checks_nested(33)
     catalogue = load_catalogue(make_content(tmp_path / "b", {CHECKS_PATH: text}))
-    line, column = at_index(text, text.index(nested(31)) + 30)
+    line, column = at_index(text, text.index(nested(30)) + 29)
     assert catalogue.packs == {} and [(i.code, i.path, i.line, i.column) for i in catalogue.issues] == [
         ("L003", CHECKS_PATH, line, column)
     ]
@@ -3539,7 +3571,7 @@ def test_a_huge_int_is_l003_not_a_crash():
 def test_zero_padded_ints_load_in_a_cookbook_and_in_checks_yaml(tmp_path):
     padded = "0" * 4400
     cookbook = edit("size: {type: int, min: 1, default: 10}", f"size: {{type: int, min: 1, default: {padded}10}}")
-    checks = edit("  entry: demo:check_one\n", f"  entry: demo:check_one\n  weight: {padded}1\n", CHECKS)
+    checks = edit("  entry: demo:check_one\n", f"  entry: demo:check_one\n  args: {{weight: {padded}1}}\n", CHECKS)
     catalogue = load_catalogue(make_content(tmp_path, {GOOD_PATH: cookbook, CHECKS_PATH: checks}))
     assert catalogue.issues == () and catalogue.cookbooks["demo.pick_method"].spec.params["size"].default == 10
 

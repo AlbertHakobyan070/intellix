@@ -1,0 +1,112 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "args": {
+      "default": {},
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "$ref": "#/$defs/Json"
+        }
+      },
+      "title": "Args",
+      "type": "object"
+    },
+    "binds": {
+      "default": {},
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "pattern": "^\\$(?:artifact\\.[a-z][a-z0-9_]*(?:\\.[A-Za-z0-9_]+)*|dataset\\.[a-z][a-z0-9_]*|args\\.[a-z][a-z0-9_]*|run\\.seed)$",
+          "type": "string"
+        }
+      },
+      "title": "Binds",
+      "type": "object"
+    },
+    "blocking_default": {
+      "default": true,
+      "title": "Blocking Default",
+      "type": "boolean"
+    },
+    "citation": {
+      "minLength": 1,
+      "title": "Citation",
+      "type": "string"
+    },
+    "entry": {
+      "pattern": "^[a-z][a-z0-9_]*:[a-z_][a-z0-9_]*$",
+      "title": "Entry",
+      "type": "string"
+    },
+    "kind": {
+      "default": "check",
+      "enum": [
+        "check",
+        "estimator"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "on_fail_default": {
+      "default": "retry",
+      "enum": [
+        "retry",
+        "gate",
+        "abort",
+        "warn"
+      ],
+      "title": "On Fail Default",
+      "type": "string"
+    },
+    "skip_when": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Skip When"
+    }
+  },
+  "required": [
+    "entry",
+    "citation"
+  ],
+  "title": "CheckEntry",
+  "type": "object"
+}

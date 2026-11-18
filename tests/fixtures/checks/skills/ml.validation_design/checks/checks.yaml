@@ -1,0 +1,36 @@
+# Check registry of a fixture copy of ml.validation_design (M5a 6.2; Revision 16's M5-2 runner tests).
+leak.temporal_split:
+  entry: leakage:check_no_temporal_leakage
+  binds:
+    train_times: "$artifact.split_spec.train_times"
+    test_times: "$artifact.split_spec.test_times"
+    embargo: "$args.embargo"
+  on_fail_default: abort
+  skip_when: "args.time_column is null and artifact.profile.time_index.present == false"
+  citation: "Bergmeir & Benitez 2012 (fixture; Revision 3's skip_when)"
+leak.split_disjoint:
+  entry: leakage:check_split_disjoint
+  binds:
+    train_keys: "$artifact.split_spec.train_keys"
+    test_keys: "$artifact.split_spec.test_keys"
+    cv_choice: "$artifact.cv_choice"
+  on_fail_default: abort
+  citation: "Kaufman et al. 2012 (fixture; Revisions 6 and 7's cv_choice binding)"
+leak.feature_after_label:
+  entry: leakage:check_features_not_after_label
+  binds:
+    feature_times: "$artifact.feature_report.feature_observed_at"
+    label_times: "$artifact.feature_report.label_known_at"
+  on_fail_default: gate
+  skip_when: "args.label_time_column is null"
+  citation: "Kapoor & Narayanan 2023 (fixture)"
+fx.sample_size:
+  entry: leakage:check_sample_size
+  binds: {n: "$artifact.result.n", minimum: "$args.min_n", seed: "$run.seed", rows: "$dataset.rows"}
+  args: {min_n: 10}
+  skip_when: "artifact.result.n is null"
+  citation: "fixture (a check that is not a floor check, whose skip_when reads an output)"
+fx.estimate:
+  entry: leakage:estimate
+  kind: estimator
+  citation: "fixture (an estimator)"
