@@ -1,0 +1,146 @@
+{
+  "agents": [
+    {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:00Z",
+      "state": "idle"
+    },
+    {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:00Z",
+      "state": "idle"
+    },
+    {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:00Z",
+      "state": "idle"
+    },
+    {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:00Z",
+      "state": "idle"
+    },
+    {
+      "activities": [
+        {
+          "attempt": 2,
+          "desk": "analyst.stats",
+          "eta_p50_s": 120.0,
+          "eta_p80_s": 300.0,
+          "gate_id": null,
+          "model": "claude-sonnet",
+          "note": "fitting the model",
+          "reason": null,
+          "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+          "run_tag": "A",
+          "since": "2026-11-18T09:00:00Z",
+          "state": "working",
+          "step_id": "analyst.test",
+          "targets": [],
+          "title": "Welch's t-test",
+          "tool": "sandbox.exec.python"
+        }
+      ],
+      "agent": "analyst",
+      "desk": [
+        {
+          "alias": "sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data_engineer.load/table",
+          "kind": "table.parquet",
+          "run_tag": "A"
+        }
+      ],
+      "flags": [
+        {
+          "kind": "retrying",
+          "label": "retry 2/3",
+          "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+          "since": "2026-11-18T09:00:00Z",
+          "step_id": "analyst.test"
+        }
+      ],
+      "since": "2026-11-18T09:00:00Z",
+      "state": "working"
+    },
+    {
+      "activities": [],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:00Z",
+      "state": "idle"
+    },
+    {
+      "activities": [],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:00Z",
+      "state": "idle"
+    }
+  ],
+  "at": "2026-11-18T09:05:00Z",
+  "banners": [
+    "noetrix_unavailable"
+  ],
+  "cursor": "",
+  "runs": [
+    {
+      "cap_usd": 0.5,
+      "eta_p50_s": 120.0,
+      "eta_p80_s": 300.0,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "tag": "A",
+      "tier": "T1",
+      "title": "Is the mean of A different from B",
+      "usd": 0.12
+    }
+  ],
+  "scope": {
+    "project": "sales-2026",
+    "run_id": null
+  },
+  "stations": [
+    {
+      "detail": {
+        "kernels": [
+          {
+            "id": "k1",
+            "state": "executing"
+          }
+        ]
+      },
+      "label": "Kernels 1/4",
+      "state": "busy",
+      "station": "kernels"
+    }
+  ],
+  "transients": [
+    {
+      "artifact_kinds": [
+        "table.parquet"
+      ],
+      "at": "2026-11-18T09:05:00Z",
+      "duration_ms": 1600,
+      "id": "41:0",
+      "kind": "handoff",
+      "label": "Table",
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "source": "data_engineer",
+      "target": "analyst"
+    }
+  ],
+  "v": 1
+}

@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "alias": {
+      "title": "Alias",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "dataset.tabular",
+        "table.parquet",
+        "result.json",
+        "spec.json",
+        "profile.json",
+        "method_choice.json",
+        "report.md",
+        "figure.png",
+        "model.sklearn",
+        "model.sklearn_pipeline",
+        "notebook.ipynb",
+        "evidence.json",
+        "ddl.sql",
+        "engines_snapshot.json",
+        "file.blob",
+        "report.html",
+        "report.pdf"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "run_tag": {
+      "title": "Run Tag",
+      "type": "string"
+    }
+  },
+  "required": [
+    "alias",
+    "kind",
+    "run_tag"
+  ],
+  "title": "ArtifactChip",
+  "type": "object"
+}

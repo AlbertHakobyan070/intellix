@@ -1,0 +1,13 @@
+{
+  "artifact_kinds": [
+    "table.parquet"
+  ],
+  "at": "2026-11-18T09:05:00Z",
+  "duration_ms": 1600,
+  "id": "41:0",
+  "kind": "handoff",
+  "label": "Table",
+  "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "source": "data_engineer",
+  "target": "analyst"
+}

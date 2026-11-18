@@ -1,0 +1,99 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "artifact_kinds": {
+      "default": [],
+      "items": {
+        "enum": [
+          "dataset.tabular",
+          "table.parquet",
+          "result.json",
+          "spec.json",
+          "profile.json",
+          "method_choice.json",
+          "report.md",
+          "figure.png",
+          "model.sklearn",
+          "model.sklearn_pipeline",
+          "notebook.ipynb",
+          "evidence.json",
+          "ddl.sql",
+          "engines_snapshot.json",
+          "file.blob",
+          "report.html",
+          "report.pdf"
+        ],
+        "type": "string"
+      },
+      "title": "Artifact Kinds",
+      "type": "array"
+    },
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "duration_ms": {
+      "title": "Duration Ms",
+      "type": "integer"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "handoff",
+        "verdict",
+        "delivery",
+        "gate_decided",
+        "envelope",
+        "check_flag"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "label": {
+      "title": "Label",
+      "type": "string"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "source": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Source"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Target"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "run_id",
+    "source",
+    "target",
+    "label",
+    "at",
+    "duration_ms"
+  ],
+  "title": "Transient",
+  "type": "object"
+}

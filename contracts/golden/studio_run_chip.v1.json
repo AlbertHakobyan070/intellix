@@ -1,0 +1,11 @@
+{
+  "cap_usd": 0.5,
+  "eta_p50_s": 120.0,
+  "eta_p80_s": 300.0,
+  "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "status": "running",
+  "tag": "A",
+  "tier": "T1",
+  "title": "Is the mean of A different from B",
+  "usd": 0.12
+}

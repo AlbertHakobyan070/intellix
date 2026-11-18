@@ -1,0 +1,68 @@
+{
+  "cursor": "9f3a1c0e.3",
+  "deltas": [
+    {
+      "at": "2026-11-18T09:05:00Z",
+      "banners": null,
+      "cursor": "9f3a1c0e.2",
+      "kind": "presence",
+      "presence": {
+        "activities": [
+          {
+            "attempt": 2,
+            "desk": "analyst.stats",
+            "eta_p50_s": 120.0,
+            "eta_p80_s": 300.0,
+            "gate_id": null,
+            "model": "claude-sonnet",
+            "note": null,
+            "reason": null,
+            "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+            "run_tag": "A",
+            "since": "2026-11-18T09:00:00Z",
+            "state": "working",
+            "step_id": "analyst.test",
+            "targets": [],
+            "title": "Welch's t-test",
+            "tool": "sandbox.exec.python"
+          }
+        ],
+        "agent": "analyst",
+        "desk": [
+          {
+            "alias": "sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data_engineer.load/table",
+            "kind": "table.parquet",
+            "run_tag": "A"
+          }
+        ],
+        "flags": [
+          {
+            "kind": "retrying",
+            "label": "retry 2/3",
+            "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+            "since": "2026-11-18T09:00:00Z",
+            "step_id": "analyst.test"
+          }
+        ],
+        "since": "2026-11-18T09:00:00Z",
+        "state": "working"
+      },
+      "run": null,
+      "run_id": null,
+      "station": null,
+      "transient": null
+    },
+    {
+      "at": "2026-11-18T09:05:00Z",
+      "banners": null,
+      "cursor": "9f3a1c0e.3",
+      "kind": "run_removed",
+      "presence": null,
+      "run": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "station": null,
+      "transient": null
+    }
+  ],
+  "snapshot": null
+}
