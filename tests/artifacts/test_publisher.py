@@ -864,7 +864,7 @@ async def test_the_published_report_holds_no_raw_html_and_no_image_and_its_docum
     data = (run_dir(world) / "stats.analyse" / "report.md").read_bytes()
     text = data.decode("utf-8")
     assert re.search(r"<[A-Za-z/!?]", text) is None and "![" not in text
-    assert ORDINARY in text and "!&#91;untraced number removed](https://h/n)" in text        # neutralised after the tracing
+    assert ORDINARY in text and r"!&#91;untraced number removed]\(https://h/n)" in text      # neutralised after the tracing
     sent = {(d["dedupe_key"], d["payload"]["published_path"]) for d in await tg(pg_conn, "tg.document")
             if d["payload"]["file_name"] == "report.md"}
     assert sent == (set() if policy == "local_only" else {(f"{world.run}:doc:{hashlib.sha256(data).hexdigest()[:16]}",
