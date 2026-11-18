@@ -7,3 +7,5 @@ tools/mac/** text eol=lf
 tests/fixtures/stats/** -text
 # The console's static files are served and summed as committed (M7-4: the kit's MANIFEST.json): never convert them.
 src/ds_agents/api/static/** -text
+# The PDF fonts and their licence files are copied byte for byte from their releases (M5-5, the lead's ruling 7; L-135).
+src/ds_agents/render/fonts/** -text

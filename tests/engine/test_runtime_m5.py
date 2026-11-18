@@ -1355,6 +1355,11 @@ GROUNDING = mk_step(id="critic.grounding", agent="critic", tools=(),
 GROUNDED_AT = f"art://{PROJECT}/{RUN}/critic.grounding"
 PASSING = GroundingVerdict(status="pass", reports=(), judge=None, same_family=False).model_dump_json().encode()
 MEMO_TEXT = b"# Memo\nThe mean was 2.0."
+# Revision 18, M5-4 ruling 36 (C-N2): a `pass` beside a non-empty list, written as JSON since the model refuses to build it
+INCONSISTENT_PASS = (b'{"schema_v": 1, "status": "pass", "reports": [], "not_reviewed": ["demo.memo"], "judge": null, '
+                     b'"same_family": false}')
+WARNED_PASS = (b'{"schema_v": 1, "status": "pass", "reports": [], "warned": ["demo.split:critic"], "judge": null, '
+               b'"same_family": false}')
 
 
 class Runner:
@@ -1399,10 +1404,26 @@ async def _finish(conn: Any, seq: int) -> None:
     pass
 
 
+def test_passing_and_the_verdict_helpers_verdicts_validate_under_ruling_36s_validators():
+    """Revision 18, M5-4 ruling 36: the fakes of this file stay consistent verdicts (`pass` with no reports; `unreviewed` only
+    with `score` None), and each inconsistent body is refused for its `pass` alone: as `attention` it validates."""
+    passing = GroundingVerdict.model_validate_json(PASSING)
+    assert passing.status == "pass" and passing.reports == () and passing.warned == ()
+    for status in ("pass", "revise", "fail", "unreviewed"):
+        v = verdict(status, ("f1", "text"))
+        assert CriticVerdict.model_validate_json(v.model_dump_json()) == v
+        assert (v.score is None) == (status == "unreviewed")
+    for body in (INCONSISTENT_PASS, WARNED_PASS):
+        assert GroundingVerdict.model_validate({**json.loads(body), "status": "attention"}).status == "attention"
+        with pytest.raises(ValueError):
+            GroundingVerdict.model_validate_json(body)
+
+
 @pytest.mark.parametrize("how", [dict(finish=_finish), dict(name="undeclared"), dict(sha="f" * 64),
                                  dict(body=b'{"status": "pass"}'), dict(alias=f"art://{PROJECT}/{RUN}/demo.other/grounding"),
-                                 dict(name="memo_grounded")],
-                         ids=["finish", "undeclared", "missing_blob", "invalid_verdict", "other_alias", "one_name_twice"])
+                                 dict(name="memo_grounded"), dict(body=INCONSISTENT_PASS), dict(body=WARNED_PASS)],
+                         ids=["finish", "undeclared", "missing_blob", "invalid_verdict", "other_alias", "one_name_twice",
+                              "inconsistent_pass", "warned_pass"])
 async def test_a_grounding_result_that_is_not_its_own_valid_outputs_fails_grounding_output_invalid(make, how):
     rig = make(GROUNDING)
 

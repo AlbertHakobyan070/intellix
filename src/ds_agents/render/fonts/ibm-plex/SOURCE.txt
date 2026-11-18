@@ -1,0 +1,22 @@
+IBM Plex Sans and IBM Plex Mono, copied 2026-11-18 from the owner's arsenal
+(G:/Big Projects/Useful for AGENTS/arsenal/vendor/fonts/desktop/ibm-plex-sans and ibm-plex-mono).
+Licence: SIL Open Font License 1.1 (OFL.txt; the two families' OFL.txt files are identical).
+The arsenal's SOURCE.txt for IBM Plex Sans:
+  Source: https://github.com/google/fonts/tree/67bc647ce1910e92f461bcc82aae30f21d21a9cc/ofl/ibmplexsans
+  Files: IBMPlexSans[wdth,wght].ttf, IBMPlexSans-Italic[wdth,wght].ttf
+  Licence: SIL Open Font License 1.1 (OFL.txt)
+  Static instances cut with fontTools.varLib.instancer by kits/documents/build/fetch_fonts.py; pinned axes per family: [('IBM Plex Sans', {'wdth': 100})]
+The arsenal's SOURCE.txt for IBM Plex Mono:
+  Source: https://github.com/google/fonts/tree/67bc647ce1910e92f461bcc82aae30f21d21a9cc/ofl/ibmplexmono
+  Files: IBMPlexMono-Light.ttf, IBMPlexMono-LightItalic.ttf, IBMPlexMono-Regular.ttf, IBMPlexMono-Italic.ttf, IBMPlexMono-Medium.ttf, IBMPlexMono-MediumItalic.ttf, IBMPlexMono-SemiBold.ttf, IBMPlexMono-SemiBoldItalic.ttf, IBMPlexMono-Bold.ttf, IBMPlexMono-BoldItalic.ttf
+  Licence: SIL Open Font License 1.1 (OFL.txt)
+  Copied unmodified.
+Files unchanged; sha256:
+  ac27abd6450a64dd94467580a02fe6235156d5b92f2926ebbc8e7489df64e0be  IBMPlexMono-Bold.ttf
+  6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46  IBMPlexMono-Regular.ttf
+  e8eee4df8e4288e3327c4901d58571edb788c6a99690941a45257283b5f427bb  IBMPlexSans-Bold.ttf
+  f42926a471636d50a17680f53064e552fede8c37dc2b19d5191d525a635e05e1  IBMPlexSans-BoldItalic.ttf
+  cea04e76f50c09b82b37d723da3cbb26a0fb230880c583578e1b8ac4cea0757b  IBMPlexSans-Italic.ttf
+  2770aabb010d8f1d11daf6ff3141da4ed8121d5cfdaeba7b3ce28ac764213509  IBMPlexSans-Regular.ttf
+Coverage checked with reportlab's TTFontFile: Plex Sans covers U+2212, Greek, Cyrillic and the math operators;
+Plex Mono covers U+2212 and the operators but no Greek; neither covers Armenian.

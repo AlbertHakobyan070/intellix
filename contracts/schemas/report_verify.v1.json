@@ -1,0 +1,229 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "TapClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "number",
+            "fact",
+            "method",
+            "interpretation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/TapSource"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "traced",
+            "untraced",
+            "unsupported",
+            "unjudged",
+            "supported",
+            "unresolved",
+            "partial"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "kind",
+        "value",
+        "status",
+        "sources"
+      ],
+      "title": "TapClaim",
+      "type": "object"
+    },
+    "TapSource": {
+      "additionalProperties": false,
+      "properties": {
+        "call_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Call Seq"
+        },
+        "kind": {
+          "enum": [
+            "artifact",
+            "tool_result",
+            "evidence"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "locator": {
+          "title": "Locator",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quote"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sha256"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Id"
+        },
+        "value": {
+          "$ref": "#/$defs/Json"
+        }
+      },
+      "required": [
+        "ref",
+        "sha256",
+        "kind",
+        "locator",
+        "value",
+        "step_id",
+        "call_seq",
+        "quote"
+      ],
+      "title": "TapSource",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "banners": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Banners",
+      "type": "array"
+    },
+    "claims": {
+      "items": {
+        "$ref": "#/$defs/TapClaim"
+      },
+      "title": "Claims",
+      "type": "array"
+    },
+    "report": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Report",
+      "type": "string"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "untraced": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Untraced",
+      "type": "array"
+    }
+  },
+  "required": [
+    "report",
+    "claims",
+    "untraced"
+  ],
+  "title": "ReportVerify",
+  "type": "object"
+}

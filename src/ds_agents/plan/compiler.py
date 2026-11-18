@@ -19,7 +19,8 @@ Contract:
   reads anything but `$params`, `$profile` (never the arm labels) or a literal is C013; a confirmatory step whose agent may hold
   `prereg.deviate` gets that grant and, when it declares a `result.json` output other than `claims` and `checks`, the entry
   `stat.prereg_followed` (gate), unless it authored them. At T2 and T3 stage 6 also declares the runtime's optional `claims`
-  and `checks` outputs (no schema id) and wires `critic.grounding`'s `claims_<k>` and `checks_<k>` inputs, numbered in plan
+  and `checks` outputs (no schema id; a `tool` step gets `checks` when it has acceptance checks or a critic, Revision 18's M5-4
+  ruling 11) and wires `critic.grounding`'s `claims_<k>` and `checks_<k>` inputs, numbered in plan
   order, and its `<name>_grounded` and `<name>_verify` outputs. `Pins.prompts` holds the request's digests of the prompt names
   the built steps use (`agents.prompts.step_prompts`); with no `prompts` it is `()`.
 - Stages (section 4.3): 1 selection, 2 params (and parameter questions), 3 expand, 4 choose, 5 link, 6 policy, 7 budget and
@@ -1240,8 +1241,9 @@ def _stage6(run: _Run) -> list[PlanViolation]:
         else:
             d.resource = "batch"
         # M5a 4.2 at T2 and T3 (M5-D11): the optional outputs only the runtime writes, with no schema id (Revision 16, M5-3
-        # ruling 2): `claims` and `checks` for an agent-run step, `checks` for a tool step with acceptance checks
-        if t2 and (d.spec.kind in _CLAIMING or (d.spec.kind == "tool" and d.checks)):
+        # ruling 2): `claims` and `checks` for an agent-run step, `checks` for a tool step with acceptance checks or a critic
+        # (Revision 18, M5-4 ruling 11: a `check: critic` entry sets `d.critic`, never `d.checks`)
+        if t2 and (d.spec.kind in _CLAIMING or (d.spec.kind == "tool" and (d.checks or d.critic is not None))):
             written = _RUNTIME_OUTPUTS if d.spec.kind in _CLAIMING else ("checks",)
             d.outputs += [ArtifactContract(name=name, kind="result.json", optional=True) for name in written]
     # critic.grounding

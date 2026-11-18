@@ -15,6 +15,13 @@ Contract:
   questions, or none when one has no default.
 - Only the owner answers: a `cli` or `system` command is `invalid_payload`. `answered_by` is `owner:<id>`, also for
   "Use defaults".
+- A cancelled card's note (the lead's security fix of 2026-11-17, round 5, ruling 1; M4b §8): `shown_reason(conn, run_id,
+  reason)` is `reason` for a `cloud_ok` run and, under `local_only` and `redacted`, the sentence `The details stay on the PC
+  under <policy>: open the run in the console or the logs.`, because a cancel reason is a failed run's `<reason>: <message>` or
+  an attempt's `error.message` and can quote a data value. A run with no row reads as `local_only` (it fails closed). The cost:
+  under those two policies a benign reason ("run ended") is replaced by the sentence too. `cancel_where` and `gates._cancel`
+  put its first 100 characters on the card; the `question.cancelled` and `gate.cancelled` events keep `reason[:140]` for the
+  console under every policy.
 """
 from __future__ import annotations
 
@@ -43,11 +50,12 @@ if TYPE_CHECKING:
     from ds_agents.plan.ir import Json
 
 __all__ = ["answers_of", "batch_id", "cancel_where", "chat_of", "default_value", "expire_due", "handle_answer", "lock_run",
-           "open_batch", "open_params", "question_id", "questions_for", "restore_card"]
+           "open_batch", "open_params", "question_id", "questions_for", "restore_card", "shown_reason"]
 
 ORCHESTRATOR = "service:orchestrator"
 _COLUMNS = ("id, batch_id, run_id, step_id, question, options, default_option, consequence, status, answer, deadline_at, "
             "owner_attempt")
+_DETAILS_KEPT = "The details stay on the PC under {policy}: open the run in the console or the logs."     # the problem card's
 
 
 def batch_id(run_id: str, slot: str) -> str:
@@ -338,6 +346,13 @@ async def expire_due(conn: AsyncConnection, run_id: str) -> int:
     return count
 
 
+async def shown_reason(conn: AsyncConnection, run_id: str, reason: str) -> str:
+    """What a cancelled card of the run shows for `reason`: the reason itself under `cloud_ok`, else where the details are."""
+    row = await (await conn.execute("SELECT data_policy FROM core.runs WHERE id = %s", (run_id,))).fetchone()
+    policy = "local_only" if row is None else row[0]                 # a run with no row fails closed
+    return reason if policy == "cloud_ok" else _DETAILS_KEPT.format(policy=policy)
+
+
 async def cancel_where(conn: AsyncConnection, run_id: str, reason: str, *, step_id: str | None = None,
                        attempt: int | None = None) -> int:
     """Cancel the run's open questions: those owned by `(step_id, attempt)`, or all of them when `attempt` is None."""
@@ -351,6 +366,7 @@ async def cancel_where(conn: AsyncConnection, run_id: str, reason: str, *, step_
     batches = sorted({b for (b,) in await cur.fetchall()})
     count = 0
     chat = await chat_of(conn, run_id) if batches else None
+    shown = await shown_reason(conn, run_id, reason) if chat is not None else ""         # once per cancel
     for batch in batches:
         rows = await _batch(conn, batch, lock=True)
         mine = [r for r in rows if r.status == "open"
@@ -362,7 +378,7 @@ async def cancel_where(conn: AsyncConnection, run_id: str, reason: str, *, step_
                                       data={"question_id": r.id, "batch_id": batch, "reason": reason[:140]})
             count += 1
         if last is not None and chat is not None:
-            edit = gate_cards.question_hidden_edit(batch, [r.item() for r in rows], note=f"Cancelled: {reason[:100]}",
+            edit = gate_cards.question_hidden_edit(batch, [r.item() for r in rows], note=f"Cancelled: {shown[:100]}",
                                                    run_id=run_id, revision=await _revision_of(conn, run_id),
                                                    step_id=rows[0].step_id)
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:notice:{last}", run_id=run_id)

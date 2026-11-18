@@ -4,9 +4,11 @@ Every case of the M4-5p row's `trace_numbers` list is here, plus the token gramm
 list markers, identifiers) and the p-token phrasings of the round-3 review."""
 from __future__ import annotations
 
+import math
+
 import pytest
 
-from ds_agents.artifacts.numbers import REMOVED, NumberSources, number_sources, trace_numbers
+from ds_agents.artifacts.numbers import REMOVED, NumberSources, number_sources, number_tokens, trace_numbers, traced_by
 
 
 def src(*, collected=(), outputs=(), params=None, request_text=""):
@@ -216,8 +218,10 @@ def test_dates_times_list_markers_uris_hashes_step_ids_and_identifiers_are_not_n
     assert trace_numbers(text, s) == (text, ())
 
 
-def test_a_number_followed_by_a_word_character_is_not_a_token():
-    assert untraced_of("5x faster, 10th, 3abc", NumberSources(values=())) == ()
+def test_a_number_followed_by_a_word_character_is_one_token_to_the_end_of_its_word_and_an_ordinal_is_none():
+    """M5a Revision 18's ruling 42 (the amended M4b 6.3 Tokens bullet): a suffixed token never traces."""
+    assert untraced_of("5x faster, 10th, 3abc", NumberSources(values=())) == ("5x", "3abc")
+    assert untraced_of("5x faster, 10th, 3abc", NumberSources(values=(3.0, 5.0, 10.0))) == ("5x", "3abc")
 
 
 def test_the_power_of_ten_notation_tokenises_as_three_numbers():
@@ -251,10 +255,14 @@ def test_a_number_beyond_float_range_is_removed_not_an_error(text):
     assert len(removed) == 1 and REMOVED in out
 
 
-@pytest.mark.parametrize("text", ["2.5x", "1.5M", "12,345k", "1.96σ", "p = 0.04x", "5x", "about 1.5M users"])
-def test_a_number_followed_by_a_word_character_is_not_cut_inside_its_mantissa(text):
-    out, untraced = trace_numbers(text, NumberSources(values=()))
-    assert (out, untraced) == (text, ()) and REMOVED not in out
+@pytest.mark.parametrize(("text", "token"), [("2.5x", "2.5x"), ("1.5M", "1.5M"), ("12,345k", "12,345k"), ("1.96σ", "1.96σ"),
+                                             ("p = 0.04x", "0.04x"), ("5x", "5x"), ("about 1.5M users", "1.5M")])
+def test_a_number_followed_by_a_word_character_is_replaced_whole_and_never_cut_inside_its_mantissa(text, token):
+    """Ruling 42: the suffixed token is replaced whole and listed, whatever the sources hold."""
+    sources = NumberSources(values=(0.04, 1.5, 1.96, 2.5, 5.0, 12345.0), p_values=(0.04,), p_primary=(0.04,))
+    out, untraced = trace_numbers(text, sources)
+    assert untraced == (token,)
+    assert out == f"{text.replace(token, REMOVED)}\n\n## Numbers removed\n\n- {token}\n"
 
 
 def test_only_iso_times_are_masked():
@@ -299,9 +307,78 @@ def test_text_stuck_to_the_end_of_a_url_is_still_checked(text):
     assert untraced_of(text, NumberSources(values=())) == ("0.42",)
 
 
-@pytest.mark.parametrize("text", ["β_1 = 0.42", "σ_2 = 0.42", "2.5_σ"])
+@pytest.mark.parametrize("text", ["β_1 = 0.42", "σ_2 = 0.42"])
 def test_underscore_between_unicode_alphanumerics_is_an_identifier(text):
     assert trace_numbers(text, NumberSources(values=(0.42,)))[0] == text
+
+
+def test_a_number_joined_to_a_unicode_word_by_an_underscore_is_a_suffixed_token_replaced_whole():
+    """Ruling 42 (C-F1): `_` is a word character and survives `_plain` between two alphanumerics."""
+    assert untraced_of("2.5_σ", NumberSources(values=(0.42, 2.5))) == ("2.5_σ",)
+
+
+# --- M5a Revision 18's ruling 42: suffixed and scaled numbers (the amended M4b 6.3 Tokens bullet) ---------------------------
+
+
+def test_a_suffixed_number_never_traces_even_when_a_source_holds_its_mantissa():
+    assert untraced_of("Revenue rose by $1.2M.", NumberSources(values=(1.2,))) == ("1.2M",)
+    for text, token in (("About 24k users.", "24k"), ("3.5x faster", "3.5x"), ("in 100ms", "100ms"), ("2.5bn", "2.5bn"),
+                        ("a 3D plot", "3D"), ("1e3x", "1e3x")):
+        assert untraced_of(text, NumberSources(values=(2.5, 3.0, 3.5, 24.0, 100.0, 1000.0))) == (token,), text
+
+
+def test_a_suffixed_token_runs_to_the_end_of_its_word_with_no_unit_and_an_infinite_value():
+    (token,) = number_tokens("$1.2M.")
+    assert (token.start, token.end, token.number_end, token.text, token.unit) == (1, 5, 5, "1.2M", "")
+    assert token.value == math.inf and not traced_by(token, 1.2)
+
+
+def test_a_scaled_number_never_traces_and_its_scale_word_stays():
+    s = NumberSources(values=(1.2,))
+    text, untraced = trace_numbers("Revenue was 1.2 million.", s)
+    assert untraced == ("1.2",)
+    assert text == f"Revenue was {REMOVED} million.\n\n## Numbers removed\n\n- 1.2\n"
+    for word in ("thousand", "Million", "BILLION", "trillion", "mn", "bn"):
+        assert untraced_of(f"about 1.2 {word} users", s) == ("1.2",), word
+    (token,) = number_tokens("1.2 million")
+    assert (token.end, token.number_end, token.text, token.value) == (3, 3, "1.2", math.inf)
+
+
+def test_the_lower_bound_of_a_range_takes_the_scale_of_its_upper_bound():
+    text, untraced = trace_numbers("Revenue was 1.2 to 1.5 million.", NumberSources(values=(1.2, 1.5)))
+    assert untraced == ("1.2", "1.5")                                           # C-N4
+    assert text.startswith(f"Revenue was {REMOVED} to {REMOVED} million.\n")
+    assert untraced_of("1.2–1.5 bn", NumberSources(values=(1.2, 1.5))) == ("1.2", "1.5")
+
+
+def test_the_named_residual_a_scale_word_after_any_other_separator_or_outside_the_list_still_traces():
+    """Revision 18's named residual `Scaled numbers the rule misses`: pinned so a change to it is seen. Its suffixed upper
+    bound (`1.2 to 1.5M`) is the lead's ruling B2's now, in the test below."""
+    s = NumberSources(values=(1.2, 1.5))
+    for text in ("1.2-million", "1.2  million", "1.2\u00a0million", "1.2\nmillion", "1.2 millions", "1.2 k", "1.2 M"):
+        assert untraced_of(text, s) == (), text
+
+
+@pytest.mark.parametrize("text", ["the 95th percentile", "the 21st day", "the 2.5th and 97.5th percentiles", "2nd and 3rd"])
+def test_an_ordinal_is_not_a_token(text):
+    assert trace_numbers(text, NumberSources(values=())) == (text, ())          # R18-M5: decimal ordinals too
+
+
+def test_an_ordinal_is_lower_case_and_ends_its_word():
+    s = NumberSources(values=())
+    assert untraced_of("10TH", s) == ("10TH",) and untraced_of("10ths", s) == ("10ths",)
+    assert untraced_of("1,000th", s) == ("1,000th",) and untraced_of(".5th", s) == (".5th",)
+
+
+def test_a_unit_wins_over_a_suffix():
+    assert untraced_of("0.35pp", NumberSources(values=(0.0035,))) == ()
+    assert untraced_of("5ppm", NumberSources(values=(5.0,))) == ("5ppm",)
+
+
+def test_a_suffixed_or_scaled_number_is_no_source():
+    """`request_numbers` and the cell outputs hold finite values only (the amended text)."""
+    s = src(outputs=[cell("took 5x longer; 1.2 million rows; 7 files\n")], request_text="is $1.2M right for 3 arms?")
+    assert s.values == (3.0, 7.0)
 
 
 _NONE = NumberSources(values=())
@@ -398,3 +475,65 @@ def test_many_dated_lines_are_traced_in_linear_time():
     trace_numbers(text, _NONE)
     number_sources(outputs=[cell(text)])
     assert time.monotonic() - t0 < 10
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("lift 0.5(evil.invalid/p) b", rf"lift {REMOVED}\(evil.invalid/p) b"),          # no inline link
+    ("!0.5(//evil.invalid/i.png)", rf"!{REMOVED}\(//evil.invalid/i.png)"),          # no inline image
+    ("0.5: //evil.invalid/d", rf"{REMOVED}\: //evil.invalid/d"),                    # no reference definition
+    ("x 0.5[r] y", rf"x {REMOVED}\[r] y"),                                          # no reference link
+    ("about 0.5 (n = 1)", f"about {REMOVED} (n = 1)"),                              # a space already separates: unchanged
+])
+def test_marker_never_opens_a_link_or_a_definition(text: str, expected: str) -> None:
+    out, removed = trace_numbers(text, NumberSources(values=(1.0,)))
+    assert out.partition("\n\n## Numbers removed")[0] == expected and removed == ("0.5",)
+
+
+# --- the review of M5-4's prerequisites (2026-11-18) ----------------------------------------------------------------------------
+
+
+def test_a_suffixed_lower_bound_of_a_range_keeps_no_unit():
+    """Review A6: the amended text gives a suffixed token `unit` ""; only another lower bound takes its upper bound's unit."""
+    assert [(t.text, t.unit) for t in number_tokens("5x to 10%")] == [("5x", ""), ("10%", "%")]
+    assert [(t.text, t.unit) for t in number_tokens("from 2x-10 pp")] == [("2x", ""), ("10 pp", "pp")]
+    assert [(t.text, t.unit) for t in number_tokens("5 to 10%")] == [("5", "%"), ("10%", "%")]
+    low, high = number_tokens("5x to 10 million")
+    assert (low.unit, low.value, high.value) == ("", math.inf, math.inf)
+
+
+def test_a_number_with_an_exponent_before_an_ordinal_ending_is_a_suffixed_token_not_an_ordinal():
+    assert untraced_of("the 1e5th item", NumberSources(values=(1.0, 5.0, 1e5))) == ("1e5th",)
+
+
+def test_an_anchor_or_an_emphasis_marker_before_a_scale_word_or_a_suffix_never_hides_it():
+    """The lead's ruling B1 (2026-11-18, review B1): number_tokens looks past footnote anchors and the blanked emphasis markers
+    between a number and the next word before testing for a scale word or a suffix. The anchor and the word stay."""
+    s = NumberSources(values=(1.2, 1.5, 12.0))
+    for text in ("1.2[^c] million", "$1.2[^c]M", "**1.2** million", "**1.2** million[^c]", "**1.2**M", "1.2 million[^c]",
+                 "*1.2* million", "__1.2__ bn", "**1.2**[^c] million", "1.2 **million**", "1.2[^c][^d]k"):
+        assert untraced_of(text, s) == ("1.2",), text
+    assert untraced_of("1.2[^c] to 1.5 million", s) == ("1.2", "1.5")
+    assert trace_numbers("$1.2[^c]M", s)[0].startswith(f"${REMOVED}\\[^c]M\n")
+    (token,) = number_tokens("1.2[^c] million")
+    assert (token.end, token.number_end, token.text, token.value) == (3, 3, "1.2", math.inf)
+    assert untraced_of("1.2[^c] users, 12*12 and **12**, 1.5[^c].", s) == ()   # no scale word, no letter (a digit): traced
+
+
+def test_every_number_of_a_joined_run_that_ends_in_a_scale_word_or_a_suffix_never_traces():
+    """The lead's ruling B2 (2026-11-18, review B2), as the lead narrowed it: a range (`a to b`, `a-b`, `a`U+2013`b`,
+    `between a and b`) or a list whose last member follows `and` or `or` that ends in a scale word or a suffix is cut whole;
+    a comma joins only inside such a list, whitespace alone never joins, and any other word ends the run there."""
+    s = NumberSources(values=(1.2, 1.5, 12.0))
+    assert untraced_of("In 2023, 1.2 million users", NumberSources(values=(1.2, 2023.0))) == ("1.2",)   # no run
+    assert untraced_of("3 5 million", NumberSources(values=(3.0, 5.0))) == ("5",)                       # whitespace alone
+    assert untraced_of("1.2[^c] 1.5 million", s) == ("1.5",) and untraced_of("1.2, 1.5 million", s) == ("1.5",)
+    assert untraced_of("1.2 and 1.5, 12 million", s) == ("12",)                 # its last member follows a comma: no list
+    assert untraced_of("12, 1.2 million then 1.5 AND 1.5 bn", s) == ("1.2", "1.5", "1.5")   # a list ends at its break
+    assert untraced_of("between 1.2 and 1.5 million", s) == ("1.2", "1.5")
+    assert untraced_of("1.2, 1.5 and 12 million", s) == ("1.2", "1.5", "12")
+    assert untraced_of("1.2, 1.5, or 12bn", s) == ("1.2", "1.5", "12bn")
+    assert untraced_of("1.2 - 1.5 – 12 thousand", s) == ("1.2", "1.5", "12")
+    assert untraced_of("1.2 to 1.5M", s) == ("1.2", "1.5M")                    # a suffix ends a run as a scale word does
+    assert untraced_of("1.2 users and 1.5 million", s) == ("1.5",)
+    assert untraced_of("1.2, 12 users, 1.5 million", s) == ("1.5",)
+    assert untraced_of("1.2 and 1.5 million users, 12", s) == ("1.2", "1.5")

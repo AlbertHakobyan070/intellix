@@ -3,12 +3,15 @@ table in `policy.v1.json`, and the defaulted IR additions. M5-2 owns `tests/chec
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
+from fractions import Fraction
 from importlib.resources import files
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from ds_agents.checks import models as m
@@ -321,6 +324,9 @@ def test_a_checks_report_round_trips_and_defaults_its_optional_members():
     lambda: m.DeviationRef(gate_id=GATE, field="", decision="approved", proposed=1),
     lambda: m.JudgeDimension(id="d1", score=0.7, evidence=""),
     lambda: m.JudgeDimension(id="dim1", score=1, evidence=""),
+    lambda: m.JudgeDimension(id="d0", score=1, evidence=""),                 # Revision 18, M5-4 ruling 16: d<n>, n from 1,
+    lambda: m.JudgeDimension(id="d01", score=1, evidence=""),                # written without a leading zero
+    lambda: m.JudgeDimension(id="d100", score=1, evidence=""),
     lambda: m.CriticVerdict(stage="grounding", rubric="r", status="pass", score=1, judge=None, same_family=False),
     lambda: m.CriticVerdict(stage="plan", rubric="r", status="pass", score=1.1, judge=None, same_family=False),
     lambda: m.CriticFinding(id="f1", dimension=None, severity="fatal", text=""),
@@ -342,6 +348,155 @@ def test_a_verdict_and_a_grounding_verdict_validate_in_their_minimal_and_full_sh
         m.GroundingReport(report="memo", untraced=("12%",), unknown_anchors=(), false_claims=(), citations_unresolved=(),
                           unsupported=(), partial=(), unjudged=()),))
     assert g.not_reviewed == () and g.overridden == () and g.reports[0].request_literals == ()
+
+
+# --- Revision 18, M5-4 rulings 11, 16 and 36 (the lead's pre-step) ----------------------------------------
+
+
+@pytest.mark.parametrize("dimension_id", ["d1", "d9", "d10", "d99"])
+def test_a_judge_dimension_id_is_d_and_a_row_number_from_1_to_99(dimension_id):
+    assert m.JudgeDimension(id=dimension_id, score=1, evidence="").id == dimension_id
+
+
+GROUNDING_REPORT_LISTS = ("untraced", "unknown_anchors", "false_claims", "citations_unresolved", "unsupported", "partial",
+                          "unjudged", "request_literals")
+
+
+def grounding_report(**lists) -> m.GroundingReport:
+    return m.GroundingReport(report="memo", **{**{name: () for name in GROUNDING_REPORT_LISTS}, **lists})
+
+
+def test_ruling_36s_validator_has_every_list_of_a_grounding_report_to_count():
+    assert set(m.GroundingReport.model_fields) == {"report", *GROUNDING_REPORT_LISTS}
+
+
+def test_a_grounding_verdict_has_warned_empty_by_default_beside_overridden():
+    """Ruling 11: `warned` holds `<step>:critic` and `<step>:<check id>`; `overridden` keeps the owner's overrides."""
+    g = m.GroundingVerdict(status="attention", reports=(), judge=None, same_family=False,
+                           warned=("stats.ab_test.split:critic", "stats.ab_test.split:repro.seeded"))
+    assert g.warned == ("stats.ab_test.split:critic", "stats.ab_test.split:repro.seeded") and g.overridden == ()
+    assert m.GroundingVerdict.model_validate_json(g.model_dump_json()) == g
+    passing = m.GroundingVerdict(status="pass", reports=(), judge=None, same_family=False)
+    assert passing.warned == () and "warned" not in passing.model_dump(mode="json", exclude_defaults=True)
+
+
+@pytest.mark.parametrize("fields", [
+    *(dict(reports=name) for name in GROUNDING_REPORT_LISTS),
+    dict(not_reviewed=("stats.ab_test.memo",)), dict(overridden=("stats.ab_test.analyze:stat.srm",)),
+    dict(warned=("stats.ab_test.split:critic",))],
+    ids=[*GROUNDING_REPORT_LISTS, "not_reviewed", "overridden", "warned"])
+def test_a_grounding_verdict_is_pass_only_when_every_list_is_empty(fields):
+    """Ruling 36: the gate trusts `status`, so an inconsistent `pass` can neither be built nor read back."""
+    if "reports" in fields:                                     # the second of two reports holds the entry
+        fields = dict(reports=(grounding_report(), grounding_report(**{fields["reports"]: ("x",)})))
+    fields = {"reports": (), **fields}
+    with pytest.raises(ValidationError):
+        m.GroundingVerdict(status="pass", judge=None, same_family=False, **fields)
+    for status in ("attention", "unreviewed"):                  # the same lists under another status are consistent
+        held = m.GroundingVerdict(status=status, judge=None, same_family=False, **fields)
+        blob = held.model_dump(mode="json")
+        assert m.GroundingVerdict.model_validate(blob) == held
+        with pytest.raises(ValidationError):                    # a stored blob edited to `pass` is refused when read
+            m.GroundingVerdict.model_validate({**blob, "status": "pass"})
+        with pytest.raises(ValidationError):
+            m.GroundingVerdict.model_validate_json(json.dumps({**blob, "status": "pass"}))
+
+
+def test_a_grounding_verdict_with_every_list_empty_validates_under_each_status():
+    for status in ("pass", "attention", "unreviewed"):         # `pass` only when, not `pass` whenever (11.3: the batches)
+        g = m.GroundingVerdict(status=status, reports=(grounding_report(),), judge=None, same_family=False)
+        assert m.GroundingVerdict.model_validate_json(g.model_dump_json()) == g
+
+
+def test_a_critic_verdict_is_unreviewed_only_with_no_score():
+    """Ruling 36: `unreviewed` only with `score` None."""
+    fields = dict(stage="results", rubric="ab.v1", judge=None, same_family=False)
+    for score in (0, 0.5, 1):
+        with pytest.raises(ValidationError):
+            m.CriticVerdict(status="unreviewed", score=score, **fields)
+        with pytest.raises(ValidationError):
+            m.CriticVerdict.model_validate({**fields, "status": "unreviewed", "score": score})
+    unreviewed = m.CriticVerdict(status="unreviewed", score=None, **fields)
+    assert m.CriticVerdict.model_validate_json(unreviewed.model_dump_json()) == unreviewed
+    for status in ("pass", "revise", "fail"):                   # the ruling binds `unreviewed` only
+        assert m.CriticVerdict(status=status, score=0.5, **fields).score == 0.5
+
+
+# --- Revision 18, M5-4 ruling 1: every shipped rubric's header lines parse by the ruling's grammar ----------------
+# `parse_rubric` is M5-4's (agents/critic.py, tests/agents/test_critic.py). Until it exists this reads the same lines by the
+# ruling's text, so the pre-step's edits are held by a test: the front matter (11.1), the optional `blocking_dimensions` line
+# after `judge_role`, the table's row numbers, and the rows the `**Blocking conditions**` paragraph names.
+
+RUBRICS = {     # ruling 1's Tests line: each shipped rubric, and the plan charter, with its blocking rows
+    "skills/stats.test_selection/rubrics/ab.v1.md": (1, 2),
+    "skills/math.verify/rubrics/derivation.v1.md": (1,),
+    "skills/ml.validation_design/rubrics/validation.v1.md": (2, 3),
+    "skills/stats.power/rubrics/power.v1.md": (2,),
+    "skills/viz.charts/rubrics/chart.v1.md": (),
+    "skills/db.selection/rubrics/db_selection.v1.md": (),
+    "src/ds_agents/agents/charters/critic.plan.md": (2, 4),
+}
+_NAMED_ROWS = re.compile(r"\bdimensions?\s+(\d+(?:\s*(?:,|\bor\b|\band\b)\s*\d+)*)")
+
+
+def rubric_header(raw: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """`(blocking_dimensions, the rows the Blocking conditions paragraph names)` of a rubric's text, by 11.1 and ruling 1's
+    grammar; an `AssertionError` names what does not parse."""
+    raw = raw.replace("\r\n", "\n")                             # git on Windows may check text files out with CRLF
+    assert raw.startswith("---\n"), "no front matter"
+    head, body = raw[4:].split("\n---\n", 1)
+    front = yaml.safe_load(head)
+    keys = [line.split(":", 1)[0] for line in head.split("\n")]
+    required = ["rubric", "version", "applies_to", "pass_score", "judge_role"]
+    assert keys in (required, [*required, "blocking_dimensions"]), keys     # the one optional key, after judge_role
+    key = front.get("blocking_dimensions", [])
+    assert isinstance(key, list) and all(type(n) is int for n in key) and key == sorted(set(key)), key
+    lines = body.split("\n")
+    header = "| # | Dimension | Weight | 1 | 0.5 | 0 |"
+    assert lines.count(header) == 1, "the table header"
+    rows, weights = [], []
+    for line in lines[lines.index(header) + 2:]:
+        if not line.startswith("|"):
+            break
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        rows.append(int(cells[0]))
+        weights.append(Fraction(cells[2]))
+    assert rows == list(range(1, len(rows) + 1)) and sum(weights) == 1, (rows, weights)
+    paragraphs = [p for p in body.split("\n\n") if p.startswith("**Blocking")]
+    assert len(paragraphs) == 1 and paragraphs[0].startswith("**Blocking conditions**"), paragraphs
+    named = sorted({int(n) for group in _NAMED_ROWS.findall(paragraphs[0]) for n in re.findall(r"\d+", group)})
+    assert set(named) <= set(rows) and set(key) <= set(rows), (named, key, rows)
+    return tuple(key), tuple(named)
+
+
+@pytest.mark.parametrize("path", RUBRICS)
+def test_every_shipped_rubric_lists_exactly_the_rows_its_blocking_conditions_paragraph_names(path):
+    key, named = rubric_header((ROOT / path).read_text(encoding="utf-8"))
+    assert key == RUBRICS[path]                 # ruling 1's values
+    assert named == key                         # a named row missing from the key, and a key row not named, are each an error
+
+
+def test_the_shipped_rubrics_are_the_six_ruling_1_lists():
+    shipped = {p.relative_to(ROOT).as_posix() for p in (ROOT / "skills").glob("*/rubrics/*.md")}
+    assert shipped == {path for path in RUBRICS if path.startswith("skills/")}
+
+
+def test_the_rubric_grammar_reads_rows_joined_by_a_comma_or_and_and():
+    def rubric(blocking: str, key: str = "") -> str:
+        rows = "".join(f"| {n} | **r{n}** | 0.25 | a | b | c |\n" for n in range(1, 5))
+        return ("---\nrubric: x/y.v1\nversion: 1.0.0\napplies_to: [x.y]\npass_score: 0.7\njudge_role: review.critique\n"
+                f"{key}---\n\n# R\n\n| # | Dimension | Weight | 1 | 0.5 | 0 |\n|---|---|---|---|---|---|\n{rows}\n{blocking}\n")
+
+    assert rubric_header(rubric("**Blocking conditions**: dimensions 1, 2 and 3 scored 0.", "blocking_dimensions: [1, 2, 3]\n")
+                         ) == ((1, 2, 3), (1, 2, 3))
+    assert rubric_header(rubric("**Blocking conditions**: dimension 1 or 2 scored 0; no `why_not`.")) == ((), (1, 2))
+    assert rubric_header(rubric("**Blocking conditions**: dimension 2 scoring 0.", "blocking_dimensions: [2, 4]\n")
+                         ) == ((2, 4), (2,))
+    assert rubric_header(rubric("**Blocking conditions**: a pie of 6 or more slices.")) == ((), ())
+    with pytest.raises(AssertionError):         # power.v1's paragraph start before the pre-step
+        rubric_header(rubric("**Blocking:** dimension 2 scoring 0.", "blocking_dimensions: [2]\n"))
+    with pytest.raises(AssertionError):         # a row the table does not have
+        rubric_header(rubric("**Blocking conditions**: dimension 5 scored 0.", "blocking_dimensions: [5]\n"))
 
 
 def test_step_claims_hold_a_claim_and_its_resolved_sources():

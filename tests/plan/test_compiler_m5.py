@@ -8,7 +8,8 @@ plan validates, its records sorted by `choice_id` (ruling 13); a recorded choice
 `tables.evaluate` step (ruling 17). T1 keeps M3a's rules. Part 2: C012 for `stat.srm`, `leak.*` and `stat.prereg_followed`
 (9.2, ruling 7); C010 and C011 for an output named `claims` or `checks` (ruling 15); C013 (Revision 13 ruling 23 with S1);
 at T2 and T3 the `claims` and `checks` outputs with no schema id and `critic.grounding`'s inputs and outputs (4.2, rulings 2 and
-14, Revisions 6 and 7); at every tier the `prereg.deviate` grant and the gating `stat.prereg_followed` entry (rulings 1 and 7,
+14, Revisions 6 and 7; Revision 18's M5-4 ruling 11 for a tool step with a critic);
+at every tier the `prereg.deviate` grant and the gating `stat.prereg_followed` entry (rulings 1 and 7,
 M5-2 ruling 20); `Pins.prompts` (ruling 16); no shipped or fixture cookbook gives C013 (ruling 19). No network, no LLM."""
 from __future__ import annotations
 
@@ -496,6 +497,47 @@ def test_t2_and_t3_add_claims_and_checks_with_no_schema_id_and_t1_adds_none(tier
     assert [o.name for o in plan_step(ts, f"{TS}.research").outputs] == ["refs"]                                  # knowledge
     for t1 in (compiled(db_request("T1")).plan, compiled(db_request("T1"), catalogue=prereg_db(SUMMARY)).plan):
         assert not any(o.name in RUNTIME for s in t1.steps for o in s.outputs) and "critic.grounding" not in ids(t1)
+
+
+def tool_critic(cid: str = AB) -> Catalogue:
+    """Cookbook `cid` whose tool step `select` (no acceptance checks) also holds stats.ab_test's `check: critic` entry. Built with
+    `model_copy`: `StepSpec` refuses a critic on a tool step (L004), so no loaded cookbook holds one yet (Revision 18, M5-4
+    ruling 11: "no shipped cookbook has a tool step with a critic")."""
+    catalogue = fixture_catalogue()
+    loaded = catalogue.cookbooks[cid]
+    steps = {s.id: s for s in loaded.spec.steps}
+    critic = next(a for s in catalogue.cookbooks[AB].spec.steps for a in s.acceptance if a.check == "critic")
+    assert steps["select"].kind == "tool" and not steps["select"].acceptance
+    steps["select"] = steps["select"].model_copy(update={"acceptance": (critic,)})
+    spec = loaded.spec.model_copy(update={"steps": tuple(steps.values())})
+    return dataclasses.replace(catalogue, cookbooks={**catalogue.cookbooks, cid: loaded.model_copy(update={"spec": spec})})
+
+
+@pytest.mark.parametrize("tier", ["T2", "T3"])
+def test_a_tool_step_with_a_critic_and_no_acceptance_checks_gets_the_checks_output(tier):
+    # Revision 18, M5-4 ruling 11 (amends 4.2's tool-step clause): "acceptance checks or a critic"
+    results = [compiled(ab_request(tier=tier), catalogue=tool_critic()) for _ in range(3)]
+    assert len({r.digest for r in results}) == 1
+    plan, base = results[0].plan, compiled(ab_request(tier=tier)).plan
+    select = plan_step(plan, f"{AB}.select")
+    assert (select.kind, select.checks) == ("tool", ()) and select.critic == plan_step(plan, f"{AB}.analyze").critic
+    assert [(o.name, o.kind, o.schema_id, o.optional, o.deliverable) for o in select.outputs if o.name in RUNTIME] == [
+        ("checks", "result.json", None, True, False)]                  # `checks` only: a tool step makes no claims
+    # the same step with no critic keeps none, and every other step (agent-run ones and the tool step with checks) is as built
+    assert [o.name for o in plan_step(base, f"{AB}.select").outputs] == ["method"]
+    for step in base.steps:
+        if step.id not in (f"{AB}.select", "critic.grounding"):
+            assert plan_step(plan, step.id) == step
+    # 4.2: `checks_<k>` for each ancestor that declares `checks`, in plan order; the new one is the only change
+    sources = [i.source for i in plan_step(plan, "critic.grounding").inputs if i.name.startswith("checks_")]
+    before = [i.source for i in plan_step(base, "critic.grounding").inputs if i.name.startswith("checks_")]
+    assert f"{AB}.select.checks" in sources and [s for s in sources if s != f"{AB}.select.checks"] == before
+
+
+def test_a_t1_tool_step_with_a_critic_gets_no_checks_output():
+    plan = compiled(db_request("T1"), catalogue=tool_critic(DB)).plan
+    assert plan_step(plan, f"{DB}.select").critic is not None
+    assert not any(o.name in RUNTIME for s in plan.steps for o in s.outputs)
 
 
 def test_v010_still_refuses_a_cookbook_output_with_an_unknown_schema():

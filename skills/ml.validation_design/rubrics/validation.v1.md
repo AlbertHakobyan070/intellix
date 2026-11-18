@@ -4,6 +4,7 @@ version: 1.0.0
 applies_to: [ml.tabular_classification, ml.tabular_regression, ml.imbalanced_classification, nlp.text_classification]
 pass_score: 0.7
 judge_role: review.critique
+blocking_dimensions: [2, 3]
 ---
 
 # Critic rubric — validation design and model evaluation (v1)

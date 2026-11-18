@@ -11,7 +11,8 @@ Contract:
 - ``notice``, ``problem_card`` and ``result_t0_card`` build the ``TgSend`` payloads of §8.5.
 - ``t1_accepted_card``, ``result_t1_card`` and ``cut_text`` are M4b §8's: both cards open with ``gate_cards.run_header``
   (M4b-D17); ``cut_text`` cuts a report at a paragraph or sentence boundary, else at whitespace, never inside a token, and
-  the banners of ``result_t1_card`` come after the text and are never cut.
+  the banners of ``result_t1_card`` come after the text and are never cut. Its ``Files:`` line names the files kept on the PC
+  under ``redacted`` (``kept``; the lead's security fix of 2026-11-17).
 """
 from __future__ import annotations
 
@@ -290,14 +291,18 @@ def t1_accepted_card(chat_id: int, run: RunView, *, cookbook: str, budget_usd: f
 
 
 def result_t1_card(chat_id: int, run: RunView, *, text: str | None, folder: str | None, degradations: Sequence[str],
-                   reply_to_message_id: int | None = None) -> TgSend:
+                   reply_to_message_id: int | None = None, kept: int = 0) -> TgSend:
     """The result of a T1 run (M4b §8): header and status, the report's text (already through `cut_text`; None under
-    `local_only`), the `Files:` line, then one banner line per degradation. The banners come after the text and are never cut:
-    only the text gives way when the card would pass Telegram's limit."""
+    `local_only` and `redacted`), the `Files:` line, then one banner line per degradation. The banners come after the text and
+    are never cut: only the text gives way when the card would pass Telegram's limit. `kept` (the lead's security fix of
+    2026-11-17) counts the published files kept on the PC under `redacted` (every file in the manifest: round 4's ruling 2 sends
+    none there); when it is above 0 the `Files:` line says so."""
     top = "\n".join([run_header(run.id, T1_REVISION), f"{RUN_GLYPH[run.status]} {cut_chars(run.title, 80)} · {run.tier} · "
                      f"{RUN_LABEL[run.status]}"])
-    tail = "\n".join([f"Files: {folder}" if folder else "Files: not published yet",
-                      *(f"⚠️ {reason}" for reason in dict.fromkeys(degradations))])
+    files = f"Files: {folder}" if folder else "Files: not published yet"
+    if folder and kept > 0:
+        files += f" (kept on the PC under redacted: {kept} file{'' if kept == 1 else 's'})"
+    tail = "\n".join([files, *(f"⚠️ {reason}" for reason in dict.fromkeys(degradations))])
     tail = scrub_text(tail, secrets={})
     if not text:
         return TgSend(chat_id=chat_id, text=tg_cut(scrub_text(top, secrets={}) + "\n\n" + tail),

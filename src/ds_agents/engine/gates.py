@@ -11,6 +11,8 @@ Contract:
   that was inserted, so a re-drive after a crash opens nothing twice (L-37). Event actors: `service:orchestrator` for opening and
   cancelling, `system` for expiry, `owner:<id>` for a decision. The card's dedupe key is `<run_id>:gate:<seq>`, an edit's
   `<run_id>:notice:<seq>`. A run with no `reply_to` gets no card and a `service.degraded` (`gateway_cards`, `gate_card_no_chat`).
+  A cancelled gate's card shows `questions.shown_reason` (the reason under `cloud_ok` only: the lead's security fix of 2026-11-17,
+  round 5, ruling 1), cut to 100 characters; the `gate.cancelled` event keeps `reason[:140]`.
 - Only the owner decides (`telegram:<id>` or `console:<id>`; `cli` and `system` are `invalid_payload`). A `confirm_l4` gate
   reaches `approved` only through that handler with `decided_by = owner:<id>`: `expire` always rejects, auto-approval skips the
   kind, and the CHECKs of migration 0001 back all three.
@@ -347,13 +349,16 @@ async def _cancel(conn: AsyncConnection, run_id: str, reason: str, where: str, p
     await questions.lock_run(conn, run_id)
     cur = await conn.execute(f"SELECT {_COLUMNS} FROM core.gates WHERE run_id = %s AND status = 'open' {where} ORDER BY id "
                              f"FOR UPDATE", (run_id, *params))
+    found = await cur.fetchall()
+    # the card shows the reason only under cloud_ok (round 5, ruling 1; `questions.shown_reason`); the event keeps it
+    shown = await questions.shown_reason(conn, run_id, reason) if found else ""
     count = 0
-    for values in await cur.fetchall():
+    for values in found:
         row = _row(values)
         await conn.execute("UPDATE core.gates SET status = 'cancelled', decided_at = now() WHERE id = %s", (row.gate_id,))
         seq = await append_event(conn, run_id, "gate.cancelled", actor=ORCHESTRATOR, step_id=row.step_id,
                                  data={"gate_id": row.gate_id, "gate_kind": row.kind, "reason": reason[:140]})
-        await _settled_card(conn, row, "cancelled", "", seq, note=reason[:100])
+        await _settled_card(conn, row, "cancelled", "", seq, note=shown[:100])
         count += 1
     return count
 

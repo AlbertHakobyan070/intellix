@@ -4,6 +4,7 @@ version: 1.0.0
 applies_to: [stats.ab_test, stats.hypothesis_test]
 pass_score: 0.7
 judge_role: review.critique
+blocking_dimensions: [1, 2]
 ---
 
 # Critic rubric — A/B test analysis (v1)
