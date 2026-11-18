@@ -1,6 +1,7 @@
 """The number matcher and claims (docs/contracts/M5a.md 6.5 and 6.6 as Revision 16 amends them: M5-2 rulings 7 to 10, S1 and S2;
 the lead's ruling of 2026-11-17 on M5a Revision 17's parser form; and Revision 17's rulings 16 and 21, items 1
-to 7 of its list for M5-2's follow-up commit, with the lead's M5-5 build ruling 4). Pure: no I/O, no clock, no model call.
+to 7 of its list for M5-2's follow-up commit, with the lead's M5-5 build ruling 4; and M5a Revision 18's items 9 to 11 of
+that list: rulings 31, 34 and 41; and the lead's ruling A5 of 2026-11-18). Pure: no I/O, no clock, no model call.
 
 Contract:
 - `REPORT_PARSER` is data, never an instance: the preset "commonmark", the options {"html": False} and the enabled rule "table",
@@ -28,11 +29,17 @@ Contract:
   become one marker line and count once, and a result a third check still finds unclean becomes the one marker line (fail
   closed). So a result always parses clean both ways, and `strip_urls(cut, figures=f) == (cut, 0)` for each result `cut`.
   Every regex over report text is linear.
-- `source_values(value, pointer)` walks an RFC 6901 pointer as M5-R's resolver does (`~1` before `~0`; an array index `0` or up
-  to 15 digits with no leading zero; no percent-decoding; "" is the whole artifact) and gives the numeric leaves there (depth
+- `locate(value, pointer)` is the one pointer walker (M5a Revision 18's ruling 31): `(True, <the value there>)` when the walk
+  of an RFC 6901 pointer reaches it, as M5-R's resolver walks (`~1` before `~0`; an array index `0` or up to 15 digits with
+  no leading zero; no percent-decoding; "" is the whole value), else `(False, None)`.
+- `source_values(value, pointer)` walks through `locate` and gives the numeric leaves there (depth
   at most 6 below it, at most 2000, in document order), the leaves under a p key (M4b's `^(?:p|p_value|pvalue)$|_p$`, the
-  pointer's own keys included), the artifact's top-level `p` and `ci_level`, `array_len` for a non-empty all-number array and
-  `scalar` for one number. A pointer it cannot walk gives empty `SourceValues` (fail closed). Its caller builds them only for
+  pointer's own keys included), `p_primary`, the artifact's top-level `ci_level`, `array_len` for a non-empty all-number
+  array and `scalar` for one number. `p_primary` follows the claim's pointer (ruling 41): for the pointer "" it is the
+  artifact's top-level `p` (M4b's primary test); at any other pointer it is the one numeric leaf there that lies under a key
+  exactly `p` (the pointer's own last key included, within the same depth and leaf bounds) when there is exactly one, else
+  None; a `p_value`, `pvalue` or `<name>_p` key never gives it. A pointer it cannot walk gives empty `SourceValues` (fail
+  closed). Its caller builds them only for
   a source with `kind` "artifact", `sha256` set and `problem` None (ruling 9), from JSON decoded strictly and bounded.
 - `match_numbers(...)` applies rules 1 to 7 to the text `strip_urls` leaves. `figures` is rule 1's set, a required keyword
   with no default (ruling 16, K5): the aliases of the bound `figure.png` inputs, never identity refs (5R2); the matcher
@@ -50,6 +57,16 @@ Contract:
   once more (real text reaches it: a cut number that was a nested list marker, `- 1.`, ends its list, and code the item
   held becomes a paragraph), each removal there adding `<url removed>` at the end of `untraced`. So `strip_urls` returns
   every `cut_text` unchanged with count 0. `unknown_anchors` is in text order, once each; `false_claims` and `coarse` are sorted.
+- `anchor_sentences(markdown, *, figures)` (ruling 34) gives, for each anchor id, the sentences that hold that anchor
+  outside code: rule 3's sentences over the text `strip_urls` leaves, cut as `match_numbers` cuts them, in text order, each
+  with every anchor removed and its leading and trailing whitespace stripped, one entry per sentence (a list item's
+  sentence starts at its marker, which stays). An anchor whose own sentence is empty after that (`... 0.5 pp. [^c1]`) takes
+  the previous sentence of its paragraph (no blank line between them), and gives no entry when there is none or it is empty
+  too; every anchor on a footnote-definition line (up to three spaces, then `[^id]:`) gives no entry (the lead's ruling A5
+  of 2026-11-18; M5-4 then sends `Claim.text`). For an anchor in a row of a GFM table the entry is the table's header row
+  and the anchor's row, each written as its cells, stripped, joined by ` | `, the two joined by one line break, every
+  anchor removed; never the delimiter row; an anchor in the header row gives the header row alone; one row gives one entry
+  however many of its cells hold the anchor. An id with no such anchor has no key.
 - `citations_resolve(claims)` lists every (claim id, source) that M5-R did not resolve (6.6; Revision 13 ruling 17): it
   resolves nothing itself. A source resolves when it has a sha256 and no problem or `not_cell_derived` (a body the model
   wrote resolves for citation); any other problem code fails closed.
@@ -75,8 +92,8 @@ from ds_agents.checks.models import ResolvedSource, StepClaim
 from ds_agents.plan.ir import Claim, Json
 
 __all__ = ["GROUNDING_LOCATOR_MAX", "REPORT_PARSER", "SENTENCE_BLANK", "SENTENCE_ITEM", "SENTENCE_STOP", "NumberBinding",
-           "NumberMatch", "SourceValues", "citations_resolve", "match_numbers", "report_parser", "source_values", "strip_urls",
-           "strip_urls_with_lines"]
+           "NumberMatch", "SourceValues", "anchor_sentences", "citations_resolve", "locate", "match_numbers", "report_parser",
+           "source_values", "strip_urls", "strip_urls_with_lines"]
 
 # Ruling 21 (F3): mdurl fills its two caches lazily and publishes each list before it is filled, and every parser instance
 # shares them, so a parse in a second thread could read a half-filled list. Both keys markdown-it-py uses are filled here,
@@ -98,7 +115,8 @@ def report_parser(*, html: bool = False) -> MarkdownIt:
 class SourceValues:
     values: tuple[float, ...]                # numeric leaves at the locator (depth <= 6, at most 2000), in document order
     p_values: tuple[float, ...]              # those under a p key (M4b 6.3), the locator's own keys included
-    p_primary: float | None                  # the source artifact's top-level "p"
+    p_primary: float | None                  # pointer "": the artifact's top-level "p"; else the one leaf at the locator
+    #                                          under a key exactly "p", its last key included (M5a Revision 18's ruling 41)
     ci_level: float | None = None            # the source artifact's top-level "ci_level"
     array_len: int | None = None             # m when the locator holds a non-empty array of numbers only
     scalar: bool = False                     # the locator holds one number (ruling 9)
@@ -533,34 +551,54 @@ def _number(value: Any) -> float | None:
     return x if math.isfinite(x) else None
 
 
-def source_values(value: Json, pointer: str) -> SourceValues:
-    """The numbers at `pointer` in an artifact's JSON `value` (see the module docstring)."""
+def _keys(pointer: str) -> list[str]:
+    """An RFC 6901 pointer's reference tokens, decoded (`~1` before `~0`); [] for ""."""
+    return [t.replace("~1", "/").replace("~0", "~") for t in pointer[1:].split("/")] if pointer else []
+
+
+def locate(value: Json, pointer: str) -> tuple[bool, Json]:
+    """The one pointer walker (M5a Revision 18's ruling 31): `(True, <the value at pointer>)`, else `(False, None)`."""
     if pointer and not pointer.startswith("/"):
-        return _EMPTY
-    node, under_p = value, False
-    for token in (t.replace("~1", "/").replace("~0", "~") for t in pointer[1:].split("/")) if pointer else ():
+        return False, None
+    node: Any = value
+    for token in _keys(pointer):
         if isinstance(node, dict) and token in node:
-            node, under_p = node[token], under_p or _P_KEY.search(token) is not None
+            node = node[token]
         elif isinstance(node, list | tuple) and _INDEX.fullmatch(token) and int(token) < len(node):
             node = node[int(token)]
         else:
-            return _EMPTY
+            return False, None
+    return True, node
+
+
+def source_values(value: Json, pointer: str) -> SourceValues:
+    """The numbers at `pointer` in an artifact's JSON `value` (see the module docstring)."""
+    found, node = locate(value, pointer)
+    if not found:
+        return _EMPTY
+    keys = _keys(pointer)                                        # an array index is digits only, so only an object's key
+    under_p = any(_P_KEY.search(k) is not None for k in keys)    # can be a p key
     values: list[float] = []
     p_values: list[float] = []
-    stack: list[tuple[Any, int, bool]] = [(node, 0, under_p)]
+    exact: list[float] = []                                      # ruling 41: the leaves under a key exactly `p`
+    stack: list[tuple[Any, int, bool, bool]] = [(node, 0, under_p, keys[-1:] == ["p"])]
     while stack and len(values) < _LEAVES:                       # iterative: untrusted JSON nests deep
-        item, depth, p = stack.pop()
+        item, depth, p, primary = stack.pop()
         if (x := _number(item)) is not None:
             values.append(x)
             if p:
                 p_values.append(x)
+            if primary:
+                exact.append(x)
         elif depth < _DEPTH and isinstance(item, dict):
-            stack.extend((v, depth + 1, p or _P_KEY.search(str(k)) is not None) for k, v in reversed(item.items()))
+            stack.extend((v, depth + 1, p or _P_KEY.search(str(k)) is not None, primary or k == "p")
+                         for k, v in reversed(item.items()))
         elif depth < _DEPTH and isinstance(item, list | tuple):
-            stack.extend((v, depth + 1, p) for v in reversed(item))
+            stack.extend((v, depth + 1, p, primary) for v in reversed(item))
     top = value if isinstance(value, dict) else {}
+    p_primary = _number(top.get("p")) if not pointer else exact[0] if len(exact) == 1 else None
     numbers = isinstance(node, list | tuple) and len(node) > 0 and all(_number(v) is not None for v in node)
-    return SourceValues(tuple(values), tuple(p_values), _number(top.get("p")), _number(top.get("ci_level")),
+    return SourceValues(tuple(values), tuple(p_values), p_primary, _number(top.get("ci_level")),
                         len(node) if numbers else None, _number(node) is not None)
 
 
@@ -577,6 +615,7 @@ match's end. A decimal point is never followed by whitespace, so `0.35` and `p <
 SENTENCE_ITEM = re.compile(r"(?m)^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])(?=[ \t])")
 """Rule 3: a list item starts a sentence; the cut is the match's start (the item's line, its indentation included)."""
 _HEAD12 = re.compile(r"(?m)^ {0,3}#{1,2}(?![^ \t\r\n])[^\r\n]*")     # a level-1 or level-2 heading line
+_DEFINITION = re.compile(rf" {{0,3}}{_ANCHOR.pattern}:")              # a footnote-definition line's start (the lead's A5)
 _CI_AFTER = re.compile(r"\s*(?:CI|confidence)\b", re.IGNORECASE)     # rule 6 (b)
 
 
@@ -629,6 +668,87 @@ def _sorted_numbers(xs: Sequence[float]) -> tuple[float, ...]:
     return tuple(sorted({x for x in map(_number, xs) if x is not None}))
 
 
+def _cuts(text: str) -> list[int]:
+    """Rule 3's sentence cuts over the text `strip_urls` leaves, sorted: sentence `i` is `text[cuts[i]:cuts[i + 1]]`."""
+    return sorted({0, len(text), *(m.end() for m in SENTENCE_BLANK.finditer(text)),
+                   *(m.end() for m in SENTENCE_STOP.finditer(text)), *(m.start() for m in SENTENCE_ITEM.finditer(text))})
+
+
+def _table_rows(text: str) -> dict[int, str]:
+    """Ruling 34's table-row entries (R18-M3), by the row's line of `text`: the header row as its cells, stripped, joined by
+    ` | `; for a body row the header row, one line break, then that row written the same way. Every anchor outside code is
+    removed from a cell; the delimiter row has no token, so it is never part of an entry."""
+    tokens, _, found = _parse(text)
+    code: dict[int, list[tuple[int, int]]] = {}
+    for f in found:
+        code.setdefault(f.block, []).append((f.start, f.end))
+    rows: dict[int, str] = {}
+    header: str | None = None
+    line: int | None = None
+    cells: list[str] = []
+    for i, token in enumerate(tokens):
+        if token.type == "table_open":
+            header = None
+        elif token.type == "tr_open":
+            line, cells = (token.map[0] if token.map else None), []
+        elif token.type == "inline" and tokens[i - 1].type in ("th_open", "td_open"):
+            spans = sorted(code.get(i, ()))
+            cells.append(_ANCHOR.sub(lambda m, spans=spans: m.group() if _inside(spans, m.start()) else "",
+                                     token.content).strip())
+            if line is None and token.map:
+                line = token.map[0]
+        elif token.type == "tr_close" and line is not None:
+            row = " | ".join(cells)
+            rows[line] = row if header is None else f"{header}\n{row}"
+            if header is None:
+                header = row
+    return rows
+
+
+def anchor_sentences(markdown: str, *, figures: Collection[str]) -> Mapping[str, tuple[str, ...]]:
+    """The published sentences of each anchor id (M5a Revision 18's ruling 34; see the module docstring). It parses the
+    report, so a caller on an event loop runs it in a thread, as `match_numbers` (M5a Revision 17's ruling 21)."""
+    text, _, code, _ = _strip(markdown, frozenset(figures))
+    anchors = [(m.start(), m.end(), m.group(1)) for m in _ANCHOR.finditer(text) if not _inside(code, m.start())]
+    if not anchors:
+        return {}
+    cuts, rows, line_starts = _cuts(text), _table_rows(text), _Lines(text).starts
+    starts = [a for a, _, _ in anchors]
+
+    def entry(s: int) -> str:                                    # sentence `s`, every anchor removed, stripped
+        first, last = cuts[s], cuts[s + 1]
+        pieces, cursor = [], first
+        for a, b, _ in anchors[bisect_left(starts, first):bisect_left(starts, last)]:
+            pieces.append(text[cursor:a])
+            cursor = b
+        return "".join([*pieces, text[cursor:last]]).strip()
+
+    out: dict[str, list[str]] = {}
+    seen: set[tuple[str, bool, int]] = set()
+    for start, _, aid in anchors:
+        line = bisect_right(line_starts, start) - 1
+        if _DEFINITION.match(text, line_starts[line]):          # the lead's ruling A5: a footnote-definition line, no entry
+            continue
+        if line in rows:
+            key, sentence = (aid, True, line), rows[line]
+        else:
+            s = bisect_right(cuts, start) - 1
+            sentence = entry(s)
+            if not sentence:                                     # A5: an anchor alone after the stop takes the previous
+                if s == 0 or SENTENCE_BLANK.search(text, cuts[s - 1], cuts[s]):   # sentence of its paragraph, else none
+                    continue
+                s -= 1
+                sentence = entry(s)
+                if not sentence:
+                    continue
+            key = (aid, False, s)
+        if key in seen:                                          # one entry per sentence, and per table row
+            continue
+        seen.add(key)
+        out.setdefault(aid, []).append(sentence)
+    return {aid: tuple(entries) for aid, entries in out.items()}
+
+
 def match_numbers(markdown: str, claims: Sequence[Claim], sources: Mapping[str, SourceValues], *, params: Mapping[str, Json],
                   request_numbers: Sequence[float], prereg_numbers: Sequence[float] = (),
                   figures: Collection[str]) -> NumberMatch:
@@ -636,8 +756,7 @@ def match_numbers(markdown: str, claims: Sequence[Claim], sources: Mapping[str, 
     figures = frozenset(figures)
     text, removals, code, _ = _strip(markdown, figures)
     tokens = number_tokens(text)
-    cuts = sorted({0, len(text), *(m.end() for m in SENTENCE_BLANK.finditer(text)),
-                   *(m.end() for m in SENTENCE_STOP.finditer(text)), *(m.start() for m in SENTENCE_ITEM.finditer(text))})
+    cuts = _cuts(text)
 
     def sentence(pos: int) -> int:
         return bisect_right(cuts, pos) - 1

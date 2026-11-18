@@ -26,7 +26,9 @@ from ds_agents.checks.claims import (
     SENTENCE_ITEM,
     SENTENCE_STOP,
     SourceValues,
+    anchor_sentences,
     citations_resolve,
+    locate,
     match_numbers,
     report_parser,
     source_values,
@@ -510,10 +512,40 @@ async def test_source_values_walks_a_pointer_exactly_as_the_runtimes_resolver_do
     assert source_values(fixture, "a") == EMPTY                                  # not a pointer: fail closed
 
 
+def test_locate_is_the_one_pointer_walker_and_finds_a_value_exactly_when_source_values_does():
+    """M5a Revision 18's ruling 31, over M5-2 ruling 9's pointer cases."""
+    fixture = {"a": 1.5, "a/b": 2.5, "~1": 3.5, "00": 4.5, "-": 5.5, "1e3": 6.5, "l": [10.5, 11.5], "o": {"k": [True, None]}}
+    pointers = ["/a", "/a~1b", "/~01", "/0", "/00", "/01", "/-", "/" + "1" * 15, "/" + "1" * 16, "/1e3", "/zz", "/a/x", "/%61"]
+    for pointer in ["", "a", *pointers, *("/l" + p for p in pointers), "/l/0", "/l/1", "/l/2", "/o", "/o/k/1"]:
+        found, value = locate(fixture, pointer)
+        assert found == (source_values(fixture, pointer) != EMPTY) or pointer in ("/o", "/o/k/1"), pointer
+        assert found or value is None, pointer
+    assert locate(fixture, "") == (True, fixture)                                # "" is the whole value
+    assert locate(fixture, "/~01") == (True, 3.5) and locate(fixture, "/a~1b") == (True, 2.5)   # ~1 before ~0
+    assert locate(fixture, "/l/1") == (True, 11.5) and locate(fixture, "/l/01") == (False, None)
+    assert locate(fixture, "/01") == (False, None) and locate(fixture, "/%61") == (False, None)   # no percent-decoding
+    assert locate(fixture, "/o") == (True, {"k": [True, None]})                  # found, with no number in it
+    assert locate(fixture, "/o/k/1") == (True, None)                             # a JSON null that is there
+    assert locate(fixture, "a") == (False, None) and locate(7, "/x") == (False, None)
+    assert "locate" in claims_module.__all__
+
+
+def test_source_values_walks_through_locate(monkeypatch):
+    seen: list[str] = []
+    real = claims_module.locate
+
+    def spy(value, pointer):
+        seen.append(pointer)
+        return real(value, pointer)
+
+    monkeypatch.setattr(claims_module, "locate", spy)
+    assert source_values({"a": {"p": 0.2}}, "/a/p").p_values == (0.2,) and seen == ["/a/p"]
+
+
 def test_source_values_fields():
-    assert source_values(RESULT, "/g") == SourceValues((0.6912,), (), 0.03, scalar=True)
+    assert source_values(RESULT, "/g") == SourceValues((0.6912,), (), None, scalar=True)     # ruling 41: no p under /g
     assert source_values(RESULT, "/p") == SourceValues((0.03,), (0.03,), 0.03, scalar=True)   # a p anchor at /p traces
-    assert source_values(RESULT, "/ci") == SourceValues((0.41, 0.97), (), 0.03, array_len=2)
+    assert source_values(RESULT, "/ci") == SourceValues((0.41, 0.97), (), None, array_len=2)
     assert source_values({"n": {"control": 500, "treatment": 520}}, "/n") == SourceValues((500.0, 520.0), (), None)
     assert source_values({"ci": [0.1, 0.2], "ci_level": 0.95, "p": True}, "") == SourceValues((0.1, 0.2, 0.95), (), None, 0.95)
     assert source_values({"tests": [{"p": 0.01, "t": 2.0}], "srm_p": 0.4}, "").p_values == (0.01, 0.4)
@@ -679,3 +711,134 @@ def test_strip_urls_and_match_numbers_scale_linearly_on_adversarial_runs(unit, r
         record_property("markdown_it_one_parse_200k_brackets_s", round(time.perf_counter() - t0, 3))
     record_property(f"cost_{len(unit)}_{ord(unit[0])}", (round(small, 3), round(large, 3)))
     assert large <= 20 * max(small, 0.1), (unit, small, large)
+
+
+# --- M5a Revision 18's ruling 41: p_primary follows the claim's pointer ---------------------------------------------------------
+
+R41 = {"p": 0.01, "secondary": {"conv_7d": {"lift": 0.02, "p": 0.30}}}
+
+
+def test_p_primary_is_the_top_level_p_only_for_the_whole_artifact():
+    assert source_values(R41, "").p_primary == 0.01
+    assert source_values(R41, "/p").p_primary == 0.01                           # the pointer's own last key
+    assert source_values(R41, "/secondary/conv_7d/p").p_primary == 0.30
+    assert source_values(R41, "/secondary/conv_7d/lift").p_primary is None
+    assert source_values(R41, "/secondary/conv_7d").p_primary == 0.30           # the one leaf under a key exactly `p`
+    assert source_values(R41, "/secondary").p_primary == 0.30
+    assert source_values(R41, "/nope").p_primary is None
+
+
+def test_p_primary_at_a_pointer_needs_exactly_one_leaf_under_a_key_exactly_p():
+    two = {"a": {"x": {"p": 0.1}, "y": {"p": 0.2}}, "p": 0.01}
+    assert source_values(two, "/a").p_primary is None and source_values(two, "/a/x").p_primary == 0.1
+    assert source_values({"t": {"p": [0.1, 0.2]}}, "/t").p_primary is None       # two leaves under one `p`
+    assert source_values({"t": {"p": {"raw": 0.1}}}, "/t").p_primary == 0.1      # under it at any depth
+    other = {"t": {"p_value": 0.1, "pvalue": 0.2, "srm_p": 0.3}, "p": 0.01}
+    assert source_values(other, "/t").p_primary is None                          # M4b 6.3: only a key exactly `p`
+    assert source_values(other, "/t").p_values == (0.1, 0.2, 0.3)
+    assert all(source_values(other, f"/t/{k}").p_primary is None for k in other["t"])
+    assert source_values({"p": True, "q": {"p": "0.1"}}, "/q").p_primary is None
+
+
+def test_an_inequality_p_no_longer_traces_through_the_top_level_p_of_another_metric():
+    """R3-M2's probe: `p < .05` bound to a secondary metric whose own p is 0.30, beside a primary p of 0.01."""
+    for pointer, status in (("/secondary/conv_7d/p", "untraced"), ("/secondary/conv_7d/lift", "untraced"), ("/p", "traced")):
+        m = match("p < .05[^c]", [fact("c", R41, pointer)], artifacts=[R41])
+        assert [b.status for b in m.bindings] == [status], pointer
+
+
+# --- M5a Revision 18's ruling 34: anchor_sentences ------------------------------------------------------------------------------
+
+TABLE = "| Metric | Value |\n|---|---|\n| Relative lift | 0.5 pp[^c1] |\n"
+
+
+def test_anchor_sentences_gives_the_published_sentence_without_its_anchor():
+    text = "Intro.\n\nTreatment caused a 0.5 pp lift[^c1] for every user. Nothing else[^c2] moved!  Later, 0.5 again[^c1].\n"
+    assert anchor_sentences(text, figures=()) == {
+        "c1": ("Treatment caused a 0.5 pp lift for every user.", "Later, 0.5 again."), "c2": ("Nothing else moved!",)}
+    assert anchor_sentences("No anchor at all: 0.5.\n", figures=()) == {}
+    assert "anchor_sentences" in claims_module.__all__
+
+
+def test_anchor_sentences_one_entry_per_sentence_and_every_anchor_removed():
+    text = "The lift[^a] was 0.5[^b] twice[^a]. Then `[^a]` in code only.\n"
+    assert anchor_sentences(text, figures=()) == {"a": ("The lift was 0.5 twice.",), "b": ("The lift was 0.5 twice.",)}
+    assert anchor_sentences("Hedges g was 0.6912 `[^g]`.", figures=()) == {}      # an anchor in code is no anchor
+    assert anchor_sentences("Kept `[^x]` code[^g].", figures=()) == {"g": ("Kept `[^x]` code.",)}
+    assert anchor_sentences("```\n0.5[^g]\n```\n", figures=()) == {}
+
+
+def test_anchor_sentences_cuts_as_match_numbers_cuts_a_list_item_and_a_blank_line():
+    text = "- The lift was 0.5 pp[^c1]\n- The p was 0.03[^c2]\n\nA paragraph[^c3]\n\nanother one\n"
+    assert anchor_sentences(text, figures=()) == {
+        "c1": ("- The lift was 0.5 pp",), "c2": ("- The p was 0.03",), "c3": ("A paragraph",)}
+
+
+def test_anchor_sentences_reads_the_text_strip_urls_leaves():
+    text = f"See [the site](//evil.invalid/q) for 0.5[^c1].\n\n![c]({FIG}) shows it[^c2].\n"
+    out = anchor_sentences(text, figures={FIG})
+    assert set(out) == {"c2"} and "evil" not in repr(out)                        # the rewritten line's anchor is escaped
+    assert out["c2"] == (f"![c]({FIG}) shows it.",)
+
+
+def test_anchor_sentences_table_row_rule():
+    """R18-M3: an anchor in a cell gives the header row and its row as cells joined by ` | `, never the delimiter row."""
+    assert anchor_sentences(TABLE, figures=()) == {"c1": ("Metric | Value\nRelative lift | 0.5 pp",)}
+    header = "| Metric[^h] | Value |\n|:--|--:|\n| Relative lift | 0.5 pp |\n"
+    assert anchor_sentences(header, figures=()) == {"h": ("Metric | Value",)}     # the header row alone
+    two = "| Metric | Value | CI |\n|---|---|---|\n| Lift[^c1] | 0.5 pp[^c1] | 0.1 to 0.9[^c2] |\n| p | 0.03[^c1] | |\n"
+    assert anchor_sentences(two, figures=()) == {
+        "c1": ("Metric | Value | CI\nLift | 0.5 pp | 0.1 to 0.9", "Metric | Value | CI\np | 0.03 | "),
+        "c2": ("Metric | Value | CI\nLift | 0.5 pp | 0.1 to 0.9",)}               # one row, one entry per anchor id
+    coded = "| Metric | Value |\n|---|---|\n| `[^x]` a\\|b | 0.5[^c1] |\n\nAfter the table[^c1].\n"
+    assert anchor_sentences(coded, figures=()) == {"c1": ("Metric | Value\n`[^x]` a|b | 0.5", "After the table.")}
+    assert anchor_sentences("| a | b |\n|---|---|\n| `[^g]` | 1 |\n", figures=()) == {}
+
+
+# --- the review of M5-4's prerequisites (2026-11-18) ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("key", ["p_value", "pvalue", "srm_p"])
+def test_a_p_value_pvalue_or_name_p_key_alone_never_gives_p_primary(key):
+    """Ruling 41's last sentence (reviews A1 and B4): one leaf, so the exactly-one rule cannot hide the key rule."""
+    for value in ({"t": {key: 0.1}}, {"t": {key: 0.1}, "p": 0.01}):
+        out = source_values(value, "/t")
+        assert out.p_primary is None and out.p_values == (0.1,), value
+        assert source_values(value, f"/t/{key}").p_primary is None
+
+
+def test_only_the_pointers_last_key_counts_as_its_own_p_key():
+    """Review A2: `the pointer's own last key included` is the last reference token only (the reading that fails closed)."""
+    assert source_values({"p": {"raw": 0.1}}, "/p/raw").p_primary is None
+    assert source_values({"p": [0.1]}, "/p/0").p_primary is None
+    assert source_values({"p": {"raw": 0.1}}, "/p").p_primary == 0.1 and source_values({"p": [0.1]}, "/p").p_primary == 0.1
+
+
+def test_locate_refuses_a_pointer_with_no_leading_slash_even_when_its_tail_is_a_key():
+    """Review A4: `ab` must not resolve to the value at `/b`."""
+    assert locate({"b": 1}, "ab") == (False, None) and source_values({"b": 1}, "ab") == EMPTY
+    assert locate({"b": 1}, "/b") == (True, 1)
+
+
+def test_anchor_sentences_a_second_table_has_its_own_header_and_a_cell_is_stripped_after_its_anchor_goes():
+    """Review A3 (R18-M3): a row never reaches the judge under another table's header."""
+    text = "| A | B |\n|---|---|\n| a1[^y] | b1 |\n\nBetween.\n\n| C[^h] | D |\n|---|---|\n| c1 [^x] | d1 |\n"
+    assert anchor_sentences(text, figures=()) == {"y": ("A | B\na1 | b1",), "h": ("C | D",), "x": ("C | D\nc1 | d1",)}
+
+
+def test_anchor_sentences_an_anchor_after_the_full_stop_takes_the_previous_sentence_of_its_paragraph():
+    """The lead's ruling A5 (2026-11-18, review A5): an anchor whose own sentence is empty after stripping belongs to the
+    previous sentence of the same paragraph; with none the entry is dropped (M5-4 falls back to `Claim.text`). A
+    footnote-definition line gives no entry."""
+    assert anchor_sentences("The lift was 0.5 pp. [^c1]\n", figures=()) == {"c1": ("The lift was 0.5 pp.",)}
+    assert anchor_sentences("Intro. The lift was 0.5 pp.\n[^c1] [^c2]\n", figures=()) == {
+        "c1": ("The lift was 0.5 pp.",), "c2": ("The lift was 0.5 pp.",)}
+    assert anchor_sentences("- The lift was 0.5 pp. [^c1]\n", figures=()) == {"c1": ("- The lift was 0.5 pp.",)}
+    assert anchor_sentences("The lift was 0.5 pp[^c1]. [^c1]\n", figures=()) == {"c1": ("The lift was 0.5 pp.",)}  # one entry
+    assert anchor_sentences("[^c1]\n", figures=()) == {}                                     # no previous sentence: dropped
+    assert anchor_sentences("The lift was 0.5 pp.\n\n[^c1]\n\nMore[^c2].\n", figures=()) == {"c2": ("More.",)}  # its paragraph
+    assert anchor_sentences("Results\n\n[^c1]\n", figures=()) == {}                       # its paragraph, not the heading's
+    assert anchor_sentences("Text 0.5[^c1].\n\n[^c1]: result.json /lift\n", figures=()) == {"c1": ("Text 0.5.",)}
+    assert anchor_sentences("Text.\n\n   [^c1]: see [^c2] here.\n", figures=()) == {}          # the definition line: none
+    # BR1, no change: a paragraph line directly followed by a table is cut at the table's first pipe (rule 3 as written)
+    assert anchor_sentences("Lead[^x]\n| A | B |\n|---|---|\n| a | b |\n", figures=()) == {"x": ("Lead\n|",)}

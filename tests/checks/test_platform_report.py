@@ -5,6 +5,7 @@ and stays quiet on its clean twin."""
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import inspect
 import re
@@ -14,11 +15,11 @@ import pytest
 
 from ds_agents.checks import report as report_module
 from ds_agents.checks.claims import match_numbers
-from ds_agents.checks.models import CheckResult, ResolvedSource, StepClaim
-from ds_agents.checks.report import _CLAUSE, _LONGER, _set_cell, input_kind, numeric_leaves
+from ds_agents.checks.models import CheckResult, DeviationError, DeviationRef, ResolvedSource, StepClaim
+from ds_agents.checks.report import _CLAUSE, _LONGER, _set_cell, input_kind, match_inputs, numeric_leaves
 from ds_agents.engine.runtime import PROFILE_MAX_BYTES
 from ds_agents.plan.canonical import jcs
-from ds_agents.plan.ir import Claim, Hypothesis, MethodChoice, Preregistration
+from ds_agents.plan.ir import Claim, Hypothesis, InputBinding, MethodChoice, Preregistration
 from ds_agents.plan.tables import evaluate_table
 from tests.checks.support import (
     GATE2,
@@ -200,6 +201,92 @@ async def test_the_check_passes_match_numbers_the_aliases_of_the_steps_own_figur
     assert seen == [frozenset({plot})] and plot.startswith("art://") and "/sha256/" not in plot
     plain_fx = reporter()                                    # no figure.png input: the empty set, passed all the same
     assert (await traced(plain_fx, (), report="No figure.\n")).status == "pass" and seen[1] == frozenset()
+
+
+# --- M5a Revision 18's ruling 14: match_inputs, one set of match_numbers inputs -------------------------------------------------
+
+
+def inputs_of(fx: Fixture, deviations: tuple = ()) -> dict[str, Any]:
+    return match_inputs(fx.plan, fx.request, fx.step, deviations, tuple(fx.attempts))
+
+
+def test_match_inputs_gives_the_keyword_arguments_of_match_numbers():
+    p = Preregistration(primary_metric="conversion", hypotheses=(Hypothesis(id="H1", claim="c", family="welch_t"),))
+    fx = reporter(prereg=p, params={"stats.ab_test": {"power": 0.8}}, request="Did it beat 12% or $1.2M, 1e400?")
+    assert inputs_of(fx) == {"params": {"stats.ab_test": {"power": 0.8}}, "request_numbers": [12.0],   # finite values only
+                             "prereg_numbers": [0.05], "figures": frozenset()}
+    assert set(inputs_of(fx)) == {n for n, q in inspect.signature(match_numbers).parameters.items() if q.kind == q.KEYWORD_ONLY}
+    assert "match_inputs" in report_module.__all__
+    bare = reporter()
+    assert match_inputs(bare.plan, {}, bare.step, (), ()) == {"params": {}, "request_numbers": [], "prereg_numbers": [],
+                                                              "figures": frozenset()}
+
+
+def test_match_inputs_overlays_the_approved_deviations_and_raises_on_one_that_is_not():
+    p = ab_block(hypotheses=(Hypothesis(id="H1", claim="c", family="welch_t", alpha=0.05),))
+    fx = reporter(prereg=p)
+    assert 0.05 in inputs_of(fx)["prereg_numbers"] and 0.01 not in inputs_of(fx)["prereg_numbers"]
+    deviated = inputs_of(fx, (dev("hypotheses.H1.alpha", 0.01),))["prereg_numbers"]
+    assert 0.01 in deviated
+    rejected = DeviationRef(gate_id=GATE2, field="hypotheses.H1.alpha", decision="rejected", proposed=0.2)
+    with pytest.raises(DeviationError, match="not approved"):                    # its caller passes approved refs only
+        inputs_of(fx, (rejected,))
+
+
+def test_match_inputs_figures_are_the_bound_figure_inputs_aliases_and_it_never_raises_missing_ref():
+    """`_resolve`'s rule over the attempts: a run input's alias, else the latest succeeded or degraded attempt's output."""
+    fx, plot = plotted()
+    assert inputs_of(fx)["figures"] == frozenset({plot})
+    assert match_inputs(fx.plan, fx.request, fx.step, (), ())["figures"] == frozenset()      # required, never produced
+    failed = tuple(dataclasses.replace(a, status="failed") for a in fx.attempts)
+    assert match_inputs(fx.plan, fx.request, fx.step, (), failed)["figures"] == frozenset()
+    newer = dataclasses.replace(fx.attempts[0], attempt=2, status="degraded", outputs=tuple(
+        o.model_copy(update={"alias": o.alias + "_v2"}) for o in fx.attempts[0].outputs))
+    assert match_inputs(fx.plan, fx.request, fx.step, (), (*fx.attempts, newer))["figures"] == frozenset({plot + "_v2"})
+
+
+def test_match_inputs_an_optional_figure_input_whose_producer_never_ran_adds_no_alias():
+    analyze = make_step("ab.analyze", outputs=(out("result", "result.json"), out("plot", "figure.png")))
+    extra = make_step("ab.extra", outputs=(out("chart", "figure.png", optional=True),))
+    report = make_step("ab.report", inputs=(("result", "ab.analyze.result"), ("plot", "ab.analyze.plot")),
+                       outputs=(out("report", "report.md"),))
+    optional = InputBinding(name="chart", source="ab.extra.chart", optional=True)
+    report = report.model_copy(update={"inputs": (*report.inputs, optional)})
+    fx = Fixture(make_plan([analyze, extra, report]), "ab.report")
+    fx.produce("ab.analyze", result=RESULT, plot=PNG)
+    assert inputs_of(fx)["figures"] == frozenset({alias("ab.analyze", "plot")})
+    assert input_kind(fx.plan, optional) == "figure.png"
+
+
+async def test_numbers_traced_passes_match_numbers_exactly_match_inputs(monkeypatch):
+    """Ruling 14: the check and M5-4's grounding pass share one set of inputs, so they give the same `untraced`."""
+    seen: list[dict[str, Any]] = []
+
+    def spy(*args: Any, **kw: Any) -> Any:
+        seen.append(kw)
+        return match_numbers(*args, **kw)
+
+    p = ab_block(hypotheses=(Hypothesis(id="H1", claim="c", family="welch_t", alpha=0.05),))
+    analyze = make_step("ab.analyze", confirmatory=True, outputs=(out("result", "result.json"), out("plot", "figure.png")))
+    report = make_step("ab.report", inputs=(("result", "ab.analyze.result"), ("plot", "ab.analyze.plot")),
+                       outputs=(out("report", "report.md"),))
+    fx = Fixture(make_plan([analyze, report], prereg=p, params={"stats.ab_test": {"power": 0.8}}), "ab.report",
+                 request="Did it beat 12%?")
+    fx.produce("ab.analyze", result=RESULT, plot=PNG)
+    alpha = (dev("hypotheses.H1.alpha", 0.01),)
+    monkeypatch.setattr(report_module, "match_numbers", spy)
+    result = await fx.run("report.numbers_traced", outputs=fx.written(report="The lift was 12% and 7.\n"), deviations=alpha)
+    assert seen == [match_inputs(fx.plan, fx.request, fx.step, alpha, tuple(fx.attempts))]
+    assert seen[0]["figures"] == frozenset({alias("ab.analyze", "plot")}) and 0.01 in seen[0]["prereg_numbers"]
+    assert result.status == "fail" and [u["text"] for u in plain(result.details["untraced"])] == ["7"]
+
+
+async def test_numbers_traced_names_a_deviation_that_cannot_be_applied_deviation_error():
+    fx = reporter(prereg=ab_block())
+    bad = (dev("no.such.field", 1),)
+    result = await fx.run("report.numbers_traced", outputs=fx.written(report="No numbers.\n"), deviations=bad)
+    assert (result.status, result.message, result.details["reason"]) == (
+        "error", "an approved deviation cannot be applied", "deviation_error")
 
 
 def test_the_input_kind_and_the_numeric_leaves_are_public_and_the_private_names_are_gone():

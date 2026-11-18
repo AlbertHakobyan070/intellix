@@ -11,11 +11,25 @@ Contract:
 - Tokens: `\\d{1,3}(,\\d{3})+` or `\\d+` with an optional fraction, or a leading-dot decimal,
   then an optional exponent of any length (leading zeros are dropped; more than 4 significant digits make the value infinite:
   such a token never traces, so it is removed and listed). Not
-  preceded by a word character or `.`, not followed by a word character (a unit may follow after at most one space: `%`, `pp`,
-  `percentage point(s)`). A sign belongs to the number only at the start of the text or after whitespace or one of `( [ = < > <=
-  >= , ;`, so a hyphen between two digits is a range separator. The lower bound of a range takes the unit of its upper bound.
-  Not tokens: ISO dates and times, list markers at a line start, step ids, `art://` and `http(s)://` URIs, sha256 hex, and
-  digits inside identifiers.
+  preceded by a word character or `.`. A unit may follow after at most one space (`%`, `pp`, `percentage point(s)`), and the
+  token ends after it. Else, when a word character follows directly, the token runs to the end of that word (`$1.2M` gives
+  `1.2M`; `24k`, `3.5x`, `100ms`): such a suffixed token never traces, it is replaced and listed whole (M5a Revision 18's
+  ruling 42, which amends M4b 6.3's Tokens bullet). An ordinal is no token: `\\d+` or `\\d+\\.\\d+` followed directly by `st`,
+  `nd`, `rd` or `th` (lower case) and then no word character (`10th`, `2.5th`). A token followed by exactly one space and the
+  whole word `thousand`, `million`, `billion`, `trillion`, `mn` or `bn` (any letter case) never traces: it is replaced and
+  listed, and the word stays. Footnote anchors (`[^...]`) and emphasis markers (`*`, `_`) between the number and the next
+  word are looked past first, on either side of that one space (the lead's ruling B1 of 2026-11-18): `1.2[^c] million`,
+  `**1.2** million`, `$1.2[^c]M` and `**1.2**M` never trace either (a letter after them is a suffix, a digit is not), and
+  such a token ends at its number, so the anchor and the word stay. A sign belongs to the number only at the start of the
+  text or after whitespace or one of `( [ = < > <= >= , ;`, so a hyphen between two digits is a range separator. The lower
+  bound of a range takes the unit of its upper bound (a suffixed lower bound keeps `unit` ""). Every number of a run whose
+  last number is scaled or suffixed never traces either (ruling B2 as the lead narrowed it, which widens C-N4): a run is a
+  range (`to`, `-`, U+2013 or U+2212 between two numbers; `between 1.2 and 1.5 million`; `1.2 to 1.5M`) or a list whose last
+  member follows `and` or `or` (`1.2, 1.5 and 12 million`), and a comma joins only inside such a list; joining words match in
+  any letter case, whitespace and anchors around them; whitespace alone never joins (`In 2023, 1.2 million` and `3 5
+  million` cut only the scaled number), and any other word ends the run there.
+  Not tokens: ISO dates and times, list markers at a line start, ordinals, step ids, `art://` and `http(s)://` URIs, sha256
+  hex, and digits inside identifiers.
 - Traced: a number `v` printed with `d` decimals and exponent `e` is traced when some source `x` has `|x - v| <= 0.5 * 10**(e -
   d) * (1 + 1e-9)` (a tolerance, not `round`); for a percentage or percentage points also `x * 100`.
 - p tokens (the number that ends a match of `P`) trace only against `p_values`. After `<` or `<=` with a bound `0 < b <= 0.05`
@@ -26,7 +40,11 @@ Contract:
   `number_tokens(text)` gives each token as a `NumberToken` (`start` at its sign or digits, `end` and `text` through its unit,
   `number_end` at the end of its exponent, `unit` "", "%" or "pp", `p` when it ends a match of `P` with any operator or none,
   `p_op` one of "=", "<", "<=", ">", ">=" with U+2264 and U+2265 normalised, else ""), and `traced_by(token, x)` is the
-  tolerance and unit rule above for one value. `trace_numbers` is expressed on them, with the same behaviour.
+  tolerance and unit rule above for one value. `trace_numbers` is expressed on them, with the same behaviour. A suffixed
+  token has `end`, `number_end` and `text` through the end of its word and `unit` ""; a suffixed or a scaled token (B1's
+  forms included), and every earlier number of its run (B2), has `value = math.inf` (the device of an exponent beyond float
+  range), so `traced_by` never holds for it and it is no source (`number_sources` and `request_numbers` keep finite values only);
+  `trace_numbers` replaces and lists `text[start:number_end]`, so a scale word stays outside it (ruling 42).
 """
 from __future__ import annotations
 
@@ -52,7 +70,21 @@ _SIGNS = "+-−"                                                     # U+2212 is
 _NUM = r"(?>(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?|\.\d+)"   # atomic: a token is never cut inside its mantissa
 _UNIT = r"(?: ?(?:%|pp\b|percentage[ -]points?\b))"
 _TOKEN = re.compile(rf"(?<![\w.])(?<!\d[eE][+\-−])"
-                    rf"(?P<mant>{_NUM})(?P<exp>(?>(?:[eE][+\-−]?\d+)?))(?:(?P<unit>{_UNIT})|(?!\w|\.\d))")
+                    rf"(?P<mant>{_NUM})(?P<exp>(?>(?:[eE][+\-−]?\d+)?))(?:(?P<unit>{_UNIT})|(?P<suffix>\w+)|(?!\.\d))")
+# M5a Revision 18's ruling 42: an ordinal's mantissa and endings (no token), and the scale words (the token never traces)
+_ORDINAL = re.compile(r"\d+(?:\.\d+)?")
+_ORDINAL_ENDS = frozenset({"st", "nd", "rd", "th"})
+_SCALE = re.compile(r" (?:thousand|million|billion|trillion|mn|bn)(?!\w)", re.IGNORECASE)
+# the lead's rulings B1 and B2 (2026-11-18): what `_hidden` looks past (footnote anchors and emphasis markers, raw text), a
+# scale word, a suffix's first character; and the gaps that join a run sharing its last number's cut (whitespace and
+# anchors around): a range's, a list's last (`and`, `or`), and a comma, which joins only inside such a list
+_PAST = re.compile(r"(?:\[\^[^\[\]\s]*\]|[*_])*+")
+_WORD = re.compile(r"(?:thousand|million|billion|trillion|mn|bn)(?!\w)", re.IGNORECASE)
+_LETTER = re.compile(r"[^\W\d]")
+_S = r"(?:\s|\[\^[^\[\]\s]*\])*+"
+_RANGE_JOIN = re.compile(rf"{_S}(?:\bto\b|[-–−]){_S}", re.IGNORECASE)
+_LIST_END = re.compile(rf"{_S},?{_S}\b(?:and|or)\b{_S}", re.IGNORECASE)
+_COMMA = re.compile(rf"{_S},{_S}")
 _RANGE_GAP = re.compile(r"\s*(?:to|[-–−])\s*")
 _OPS = r"<=|>=|=|<|≤|>|≥|:|≈|~|,|\bof\b|\bis\b|\bwas\b|\bat\b|\bunder\b|\bbelow\b|\babove\b|\bequal(?:s|\s+to)?\b"
 # the contract's P, with the operator in a named group (the group changes nothing else)
@@ -125,16 +157,30 @@ def _spans(text: str) -> tuple[list[int], list[int]]:
     return [a for a, _ in merged], [b for _, b in merged]
 
 
+def _hidden(text: str, plain: str, end: int) -> bool:
+    """B1: past the anchors and emphasis markers after `end`, a letter (a suffix), or one space and a scale word (the word's
+    end read on `plain`, where a closing marker is blank)."""
+    j = _PAST.match(text, end).end()
+    if j > end and _LETTER.match(text, j):
+        return True
+    return text[j:j + 1] == " " and _WORD.match(plain, _PAST.match(text, j + 1).end()) is not None
+
+
 def number_tokens(text: str) -> tuple[NumberToken, ...]:
     """Every number token of `text`, in order (the grammar of the module docstring)."""
     starts, ends = _spans(text)
     plain = _plain(text)
     p_ends = {m.end(): (m.group("op") or "").strip().lower() for m in _P.finditer(plain)}   # where a P match ends: its operator
     found: list[NumberToken] = []
+    scaled: set[int] = set()                         # indexes in `found` of the tokens before a scale word or a hidden suffix
+    suffixed: set[int] = set()                                         # and of the suffixed tokens
     for m in _TOKEN.finditer(plain):
         i = bisect_right(ends, m.start())                              # the first merged span ending after the token starts
         if i < len(starts) and starts[i] < m.end():
             continue
+        suffix = m.group("suffix")
+        if suffix in _ORDINAL_ENDS and not m.group("exp") and _ORDINAL.fullmatch(m.group("mant")):
+            continue                                                   # an ordinal is no token (`10th`, `97.5th`)
         start = m.start()
         before = plain[start - 2] if start > 1 else " "                 # the start of the text counts as a separator
         signed = start > 0 and plain[start - 1] in _SIGNS and (before.isspace() or before in _SIGN_OK)
@@ -148,20 +194,41 @@ def number_tokens(text: str) -> tuple[NumberToken, ...]:
             value = float(f"{mant}e{exponent}")
             if value == 0.0 and mant.strip("0.") != "":                # underflow: out of range, so untraced
                 value = math.inf
+        if _SCALE.match(plain, m.end()) or _hidden(text, plain, m.end()):
+            scaled.add(len(found))
+        if suffix:
+            suffixed.add(len(found))
+        if suffix or len(found) in scaled:                             # ruling 42: never traced, replaced and listed
+            value = math.inf
         if signed and plain[start - 1] != "+":
             value = -value
         lead = start - 1 if signed else start
         op = p_ends.get(lead) if lead in p_ends else p_ends.get(start) if signed else None
         unit = m.group("unit")
-        found.append(NumberToken(start=lead, end=m.end(), text=text[lead:m.end()], number_end=m.end("exp"), value=value,
+        found.append(NumberToken(start=lead, end=m.end(), text=text[lead:m.end()],
+                                 number_end=m.end() if suffix else m.end("exp"), value=value,
                                  decimals=len(mant.partition(".")[2]), exponent=exponent,
                                  unit="" if unit is None else "%" if "%" in unit else "pp", p=op is not None,
                                  p_op=_P_OPS.get(op or "", "")))       # type: ignore[arg-type]
+    cut = scaled | suffixed                    # B2: a run shares its last number's cut, back to front
+    listed = False                             # inside a list whose last member follows `and` or `or`
+    for i in range(len(found) - 2, -1, -1):
+        gap = plain[found[i].end:found[i + 1].start] if i + 1 in cut else None
+        if gap is not None and (_RANGE_JOIN.fullmatch(gap) or (listed and _COMMA.fullmatch(gap))):
+            cut.add(i)
+        elif gap is not None and _LIST_END.fullmatch(gap):
+            cut.add(i)
+            listed = True
+        else:
+            listed = False
     out: list[NumberToken] = []
     for i, token in enumerate(found):          # a range's lower bound takes the unit of its upper bound
         nxt = found[i + 1] if i + 1 < len(found) else None
-        if not token.unit and nxt is not None and nxt.unit and _RANGE_GAP.fullmatch(plain[token.end:nxt.start]):
+        if nxt is not None and not token.unit and nxt.unit and i not in suffixed and _RANGE_GAP.fullmatch(
+                plain[token.end:nxt.start]):                           # a suffixed token's unit stays ""
             token = replace(token, unit=nxt.unit)
+        if i in cut and math.isfinite(token.value):
+            token = replace(token, value=math.inf)
         out.append(token)
     return tuple(out)
 

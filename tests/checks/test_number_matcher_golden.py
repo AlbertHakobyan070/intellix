@@ -5,7 +5,10 @@ M5a Revision 17's ruling 16's (its two probe strings, R1-3's blockquote, the esc
 its rewrite, which writes an anchor after a removal escaped; K7's case, whose `cut_text` lists number tokens only, and one
 whose markers stand before `(` and `:`, written escaped so that no marker makes a link, an image or a definition), and three
 from M5-2's review (a false claim's traceable token;
-a fact claim's array over and at GROUNDING_LOCATOR_MAX, a reading raised with the lead). Each expected `NumberMatch` is
+a fact claim's array over and at GROUNDING_LOCATOR_MAX, a reading raised with the lead), and M5a Revision 18's: ruling
+42's two (a suffixed number is cut whole; an ordinal is no token), ruling 41's four (`p_primary` follows the claim's pointer;
+the fourth is B-2's; two more from the review pin the pointer-"" branch), the lead's rulings B1's and B2's one each
+(2026-11-18) and, under `anchor_sentences`, ruling 34's three and the lead's ruling A5's three. Each expected `NumberMatch` is
 written out by hand below (the token texts, statuses and untraced entries; offsets come from finding those texts in the
 text, and `cut_text` from M4b section 6.3's format), never produced by `match_numbers`; DSA_WRITE_SCHEMAS=1 rewrites the file
 from them. Each case is replayed from the file: `SourceValues` come from `source_values` over the case's `artifacts`, so the
@@ -22,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from ds_agents.artifacts.numbers import REMOVED, number_tokens
-from ds_agents.checks.claims import GROUNDING_LOCATOR_MAX, match_numbers, source_values, strip_urls
+from ds_agents.checks.claims import GROUNDING_LOCATOR_MAX, anchor_sentences, match_numbers, source_values, strip_urls
 from ds_agents.checks.models import prereg_projection
 from ds_agents.plan.canonical import jcs
 from ds_agents.plan.ir import Claim, Hypothesis, Preregistration
@@ -44,6 +47,11 @@ R_LV = {"interval_levels": [0.8, 0.95]}
 R_BOOT = {"boot": [round(0.5 + i / 100, 2) for i in range(50)]}                  # 0.5 to 0.99: a bootstrap sample
 R_EDGE = {"boot": R_BOOT["boot"][:GROUNDING_LOCATOR_MAX]}                         # 0.5 to 0.69
 PARAMS = {"alpha": 0.05, "power": 0.8, "planned_ratios": [0.5, 0.5]}
+R_P41 = {"p": 0.01, "secondary": {"conv_7d": {"lift": 0.02, "p": 0.30}}}         # ruling 41: a primary p beside a secondary one
+R_ALPHA = {"p": 0.01, "alpha": 0.05}
+R_NESTED = {"alpha": 0.05, "secondary": {"p": 0.01}}
+R_BOTH = {"p": 0.01, "alpha": 0.05, "secondary": {"p": 0.30}}
+R34_TABLE = "| Metric | Value |\n|---|---|\n| Relative lift | 0.5 pp[^c1] |\n"
 
 
 def sha(value) -> str:
@@ -287,6 +295,52 @@ def cases() -> list[dict]:
              claims=[fact("g", R_BOOT, "/boot")], artifacts=[R_BOOT], coarse=["g"]),
         case("fact_at_an_array_of_the_bound_traces", "Hedges g was 0.61[^g].", [("0.61", "g", "traced")],
              claims=[fact("g", R_EDGE, "/boot")], artifacts=[R_EDGE]),
+        # M5a Revision 18's ruling 42: a number with a suffix is one token, never traced and cut whole; an ordinal is none
+        case("r18_suffixed_number_is_cut_whole", "Revenue rose by $1.2M[^c].", [("1.2M", "c", "untraced")],
+             claims=[fact("c", {"revenue": 1.2}, "/revenue")], artifacts=[{"revenue": 1.2}]),
+        case("r18_ordinal_is_no_token", "The 95th percentile was 12.5[^c].", [("12.5", "c", "traced")],
+             claims=[fact("c", {"q95": 12.5}, "/q95")], artifacts=[{"q95": 12.5}]),
+        # ruling 41: p_primary follows the claim's pointer; the first two traced through the top-level p before it
+        case("r18_p_primary_at_a_secondary_p", "p < .05[^c]", [(".05", "c", "untraced")],
+             claims=[fact("c", R_P41, "/secondary/conv_7d/p")], artifacts=[R_P41]),
+        case("r18_p_primary_at_a_secondary_lift", "p < .05[^c]", [(".05", "c", "untraced")],
+             claims=[fact("c", R_P41, "/secondary/conv_7d/lift")], artifacts=[R_P41]),
+        case("r18_p_primary_at_the_top_level_p", "p < .05[^c]", [(".05", "c", "traced")],
+             claims=[fact("c", R_P41, "/p")], artifacts=[R_P41]),
+        case("r18_p_primary_of_a_number_claim_citing_the_whole_artifact", "p < .05[^c]", [(".05", "c", "traced")],
+             claims=[number("c", 0.05, R_ALPHA, "")], artifacts=[R_ALPHA]),
+        # the review's B3: the fourth holds one `p` leaf in all, so these two pin that "" reads the top-level p and no other
+        case("r18_p_primary_of_the_whole_artifact_is_no_nested_p", "p < .05[^c]", [(".05", "c", "untraced")],
+             claims=[number("c", 0.05, R_NESTED, "")], artifacts=[R_NESTED]),
+        case("r18_p_primary_of_the_whole_artifact_is_the_top_level_p_beside_a_nested_one", "p < .05[^c]",
+             [(".05", "c", "traced")], claims=[number("c", 0.05, R_BOTH, "")], artifacts=[R_BOTH]),
+        # the lead's rulings B1 and B2 (2026-11-18): an anchor before the scale word hides nothing, and a range before one
+        # is cut whole, though the claim's source holds every number
+        case("b1_anchor_before_a_scale_word_is_cut", "Revenue was 1.2[^c] million.", [("1.2", "c", "untraced")],
+             claims=[fact("c", {"revenue": 1.2}, "/revenue")], artifacts=[{"revenue": 1.2}]),
+        case("b2_between_a_and_b_million_cuts_both", "Revenue was between 1.2 and 1.5 million[^c].",
+             [("1.2", "c", "untraced"), ("1.5", "c", "untraced")],
+             claims=[fact("c", {"range": [1.2, 1.5]}, "/range")], artifacts=[{"range": [1.2, 1.5]}]),
+    ]
+
+
+def sentence_cases() -> list[dict]:
+    """M5a Revision 18's ruling 34: `anchor_sentences(text, figures=())`, each expected mapping written by hand."""
+    return [
+        {"name": "r34_anchor_in_a_code_span", "text": "Hedges g was 0.6912 `[^g]`.", "figures": [], "expected": {}},
+        {"name": "r34_anchor_in_a_list_item", "text": "Findings:\n\n- The lift was 0.5 pp[^c1].\n- Nothing else moved.\n",
+         "figures": [], "expected": {"c1": ["- The lift was 0.5 pp."]}},
+        {"name": "r34_anchor_in_a_table_cell", "text": R34_TABLE, "figures": [],
+         "expected": {"c1": ["Metric | Value\nRelative lift | 0.5 pp"]}},
+        # the lead's ruling A5 (2026-11-18): an anchor alone after the full stop, with and without a previous sentence in
+        # its paragraph, and a footnote-definition line
+        {"name": "a5_anchor_after_the_full_stop_takes_the_previous_sentence", "text": "The lift was 0.5 pp. [^c1]\n",
+         "figures": [], "expected": {"c1": ["The lift was 0.5 pp."]}},
+        {"name": "a5_anchor_with_no_previous_sentence_in_its_paragraph_is_dropped",
+         "text": "Results\n\n[^c1]\n\nNothing else moved[^c2].\n", "figures": [],
+         "expected": {"c2": ["Nothing else moved."]}},
+        {"name": "a5_footnote_definition_line_gives_no_entry", "text": "Text 0.5[^c1].\n\n[^c1]: result.json /lift\n",
+         "figures": [], "expected": {"c1": ["Text 0.5."]}},
     ]
 
 
@@ -297,7 +351,7 @@ def golden_document() -> dict:
                       "finite values of number_tokens(request); figures are the step's figure.png refs. The expected "
                       "NumberMatch is written by hand in tests/checks/test_number_matcher_golden.py, not produced by "
                       "match_numbers.",
-            "cases": cases()}
+            "cases": cases(), "anchor_sentences": sentence_cases()}
 
 
 def test_the_golden_holds_the_hand_written_cases():
@@ -354,3 +408,22 @@ def test_every_golden_cut_text_comes_back_from_strip_urls_unchanged(c):
 def test_the_golden_exists_and_names_its_cases_once():
     names = [c["name"] for c in _golden_cases()]
     assert len(names) == len(set(names)) == len(cases())
+
+
+def _golden_sentences() -> list[dict]:
+    return json.loads(GOLDEN.read_text(encoding="utf-8")).get("anchor_sentences", []) if GOLDEN.exists() else []
+
+
+@pytest.mark.parametrize("c", _golden_sentences(), ids=lambda c: c["name"])
+def test_every_golden_anchor_sentences_case_holds(c):
+    out = anchor_sentences(c["text"], figures=c["figures"])
+    assert {k: list(v) for k, v in out.items()} == c["expected"]
+
+
+def test_the_golden_holds_rulings_34_41_and_42s_cases():
+    assert [c["name"] for c in _golden_sentences()] == [c["name"] for c in sentence_cases()] and len(sentence_cases()) == 6
+    by_name = {c["name"]: c["expected"] for c in _golden_cases()}
+    assert by_name["r18_suffixed_number_is_cut_whole"]["untraced"] == ["1.2M"]
+    assert [b["text"] for b in by_name["r18_ordinal_is_no_token"]["bindings"]] == ["12.5"]
+    assert [by_name[n]["bindings"][0]["status"] for n in by_name if n.startswith("r18_p_primary_")] == [
+        "untraced", "untraced", "traced", "traced", "untraced", "traced"]

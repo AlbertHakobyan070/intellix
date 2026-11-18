@@ -15,6 +15,10 @@ Contract:
   ``PLATFORM_CHECK_DEFAULTS`` (read-only) its ``(on_fail_default, blocking_default)`` per id, which ``plan/catalogue.py``
   registers (Revision 16, M5-2 ruling 5); ``CHECK_ERROR_CODES`` are the named ``error`` messages that pass FILTER_V2 under
   ``cloud_ok`` and ``redacted`` (section 7.7, Revision 7).
+- A verdict is consistent by construction (Revision 18, M5-4 ruling 36): a ``GroundingVerdict`` is ``pass`` only when every list
+  of every report, ``not_reviewed``, ``overridden`` and ``warned`` are empty, and a ``CriticVerdict`` is ``unreviewed`` only with
+  ``score`` None; anything else is a ``ValidationError``, when built and when read back. ``warned`` (M5-4 ruling 11) holds what
+  was flagged without blocking; ``overridden`` holds the owner's overrides only.
 """
 from __future__ import annotations
 
@@ -22,9 +26,9 @@ import copy
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from ds_agents.plan.canonical import jcs
 from ds_agents.plan.ir import (
@@ -275,7 +279,7 @@ class JudgeIdentity(Frozen):                # {role, provider, model, family}
 
 
 class JudgeDimension(Frozen):
-    id: Annotated[str, Field(pattern=r"^d[0-9]{1,2}$")]       # "d<#>"
+    id: Annotated[str, Field(pattern=r"^d[1-9][0-9]?$")]      # "d<#>": a row number from 1, no leading zero (M5-4 ruling 16)
     score: Literal[0, 0.5, 1]
     evidence: Annotated[str, Field(max_length=300)]           # a quote of what the judge read
     note: Annotated[str, Field(max_length=300)] = ""
@@ -299,6 +303,12 @@ class CriticVerdict(Frozen):                # critic_verdict.v1.json
     judge: JudgeIdentity | None                               # None when unreviewed
     same_family: bool                                         # the judge's family equals a writer role's (D11's diversity rule)
 
+    @model_validator(mode="after")
+    def _unreviewed_has_no_score(self) -> Self:               # M5-4 ruling 36
+        if self.status == "unreviewed" and self.score is not None:
+            raise ValueError("an unreviewed verdict has no score")
+        return self
+
 
 class GroundingReport(Frozen):
     report: NameStr
@@ -316,7 +326,21 @@ class GroundingVerdict(Frozen):             # grounding_verdict.v1.json; the "gr
     schema_v: Literal[1] = 1
     status: Literal["pass", "attention", "unreviewed"]
     reports: tuple[GroundingReport, ...]
-    not_reviewed: tuple[StepIdStr, ...] = ()
-    overridden: tuple[str, ...] = ()
-    judge: JudgeIdentity | None
+    not_reviewed: tuple[StepIdStr, ...] = ()                  # each step once, in plan order (M5-4 ruling 29)
+    overridden: tuple[str, ...] = ()                          # the owner's overrides only (section 11.3 step 4)
+    warned: tuple[str, ...] = ()                              # "<step>:critic", "<step>:<check id>": flagged, non-blocking
+    judge: JudgeIdentity | None                               # (M5-4 rulings 11 and 35)
     same_family: bool
+
+    @model_validator(mode="after")
+    def _pass_holds_nothing(self) -> Self:                    # M5-4 ruling 36: the report gate trusts `status`
+        if self.status != "pass":
+            return self
+        for name in ("not_reviewed", "overridden", "warned"):
+            if getattr(self, name):
+                raise ValueError(f"a pass verdict has an empty {name}")
+        for report in self.reports:
+            for name in GroundingReport.model_fields:
+                if name != "report" and getattr(report, name):
+                    raise ValueError(f"a pass verdict has an empty {name} in every report")
+        return self
