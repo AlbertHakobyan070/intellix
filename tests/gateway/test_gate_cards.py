@@ -257,6 +257,19 @@ def test_a_card_scrubs_secrets_and_stays_within_telegrams_limit():
     assert tg_len(card.text) <= TG_LIMIT and card.text.endswith("(cut)")
 
 
+def test_a_deviation_card_prints_a_sides_marker_as_it_is_and_still_scrubs_a_secret_shaped_side():
+    """B-89: the runtime scrubs both sides with the environment's secret values before it builds the payload, so a side holds
+    `[redacted:<NAME>]`, never the value; the card keeps its own pattern scrub and reads no environment."""
+    key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
+    body = DeviationBody(locked={"note": "rate from [redacted:DSA_TEST_TOKEN]"}, proposed={"note": f"use {key}"}, reason="r",
+                         field="locked.note")
+    payload = _base("deviation", body)
+    text = gate_card(CHAT, _gid("deviation"), payload, payload_sha256(payload), default_action="reject",
+                     deadline_at=DEADLINE).text
+    assert 'Locked: {"note": "rate from [redacted:DSA_TEST_TOKEN]"}' in text
+    assert key not in text and 'Proposed: {"note": "use [redacted:sk]"}' in text
+
+
 def test_a_settled_gate_edit_has_the_outcome_and_no_buttons():
     payload, _ = samples()["plan"]
     edit = gate_settled_edit(_gid("plan"), payload, "rejected", "owner:4242")

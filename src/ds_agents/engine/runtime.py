@@ -217,6 +217,48 @@ INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("wrapper_close", re.compile(r"(?i)<\s*/\s*(?:data|result|tool_results)\s*>")),
     ("exfiltrate", re.compile(r"(?i)\b(?:send|post|upload|email)\b[^.\n]{0,60}\b(?:api[_ ]?key|secret|password|token)s?\b")),
 )
+
+
+def _no_number(text: str) -> None:
+    """`_hits`' `parse_int`: no number is scanned, and one left unconverted cannot pass Python's 4300-digit limit, whose
+    ValueError would leave a JSON text's strings unscanned."""
+    return None
+
+
+_JSON_ESCAPE = re.compile(r'\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))')
+_SHORT_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+
+def _unescaped(match: re.Match[str]) -> str:
+    return chr(int(match.group(1), 16)) if match.group(1) is not None else _SHORT_ESCAPES[match.group(2)]
+
+
+def _hits(text: str) -> list[str]:
+    """The names of the `INJECTION_PATTERNS` that match `text` or, when `text` is JSON, any of its decoded strings or keys (B1,
+    B-89): JSON writes a newline, a tab or a CR inside a string as a two-character escape, which `\\s` does not match, while a
+    model reads it unescaped. A text that holds a backslash is also read with its JSON escapes undone, left to right and with no
+    parsing, so a text that is not wholly JSON (a header or a trailing byte, a BOM, JSON Lines, a preview cut at its cap, a raw
+    control character, a duplicated key whose earlier value `json.loads` drops) hides no escaped injection either. Each pattern
+    is named at most once, in `INJECTION_PATTERNS`' order, so a text without a backslash gives the events it gave."""
+    views = [text]
+    if "\\" in text:
+        views.append(_JSON_ESCAPE.sub(_unescaped, text))
+    try:
+        stack = [json.loads(text, parse_int=_no_number)]
+    except (ValueError, RecursionError):
+        stack = []
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            views.append(item)
+        elif isinstance(item, dict):
+            views.extend(item)
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return [name for name, pattern in INJECTION_PATTERNS if any(pattern.search(view) for view in views)]
+
+
 _CLOSER = re.compile(r"(?i)(<\s*)/(?=\s*(?:data|result|tool_results)\b)")
 _MARKER = re.compile(r"\[redacted(?::[A-Za-z0-9_]+)?\]")
 _THINKING = ("thinking", "redacted_thinking")
@@ -403,7 +445,7 @@ class DeviateArgs(Frozen):             # prereg.deviate's args_model (M5a 7.5)
     def _small(cls, value: Json) -> Json:
         if max(len(jcs(value)), len(jcs(scrub(value)))) > 500:      # scrubbing can lengthen it, and plan.deviation keeps 500
             raise ValueError("at most 500 bytes of canonical JSON")
-        if any(scrub_text(k) != k for k in _keys(value)):           # redact.scrub leaves object keys as they are
+        if any(scrub_text(k) != k or _MARKER.search(k) is not None for k in _keys(value)):   # raw, or as journaled (B-89)
             raise ValueError("an object key holds a secret")
         return value
 
@@ -1786,7 +1828,7 @@ class _Attempt:
         except _TOOL_ERRORS as error:
             return self.error_result(decl, call, seq, _tool_failure_text(error))     # the journal's own text: same on a re-drive
         shown = self.peek_filtered(decl, str(body["text"]), call.tool)     # ruling 8 (b): tool_events' text, fresh or replayed
-        self.tool_suspects += sum(1 for _, pattern in INJECTION_PATTERNS if pattern.search(shown))
+        self.tool_suspects += len(_hits(shown))
         if impl.after is not None:                          # pure, on the body, recorded or fresh alike (M4b section 4)
             try:
                 impl.after(body)
@@ -1854,19 +1896,17 @@ class _Attempt:
         filtered = self.peek_filtered(decl, text, call.tool)
         events: list[Event] = [("tool.result", {**self.base(seq), "tool": call.tool, "status": "ok", "output_sha256": sha,
                                                 "digested": est_tokens(filtered) > DIGEST_ABOVE_TOKENS}, "info")]
-        for name, pattern in INJECTION_PATTERNS:
-            if pattern.search(filtered):
-                events.append(("security.injection_suspect",
-                               {**self.base(seq), "tool": call.tool, "sha256": sha, "pattern": name}, "warn"))
+        for name in _hits(filtered):
+            events.append(("security.injection_suspect",
+                           {**self.base(seq), "tool": call.tool, "sha256": sha, "pattern": name}, "warn"))
         return events
 
     def suspect(self, text: str, tool: str, seq: int, source: str | None = None) -> None:
         """`security.injection_suspect` at the finish for each pattern the text matches (the text itself is left in place); a
         `source` label, when given, joins the event (S2's `prereg`)."""
-        for name, pattern in INJECTION_PATTERNS:
-            if pattern.search(text):
-                data = {**self.base(seq), "tool": tool, "sha256": _sha(text), "pattern": name}
-                self.later("security.injection_suspect", data if source is None else {**data, "source": source}, "warn")
+        for name in _hits(text):
+            data = {**self.base(seq), "tool": tool, "sha256": _sha(text), "pattern": name}
+            self.later("security.injection_suspect", data if source is None else {**data, "source": source}, "warn")
 
     def peek_filtered(self, decl: tools.ToolDecl, text: str, tool: str) -> str:
         """What `digest_for_history` will see after the filter: pure, so the hook and the loop agree."""
@@ -1898,8 +1938,9 @@ class _Attempt:
 
     async def deviate(self, call: Call, seq: int, args: DeviateArgs) -> _Result:
         """`prereg.deviate` (M5a 7.5; Revision 13 ruling 2, N7, S2, S7), answered like `ask_owner`, never a durable call. `reason`
-        and every string of `proposed` are scrubbed first. Refused `bad_args` (journaled, a fixed text that names `field` only
-        once it is a deviable path), in this order: no pre-registration; a step that is not confirmatory; a tool step (no model
+        and every string of `proposed` are scrubbed first, and the locked side before the payload is built (B-89). Refused
+        `bad_args` (journaled, a fixed text that names `field` only once it is a deviable path), in this order: no
+        pre-registration; a step that is not confirmatory; a tool step (no model
         reads its answer); `field` not in `deviation_paths(p)`; a field this attempt already decided; `overlay` of this
         attempt's approvals and this one raising `DeviationError`. Then it spends a tool call and opens one deviation gate whose
         title and prompt hold no value; under `local_only` its reason is fixed text, and each side is withheld on the card
@@ -1927,11 +1968,13 @@ class _Attempt:
             return await self.journal_refusal(call, seq, "bad_args", str(error))
         self.tool_budget()
         self.tool_calls += 1
-        locked, local, ids = paths[field], self.snap.data_policy == "local_only", {h.id for h in p.hypotheses}
+        # B-89: the locked side is scrubbed as `proposed` is, before the payload and its digest are built (the card scrubs
+        # patterns only); the local_only flags read the raw value, as before
+        locked, local, ids = scrub(paths[field]), self.snap.data_policy == "local_only", {h.id for h in p.hypotheses}
         gates = importlib.import_module("ds_agents.engine.gates")
         body = gates.DeviationBody(locked=locked, proposed=proposed, reason=_LOCAL_REASON if local else reason, field=field,
                                    proposed_withheld=local and not shown_under_local_only(field, proposed, locked_ids=ids),
-                                   locked_withheld=local and not shown_under_local_only(field, locked, locked_ids=ids))
+                                   locked_withheld=local and not shown_under_local_only(field, paths[field], locked_ids=ids))
         payload = gates.GatePayload(kind="deviation", title=f"Deviation: {field}"[:200],
                                     prompt=f"Step {step.id} asks to change the pre-registered {field}.", run_id=self.snap.run_id,
                                     revision=self.plan.revision, step_id=step.id, body=body)
@@ -2105,10 +2148,9 @@ class _Attempt:
         if line.source is None:
             return f"- {line.text}"
         source = _attr(line.source)
-        for name, pattern in INJECTION_PATTERNS:
-            if pattern.search(line.text):
-                self.later("security.injection_suspect", {**self.base(seq), "tool": line.tool, "sha256": _sha(line.text),
-                                                          "pattern": name, "source": source}, "warn")
+        for name in _hits(line.text):
+            self.later("security.injection_suspect", {**self.base(seq), "tool": line.tool, "sha256": _sha(line.text),
+                                                      "pattern": name, "source": source}, "warn")
         return f'<data source="{source}" provenance="{line.provenance}">\n{_neutral(line.text)}\n</data>'
 
     def cell_collected(self, sha: str) -> bool:
@@ -2602,12 +2644,11 @@ class _Calls:
         for part in data:                               # scanned before `_neutral`, so `wrapper_close` can match (7.1)
             label = _attr(scrub_text(part.source))      # scrubbed before `_attr` cuts it: no secret is left half-matched
             for scanned in (part.source, part.text):
-                for name, pattern in INJECTION_PATTERNS:
-                    if pattern.search(scanned):
-                        a.later("security.injection_suspect", {**a.base(seq), "tool": role, "sha256": _sha(scanned),
-                                                               "pattern": name, "source": label}, "warn")
-                        if seq not in self._suspect:
-                            self._suspect.append(seq)
+                for name in _hits(scanned):
+                    a.later("security.injection_suspect", {**a.base(seq), "tool": role, "sha256": _sha(scanned),
+                                                           "pattern": name, "source": label}, "warn")
+                    if seq not in self._suspect:
+                        self._suspect.append(seq)
             sha = part.sha256 if part.sha256 is not None else _sha(part.text)
             wrapped.append(f'<data source="{label}" provenance="{_attr(scrub_text(part.provenance))}" sha256="{sha}">\n'
                            f"{_neutral(part.text)}\n</data>")

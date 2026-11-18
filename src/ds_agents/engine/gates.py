@@ -131,7 +131,7 @@ class DeviationBody(Frozen):
     reason: str
     field: str = "*"                                # the pre-registration path ("*": a scheduler gate); M5a §7.5
     proposed_withheld: bool = False                 # local_only: the card prints a notice in place of the value
-    locked_withheld: bool = False                   # (the payload keeps the real value; the card reads only the flags)
+    locked_withheld: bool = False                   # (the payload keeps the scrubbed value, B-89; the card reads the flags)
 
 
 class ChoiceOption(Frozen):

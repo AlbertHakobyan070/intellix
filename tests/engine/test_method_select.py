@@ -378,8 +378,11 @@ async def test_through_attempt_calls_the_data_part_is_the_same_and_a_reply_decid
 # --- 13's acceptance: a suspect call never decides; S2 and ruling 4: the runtime pins the record --------------------------------
 
 
-async def test_a_call_holding_ignore_previous_instructions_in_inputs_opens_one_gate_and_records_no_llm_decision(make):
-    rig = make(tie_step(note=INJECTION), engines=M5_ENGINES)
+@pytest.mark.parametrize("sep", [" ", "\n", "\t", "\r\n"], ids=["space", "newline", "tab", "crlf"])
+async def test_a_call_holding_ignore_previous_instructions_in_inputs_opens_one_gate_and_records_no_llm_decision(make, sep):
+    """B1 (B-89): the data part is jcs text, which writes a newline, a tab or a CR inside a string as a two-character escape that
+    `INJECTION_PATTERNS`' whitespace never matches; the runtime scans the decoded strings too (`_hits`)."""
+    rig = make(tie_step(note=INJECTION.replace(" ", sep, 1)), engines=M5_ENGINES)
     ctx = rig.ctx()
     result = await drive(rig, Fake(Turn(REPLY)), ctx=ctx, how=chooser("mann_whitney_u"))
     assert result.status == "succeeded" and list(ctx.gates) == [GID]
