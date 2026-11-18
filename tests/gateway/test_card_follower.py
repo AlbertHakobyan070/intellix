@@ -9,6 +9,7 @@ import pytest
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from ds_agents.gateway.cards import card_sha
 from ds_agents.gateway.outbox_consumer import CardFollower, ChatGate
 from tests.gateway.fakebot import OWNER_ID, STRANGER_ID, FakeBotApi, make_bot
 
@@ -63,11 +64,11 @@ def follower(pool, bot, clock):
     return CardFollower(pool, bot, owner_id=OWNER_ID, console_url=None, gate=ChatGate(clock), clock=clock)
 
 
-def add_run(admin, run_id=RUN, *, status="created", chat=OWNER_ID, title="Churn model"):
+def add_run(admin, run_id=RUN, *, status="created", chat=OWNER_ID, title="Churn model", policy="redacted"):
     request = {"text": "x", "actor": "telegram:4242", **({"reply_to": {"chat_id": chat, "message_id": 1}} if chat else {})}
     admin.execute("INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, engines_profile) "
-                  "VALUES (%s, 'chat', 'T1', %s, %s, %s, 'telegram', 'redacted', 'free-proxy')",
-                  (run_id, status, title, Jsonb(request)))
+                  "VALUES (%s, 'chat', 'T1', %s, %s, %s, 'telegram', %s, 'free-proxy')",
+                  (run_id, status, title, Jsonb(request), policy))
 
 
 def event(admin, kind, step_id=None, attempt=None, run_id=RUN, **data):
@@ -249,6 +250,29 @@ async def test_a_card_dirty_before_a_sleep_is_edited_once_not_once_per_missed_wi
     await follower.tick()
     await follower.tick()
     assert len(edits(api)) == 1
+
+
+ERROR = "error: KeyError: 'ZQX-ERR-SENTINEL-4417' in column email"          # run.failed's reason quotes a data value
+KEPT = "⚠️ The details stay on the PC under {policy}: open the run in the console or the logs."
+
+
+@pytest.mark.parametrize("policy", ["local_only", "redacted", "cloud_ok"])
+async def test_a_failed_runs_progress_card_shows_its_failure_message_only_under_cloud_ok(follower, admin, api, clock, policy):
+    # round 4, ruling 3 (A3-4, B3-1): the progress card follows the problem card's rule
+    add_run(admin, policy=policy)
+    event(admin, "run.created")
+    follower.mark(RUN)
+    await follower.tick()
+    clock.t += 5
+    status(admin, "failed")
+    event(admin, "run.failed", status="failed", reason=ERROR)
+    follower.mark(RUN)
+    await follower.tick()
+    (edit,) = edits(api)
+    shown = f"⚠️ {ERROR}" if policy == "cloud_ok" else KEPT.format(policy=policy)
+    assert edit["text"].splitlines() == ["❌ Churn model", "…000001 · T1 · failed", shown]
+    assert ("ZQX" in edit["text"]) == (policy == "cloud_ok")
+    assert card_row(admin)[1] == card_sha(edit["text"], ())                     # the sha of the text actually shown
 
 
 async def test_start_sends_missing_cards_edits_stale_ones_and_sends_none_for_a_terminal_run(follower, admin, api, bot, clock):

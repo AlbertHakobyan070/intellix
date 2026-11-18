@@ -32,7 +32,7 @@ B-48, B-49); F-06, F-08, F-10.
 | M4b-D9 | **The notebook is a pure function of the journal**, `build_notebook(cells)`, built by the publisher from the attempt's committed `sandbox.exec` bodies, **setup cells included** (M4a §4.2), and registered as `art://<p>/<run>/<step>/notebook` (`notebook.ipynb`). The agent's file under `/work` is a convenience copy. So the notebook is deterministic, replayable and re-executable (NFR-9), and needs no kernel round trip | §6.1 |
 | M4b-D10 | **Publishing runs after a run completes, from rows, never inside a step's transaction.** The publisher (an orchestrator task) finds `completed` runs of tier T1 or above with no `<run>:publish` outbox row, and inserts that row (`publish`, L1, consumer `orchestrator`). Under that row's lock, in one transaction, it traces numbers (M4b-D25), copies the deliverables, notebooks and `manifest.json` write-once to `workspace\projects\<project>\runs\<run_id>\`, records `published_path` and `artifact.published`, enqueues the result card and documents, and marks the row `done`. The row is never `in_flight`, because the frozen reconciler's sweep would read an `in_flight` orchestrator row as an interrupted L3 write. At least once, idempotent. A failure that will not clear is named (§6.2 step 6). T0 runs are not published: their answer is in chat and in the database | §6 |
 | M4b-D11 | **Write-once means never overwrite.** A target that exists with the same bytes is a no-op; with other bytes it is `PublishConflict`, named, with `service.degraded {service: publisher}`, and that file is skipped. Writes go through a temporary file and `os.replace` in the same directory. A target inside a synced folder is refused (M1 §6). Alt: overwrite. Rev: none without weakening D4 | §6.2 |
-| M4b-D12 | **The result card and documents:** a text card (`result_t1_card`) with the traced deliverable text, cut at a sentence or paragraph boundary, the degradation banners after the cut, and the published folder, plus one `tg.document` row per figure or deliverable file up to `t1.result_documents_max` (not under `local_only`, M4b-D28). The gateway sends them from the published path, read-only (M4a's M4-12 mount), with `DSA_TELEGRAM_MEDIA_TIMEOUT_S` as PTB's `media_write_timeout`. F-06: ARGUS uses 1,800 s; PTB 22.8's default of 20 s loses uploads | §6.2, §8 |
+| M4b-D12 | **The result card and documents:** a text card (`result_t1_card`) with the degradation banners and the published folder. Under `cloud_ok` the card also carries the traced deliverable text, cut at a sentence or paragraph boundary (the banners after the cut), and one `tg.document` row goes per written file (deliverables first, figures as photos, then the step notebooks) up to `t1.result_documents_max`. Under `local_only` (M4b-D28) and under `redacted` the card carries no report text and no `tg.document` is enqueued; a `redacted` run's `Files:` line says how many files of the manifest are kept on the PC in the folder it names (§6.2 step 4; amended 2026-11-18 by the lead's security fix, round 5, ruling 4, to round 4's ruling 2). The gateway sends the documents from the published path, read-only (M4a's M4-12 mount), with `DSA_TELEGRAM_MEDIA_TIMEOUT_S` as PTB's `media_write_timeout`. F-06: ARGUS uses 1,800 s; PTB 22.8's default of 20 s loses uploads | §6.2, §8 |
 | M4b-D13 | **B-48: an effect dispatcher, wired, and unreachable until an L3 tool exists.** `engine/effects.py`: `register_effect(kind, fn)`, `dispatch(write)`, `has(kind)`. `serve()` passes `effect=effects.dispatch` to `Worker`. The runtime refuses an L3 or L4 call whose kind has no effect, as a journaled `not_implemented`, before `ctx.external_write`, so the reconciler never claims a row it cannot run (a claimed row that fails becomes `unknown`). A test keeps registered L3/L4 tools and effects equal. **M4 ships no L3 tool:** no T1 cookbook writes outside the workspace, and publishing is L1 (D17). The live check uses a fixture tool | §9 |
 | M4b-D14 | **L-66 revisited:** an L3/L4 write's payload becomes `{"tool": tool, "args": nfc(<the validated args model's JSON dump>)}`. So omitted defaults and Unicode normalisation no longer make a retry a new write; key order and `1` against `1.0` never did (`jcs`, `jsonb`). An L3/L4 args model must reference artifacts by identity URI (`art://<p>/sha256/<hex>`) only. The accepted limit narrows to semantic changes: a retry whose model changes a value is still a new write under the same approval. Binding each write to the approved gate's listed writes needs `_check_write` in the frozen reconciler, so it waits for 11-13 and the first L3 tool, with an ADR if it changes D17's reading. **For the lead's review** | §9 |
 | M4b-D15 | **Ingest:** a handler for the `ingest` command (M2a-D9) puts the inbox file into the CAS, checking its sha256 and size against the command, and passes the file's name and media type with the run (`RunRequest.files`). With a caption, it starts a run with the file (the caption is the request). Without one, it answers with the file's identity and "send it again with a caption". **FR-3's PII sniff happens at first compute, in the kernel**, by the profiler's `pii.scan`: the orchestrator has no presidio, and copying raw rows out to sniff them would be the leak it guards against. It is bounded so it is never skipped: every T1 cookbook that takes a tabular input has a `profiler.profile` step that every executor depends on (M4-7c), so no step reads a dataset before it is sniffed. Non-tabular files are not read by any M4 cookbook. The PRD and TRD wording is a needed clarification (§13). Alt: a reply-to-file flow (it needs a new `Track` kind). Rev: add it later | §3.4 |
@@ -147,7 +147,10 @@ class ArtifactPublished(Frozen):        # artifact.published (M1 kind)
 
 Each has its event's `step_id` and `attempt` columns set, except `artifact.published` (run level). `service.degraded`
 reasons M4b emits: `kernel_recreated`, `disk_low` (service `sandbox`); `egress_rule_missing` (service `egress_filter`, by the
-runtime, §4); `publish_conflict`, `publish_failing` (service `publisher`). Who appends what:
+runtime, §4); `publish_conflict`, `publish_failing`, `figure_invalid:<step>.<name>`, `csv_too_large:<step>.<name>` (service
+`publisher`) (amended 2026-11-17 by the lead's security fix: `figure_invalid:<step>.<name>` joins the publisher's named
+reasons, for a `figure.png` whose bytes fail `media.png_ok`, and in its round 4 `csv_too_large:<step>.<name>`, for a CSV over
+`media.CSV_MAX_BYTES` published opaque, §6.2 step 3). Who appends what:
 
 | Kind | Appended by | Transaction | Actor |
 |---|---|---|---|
@@ -597,13 +600,72 @@ A task in `serve()` (M4-7 wires it), woken by `LISTEN run_events` and polling ev
    (§6.4) at its top; the traced form is put in the CAS and registered `art://<p>/<run>/<step>/<name>_published` (a name
    matching `NAME`, so the alias passes `ALIAS` and the `core.artifacts.alias` CHECK, which allow no dot in the name), so the
    original stays as written and the published bytes have their own identity.
-3. Write under `paths().published(project) / "runs" / run_id`: `<step_id>/<name><ext>` (the extension from `media_type`),
-   `notebooks/<step_id>.ipynb`, and `manifest.json` (`{run_id, revision, digest, degradations, files: [{alias, sha256,
+3. Write under `paths().published(project) / "runs" / run_id`: `<step_id>/<name><ext>` (the extension and the media type
+   from the deliverable's kind, `media.published_as`; only `dataset.tabular` reads the registered type, to tell CSV from
+   Parquet), `notebooks/<step_id>.ipynb`, and `manifest.json` (`{run_id, revision, digest, degradations, files: [{alias, sha256,
    path}]}`, `jcs`). Write-once per M4b-D11. Then `UPDATE core.artifacts SET published_path` and `artifact.published` per
-   file.
-4. If the run has `reply_to`: `result_t1_card` (dedupe `<run>:result:t1`); then, unless the run's `data_policy` is
-   `local_only` (M4b-D28), one `tg.document` per file (figures with `as_photo`), dedupe `<run>:doc:<sha256[:16]>`, at most
-   `t1.result_documents_max`.
+   file. A `figure.png` whose bytes fail `media.png_ok` is neither written nor sent: `service.degraded {service:
+   "publisher", reason: "figure_invalid:<step>.<name>"}` (level `warn`, as `publish_conflict`) is appended and the card
+   names it. A `notebook.ipynb` deliverable is opaque (`.bin`, `application/octet-stream`): a cell collects it. The step
+   notebooks keep, in a `display_data` or `execute_result` output, only `text/plain`, `image/png`, `application/json` and
+   `application/vnd.dsa.aggregate+json` (`build_notebook`: a `text/plain` `[mime dropped]` when it dropped another key and
+   has none; `metadata` `{}`); `stream` and `error` outputs as they are. The published `report.md` is neutralised under
+   every `data_policy`, on the traced text: each `<` followed by an ASCII letter, `/`, `!` or `?` becomes `&lt;` and each
+   `![` becomes `!&#91;`, so no raw HTML, comment, image or URI autolink survives (an email autolink stays a mailto link,
+   and a link destination written in `<...>` breaks); other links stay, and a report holding neither
+   pattern keeps its bytes. (amended 2026-11-17 by the lead's security fix: the extension and type come from the
+   deliverable's kind (`artifacts/media.py`), a figure must pass `png_ok`, a `notebook.ipynb` deliverable is opaque, the
+   step notebooks keep only the four output types, the published `report.md` is neutralised)
+   A `dataset.tabular` published as `.csv` is written and sent as `media.csv_neutral` of its bytes under every
+   `data_policy`, so that a spreadsheet opening it, on the PC or from Telegram, runs no formula. The file is published
+   opaque (`.bin`, `application/octet-stream`, its own bytes and alias) when its bytes are larger than
+   `media.CSV_MAX_BYTES` (33,554,432, 32 MiB), hold a NUL (a BOM-less UTF-16 or UTF-32 file of ASCII text is valid UTF-8
+   but splits its fields at NULs), are not strict UTF-8 (one leading BOM allowed), or start (after the BOM) with a first
+   line `sep=` in any case whose fifth character is the apostrophe, `=` or missing. A CSV over the cap is not read for
+   formulas and is named as a failed figure is: `service.degraded {service: "publisher", reason:
+   "csv_too_large:<step>.<name>"}` (level `warn`) and a card banner, never a manifest or report degradation. Separators
+   are `,`, `;`, a tab and the fifth character `c` of a first line that starts with `sep=` in any case, whatever follows `c`
+   on that line (Excel takes that hint, else the system's list separator, `;` in many locales; LibreOffice and Google Sheets
+   detect `,`, `;` or a tab); a line ends at CRLF, LF or a lone CR. A field start is each line's start (after the BOM) and
+   the position after each separator, quoted or not. There every run of `"` and spaces is skipped, in any order, and one
+   apostrophe goes before the character when it is `=` or `@`; or `+` or `-` when a `"` was skipped (a spreadsheet reads a
+   quoted value whole, across separators and line ends); or `+` or `-` whose run is not plain numbers: after a separator
+   `s` the run is the text up to the next `s` or the line end, plain when it is one number `N =
+   [+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?` (`\d` any Unicode decimal digit); at a line start, where every separator splits,
+   it is the rest of the line, plain when it is `N(S N?)*` (`S` any separator). A tab or a CR is no trigger of its own. A
+   CSV with no such field start keeps its bytes and its alias; when the bytes change they are registered `<name>_published`
+   as a report's are, so the manifest, `artifact.published` and the document's dedupe key carry the sha256 of the written
+   bytes, and the CAS original keeps its own. The function is deterministic, so a re-publish after a crash writes the same
+   bytes. **Known costs:** a line whose first field is a signed number followed by a field that is not a plain number gets
+   the apostrophe (`-0.5,a` becomes `'-0.5,a`); so does a quoted signed number (`a,"-2"` becomes `a,"'-2"`, and `"-1,5"`)
+   and a signed number with a space in its run (`a,-1 ` becomes `a,'-1 `); a CSV over 32 MiB, or holding a NUL, is opaque.
+   Two choices of the implementation, both stricter than round 3's ruling and kept by round 4's: a hint naming the
+   apostrophe publishes the file opaque (that separator would split each apostrophe off its formula), and the line-start
+   check splits the run at every separator character, so a hint naming a character of a number (a digit, `.`, `e`, `E`,
+   `+`, `-`) can only add apostrophes (matched literally, `N(S N?)*` backtracks exponentially on such a hint). Memory and
+   time: `csv_neutral` walks the bytes in a few linear passes (the NUL scan, the ASCII and UTF-8 checks, the lazy field-start
+   walk and its run checks), with no per-line or per-field state, and writes its output once, so its peak is about the
+   output's size on top of the input (below 6 times the input for every shape, pinned by tracemalloc tests at a scaled-down
+   cap). Its time is linear and is spent in the publisher's thread with the publish transaction open. Measured on the
+   owner's PC for 32 MiB (rounds 4 and 5, 2026-11-18): the worst shape found is a hint naming `+` or `-` followed by that
+   sign repeated (`sep=+`, a line end, then `+` repeated: every byte is a field start that needs its run checked and an
+   apostrophe), 98 to 107 s over the runs, so a timeout or watchdog must allow two minutes for one CSV at the cap; `-,`
+   repeated takes about one minute (57 to 66 s), and a file with few field starts to check a few seconds. (amended
+   2026-11-17 by the lead's security fix: the CSV rule (ruling 3, finding C4 with Revision 17's close checks V3 and K3),
+   and finding B2-3's wording for `published_as` and the report's autolinks; round 4, ruling 1: the quote and space skip,
+   the hint in any case, the NUL, `=` and bare hints, the cap and its reason; round 5, ruling 3: the measured time bound
+   and its shape)
+4. If the run has `reply_to`: `result_t1_card` (dedupe `<run>:result:t1`); then, only when the run's `data_policy` is
+   `cloud_ok`, one `tg.document` per written file (figures with `as_photo`), dedupe `<run>:doc:<sha256[:16]>`, at most
+   `t1.result_documents_max`. Under `local_only` (M4b-D28) and `redacted` the card carries no report text and no
+   `tg.document` is enqueued: `report.md`, `result.json` and `figure.png` are written by the analysis code, which can print
+   data rows into them as into a step notebook or a table, and a `profile.json` can hold a flagged column's values as its
+   labels. Every file is still written and in the
+   manifest; under `redacted` the card's `Files:` line counts every file in the manifest as kept on the PC (§8;
+   `manifest.json` itself is not counted, nor a file skipped by `publish_conflict`, which is not written). The policy read
+   is `core.runs.data_policy`: the project's, copied when the run is created (`lifecycle.create_run`), never changed by
+   code afterwards, and the one the engine, the egress filter and the compiled plan read. (amended 2026-11-17 by the lead's security fix: what a `redacted` run sends, ruling 1; round 4,
+   ruling 2: a `redacted` run sends no file and no report text until the owner rules otherwise)
 5. Mark the row `done` with `{files: n}`, in step 1's transaction.
 6. **Any error in steps 2-5**, a database error (which aborts the transaction) or a Python one alike, runs `ROLLBACK TO
    SAVEPOINT publish`. That undoes every row, event and outbox insert of steps 2-5, while the files already written stay
@@ -706,7 +768,9 @@ class NumberSources:
   rows are assumed independent).
 
 `degradations` for `report.md` and `manifest.json` exclude every `service: publisher` reason (`publish_conflict`,
-`publish_failing`), which go only on the card. So a retry after a partial write rebuilds the same report and manifest bytes,
+`publish_failing`, `figure_invalid:<step>.<name>`, `csv_too_large:<step>.<name>`), which go only on the card (amended
+2026-11-17 by the lead's security fix: `figure_invalid`, and in its round 4 `csv_too_large`, join the publisher's card-only
+reasons). So a retry after a partial write rebuilds the same report and manifest bytes,
 and write-once (M4b-D11) never conflicts with the run's own files. They are written as a "Limitations of this run" block at
 the top of each published `report.md`, into `manifest.json`, and, with the publisher's reasons, as banner lines on the result
 card after its cut (§8).
@@ -859,7 +923,7 @@ def run_header(run_id: str, revision: int | None, step_id: str | None = None) ->
 def t1_accepted_card(chat_id: int, run: RunView, *, cookbook: str, budget_usd: float, eta_p50_s: float | None,
                      eta_p80_s: float | None, reply_to_message_id: int | None = None) -> TgSend: ...   # Track kind "notice"
 def result_t1_card(chat_id: int, run: RunView, *, text: str | None, folder: str | None, degradations: Sequence[str],
-                   reply_to_message_id: int | None = None) -> TgSend: ...                              # Track kind "result"
+                   reply_to_message_id: int | None = None, kept: int = 0) -> TgSend: ...              # Track kind "result"
 def cut_text(text: str, limit: int) -> str: ...      # pure; below
 ```
 
@@ -872,10 +936,42 @@ def cut_text(text: str, limit: int) -> str: ...      # pure; below
   is none, at the last whitespace before the limit; never inside a token; followed by `… (full report in Files)`. Then `Files: workspace\projects\<p>\runs\<run>\` (or "not published yet"), then one banner
   line per degradation (§6.4, the publisher's reasons included). The banners come after the cut, never count toward the
   limit, and appear once. Under `local_only` (M4b-D28), `text` is None: the card has the header, the status, the banners and the
-  folder only.
+  folder only. Under `redacted` (§6.2 step 4) `text` is None too, and the `Files:` line ends ` (kept on the PC under
+  redacted: <n> files)` (`1 file` for one), `kept=n` counting every file in the manifest; with `kept=0` (the default, and always
+  under `cloud_ok` and `local_only`) the line is unchanged. (amended 2026-11-17 by the lead's security fix: the kept count,
+  ruling 1; round 4, ruling 2: under `redacted` no file is sent, so every file in the manifest is counted, and there is no text)
 - **`tg.document`** (`outbox_consumer.py`): `send_document` (or `send_photo` when `as_photo`) from
   `paths().workspace / published_path`, opened read-only. The gateway's `HTTPXRequest` gets `media_write_timeout =
   DSA_TELEGRAM_MEDIA_TIMEOUT_S`. A missing file settles `failed` with no retry, as `BadRequest` does (M2a §9.2).
+- **Problem cards** (`outbox_consumer.py`): `problem_card` prints the failure message (the last attempt's
+  `error.message`, which can quote a data value), and the frozen reconciler builds and enqueues it, so the rule applies at
+  send time. For a `tg.send` whose `track.kind` is `problem`, the consumer reads the run's (`track.run_id`) `data_policy`
+  from `core.runs`, the column the publisher reads. Under `local_only` or `redacted`, a text of more than one line is sent
+  as its first line (the glyph, the title, the ref and "failed.") followed by a newline and `The details stay on the PC
+  under <policy>: open the run in the console or the logs.`, with the same buttons. A one-line card (paused) and a
+  `cloud_ok` run's card are sent unchanged. A run with no row fails closed: it is treated as `local_only` and an error is
+  logged. The transform is deterministic, so a replay of the same row sends the same text; the stored outbox payload and
+  the dedupe key stay as enqueued, and the render sha recorded in `core.tg_messages` is `card_sha` of the text actually
+  sent. Only a problem card is transformed: a result, notice or gate card is sent as enqueued. The progress card and the
+  status widget follow the next bullet, a cancelled gate's or question's card the one after it. (amended 2026-11-17 by the
+  lead's security fix: no free error text on the problem card under `local_only` or `redacted`, ruling 2; round 4: its scope)
+- **Progress card and status widget** (`outbox_consumer.py`, `CardFollower`): the follower reads the run's `data_policy`
+  with the run's row (`core.runs`, the column the publisher reads). Under `local_only` or `redacted`, when the folded state
+  holds `run.failed`'s reason (`<reason>: <message>`, which can quote a data value), the text card and the widget are
+  rendered from a copy of that state whose error is the problem card's sentence `The details stay on the PC under
+  <policy>: open the run in the console or the logs.`, so the text card's `⚠️` line and the widget's `err` and caption
+  line show that sentence; `cloud_ok` renders as before. The render sha recorded in `core.tg_messages` is that of what is
+  shown. (amended 2026-11-17 by the lead's security fix, round 4, ruling 3)
+- **Cancelled gate and question cards** (`engine/gates.py` `_cancel`, `engine/questions.py` `cancel_where`): the card edit
+  of a cancelled gate (`🚫 Cancelled. <note>`) or question (`➖ Cancelled: <note>`) is a `tg.edit`, which the consumer sends
+  as enqueued, so the rule applies where the engine builds it. The note is the first 100 characters of
+  `questions.shown_reason(conn, run_id, reason)`, read once by each of the two functions: the cancel reason under `cloud_ok`, and under
+  `local_only` or `redacted` the problem card's sentence `The details stay on the PC under <policy>: open the run in the
+  console or the logs.`, because the reason is the attempt's `error.message` or the run's `<reason>: <message>` when a
+  failure ended it and can quote a data value. A run with no row reads as `local_only` (it fails closed). The
+  `gate.cancelled` and `question.cancelled` events keep `reason[:140]` for the console under every policy. **Cost:** under
+  `local_only` and `redacted` a benign reason ("run ended", "attempt succeeded") is replaced by the sentence too. (added
+  2026-11-18 by the lead's security fix, round 5, ruling 1, finding A4-1)
 - **`/task <request>`** (`handlers.py`): exactly `/ask`'s path with `tier="T1"`; listed in `COMMANDS` and the guide. `/plan`,
   `/project` and `/budget` are not added (M4b-D16).
 
