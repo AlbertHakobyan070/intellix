@@ -215,17 +215,64 @@ async def test_a_run_past_its_timeout_is_cancelled_once_and_reads_timeout(stack,
     s = await make_stack(stack)
     g = golden()
     live = await run_with(g, await ready(s, runners, [g], timeout_s=0.0))
-    assert live.status == "timeout" and live.plan_mismatch == "no_plan", live
-    assert await cancels(s, live.run_id) == [("done", "cli")] and live.wall_s is not None
+    # M4b: "no_plan" only when the runner saw no approved revision above 1; on a fast machine the plan is there by the first
+    # poll, is checked and matches, so plan_mismatch is None (CI run 44241075660, L-133). A None needs that revision.
+    assert live.status == "timeout" and live.plan_mismatch in ("no_plan", None), live
+    if live.plan_mismatch is None:
+        assert await s.sql("SELECT 1 FROM core.plan_revisions WHERE run_id = %s AND status = 'approved' AND revision > 1",
+                           (live.run_id,)), live
+    assert await cancelled_once(s, live.run_id) and live.wall_s is not None
+
+
+async def test_a_timeout_with_no_plan_seen_reads_no_plan(stack, runners, monkeypatch):
+    async def none(self, run_id):                       # the runner never sees an approved plan: the slow ordering, forced
+        return None
+
+    monkeypatch.setattr(DbLiveRunner, "_approved_plan", none)
+    s = await make_stack(stack)
+    g = golden()
+    live = await run_with(g, await ready(s, runners, [g], timeout_s=0.0))
+    assert (live.status, live.plan_mismatch) == ("timeout", "no_plan"), live
+    assert await cancelled_once(s, live.run_id)
+
+
+async def test_a_timeout_after_the_plan_was_checked_reads_no_mismatch(stack, runners, monkeypatch):
+    real = DbLiveRunner._approved_plan
+
+    async def waited(self, run_id):                     # the first poll sees the approved revision above 1: the fast ordering
+        for _ in range(600):
+            ir = await real(self, run_id)
+            if ir is not None and ir["revision"] > 1:
+                return ir
+            await asyncio.sleep(0.05)
+        raise AssertionError("no approved plan")
+
+    monkeypatch.setattr(DbLiveRunner, "_approved_plan", waited)
+    s = await make_stack(stack)
+    g = golden()
+    live = await run_with(g, await ready(s, runners, [g], timeout_s=0.0))
+    assert (live.status, live.plan_mismatch) == ("timeout", None), live
+    assert await cancelled_once(s, live.run_id)
 
 
 async def test_an_interrupted_wait_cancels_the_run_and_re_raises(stack, runners):
-    s = await make_stack(stack, llm_=Llm([classification(HYP, params={})], turns=analyst_script()))
+    async def held(*a, **kw):
+        """The classify call never returns: the run stays live with no question, gate or plan, so the wait cannot end first."""
+        await asyncio.Event().wait()
+
+    s = await make_stack(stack, llm_=held)
     g = golden()
     runner = await ready(s, runners, [g])
+    waiting, follow = asyncio.Event(), runner._follow
+
+    async def followed(*a):
+        waiting.set()                                               # the ingest settled and `_start` returned the run
+        return await follow(*a)
+
+    runner._follow = followed
     task = asyncio.create_task(run_with(g, runner))
-    await s.until("SELECT 1 FROM core.questions WHERE status = 'open'", (), bool, what="the run's question")
-    task.cancel()
+    await asyncio.wait_for(waiting.wait(), 60)
+    task.cancel()                                                   # lands in the real wait: its poll or its sleep
     with pytest.raises(asyncio.CancelledError):
         await task
     (run,) = runner.run_ids
@@ -284,6 +331,7 @@ async def test_an_ingest_that_settles_after_the_file_was_removed_cancels_its_run
 
     monkeypatch.setattr(ingest, "handle_ingest", slow)
     monkeypatch.setattr(cli_cookbook, "SETTLE_S", 1.0)
+    monkeypatch.setattr(cli_cookbook, "DROP_S", 30.0)              # the removal waits for the handler's read, however late the pump is
     s = await make_stack(stack)
     g = golden()
     runner = await ready(s, runners, [g])
@@ -294,6 +342,7 @@ async def test_an_ingest_that_settles_after_the_file_was_removed_cancels_its_run
             raise PermissionError("held")
         path.unlink(missing_ok=True)
         unlinks.append(path)
+        monkeypatch.setattr(cli_cookbook, "SETTLE_S", 30.0)        # the second window: the handler settles in its own time
         released.set()                                              # the handler may now settle the row
 
     runner._unlink = unlink
@@ -301,7 +350,7 @@ async def test_an_ingest_that_settles_after_the_file_was_removed_cancels_its_run
         await run_with(g, runner)
     (run,) = runner.run_ids
     assert unlinks and caught.value.code == "ingest_not_applied" and run in caught.value.message
-    assert await cancels(s, run) == [("done", "cli")] and drop_files(s) == []
+    assert await cancelled_once(s, run) and drop_files(s) == []
 
 
 async def test_a_cas_that_lacks_the_input_is_cas_mismatch_and_the_run_is_cancelled(stack, runners, tmp_path):
@@ -313,7 +362,7 @@ async def test_a_cas_that_lacks_the_input_is_cas_mismatch_and_the_run_is_cancell
         await run_with(g, runner)
     assert caught.value.code == "cas_mismatch"
     (run,) = runner.run_ids
-    assert await cancels(s, run) == [("done", "cli")]
+    assert await cancelled_once(s, run)
 
 
 # --- a run that ends non-terminal without a CookbookTestError (no database needed) --------------------------------------------------
