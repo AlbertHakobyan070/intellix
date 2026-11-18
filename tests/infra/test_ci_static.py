@@ -34,7 +34,7 @@ def test_only_the_test_step_gets_the_server_url():
 
 def test_existing_steps_are_kept_in_order():
     assert [s["run"] for s in JOB["steps"] if "run" in s] == [
-        "uv sync --extra dev",
+        "uv sync --extra dev --extra checks",      # checks: the stats pack's tests import scipy (L-130)
         "uv run ruff check src tests prototypes scripts",
         "uv run pytest -q",
     ]
