@@ -214,7 +214,9 @@ def trace_numbers(text: str, sources: NumberSources) -> tuple[str, tuple[str, ..
         else:
             ok = _traced(token, sources.p_values)
         if not ok:
-            pieces += [text[cursor:token.start], REMOVED]
+            # the marker's brackets must not open a link or a definition with what follows: `0.5(url)`, `0.5[ref]`, `0.5: url`
+            after = text[token.number_end:token.number_end + 1]
+            pieces += [text[cursor:token.start], REMOVED, "\\" if after in ("(", "[", ":") else ""]
             cursor = token.number_end
             removed.append(text[token.start:token.number_end])
     if not removed:

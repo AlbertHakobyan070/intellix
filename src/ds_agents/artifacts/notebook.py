@@ -11,6 +11,11 @@ Contract:
   attempt, call_seq, seed, image_digest}}`), then the call's code cell (its masked `outputs`, its `execution_count`, metadata
   `{"dsa": {step_id, attempt, call_seq, cell_id, seed, image_digest, kernel_seq, profile}}`). A `kernel_recreated` session thus
   gets its second setup cell where it ran.
+- A cell chooses its outputs' types, and HTML, SVG or script in a published notebook renders, and can fetch remote URLs, when
+  the owner opens it (the lead's security fix of 2026-11-17). So a `display_data` or `execute_result` output keeps only the data
+  keys `text/plain`, `image/png`, `application/json` and `application/vnd.dsa.aggregate+json`, gains a `text/plain`
+  `[mime dropped]` when it lost another key and has none, and its `metadata` becomes `{}`; a `stream` or `error` output is copied
+  as it is. An output that holds only those four types and no metadata keeps its bytes.
 - Every cell has an `id` (never nbformat's random one): `dsa-<attempt>-<call_seq>` and `dsa-<attempt>-<call_seq>-setup`, which
   match nbformat's `^[a-zA-Z0-9-_]+$` in 1-64 characters.
 - The notebook metadata is `{"dsa": {run_id, revision, step_id, attempt, inputs: [[name, sha256], ...]}, "kernelspec": {name,
@@ -24,10 +29,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from ds_agents.plan.canonical import jcs
+from ds_agents.policy.data_policy import AGG_MIME
 
 __all__ = ["CellRecord", "build_notebook"]
 
 _KERNELSPEC = {"name": "python3", "display_name": "Python 3", "language": "python"}
+_KEPT_MIME = frozenset({"text/plain", "image/png", "application/json", AGG_MIME})
 
 
 @dataclass(frozen=True)
@@ -49,10 +56,21 @@ class CellRecord:
     setup_code: str | None = None                 # set exactly when the call started a fresh session
 
 
+def _output(output: dict[str, Any]) -> dict[str, Any]:
+    """A display / execute_result output with only the `_KEPT_MIME` keys of its data and no metadata; any other as it is."""
+    if output.get("output_type") not in ("display_data", "execute_result"):
+        return dict(output)
+    data = output.get("data") or {}
+    kept = {key: value for key, value in data.items() if key in _KEPT_MIME}
+    if len(kept) < len(data) and "text/plain" not in kept:
+        kept["text/plain"] = "[mime dropped]"
+    return {**output, "data": kept, "metadata": {}}
+
+
 def _cell(cell_id: str, source: str, metadata: dict[str, Any], outputs: Sequence[dict[str, Any]],
           execution_count: int | None) -> dict[str, Any]:
     return {"cell_type": "code", "id": cell_id, "metadata": {"dsa": metadata}, "source": source,
-            "outputs": [dict(o) for o in outputs], "execution_count": execution_count}
+            "outputs": [_output(o) for o in outputs], "execution_count": execution_count}
 
 
 def build_notebook(cells: Sequence[CellRecord]) -> bytes:

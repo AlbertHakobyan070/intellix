@@ -311,6 +311,18 @@ def test_a_local_only_card_has_no_report_text_only_header_status_banners_and_fol
     assert card.track.kind == "result" and card.track.run_id == RUN_A
 
 
+def test_the_files_line_names_the_published_files_kept_on_the_pc_under_redacted():
+    # the lead's security fix of 2026-11-17 (round 4, ruling 2): under redacted the publisher sends no file; the card counts them
+    run, folder = RunView(RUN_A, "t", "T1", "completed"), "workspace\\projects\\p\\runs\\r\\"
+    lines = result_t1_card(42, run, text="Body.", folder=folder, degradations=("not_reviewed",), kept=5).text.splitlines()
+    assert lines[-2:] == ["Files: workspace\\projects\\p\\runs\\r\\ (kept on the PC under redacted: 5 files)", "⚠️ not_reviewed"]
+    one = result_t1_card(42, run, text=None, folder=folder, degradations=(), kept=1).text
+    assert one.endswith("Files: workspace\\projects\\p\\runs\\r\\ (kept on the PC under redacted: 1 file)")
+    plain = result_t1_card(42, run, text="Body.", folder=folder, degradations=())
+    assert result_t1_card(42, run, text="Body.", folder=folder, degradations=(), kept=0) == plain
+    assert plain.text.endswith(f"Files: {folder}")
+
+
 def test_a_huge_text_gives_way_but_the_folder_and_every_banner_stay():
     banners = tuple(f"method_tie:choice_{i}" for i in range(30))
     card = result_t1_card(42, RunView(RUN_A, "t", "T1", "completed"), text="word " * 4000, folder="workspace\\p\\",
