@@ -17,9 +17,16 @@ from typing import TYPE_CHECKING
 from aiohttp import web
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from psycopg_pool import AsyncConnectionPool
 
 __all__ = ["DEPS", "ApiConfig", "ApiDeps"]
+
+
+class ApiConfigError(ValueError):
+    """An api variable is missing or malformed (M7-1's `ApiConfig.from_env`): the message names the variable, never its
+    value; `dsa serve api` exits 2 on it (section 2.1)."""
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,57 @@ class ApiConfig:
     upload_max_open: int = 4
     upload_ttl_s: int = 86400
     upload_disk_floor_gib: int = 5
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> ApiConfig:
+        """Section 2.1 and 12.3 (M7-1; FC-11): the api's settings from `env` (None reads `os.environ`), or `ApiConfigError`
+        naming the variable and never its value. The imports are local so that W0g's lines above stay as they were."""
+        import os
+        import re
+
+        from ds_agents import tag_key
+        from ds_agents.db.pool import DbConfigError, conninfo_from_env
+
+        env = os.environ if env is None else env
+
+        def integer(name: str, default: int, low: int, high: int | None) -> int:
+            raw = env.get(name, "").strip()
+            if not raw:
+                return default                                   # an empty value means the default (section 2.1)
+            if not re.fullmatch(r"[0-9]{1,18}", raw) or int(raw) < low or (high is not None and int(raw) > high):
+                bounds = f"an integer from {low} to {high}" if high is not None else f"an integer of at least {low}"
+                raise ApiConfigError(f"{name} must be {bounds} (or unset)")
+            return int(raw)
+
+        # DSA_INITDATA_KEY checks Telegram's initData only (M7-D5): 64 hex characters, nothing stripped, no default
+        raw_key = env.get("DSA_INITDATA_KEY")
+        if raw_key is None or not re.fullmatch(r"[0-9a-fA-F]{64}", raw_key):
+            raise ApiConfigError("DSA_INITDATA_KEY is not set or malformed; it must be 64 hex characters "
+                                 "(run `dsa secrets initdata-key`)")
+        try:
+            tag = tag_key.read_tag_key(env)                      # section 8.4's one helper: 64 lowercase hex (C8-2)
+        except tag_key.TagKeyError as err:
+            raise ApiConfigError(str(err)) from None             # its message names DSA_TAG_KEY, never the value
+        raw_owner = env.get("DSA_TELEGRAM_ALLOWED_USER_ID", "").strip()
+        if not re.fullmatch(r"[0-9]{1,18}", raw_owner) or int(raw_owner) <= 0:
+            raise ApiConfigError("DSA_TELEGRAM_ALLOWED_USER_ID must be a positive integer: the api does not start "
+                                 "without an owner (C8-1)")
+        try:
+            conninfo_from_env("DSA_DB_URL", env)                 # the service reads it again for its pool (section 2.1)
+        except DbConfigError as err:
+            raise ApiConfigError(str(err)) from None             # names DSA_DB_URL and PGHOST, no value
+        public_url = env.get("DS_WEBAPP_PUBLIC_URL", "").strip() or None
+        if public_url is not None and not re.fullmatch(r"https://[^\s/][^\s]*[^\s/]", public_url):   # gateway/config.py's rule
+            raise ApiConfigError("DS_WEBAPP_PUBLIC_URL must be an https:// URL without a trailing '/' (or unset)")
+        return cls(
+            initdata_key=bytes.fromhex(raw_key), tag_key=tag, owner_id=int(raw_owner), public_url=public_url,
+            initdata_max_age_s=integer("DSA_INITDATA_MAX_AGE_S", 3600, 60, 3600),       # LR3: it only shortens
+            session_ttl_s=integer("DSA_SESSION_TTL_S", 43200, 300, 43200),              # LR3: it only shortens
+            max_streams=integer("DSA_API_MAX_STREAMS", 8, 1, None),
+            upload_max_bytes=integer("DSA_UPLOAD_MAX_BYTES", 4 * 1024**3, 1, None),
+            upload_max_open=integer("DSA_UPLOAD_MAX_OPEN", 4, 1, None),
+            upload_ttl_s=integer("DSA_UPLOAD_TTL_S", 86400, 1, None),
+            upload_disk_floor_gib=integer("DSA_UPLOAD_DISK_FLOOR_GIB", 5, 1, None))
 
 
 @dataclass(frozen=True)

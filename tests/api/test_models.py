@@ -470,7 +470,7 @@ def test_api_config_has_the_contracts_fields_and_defaults_and_is_frozen():
         "upload_ttl_s": ("int", 86400, True), "upload_disk_floor_gib": ("int", 5, True)}
     with pytest.raises(dataclasses.FrozenInstanceError):
         config().owner_id = 6
-    assert not hasattr(api.ApiConfig, "from_env")                # M7-1's (FC-11)
+    assert callable(api.ApiConfig.from_env)  # M7-1's (FC-11)
 
 
 def test_neither_key_is_in_a_repr_of_the_config_or_the_deps():
@@ -518,9 +518,12 @@ def test_the_package_module_imports_no_route_module_and_no_server():
 
 def api_imports(root: Path) -> list[str]:
     """`file: name` for each import of the api package outside `api/`, less the one module §11 names: `ds_agents.api.policy`
-    (M7-13's send_artifact handler reads `effective_policy` and `blob_flags` there; §4, O1-SEND)."""
+    (M7-13's send_artifact handler reads `effective_policy` and `blob_flags` there; §4, O1-SEND). The two commands that
+    are the api's own are skipped: `cli_serve.py` (§2.1: `dsa serve api` runs `ds_agents.api.server.serve(ApiConfig.from_env())`)
+    and `cli_console.py` (§2.8: it signs with the api's own recipe, one copy)."""
     return [f"{path.relative_to(root).as_posix()}: {name}"
             for path in sorted(root.rglob("*.py")) if "api" not in path.relative_to(root).parts[:1]
+            if path.relative_to(root).as_posix() not in ("cli_serve.py", "cli_console.py")
             for name in imports_of(path, root) if name == "ds_agents.api" or name.startswith("ds_agents.api.")
             if name != "ds_agents.api.policy" and not name.startswith("ds_agents.api.policy.")]
 
