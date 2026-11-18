@@ -1,8 +1,11 @@
 """``dsa serve orchestrator``: the orchestrator process (docs/contracts/M2b.md §9; M2b-D4, D18).
 
 Contract:
-- ``OrchestratorConfig.from_env`` reads ``DSA_DB_URL`` (or libpq's ``PG*``, M1 §5.1) and the CAS root ``paths().cas`` (the
-  container view). A missing or invalid setting raises ``OrchestratorConfigError``, which names the variable, never its value.
+- ``OrchestratorConfig.from_env`` reads ``DSA_DB_URL`` (or libpq's ``PG*``, M1 §5.1), the CAS root ``paths().cas`` (the
+  container view) and, last, ``DSA_TAG_KEY`` through ``tag_key.read_tag_key`` (docs/contracts/M7.md §8.4, §16 item 31): its 32
+  bytes are ``tag_key``, required, with no default and kept out of the config's ``repr``, for the start's refusal and k_slot (item
+  34). A missing or invalid setting raises ``OrchestratorConfigError``, which names the variable, never its value. The gate
+  cards' k_chat does not travel through the config: ``gates.chat_key()`` reads it from the process environment on first use.
 - ``production_deps(catalogue=..., acomplete=..., question_timeout_s=...)`` (M4b section 11, M4-7) is the one place the runtime's
   production dependencies are built: the real ``DataPolicyFilter`` as the egress filter, and the ``sandbox.exec`` and
   ``profiler.profile`` tools registered once per process, each behind the registry's own check (a second call registers
@@ -36,7 +39,7 @@ import os
 import signal
 import threading
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC
 from importlib import metadata
 from pathlib import Path
@@ -73,6 +76,7 @@ from ds_agents.health.probes import (
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import HeartbeatDetail, ProbeResult, TgSend
 from ds_agents.policy.data_policy import DataPolicyFilter
+from ds_agents.tag_key import TagKeyError, read_tag_key
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -105,6 +109,7 @@ class OrchestratorExit(Exception):  # noqa: N818 - an exit, not an error: 2 conf
 class OrchestratorConfig:
     conninfo: str                 # conninfo_from_env("DSA_DB_URL"); "" when PGHOST is set (M1 §5.1)
     cas_root: Path                # paths().cas (container view)
+    tag_key: bytes = field(repr=False)    # DSA_TAG_KEY's 32 bytes (M7 §16 item 31, C10-5): required, never in a repr
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> OrchestratorConfig:
@@ -122,7 +127,11 @@ class OrchestratorConfig:
             raise OrchestratorConfigError("DSA_PATHS_VIEW must be container: the CAS is a container volume") from error
         except ValueError as error:
             raise OrchestratorConfigError("DSA_PATHS_VIEW must be host or container") from error
-        return cls(conninfo=conninfo, cas_root=cas_root)
+        try:                                       # read last (M7 §16 item 31, R11-2): every older refusal keeps its name
+            key = read_tag_key(source)
+        except TagKeyError as error:
+            raise OrchestratorConfigError(str(error)) from None      # the helper's message names DSA_TAG_KEY, never the value
+        return cls(conninfo=conninfo, cas_root=cas_root, tag_key=key)
 
 
 def _on_signals(stopping: asyncio.Event) -> Callable[[], None]:

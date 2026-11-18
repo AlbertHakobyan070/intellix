@@ -1,5 +1,6 @@
 {
- "source": "docs/contracts/M3b.md section 10. One case per gate kind: the card of an open gate and the edit of a settled one. Written by DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1; a card's text names the instant a default applies, because the builder has no clock.",
+ "source": "docs/contracts/M3b.md section 10. One case per gate kind: the card of an open gate and the edit of a settled one. Written by DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1; a card's text names the instant a default applies, because the builder has no clock. Each button carries chat_tag(k_chat, payload_sha256) under the fixed test k_chat recorded here (docs/contracts/M7.md section 16 item 31).",
+ "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
  "cases": [
   {
    "name": "plan",
@@ -56,15 +57,15 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:approve:32Z3F5K25D9RZHVBRXHBQAKX1G-4367d73f"
      },
      {
       "text": "\u270f\ufe0f Edit",
-      "callback_data": "gate:edit:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:edit:32Z3F5K25D9RZHVBRXHBQAKX1G-4367d73f"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:reject:32Z3F5K25D9RZHVBRXHBQAKX1G-4367d73f"
      }
     ]
    ],
@@ -107,11 +108,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:0GQ0CV7T7BAR6MR423D60Q147A-f7951ff4"
+      "callback_data": "gate:approve:0GQ0CV7T7BAR6MR423D60Q147A-f5bea4a4"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:0GQ0CV7T7BAR6MR423D60Q147A-f7951ff4"
+      "callback_data": "gate:reject:0GQ0CV7T7BAR6MR423D60Q147A-f5bea4a4"
      }
     ]
    ],
@@ -164,11 +165,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:3BZ4JDRK8C8WMYAG3RANND56B6-d1781f2a"
+      "callback_data": "gate:approve:3BZ4JDRK8C8WMYAG3RANND56B6-427c0975"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:3BZ4JDRK8C8WMYAG3RANND56B6-d1781f2a"
+      "callback_data": "gate:reject:3BZ4JDRK8C8WMYAG3RANND56B6-427c0975"
      }
     ]
    ],
@@ -213,11 +214,11 @@
     [
      {
       "text": "\u2705 Confirm",
-      "callback_data": "gate:approve:0HC5F7AVGNX4F9BH9MFDTXPR5Q-901e90ed"
+      "callback_data": "gate:approve:0HC5F7AVGNX4F9BH9MFDTXPR5Q-91acaf8c"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:0HC5F7AVGNX4F9BH9MFDTXPR5Q-901e90ed"
+      "callback_data": "gate:reject:0HC5F7AVGNX4F9BH9MFDTXPR5Q-91acaf8c"
      }
     ]
    ],
@@ -259,11 +260,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+      "callback_data": "gate:approve:5KKVGVEN6139GABXNJ57DEFP4M-2ddb6cfb"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+      "callback_data": "gate:reject:5KKVGVEN6139GABXNJ57DEFP4M-2ddb6cfb"
      }
     ]
    ],
@@ -311,11 +312,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+      "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-210ec782"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+      "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-210ec782"
      }
     ]
    ],
@@ -369,17 +370,17 @@
     [
      {
       "text": "Welch t-test",
-      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63-0"
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-fddd5066-0"
      },
      {
       "text": "Mann-Whitney U",
-      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63-1"
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-fddd5066-1"
      }
     ],
     [
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63"
+      "callback_data": "gate:reject:6SAD4TJ5R947SP33449K5HYRV0-fddd5066"
      }
     ]
    ],
@@ -425,11 +426,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:2W280SQHQCXHAWRN304MA23N6C-48f1d543"
+      "callback_data": "gate:approve:2W280SQHQCXHAWRN304MA23N6C-2f74dddc"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:2W280SQHQCXHAWRN304MA23N6C-48f1d543"
+      "callback_data": "gate:reject:2W280SQHQCXHAWRN304MA23N6C-2f74dddc"
      }
     ]
    ],
@@ -471,11 +472,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:360RJ7ZEZ4NRJ1NYPJZDH9A704-2c7b76af"
+      "callback_data": "gate:approve:360RJ7ZEZ4NRJ1NYPJZDH9A704-b3fc96ff"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:360RJ7ZEZ4NRJ1NYPJZDH9A704-2c7b76af"
+      "callback_data": "gate:reject:360RJ7ZEZ4NRJ1NYPJZDH9A704-b3fc96ff"
      }
     ]
    ],
