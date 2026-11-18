@@ -21,6 +21,8 @@ dependencies = [
     # M5a (docs/contracts/M5a.md section 2): the schema check, Markdown rendering, the HTML sanitiser, the PDF renderer
     "jsonschema>=4.26,<5",
     "markdown-it-py>=4.2,<5",
+    # M5-2's follow-up A (M5a Revision 17 ruling 21): checks/claims.py imports mdurl directly; the version markdown-it-py locks
+    "mdurl>=0.1.2,<0.2",
     "nh3>=0.3.7,<0.4",
     "xhtml2pdf>=0.2.28,<0.3",
     # M5-5 (M5a Revision 17 ruling 5; the lead's M5-5 build ruling 6): render/pdf.py reads its PDF back and checks figures
