@@ -495,7 +495,7 @@ async def test_a_1_mb_file_is_saved_with_its_sha256_and_an_ingest_row(h, tmp_pat
     assert row["payload"] == {
         "reply_to": {"chat_id": OWNER_ID, "message_id": 81}, "inbox_path": "2026-11-04/81_data.csv", "file_name": "data.csv",
         "size_bytes": len(data), "sha256": sha, "media_type": "text/csv", "source": "telegram", "tg_file_unique_id": "u-doc1",
-        "caption": "the churn export", "drop_mtime_ns": None}
+        "caption": "the churn export", "drop_mtime_ns": None, "project_id": None}
     assert h.api.texts() == [f"📥 Saved to the inbox: 2026-11-04/81_data.csv (1.0 MB, sha256 {sha[:12]}…)."]
 
 
@@ -734,7 +734,8 @@ async def test_inbox_use_writes_one_drop_ingest_row_shaped_like_the_golden_and_a
     assert row["payload"] == {
         "reply_to": {"chat_id": OWNER_ID, "message_id": 304}, "inbox_path": "drop/drive/sales 2026.CSV",
         "file_name": "sales 2026.CSV", "size_bytes": len(data), "sha256": sha, "media_type": "text/csv", "source": "drop",
-        "tg_file_unique_id": None, "drop_mtime_ns": NOON, "caption": "is the mean of A different from B"}
+        "tg_file_unique_id": None, "drop_mtime_ns": NOON, "project_id": None,
+        "caption": "is the mean of A different from B"}
     Ingest.model_validate(row["payload"])
     assert h.api.texts() == [f"📥 Reading drop/drive/sales 2026.CSV ({fmt_bytes(len(data))})…",
                              f"📥 Using drop/drive/sales 2026.CSV ({fmt_bytes(len(data))}, sha256 {sha[:12]}…)."]

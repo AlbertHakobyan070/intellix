@@ -47,13 +47,26 @@
     },
     "inbox_path": {
       "maxLength": 1024,
-      "pattern": "(?:^[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]+_[^/\\\\]+$)|(?:^drop(?:/[^/\\\\.\\x00-\\x1f][^/\\\\\\x00-\\x1f]*){1,9}$)",
+      "pattern": "(?:^[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]+_[^/\\\\]+$)|(?:^drop(?:/[^/\\\\.\\x00-\\x1f][^/\\\\\\x00-\\x1f]*){1,9}$)|(?:^uploads/up_[0-9A-HJKMNP-TV-Z]{26}/[^/\\\\.\\x00-\\x1f][^/\\\\\\x00-\\x1f]{0,254}$)",
       "title": "Inbox Path",
       "type": "string"
     },
     "media_type": {
       "title": "Media Type",
       "type": "string"
+    },
+    "project_id": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Project Id"
     },
     "reply_to": {
       "anyOf": [
@@ -80,7 +93,8 @@
       "default": "telegram",
       "enum": [
         "telegram",
-        "drop"
+        "drop",
+        "upload"
       ],
       "title": "Source",
       "type": "string"

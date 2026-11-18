@@ -1,0 +1,49 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    },
+    "profiles": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Profiles",
+      "type": "array"
+    },
+    "roles": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "object"
+    },
+    "tiers": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Tiers",
+      "type": "object"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "profile",
+    "profiles",
+    "tiers",
+    "roles",
+    "warnings"
+  ],
+  "title": "EnginesView",
+  "type": "object"
+}

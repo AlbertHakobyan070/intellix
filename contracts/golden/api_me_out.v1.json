@@ -1,0 +1,15 @@
+{
+  "appearance": {
+    "dark": "dark",
+    "light": "ledger",
+    "mode": "pinned",
+    "pinned": "noetrix-ink",
+    "studio_quality": "auto"
+  },
+  "local": false,
+  "public_url": null,
+  "session_expires_at": "2026-11-18T09:05:00Z",
+  "upload_max_bytes": 4294967296,
+  "user_id": 5,
+  "version": "0.7.0"
+}

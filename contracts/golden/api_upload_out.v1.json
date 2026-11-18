@@ -1,0 +1,19 @@
+{
+  "chunk_bytes": 8388608,
+  "command_id": 18,
+  "expires_at": "2026-11-18T09:05:00Z",
+  "file": {
+    "file_name": "sales 2026.csv",
+    "media_type": "text/csv",
+    "ref": null,
+    "size_bytes": 1048576
+  },
+  "file_name": "sales 2026.csv",
+  "received": 1048576,
+  "size_bytes": 1048576,
+  "status": "finished",
+  "upload_id": "up_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "withheld": [
+    "file.ref"
+  ]
+}

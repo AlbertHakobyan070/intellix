@@ -1,0 +1,62 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "enum": [
+        "console.appearance",
+        "budget.daily_usd",
+        "budget.monthly_usd",
+        "gates.auto_approve",
+        "questions.timeout_s",
+        "method_choice.timeout_s",
+        "deviation.timeout_s",
+        "check_gate.timeout_s",
+        "projects.default"
+      ],
+      "title": "Key",
+      "type": "string"
+    },
+    "value": {
+      "$ref": "#/$defs/Json"
+    }
+  },
+  "required": [
+    "key",
+    "value"
+  ],
+  "title": "SettingIn",
+  "type": "object"
+}

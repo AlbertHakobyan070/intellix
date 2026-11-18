@@ -62,7 +62,7 @@ __all__ = ["KINDS", "Applied", "CommandPump", "CommandRow", "Handler", "PumpCont
 log = logging.getLogger("ds_agents.engine")
 
 KINDS = frozenset({"start_run", "gate_decision", "answer", "cancel", "continue", "fork", "retry_step", "replan", "ingest",
-                   "set_engines", "set_setting"})                      # the core.commands.kind CHECK
+                   "set_engines", "set_setting", "set_project", "send_artifact"})   # the core.commands.kind CHECK (0070)
 NUDGE_TIMEOUT_S = 30.0
 _LOCK = "SELECT pg_try_advisory_lock(hashtextextended('dsa:command-pump', 0))"
 _NEXT = ("SELECT id, kind, run_id, payload, actor, dedupe_key, floor(extract(epoch FROM created_at) * 1000)::bigint "

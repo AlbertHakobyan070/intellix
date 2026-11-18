@@ -1,0 +1,10 @@
+{
+  "applies_at_restart": [
+    "gates.auto_approve",
+    "questions.timeout_s"
+  ],
+  "values": {
+    "budget.daily_usd": 5,
+    "projects.default": "sales-2026"
+  }
+}

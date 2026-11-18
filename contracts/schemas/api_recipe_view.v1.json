@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "area": {
+      "title": "Area",
+      "type": "string"
+    },
+    "body_html": {
+      "title": "Body Html",
+      "type": "string"
+    },
+    "recipe": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "title": "Recipe",
+      "type": "object"
+    }
+  },
+  "required": [
+    "area",
+    "recipe",
+    "body_html"
+  ],
+  "title": "RecipeView",
+  "type": "object"
+}

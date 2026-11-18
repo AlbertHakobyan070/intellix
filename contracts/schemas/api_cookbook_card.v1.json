@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "area": {
+      "title": "Area",
+      "type": "string"
+    },
+    "cookbook_id": {
+      "title": "Cookbook Id",
+      "type": "string"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    },
+    "tier_min": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier Min",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cookbook_id",
+    "title",
+    "area",
+    "version",
+    "status",
+    "tier_min"
+  ],
+  "title": "CookbookCard",
+  "type": "object"
+}

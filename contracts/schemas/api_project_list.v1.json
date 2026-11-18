@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "ProjectCard": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "data_policy": {
+          "enum": [
+            "cloud_ok",
+            "redacted",
+            "local_only"
+          ],
+          "title": "Data Policy",
+          "type": "string"
+        },
+        "default": {
+          "title": "Default",
+          "type": "boolean"
+        },
+        "goal": {
+          "title": "Goal",
+          "type": "string"
+        },
+        "last_run_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Run At"
+        },
+        "project_id": {
+          "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "runs": {
+          "title": "Runs",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "title",
+        "goal",
+        "data_policy",
+        "created_at",
+        "runs",
+        "last_run_at",
+        "default"
+      ],
+      "title": "ProjectCard",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "projects": {
+      "items": {
+        "$ref": "#/$defs/ProjectCard"
+      },
+      "title": "Projects",
+      "type": "array"
+    }
+  },
+  "required": [
+    "projects"
+  ],
+  "title": "ProjectList",
+  "type": "object"
+}

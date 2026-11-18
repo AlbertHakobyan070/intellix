@@ -1,0 +1,12 @@
+{
+  "cookbooks": [
+    {
+      "area": "stats",
+      "cookbook_id": "stats.hypothesis_test",
+      "status": "stable",
+      "tier_min": "T1",
+      "title": "Hypothesis test",
+      "version": "1.2.0"
+    }
+  ]
+}

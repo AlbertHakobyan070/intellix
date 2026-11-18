@@ -21,8 +21,9 @@ from ds_agents.plan.ir import Frozen, GateIdStr, Json, ProjectIdStr, RunIdStr, S
 __all__ = [
     "RUN_GLYPH", "RUN_LABEL", "STALE_AFTER_S", "TG_LIMIT", "AnswerCommand", "Button", "Cancel", "CommandPayload", "CommandResult",
     "Continue", "DROP_MEDIA_TYPES", "DROP_PATH", "GateDecisionCommand", "HeartbeatDetail", "Ingest", "ProbeResult",
-    "RunCreatedData", "RunFile", "RunRequest", "RunStatusData", "StartRun", "TgDocument", "TgEdit", "TgRef", "TgSend", "TgTarget",
-    "Tier", "Track", "cut_chars", "fmt_duration", "fmt_usd", "short_ref", "tg_cut", "tg_len"]
+    "RunCreatedData", "RunFile", "RunRequest", "RunStatusData", "SendArtifact", "SetProject", "SetSetting", "StartRun",
+    "TgDocument", "TgEdit", "TgRef", "TgSend", "TgTarget", "Tier", "Track", "UPLOAD_PATH", "cut_chars", "fmt_duration",
+    "fmt_usd", "short_ref", "tg_cut", "tg_len"]
 
 TG_LIMIT = 4096
 STALE_AFTER_S = 45                                      # §10.2
@@ -35,6 +36,8 @@ INBOX_PATH = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]+_[^/\\]+$"
 # "drop/" + 1..9 components; none empty, none starting with "." (so no ".", "..", or hidden name), no "/" or "\" inside, no C0
 # control (M4b §2, Revision 8)
 DROP_PATH = r"^drop(?:/[^/\\.\x00-\x1f][^/\\\x00-\x1f]*){1,9}$"
+# "uploads/" + the upload's id + the stored name, one component of 1..255 characters: safe_name's (M7 §7.2, §12.2)
+UPLOAD_PATH = r"^uploads/up_[0-9A-HJKMNP-TV-Z]{26}/[^/\\.\x00-\x1f][^/\\\x00-\x1f]{0,254}$"
 DROP_MEDIA_TYPES = {".csv": "text/csv", ".tsv": "text/tab-separated-values",
                     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     ".parquet": "application/vnd.apache.parquet", ".json": "application/json", ".txt": "text/plain",
@@ -269,19 +272,32 @@ class AnswerCommand(CommandPayload):       # command_answer.v1.json (M3b §3)
     use_defaults: bool = False                  # exactly one of option, values, use_defaults
 
 
-class Ingest(CommandPayload):              # command_ingest.v1.json (regenerated, M4b Revision 8)
-    inbox_path: str = Field(max_length=1024, pattern=f"(?:{INBOX_PATH})|(?:{DROP_PATH})")
-    file_name: str                         # "drop": the last component of inbox_path
+class Ingest(CommandPayload):              # command_ingest.v1.json (regenerated, M4b Revision 8; M7 §7.2)
+    inbox_path: str = Field(max_length=1024, pattern=f"(?:{INBOX_PATH})|(?:{DROP_PATH})|(?:{UPLOAD_PATH})")
+    file_name: str                         # "drop": the last component of inbox_path; "upload": the owner's name
     size_bytes: int = Field(ge=0)          # "telegram": <= MAX_UPLOAD (validator); "drop": the gateway's cap (M4b §8.1)
     sha256: Sha256Str
-    media_type: str                        # "drop": DROP_MEDIA_TYPES
-    source: Literal["telegram", "drop"] = "telegram"
-    tg_file_unique_id: str | None = None   # required for "telegram", None for "drop"
+    media_type: str                        # "drop", "upload": DROP_MEDIA_TYPES
+    source: Literal["telegram", "drop", "upload"] = "telegram"
+    project_id: ProjectIdStr | None = None  # set for "upload"; None for "telegram" and "drop" (projects.default; M7 §7.2)
+    tg_file_unique_id: str | None = None   # required for "telegram", None for "drop" and "upload"
     drop_mtime_ns: int | None = Field(default=None, ge=0)   # required for "drop", None for "telegram": the st_mtime_ns hashed at
     caption: str = Field(default="", max_length=1024)       # "drop": the request, 1..1024 characters after strip
 
     @model_validator(mode="after")
     def _of_its_source(self) -> Ingest:
+        if self.source == "upload":        # M7 §7.2: the caption is 0..1024 characters, telegram's rule (R4-4)
+            if re.fullmatch(UPLOAD_PATH, self.inbox_path) is None:
+                raise ValueError("an upload ingest's inbox_path is uploads/<upload id>/<name>")
+            if self.project_id is None:
+                raise ValueError("an upload ingest needs project_id")
+            if self.tg_file_unique_id is not None:
+                raise ValueError("an upload ingest has no tg_file_unique_id")
+            if self.drop_mtime_ns is not None:
+                raise ValueError("an upload ingest has no drop_mtime_ns")
+            return self
+        if self.project_id is not None:
+            raise ValueError(f"a {self.source} ingest has no project_id")
         if self.source == "telegram":
             if re.fullmatch(INBOX_PATH, self.inbox_path) is None:
                 raise ValueError("a telegram ingest's inbox_path is <date>/<message>_<name>")
@@ -301,6 +317,24 @@ class Ingest(CommandPayload):              # command_ingest.v1.json (regenerated
             if not 1 <= len(self.caption.strip()) <= 1024:
                 raise ValueError("a drop ingest's caption (the request) must be 1..1024 characters after strip")
         return self
+
+
+class SetSetting(CommandPayload):          # command_set_setting.v1.json (M7 §12.2)
+    key: str
+    value: Json
+    expect: Json                           # required, may be null: the stored value the api compared against (§3.5; S3-2)
+
+
+class SetProject(CommandPayload):          # command_set_project.v1.json (M7 §12.2)
+    project_id: ProjectIdStr
+    expect: Literal["cloud_ok", "redacted", "local_only"] | None   # required: the stored data_policy, null if no project
+    title: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    goal: Annotated[str, Field(max_length=2000)] | None = None
+    data_policy: Literal["cloud_ok", "redacted", "local_only"] | None = None
+
+
+class SendArtifact(CommandPayload):        # command_send_artifact.v1.json (M7 §12.2)
+    ref: str = Field(pattern=r"^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/[^/]+/[a-z][a-z0-9_]*$")
 
 
 class CommandResult(Frozen):               # command_result.v1.json (core.commands.result)

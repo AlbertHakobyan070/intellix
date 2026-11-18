@@ -1,0 +1,54 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cap_usd": {
+      "title": "Cap Usd",
+      "type": "number"
+    },
+    "eta_p50_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Eta P50 S"
+    },
+    "eta_p80_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Eta P80 S"
+    },
+    "eta_source": {
+      "anyOf": [
+        {
+          "enum": [
+            "prior",
+            "history"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Eta Source"
+    }
+  },
+  "required": [
+    "cap_usd",
+    "eta_p50_s",
+    "eta_p80_s",
+    "eta_source"
+  ],
+  "title": "Estimate",
+  "type": "object"
+}

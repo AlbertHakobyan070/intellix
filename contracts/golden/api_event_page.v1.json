@@ -1,0 +1,44 @@
+{
+  "events": [
+    {
+      "actor": "orchestrator",
+      "attempt": 1,
+      "call_seq": null,
+      "cost": null,
+      "data": {
+        "attempt": 1,
+        "check_id": "stat.assumptions",
+        "detail": "",
+        "revision": 1
+      },
+      "id": 41,
+      "kind": "check.fail",
+      "level": "warn",
+      "seq": 7,
+      "step_id": "analyst.test",
+      "summary": "stat.assumptions failed",
+      "ts": "2026-11-18T09:05:00Z",
+      "withheld": [
+        "data.detail"
+      ]
+    },
+    {
+      "actor": "orchestrator",
+      "attempt": 1,
+      "call_seq": null,
+      "cost": null,
+      "data": {
+        "revision": 1
+      },
+      "id": 42,
+      "kind": "step.completed",
+      "level": "info",
+      "seq": 8,
+      "step_id": "analyst.test",
+      "summary": "analyst.test completed",
+      "ts": "2026-11-18T09:05:00Z",
+      "withheld": []
+    }
+  ],
+  "last_seq": 8
+}

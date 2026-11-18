@@ -1,0 +1,55 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "call_seq": {
+      "title": "Call Seq",
+      "type": "integer"
+    },
+    "code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Code"
+    },
+    "ms": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ms"
+    },
+    "output": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Output"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "call_seq",
+    "code",
+    "output",
+    "status",
+    "ms"
+  ],
+  "title": "CellRow",
+  "type": "object"
+}

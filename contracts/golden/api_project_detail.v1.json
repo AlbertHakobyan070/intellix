@@ -1,0 +1,35 @@
+{
+  "project": {
+    "created_at": "2026-11-18T09:00:00Z",
+    "data_policy": "cloud_ok",
+    "default": true,
+    "goal": "Monthly sales questions",
+    "last_run_at": "2026-11-18T09:05:00Z",
+    "project_id": "sales-2026",
+    "runs": 1,
+    "title": "Sales 2026"
+  },
+  "published_path": "projects/sales-2026",
+  "runs": [
+    {
+      "cap_usd": 0.5,
+      "created_at": "2026-11-18T09:00:00Z",
+      "data_policy": "cloud_ok",
+      "eta_p50_s": 120.0,
+      "eta_p80_s": 300.0,
+      "eta_source": "prior",
+      "finished_at": null,
+      "needs_you": 0,
+      "origin": "console",
+      "project_id": "sales-2026",
+      "reserved_usd": 0.03,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "status_label": "running",
+      "tier": "T1",
+      "title": "Is the mean of A different from B",
+      "updated_at": "2026-11-18T09:05:00Z",
+      "usd": 0.12
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "dark": {
+      "default": "dark",
+      "pattern": "^[a-z0-9-]{1,40}$",
+      "title": "Dark",
+      "type": "string"
+    },
+    "light": {
+      "default": "ledger",
+      "pattern": "^[a-z0-9-]{1,40}$",
+      "title": "Light",
+      "type": "string"
+    },
+    "mode": {
+      "default": "follow_telegram",
+      "enum": [
+        "follow_telegram",
+        "pinned"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "pinned": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z0-9-]{1,40}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pinned"
+    },
+    "studio_quality": {
+      "default": "auto",
+      "enum": [
+        "auto",
+        "high",
+        "medium",
+        "low",
+        "2d"
+      ],
+      "title": "Studio Quality",
+      "type": "string"
+    }
+  },
+  "title": "Appearance",
+  "type": "object"
+}

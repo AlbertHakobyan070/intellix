@@ -1,0 +1,30 @@
+{
+  "at": "2026-11-18T09:05:00Z",
+  "commands_new": 1,
+  "commands_oldest_s": 0.4,
+  "health": [
+    {
+      "age_s": 3.5,
+      "detail": "",
+      "name": "orchestrator",
+      "state": "up"
+    },
+    {
+      "age_s": 1.0,
+      "detail": "live_polling:ios=37",
+      "name": "api",
+      "state": "up"
+    },
+    {
+      "age_s": null,
+      "detail": "",
+      "name": "probe:noetrix",
+      "state": "absent"
+    }
+  ],
+  "outbox_failed": 0,
+  "outbox_oldest_s": null,
+  "outbox_pending": 0,
+  "runs_active": 1,
+  "steps_running": 2
+}

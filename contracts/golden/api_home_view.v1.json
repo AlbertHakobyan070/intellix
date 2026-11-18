@@ -1,0 +1,84 @@
+{
+  "active": [
+    {
+      "cap_usd": 0.5,
+      "created_at": "2026-11-18T09:00:00Z",
+      "data_policy": "cloud_ok",
+      "eta_p50_s": 120.0,
+      "eta_p80_s": 300.0,
+      "eta_source": "prior",
+      "finished_at": null,
+      "needs_you": 1,
+      "origin": "console",
+      "project_id": "sales-2026",
+      "reserved_usd": 0.03,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "awaiting_gate",
+      "status_label": "waiting for your approval",
+      "tier": "T1",
+      "title": "Is the mean of A different from B",
+      "updated_at": "2026-11-18T09:05:00Z",
+      "usd": 0.12
+    }
+  ],
+  "at": "2026-11-18T09:05:00Z",
+  "health": [
+    {
+      "age_s": 3.5,
+      "detail": "",
+      "name": "orchestrator",
+      "state": "up"
+    },
+    {
+      "age_s": 1.0,
+      "detail": "live_polling:ios=37",
+      "name": "api",
+      "state": "up"
+    },
+    {
+      "age_s": null,
+      "detail": "",
+      "name": "probe:noetrix",
+      "state": "absent"
+    }
+  ],
+  "recent": [
+    {
+      "cap_usd": 0.5,
+      "created_at": "2026-11-18T09:00:00Z",
+      "data_policy": "cloud_ok",
+      "eta_p50_s": 120.0,
+      "eta_p80_s": 300.0,
+      "eta_source": "prior",
+      "finished_at": "2026-11-18T09:05:00Z",
+      "needs_you": 0,
+      "origin": "console",
+      "project_id": "sales-2026",
+      "reserved_usd": 0.0,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "completed",
+      "status_label": "completed",
+      "tier": "T1",
+      "title": "Is the mean of A different from B",
+      "updated_at": "2026-11-18T09:05:00Z",
+      "usd": 0.12
+    }
+  ],
+  "spend": {
+    "cap_usd": 5.0,
+    "today_usd": 0.15,
+    "warn": false
+  },
+  "waiting": [
+    {
+      "deadline_at": null,
+      "gate_kind": "plan",
+      "id": "gate_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "object": "gate",
+      "opened_at": "2026-11-18T09:00:00Z",
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "step_id": null,
+      "title": "Approve the plan"
+    }
+  ]
+}

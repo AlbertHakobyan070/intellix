@@ -1,0 +1,58 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "applies_at_restart": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Applies At Restart",
+      "type": "array"
+    },
+    "values": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "title": "Values",
+      "type": "object"
+    }
+  },
+  "required": [
+    "values",
+    "applies_at_restart"
+  ],
+  "title": "SettingsView",
+  "type": "object"
+}

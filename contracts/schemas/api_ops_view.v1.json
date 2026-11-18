@@ -1,0 +1,115 @@
+{
+  "$defs": {
+    "HealthItem": {
+      "additionalProperties": false,
+      "properties": {
+        "age_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Age S"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "up",
+            "down",
+            "absent"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "age_s"
+      ],
+      "title": "HealthItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "commands_new": {
+      "title": "Commands New",
+      "type": "integer"
+    },
+    "commands_oldest_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Commands Oldest S"
+    },
+    "health": {
+      "items": {
+        "$ref": "#/$defs/HealthItem"
+      },
+      "title": "Health",
+      "type": "array"
+    },
+    "outbox_failed": {
+      "title": "Outbox Failed",
+      "type": "integer"
+    },
+    "outbox_oldest_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Outbox Oldest S"
+    },
+    "outbox_pending": {
+      "title": "Outbox Pending",
+      "type": "integer"
+    },
+    "runs_active": {
+      "title": "Runs Active",
+      "type": "integer"
+    },
+    "steps_running": {
+      "title": "Steps Running",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "at",
+    "health",
+    "commands_new",
+    "commands_oldest_s",
+    "outbox_pending",
+    "outbox_failed",
+    "outbox_oldest_s",
+    "runs_active",
+    "steps_running"
+  ],
+  "title": "OpsView",
+  "type": "object"
+}
