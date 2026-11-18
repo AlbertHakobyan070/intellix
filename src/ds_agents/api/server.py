@@ -25,8 +25,9 @@ Contract:
   `__cause__`, `__context__` and an exception group's `exceptions` (up to `TRACE_MAX`, then `...`), the record holds the
   type's qualified name and the stack's frames (file, line, function), and never a message, `args`, a source line, a
   local or `exc_info`: any message may quote the request (`int()`'s does, pydantic's always). A pydantic
-  `ValidationError` anywhere in that graph adds `errors=`, each error's `type` only (a `loc` may hold a key of the
-  input), and is still 500 `internal`; a route module validates its own body (400). The record is bounded: the walk
+  `ValidationError` anywhere in that graph adds `errors=`, the errors' distinct `type`s only (a `loc` may hold a key of the
+  input; in first-seen order, up to `TRACE_MAX`, then `...`), and is still 500 `internal`; a route module validates its
+  own body (400). The record is bounded: the walk
   ends after `WALK_MAX` steps whatever the graph (then `...`), and an exception is logged with its last `FRAMES_MAX`
   frames (a `...` line before them when there were more). What fails outside the app (`_Protocol.handle_error`) is
   logged the same way. The only records with a traceback's messages are `cli_serve.py`'s critical ones for a service
@@ -140,9 +141,10 @@ def _route(request: web.Request) -> str:
 
 def _trace(err: BaseException) -> tuple[str, str]:
     """What the log may hold of an unexpected error (see the contract above): a line for each exception's type with a line
-    for each of its frames under it, and the `type` of each pydantic error, joined by a space ("" when there is none)."""
+    for each of its frames under it, and the distinct `type`s of the pydantic errors in first-seen order (`TRACE_MAX` at
+    most, then `...`), joined by a space ("" when there is none)."""
     lines: list[str] = []
-    kinds: list[str] = []
+    kinds: dict[str, None] = {}                                             # a set that keeps its order
     todo, seen = [err], set()
     for walked, exc in enumerate(todo):                                     # it grows as the walk goes
         if walked == WALK_MAX:                                              # by steps too: it ends should the dedupe not hold
@@ -162,11 +164,12 @@ def _trace(err: BaseException) -> tuple[str, str]:
             tb = tb.tb_next
         lines += frames if len(frames) <= FRAMES_MAX else ["  ...", *frames[-FRAMES_MAX:]]
         if isinstance(exc, ValidationError):
-            kinds += [e["type"] for e in exc.errors(include_url=False, include_context=False, include_input=False)]
+            found = exc.errors(include_url=False, include_context=False, include_input=False)
+            kinds.update(dict.fromkeys(e["type"] for e in found))
         todo += [e for e in (exc.__cause__, exc.__context__) if e is not None]
         if isinstance(exc, BaseExceptionGroup):
             todo += exc.exceptions
-    return "\n".join(lines), " ".join(kinds)
+    return "\n".join(lines), " ".join([*kinds][:TRACE_MAX] + ["..."] * (len(kinds) > TRACE_MAX))
 
 
 @web.middleware

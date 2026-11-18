@@ -26,6 +26,7 @@ from aiohttp import web
 from aiohttp.test_utils import unused_port
 from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, ValidationError
+from pydantic_core import PydanticCustomError
 from yarl import URL
 
 from ds_agents import cli_serve
@@ -483,7 +484,7 @@ async def test_a_validation_error_that_escapes_a_handler_is_logged_without_any_i
         assert await envelope(r) == (500, "internal", "internal error") and "ZQX" not in await r.text()
     message = failed_record(caplog).getMessage()
     assert message.split("\n")[0] == (f"request failed: method=POST route=/api/invalid error={error} "
-                                      "errors=int_parsing int_parsing")
+                                      "errors=int_parsing")                    # each type once (M7-1b ruling 6)
     assert message.count("\npydantic_core._pydantic_core.ValidationError\n") == 1     # each exception once
     assert frame_of("invalid", message) and frame_of("validate", message)
     assert "ZQX-" not in caplog.text and "Input should" not in caplog.text and "input_value" not in caplog.text
@@ -515,6 +516,30 @@ def test_an_error_graph_is_logged_once_each_and_up_to_a_bound():
     lone.__cause__ = pytest.raises(ValidationError, Strict.model_validate, {"n": "ZQX-N"}).value
     trace, kinds = server._trace(lone)
     assert kinds == "int_parsing" and trace.startswith("builtins.RuntimeError\npydantic_core.") and "ZQX" not in trace
+
+
+def test_the_errors_part_names_each_distinct_type_once_and_up_to_a_bound():
+    """M7-1b ruling 6 (R4A-NF-5): the record is bounded in its `errors=` part too. One word for each error made a list of
+    1000 invalid items 1000 words; it holds the distinct types in first-seen order, `TRACE_MAX` at most, then `...`."""
+    class Many(BaseModel):
+        n: list[int]
+        s: str
+
+    err = pytest.raises(ValidationError, Many.model_validate, {"n": ["ZQX-N"] * 1000, "s": 1}).value
+    trace, kinds = server._trace(err)
+    assert err.error_count() == 1001 and kinds == "int_parsing string_type" and "ZQX" not in trace + kinds
+    outer = RuntimeError("ZQX-OUTER")                                                 # across the graph: still once each
+    outer.__cause__, err.__context__ = err, pytest.raises(ValidationError, Strict.model_validate, {"n": "ZQX-N"}).value
+    assert server._trace(outer)[1] == "int_parsing string_type"
+
+    def custom(count: int) -> ValidationError:
+        return ValidationError.from_exception_data("ZQX-TITLE", [
+            {"type": PydanticCustomError(f"kind_{i % (count - 1)}", "ZQX-MESSAGE"), "loc": ("ZQX-LOC",), "input": "ZQX-INPUT"}
+            for i in range(count)])
+
+    names = [f"kind_{i}" for i in range(server.TRACE_MAX + 4)]
+    assert server._trace(custom(server.TRACE_MAX + 1))[1] == " ".join(names[:server.TRACE_MAX])     # the bound itself: whole
+    assert server._trace(custom(server.TRACE_MAX + 5))[1] == " ".join(names[:server.TRACE_MAX] + ["..."])
 
 
 def test_a_cycle_in_an_error_graph_ends_the_walk_under_a_hard_bound():
