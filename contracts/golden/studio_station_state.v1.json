@@ -1,0 +1,13 @@
+{
+  "detail": {
+    "kernels": [
+      {
+        "id": "k1",
+        "state": "executing"
+      }
+    ]
+  },
+  "label": "Kernels 1/4",
+  "state": "busy",
+  "station": "kernels"
+}

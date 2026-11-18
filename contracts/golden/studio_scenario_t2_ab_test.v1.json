@@ -1,0 +1,2491 @@
+{
+ "checkpoints": [
+  {
+   "at": "2026-11-18T09:00:08+00:00",
+   "events": 4,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:06Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": "gate_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "model": null,
+        "note": null,
+        "reason": "gate:plan",
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting_owner",
+        "step_id": null,
+        "targets": [
+         "owner"
+        ],
+        "title": "Gate",
+        "tool": null
+       },
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Drafting the plan",
+        "tool": null
+       }
+      ],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting_owner"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "data.load",
+        "targets": [],
+        "title": "Load the experiment table",
+        "tool": null
+       }
+      ],
+      "agent": "data_engineer",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": "analyst.stats",
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "stats.test",
+        "targets": [
+         "data_engineer"
+        ],
+        "title": "Two-sample test",
+        "tool": null
+       }
+      ],
+      "agent": "analyst",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "report.write",
+        "targets": [
+         "analyst",
+         "critic"
+        ],
+        "title": "Write the report",
+        "tool": null
+       }
+      ],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "critic.results",
+        "targets": [
+         "analyst"
+        ],
+        "title": "Review the results",
+        "tool": null
+       }
+      ],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     }
+    ],
+    "at": "2026-11-18T09:00:08Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": null,
+      "eta_p80_s": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "created",
+      "tag": "A",
+      "tier": "T2",
+      "title": "A/B test: checkout button",
+      "usd": 0.0
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": false,
+         "steps": [
+          {
+           "id": "data.load",
+           "state": "pending"
+          },
+          {
+           "id": "stats.test",
+           "state": "pending"
+          },
+          {
+           "id": "critic.results",
+           "state": "pending"
+          },
+          {
+           "id": "report.write",
+           "state": "pending"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "0/4 steps",
+      "state": "idle",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.0
+      },
+      "label": "$0.00 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": true,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 1,
+       "questions": 0
+      },
+      "label": "1 waiting",
+      "state": "attention",
+      "station": "owner"
+     }
+    ],
+    "transients": [],
+    "v": 1
+   }
+  },
+  {
+   "at": "2026-11-18T09:00:39+00:00",
+   "events": 14,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:06Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:30Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:38Z",
+        "state": "handing_off",
+        "step_id": "data.load",
+        "targets": [
+         "analyst"
+        ],
+        "title": "Load the experiment table",
+        "tool": null
+       },
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:38Z",
+        "state": "done",
+        "step_id": "data.load",
+        "targets": [],
+        "title": "Load the experiment table",
+        "tool": null
+       }
+      ],
+      "agent": "data_engineer",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data.load/table",
+        "kind": "table.parquet",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:00:38Z",
+      "state": "handing_off"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": "analyst.stats",
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:39Z",
+        "state": "thinking",
+        "step_id": "stats.test",
+        "targets": [],
+        "title": "Two-sample test",
+        "tool": null
+       }
+      ],
+      "agent": "analyst",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:39Z",
+      "state": "thinking"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "report.write",
+        "targets": [
+         "analyst",
+         "critic"
+        ],
+        "title": "Write the report",
+        "tool": null
+       }
+      ],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "critic.results",
+        "targets": [
+         "analyst"
+        ],
+        "title": "Review the results",
+        "tool": null
+       }
+      ],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     }
+    ],
+    "at": "2026-11-18T09:00:39Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": null,
+      "eta_p80_s": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "tag": "A",
+      "tier": "T2",
+      "title": "A/B test: checkout button",
+      "usd": 0.05
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": true,
+         "steps": [
+          {
+           "id": "data.load",
+           "state": "done"
+          },
+          {
+           "id": "stats.test",
+           "state": "running"
+          },
+          {
+           "id": "critic.results",
+           "state": "pending"
+          },
+          {
+           "id": "report.write",
+           "state": "pending"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "1/4 steps",
+      "state": "busy",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.05
+      },
+      "label": "$0.05 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [
+     {
+      "artifact_kinds": [
+       "table.parquet"
+      ],
+      "at": "2026-11-18T09:00:38Z",
+      "duration_ms": 1600,
+      "id": "113:0",
+      "kind": "handoff",
+      "label": "table.parquet",
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "source": "data_engineer",
+      "target": "analyst"
+     }
+    ],
+    "v": 1
+   }
+  },
+  {
+   "at": "2026-11-18T09:00:46+00:00",
+   "events": 20,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:06Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:30Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data.load/table",
+        "kind": "table.parquet",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:00:42Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": "analyst.stats",
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:45Z",
+        "state": "handing_off",
+        "step_id": "stats.test",
+        "targets": [
+         "critic"
+        ],
+        "title": "Two-sample test",
+        "tool": null
+       },
+       {
+        "attempt": 1,
+        "desk": "analyst.stats",
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:45Z",
+        "state": "done",
+        "step_id": "stats.test",
+        "targets": [],
+        "title": "Two-sample test",
+        "tool": null
+       }
+      ],
+      "agent": "analyst",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/stats.test/result",
+        "kind": "result.json",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:00:45Z",
+      "state": "handing_off"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "report.write",
+        "targets": [
+         "critic"
+        ],
+        "title": "Write the report",
+        "tool": null
+       }
+      ],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:46Z",
+        "state": "reviewing",
+        "step_id": "critic.results",
+        "targets": [
+         "analyst"
+        ],
+        "title": "Review the results",
+        "tool": null
+       }
+      ],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:46Z",
+      "state": "reviewing"
+     }
+    ],
+    "at": "2026-11-18T09:00:46Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": 40.0,
+      "eta_p80_s": 70.0,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "tag": "A",
+      "tier": "T2",
+      "title": "A/B test: checkout button",
+      "usd": 0.1
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": true,
+         "steps": [
+          {
+           "id": "data.load",
+           "state": "done"
+          },
+          {
+           "id": "stats.test",
+           "state": "done"
+          },
+          {
+           "id": "critic.results",
+           "state": "running"
+          },
+          {
+           "id": "report.write",
+           "state": "pending"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "2/4 steps",
+      "state": "busy",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.1
+      },
+      "label": "$0.10 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": 40.0,
+       "p80_s": 70.0
+      },
+      "label": "A ~1 min",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [
+     {
+      "artifact_kinds": [
+       "result.json"
+      ],
+      "at": "2026-11-18T09:00:45Z",
+      "duration_ms": 1600,
+      "id": "119:0",
+      "kind": "handoff",
+      "label": "result.json",
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "source": "analyst",
+      "target": "critic"
+     }
+    ],
+    "v": 1
+   }
+  },
+  {
+   "at": "2026-11-18T09:01:01+00:00",
+   "events": 30,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:06Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:30Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data.load/table",
+        "kind": "table.parquet",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:00:42Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "analyst",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/stats.test/result",
+        "kind": "result.json",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:00:54.600000Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:00Z",
+        "state": "done",
+        "step_id": "report.write",
+        "targets": [],
+        "title": "Write the report",
+        "tool": null
+       }
+      ],
+      "agent": "reporter",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/report.write/report",
+        "kind": "report.md",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:01:00Z",
+      "state": "done"
+     },
+     {
+      "activities": [],
+      "agent": "critic",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/critic.results/verdict",
+        "kind": "result.json",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:00:56Z",
+      "state": "idle"
+     }
+    ],
+    "at": "2026-11-18T09:01:01Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": 40.0,
+      "eta_p80_s": 70.0,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "tag": "A",
+      "tier": "T2",
+      "title": "A/B test: checkout button",
+      "usd": 0.2
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": true,
+         "steps": [
+          {
+           "id": "data.load",
+           "state": "done"
+          },
+          {
+           "id": "stats.test",
+           "state": "done"
+          },
+          {
+           "id": "critic.results",
+           "state": "done"
+          },
+          {
+           "id": "report.write",
+           "state": "done"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "4/4 steps",
+      "state": "idle",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.2
+      },
+      "label": "$0.20 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": 40.0,
+       "p80_s": 70.0
+      },
+      "label": "A ~1 min",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [
+     {
+      "artifact_kinds": [
+       "report.md"
+      ],
+      "at": "2026-11-18T09:01:01Z",
+      "duration_ms": 2400,
+      "id": "130:0",
+      "kind": "delivery",
+      "label": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/report.write/report",
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "source": "reporter",
+      "target": "owner"
+     }
+    ],
+    "v": 1
+   }
+  },
+  {
+   "at": "2026-11-18T09:01:02+00:00",
+   "events": 31,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:02Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Delivered",
+        "tool": null
+       }
+      ],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:01:02Z",
+      "state": "done"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:02Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Delivered",
+        "tool": null
+       }
+      ],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:01:02Z",
+      "state": "done"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:02Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Delivered",
+        "tool": null
+       }
+      ],
+      "agent": "data_engineer",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data.load/table",
+        "kind": "table.parquet",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:01:02Z",
+      "state": "done"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:02Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Delivered",
+        "tool": null
+       }
+      ],
+      "agent": "analyst",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/stats.test/result",
+        "kind": "result.json",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:01:02Z",
+      "state": "done"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:00Z",
+        "state": "done",
+        "step_id": "report.write",
+        "targets": [],
+        "title": "Write the report",
+        "tool": null
+       },
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:02Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Delivered",
+        "tool": null
+       }
+      ],
+      "agent": "reporter",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/report.write/report",
+        "kind": "report.md",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:01:00Z",
+      "state": "done"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:01:02Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Delivered",
+        "tool": null
+       }
+      ],
+      "agent": "critic",
+      "desk": [
+       {
+        "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/critic.results/verdict",
+        "kind": "result.json",
+        "run_tag": "A"
+       }
+      ],
+      "flags": [],
+      "since": "2026-11-18T09:01:02Z",
+      "state": "done"
+     }
+    ],
+    "at": "2026-11-18T09:01:02Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": 40.0,
+      "eta_p80_s": 70.0,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "completed",
+      "tag": "A",
+      "tier": "T2",
+      "title": "A/B test: checkout button",
+      "usd": 0.2
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": true,
+         "steps": [
+          {
+           "id": "data.load",
+           "state": "done"
+          },
+          {
+           "id": "stats.test",
+           "state": "done"
+          },
+          {
+           "id": "critic.results",
+           "state": "done"
+          },
+          {
+           "id": "report.write",
+           "state": "done"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "4/4 steps",
+      "state": "idle",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.2
+      },
+      "label": "$0.20 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [
+     {
+      "artifact_kinds": [
+       "report.md"
+      ],
+      "at": "2026-11-18T09:01:01Z",
+      "duration_ms": 2400,
+      "id": "130:0",
+      "kind": "delivery",
+      "label": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/report.write/report",
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "source": "reporter",
+      "target": "owner"
+     }
+    ],
+    "v": 1
+   }
+  }
+ ],
+ "events": [
+  {
+   "actor": "owner:1",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "actor": "owner:1",
+    "origin": "telegram",
+    "project_id": "demo-proj",
+    "tier": "T2",
+    "title": "A/B test: checkout button"
+   },
+   "id": 101,
+   "kind": "run.created",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 1,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:00Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "confidence": 0.9,
+    "tier": "T2"
+   },
+   "id": 102,
+   "kind": "run.classified",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 2,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:02Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "reason": "initial",
+    "revision": 1
+   },
+   "id": 103,
+   "kind": "run.planned",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 3,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:08Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "deadline_at": null,
+    "default_action": "reject",
+    "gate_id": "gate_01JAAAAAAAAAAAAAAAAAAAAAAA",
+    "gate_kind": "plan",
+    "owner_attempt": null,
+    "payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "revision": 1
+   },
+   "id": 104,
+   "kind": "gate.opened",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 4,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:08Z"
+  },
+  {
+   "actor": "owner:1",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "action": "approve",
+    "decided_by": "owner:1",
+    "gate_id": "gate_01JAAAAAAAAAAAAAAAAAAAAAAA",
+    "gate_kind": "plan",
+    "payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "id": 105,
+   "kind": "gate.decided",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 5,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:30Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "revision": 1
+   },
+   "id": 106,
+   "kind": "plan.locked",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 6,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:30Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "status": "running"
+   },
+   "id": 107,
+   "kind": "run.started",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 7,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:30Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "revision": 1
+   },
+   "id": 108,
+   "kind": "step.ready",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 8,
+   "span_id": null,
+   "step_id": "data.load",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:31Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 109,
+   "kind": "step.started",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 9,
+   "span_id": null,
+   "step_id": "data.load",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:32Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "provider": "anthropic",
+    "role": "specialist.reason",
+    "served_model": "claude-sonnet-5-5",
+    "usd": 0.05
+   },
+   "id": 110,
+   "kind": "llm.call",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 10,
+   "span_id": null,
+   "step_id": "data.load",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:33Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data.load/table",
+    "attempt": 1,
+    "kind": "table.parquet",
+    "previous_sha256": null,
+    "revision": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "size": 10
+   },
+   "id": 111,
+   "kind": "artifact.registered",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 11,
+   "span_id": null,
+   "step_id": "data.load",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:37Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "duration_ms": 7000,
+    "outputs": [
+     {
+      "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data.load/table",
+      "name": "table",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ],
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 112,
+   "kind": "step.completed",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 12,
+   "span_id": null,
+   "step_id": "data.load",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:38Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "revision": 1
+   },
+   "id": 113,
+   "kind": "step.ready",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 13,
+   "span_id": null,
+   "step_id": "stats.test",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:38Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 114,
+   "kind": "step.started",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 14,
+   "span_id": null,
+   "step_id": "stats.test",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:39Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "provider": "anthropic",
+    "role": "specialist.reason",
+    "served_model": "claude-sonnet-5-5",
+    "usd": 0.05
+   },
+   "id": 115,
+   "kind": "llm.call",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 15,
+   "span_id": null,
+   "step_id": "stats.test",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:40Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/stats.test/result",
+    "attempt": 1,
+    "kind": "result.json",
+    "previous_sha256": null,
+    "revision": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "size": 10
+   },
+   "id": 116,
+   "kind": "artifact.registered",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 16,
+   "span_id": null,
+   "step_id": "stats.test",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:44Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "basis": "history",
+    "n": 12,
+    "p50_s": 40.0,
+    "p80_s": 70.0
+   },
+   "id": 117,
+   "kind": "eta.updated",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 17,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:44.500000Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "duration_ms": 7000,
+    "outputs": [
+     {
+      "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/stats.test/result",
+      "name": "result",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ],
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 118,
+   "kind": "step.completed",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 18,
+   "span_id": null,
+   "step_id": "stats.test",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:45Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "revision": 1
+   },
+   "id": 119,
+   "kind": "step.ready",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 19,
+   "span_id": null,
+   "step_id": "critic.results",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:45Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 120,
+   "kind": "step.started",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 20,
+   "span_id": null,
+   "step_id": "critic.results",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:46Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "provider": "anthropic",
+    "role": "specialist.reason",
+    "served_model": "claude-sonnet-5-5",
+    "usd": 0.05
+   },
+   "id": 121,
+   "kind": "llm.call",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 21,
+   "span_id": null,
+   "step_id": "critic.results",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:47Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/critic.results/verdict",
+    "attempt": 1,
+    "kind": "result.json",
+    "previous_sha256": null,
+    "revision": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "size": 10
+   },
+   "id": 122,
+   "kind": "artifact.registered",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 22,
+   "span_id": null,
+   "step_id": "critic.results",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:51Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "revision": 1,
+    "rubric": "results",
+    "score": 0.9,
+    "stage": "results",
+    "status": "pass",
+    "verdict_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "id": 123,
+   "kind": "critic.verdict",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 23,
+   "span_id": null,
+   "step_id": "critic.results",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:52Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "duration_ms": 7000,
+    "outputs": [
+     {
+      "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/critic.results/verdict",
+      "name": "verdict",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ],
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 124,
+   "kind": "step.completed",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 24,
+   "span_id": null,
+   "step_id": "critic.results",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:52Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "revision": 1
+   },
+   "id": 125,
+   "kind": "step.ready",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 25,
+   "span_id": null,
+   "step_id": "report.write",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:53Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 126,
+   "kind": "step.started",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 26,
+   "span_id": null,
+   "step_id": "report.write",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:54Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "provider": "anthropic",
+    "role": "specialist.reason",
+    "served_model": "claude-sonnet-5-5",
+    "usd": 0.05
+   },
+   "id": 127,
+   "kind": "llm.call",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 27,
+   "span_id": null,
+   "step_id": "report.write",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:55Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/report.write/report",
+    "attempt": 1,
+    "kind": "report.md",
+    "previous_sha256": null,
+    "revision": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "size": 10
+   },
+   "id": 128,
+   "kind": "artifact.registered",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 28,
+   "span_id": null,
+   "step_id": "report.write",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:59Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "duration_ms": 7000,
+    "outputs": [
+     {
+      "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/report.write/report",
+      "name": "report",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+     }
+    ],
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 129,
+   "kind": "step.completed",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 29,
+   "span_id": null,
+   "step_id": "report.write",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:01:00Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "alias": "art://demo-proj/run_01JAAAAAAAAAAAAAAAAAAAAAAA/report.write/report",
+    "published_path": "reports/report.md",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "id": 130,
+   "kind": "artifact.published",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 30,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:01:01Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "status": "completed"
+   },
+   "id": 131,
+   "kind": "run.completed",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 31,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:01:02Z"
+  }
+ ],
+ "name": "t2_ab_test",
+ "plans": [
+  {
+   "budgets": {
+    "sandbox_cpu_s": 0,
+    "tokens": 100000,
+    "tool_calls": 30,
+    "usd": 3.0,
+    "wall_s": 3600
+   },
+   "choices": [],
+   "data_policy": "cloud_ok",
+   "goal": "goal",
+   "inputs": [],
+   "params": {},
+   "parent_revision": null,
+   "pins": {
+    "cookbooks": [],
+    "engines_snapshot": "0000000000000000000000000000000000000000000000000000000000000000",
+    "images": [],
+    "prompts": [],
+    "seed_root": 0,
+    "skills": [],
+    "tables": []
+   },
+   "policy": {
+    "auto_approve_confirmatory": false,
+    "auto_approve_max_level": "L1",
+    "auto_approve_max_usd": 0.0,
+    "degrade_banner_after": 2,
+    "report_auto_window_s": 0
+   },
+   "preregistration": null,
+   "project": "demo-proj",
+   "reason": "initial",
+   "revision": 1,
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "steps": [
+    {
+     "agent": "data_engineer",
+     "args": {},
+     "ask": null,
+     "budget": {
+      "sandbox_cpu_s": 0,
+      "tokens": 1000,
+      "tool_calls": 30,
+      "usd": 1.0,
+      "wall_s": 60
+     },
+     "checks": [],
+     "confirmatory": false,
+     "critic": null,
+     "depends_on": [],
+     "desk": null,
+     "eta_prior": null,
+     "gate": null,
+     "id": "data.load",
+     "inputs": [],
+     "kind": "agent_task",
+     "map_item": null,
+     "map_over": null,
+     "on_exhausted": "replan",
+     "origin": null,
+     "outputs": [
+      {
+       "deliverable": false,
+       "kind": "table.parquet",
+       "name": "table",
+       "optional": false,
+       "schema_id": null
+      }
+     ],
+     "requires_lock": false,
+     "resource": "batch",
+     "retry": {
+      "fresh_context": true,
+      "larger_profile_on_oom": true,
+      "max_attempts": 2,
+      "on": [
+       "transient",
+       "acceptance_failed"
+      ]
+     },
+     "side_effect_max": "L1",
+     "skills": [],
+     "title": "Load the experiment table",
+     "tool": null,
+     "tools": [],
+     "when": null
+    },
+    {
+     "agent": "analyst",
+     "args": {},
+     "ask": null,
+     "budget": {
+      "sandbox_cpu_s": 0,
+      "tokens": 1000,
+      "tool_calls": 30,
+      "usd": 1.0,
+      "wall_s": 60
+     },
+     "checks": [],
+     "confirmatory": false,
+     "critic": null,
+     "depends_on": [],
+     "desk": "analyst.stats",
+     "eta_prior": null,
+     "gate": null,
+     "id": "stats.test",
+     "inputs": [
+      {
+       "name": "table",
+       "optional": false,
+       "source": "data.load.table"
+      }
+     ],
+     "kind": "agent_task",
+     "map_item": null,
+     "map_over": null,
+     "on_exhausted": "replan",
+     "origin": null,
+     "outputs": [
+      {
+       "deliverable": false,
+       "kind": "result.json",
+       "name": "result",
+       "optional": false,
+       "schema_id": null
+      }
+     ],
+     "requires_lock": false,
+     "resource": "batch",
+     "retry": {
+      "fresh_context": true,
+      "larger_profile_on_oom": true,
+      "max_attempts": 2,
+      "on": [
+       "transient",
+       "acceptance_failed"
+      ]
+     },
+     "side_effect_max": "L1",
+     "skills": [],
+     "title": "Two-sample test",
+     "tool": null,
+     "tools": [],
+     "when": null
+    },
+    {
+     "agent": "critic",
+     "args": {},
+     "ask": null,
+     "budget": {
+      "sandbox_cpu_s": 0,
+      "tokens": 1000,
+      "tool_calls": 30,
+      "usd": 1.0,
+      "wall_s": 60
+     },
+     "checks": [],
+     "confirmatory": false,
+     "critic": null,
+     "depends_on": [],
+     "desk": null,
+     "eta_prior": null,
+     "gate": null,
+     "id": "critic.results",
+     "inputs": [
+      {
+       "name": "result",
+       "optional": false,
+       "source": "stats.test.result"
+      }
+     ],
+     "kind": "agent_task",
+     "map_item": null,
+     "map_over": null,
+     "on_exhausted": "replan",
+     "origin": null,
+     "outputs": [
+      {
+       "deliverable": false,
+       "kind": "result.json",
+       "name": "verdict",
+       "optional": false,
+       "schema_id": null
+      }
+     ],
+     "requires_lock": false,
+     "resource": "batch",
+     "retry": {
+      "fresh_context": true,
+      "larger_profile_on_oom": true,
+      "max_attempts": 2,
+      "on": [
+       "transient",
+       "acceptance_failed"
+      ]
+     },
+     "side_effect_max": "L1",
+     "skills": [],
+     "title": "Review the results",
+     "tool": null,
+     "tools": [],
+     "when": null
+    },
+    {
+     "agent": "reporter",
+     "args": {},
+     "ask": null,
+     "budget": {
+      "sandbox_cpu_s": 0,
+      "tokens": 1000,
+      "tool_calls": 30,
+      "usd": 1.0,
+      "wall_s": 60
+     },
+     "checks": [],
+     "confirmatory": false,
+     "critic": null,
+     "depends_on": [
+      "critic.results"
+     ],
+     "desk": null,
+     "eta_prior": null,
+     "gate": null,
+     "id": "report.write",
+     "inputs": [
+      {
+       "name": "result",
+       "optional": false,
+       "source": "stats.test.result"
+      }
+     ],
+     "kind": "agent_task",
+     "map_item": null,
+     "map_over": null,
+     "on_exhausted": "replan",
+     "origin": null,
+     "outputs": [
+      {
+       "deliverable": false,
+       "kind": "report.md",
+       "name": "report",
+       "optional": false,
+       "schema_id": null
+      }
+     ],
+     "requires_lock": false,
+     "resource": "batch",
+     "retry": {
+      "fresh_context": true,
+      "larger_profile_on_oom": true,
+      "max_attempts": 2,
+      "on": [
+       "transient",
+       "acceptance_failed"
+      ]
+     },
+     "side_effect_max": "L1",
+     "skills": [],
+     "title": "Write the report",
+     "tool": null,
+     "tools": [],
+     "when": null
+    }
+   ],
+   "success_criteria": [],
+   "tier": "T2"
+  }
+ ],
+ "scope": {
+  "project": null,
+  "run_id": null
+ }
+}
