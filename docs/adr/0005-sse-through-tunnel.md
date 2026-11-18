@@ -108,3 +108,42 @@ Owner steps (full commands in the spike report):
    report before the restart.
 5. Copy the rows from `prototypes/sse_tunnel/results/reports.jsonl` into the table, commit, set this ADR to Accepted or
    open the fallback. Then rotate `DSA_SSE_SPIKE_TOKEN`.
+
+## Amendment (2026-11-18, M7 freeze)
+Adopted by the lead on 2026-11-17 (`docs/contracts/M7.md` section 16.22, on finding F21 and ruling LR5) and appended with the
+commit that freezes that contract. It amends one phrase of the Decision. No CONSENSUS decision changes (M7 section 17).
+
+### What changes
+The Decision says: "If any client fails, the Mini App uses polling on that client with a declared degradation (event +
+banner), never silently." For the console's live channel, the "event" of that sentence is not a row in a run's event log.
+The record of a polling client is a counter in the `api` service's heartbeat, `live_polling:<reason>`, with `<reason>` one
+of `ios`, `quick_tunnel` and `failures` (M7-D12; M7 sections 2.7 and 5.5):
+
+- every polling request carries `poll=<reason>`, on each polling route (a run's events, Home and the studio), and adds 1 to
+  that counter; any other value is refused with 400 (M7 section 5.2);
+- the api's own health item names each non-zero counter on Home and in `/api/ops` (M7 section 3.3), so the owner sees the
+  degradation outside the view that degraded;
+- the view that degraded shows the banner, with the texts of M7 section 5.5.
+
+The counters restart from 0 with the api, and its heartbeat says since when. The client asserts them, so they record a named
+degradation and are not an audit (M7 section 2.7).
+
+### Why
+- A client's transport state belongs to no run, and `core.events.run_id` is NOT NULL (`0001_core_tables.sql:88`): there is
+  no run whose log such an event could join.
+- The `api` service is the internet-facing role. Its grants allow inserts on `commands` and `sessions` only, and M7 adds no
+  event kind and appends no event (M7-D26). An event written for a client state would widen that role's rights.
+- A banner alone is seen only in the view that degraded. The counter named by the health item is the record outside it,
+  which is the condition under which the lead adopted this amendment (LR5; M7 section 16.22).
+
+### What stays
+- The transport: SSE with `Last-Event-ID` resume, as the Consequences say, and the three acceptance rules with their
+  evidence.
+- The Status line: on iOS the Mini App polls "with a named degradation and a banner". That line already asks for no event.
+- "Never silently": each polling mode keeps its name, its banner and a server-side record the owner can see. Only the place
+  of the record changes, from the event log to the api's heartbeat.
+- The client rules: the stall watchdog and 401 as terminal (the Context), and no reliance on `visibilitychange` on Desktop
+  (the Consequences).
+- Nothing else changes: this amendment covers the live channel's client state only, and every other degradation keeps the
+  record its own decision gives it. `live_offline`, the client's state after three failed polls, is shown by the
+  Connection panel and is recorded on the client only (M7 section 5.5).
