@@ -38,6 +38,7 @@ from telegram.ext import ApplicationBuilder
 from telegram.request import BaseRequest, HTTPXRequest
 
 from ds_agents.db.pool import connect, conninfo_from_env, make_pool
+from ds_agents.gateway import menu
 from ds_agents.gateway.handlers import COMMANDS, Deps, register
 from ds_agents.gateway.outbox_consumer import (
     CardFollower,
@@ -289,6 +290,7 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
         deps = Deps(config=config, store=store, status=lambda: _status(pool),
                     announced_down=lambda: watcher.announced_down if watcher is not None else frozenset())
         register(app, deps)
+        startup: dict[str, int] = {}                     # menu_button_failed (M7 §8.5)
         try:
             outage = _Outage()                           # each step runs until done: a retry never repeats an earlier one
             if not await outage.run(app.initialize, stopping):
@@ -300,6 +302,10 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
                 return
             if not await outage.run(lambda: app.bot.set_my_commands(COMMANDS), stopping):
                 return
+            # M7 §8.5: the owner's chat menu button, at every start; a refusal is a warning, one DM and a count
+            if owner is not None and not await menu.install(app.bot, owner, config.console_url,
+                                                            lambda step: outage.run(step, stopping), startup):
+                return
         except InvalidToken as err:
             raise ServeExit(2, _REFUSED_TOKEN) from err
 
@@ -307,7 +313,7 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
             return HeartbeatDetail(version=metadata.version("ds-agents"), pid=os.getpid(), started_at=started_at,
                                    mode="setup" if owner is None else "owner",
                                    announced_down=tuple(sorted(watcher.announced_down)) if watcher else (),
-                                   counters=dict(consumer.counters) if consumer else {})
+                                   counters=startup | (consumer.counters if consumer else {}))
 
         heartbeater = Heartbeater(pool, "gateway", detail=detail)
         if owner is not None:
@@ -334,7 +340,7 @@ async def serve(config: GatewayConfig, *, make_request: Callable[[], BaseRequest
 
             watcher = HealthWatcher(pool, notify, announced=announced, on_change=beat_now)
             gate = ChatGate()
-            consumer = OutboxConsumer(pool, app.bot, owner_id=owner, gate=gate)
+            consumer = OutboxConsumer(pool, app.bot, owner_id=owner, console_url=config.console_url, gate=gate)
             follower = CardFollower(pool, app.bot, owner_id=owner, console_url=config.console_url, gate=gate,
                                     widgets="progress" in config.widgets)
             log.info("outbox: %s rows a previous gateway left in flight are sent again", await consumer.recover())

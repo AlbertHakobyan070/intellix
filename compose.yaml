@@ -65,9 +65,11 @@ services:
       DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
       DSA_TELEGRAM_WIDGETS: "${DSA_TELEGRAM_WIDGETS:-}"   # GW-W1 (M2a §16): empty = off
       DSA_TAG_KEY: "${DSA_TAG_KEY:?}"   # M7 §8.4, §16.31: the chat buttons' key (k_chat); `dsa secrets tag-key` writes it
+      DS_WEBAPP_PUBLIC_URL: "${DS_WEBAPP_PUBLIC_URL:-}"   # M7-7 (M7 §8.1): the console's URL; empty = no console links
     volumes:
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro   # M4b's documents
+      - ./recipes:/srv/dsa/recipes:ro   # M7-7 (M7 §8.1): /recipes (§10)
     depends_on: {postgres: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "dsa", "healthcheck", "gateway"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
     networks: [dsa_core]
@@ -195,6 +197,73 @@ services:
     networks: [dsa_core]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+  # M7-7 (docs/contracts/M7.md §8.1): the Mini App server. Its secrets are the derived initData key, the PC's tag key and
+  # its database password; it never gets the bot token. Host port 8794: the control panel holds 127.0.0.1:8790
+  # (tools/control-panel/compose.panel.yaml:30). cloudflared reaches it as http://api:8790 on dsa_edge.
+  api:
+    image: dsa/core:${DSA_VERSION:-dev}
+    build: {context: ., dockerfile: images/core/Dockerfile}
+    pull_policy: build
+    command: ["dsa", "serve", "api"]
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      DS_AGENTS_HOME: /srv/dsa
+      DSA_PATHS_VIEW: container
+      DSA_LOG_FORMAT: json
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: dsa
+      PGUSER: dsa_api
+      PGPASSWORD: "${DSA_DB_API_PASSWORD:?}"
+      PGAPPNAME: dsa-api
+      DSA_INITDATA_KEY: "${DSA_INITDATA_KEY:?}"
+      DSA_TAG_KEY: "${DSA_TAG_KEY:?}"                                     # every tag's and signature's key (§8.4)
+      DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"   # empty: the api refuses to start (exit 2)
+      DS_WEBAPP_PUBLIC_URL: "${DS_WEBAPP_PUBLIC_URL:-}"
+      DS_AGENTS_ENGINES_FILE: /srv/dsa/config/ds_agents_engines.json      # as the orchestrator (compose.yaml:88)
+      DSA_INITDATA_MAX_AGE_S: "${DSA_INITDATA_MAX_AGE_S:-}"                # 60..3600, else exit 2 (§2.1, LR3)
+      DSA_SESSION_TTL_S: "${DSA_SESSION_TTL_S:-}"                          # 300..43200, else exit 2
+      DSA_API_MAX_STREAMS: "${DSA_API_MAX_STREAMS:-}"
+      DSA_UPLOAD_MAX_BYTES: "${DSA_UPLOAD_MAX_BYTES:-}"
+      DSA_UPLOAD_MAX_OPEN: "${DSA_UPLOAD_MAX_OPEN:-}"
+      DSA_UPLOAD_TTL_S: "${DSA_UPLOAD_TTL_S:-}"
+      DSA_UPLOAD_DISK_FLOOR_GIB: "${DSA_UPLOAD_DISK_FLOOR_GIB:-}"
+    ports: ["127.0.0.1:${DSA_API_PORT:-8794}:8790"]
+    volumes:
+      - dsa_cas:/srv/dsa/cas:ro                                    # M7-6 profiles, preview documents, downloads
+      - dsa_projects:/srv/dsa/projects:ro                          # M7-6 downloads of lake tables (bytes, never parsed)
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox/uploads:/srv/dsa/workspace/inbox/uploads   # M7-6 staging
+      - ./cookbooks:/srv/dsa/cookbooks:ro                          # M7-2a dry run; M7-2b catalogue, compile preview
+      - ./skills:/srv/dsa/skills:ro
+      - ./contracts:/srv/dsa/contracts:ro   # load_catalogue's third root (plan/catalogue.py:50-54), as the orchestrator's (:99)
+      - ./recipes:/srv/dsa/recipes:ro                              # M7-12
+      - ./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro   # M7-2b GET /api/engines
+    depends_on: {postgres: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "dsa", "healthcheck", "api"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
+    networks: [dsa_core, dsa_edge]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  # M7-7 (docs/contracts/M7.md §8.2): the named tunnel's connector. Profile `tunnel`: only the owner's stack runs it, so a
+  # check stack never adds a second connector to the owner's tunnel. Remotely managed: the hostname rule lives in the
+  # Cloudflare dashboard (§8.3). dsa_edge keeps it off dsa_core's service names; on Docker Desktop it still reaches the
+  # host's loopback through host.docker.internal, so the dashboard's route list is the only control on D14.
+  # Pin: DECISIONS L-02's rule.
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.10.1@sha256:a15a3b50b8dabd57ac2090e9484c0247dba9dfa1f0df4d298d4317f9d69eb2d5
+    command: ["tunnel", "--no-autoupdate", "run"]
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      TUNNEL_TOKEN: "${DSA_CF_TUNNEL_TOKEN:?}"
+    depends_on: {api: {condition: service_healthy}}
+    networks: [dsa_edge]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 volumes:
   dsa_pg:
   dsa_cas:
@@ -208,3 +277,4 @@ volumes:
   dsa_egress_log:
 networks:
   dsa_core:
+  dsa_edge:

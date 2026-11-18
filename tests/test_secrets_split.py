@@ -172,6 +172,7 @@ def logins_env(pg_dsn, monkeypatch):
     monkeypatch.setenv("DSA_DB_ADMIN_URL", pg_dsn)
     monkeypatch.setenv("DSA_DB_GATEWAY_PASSWORD", VALUES["DSA_DB_GATEWAY_PASSWORD"])
     monkeypatch.setenv("DSA_DB_ORCHESTRATOR_PASSWORD", VALUES["DSA_DB_ORCHESTRATOR_PASSWORD"])
+    monkeypatch.setenv("DSA_DB_API_PASSWORD", "api-pw-4p1")                       # M7 §8.4: dsa_api's (a stand-in)
     return pg_dsn
 
 
@@ -189,12 +190,13 @@ def test_logins_sends_scram_verifiers_never_a_password(logins_env, monkeypatch, 
     assert cli.main(["secrets", "logins"]) == 0
     assert seen == [(logins_env, True)]                                         # DSA_DB_ADMIN_URL, autocommit
     statements = recordings[0].statements
-    assert [s.split(" WITH ")[0] for s in statements] == ['ALTER ROLE "dsa_gateway"', 'ALTER ROLE "dsa_orchestrator"']
+    assert [s.split(" WITH ")[0] for s in statements] == ['ALTER ROLE "dsa_gateway"', 'ALTER ROLE "dsa_orchestrator"',
+                                                          'ALTER ROLE "dsa_api"']
     for statement in statements:
         assert re.fullmatch(r'ALTER ROLE "\w+" WITH LOGIN PASSWORD \'' + SCRAM.pattern + "'", statement), statement
         assert VALUES["DSA_DB_GATEWAY_PASSWORD"] not in statement and VALUES["DSA_DB_ORCHESTRATOR_PASSWORD"] not in statement
     printed = capsys.readouterr()
-    assert printed.out == "dsa_gateway: login set\ndsa_orchestrator: login set\n"
+    assert printed.out == "dsa_gateway: login set\ndsa_orchestrator: login set\ndsa_api: login set\n"
     assert all(v not in printed.out + printed.err for v in VALUES.values())
 
 
@@ -236,6 +238,7 @@ def test_a_failed_login_change_exits_1_with_the_sqlstate_and_no_password(monkeyp
     monkeypatch.setenv("DSA_DB_ADMIN_URL", "postgresql://dsa_admin:admin-pw-4dm1n@127.0.0.1:1/dsa")
     monkeypatch.setenv("DSA_DB_GATEWAY_PASSWORD", VALUES["DSA_DB_GATEWAY_PASSWORD"])
     monkeypatch.setenv("DSA_DB_ORCHESTRATOR_PASSWORD", VALUES["DSA_DB_ORCHESTRATOR_PASSWORD"])
+    monkeypatch.setenv("DSA_DB_API_PASSWORD", "api-pw-4p1")
 
     def refused(conninfo, **kw):
         raise psycopg.OperationalError("connection refused")

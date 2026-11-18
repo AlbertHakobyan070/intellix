@@ -42,7 +42,7 @@ from telegram.ext import (
 )
 
 from ds_agents.artifacts.cas import UnsafeSource
-from ds_agents.gateway import gate_cards
+from ds_agents.gateway import gate_cards, menu
 from ds_agents.gateway.callbacks import parse_callback
 from ds_agents.gateway.config import GatewayConfig
 from ds_agents.gateway.inbox import (
@@ -88,11 +88,13 @@ COMMANDS: tuple[BotCommand, ...] = (
     BotCommand("ask", "Ask a quick question (an answer with its source)"),
     BotCommand("task", "Run a quick data task and get its result with its files"),
     BotCommand("inbox", "Files you dropped into workspace\\inbox\\drop on the PC"),
+    BotCommand("upload", "Send a large file through the console"),
     BotCommand("status", "Health of every component"),
     BotCommand("runs", "Recent runs with status and spend"),
     BotCommand("cancel", "Cancel a run: running steps finish, state is kept"),
     BotCommand("continue", "Resume a cancelled or paused run"),
     BotCommand("whoami", "Your Telegram user id"),
+    BotCommand("logout", "Sign out of every console session"),
 )
 GUIDE = "\n".join(f"/{c.command} — {c.description}" for c in COMMANDS)
 START_TEXT = "DS Agents: your data-science team.\nSend a question or a request as a message, or use a command:\n" + GUIDE
@@ -437,7 +439,8 @@ def register(app: Application, deps: Deps) -> None:
     for name, callback in (("start", handlers.start), ("help", handlers.help), ("whoami", handlers.whoami),
                            ("ask", handlers.ask), ("task", handlers.task), ("inbox", handlers.inbox),
                            ("status", handlers.status), ("runs", handlers.runs),
-                           ("cancel", handlers.cancel), ("continue", handlers.continue_)):
+                           ("cancel", handlers.cancel), ("continue", handlers.continue_),
+                           *menu.commands(deps.config)):                   # /logout and /upload (M7 §8.7)
         app.add_handler(CommandHandler(name, callback))
     app.add_handler(MessageHandler(filters.COMMAND, handlers.unknown))
     app.add_handler(CallbackQueryHandler(handlers.callback))

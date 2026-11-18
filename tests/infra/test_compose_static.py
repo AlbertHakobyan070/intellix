@@ -158,10 +158,12 @@ def test_the_gateway_service_matches_section_10_1():
         "PGAPPNAME": "dsa-gateway", "DSA_TELEGRAM_BOT_TOKEN": "${DSA_TELEGRAM_BOT_TOKEN:?}",
         "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}",
         "DSA_TELEGRAM_WIDGETS": "${DSA_TELEGRAM_WIDGETS:-}",                       # GW-W1: forwarded, empty = off
-        "DSA_TAG_KEY": "${DSA_TAG_KEY:?}"}                                         # M7 §8.4, §16.31: k_chat's key, required
+        "DSA_TAG_KEY": "${DSA_TAG_KEY:?}",                                         # M7 §8.4, §16.31: k_chat's key, required
+        "DS_WEBAPP_PUBLIC_URL": "${DS_WEBAPP_PUBLIC_URL:-}"}                       # M7 §8.1 (M7-7): the console's URL
     assert GATEWAY["volumes"] == ["${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/inbox:/srv/dsa/workspace/inbox",   # rw
                                   # M4a M4-12: M4b's documents, read-only
-                                  "${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro"]
+                                  "${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace/projects:/srv/dsa/workspace/projects:ro",
+                                  "./recipes:/srv/dsa/recipes:ro"]                 # M7 §8.1 (M7-7): /recipes (§10)
     assert "env_file" not in GATEWAY
 
 
