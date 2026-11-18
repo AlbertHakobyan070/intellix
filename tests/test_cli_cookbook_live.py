@@ -22,6 +22,7 @@ from psycopg.types.json import Jsonb
 from ds_agents import cli_cookbook
 from ds_agents.artifacts.cas import LocalCas
 from ds_agents.cli_cookbook import CookbookTestError, DbLiveRunner, Expect, Golden, GoldenInput
+from ds_agents.payloads import RUN_LABEL
 from ds_agents.plan.catalogue import load_catalogue
 from tests.engine.test_t1_flow import (  # noqa: F401  (stack and engines_file are fixtures)
     GIB,
@@ -94,6 +95,19 @@ async def cancels(s, run: str) -> list[tuple]:
     return await s.sql("SELECT status, actor FROM core.commands WHERE kind = 'cancel' AND payload->>'run_ref' = %s", (run,))
 
 
+async def cancelled_once(s, run: str) -> bool:
+    """Exactly one cancel, from the cli, confirmed as "The live runner" says: `done`, or `rejected` as `invalid_state` with the
+    run `failed` or `completed` (it ended by itself between the runner's poll and the pump taking the cancel)."""
+    rows = await s.sql("SELECT status, actor, result->>'code', result->>'message' FROM core.commands WHERE kind = 'cancel' AND payload->>'run_ref' = %s",
+                       (run,))
+    ((ended,),) = await s.sql("SELECT status FROM core.runs WHERE id = %s", (run,))
+    if len(rows) != 1 or rows[0][1] != "cli":
+        return False
+    seen = f" is {RUN_LABEL[ended]}; it cannot be cancelled."           # the status the engine saw when it rejected it
+    return rows[0][0] == "done" or ((rows[0][0], rows[0][2]) == ("rejected", "invalid_state") and ended in ("failed", "completed")
+                                     and rows[0][3].endswith(seen))
+
+
 def drop_files(s) -> list:
     return [p for p in (s.home / "workspace" / "inbox" / "drop").rglob("*") if p.is_file()]
 
@@ -141,7 +155,7 @@ async def test_a_run_of_another_cookbook_is_cookbook_mismatch_and_cancelled_once
     runner = await ready(s, runners, [other], cookbook=AB)
     live = await run_with(other, runner)
     assert live.status == "cancelled" and live.plan_mismatch == f"cookbook_mismatch:{HYP}", live
-    assert await cancels(s, live.run_id) == [("done", "cli")] and live.wall_s is not None
+    assert await cancelled_once(s, live.run_id) and live.wall_s is not None
 
 
 async def test_params_that_differ_from_the_goldens_compile_are_params_mismatch_and_cancelled_once(stack, runners):
@@ -149,7 +163,7 @@ async def test_params_that_differ_from_the_goldens_compile_are_params_mismatch_a
     g = golden(params={**REAL_PARAMS[HYP], "outcome_column": "z"})
     live = await run_with(g, await ready(s, runners, [g]))
     assert live.status == "cancelled" and live.plan_mismatch == "params_mismatch:outcome_column", live
-    assert await cancels(s, live.run_id) == [("done", "cli")] and live.wall_s is not None
+    assert await cancelled_once(s, live.run_id) and live.wall_s is not None
 
 
 async def test_pins_that_differ_from_the_stacks_are_a_catalogue_mismatch_refusal_and_the_run_is_cancelled(stack, runners, tmp_path):
@@ -166,7 +180,7 @@ async def test_pins_that_differ_from_the_stacks_are_a_catalogue_mismatch_refusal
         await run_with(g, runner)
     assert caught.value.code == "catalogue_mismatch" and "cookbooks" in caught.value.message
     (run,) = runner.run_ids
-    assert await cancels(s, run) == [("done", "cli")]
+    assert await cancelled_once(s, run)
 
 
 # --- a run that does not end -------------------------------------------------------------------------------------------------
