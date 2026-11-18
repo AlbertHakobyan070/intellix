@@ -367,8 +367,8 @@ class FakeDb:
     async def __aexit__(self, *_exc):
         return False
 
-    def add_run(self, run_id=RUN, *, tier="T1", status="running", title="Churn model"):
-        self.runs[run_id] = {"title": title, "tier": tier, "status": status}
+    def add_run(self, run_id=RUN, *, tier="T1", status="running", title="Churn model", policy="cloud_ok"):
+        self.runs[run_id] = {"title": title, "tier": tier, "status": status, "policy": policy}
         self.events[run_id] = []
 
     def event(self, kind, step_id=None, attempt=None, run_id=RUN, **data):
@@ -381,7 +381,8 @@ class FakeDb:
     async def execute(self, sql, params=()):
         if sql is oc._RUN:
             run = self.runs.get(params[0])
-            return _Rows([(run["title"], run["tier"], run["status"], len(self.events[params[0]]), None)] if run else [])
+            return _Rows([(run["title"], run["tier"], run["status"], len(self.events[params[0]]), None, run["policy"])]
+                         if run else [])
         if sql is oc._CARD:
             card = self.cards.get(params[1])
             return _Rows([tuple(card)] if card else [])
@@ -494,6 +495,27 @@ async def test_a_t0_run_keeps_the_text_card(follower, db, api, clock):
     db.event("step.started", "answer", 1)
     await step(follower, clock)
     assert len(api.calls_to("sendMessage")) == 1 and api.calls_to("sendWidget") == []
+
+
+FAILURE = "error: KeyError: 'ZQX-ERR-SENTINEL-4417' in column email"
+
+
+@pytest.mark.parametrize("policy", ["local_only", "redacted", "cloud_ok"])
+async def test_a_failed_runs_widget_shows_its_failure_message_only_under_cloud_ok(follower, db, api, clock, policy):
+    # round 4, ruling 3 (A3-4): the widget's state and caption follow the problem card's rule, as the text card does
+    db.add_run(policy=policy)
+    db.event("step.started", "profile", 1)
+    await step(follower, clock)
+    db.runs[RUN]["status"] = "failed"
+    db.event("run.failed", reason=FAILURE)
+    await step(follower, clock)
+    (data,) = api.calls_to("editMessageWidgetData")
+    (caption,) = api.calls_to("editMessageCaption")
+    kept = f"The details stay on the PC under {policy}: open the run in the console or the logs."
+    shown = FAILURE if policy == "cloud_ok" else kept
+    assert ProgressState.model_validate_json(data["chat_data"]).err == shown
+    assert caption["caption"].splitlines() == ["❌ Churn model", "…000001 · T1 · failed", f"⚠️ {shown}"]
+    assert ("ZQX" in data["chat_data"] + caption["caption"]) == (policy == "cloud_ok")
 
 
 async def test_a_gone_widget_gets_gone_and_is_never_edited_again(follower, db, api, clock):

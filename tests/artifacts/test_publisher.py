@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +22,6 @@ from ds_agents.artifacts.publisher import (
     QuestionRow,
     decisive_nulls,
     degradations,
-    ext_of,
     limitations_block,
     params_defaulted,
     write_once,
@@ -41,7 +42,8 @@ from ds_agents.plan.ir import (
     Step,
 )
 from ds_agents.plan.tables import evaluate_table, parse_table
-from tests.artifacts.support import PROJECT, run_id, sha
+from tests.artifacts.support import PARQUET, PROJECT, run_id, sha
+from tests.artifacts.test_media import JPEG, SVG, chunk, png, png_head
 
 TABLE_TEXT = """rule_id,profile.skew_severe,design.paired,out.test,out.fallback,out.tie,out.options,why_not,source
 t_skew,true,*,sign_test,none,false,*,why,src
@@ -63,7 +65,7 @@ def choice(inputs, *, table=TABLE, step="stats.select", **override) -> MethodCho
     return MethodChoice(**{**record, "choice_id": f"{step}:{table.key}", "inputs": inputs, "decided_by": "table", **override})
 
 
-# --- pure: write-once, extensions, the block ------------------------------------------------------------------------------------
+# --- pure: write-once, the block ------------------------------------------------------------------------------------------------
 
 
 def test_write_once_writes_then_treats_the_same_bytes_as_a_no_op_and_refuses_other_bytes(tmp_path):
@@ -74,12 +76,6 @@ def test_write_once_writes_then_treats_the_same_bytes_as_a_no_op_and_refuses_oth
         write_once(target, b"two")
     assert raised.value.path == target and target.read_bytes() == b"one"
     assert [p.name for p in target.parent.iterdir()] == ["a.md"]                 # no temporary file is left behind
-
-
-def test_extensions_come_from_the_media_type():
-    assert [ext_of(m) for m in ("text/markdown", "image/png", "application/json; charset=utf-8", "application/x-ipynb+json")] == [
-        ".md", ".png", ".json", ".ipynb"]
-    assert ext_of("application/x-unheard-of") == ".bin"
 
 
 def test_the_limitations_block_lists_one_line_per_reason_and_is_empty_without_any():
@@ -215,7 +211,7 @@ def test_params_defaulted_reads_only_the_selected_cookbooks_batch():
 RESULT = {"p": 0.0268, "g": 0.6912, "n": 40, "method_used": "welch_t"}
 REPORT = ("## Result\nHedges g = 0.71 and p = 0.027 with n = 40.\n\n"
           "## Assumptions and limitations\nUnit of analysis: each row is one customer; rows are assumed independent.\n")
-FIGURE = b"\x89PNG-figure-bytes"
+FIGURE = png(4, 4)                                  # a real PNG: a figure that fails png_ok is not published (M5a Revision 17)
 RESPONSE = {"status": "ok", "outputs": [{"output_type": "stream", "name": "stdout", "text": "p 0.0268\n"}], "execution_count": 1,
             "image_digest": "sha256:" + "d" * 64, "profile": "small", "kernel_seq": 0, "setup_code": "DSA_SEED = 1"}
 
@@ -227,7 +223,7 @@ def step(sid, kind="agent_task", **fields) -> Step:
     return Step(**base)
 
 
-def make_plan(run, *, policy="cloud_ok", params=None, profiler=True) -> PlanRevision:
+def make_plan(run, *, policy="cloud_ok", params=None, profiler=True, figure_name="figure") -> PlanRevision:
     steps = [
         step("stats.profile", kind="tool", tool="profiler.profile", outputs=(ArtifactContract(name="profile", kind="profile.json"),)),
         step("stats.select", kind="tool", tool="tables.evaluate", depends_on=("stats.profile",),
@@ -236,7 +232,7 @@ def make_plan(run, *, policy="cloud_ok", params=None, profiler=True) -> PlanRevi
              origin=Origin(cookbook="stats.hypothesis_test", version="1.0.0", step="analyse"),
              outputs=(ArtifactContract(name="result", kind="result.json"),
                       ArtifactContract(name="report", kind="report.md", deliverable=True),
-                      ArtifactContract(name="figure", kind="figure.png", deliverable=True)))]
+                      ArtifactContract(name=figure_name, kind="figure.png", deliverable=True)))]
     if not profiler:
         steps = steps[2:]
     return PlanRevision(
@@ -280,7 +276,8 @@ class World:
 
 
 async def seed(conn, cas, store, tmp_path, *, n=1, tier="T1", status="completed", policy="cloud_ok", reply=True, report=REPORT,
-               result=RESULT, profiler=True, params=None, choice_inputs=PLAIN, choice_table=TABLE, profile_response=RESPONSE) -> World:
+               result=RESULT, profiler=True, params=None, choice_inputs=PLAIN, choice_table=TABLE, profile_response=RESPONSE,
+               report_media="text/markdown", figure=FIGURE, figure_media="image/png", figure_name="figure") -> World:
     run = run_id(n)
     world = World(conn, cas, store, tmp_path / "home", run)
     await conn.execute("INSERT INTO core.projects (id, title) VALUES (%s, 'Demo') ON CONFLICT (id) DO NOTHING", (PROJECT,))
@@ -291,7 +288,7 @@ async def seed(conn, cas, store, tmp_path, *, n=1, tier="T1", status="completed"
         "INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, engines_profile) "
         "VALUES (%s, %s, %s, %s, 'Compare A and B', %s, 'telegram', %s, 'free-proxy')",
         (run, PROJECT, tier, status, Jsonb(request), policy))
-    plan = make_plan(run, policy=policy, params=params, profiler=profiler)
+    plan = make_plan(run, policy=policy, params=params, profiler=profiler, figure_name=figure_name)
     await conn.execute("INSERT INTO core.plan_revisions (run_id, revision, digest, ir, reason, status) "
                        "VALUES (%s, 2, %s, %s, 't1', 'approved')", (run, "9" * 64, Jsonb(plan.model_dump(mode="json"))))
     if profiler:
@@ -304,8 +301,8 @@ async def seed(conn, cas, store, tmp_path, *, n=1, tier="T1", status="completed"
                                 {"text": "profile", "data": {"code": "profile_cell()", "response": profile_response}})
     outs = [await world.artifact("stats.analyse", "result", result if isinstance(result, bytes) else json.dumps(result).encode(), "result.json", "application/json",
                                  {"cells": ["c" * 64]}),
-            await world.artifact("stats.analyse", "report", report.encode(), "report.md", "text/markdown", {"cells": ["c" * 64]}),
-            await world.artifact("stats.analyse", "figure", FIGURE, "figure.png", "image/png", {"cells": ["c" * 64]})]
+            await world.artifact("stats.analyse", "report", report.encode(), "report.md", report_media, {"cells": ["c" * 64]}),
+            await world.artifact("stats.analyse", figure_name, figure, "figure.png", figure_media, {"cells": ["c" * 64]})]
     await world.attempt("stats.analyse", outs)
     await world.call("stats.analyse", 1, "sandbox.exec",
                      {"tool": "sandbox.exec", "args": {"code": "print(p)"}, "call_id": "t1"},
@@ -452,8 +449,8 @@ async def test_other_bytes_at_a_target_are_a_named_conflict_that_skips_only_that
     await publisher(world, pg_dsn).run_once()
     assert target.read_bytes() == b"someone else's report"
     assert (run_dir(world) / "stats.analyse" / "figure.png").read_bytes() == FIGURE
-    degraded = [e["data"] for e in await events(pg_conn, "service.degraded")]
-    assert {"service": "publisher", "reason": "publish_conflict", "path": "stats.analyse/report.md"} in degraded
+    degraded = await rows(pg_conn, "SELECT level, data FROM core.events WHERE kind = 'service.degraded'")
+    assert {"level": "warn", "data": {"service": "publisher", "reason": "publish_conflict", "path": "stats.analyse/report.md"}} in degraded
     assert len(await events(pg_conn, "artifact.published")) == 3
     manifest = json.loads((run_dir(world) / "manifest.json").read_bytes())
     assert len(manifest["files"]) == 3 and "publish_conflict" not in json.dumps(manifest["degradations"])
@@ -461,6 +458,7 @@ async def test_other_bytes_at_a_target_are_a_named_conflict_that_skips_only_that
     text = (await tg(pg_conn, "tg.send"))[0]["payload"]["text"]
     assert "⚠️ publish_conflict" in text and "publish_conflict:" not in text
     assert "p = 0.027" not in text and "Numbers removed" not in text            # a report skipped by the conflict is not quoted
+    assert "kept on the PC" not in text                                         # cloud_ok keeps no file back (round 4, A3-7)
     assert (await publish_row(pg_conn))["status"] == "done"
 
 
@@ -490,8 +488,8 @@ async def test_other_bytes_at_the_manifest_are_a_named_conflict_and_the_row_is_d
     (run_dir(world) / "manifest.json").write_bytes(b"someone else's manifest")
     await publisher(world, pg_dsn).run_once()
     assert (run_dir(world) / "manifest.json").read_bytes() == b"someone else's manifest"
-    degraded = [e["data"] for e in await events(pg_conn, "service.degraded")]
-    assert {"service": "publisher", "reason": "publish_conflict", "path": "manifest.json"} in degraded
+    degraded = await rows(pg_conn, "SELECT level, data FROM core.events WHERE kind = 'service.degraded'")
+    assert {"level": "warn", "data": {"service": "publisher", "reason": "publish_conflict", "path": "manifest.json"}} in degraded
     assert "⚠️ publish_conflict" in (await tg(pg_conn, "tg.send"))[0]["payload"]["text"]
     assert (await publish_row(pg_conn))["status"] == "done"
 
@@ -526,12 +524,16 @@ async def test_the_manifest_is_the_same_bytes_in_two_homes(pg_conn, pg_dsn, cas,
 
 async def test_under_local_only_no_document_is_enqueued_and_the_card_has_no_report_text(pg_conn, pg_dsn, cas, store, tmp_path):
     world = await seed(pg_conn, cas, store, tmp_path, policy="local_only")
+    await deliver(world, extra=(("data", "dataset.tabular", b"arm,y\nA,1.5\n", "text/csv"),
+                                ("table", "table.parquet", b"PAR1 rows PAR1", PARQUET)))
     await publisher(world, pg_dsn).run_once()
     assert await tg(pg_conn, "tg.document") == []
     [card] = await tg(pg_conn, "tg.send")
     text = card["payload"]["text"]
-    assert "p = 0.027" not in text and "Hedges" not in text and "Files: workspace" in text and "numbers_untraced:1" in text
-    assert (run_dir(world) / "stats.analyse" / "report.md").exists()                # the files are still written
+    assert "p = 0.027" not in text and "Hedges" not in text and "numbers_untraced:1" in text
+    # round 4, A3-7 and B3-5: the Files line is the folder alone; no count of kept files under local_only
+    assert f"Files: workspace\\projects\\demo\\runs\\{world.run}\\" in text.splitlines() and "kept on the PC" not in text
+    assert (run_dir(world) / "stats.analyse" / "report.md").exists() and len(manifest_files(world)) == 9      # still written
 
 
 async def test_the_degradations_reach_the_card_the_manifest_and_the_top_of_the_report(pg_conn, pg_dsn, cas, store, tmp_path):
@@ -756,3 +758,273 @@ async def test_serve_wakes_on_a_run_event_not_only_on_its_poll(pg_conn, pg_dsn, 
         stop.set()
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+# --- M5a Revision 17 (finding S2): the published name and type come from the kind, never from the registered type ----------------
+
+
+def step_files(world) -> list[str]:
+    return sorted(p.name for p in (run_dir(world) / "stats.analyse").iterdir())
+
+
+async def document(conn, stem):
+    [found] = [d["payload"] for d in await tg(conn, "tg.document") if d["payload"]["file_name"].startswith(f"{stem}.")]
+    return found
+
+
+async def test_a_report_registered_as_html_publishes_as_markdown_and_its_document_says_text_markdown(pg_conn, pg_dsn, cas, store,
+                                                                                                     tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path, report_media="text/html")
+    await publisher(world, pg_dsn).run_once()
+    assert step_files(world) == ["figure.png", "report.md"]
+    doc = await document(pg_conn, "report")
+    assert doc["file_name"] == "report.md" and doc["media_type"] == "text/markdown"
+    assert doc["published_path"] == f"projects/demo/runs/{world.run}/stats.analyse/report.md"
+    assert f"projects/demo/runs/{world.run}/stats.analyse/report.md" in {
+        f["path"] for f in json.loads((run_dir(world) / "manifest.json").read_bytes())["files"]}
+    assert await rows(pg_conn, "SELECT media_type FROM core.artifacts WHERE alias = %s",
+                      f"art://demo/{world.run}/stats.analyse/report_published") == [{"media_type": "text/markdown"}]
+
+
+@pytest.mark.parametrize(("figure", "media", "name"), [
+    pytest.param(SVG, "image/svg+xml", "figure", id="svg"),
+    pytest.param(SVG, "image/png", "figure", id="svg_registered_as_png"),               # png_ok runs whatever was registered
+    pytest.param(png_head(50_000, 50_000) + chunk(b"IEND", b""), "image/png", "figure", id="png_signature_over_the_bound"),
+    pytest.param(JPEG, "image/png", "chart", id="jpeg_not_named_figure")])               # the check is keyed on the kind
+async def test_a_figure_failing_png_ok_is_neither_written_nor_sent_and_the_run_names_figure_invalid(figure, media, name, pg_conn,
+                                                                                                    pg_dsn, cas, store, tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path, figure=figure, figure_media=media, figure_name=name)
+    assert await publisher(world, pg_dsn).run_once() == 1
+    assert step_files(world) == ["report.md"]
+    manifest = json.loads((run_dir(world) / "manifest.json").read_bytes())
+    assert sorted(manifest) == ["degradations", "digest", "files", "revision", "run_id"]          # the structure is unchanged
+    assert not [f for f in manifest["files"] if name in f["path"]] and "figure_invalid" not in json.dumps(manifest)
+    reason = f"figure_invalid:stats.analyse.{name}"
+    assert await rows(pg_conn, "SELECT level, data FROM core.events WHERE kind = 'service.degraded'") == [
+        {"level": "warn", "data": {"service": "publisher", "reason": reason}}]     # warn: the level publish_conflict uses
+    assert f"⚠️ {reason}" in (await tg(pg_conn, "tg.send"))[0]["payload"]["text"]
+    documents = await tg(pg_conn, "tg.document")
+    assert len(documents) == 3 and not [d for d in documents if d["payload"]["file_name"].startswith(name)]
+    assert len(await events(pg_conn, "artifact.published")) == 3 and (await publish_row(pg_conn))["status"] == "done"
+
+
+@pytest.mark.parametrize("registered", ["image/png", "image/svg+xml"])
+async def test_a_real_png_figure_publishes_as_png_with_image_png_whatever_type_was_registered(registered, pg_conn, pg_dsn, cas, store,
+                                                                                               tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path, figure_media=registered)
+    await publisher(world, pg_dsn).run_once()
+    assert step_files(world) == ["figure.png", "report.md"]
+    assert (run_dir(world) / "stats.analyse" / "figure.png").read_bytes() == FIGURE
+    doc = await document(pg_conn, "figure")
+    assert doc["file_name"] == "figure.png" and doc["media_type"] == "image/png" and doc.get("as_photo") is True
+    assert await events(pg_conn, "service.degraded") == []
+
+
+async def test_under_local_only_the_report_and_figure_shapes_still_send_no_document(pg_conn, pg_dsn, cas, store, tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path, policy="local_only", report_media="text/html", figure=SVG,
+                       figure_media="image/svg+xml")
+    await publisher(world, pg_dsn).run_once()
+    assert await tg(pg_conn, "tg.document") == []
+    text = (await tg(pg_conn, "tg.send"))[0]["payload"]["text"]
+    assert "⚠️ figure_invalid:stats.analyse.figure" in text and "p = 0.027" not in text and "Hedges" not in text
+    assert step_files(world) == ["report.md"]
+
+
+async def test_a_run_without_reply_to_still_gets_the_figure_invalid_event(pg_conn, pg_dsn, cas, store, tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path, reply=False, figure=SVG, figure_media="image/svg+xml")
+    assert await publisher(world, pg_dsn).run_once() == 1
+    assert [e["data"] for e in await events(pg_conn, "service.degraded")] == [
+        {"service": "publisher", "reason": "figure_invalid:stats.analyse.figure"}]
+    assert await tg(pg_conn, "tg.send") == [] and await tg(pg_conn, "tg.document") == [] and step_files(world) == ["report.md"]
+
+
+# --- the lead's security fix of 2026-11-17 (finding A3): the published report.md holds no raw HTML and no image ------------------
+
+K5 = {"stats.hypothesis_test": {"alpha": 0.05, "k": 5}}                     # a source for the 5 of `x <- 5`
+ORDINARY = ("## Result\n**Welch's t-test**: p = 0.027 (p < 0.05, p<0.05) with n = 40 & Hedges g = 0.69 > 0; see "
+            "[the method](https://example.org/welch?a=b&c=d) and x <- 5.\n\n> A note: `y <- mean(a)` and a <= b!\n\n"
+            "| arm | n |\n|---|---|\n| A | 40 |\n\n"
+            "## Assumptions and limitations\nUnit of analysis: each row is one customer; rows are assumed independent.\n")
+HOSTILE = ("<img src=https://h/?v=1>\n<iframe>\n<svg onload=x>\n![c](https://h/?v=1)\n" r"\\![x](//h/q)" "\n![x][r]\n\n"
+           "[r]: https://h\n\n<https://h>\n<!-- c -->\n<?x ?>\n</p>\n!12(https://h/n)\n"      # the 12 is untraced: ![...](...)
+           'text <IMG SRC="https://h/?v=1"> and <Svg OnLoad="x"> inline\n<IMG SRC=https://h/?v=1>\n')   # mid-line, any case
+
+
+async def test_an_ordinary_report_is_published_byte_for_byte(pg_conn, pg_dsn, cas, store, tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path, report=ORDINARY, params=K5)
+    await publisher(world, pg_dsn).run_once()
+    assert (run_dir(world) / "stats.analyse" / "report.md").read_bytes() == ORDINARY.encode("utf-8")
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "local_only"])
+async def test_the_published_report_holds_no_raw_html_and_no_image_and_its_document_is_those_bytes(policy, pg_conn, pg_dsn, cas,
+                                                                                                    store, tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path, policy=policy, report=ORDINARY + HOSTILE, params=K5)
+    await publisher(world, pg_dsn).run_once()
+    data = (run_dir(world) / "stats.analyse" / "report.md").read_bytes()
+    text = data.decode("utf-8")
+    assert re.search(r"<[A-Za-z/!?]", text) is None and "![" not in text
+    assert ORDINARY in text and "!&#91;untraced number removed](https://h/n)" in text        # neutralised after the tracing
+    sent = {(d["dedupe_key"], d["payload"]["published_path"]) for d in await tg(pg_conn, "tg.document")
+            if d["payload"]["file_name"] == "report.md"}
+    assert sent == (set() if policy == "local_only" else {(f"{world.run}:doc:{hashlib.sha256(data).hexdigest()[:16]}",
+                                                           f"projects/demo/runs/{world.run}/stats.analyse/report.md")})
+
+
+# --- the lead's security fix of 2026-11-17, round 4 ruling 2 and rounds 3-4 ruling 1: a redacted run sends no file, a CSV no formula ---
+
+
+async def deliver(world, *, names=("profile", "method", "result"), extra=()):
+    """Make the plan's outputs `names` deliverables and add `extra` ((name, kind, bytes, media type)) to stats.analyse."""
+    ir = (await rows(world.conn, "SELECT ir FROM core.plan_revisions WHERE run_id = %s", world.run))[0]["ir"]
+    for st in ir["steps"]:
+        for out in st["outputs"]:
+            out["deliverable"] = out["deliverable"] or out["name"] in names
+        if st["id"] == "stats.analyse":
+            st["outputs"] += [{"name": name, "kind": kind, "deliverable": True} for name, kind, _, _ in extra]
+    await world.conn.execute("UPDATE core.plan_revisions SET ir = %s WHERE run_id = %s", (Jsonb(ir), world.run))
+    added = [await world.artifact("stats.analyse", name, data, kind, media) for name, kind, data, media in extra]
+    await world.conn.execute(
+        "UPDATE core.step_attempts SET outputs = outputs || %s WHERE run_id = %s AND step_id = 'stats.analyse'",
+        (Jsonb([{"name": n, "alias": a, "sha256": s} for n, a, s in added]), world.run))
+    await world.conn.commit()
+
+
+def manifest_files(world, home=None) -> dict[str, dict]:
+    files = json.loads((run_dir(world, home) / "manifest.json").read_bytes())["files"]
+    return {f["path"].removeprefix(f"projects/demo/runs/{world.run}/"): f for f in files}
+
+
+ROW_LEAK = "Row: alice@example.com, ZQX-ROW-SENTINEL\n"                # what an analyst's cell may write into its report
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+async def test_under_redacted_no_document_is_sent_the_card_has_no_text_and_names_every_file_kept_on_the_pc(
+        conflict, pg_conn, pg_dsn, cas, store, tmp_path):
+    # round 4, ruling 2 (A3-5): report.md, result.json and figure.png are a cell's output too, so the chat fails closed as under
+    # local_only; B3-5: a file skipped by publish_conflict is not published, so it is not counted
+    world = await seed(pg_conn, cas, store, tmp_path, policy="redacted", report=REPORT + ROW_LEAK)
+    await deliver(world, extra=(("data", "dataset.tabular", b"arm,y\nA,1.5\n", "text/csv"),
+                                ("table", "table.parquet", b"PAR1 rows PAR1", PARQUET)))
+    taken = "notebooks/stats.profile.ipynb"
+    if conflict:
+        (run_dir(world) / "notebooks").mkdir(parents=True)
+        (run_dir(world) / taken).write_bytes(b"someone else's notebook")
+    assert await publisher(world, pg_dsn).run_once() == 1
+    written = {"stats.profile/profile.json", "stats.select/method.json", "stats.analyse/result.json", "stats.analyse/report.md",
+               "stats.analyse/figure.png", "stats.analyse/data.csv", "stats.analyse/table.parquet",
+               "notebooks/stats.analyse.ipynb", taken} - ({taken} if conflict else set())
+    assert set(manifest_files(world)) == written and all((run_dir(world) / path).is_file() for path in written)
+    assert json.loads((run_dir(world) / "manifest.json").read_bytes()).get("conflicts") == ([taken] if conflict else None)
+    assert len(await events(pg_conn, "artifact.published")) == len(written)
+    assert "ZQX-ROW-SENTINEL" in (run_dir(world) / "stats.analyse" / "report.md").read_text(encoding="utf-8")  # on the PC only
+    assert await tg(pg_conn, "tg.document") == []
+    [card] = await tg(pg_conn, "tg.send")
+    lines = card["payload"]["text"].splitlines()
+    assert not [line for line in lines if "ZQX" in line or "alice" in line or "p = 0.027" in line or "Hedges" in line]
+    assert lines[:4] == [lines[0], "✅ Compare A and B · T1 · done", "",
+                         f"Files: workspace\\projects\\demo\\runs\\{world.run}\\ (kept on the PC under redacted: {len(written)} files)"]
+    assert lines[4:] == ["⚠️ numbers_untraced:1", *(["⚠️ publish_conflict"] if conflict else [])]
+
+
+FORMULAS = b"v,n\n=1+1,1\n@a,2\n-x,3\n-2,4\n+3.5,5\n"
+NEUTRALISED = b"v,n\n'=1+1,1\n'@a,2\n'-x,3\n-2,4\n+3.5,5\n"                # the line-start rule applies to the first field
+
+
+async def test_a_csv_is_written_and_sent_without_its_formulas_as_its_own_registered_bytes(pg_conn, pg_dsn, cas, store, tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path)
+    await deliver(world, names=(), extra=(("data", "dataset.tabular", FORMULAS, "text/csv"),))
+    await publisher(world, pg_dsn).run_once()
+    assert (run_dir(world) / "stats.analyse" / "data.csv").read_bytes() == NEUTRALISED
+    alias, digest = f"art://demo/{world.run}/stats.analyse/data", hashlib.sha256(NEUTRALISED).hexdigest()
+    path = f"projects/demo/runs/{world.run}/stats.analyse/data.csv"
+    # as a neutralised report.md: the published bytes are registered as <name>_published, and the manifest, the event and the
+    # document's dedupe key carry their sha256; the original keeps its bytes and no published_path
+    assert manifest_files(world)["stats.analyse/data.csv"] == {"alias": f"{alias}_published", "sha256": digest, "path": path}
+    assert {"alias": f"{alias}_published", "sha256": digest, "published_path": path} in [
+        e["data"] for e in await events(pg_conn, "artifact.published")]
+    assert [(d["dedupe_key"], d["payload"]["media_type"]) for d in await tg(pg_conn, "tg.document")
+            if d["payload"]["file_name"] == "data.csv"] == [(f"{world.run}:doc:{digest[:16]}", "text/csv")]
+    assert await rows(pg_conn, "SELECT alias, sha256, kind, media_type, meta, published_path FROM core.artifacts "
+                               "WHERE alias LIKE %s ORDER BY alias", f"{alias}%") == [
+        {"alias": alias, "sha256": sha(FORMULAS), "kind": "dataset.tabular", "media_type": "text/csv", "meta": {},
+         "published_path": None},
+        {"alias": f"{alias}_published", "sha256": digest, "kind": "dataset.tabular", "media_type": "text/csv",
+         "meta": {"published_from": alias}, "published_path": path}]
+    assert await store.get(pg_conn, alias) == FORMULAS
+    # deterministic: a re-publish after a crash finds the same bytes, so no conflict and no second document
+    documents = await tg(pg_conn, "tg.document")
+    await pg_conn.execute("UPDATE core.outbox SET status = 'pending' WHERE kind = 'publish'")
+    await pg_conn.commit()
+    assert await publisher(world, pg_dsn).run_once() == 1
+    assert await events(pg_conn, "service.degraded") == [] and await tg(pg_conn, "tg.document") == documents
+
+
+OPAQUE_BIN = ("data.bin", "application/octet-stream")
+
+
+@pytest.mark.parametrize(("data", "registered", "published"), [
+    pytest.param(b"v,n\nA,1.5\nB,-2\n", "text/csv", ("data.csv", "text/csv"), id="no_formula"),
+    pytest.param(b"caf\xe9,1\n", "text/csv", OPAQUE_BIN, id="not_utf_8"),
+    # round 4: a NUL (a BOM-less UTF-16 or UTF-32 file), a hint naming the apostrophe or "=", a hint without its character
+    pytest.param("x,=1+1".encode("utf-16-le"), "text/csv", OPAQUE_BIN, id="utf_16_le_without_a_bom"),
+    pytest.param("x,=1+1".encode("utf-16-be"), "text/csv", OPAQUE_BIN, id="utf_16_be_without_a_bom"),
+    pytest.param(b"sep='\n=1+1\n", "text/csv", OPAQUE_BIN, id="apostrophe_hint"),
+    pytest.param(b"sep==\na,=1+1\n", "text/csv", OPAQUE_BIN, id="equals_hint"),
+    pytest.param(b"SEP==\nx;=WEBSERVICE(1)\n", "text/csv", OPAQUE_BIN, id="upper_case_equals_hint"),
+    pytest.param(b"sep=\n=1+1\n", "text/csv", OPAQUE_BIN, id="hint_without_a_character"),
+    # A3-7: a Parquet table is routed by its registered type, never through csv_neutral (which would refuse its NUL)
+    pytest.param(b"PAR1\x00\x15=1+1,@x\nPAR1", PARQUET, ("data.parquet", PARQUET), id="parquet")])
+async def test_a_table_without_a_formula_or_refused_by_csv_neutral_keeps_its_bytes_and_its_alias(data, registered, published, pg_conn,
+                                                                                                  pg_dsn, cas, store, tmp_path):
+    world = await seed(pg_conn, cas, store, tmp_path)
+    await deliver(world, names=(), extra=(("data", "dataset.tabular", data, registered),))
+    await publisher(world, pg_dsn).run_once()
+    name, media = published
+    assert step_files(world) == sorted(["figure.png", "report.md", name])
+    assert (run_dir(world) / "stats.analyse" / name).read_bytes() == data
+    assert manifest_files(world)[f"stats.analyse/{name}"]["alias"] == f"art://demo/{world.run}/stats.analyse/data"
+    assert manifest_files(world)[f"stats.analyse/{name}"]["sha256"] == sha(data)
+    doc = await document(pg_conn, "data")
+    assert (doc["file_name"], doc["media_type"]) == (name, media)
+    assert await rows(pg_conn, "SELECT 1 FROM core.artifacts WHERE alias LIKE '%%data_published'") == []
+    assert await events(pg_conn, "service.degraded") == []                        # only a CSV over the cap is named
+
+
+async def test_a_csv_of_exactly_the_cap_refused_for_a_nul_is_not_named_csv_too_large(pg_conn, pg_dsn, cas, store, tmp_path,
+                                                                                      monkeypatch):
+    # round 5 (A4-2): the name is for a CSV larger than the cap only; one of exactly the cap that csv_neutral refuses for
+    # another reason is opaque with no event, as every other refused CSV
+    data = b"a,b\x00\n=1+1\n"
+    monkeypatch.setattr(pub, "CSV_MAX_BYTES", len(data))
+    world = await seed(pg_conn, cas, store, tmp_path)
+    await deliver(world, names=(), extra=(("data", "dataset.tabular", data, "text/csv"),))
+    assert await publisher(world, pg_dsn).run_once() == 1
+    assert step_files(world) == ["data.bin", "figure.png", "report.md"]
+    assert (run_dir(world) / "stats.analyse" / "data.bin").read_bytes() == data
+    assert await events(pg_conn, "service.degraded") == []
+    assert "csv_too_large" not in (await tg(pg_conn, "tg.send"))[0]["payload"]["text"]
+
+
+async def test_a_csv_over_the_cap_is_published_opaque_and_named_csv_too_large(pg_conn, pg_dsn, cas, store, tmp_path, monkeypatch):
+    # round 4, ruling 1e: a CSV over media.CSV_MAX_BYTES (32 MiB; scaled down here) is not read for formulas but published opaque,
+    # named as figure_invalid is: a warn event and a card banner, never a manifest or report degradation
+    monkeypatch.setattr(pub, "CSV_MAX_BYTES", len(FORMULAS) - 1)
+    world = await seed(pg_conn, cas, store, tmp_path)
+    await deliver(world, names=(), extra=(("data", "dataset.tabular", FORMULAS, "text/csv"),))
+    assert await publisher(world, pg_dsn).run_once() == 1
+    assert step_files(world) == ["data.bin", "figure.png", "report.md"]
+    assert (run_dir(world) / "stats.analyse" / "data.bin").read_bytes() == FORMULAS
+    assert manifest_files(world)["stats.analyse/data.bin"] == {
+        "alias": f"art://demo/{world.run}/stats.analyse/data", "sha256": sha(FORMULAS),
+        "path": f"projects/demo/runs/{world.run}/stats.analyse/data.bin"}
+    manifest = json.loads((run_dir(world) / "manifest.json").read_bytes())
+    assert sorted(manifest) == ["degradations", "digest", "files", "revision", "run_id"] and "csv_too_large" not in json.dumps(manifest)
+    assert "csv_too_large" not in (run_dir(world) / "stats.analyse" / "report.md").read_text(encoding="utf-8")
+    reason = "csv_too_large:stats.analyse.data"
+    assert await rows(pg_conn, "SELECT level, data FROM core.events WHERE kind = 'service.degraded'") == [
+        {"level": "warn", "data": {"service": "publisher", "reason": reason}}]
+    assert f"⚠️ {reason}" in (await tg(pg_conn, "tg.send"))[0]["payload"]["text"].splitlines()
+    doc = await document(pg_conn, "data")
+    assert (doc["file_name"], doc["media_type"]) == OPAQUE_BIN
+    assert await rows(pg_conn, "SELECT 1 FROM core.artifacts WHERE alias LIKE '%%data_published'") == []

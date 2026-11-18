@@ -12,18 +12,43 @@ Contract:
   SAVEPOINT publish`, undoing every row, event and outbox insert of the pass, while the files already written stay
   (write-once). A `SyncedFolderError`, or the third consecutive failure, also appends `service.degraded {service: publisher,
   reason: publish_failing}` once and, with a `reply_to`, enqueues `result_t1_card` without files (dedupe `<run>:result:t1`).
-- Files go under `paths().published(project) / "runs" / run_id`: `<step_id>/<name><ext>` (extension from `media_type`),
-  `notebooks/<step_id>.ipynb`, `manifest.json`. Write-once (M4b-D11): the same bytes are a no-op, other bytes
+- Files go under `paths().published(project) / "runs" / run_id`: `<step_id>/<name><ext>` (the extension and the media type
+  from the deliverable's kind, `media.published_as`; only `dataset.tabular` reads the registered type, to tell CSV from Parquet:
+  M5a Revision 17), `notebooks/<step_id>.ipynb`, `manifest.json`. A `figure.png` whose bytes fail `media.png_ok` is neither
+  written nor sent: `service.degraded {service: publisher, reason: figure_invalid:<step>.<name>}` is appended and the card
+  names it.
+  Write-once (M4b-D11): the same bytes are a no-op, other bytes
   `PublishConflict` (the file is skipped; `service.degraded {service: publisher, reason: publish_conflict, path: <path>}` is
   appended and the manifest lists the paths under `conflicts`), and every write goes through a temporary file and `os.replace`
   in the same directory. A target inside a synced
   folder is refused.
 - A `report.md` deliverable is replaced by its traced form (`numbers.trace_numbers`, M4b-D25) with a limitations block at its
-  top, registered as `art://<p>/<run>/<step>/<name>_published`; the original stays as written. The card's text is the first
-  published report's traced body (a report skipped by `PublishConflict` is never quoted) without that block, cut by
-  `cards.cut_text`; under `local_only` there is no text and no `tg.document` (M4b-D28).
-- `degradations(...)` is pure and sorted (section 6.4). The publisher's own reasons (`publish_failing`, `publish_conflict`)
-  go to the card only, so a retry writes the same bytes.
+  top, registered as `art://<p>/<run>/<step>/<name>_published`; the original stays as written. The published text is
+  neutralised under every `data_policy` (the lead's security fix of 2026-11-17): each `<` followed by an ASCII letter, `/`, `!`
+  or `?` becomes `&lt;` and each `![` becomes `!&#91;` (an entity is never structure in CommonMark), so no raw HTML, comment,
+  image (inline or reference-style) or URI autolink survives, whatever backslashes precede it (an email autolink stays a mailto
+  link, and a link destination written in `<...>` breaks). Why: a Markdown viewer that renders raw HTML or images fetches their
+  remote URLs when the owner opens the file, which carries a cell's data out; and a relative figure path never resolves in a
+  file opened from Telegram anyway. Other links stay, and a report holding neither pattern keeps its bytes. It runs on the
+  traced text, as tracing can make an image itself (`!12(url)`). Under `cloud_ok` the card's text is the first published
+  report's traced body (a report skipped by `PublishConflict` is never quoted) without that block, cut by `cards.cut_text`, and
+  each written file goes as a `tg.document` (at most `t1.result_documents_max`).
+- A `dataset.tabular` published as `.csv` is written and sent as `media.csv_neutral` of its bytes, under every `data_policy`
+  (the lead's security fix of 2026-11-17: round 3's ruling 3, round 4's ruling 1): no spreadsheet runs a formula from it. When
+  that changes the bytes, they are registered `<name>_published` as a report's are, so the manifest, `artifact.published` and
+  the document's dedupe key carry the sha256 of the written bytes and the original keeps its own; a CSV with no formula keeps
+  its alias and bytes. One `csv_neutral` refuses (not strict UTF-8, a NUL, a `sep=` hint naming the apostrophe, `=` or nothing)
+  is published opaque (`.bin`, `application/octet-stream`) with its own bytes and alias. One larger than `media.CSV_MAX_BYTES`
+  (32 MiB) is not read for formulas but published opaque the same way and named as a figure is: `service.degraded {service:
+  publisher, reason: csv_too_large:<step>.<name>}` (warn) and a card banner.
+- Under `local_only` (M4b-D28) and `redacted` (round 4, ruling 2: `report.md`, `result.json` and `figure.png` are a cell's
+  output too, so they can hold rows) the card has no report text and no `tg.document` is enqueued. Every file is still written
+  and in the manifest; under `redacted` the card's `Files:` line counts every file in the manifest as kept on the PC (`kept`;
+  `manifest.json` itself is not counted, nor a file skipped by `PublishConflict`, which is not written). The policy is the
+  run's `core.runs.data_policy`: the project's, copied when the run is created, which no code changes afterwards and which
+  the engine, the filter and the compiled plan read too.
+- `degradations(...)` is pure and sorted (section 6.4). The publisher's own reasons (`publish_failing`, `publish_conflict`,
+  `figure_invalid`, `csv_too_large`) go to the card only, so a retry writes the same bytes.
 - Paths come from `config.paths()`; database rows store workspace-relative `/`-separated paths. No secret is read or logged.
 """
 from __future__ import annotations
@@ -44,6 +69,7 @@ from psycopg.types.json import Jsonb
 
 from ds_agents.artifacts import registry
 from ds_agents.artifacts.cas import BlobStore, SyncedFolderError, synced_folder
+from ds_agents.artifacts.media import CSV_MAX_BYTES, NOTEBOOK_MEDIA, OPAQUE, csv_neutral, png_ok, published_as
 from ds_agents.artifacts.notebook import CellRecord, build_notebook
 from ds_agents.artifacts.numbers import number_sources, trace_numbers
 from ds_agents.artifacts.store import ArtifactStore
@@ -58,7 +84,7 @@ from ds_agents.plan.canonical import jcs, step_seed
 from ds_agents.plan.ir import Json, MethodChoice, PlanRevision
 from ds_agents.plan.tables import DecisionTable, TableError, _get_path, evaluate_table, parse_cell
 
-__all__ = ["PublishConflict", "PublishError", "Publisher", "decisive_nulls", "degradations", "ext_of", "limitations_block",
+__all__ = ["PublishConflict", "PublishError", "Publisher", "decisive_nulls", "degradations", "limitations_block",
            "params_defaulted", "write_once"]
 
 log = logging.getLogger("ds_agents.publisher")
@@ -70,14 +96,11 @@ CONFLICT = "publish_conflict"
 NO_METHOD_USED = ""            # a result.json that has no `method_used` string (None means no result.json at all)
 NOT_AVAILABLE = "check not available until M5-2"
 NOTEBOOK_TOOLS = ("sandbox.exec", "profiler.profile")
-NOTEBOOK_MEDIA = "application/x-ipynb+json"
 MAX_ATTEMPTS_BEFORE_BANNER = 3
 _UNIT_LINE = re.compile(r"(?m)^[ \t]*Unit of analysis:")
 _HEADING = re.compile(r"(?m)^## Assumptions and limitations[ \t]*$")
 _ANY_H2 = re.compile(r"(?m)^## ")
-_EXT = {"text/markdown": ".md", "application/json": ".json", "image/png": ".png", "image/jpeg": ".jpg", "image/svg+xml": ".svg",
-        "text/csv": ".csv", "text/plain": ".txt", "text/html": ".html", "application/pdf": ".pdf",
-        NOTEBOOK_MEDIA: ".ipynb", "application/vnd.apache.parquet": ".parquet"}
+_TAG_OPEN = re.compile(r"<(?=[A-Za-z/!?])")              # a `<` that may open raw HTML, an autolink or a comment
 
 _CLAIM = ("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, run_id, payload) "
           "SELECT r.id || ':publish', 'publish', 'L1', 'orchestrator', r.id, '{}'::jsonb FROM core.runs r "
@@ -143,11 +166,6 @@ def write_once(path: Path, data: bytes) -> bool:
     finally:
         tmp.unlink(missing_ok=True)
     return True
-
-
-def ext_of(media_type: str) -> str:
-    """The file extension of a media type (`.bin` for one the table does not know)."""
-    return _EXT.get(media_type.split(";")[0].strip().lower(), ".bin")
 
 
 # --- degradations (section 6.4) ------------------------------------------------------------------------------------------------
@@ -270,6 +288,11 @@ def limitations_block(reasons: Sequence[str]) -> str:
         return ""
     lines = "\n".join(f"> - `{reason}`" for reason in reasons)
     return f"> **Limitations of this run** (added automatically; not part of the analyst's report)\n>\n{lines}\n\n"
+
+
+def _neutral(text: str) -> str:
+    """A report's published text: no raw HTML, comment, image or URI autolink survives (see the module docstring)."""
+    return _TAG_OPEN.sub("&lt;", text).replace("![", "!&#91;")
 
 
 # --- the publisher -------------------------------------------------------------------------------------------------------------
@@ -421,7 +444,13 @@ class Publisher:
             collected=[(kind, value) for kind, value, _ in collected.values()], params=plan.params,
             request_text=str(request.get("text", "")) if isinstance(request, dict) else "")
         picked = await self._choices(conn, plan, chosen, collected)
-        deliverables = await self._deliverables(conn, plan, chosen)
+        deliverables: list[_Deliverable] = []
+        invalid: list[str] = []
+        for d in await self._deliverables(conn, plan, chosen):
+            if d.kind == "figure.png" and not png_ok(d.data):           # neither written nor sent (M5a Revision 17)
+                invalid.append(f"figure_invalid:{d.step_id}.{d.name}")
+            else:
+                deliverables.append(d)
         traced: dict[str, tuple[str, int]] = {}
         for d in deliverables:
             if d.kind == "report.md":
@@ -438,9 +467,9 @@ class Publisher:
         reasons = degradations(events=events, choices=picked, tables=self._tables, reports=reports, profiled=profiled,
                                defaulted=defaulted, untraced=sum(n for _, n in traced.values()), unreadable=unreadable)
         block = limitations_block(reasons)
-        files = await self._files(conn, plan, chosen, deliverables, traced, block, cells, project, run_id)
+        files = await self._files(conn, plan, chosen, deliverables, traced, block, cells, project, run_id, invalid)
         return await self._write(conn, run_id, project, title, tier, policy, request, plan, plan_digest, reasons, files, traced,
-                                 settings)
+                                 settings, invalid)
 
     async def _chosen(self, conn: AsyncConnection, run_id: str) -> dict[str, _Attempt]:
         """The latest succeeded attempt of each step, with its outputs."""
@@ -531,21 +560,30 @@ class Publisher:
 
     async def _files(self, conn: AsyncConnection, plan: PlanRevision, chosen: Mapping[str, _Attempt],
                      deliverables: Sequence[_Deliverable], traced: Mapping[str, tuple[str, int]], block: str, cells: _Cells,
-                     project: str, run_id: str) -> list[_File]:
-        """Step 2 of section 6.2: the traced reports and the notebooks are put in the CAS and registered; every file to write."""
+                     project: str, run_id: str, invalid: list[str]) -> list[_File]:
+        """Step 2 of section 6.2: the traced reports, the neutralised CSVs and the notebooks are put in the CAS and registered;
+        every file to write. A CSV over `CSV_MAX_BYTES` adds its `csv_too_large` reason to `invalid`."""
         files: list[_File] = []
         for d in deliverables:
             original = await registry.resolve(conn, d.alias)
-            media_type = original.media_type
+            ext, media_type = published_as(d.kind, original.media_type)     # by kind; dataset.tabular reads it for CSV or Parquet
             alias, data, sha = d.alias, d.data, original.sha256
             if d.kind == "report.md":
-                data = (block + traced[d.alias][0]).encode("utf-8")
+                data = _neutral(block + traced[d.alias][0]).encode("utf-8")
+            elif media_type == "text/csv":
+                neutral = await asyncio.to_thread(csv_neutral, d.data, cap=CSV_MAX_BYTES)
+                if neutral is None:
+                    ext, media_type = OPAQUE
+                    if len(d.data) > CSV_MAX_BYTES:                # named, as figure_invalid is (round 4, ruling 1e)
+                        invalid.append(f"csv_too_large:{d.step_id}.{d.name}")
+                else:
+                    data = neutral
+            if d.kind == "report.md" or data != d.data:     # the published bytes get their own identity (section 6.2 step 2)
                 alias = f"{d.alias}_published"
-                row = await self._store.put(conn, data=data, alias=alias, kind="report.md", media_type=media_type,
+                row = await self._store.put(conn, data=data, alias=alias, kind=d.kind, media_type=media_type,
                                             revision=d.attempt.revision, attempt=d.attempt.attempt,
                                             meta={"published_from": d.alias}, lineage=original.lineage, actor=ACTOR)
                 sha = row.sha256
-            ext = ext_of(media_type)
             files.append(_File(alias, sha, f"{d.step_id}/{d.name}{ext}", data, media_type, f"{d.name}{ext}",
                                d.kind == "figure.png"))
         for step in plan.steps:
@@ -565,8 +603,9 @@ class Publisher:
 
     async def _write(self, conn: AsyncConnection, run_id: str, project: str, title: str, tier: str, policy: str, request: Any,
                      plan: PlanRevision, plan_digest: str, reasons: Sequence[str], files: Sequence[_File],
-                     traced: Mapping[str, tuple[str, int]], settings: Mapping[str, float]) -> int:
-        """Steps 3-4 of section 6.2: the files and the manifest, the rows and events, the card and the documents."""
+                     traced: Mapping[str, tuple[str, int]], settings: Mapping[str, float], invalid: Sequence[str]) -> int:
+        """Steps 3-4 of section 6.2: the files and the manifest, the rows and events, the card and the documents. `invalid` holds
+        the `figure_invalid` reasons of the figures left out and the `csv_too_large` reasons of the CSVs published opaque."""
         published = self._paths.published(project)
         run_dir = published / "runs" / run_id
         provider = synced_folder(run_dir)
@@ -590,6 +629,9 @@ class Publisher:
                                data={"alias": file.alias, "sha256": file.sha256, "published_path": relative},
                                summary=f"published {file.file_name}"[:140])
             written.append((file, relative))
+        for reason in invalid:
+            await append_event(conn, run_id, "service.degraded", actor=ACTOR, level="warn",
+                               data={"service": SERVICE, "reason": reason})
         manifest = {"run_id": run_id, "revision": plan.revision, "digest": plan_digest, "degradations": list(reasons),
                     "files": [{"alias": f.alias, "sha256": f.sha256, "path": rel}
                               for f, rel in sorted(written, key=lambda w: w[1])]}
@@ -604,15 +646,16 @@ class Publisher:
         reply = _reply_to(request)
         if reply is not None:
             folder = "\\".join(("workspace", *base.parts)) + "\\"
-            local_only = policy == "local_only"
+            sent = policy == "cloud_ok"          # local_only (M4b-D28) and redacted (round 4, ruling 2): no text and no file
             published_reports = {f"{alias}_published": t[0] for alias, t in traced.items()}
             body = next((published_reports[f.alias] for f, _ in written if f.alias in published_reports), None)
-            text = None if local_only or body is None else cut_text(body, int(settings["t1.result_text_chars"]))
-            card_reasons = tuple(sorted({*reasons, *([CONFLICT] if conflicts else [])}))
+            text = cut_text(body, int(settings["t1.result_text_chars"])) if sent and body is not None else None
+            card_reasons = tuple(sorted({*reasons, *invalid, *([CONFLICT] if conflicts else [])}))
             card = result_t1_card(reply.chat_id, RunView(run_id, title, tier, "completed"), text=text, folder=folder,
-                                  degradations=card_reasons, reply_to_message_id=reply.message_id)
+                                  degradations=card_reasons, reply_to_message_id=reply.message_id,
+                                  kept=len(written) if policy == "redacted" else 0)
             await enqueue_tg(conn, card, dedupe_key=f"{run_id}:result:t1", run_id=run_id)
-            if not local_only:
+            if sent:
                 for file, relative in written[: int(settings["t1.result_documents_max"])]:
                     doc = TgDocument(chat_id=reply.chat_id, published_path=relative, caption=file.file_name,
                                      file_name=file.file_name, media_type=file.media_type, as_photo=file.as_photo,

@@ -13,11 +13,11 @@ import pytest
 from psycopg_pool import AsyncConnectionPool
 
 from ds_agents.db.pool import connect
-from ds_agents.gateway.cards import card_sha
+from ds_agents.gateway.cards import RunView, card_sha, problem_card, result_t1_card, t1_accepted_card
 from ds_agents.gateway.config import GatewayConfigError
-from ds_agents.gateway.outbox_consumer import ChatGate, OutboxConsumer, edit_text, media_timeout_s, retry_delay_s
+from ds_agents.gateway.outbox_consumer import ChatGate, OutboxConsumer, edit_text, markup, media_timeout_s, retry_delay_s
 from ds_agents.outbox import enqueue_tg
-from ds_agents.payloads import Button, TgDocument, TgEdit, TgSend, TgTarget, Track
+from ds_agents.payloads import Button, TgDocument, TgEdit, TgSend, TgTarget, Track, short_ref
 from tests.gateway.fakebot import OWNER_ID, STRANGER_ID, FakeBotApi, _ok, make_bot
 
 RUN = "run_01JE0000000000000000000001"
@@ -334,6 +334,97 @@ async def test_the_consumer_wakes_on_wake_and_its_counters_feed_the_heartbeat(co
         assert consumer.counters["outbox_sent"] == 1
     finally:
         task.cancel()
+
+
+# --- the problem card's details under local_only and redacted (the lead's security fix of 2026-11-17, ruling 2) -----------------
+
+SENTINEL = "KeyError: 'ZQX-ERR-SENTINEL-4417' in column email"
+CONSOLE = "https://console.example.com"
+
+
+def policy_run(admin, n: int, policy: str) -> str:
+    run = f"run_01JE00000000000000000000{n:02d}"
+    admin.execute("INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, engines_profile) "
+                  "VALUES (%s, 'chat', 'T1', 'failed', 'Sales model', '{}', 'telegram', %s, 'free-proxy')", (run, policy))
+    return run
+
+
+def details_kept(run: str, policy: str) -> str:
+    return (f"❌ Sales model ({short_ref(run)}) failed.\n"
+            f"The details stay on the PC under {policy}: open the run in the console or the logs.")
+
+
+@pytest.mark.parametrize("policy", ["local_only", "redacted", "cloud_ok"])
+async def test_a_failed_runs_problem_card_carries_its_error_text_only_under_cloud_ok(consumer, enqueue, admin, api, policy):
+    run = policy_run(admin, 2, policy)
+    card = problem_card(OWNER_ID, RunView(run, "Sales model", "T1", "failed"), kind="failed", detail=SENTINEL,
+                        console_url=CONSOLE)
+    row = await enqueue(card, f"{run}:problem:9", run_id=run)
+    await consumer.run_once()
+    (params,) = api.calls_to("sendMessage")
+    shown = card.text if policy == "cloud_ok" else details_kept(run, policy)
+    assert params["text"] == shown and ("ZQX" in shown, "4417" in shown) == ((policy == "cloud_ok"),) * 2
+    assert params["reply_markup"] == markup(card.buttons).to_dict() and card.buttons      # the same buttons
+    ((_, message_id),) = api.messages
+    assert admin.execute("SELECT last_render_sha256 FROM core.tg_messages WHERE message_id = %s", (message_id,)).fetchone() == (
+        card_sha(shown, card.buttons),)                                          # the sha of the text actually sent
+    assert admin.execute("SELECT payload ->> 'text', dedupe_key FROM core.outbox WHERE id = %s", (row,)).fetchone() == (
+        card.text, f"{run}:problem:9")                                           # the stored row is as enqueued
+    admin.execute("UPDATE core.outbox SET status = 'in_flight', lease_until = now() + interval '2 minutes' WHERE id = %s", (row,))
+    assert await consumer.recover() == 1
+    await consumer.run_once()
+    assert api.texts(OWNER_ID) == [shown, shown]                                 # a replay of the row sends the same text
+
+
+async def test_a_paused_problem_card_is_sent_unchanged_under_redacted(consumer, enqueue, admin, api):
+    run = policy_run(admin, 3, "redacted")
+    card = problem_card(OWNER_ID, RunView(run, "Sales model", "T1", "paused_quota"), kind="paused_quota", detail=SENTINEL,
+                        console_url=None)
+    await enqueue(card, f"{run}:problem:4", run_id=run)
+    await consumer.run_once()
+    (params,) = api.calls_to("sendMessage")
+    assert params["text"] == card.text and "\n" not in card.text and params["reply_markup"] == markup(card.buttons).to_dict()
+
+
+MULTI_LINE = ("1 validation error for Row\nemail\n  Input should be a valid email [input_value='ZQX-ERR-SENTINEL-4417']\n"
+              "  For further information visit https://errors.pydantic.dev/2/v/value_error")
+
+
+@pytest.mark.parametrize("policy", ["local_only", "redacted", "cloud_ok"])
+async def test_a_problem_card_whose_detail_has_several_lines_keeps_every_line_of_it_on_the_pc(consumer, enqueue, admin, api,
+                                                                                               policy):
+    # round 4, B3-4 (a): the sentinel sits on a middle line, so keeping all but the last line would send it
+    run = policy_run(admin, 4, policy)
+    card = problem_card(OWNER_ID, RunView(run, "Sales model", "T1", "failed"), kind="failed", detail=MULTI_LINE, console_url=None)
+    await enqueue(card, f"{run}:problem:5", run_id=run)
+    await consumer.run_once()
+    assert api.texts(OWNER_ID) == [card.text if policy == "cloud_ok" else details_kept(run, policy)]
+
+
+@pytest.mark.parametrize("policy", ["local_only", "redacted"])
+async def test_other_tracked_cards_of_several_lines_are_sent_as_enqueued(consumer, enqueue, admin, api, policy):
+    # round 4, B3-4 (b) and A3-7: only a problem card is cut; a result or an accepted card of the same run is sent as it is
+    run = policy_run(admin, 5, policy)
+    result = result_t1_card(OWNER_ID, RunView(run, "Sales model", "T1", "completed"), text="Body.",
+                            folder="workspace\\projects\\chat\\runs\\r\\", degradations=("not_reviewed",))
+    accepted = t1_accepted_card(OWNER_ID, RunView(run, "Sales model", "T1", "running"), cookbook="stats.hypothesis_test",
+                                budget_usd=1.0, eta_p50_s=60.0, eta_p80_s=120.0)
+    await enqueue(result, f"{run}:result:t1", run_id=run)
+    await enqueue(accepted, f"{run}:notice:1", run_id=run)
+    await consumer.run_once()
+    assert "\n" in result.text and "\n" in accepted.text
+    assert api.texts(OWNER_ID) == [result.text, accepted.text]
+
+
+async def test_a_problem_card_whose_run_has_no_row_keeps_its_details_on_the_pc_and_logs_an_error(consumer, enqueue, admin, api,
+                                                                                                   caplog):
+    ghost = "run_01JE0000000000000000000098"                                     # no such run: treated as local_only
+    card = problem_card(OWNER_ID, RunView(ghost, "Sales model", "T1", "failed"), kind="failed", detail=SENTINEL, console_url=None)
+    row = await enqueue(card, f"{ghost}:problem:2")
+    with caplog.at_level(logging.ERROR, logger="ds_agents.gateway"):
+        await consumer.run_once()
+    assert api.texts(OWNER_ID) == [details_kept(ghost, "local_only")]
+    assert state(admin, row)[0] == "done" and any(ghost in r.getMessage() and "no row" in r.getMessage() for r in caplog.records)
 
 
 # --- tg.document (M4b §8; M4-9) -----------------------------------------------------------------------------------------------
