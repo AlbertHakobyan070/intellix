@@ -9,11 +9,15 @@ Contract:
   <step_id>`. A gate card, its settled and restored edits take it from the payload; a question card and its edits take the run,
   revision and step they are given and have none without a run.
 - Callback data follows M2a §9.5: `gate:<approve|reject|edit>:<26 of gate_id>-<sha8>`, `gate:choose:<26>-<sha8>-<i>`,
-  `q:opt:<26 of question_id>-<i>` and `q:default:<26 of batch_id>`; at most 53 bytes. `sha8` is the first 8 hex digits of the
-  gate's `payload_sha256`.
-- A button press reads the row (`dsa_gateway` has SELECT on `core.gates` and `core.questions`). A `sha8` that differs from the
-  row's answers "This card is out of date" and writes no command. Otherwise it inserts a `gate_decision` or `answer` command with
-  the row's FULL sha (the pump checks it again). `gate:edit` writes none: it asks for a reply.
+  `q:opt:<26 of question_id>-<i>` and `q:default:<26 of batch_id>`; at most 53 bytes. `sha8` is the keyed tag
+  `chat_tag(k_chat, payload_sha256)`: the first 8 hex digits of `HMAC_SHA256(k_chat, <the gate's payload_sha256 as ASCII>)`,
+  never a prefix of the plain digest (docs/contracts/M7.md §16 item 31). `k_chat` is `tag_key.derive(<DSA_TAG_KEY's 32
+  bytes>, tag_key.CHAT)`; `gate_card` and `gate_restored_edit` take it as the required keyword `chat_key` (the caller reads
+  the key, so the builders stay pure), and `chat_tag` refuses anything but 32 `bytes`, the key never in its message.
+- A button press reads the row (`dsa_gateway` has SELECT on `core.gates` and `core.questions`). A `sha8` that differs from
+  `chat_tag(derive(config.tag_key, CHAT), <the row's payload_sha256>)` answers "This card is out of date" and writes no
+  command. Otherwise it inserts a `gate_decision` or `answer` command with the row's FULL sha (the pump checks it again).
+  `gate:edit` writes none: it asks for a reply.
 - A reply to a tracked card of kind `gate` or `question` (`on_card_reply`) is parsed by `parse_assignments` (one `name=value` per
   line, the value JSON-decoded, else a string). A gate reply is an `edit` of the plan's parameters; a question reply is `values`.
 - `register()` adds the `gate` and `q` namespaces to `handlers.CALLBACKS`. The store behind `Deps.store` must offer `gate_row`,
@@ -21,6 +25,7 @@ Contract:
 """
 from __future__ import annotations
 
+import hmac
 import json
 import math
 import re
@@ -47,6 +52,7 @@ from ds_agents.payloads import (
     tg_cut,
 )
 from ds_agents.redact import scrub_text
+from ds_agents.tag_key import CHAT, derive
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -56,7 +62,7 @@ if TYPE_CHECKING:
     from ds_agents.gateway.handlers import Deps
     from ds_agents.plan.ir import Json
 
-__all__ = ["AssignmentSyntax", "GateCardRow", "QuestionCardRow", "TrackedCard", "gate_card", "gate_restored_edit",
+__all__ = ["AssignmentSyntax", "GateCardRow", "QuestionCardRow", "TrackedCard", "chat_tag", "gate_card", "gate_restored_edit",
            "gate_settled_edit", "item_name",
            "on_card_reply", "parse_assignments", "question_card", "question_hidden_edit", "question_settled_edit",
            "read_gate_row", "read_question_row", "read_tracked_card", "register", "run_header"]
@@ -165,14 +171,24 @@ def _default_line(payload: GatePayload, default_action: str, deadline_at: dateti
 
 
 CHOICE_REPLY = "Too many options for buttons: reply to this card with choice=<option id>."
+_CHAT_KEY_BYTES = 32
 
 
-def _gate_arg(gate_id: str, sha: str) -> str:
-    return f"{gate_id.removeprefix('gate_')}-{sha[:8]}"
+def chat_tag(chat_key: bytes, payload_sha256: str) -> str:
+    """The 8 hex digits a gate button carries (M7 §16 item 31): the first 8 of `HMAC_SHA256(chat_key, <the digest as ASCII>)`,
+    so no guess at a payload can be checked against a button. `chat_key` is k_chat, exactly 32 `bytes`, else `ValueError`
+    (its message never holds the key)."""
+    if type(chat_key) is not bytes or len(chat_key) != _CHAT_KEY_BYTES:
+        raise ValueError(f"chat_key must be exactly {_CHAT_KEY_BYTES} bytes (k_chat, derived from DSA_TAG_KEY)")
+    return hmac.new(chat_key, payload_sha256.encode("ascii"), "sha256").hexdigest()[:8]
 
 
-def _gate_buttons(gate_id: str, payload: GatePayload, sha: str, *, confirmable: bool = True) -> tuple[tuple[Button, ...], ...]:
-    arg = _gate_arg(gate_id, sha)
+def _gate_arg(gate_id: str, tag: str) -> str:
+    return f"{gate_id.removeprefix('gate_')}-{tag}"
+
+
+def _gate_buttons(gate_id: str, payload: GatePayload, tag: str, *, confirmable: bool = True) -> tuple[tuple[Button, ...], ...]:
+    arg = _gate_arg(gate_id, tag)
 
     def button(text: str, action: str, suffix: str = "") -> Button:
         return Button(text=text, callback_data=format_callback("gate", action, arg + suffix))
@@ -192,9 +208,11 @@ def _gate_buttons(gate_id: str, payload: GatePayload, sha: str, *, confirmable: 
     return ((approve, button("❌ Reject", "reject")),)
 
 
-def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: str, *, default_action: str,
+def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: str, *, chat_key: bytes, default_action: str,
               deadline_at: datetime | None, reply_to_message_id: int | None = None) -> TgSend:
-    """The card of an open gate: prompt, body, the timeout's consequence, and the buttons of its kind."""
+    """The card of an open gate: prompt, body, the timeout's consequence, and the buttons of its kind, each carrying
+    `chat_tag(chat_key, payload_sha256)` (M7 §16 item 31; `chat_key` is k_chat, required, no default)."""
+    tag = chat_tag(chat_key, payload_sha256)
     lines = [_header(payload), f"{_GLYPH[payload.kind]} {payload.title}", payload.prompt, *_body_lines(payload)]
     if payload.kind == "method_choice" and (len(payload.body.options) + 1) // 2 > _MAX_BUTTON_ROWS:
         lines.append(CHOICE_REPLY)                                  # no option buttons fit: the reply route is the way to choose
@@ -206,14 +224,16 @@ def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: 
     if payload.kind == "confirm_l4" and text != scrub_text(full, secrets={}):       # the list was cut: never offer Confirm (D17)
         notice = "The list of objects is too long for one card, so it cannot be confirmed here. Reject it, or ask for fewer."
         text, confirmable = _fit("\n".join([*lines[:2], notice, *lines[2:]])), False
-    return TgSend(chat_id=chat_id, text=text, buttons=_gate_buttons(gate_id, payload, payload_sha256, confirmable=confirmable),
+    return TgSend(chat_id=chat_id, text=text, buttons=_gate_buttons(gate_id, payload, tag, confirmable=confirmable),
                   track=track, reply_to_message_id=reply_to_message_id)
 
 
-def gate_restored_edit(gate_id: str, payload: GatePayload, payload_sha256: str, *, default_action: str,
+def gate_restored_edit(gate_id: str, payload: GatePayload, payload_sha256: str, *, chat_key: bytes, default_action: str,
                        deadline_at: datetime | None) -> TgEdit:
-    """The card of an open gate whose buttons come back (it was hidden, its key returned): the card as `gate_card` made it."""
-    card = gate_card(0, gate_id, payload, payload_sha256, default_action=default_action, deadline_at=deadline_at)
+    """The card of an open gate whose buttons come back (it was hidden, its key returned): the card as `gate_card` made it,
+    under the same required `chat_key`."""
+    card = gate_card(0, gate_id, payload, payload_sha256, chat_key=chat_key, default_action=default_action,
+                     deadline_at=deadline_at)
     return TgEdit(target=TgTarget(kind="gate", gate_id=gate_id), text=card.text, buttons=card.buttons)
 
 
@@ -423,7 +443,7 @@ async def _gate_button(deps: Deps, query: CallbackQuery, action: str, arg: str) 
     row = await deps.store.gate_row("gate_" + found.group(1))
     if row is None:
         return None
-    if row.payload_sha256[:8] != found.group(2):
+    if chat_tag(derive(deps.config.tag_key, CHAT), row.payload_sha256) != found.group(2):      # M7 §16 item 31: keyed tag
         return STALE
     if action == "edit":
         return EDIT_HELP

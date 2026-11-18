@@ -4,6 +4,7 @@ The polling loop and the startup retry run against fake PTB objects (no database
 One test drives ``serve()`` against the fake Bot API on the throwaway database."""
 import asyncio
 import logging
+import secrets
 import signal
 from types import SimpleNamespace
 
@@ -149,7 +150,8 @@ def serving(pg_dsn, monkeypatch):
 
 
 def cfg(tmp_path):
-    return GatewayConfig(bot_token=TOKEN, owner_id=OWNER_ID, console_url=None, inbox=tmp_path)
+    return GatewayConfig(bot_token=TOKEN, owner_id=OWNER_ID, console_url=None, inbox=tmp_path,
+                         tag_key=secrets.token_bytes(32))
 
 
 async def test_serve_starts_after_a_telegram_incident_at_startup(serving, tmp_path, waits, caplog):

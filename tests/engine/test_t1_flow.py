@@ -21,6 +21,7 @@ import copy
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import signal
 import time
@@ -236,7 +237,8 @@ class Stack:
 
     async def start(self, **kw) -> None:
         args = {"die": self.die, "pump_poll_s": 0.2, "interval_s": 0.3, "stop_grace_s": 5.0, "probes": quiet_probes, **kw}
-        self.task = asyncio.create_task(serve(OrchestratorConfig(self.dsn, self.home / "cas"), **args), name="serve")
+        config = OrchestratorConfig(self.dsn, self.home / "cas", tag_key=secrets.token_bytes(32))   # M7 §16 item 31
+        self.task = asyncio.create_task(serve(config, **args), name="serve")
         await self.until("SELECT 1 FROM core.heartbeats WHERE service = 'orchestrator'", (), bool, what="the first heartbeat")
 
     async def stop(self) -> None:
@@ -1046,8 +1048,9 @@ async def test_a_lost_database_in_the_publisher_loop_ends_the_process_with_exit_
 
     monkeypatch.setattr(Publisher, "serve", serve_)
     s = await stack("fix", start=False)
-    s.task = asyncio.create_task(serve(OrchestratorConfig(s.dsn, s.home / "cas"), die=s.die, pump_poll_s=0.2, interval_s=0.3,
-                                       stop_grace_s=5.0, probes=quiet_probes))
+    config = OrchestratorConfig(s.dsn, s.home / "cas", tag_key=secrets.token_bytes(32))          # M7 §16 item 31
+    s.task = asyncio.create_task(serve(config, die=s.die, pump_poll_s=0.2, interval_s=0.3, stop_grace_s=5.0,
+                                       probes=quiet_probes))
     with pytest.raises(orchestrator.OrchestratorExit) as err:
         await asyncio.wait_for(s.task, 30)
     assert err.value.code == orchestrator.EXIT_LEASE_LOST == 70

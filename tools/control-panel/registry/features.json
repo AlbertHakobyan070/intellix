@@ -14,13 +14,14 @@
   "docs/RECIPE_BOOK.md",
   "docs/CONSOLE_UX_BRIEF.md",
   "docs/debate/CONSENSUS.md",
-  "docs/notes/DECISIONS.md (L-01 to L-126)",
+  "docs/notes/DECISIONS.md (L-01 to L-129)",
   "docs/contracts/M4a.md",
   "docs/contracts/M4b.md",
   "docs/contracts/M5a.md",
-  "docs/contracts/M5b.md"
+  "docs/contracts/M5b.md",
+  "docs/contracts/M7.md"
  ],
- "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check, or built on a branch and not yet merged or deployed; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json). Version 2 of this file adds 'milestones': one entry per milestone with its state (signed_off, closed, live, building, contract or planned), the date it was read (as_of) and a short summary; the Roadmap shows them in each lane, under its bar. Milestone snapshot as of 2026-11-17: M0 and M1 are closed (no sign-off row); M2 and M3 are signed off (L-69, L-72). M4 (sandbox and the first data path) is live on the owner's stack since 2026-11-16 (L-113) but not signed off: the owner's A8 cells and Telegram rows B1, B3, B4 and B10 and the lead's rows B2 and B5 to B8 are open. A security fix to the publisher is in its round 4, not deployed. M5 (checks, critic, decision tables, T2) is in build on branch m5/r, not merged or deployed; its contract M5a is at Revision 17 there (c732ca8, L-123) and Revision 18 is being written (L-126). M7 (the Mini App console) has a contract in its close checks (Revision 9, L-125) and no code. M6, M8, M9, M10 and Beyond are planned. Docs: docs/IMPLEMENTATION_PLAN.md and docs/notes/DECISIONS.md hold the live status. The Overview milestone bars are computed from the statuses here.",
+ "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check, or built on a branch and not yet merged or deployed; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json). Version 2 of this file adds 'milestones': one entry per milestone with its state (signed_off, closed, live, building, contract or planned), the date it was read (as_of) and a short summary; the Roadmap shows them in each lane, under its bar. Milestone snapshot as of 2026-11-18: M0 and M1 are closed (no sign-off row); M2 and M3 are signed off (L-69, L-72). M4 (sandbox and the first data path) is live on the owner's stack since 2026-11-16 (L-113) but not signed off: the owner's A8 cells and Telegram rows B1, B3, B4 and B10 and the lead's rows B2 and B5 to B8 are open. A security fix to the publisher is in its round 5, not deployed. M5 (checks, critic, decision tables, T2) is in build on branch m5/r, not merged or deployed; its contract M5a is at Revision 18 there (06bca01), and M5-2 and B-89 are merged into it (L-129). M7 (the Mini App console) has a frozen contract (L-128) and its first package, W0g, is building. M6, M8, M9, M10 and Beyond are planned. Docs: docs/IMPLEMENTATION_PLAN.md and docs/notes/DECISIONS.md hold the live status. The Overview milestone bars are computed from the statuses here.",
  "milestones": [
   {
    "id": "M0",
@@ -49,26 +50,26 @@
   {
    "id": "M4",
    "state": "live",
-   "as_of": "2026-11-17",
-   "summary": "Live on the owner's stack since 2026-11-16 (L-113), not signed off. Open: the owner's Telegram rows B1, B3, B4 and B10 and four A8 cells (decision a8-owner-cells), then the lead's rows B2 and B5 to B8; the publisher security fix is in its round 4 and deploys only on the owner's go (the lead, 2026-11-17)."
+   "as_of": "2026-11-18",
+   "summary": "Live on the owner's stack since 2026-11-16 (L-113), not signed off. Open: the owner's Telegram rows B1, B3, B4 and B10 and four A8 cells (decision a8-owner-cells), then the lead's rows B2 and B5 to B8; the publisher security fix is in its round 5 and deploys only on the owner's go (the lead, 2026-11-17)."
   },
   {
    "id": "M5",
    "state": "building",
-   "as_of": "2026-11-17",
-   "summary": "Building on branch m5/r, not merged to milestone/M0 and not deployed: 7 of 18 packages are done there, M5-3 the latest (L-122), and CI is green. M5-2 is in its final review round (the lead, 2026-11-17); then M5-5 (design committed, L-123), M5-4 (design being written, L-126) and M5-6, then M5b (M5-7 to M5-12). Goal: Sunday 2026-11-22 (L-114); the week plan moves the last cookbooks, M5-8 and M5-9 to next week."
+   "as_of": "2026-11-18",
+   "summary": "Building on branch m5/r, not merged to milestone/M0 and not deployed: 9 of 18 packages are done there, M5-2 and B-89 the latest (L-129); the merged suite passes on the PC and CI runs on it. Next: M5-2's follow-up A (building), M5-5 (design committed, L-123), M5-4 (design committed as M5a Revision 18, 06bca01) and M5-6, then M5b (M5-7 to M5-12). Goal: Sunday 2026-11-22 (L-114); the week plan moves the last cookbooks, M5-8 and M5-9 to next week."
   },
   {
    "id": "M6",
    "state": "planned",
-   "as_of": "2026-11-17",
-   "summary": "Planned; there is no contract yet and no date. B-89, a security commit that must land before M6, is building on its own branch (L-117, L-122)."
+   "as_of": "2026-11-18",
+   "summary": "Planned; there is no contract yet and no date. B-89, the security commit that must land before M6, is merged into m5/r (L-129) and reaches milestone/M0 with M5."
   },
   {
    "id": "M7",
-   "state": "contract",
-   "as_of": "2026-11-17",
-   "summary": "No code yet. Revision 9 of the contract is the text to freeze and is in its close checks (L-125). After the freeze the console basics build (W0g, M7-1, M7-2a, M7-3, M7-4, M7-7); goal: on the phone by Sunday 2026-11-22 (L-114)."
+   "state": "building",
+   "as_of": "2026-11-18",
+   "summary": "Contract frozen on 2026-11-18 (Revision 11 with the lead's erratum, L-128). The console basics build on branch m7/base: W0g first (models, schemas, migration 0070, the data-policy functions; building), then M7-1 (sign-in), then M7-2a, M7-3, M7-4 and M7-7, then M7-5a and M7-5b's gate view; goal: on the phone by Sunday 2026-11-22 (L-114)."
   },
   {
    "id": "M8",

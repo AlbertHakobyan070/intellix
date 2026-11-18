@@ -67,7 +67,8 @@ async def test_a_locked_value_holding_an_environment_secret_reaches_the_payload_
     assert (body.locked, body.proposed, body.locked_withheld, body.proposed_withheld) == (
         f"rate from {MARKER}", "pooled", False, False)
     assert ctx.gate_sha(gid) == payload_sha256(request.payload)               # the digest is the scrubbed payload's
-    card = gate_card(1, gid, request.payload, ctx.gate_sha(gid), default_action="reject", deadline_at=None).text
+    card = gate_card(1, gid, request.payload, ctx.gate_sha(gid), chat_key=bytes(32),
+                     default_action="reject", deadline_at=None).text
     assert f'Locked: "rate from {MARKER}"' in card
     text = m5.answer(fake, 2)
     assert text == (f'<data source="tool:prereg.deviate" provenance="d1">rejected: keep the locked value "rate from {MARKER}"'
@@ -91,7 +92,8 @@ async def test_under_local_only_the_withheld_flags_are_as_before_and_the_locked_
               not shown_under_local_only("locked.mde_baseline_rate", locked, locked_ids=ids))   # on the raw values, as before
     assert (body.proposed_withheld, body.locked_withheld) == before == (True, True)
     assert body.locked == f"rate from {MARKER}" and body.reason == "reason withheld: data_policy local_only"
-    card = gate_card(1, gid, request.payload, ctx.gate_sha(gid), default_action="reject", deadline_at=None).text
+    card = gate_card(1, gid, request.payload, ctx.gate_sha(gid), chat_key=bytes(32),
+                     default_action="reject", deadline_at=None).text
     assert "locked withheld: data_policy local_only" in card and "proposed withheld: data_policy local_only" in card
     assert not leaked(request.payload.model_dump_json(), card, m5.answer(fake, 2))
 

@@ -298,7 +298,8 @@ async def test_the_gate_payload_is_fixed_platform_text_with_no_input_and_equal_o
     options = tuple(ChoiceOption(id=o, label=o, why_not="close call") for o in ("welch_t", "mann_whitney_u"))
     assert payload == GatePayload(kind="method_choice", title=f"Method choice: {SID}", prompt=PROMPT, run_id=RUN, revision=1,
                                   step_id=SID, body=ChoiceBody(options=options, default_option="welch_t"))
-    card = gate_card(1, GID, payload, payload_sha256(payload), default_action="choose_default", deadline_at=None).text
+    card = gate_card(1, GID, payload, payload_sha256(payload), chat_key=bytes(32),
+                     default_action="choose_default", deadline_at=None).text
     for text in (jcs(payload.model_dump(mode="json")).decode("utf-8"), card):
         assert "ZQX" not in text and "alice@" not in text
     again = await drive(rig, Fake(), ctx=ctx.redrive())                              # no GateDiverged, no second gate

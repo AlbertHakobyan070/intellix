@@ -512,7 +512,8 @@ async def test_a_local_only_check_gates_payload_and_card_hold_no_message(make):
     gid, request, result = await gated(make, "local_only", "fail", f"srm {SENTINEL}")
     assert result.status == "cancelled" and result.error.failure == "rejected"
     assert request.payload.body.findings == ("stat.srm (fail): message withheld: data_policy local_only",)
-    card = gate_card(1, gid, request.payload, payload_sha256(request.payload), default_action="reject", deadline_at=None)
+    card = gate_card(1, gid, request.payload, payload_sha256(request.payload), chat_key=bytes(32),
+                     default_action="reject", deadline_at=None)
     assert SENTINEL not in json.dumps(request.payload.model_dump(mode="json")) and SENTINEL not in card.text
 
 
@@ -693,7 +694,7 @@ async def test_a_proposed_whose_scrubbed_form_is_over_500_bytes_is_refused_bad_a
 
 
 def card_of(gid: str, payload: Any) -> str:
-    return gate_card(1, gid, payload, payload_sha256(payload), default_action="reject", deadline_at=None).text
+    return gate_card(1, gid, payload, payload_sha256(payload), chat_key=bytes(32), default_action="reject", deadline_at=None).text
 
 
 @pytest.mark.parametrize("policy", ["local_only", "cloud_ok"])

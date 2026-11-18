@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import zlib
@@ -253,7 +254,8 @@ def test_the_widget_knows_every_step_state_and_reads_only_the_states_keys():
                                            ("progress", frozenset({"progress"})), (" Progress ", frozenset({"progress"}))])
 def test_the_widgets_variable(raw, expected, tmp_path, monkeypatch):
     monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path))
-    env = {"DSA_TELEGRAM_BOT_TOKEN": "tok:en"} | ({} if raw is None else {"DSA_TELEGRAM_WIDGETS": raw})
+    env = {"DSA_TELEGRAM_BOT_TOKEN": "tok:en", "DSA_TAG_KEY": secrets.token_hex(32)} | (
+        {} if raw is None else {"DSA_TELEGRAM_WIDGETS": raw})
     assert GatewayConfig.from_env(env).widgets == expected
 
 

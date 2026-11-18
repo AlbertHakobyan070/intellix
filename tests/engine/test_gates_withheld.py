@@ -17,7 +17,7 @@ WITHHELD_L = "locked withheld: data_policy local_only"
 
 
 def card_text(payload: GatePayload) -> str:
-    card = gate_card(42, gate_id(RUN, "d"), payload, payload_sha256(payload), default_action="reject",
+    card = gate_card(42, gate_id(RUN, "d"), payload, payload_sha256(payload), chat_key=bytes(32), default_action="reject",
                      deadline_at=datetime(2026, 11, 8, 12, tzinfo=UTC))
     return card.text
 

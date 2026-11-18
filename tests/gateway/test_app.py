@@ -4,6 +4,7 @@
 pool's work) runs as the gateway role. A clean stop is a real SIGINT (``signal.raise_signal``) once the gateway has started."""
 import asyncio
 import logging
+import secrets
 import signal
 
 import psycopg
@@ -37,7 +38,8 @@ def api():
 
 
 def config(tmp_path, owner=OWNER_ID):
-    return GatewayConfig(bot_token=TOKEN, owner_id=owner, console_url=None, inbox=tmp_path)
+    return GatewayConfig(bot_token=TOKEN, owner_id=owner, console_url=None, inbox=tmp_path,
+                         tag_key=secrets.token_bytes(32))
 
 
 def test_the_gateway_http_client_has_the_media_write_timeout(monkeypatch):

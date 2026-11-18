@@ -4,10 +4,18 @@ The builders are pure, so their goldens (`contracts/golden/gate_card.v1.json`, `
 DSA_WRITE_SCHEMAS=1
 rewrites them from the builders; the cases were then read through by eye against §10.1 (the goldens are not independent of the
 code, which is the only difference from M2a's hand-written progress goldens). The callbacks and replies run on a real PTB
-`Application` over the fake Bot API with a fake store; the SQL reads run under `SET ROLE dsa_gateway`."""
+`Application` over the fake Bot API with a fake store; the SQL reads run under `SET ROLE dsa_gateway`.
+
+The buttons' keyed tag (docs/contracts/M7.md §16 item 31): the gate golden is written under one fixed test k_chat, `K_CHAT`,
+which it records as its top-level "k_chat" (R8-7); every other key here is random per test session and never written down."""
+import dataclasses
+import hashlib
+import hmac
+import inspect
 import json
 import os
 import re
+import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +25,7 @@ from psycopg_pool import AsyncConnectionPool
 from telegram import Update
 from telegram.ext import Application
 
+from ds_agents import tag_key
 from ds_agents.engine.gates import (
     ChoiceBody,
     ChoiceOption,
@@ -36,12 +45,13 @@ from ds_agents.engine.gates import (
 from ds_agents.engine.program import QuestionAnswer, QuestionItem
 from ds_agents.engine.state import gate_id, question_id
 from ds_agents.gateway import gate_cards, handlers
-from ds_agents.gateway.config import GatewayConfig
+from ds_agents.gateway.config import GatewayConfig, GatewayConfigError
 from ds_agents.gateway.gate_cards import (
     AssignmentSyntax,
     GateCardRow,
     QuestionCardRow,
     TrackedCard,
+    chat_tag,
     gate_card,
     gate_restored_edit,
     gate_settled_edit,
@@ -53,7 +63,7 @@ from ds_agents.gateway.gate_cards import (
 )
 from ds_agents.gateway.handlers import Deps, register
 from ds_agents.payloads import CALLBACK_DATA, TG_LIMIT, tg_len
-from tests.gateway.fakebot import OWNER_ID, FakeBotApi, callback_update, make_bot, message_update
+from tests.gateway.fakebot import OWNER_ID, TOKEN, FakeBotApi, callback_update, make_bot, message_update
 
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN_GATES = ROOT / "contracts" / "golden" / "gate_card.v1.json"
@@ -61,6 +71,8 @@ GOLDEN_QUESTIONS = ROOT / "contracts" / "golden" / "question_card.v1.json"
 RUN = "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD"
 CHAT = 4242
 DEADLINE = datetime(2026, 11, 8, 12, 0, tzinfo=UTC)
+K_CHAT = bytes(range(32))               # the gate golden's one fixed test k_chat, recorded as its "k_chat" (M7 §16.31, R8-7)
+TAG_KEY = secrets.token_bytes(32)       # the `bot` fixture's DSA_TAG_KEY bytes: random per session, never written down
 
 
 def _base(kind: str, body, *, step_id="stats.ab_test.fit", title="Fit the model") -> GatePayload:
@@ -107,7 +119,8 @@ def gate_case(kind: str) -> dict:
     payload, default = samples()[kind]
     sha = payload_sha256(payload)
     deadline = None if kind in ("plan", "phase", "report") else DEADLINE
-    card = gate_card(CHAT, _gid(kind), payload, sha, default_action=default, deadline_at=deadline, reply_to_message_id=7)
+    card = gate_card(CHAT, _gid(kind), payload, sha, chat_key=K_CHAT, default_action=default, deadline_at=deadline,
+                     reply_to_message_id=7)
     settled = gate_settled_edit(_gid(kind), payload, "approved", "owner:4242")
     return {"name": kind, "gate_id": _gid(kind), "payload": payload.model_dump(mode="json"), "payload_sha256": sha,
             "default_action": default, "deadline_at": None if deadline is None else deadline.isoformat(), "text": card.text,
@@ -142,14 +155,17 @@ def question_cases() -> list[dict]:
     return out
 
 
-def _write(path: Path, source: str, cases: list[dict]) -> None:
-    path.write_bytes((json.dumps({"source": source, "cases": cases}, indent=1, ensure_ascii=True) + "\n").encode("ascii"))
+def _write(path: Path, source: str, cases: list[dict], **top: str) -> None:
+    document = {"source": source, **top, "cases": cases}
+    path.write_bytes((json.dumps(document, indent=1, ensure_ascii=True) + "\n").encode("ascii"))
 
 
 GATE_SOURCE = ("docs/contracts/M3b.md section 10. One case per gate kind: the card of an open gate and the edit of a "
                "settled one. "
                "Written by DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1; a card's text "
-               "names the instant a default applies, because the builder has no clock.")
+               "names the instant a default applies, because the builder has no clock. Each button carries "
+               "chat_tag(k_chat, payload_sha256) under the fixed test k_chat recorded here (docs/contracts/M7.md section 16 "
+               "item 31).")
 QUESTION_SOURCE = ("docs/contracts/M3b.md section 10. An AskOwner batch (options, a default) and a parameter batch (options, a "
                    "free-text default, no default), each with the edit after its first question was defaulted. Written by "
                    "DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1.")
@@ -157,10 +173,10 @@ QUESTION_SOURCE = ("docs/contracts/M3b.md section 10. An AskOwner batch (options
 
 def test_the_goldens_are_the_builders_output():
     if os.environ.get("DSA_WRITE_SCHEMAS") == "1":
-        _write(GOLDEN_GATES, GATE_SOURCE, [gate_case(k) for k in samples()])
+        _write(GOLDEN_GATES, GATE_SOURCE, [gate_case(k) for k in samples()], k_chat=K_CHAT.hex())
         _write(GOLDEN_QUESTIONS, QUESTION_SOURCE, question_cases())
-    assert json.loads(GOLDEN_GATES.read_text(encoding="utf-8"))["cases"] == json.loads(
-        json.dumps([gate_case(k) for k in samples()]))
+    gates = json.loads(GOLDEN_GATES.read_text(encoding="utf-8"))
+    assert gates["k_chat"] == K_CHAT.hex() and gates["cases"] == json.loads(json.dumps([gate_case(k) for k in samples()]))
     assert json.loads(GOLDEN_QUESTIONS.read_text(encoding="utf-8"))["cases"] == json.loads(json.dumps(question_cases()))
 
 
@@ -173,24 +189,41 @@ def test_the_gate_golden_holds_one_case_per_kind():
 
 @pytest.mark.parametrize("kind", list(samples()))
 def test_a_gate_card_matches_its_golden_case(kind):
-    golden = next(c for c in json.loads(GOLDEN_GATES.read_text(encoding="utf-8"))["cases"] if c["name"] == kind)
+    document = json.loads(GOLDEN_GATES.read_text(encoding="utf-8"))
+    golden = next(c for c in document["cases"] if c["name"] == kind)
     payload = GatePayload.model_validate(golden["payload"])
     assert payload_sha256(payload) == golden["payload_sha256"]
     deadline = None if golden["deadline_at"] is None else datetime.fromisoformat(golden["deadline_at"])
-    card = gate_card(CHAT, golden["gate_id"], payload, golden["payload_sha256"], default_action=golden["default_action"],
-                     deadline_at=deadline, reply_to_message_id=7)
+    card = gate_card(CHAT, golden["gate_id"], payload, golden["payload_sha256"], chat_key=bytes.fromhex(document["k_chat"]),
+                     default_action=golden["default_action"], deadline_at=deadline, reply_to_message_id=7)
     assert card.text == golden["text"] and dump(card.buttons) == golden["buttons"]
     assert card.track.model_dump(mode="json", exclude_none=True) == golden["track"] and card.reply_to_message_id == 7
 
 
+def test_the_gate_golden_records_its_k_chat_and_no_button_holds_a_prefix_of_the_plain_digest():
+    """M7 §16.31 (C8-2, R8-7): every golden button carries chat_tag under the recorded k_chat where the plain prefix sat."""
+    document = json.loads(GOLDEN_GATES.read_text(encoding="utf-8"))
+    assert re.fullmatch(r"[0-9a-f]{64}", document["k_chat"]) and list(document) == ["source", "k_chat", "cases"]
+    k_chat = bytes.fromhex(document["k_chat"])
+    for case in document["cases"]:
+        sha = case["payload_sha256"]
+        data = [b["callback_data"] for row in case["buttons"] for b in row]
+        assert data
+        for one in data:
+            found = re.fullmatch(r"gate:[a-z]+:([0-9A-Z]{26})-([0-9a-f]{8})(-[0-9]{1,3})?", one)
+            assert found and found.group(2) == chat_tag(k_chat, sha) and sha[:8] not in one
+
+
 def test_a_gate_card_is_tracked_by_gate_run_step_and_revision():
     payload, default = samples()["approve_l2"]
-    card = gate_card(CHAT, _gid("approve_l2"), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+    card = gate_card(CHAT, _gid("approve_l2"), payload, payload_sha256(payload), chat_key=K_CHAT,
+                     default_action=default, deadline_at=DEADLINE)
     track = card.track
     assert (track.kind, track.run_id, track.gate_id, track.step_id, track.revision) == (
         "gate", RUN, _gid("approve_l2"), "stats.ab_test.fit", 2)
     plan, _ = samples()["plan"]
-    plan_card = gate_card(CHAT, _gid("plan"), plan, payload_sha256(plan), default_action="reject", deadline_at=None)
+    plan_card = gate_card(CHAT, _gid("plan"), plan, payload_sha256(plan), chat_key=K_CHAT,
+                          default_action="reject", deadline_at=None)
     assert plan_card.track.step_id is None
 
 
@@ -198,7 +231,8 @@ def test_every_button_fits_the_callback_grammar_and_53_bytes():
     seen = []
     for kind, (payload, default) in samples().items():
         sha = payload_sha256(payload)
-        for row in gate_card(CHAT, _gid(kind), payload, sha, default_action=default, deadline_at=DEADLINE).buttons:
+        for row in gate_card(CHAT, _gid(kind), payload, sha, chat_key=K_CHAT,
+                             default_action=default, deadline_at=DEADLINE).buttons:
             seen += [b.callback_data for b in row]
     for items in question_items().values():
         for row in question_card(CHAT, "b_" + items[0].question_id[2:], items, deadline_at=DEADLINE).buttons:
@@ -209,7 +243,8 @@ def test_every_button_fits_the_callback_grammar_and_53_bytes():
 def test_the_buttons_of_each_kind():
     def actions(kind):
         payload, default = samples()[kind]
-        card = gate_card(CHAT, _gid(kind), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+        card = gate_card(CHAT, _gid(kind), payload, payload_sha256(payload), chat_key=K_CHAT,
+                         default_action=default, deadline_at=DEADLINE)
         return [b.callback_data.split(":")[1] for row in card.buttons for b in row]
 
     assert actions("plan") == ["approve", "edit", "reject"]                  # only a plan can be edited
@@ -218,10 +253,50 @@ def test_the_buttons_of_each_kind():
         assert actions(kind) == ["approve", "reject"]
     plan, _ = samples()["method_choice"]
     sha = payload_sha256(plan)
-    card = gate_card(CHAT, _gid("method_choice"), plan, sha, default_action="choose_default", deadline_at=DEADLINE)
-    arg = _gid("method_choice").removeprefix("gate_") + "-" + sha[:8]
+    card = gate_card(CHAT, _gid("method_choice"), plan, sha, chat_key=K_CHAT,
+                     default_action="choose_default", deadline_at=DEADLINE)
+    arg = _gid("method_choice").removeprefix("gate_") + "-" + chat_tag(K_CHAT, sha)       # the keyed tag (M7 §16.31)
     assert [b.callback_data for row in card.buttons for b in row] == [f"gate:choose:{arg}-0", f"gate:choose:{arg}-1",
                                                                      f"gate:reject:{arg}"]
+
+
+# --- the keyed tag (docs/contracts/M7.md §16 item 31) -------------------------------------------------------------------------
+
+
+def test_chat_tag_is_the_frozen_hmac_prefix():
+    """C11-4: the formula is pinned by `hmac` here, not by `chat_tag` or a golden it wrote."""
+    k, sha = secrets.token_bytes(32), hashlib.sha256(secrets.token_bytes(16)).hexdigest()
+    assert chat_tag(k, sha) == hmac.new(k, sha.encode("ascii"), "sha256").hexdigest()[:8]
+    assert re.fullmatch(r"[0-9a-f]{8}", chat_tag(k, sha)) and chat_tag(k, sha) != sha[:8]
+
+
+@pytest.mark.parametrize("kind", ["empty", "31", "33", "str", "bytearray"])
+def test_chat_tag_refuses_a_key_that_is_not_32_bytes_and_never_names_it(kind):
+    raw = secrets.token_bytes(33)
+    key = {"empty": b"", "31": raw[:31], "33": raw, "str": raw[:16].hex(), "bytearray": bytearray(raw[:32])}[kind]
+    with pytest.raises(ValueError) as refused:
+        chat_tag(key, "a" * 64)
+    shown = str(refused.value)
+    assert raw.hex()[:8] not in shown and "\\x" not in shown and "b'" not in shown and 'b"' not in shown
+
+
+def test_the_builders_take_chat_key_as_a_required_keyword_with_no_default():
+    payload, default = samples()["approve_l2"]
+    for builder in (gate_card, gate_restored_edit):
+        param = inspect.signature(builder).parameters["chat_key"]
+        assert param.kind is inspect.Parameter.KEYWORD_ONLY and param.default is inspect.Parameter.empty
+    with pytest.raises(TypeError):
+        gate_card(CHAT, _gid("approve_l2"), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+    with pytest.raises(TypeError):
+        gate_restored_edit(_gid("approve_l2"), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+
+
+def test_a_restored_card_carries_the_same_keyed_buttons_as_the_card():
+    payload, default = samples()["plan"]
+    sha = payload_sha256(payload)
+    card = gate_card(CHAT, _gid("plan"), payload, sha, chat_key=K_CHAT, default_action=default, deadline_at=None)
+    restored = gate_restored_edit(_gid("plan"), payload, sha, chat_key=K_CHAT, default_action=default, deadline_at=None)
+    assert restored.buttons == card.buttons and all(chat_tag(K_CHAT, sha) in b.callback_data for row in card.buttons for b in row)
 
 
 def test_a_card_states_the_consequence_of_a_timeout():
@@ -235,7 +310,7 @@ def test_a_card_states_the_consequence_of_a_timeout():
 def test_the_report_card_has_no_countdown_and_no_default_line():
     payload, _ = samples()["report"]
     for deadline in (None, DEADLINE):                  # even if a deadline were passed, L-36
-        text = gate_card(CHAT, _gid("report"), payload, payload_sha256(payload), default_action="approve",
+        text = gate_card(CHAT, _gid("report"), payload, payload_sha256(payload), chat_key=K_CHAT, default_action="approve",
                          deadline_at=deadline).text
         assert "Default" not in text and "default" not in text and "UTC" not in text and "deadline" not in text
         assert "Arm B wins by 3.1 points" in text
@@ -243,7 +318,7 @@ def test_the_report_card_has_no_countdown_and_no_default_line():
 
 def test_the_l4_card_lists_every_object_verbatim_and_has_no_default_beyond_reject():
     payload, _ = samples()["confirm_l4"]
-    text = gate_card(CHAT, _gid("confirm_l4"), payload, payload_sha256(payload), default_action="reject",
+    text = gate_card(CHAT, _gid("confirm_l4"), payload, payload_sha256(payload), chat_key=K_CHAT, default_action="reject",
                      deadline_at=DEADLINE).text
     assert "DROP TABLE warehouse.sales_2025" in text and "TRUNCATE staging.events" in text
     assert "Reject if unanswered." in text and "Default at" not in text and "approve" not in text.lower().replace("approved", "")
@@ -252,7 +327,7 @@ def test_the_l4_card_lists_every_object_verbatim_and_has_no_default_beyond_rejec
 def test_a_card_scrubs_secrets_and_stays_within_telegrams_limit():
     payload, default = samples()["approve_l2"]
     leaky = payload.model_copy(update={"prompt": "use key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 " + "x" * 6000})
-    card = gate_card(CHAT, _gid("approve_l2"), leaky, "a" * 64, default_action=default, deadline_at=DEADLINE)
+    card = gate_card(CHAT, _gid("approve_l2"), leaky, "a" * 64, chat_key=K_CHAT, default_action=default, deadline_at=DEADLINE)
     assert "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" not in card.text
     assert tg_len(card.text) <= TG_LIMIT and card.text.endswith("(cut)")
 
@@ -264,7 +339,7 @@ def test_a_deviation_card_prints_a_sides_marker_as_it_is_and_still_scrubs_a_secr
     body = DeviationBody(locked={"note": "rate from [redacted:DSA_TEST_TOKEN]"}, proposed={"note": f"use {key}"}, reason="r",
                          field="locked.note")
     payload = _base("deviation", body)
-    text = gate_card(CHAT, _gid("deviation"), payload, payload_sha256(payload), default_action="reject",
+    text = gate_card(CHAT, _gid("deviation"), payload, payload_sha256(payload), chat_key=K_CHAT, default_action="reject",
                      deadline_at=DEADLINE).text
     assert 'Locked: {"note": "rate from [redacted:DSA_TEST_TOKEN]"}' in text
     assert key not in text and 'Proposed: {"note": "use [redacted:sk]"}' in text
@@ -316,7 +391,8 @@ def test_a_method_choice_with_too_many_options_still_has_a_card_with_reject():
     payload, _ = samples()["method_choice"]
     body = payload.body.model_copy(update={"options": tuple(ChoiceOption(id=f"m{i}", label=f"Method {i}") for i in range(40))})
     big = payload.model_copy(update={"body": body})
-    card = gate_card(CHAT, _gid("method_choice"), big, payload_sha256(big), default_action="choose_default", deadline_at=DEADLINE)
+    card = gate_card(CHAT, _gid("method_choice"), big, payload_sha256(big), chat_key=K_CHAT,
+                     default_action="choose_default", deadline_at=DEADLINE)
     assert _actions(card.buttons) == ["reject"] and "Method 39" in card.text
 
 
@@ -324,7 +400,8 @@ def test_l4_card_lists_every_object_or_offers_no_confirm():
     payload, _ = samples()["confirm_l4"]
     objects = tuple(f"DROP TABLE warehouse.table_number_{n:04d}_with_a_long_name_x" for n in range(200))
     big = payload.model_copy(update={"body": payload.body.model_copy(update={"objects": objects})})
-    card = gate_card(CHAT, _gid("confirm_l4"), big, payload_sha256(big), default_action="reject", deadline_at=DEADLINE)
+    card = gate_card(CHAT, _gid("confirm_l4"), big, payload_sha256(big), chat_key=K_CHAT,
+                     default_action="reject", deadline_at=DEADLINE)
     assert tg_len(card.text) <= TG_LIMIT and not all(o in card.text for o in objects)      # 200 objects do not fit
     assert _actions(card.buttons) == ["reject"] and "too long" in card.text
 
@@ -413,25 +490,38 @@ class FakeStore:
 
 
 @pytest.fixture
-async def bot(tmp_path, monkeypatch):
+async def start_bot(monkeypatch):
+    """Start a gateway `Application` over the fake Bot API with a fake store, under the `GatewayConfig` it is given."""
     monkeypatch.setattr(handlers, "CALLBACKS", dict(handlers.CALLBACKS))
-    api, store = FakeBotApi(), FakeStore()
-    deps = Deps(config=GatewayConfig(bot_token=api.token, owner_id=OWNER_ID, console_url=None, inbox=tmp_path / "inbox"),
-                store=store, status=lambda: None)
-    app = Application.builder().bot(make_bot(api)).updater(None).build()
-    register(app, deps)
-    gate_cards.register()
-    await app.initialize()
-    api.calls.clear()
+    started = []
 
-    class Bot:
-        async def feed(self, update):
-            await app.process_update(Update.de_json(update, app.bot))
+    async def start(config: GatewayConfig):
+        api, store = FakeBotApi(), FakeStore()
+        deps = Deps(config=config, store=store, status=lambda: None)
+        app = Application.builder().bot(make_bot(api)).updater(None).build()
+        register(app, deps)
+        gate_cards.register()
+        await app.initialize()
+        api.calls.clear()
+        started.append(app)
 
-    out = Bot()
-    out.api, out.store, out.deps = api, store, deps
-    yield out
-    await app.shutdown()
+        class Bot:
+            async def feed(self, update):
+                await app.process_update(Update.de_json(update, app.bot))
+
+        out = Bot()
+        out.api, out.store, out.deps = api, store, deps
+        return out
+
+    yield start
+    for app in started:
+        await app.shutdown()
+
+
+@pytest.fixture
+async def bot(tmp_path, start_bot):
+    return await start_bot(GatewayConfig(bot_token=TOKEN, owner_id=OWNER_ID, console_url=None, inbox=tmp_path / "inbox",
+                                         tag_key=TAG_KEY))
 
 
 def seed_gate(store, kind="approve_l2") -> tuple[str, str, GatePayload]:
@@ -441,8 +531,9 @@ def seed_gate(store, kind="approve_l2") -> tuple[str, str, GatePayload]:
     return gid, sha, payload
 
 
-def arg_of(gid, sha):
-    return gid.removeprefix("gate_") + "-" + sha[:8]
+def arg_of(gid, sha, key=TAG_KEY):
+    """A button's argument as the orchestrator builds it for a gateway holding `key` (k_chat = derive(key, CHAT))."""
+    return gid.removeprefix("gate_") + "-" + chat_tag(tag_key.derive(key, tag_key.CHAT), sha)
 
 
 def answer_text(bot) -> str:
@@ -475,11 +566,97 @@ async def test_a_redelivered_press_writes_one_command(bot):
     assert len(bot.store.rows) == 1
 
 
-async def test_a_stale_sha8_writes_no_command_and_says_so(bot):
+async def test_a_stale_tag_writes_no_command_and_says_so(bot):
     gid, sha, _ = seed_gate(bot.store)
-    stale = gid.removeprefix("gate_") + "-" + ("0" if sha[0] != "0" else "1") + sha[1:8]
+    tag = arg_of(gid, sha)[-8:]
+    stale = gid.removeprefix("gate_") + "-" + ("0" if tag[0] != "0" else "1") + tag[1:]
     await bot.feed(callback_update(f"gate:approve:{stale}"))
     assert bot.store.rows == [] and answer_text(bot) == "This card is out of date"
+
+
+async def test_a_button_built_under_another_key_is_out_of_date_and_never_holds_the_plain_prefix(bot):
+    """M7 §16.31 (C8-2): a card built under a second random key, under the raw DSA_TAG_KEY bytes, or under the right key with
+    another label fails the gateway's check: "This card is out of date", no command; no callback data holds the plain prefix."""
+    gid, sha, payload = seed_gate(bot.store)
+    for chat_key in (tag_key.derive(secrets.token_bytes(32), tag_key.CHAT), TAG_KEY, tag_key.derive(TAG_KEY, tag_key.GATE)):
+        card = gate_card(CHAT, gid, payload, sha, chat_key=chat_key, default_action="reject", deadline_at=DEADLINE)
+        for data in [b.callback_data for row in card.buttons for b in row]:
+            assert sha[:8] not in data
+            await bot.feed(callback_update(data))
+            assert answer_text(bot) == "This card is out of date"
+    plain = f"gate:approve:{gid.removeprefix('gate_')}-{sha[:8]}"                   # a card sent before the keyed tag
+    await bot.feed(callback_update(plain))
+    assert answer_text(bot) == "This card is out of date" and bot.store.rows == []
+
+
+@pytest.mark.parametrize("same_key", [True, False], ids=["the_key", "a_second_key"])
+async def test_a_press_is_checked_under_the_key_the_gateway_reads_from_its_environment(start_bot, tmp_path, monkeypatch,
+                                                                                         same_key):
+    """C10-4: a button built with chat_key=derive(key, CHAT) is accepted by a gateway whose config is `from_env` of a mapping
+    holding `key` (one gate_decision with the row's full digest); under a second random key it is out of date and writes none."""
+    monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path))
+    key = secrets.token_bytes(32)
+    held = key if same_key else secrets.token_bytes(32)
+    config = GatewayConfig.from_env({"DSA_TELEGRAM_BOT_TOKEN": TOKEN, "DSA_TELEGRAM_ALLOWED_USER_ID": str(OWNER_ID),
+                                     "DSA_TAG_KEY": held.hex()})
+    started = await start_bot(config)
+    gid, sha, payload = seed_gate(started.store)
+    card = gate_card(CHAT, gid, payload, sha, chat_key=tag_key.derive(key, tag_key.CHAT), default_action="reject",
+                     deadline_at=DEADLINE)
+    approve = card.buttons[0][0].callback_data
+    assert approve.startswith("gate:approve:") and sha[:8] not in approve
+    await started.feed(callback_update(approve, query_id="k1", message_id=56))
+    if same_key:
+        (row,) = started.store.rows
+        assert (row["kind"], row["payload"]["action"], row["payload"]["payload_sha256"]) == ("gate_decision", "approve", sha)
+        assert answer_text(started) == "Approve requested"
+    else:
+        assert started.store.rows == [] and answer_text(started) == "This card is out of date"
+
+
+def test_the_gateway_config_holds_its_key_out_of_its_repr(tmp_path, monkeypatch):
+    """C10-5: `tag_key` is a required field before the defaulted ones, and `repr` shows no key, as hex or as a bytes repr."""
+    monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path))
+    key = secrets.token_bytes(32)
+    config = GatewayConfig.from_env({"DSA_TELEGRAM_BOT_TOKEN": "tok:en", "DSA_TAG_KEY": key.hex()})
+    assert config.tag_key == key
+    shown = repr(config)
+    for secret in (key, tag_key.derive(key, tag_key.CHAT)):
+        assert secret.hex() not in shown and secret.hex().upper() not in shown and repr(secret) not in shown
+    assert "tag_key" not in shown and "\\x" not in shown
+    names = [f.name for f in dataclasses.fields(GatewayConfig)]
+    assert names.index("inbox") < names.index("tag_key") < names.index("inbox_max_bytes")
+    with pytest.raises(TypeError):
+        GatewayConfig(bot_token="tok:en", owner_id=None, console_url=None, inbox=tmp_path)    # no key, no default
+
+
+_BAD_KEYS = ["unset", "empty", "uppercase", "63", "65", "padded", "line_end"]
+
+
+@pytest.mark.parametrize("kind", _BAD_KEYS)
+def test_the_gateway_refuses_a_missing_or_malformed_tag_key_by_name_never_by_value(kind, tmp_path, monkeypatch):
+    monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path))
+    good = secrets.token_hex(32)
+    value = {"unset": None, "empty": "", "uppercase": good.upper(), "63": good[:63], "65": good + "0", "padded": f" {good}",
+             "line_end": good + "\n"}[kind]
+    env = {"DSA_TELEGRAM_BOT_TOKEN": "tok:en"} | ({} if value is None else {"DSA_TAG_KEY": value})
+    with pytest.raises(GatewayConfigError) as refused:
+        GatewayConfig.from_env(env)
+    shown = str(refused.value)
+    assert "DSA_TAG_KEY" in shown
+    assert not any(good[i:i + 8] in shown.lower() for i in range(len(good) - 7))      # no 8 characters of the value
+
+
+@pytest.mark.parametrize("env,older", [({}, "DSA_TELEGRAM_BOT_TOKEN"),
+                                       ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_TELEGRAM_WIDGETS": "all"}, "DSA_TELEGRAM_WIDGETS"),
+                                       ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_MAX_BYTES": "0"}, "DSA_INBOX_MAX_BYTES"),
+                                       ({"DSA_TELEGRAM_BOT_TOKEN": "t", "DSA_INBOX_SETTLE_S": "x"}, "DSA_INBOX_SETTLE_S")])
+def test_the_gateway_reads_dsa_tag_key_last(env, older, tmp_path, monkeypatch):
+    """R11-2: a mapping that fails an older check and lacks the key is refused by the older name."""
+    monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path))
+    with pytest.raises(GatewayConfigError) as refused:
+        GatewayConfig.from_env(env)
+    assert older in str(refused.value) and "DSA_TAG_KEY" not in str(refused.value)
 
 
 @pytest.mark.parametrize("arg", ["x", "01JC-12345678", "A" * 26 + "-nothex00", "A" * 26])
@@ -637,7 +814,8 @@ def _big_choice():
 
 def test_a_method_choice_card_without_option_buttons_names_the_choice_reply():
     big = _big_choice()
-    card = gate_card(CHAT, _gid("method_choice"), big, payload_sha256(big), default_action="choose_default", deadline_at=DEADLINE)
+    card = gate_card(CHAT, _gid("method_choice"), big, payload_sha256(big), chat_key=K_CHAT,
+                     default_action="choose_default", deadline_at=DEADLINE)
     assert "choice=<option id>" in card.text
 
 
@@ -670,11 +848,13 @@ def test_every_gate_card_kind_opens_with_the_run_header(kind):
     payload, default = samples()[kind]
     want = run_header(RUN, payload.revision, payload.step_id)
     assert want.startswith("#Y3A1BD · rev 2")
-    card = gate_card(CHAT, _gid(kind), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+    card = gate_card(CHAT, _gid(kind), payload, payload_sha256(payload), chat_key=K_CHAT,
+                     default_action=default, deadline_at=DEADLINE)
     assert card.text.splitlines()[0] == want
     settled = gate_settled_edit(_gid(kind), payload, "approved", "owner:4242")
     assert settled.text.splitlines()[0] == want
-    restored = gate_restored_edit(_gid(kind), payload, payload_sha256(payload), default_action=default, deadline_at=DEADLINE)
+    restored = gate_restored_edit(_gid(kind), payload, payload_sha256(payload), chat_key=K_CHAT,
+                                  default_action=default, deadline_at=DEADLINE)
     assert restored.text.splitlines()[0] == want and restored.text == card.text
 
 
@@ -683,9 +863,10 @@ def test_two_runs_with_the_same_goal_get_different_headers_on_their_cards():
     payload, default = samples()["plan"]
     other_run = "run_01JCX8Z4M6Q9R2T5V7W0Y3A2QK"
     other = payload.model_copy(update={"run_id": other_run})
-    first = gate_card(CHAT, _gid("plan"), payload, payload_sha256(payload), default_action=default, deadline_at=None)
-    second = gate_card(CHAT, gate_id(other_run, "card:plan"), other, payload_sha256(other), default_action=default,
-                       deadline_at=None)
+    first = gate_card(CHAT, _gid("plan"), payload, payload_sha256(payload), chat_key=K_CHAT,
+                      default_action=default, deadline_at=None)
+    second = gate_card(CHAT, gate_id(other_run, "card:plan"), other, payload_sha256(other), chat_key=K_CHAT,
+                       default_action=default, deadline_at=None)
     assert first.text.splitlines()[0] == "#Y3A1BD · rev 2" and second.text.splitlines()[0] == "#Y3A2QK · rev 2"
     assert first.text.splitlines()[1:] == second.text.splitlines()[1:]
 
@@ -703,5 +884,5 @@ def test_a_question_card_with_a_run_opens_with_the_header_and_one_without_has_no
 def test_a_header_is_never_cut_off_by_a_long_card():
     payload, default = samples()["approve_l2"]
     long = payload.model_copy(update={"prompt": "x" * 6000})
-    card = gate_card(CHAT, _gid("approve_l2"), long, "a" * 64, default_action=default, deadline_at=DEADLINE)
+    card = gate_card(CHAT, _gid("approve_l2"), long, "a" * 64, chat_key=K_CHAT, default_action=default, deadline_at=DEADLINE)
     assert card.text.splitlines()[0] == "#Y3A1BD · rev 2 · stats.ab_test.fit" and tg_len(card.text) <= TG_LIMIT
