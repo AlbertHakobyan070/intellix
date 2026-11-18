@@ -6,7 +6,11 @@ file holds the rules one at a time."""
 from __future__ import annotations
 
 import hashlib
+import inspect
 import math
+import re
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -18,12 +22,16 @@ from ds_agents.checks import claims as claims_module
 from ds_agents.checks.claims import (
     GROUNDING_LOCATOR_MAX,
     REPORT_PARSER,
+    SENTENCE_BLANK,
+    SENTENCE_ITEM,
+    SENTENCE_STOP,
     SourceValues,
     citations_resolve,
     match_numbers,
     report_parser,
     source_values,
     strip_urls,
+    strip_urls_with_lines,
 )
 from ds_agents.checks.models import ResolvedSource, StepClaim
 from ds_agents.engine.runtime import _Attempt
@@ -32,6 +40,9 @@ from ds_agents.plan.ir import Claim
 
 FIG = "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
 EMPTY = SourceValues((), (), None)
+MARK = "(url removed)"                                   # ruling 16's marker line
+BARE = re.compile(r"(?i)(?:\b[a-z][a-z0-9+.\-]{0,31}:)?//[^\s<>\"'`()\[\]|]+|\\\\[^\s<>\"'`()\[\]|]+"
+                  r"|\bwww\.[^\s<>\"'`()\[\]|]+")   # S1's bare forms: scheme://, //, \\ and www.
 RESULT = {"p": 0.03, "g": 0.6912, "ci": [0.41, 0.97], "n": [500, 500]}
 
 
@@ -68,26 +79,6 @@ def match(text, claims=(), *, artifacts=(), params=None, request="", prereg_numb
 
 def statuses(m) -> list[tuple[str, str | None, str]]:
     return [(b.text, b.claim_id, b.status) for b in m.bindings]
-
-
-def targets(markdown: str) -> list[str]:
-    """Every link, image and reference-definition target markdown-it-py's report parse finds."""
-    env: dict = {}
-    found: list[str] = []
-    stack = list(report_parser().parse(markdown, env))
-    while stack:
-        token = stack.pop()
-        if token.type == "link_open":
-            found.append(str(token.attrGet("href")))
-        elif token.type == "image":
-            found.append(str(token.attrGet("src")))
-        stack.extend(token.children or ())
-    found += [r["href"] for r in env.get("references", {}).values()] + [r["href"] for r in env.get("duplicate_refs", [])]
-    return found
-
-
-def no_target_but(markdown: str, figures=()) -> bool:
-    return all(t in figures or t.startswith("#claim-") for t in targets(markdown))
 
 
 # --- ruling 7: NumberToken carries M4b's tokenizer ------------------------------------------------------------------------------
@@ -142,6 +133,64 @@ def test_report_parser_is_data_and_builds_a_new_instance_on_each_call():
     assert not any(isinstance(value, MarkdownIt) for value in vars(claims_module).values())   # no shared instance
 
 
+WARM = """
+import sys, threading
+import ds_agents.checks.claims as claims
+import mdurl
+from mdurl import _decode, _encode
+
+assert {k: len(v) for k, v in _encode.encode_cache.items()} == {mdurl.ENCODE_DEFAULT_CHARS: 128}, list(_encode.encode_cache)
+assert {k: len(v) for k, v in _decode.decode_cache.items()} == {mdurl.DECODE_DEFAULT_CHARS + "%": 128}, list(_decode.decode_cache)
+
+
+def targets():
+    out, stack = [], claims.report_parser().parse("x [a](#claim-g) ![f](art://p/r/s/fig) <https://a.invalid/x%3By>")
+    while stack:
+        token = stack.pop()
+        out += [str(v) for k, v in (token.attrs or {}).items() if k in ("href", "src")]
+        stack.extend(token.children or ())
+    return sorted(out)
+
+
+sys.setswitchinterval(1e-6)
+gate, got = threading.Barrier(8), []
+threads = [threading.Thread(target=lambda: (gate.wait(), got.append(targets()))) for _ in range(8)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+single = targets()
+assert single == ["#claim-g", "art://p/r/s/fig", "https://a.invalid/x%3By"], single
+assert got == [single] * 8, got
+print("ok")
+"""
+
+
+def test_importing_the_module_fills_mdurls_caches_so_eight_threads_parse_as_one():
+    """Ruling 21 (F3), in a fresh interpreter: both keys markdown-it-py uses hold 128 entries after the import, before any
+    parse, and eight threads released together, each with its own parser, give the single-thread targets."""
+    done = subprocess.run([sys.executable, "-c", WARM], capture_output=True, text=True, timeout=120)
+    assert (done.returncode, done.stdout.strip()) == (0, "ok"), done.stderr
+
+
+def test_match_numbers_takes_figures_as_a_required_keyword():
+    """Ruling 16 (V4, K5): `figures: Collection[str]`, keyword-only, no default."""
+    figures = inspect.signature(match_numbers).parameters["figures"]
+    assert figures.kind is inspect.Parameter.KEYWORD_ONLY and figures.default is inspect.Parameter.empty
+    with pytest.raises(TypeError, match="figures"):
+        match_numbers("x", [], {}, params={}, request_numbers=[])
+
+
+def test_rule_3s_sentence_ends_are_public_and_the_private_names_are_gone():
+    """The lead's M5-5 build ruling 4: M5-5 imports them; no alias stays."""
+    assert [m.end() for m in SENTENCE_BLANK.finditer("a\n \t\nb\r\n\r\nc")] == [5, 10]
+    assert [m.group() for m in SENTENCE_STOP.finditer("0.35 is. it? a|b! p < .001 end.")] == [".", "?", "|", "!", "."]
+    assert [m.start() for m in SENTENCE_ITEM.finditer("- a\n  12) b\n-c\n1.5 d\n* e")] == [0, 4, 21]
+    assert all(name in claims_module.__all__ and isinstance(getattr(claims_module, name), re.Pattern)
+               for name in ("SENTENCE_BLANK", "SENTENCE_STOP", "SENTENCE_ITEM"))
+    assert not {"_BLANK", "_STOP", "_ITEM"} & set(vars(claims_module))
+
+
 def test_report_parser_with_html_on_differs_only_in_the_html_option():
     off, on = report_parser(), report_parser(html=True)
     assert off.options["html"] is False and on.options["html"] is True
@@ -149,23 +198,67 @@ def test_report_parser_with_html_on_differs_only_in_the_html_option():
     assert off.get_active_rules() == on.get_active_rules()
 
 
-# --- S1: strip_urls takes link targets as CommonMark resolves them --------------------------------------------------------------
+# --- S1 and M5a Revision 17's ruling 16: strip_urls -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("markdown, out", [
-    ("![x](&#47;&#47;evil.ex/p?v=0.6912)[^g]", "x[^g]"),
-    ("![x](\\/\\/evil.ex/p?v=0.6912)[^g]", "x[^g]"),
-    ("![x](&#x2F;&#x2F;evil.ex/p?v=0.6912)[^g]", "x[^g]"),
-    ("![x](<//evil.ex/p?v=0.6912>)[^g]", "x[^g]"),
-    ("![x][r][^g]\n\n[r]: //evil.ex/p?v=0.6912", "x[^g]\n\n"),
-    ("See HTTPS://evil.ex/?v=0.6912[^g]", "See [^g]"),
-    ("<img src='//evil.ex/?v=0.6912'>[^g]", "<img src=''>[^g]"),
-    (f"![c]({FIG}?v=1)[^g]", "c[^g]"),
+def walk(tokens):
+    """Every token of a parse at any depth (an image's children included)."""
+    stack = list(tokens)
+    while stack:
+        token = stack.pop()
+        yield token
+        stack.extend(token.children or ())
+
+
+def unclean(markdown: str, figures=()) -> list[str]:
+    """What ruling 16's re-check must never find in a `strip_urls` result: a raw-HTML token (html on); a refused target, a
+    title or a bare URL in a text token (html off, an image's children included); a refused or titled definition."""
+    bad = [t.type for t in walk(report_parser(html=True).parse(markdown)) if t.type in ("html_inline", "html_block")]
+    env: dict = {}
+    for token in walk(report_parser().parse(markdown, env)):
+        if token.type in ("link_open", "image"):
+            target = str(token.attrGet("href" if token.type == "link_open" else "src"))
+            if target not in figures and not re.fullmatch(r"#claim-[a-z][a-z0-9_]*", target):
+                bad.append(target)
+            if token.attrGet("title"):
+                bad.append("title")
+        elif token.type == "text":
+            bad += [m.group() for m in BARE.finditer(token.content) if m.group() not in figures]
+    for d in (*env.get("references", {}).values(), *env.get("duplicate_refs", ())):
+        if d["title"] or (d["href"] not in figures and not re.fullmatch(r"#claim-[a-z][a-z0-9_]*", d["href"])):
+            bad.append("definition")
+    return bad
+
+
+def outside_code(markdown: str) -> str:
+    """The text the html-off parse shows outside code spans and code blocks, with every target and title (O4)."""
+    parts: list[str] = []
+    for token in walk(report_parser().parse(markdown)):
+        if token.type == "text":
+            parts.append(token.content)
+        parts += [str(v) for v in (token.attrs or {}).values()]
+    return "\n".join(parts)
+
+
+def holds(markdown: str, figures=()) -> bool:
+    """Ruling 16's invariant for a result: it parses clean both ways and `strip_urls` returns it unchanged with count 0."""
+    return unclean(markdown, figures) == [] and strip_urls(markdown, figures=figures) == (markdown, 0)
+
+
+@pytest.mark.parametrize("markdown, out, count", [
+    ("![x](&#47;&#47;evil.ex/p?v=0.6912)[^g]", "x\\[^g\\]", 1),
+    ("![x](\\/\\/evil.ex/p?v=0.6912)[^g]", "x\\[^g\\]", 1),
+    ("![x](&#x2F;&#x2F;evil.ex/p?v=0.6912)[^g]", "x\\[^g\\]", 1),
+    ("![x](<//evil.ex/p?v=0.6912>)[^g]", "x\\[^g\\]", 1),
+    ("![x][r][^g]\n\n[r]: //evil.ex/p?v=0.6912", "x\\[^g\\]\n\n", 2),          # the image and its definition
+    ("See HTTPS://evil.ex/?v=0.6912[^g]", "See \\[^g\\]", 1),
+    ("<img src='//evil.ex/?v=0.6912'>[^g]", MARK, 1),                          # raw HTML: its lines, whole
+    (f"![c]({FIG}?v=1)[^g]", "c\\[^g\\]", 1),
 ])
-def test_every_s1_form_loses_its_target(markdown, out):
+def test_every_s1_form_loses_its_target(markdown, out, count):
     stripped, removed = strip_urls(markdown, figures={FIG})
-    assert (stripped, removed) == (out, 1)
-    assert no_target_but(stripped, {FIG}) and "0.6912" not in stripped and "evil" not in stripped
+    assert (stripped, removed) == (out, count)
+    assert holds(stripped, {FIG}) and "0.6912" not in stripped and "evil" not in stripped
 
 
 def test_a_figure_ref_and_a_claim_fragment_stay_exactly():
@@ -173,53 +266,224 @@ def test_a_figure_ref_and_a_claim_fragment_stay_exactly():
     assert strip_urls(text, figures={FIG}) == (text, 0)
     assert strip_urls(f"![chart]({FIG})", figures=()) == ("chart", 1)          # not a figure of this step
     assert strip_urls("[x](#claim-X)", figures=()) == ("x", 1)                  # the fragment must fully match
+    assert strip_urls("[x](#claim-g?v=0.6912)", figures=()) == ("x", 1)         # a name with a tail is no name
 
 
 def test_a_link_keeps_its_text_an_image_its_alt_and_an_autolink_goes_whole():
     assert strip_urls("see [effect 0.77](https://example.com/a/0.77?x=3) now", figures=()) == ("see effect 0.77 now", 1)
-    assert strip_urls("![a chart](//x.ex/p.png \"t\")", figures=()) == ("a chart", 1)
+    assert strip_urls("![a chart](//x.ex/p.png \"t\")", figures=()) == ("a chart", 1)   # a refused target's title goes with it
     assert strip_urls("go <https://e.x/?v=1> now", figures=()) == ("go  now", 1)
+    # an autolink to a figures alias is a target that stays (S1), alone and on a line that is rewritten
+    assert strip_urls(f"see <{FIG}> here", figures={FIG}) == (f"see <{FIG}> here", 0)
+    assert strip_urls(f"<{FIG}> and [x](//e)", figures={FIG}) == (f"<{FIG}> and x", 1)
+    assert strip_urls(f"![a <{FIG}> b](//e)", figures={FIG}) == (f"a {FIG} b", 1)
+    assert strip_urls(f"see <{FIG}> here", figures=()) == ("see  here", 1)
     assert strip_urls("[x]()", figures=()) == ("x", 1)                          # an empty target is not a kept one
 
 
-def test_reference_links_lose_their_definitions_every_definition_counts_and_line_breaks_stay():
-    assert strip_urls("[t][r] and [r]\n\n[r]: https://e.x/a", figures=()) == ("t and r\n\n", 1)
-    assert strip_urls("[a]: //x\n[a]: //y\n\n[a]", figures=()) == ("\n\n\na", 2)
-    assert strip_urls("> [r]:\n> //e.x\n\nok", figures=()) == ("> \n\n\nok", 1)
+def test_a_refused_definition_loses_its_lines_and_every_link_image_and_definition_counts():
+    assert strip_urls("[t][r] and [r]\n\n[r]: https://e.x/a", figures=()) == ("t and r\n\n", 3)
+    assert strip_urls("[a]: //x\n[a]: //y\n\n[a]", figures=()) == ("\na", 3)     # a duplicate definition too
+    assert strip_urls("> [r]:\n> //e.x\n\nok", figures=()) == ("\nok", 1)
+    kept = "[x][r]\n\n[r]: #claim-g"
+    assert strip_urls(kept, figures=()) == (kept, 0)
 
 
-def test_bare_urls_match_case_insensitively():
-    text = "a www.Evil.ex/x b //evil c \\\\host\\s d HTTPS://E.X e Ftp://x.y/0.5 f"
+def test_bare_urls_in_text_match_case_insensitively():
+    text = "a www.Evil.ex/x b //evil c \\\\\\\\host\\\\s d HTTPS://E.X e Ftp://x.y/0.5 f"   # the text shows \\host\s
     assert strip_urls(text, figures=()) == ("a  b  c  d  e  f", 5)
+    assert strip_urls("see WWW.evil.invalid now", figures=()) == ("see  now", 1)
     assert strip_urls("1 // 2 and a/b", figures=()) == ("1 // 2 and a/b", 0)     # no host: not a URL
+    assert strip_urls(f"see {FIG} here", figures={FIG}) == (f"see {FIG} here", 0)
 
 
-def test_nested_constructs_are_unwrapped_until_no_target_is_left():
+def test_nested_constructs_lose_every_refused_target():
     assert strip_urls(f"[![c](//e)](#claim-g) [![d]({FIG})](//f)", figures={FIG}) == (f"[c](#claim-g) ![d]({FIG})", 2)
     assert strip_urls("![a [b](//e) c](//img)", figures=()) == ("a b c", 2)
-    # the outer brackets are text until the inner link goes; then they form a link whose target only the parser decodes
-    assert strip_urls("[[b](//e)](&#47;&#47;evil.ex/p?v=0.69)", figures=()) == ("b", 2)
-
-
-def test_a_nest_deeper_than_the_precise_passes_empties_its_block_and_still_counts():
+    # the outer brackets are text, and the text after them holds a URL only once the parser has decoded it
+    assert strip_urls("[[b](//e)](&#47;&#47;evil.ex/p?v=0.69)", figures=()) == ("\\[b\\]()", 2)
     deep = "[" * 6 + "b" + "".join(f"](&#47;&#47;e{i})" for i in range(6))
     stripped, removed = strip_urls(f"keep 1\n\n{deep}\n\nkeep 2", figures=())
-    assert no_target_but(stripped) and "e5" not in stripped and removed >= 1
+    assert removed == 6 and holds(stripped) and "e5" not in stripped
     assert stripped.startswith("keep 1\n\n") and stripped.endswith("\n\nkeep 2")
-    shallow = "[" * 3 + "b" + "".join(f"](&#47;&#47;e{i})" for i in range(3))
-    assert strip_urls(shallow, figures=()) == ("b", 3)
 
 
-def test_urls_inside_code_spans_tables_lists_quotes_and_headings_go_too():
-    text = ("- item [x](//a)\n  more [y](//b)\n\n> q [z](//c)\n\n## H [w](//d) ##\n\n"
-            "| a | [v](//e) |\n|---|---|\n| c\\|d | [u](//f) |\n\n`[t](//g)`")
+def test_a_rewrite_keeps_each_block_prefix_and_code_and_joins_a_blocks_lines():
+    text = ("- item [x](//a)\n  more [y](//b)\n\n> q [z](//c)\n> r\n\n## H [w](//d) ##\n\nsetext [s](//h)\nmore\n===\n\n"
+            "| a | [v](//e) |\n|---|---|\n| c\\|d | [u](//f) |\n\n-\t[t](//i) tab\n\n`[t](//g)`\n\n    [c](//j)\n")
     stripped, removed = strip_urls(text, figures=())
-    assert stripped == ("- item x\n  more y\n\n> q z\n\n## H w ##\n\n| a | v |\n|---|---|\n| c\\|d | u |\n\n`[t]()`")
-    assert removed == 7 and no_target_but(stripped)
+    assert stripped == ("- item x more y\n\n> q z r\n\n## H w ##\n\nsetext s more\n===\n\n"
+                        "| a | v |\n|---|---|\n| c\\|d | u |\n\n-\tt tab\n\n`[t](//g)`\n\n    [c](//j)\n")
+    assert removed == 8 and holds(stripped)                                    # code keeps its text (O4)
 
 
-def test_crlf_and_nul_keep_their_offsets():
-    assert strip_urls("a\r\n[x](//e)\r\nb\0", figures=()) == ("a\r\nx\r\nb\0", 1)
+def test_a_table_row_is_rewritten_from_every_cell():
+    text = "| x[^a] | [v](//e) \\| `a\\|b` |\n|---|---|\n| 1 | 2 |"
+    assert strip_urls(text, figures=()) == ("| x\\[^a\\] | v \\| `a\\|b` |\n|---|---|\n| 1 | 2 |", 1)
+
+
+def test_a_table_row_with_more_cells_than_columns_is_the_marker_line():
+    """The parser makes no token for a cell past the table's columns, so no pass sees a target written there, while a
+    viewer that reads the row another way would: the row's text outside its cells makes it one marker line."""
+    head = "| h |\n|---|\n"
+    for row in ("| a | [l](//evil.invalid/q?v=0.6912) ![i](//evil.invalid/i) |", "| a | //evil.invalid/x |", "| a | b |",
+                "| | [l](//evil.invalid/q) |", "| a | [l](//evil.invalid/q) a |", "a | x",
+                "| a | - |", "| a | 1. |", "| a | > |"):
+        stripped, removed = strip_urls(head + row, figures=())
+        assert (stripped, removed) == (head + MARK, 1) and holds(stripped)
+    assert strip_urls(head + "| [u](//f) | [z](//evil.invalid/e) |", figures=()) == (head + MARK, 2)   # the cell's, the row's
+    for text in ("| a | b |\n|---|---|\n| 1 | 2 |\n| 1 |\n| | |\n|  | x |\n1 | 2\n| c\\|d | \\\\ |\n",
+                 "> | a | b |\n> |---|---|\n> | 1\t|\t`2` |\n", "- x\n\n  a | b\n  --|--\n  **1** | [y](#claim-g)\n",
+                 # a table on a list item's marker line: the marker is the block's prefix, not text outside the cells
+                 "- | h | k |\n  |---|---|\n  | a | b |\n", "1. | h | k |\n   |---|---|\n   | a | b |\n",
+                 "> - | h |\n>   |---|\n>   | a |\n", "* | h |\n  |---|\n  | a |\n", "10) | h |\n    |---|\n    | a |\n"):
+        assert strip_urls(text, figures=()) == (text, 0)                           # a row within its columns stays
+    assert strip_urls("- | h |\n  |---|\n  | a | [l](//evil.invalid/q) |\n", figures=()) == (f"- | h |\n  |---|\n{MARK}\n", 1)
+    assert strip_urls("- | h |\n  |---|\n  | a | * |\n", figures=()) == (f"- | h |\n  |---|\n{MARK}\n", 1)
+
+
+def test_a_token_pass_2_cannot_place_becomes_the_marker_line_with_its_count(monkeypatch):
+    monkeypatch.setattr(claims_module, "_segments", lambda tokens, lines: {})
+    assert strip_urls("keep\n\n[a](//e) [b](//f)\nmore", figures=()) == (f"keep\n\n{MARK}", 2)
+
+
+def test_a_rewrite_writes_decoded_text_escaped():
+    assert strip_urls("&lt;img src=x onerror=y&gt; [a](//evil.invalid/q)", figures=()) == ("&lt;img src=x onerror=y&gt; a", 1)
+    assert strip_urls("a \\[b\\] \\\\ c &amp; d `` ` `` [x](//e)", figures=()) == ("a \\[b\\] \\\\ c &amp; d `` ` `` x", 1)
+    assert strip_urls("a\\\nb  \nc [x](//e)", figures=()) == ("a b c x", 1)      # a break is a space
+
+
+def test_crlf_and_nul_stay_outside_a_rewritten_block():
+    assert strip_urls("a\r\n\r\n[x](//e)\r\n\r\nb\0", figures=()) == ("a\r\n\r\nx\r\n\r\nb\0", 1)
+    assert strip_urls("a\r\n[x](//e)\r\nb", figures=()) == ("a x b", 1)
+
+
+def test_raw_html_goes_first_by_whole_lines_and_counts_each_token():
+    assert strip_urls("The model's R<sup>2</sup> was 0.81[^r2].", figures=()) == (MARK, 2)
+    assert strip_urls("a\n\n<div>\nx\n</div>\n\nb", figures=()) == (f"a\n\n{MARK}\n\nb", 1)
+    assert strip_urls("- item\n  <i>y</i>\n- two", figures=()) == (f"{MARK}\n- two", 2)
+    assert strip_urls("| a | <b>x</b> |\n|---|---|\n| c | d |", figures=()) == (f"{MARK}\n|---|---|\n| c | d |", 2)
+    assert strip_urls("Intro.\n\n<!-- x\nmore 0.5", figures=()) == (f"Intro.\n\n{MARK}", 1)   # unclosed: to the end
+    assert strip_urls('<x y="[l](//evil.invalid/q)">[^g]', figures=()) == (MARK, 1)   # no link is read out of a tag
+    quote = "> The lift was 0.69[^g] <img\n> src='&#47;&#47;evil.invalid/p?v=0.69'> here."   # R1-3
+    assert strip_urls(quote, figures=()) == (MARK, 1)
+    assert strip_urls(f"![a <b>x</b>]({FIG})", figures={FIG}) == (MARK, 2)       # at any depth: inside a kept image's alt
+
+
+@pytest.mark.parametrize("text", [">- <!t\n>", ">- <!DOCTYPE html\n>"])
+def test_a_raw_html_block_in_a_list_at_the_end_of_a_text_with_no_last_line_break_is_removed(text):
+    """markdown-it-py 4.3.0's html-on parse of such a text raises IndexError; `strip_urls` still gives the marker line."""
+    assert strip_urls(text, figures=()) == (MARK, 1)
+    m = match_numbers(f"The mean was 0.5.\n\n{text}", [], {}, params={}, request_numbers=[], figures=())
+    assert m.untraced == ("0.5", "<url removed>")
+
+
+def test_the_marker_line_is_plain_text_html_on_or_off():
+    for text in (MARK, f"a\n\n{MARK}\n\n- x\n- y", f"para\n{MARK}"):
+        assert holds(text)
+
+
+def test_a_title_goes_from_a_target_that_stays_and_counts():
+    assert strip_urls('[why](#claim-g "&#97;bcdefgh12345678")', figures=()) == ("[why](#claim-g)", 1)
+    assert strip_urls(f'![c]({FIG} "t")', figures={FIG}) == (f"![c]({FIG})", 1)
+    assert strip_urls('[x][r]\n\n[r]: #claim-g "t"', figures=()) == ("[x](#claim-g)\n\n", 2)   # the link's and the definition's
+    assert strip_urls("ok\n\n[r]: #claim-g 't'", figures=()) == ("ok\n\n", 1)    # a titled definition nothing uses
+    assert strip_urls('[a](//e "t") [b](#claim-g "u")', figures=()) == ("a [b](#claim-g)", 2)
+
+
+def test_a_target_nested_in_an_images_alt_is_a_target_like_any_other():
+    nested = f'![a [x](//evil.invalid/q?v=0.6912 "t") b]({FIG})'               # (H): one removal, the title with its target
+    assert strip_urls(nested, figures={FIG}) == (f"![a x b]({FIG})", 1)
+    assert strip_urls(f'![a [x](#claim-g "t") b]({FIG})', figures={FIG}) == (f"![a x b]({FIG})", 1)
+    assert strip_urls(f"![a ![b](//e) www.evil.invalid c]({FIG})", figures={FIG}) == (f"![a b  c]({FIG})", 2)
+    kept = f"![a [x](#claim-g) b]({FIG})"
+    assert strip_urls(kept, figures={FIG}) == (kept, 0)
+
+
+@pytest.mark.parametrize("markdown, out, count", [
+    ("The lift ww[](//e.invalid/x)w.evil.invalid/p?v=0.6912 here.", MARK, 2),             # (E): the rewrite joins `www.`
+    ("www[.x.invalid/p?v=0.6912](//evil.invalid/q)", MARK, 2),                              # (F)
+    ("![](//evil.invalid/a)- x\n\n    ![y](&#47;&#47;evil.invalid/p?v=0.6912)", f"- x\n\n{MARK}", 2),   # (C): code turns live
+    ("![](//evil.invalid/a)```\n\n```\n![y](//evil.invalid/q?v=0.6912)\n```", f"```\n\n```\n{MARK}\n```", 2),   # (B)
+])
+def test_the_recheck_turns_what_a_rewrite_brought_to_life_into_the_marker_line(markdown, out, count):
+    assert strip_urls(markdown, figures=()) == (out, count)
+    assert holds(out) and "evil" not in out
+
+
+def test_a_result_a_third_check_finds_unclean_is_the_one_marker_line(monkeypatch):
+    monkeypatch.setattr(claims_module, "_raw_html", lambda text, lines: [(0, 1, 1)])   # a check that never comes back clean
+    assert strip_urls("one\n\ntwo\n\nthree", figures=()) == (MARK, 4)           # pass (1), two repairs, then fail closed
+    m = match_numbers("one 1.5\n\ntwo", [], {}, params={}, request_numbers=[], figures=())
+    assert (m.bindings, m.untraced, m.cut_text) == ((), ("<url removed>",) * 4, MARK)   # K7: no number, so no list
+
+
+@pytest.mark.parametrize("text, cut", [
+    ("lift !0.5(https:evil.invalid/p.png) b", f"lift !{REMOVED}\\(https:evil.invalid/p.png) b"),
+    ("0.5: https:evil.invalid/x\n\nThe lift was 0.7 here and !0.8 there.",
+     f"{REMOVED}\\: https:evil.invalid/x\n\nThe lift was {REMOVED} here and !{REMOVED} there."),
+    ("0.5: <https:evil.invalid/x y> 'ttl'", f"{REMOVED}\\: <https:evil.invalid/x y> 'ttl'"),
+    ('a 0.5(#claim-g "t") b', f'a {REMOVED}\\(#claim-g "t") b'),
+    ("The mean was 3.2(SD) and g = 0.69[^g].", f"The mean was {REMOVED}\\(SD) and g = {REMOVED}[^g]."),
+    ("`f 0.5(x)` and\n\n    0.5: y", f"`f {REMOVED}(x)` and\n\n    {REMOVED}: y"),      # code makes no link: as written
+])
+def test_a_marker_never_makes_a_link_an_image_or_a_definition_of_the_text_after_it(text, cut):
+    """Ruling 16's K7 for every report: the marker ends in `]`, so a `(` or `:` right after a cut number would give the
+    cut text a target that the report never held. It is written escaped, and the cut text is clean."""
+    assert strip_urls(text, figures={FIG}) == (text, 0)                         # the report holds no target
+    m = match_numbers(text, [], {}, params={}, request_numbers=[], figures={FIG})
+    body, _, listed = m.cut_text.partition("\n\n## Numbers removed\n\n")
+    assert body == cut and listed and "<url removed>" not in m.untraced
+    assert strip_urls(m.cut_text, figures={FIG}) == (m.cut_text, 0) and holds(m.cut_text, {FIG})
+    html = report_parser().render(m.cut_text)
+    assert "src=" not in html and "href=" not in html and "title=" not in html
+
+
+def test_a_cut_text_goes_through_rule_1_once_more_so_it_is_clean_whatever_its_markers_make(monkeypatch):
+    # the pass keeps what rule 1 keeps: a figure image and an alias autolink beside a cut number
+    m = match_numbers(f"![c]({FIG}) and <{FIG}> here.\n\nThe mean was 0.5.\n", [], {}, params={}, request_numbers=[],
+                      figures={FIG})
+    assert f"![c]({FIG}) and <{FIG}> here." in m.cut_text and m.untraced == ("0.5",)
+    # real text reaches it: a number markdown reads as a nested list marker is a number token, and cutting it ends the
+    # list, so the indented code the item held (kept by O4) becomes a paragraph with a live target
+    for text in ("- 1.     ![a](https:evil.invalid/x.png)\n", "> 1.     0.5(https:evil.invalid/x)\n"):
+        assert strip_urls(text, figures={FIG}) == (text, 0)
+        m = match_numbers(text, [], {}, params={}, request_numbers=[], figures={FIG})
+        assert strip_urls(m.cut_text, figures={FIG}) == (m.cut_text, 0) and "<url removed>" in m.untraced
+        html = report_parser().render(m.cut_text)
+        assert "src=" not in html and "href=" not in html
+    monkeypatch.setattr(claims_module, "REMOVED", "<b>cut</b>")                 # a marker that is raw HTML
+    m = match_numbers("ok\n\nThe mean was 0.5 here.", [], {}, params={}, request_numbers=[], figures=())
+    assert m.cut_text == f"ok\n\n{MARK}\n\n## Numbers removed\n\n- 0.5\n" and holds(m.cut_text)
+    assert m.untraced == ("0.5", "<url removed>", "<url removed>")              # each removal there is counted, at the end
+
+
+def test_strip_urls_with_lines_gives_each_line_of_the_stripped_text_its_line_of_the_report():
+    assert "strip_urls_with_lines" in claims_module.__all__ and strip_urls_with_lines.__doc__
+    for text, lines in (("a\n\nb 1.5\n", (1, 2, 3, 4)),                           # nothing removed: line for line
+                        ("", (1,)),
+                        ("<div>\nx\n</div>\n\nmean 0.5\n", (1, 4, 5, 6)),         # a marker line is its block's first line
+                        ("A [w](//e.invalid)\nsecond\n\nthird\n", (1, 3, 4, 5)),    # a rewritten block too
+                        ("a\n\n[r]: //e.invalid\n\nb\n", (1, 2, 4, 5, 6)),        # a definition's line is gone
+                        ("//[a](//evil.invalid/q)\nb\n\nc\n", (1, 3, 4, 5)),       # through the re-check's marker line
+                        ("A [w](//e.invalid)\rsecond\r\rThe mean was 0.5.\r", (1, 3, 4, 5))):   # CR line ends count too
+        stripped, count, rows = strip_urls_with_lines(text, figures=())
+        assert (stripped, count) == strip_urls(text, figures=()) and rows == lines
+        assert len(rows) == len(re.split(r"\r\n?|\n", stripped))
+    assert strip_urls_with_lines(f"![c]({FIG})\n![d](//e)\n", figures={FIG}) == (f"![c]({FIG}) d\n", 1, (1, 3))
+
+
+def test_a_text_that_failed_closed_is_line_1_in_the_map(monkeypatch):
+    monkeypatch.setattr(claims_module, "_raw_html", lambda text, lines: [(0, 1, 1)])   # a check that never comes back clean
+    assert strip_urls_with_lines("one\n\ntwo", figures=()) == (MARK, 4, (1,))
+    assert strip_urls_with_lines("one\n\ntwo\n\nthree", figures=()) == (MARK, 4, (1,))
+
+
+def test_strip_urls_is_deterministic_and_stable_on_its_own_result():
+    text = (f"# T [a](//e \"t\")\n\n<b>x</b> 1.5\n\n- ![c]({FIG} 't') www.evil.invalid\n\n[r]: //x\n\n```\n<i>\n```\n")
+    first = strip_urls(text, figures={FIG})
+    assert first == strip_urls(text, figures={FIG}) and first[1] == 6
+    assert first[0] == f"# T a\n\n{MARK}\n\n- ![c]({FIG}) \n\n\n```\n<i>\n```\n" and holds(first[0], {FIG})
 
 
 # --- ruling 9: source values, one pointer walk ----------------------------------------------------------------------------------
@@ -301,7 +565,7 @@ def test_an_evidence_source_never_traces_a_number_and_neither_does_an_unbuilt_so
     bundle_ref = f"evidence:{'a' * 64}:item_1"
     claim = Claim(id="g", text="g", kind="fact", sources=(bundle_ref,))
     m = match_numbers("Hedges g = 0.6912[^g]", [claim], {bundle_ref: SourceValues((0.6912,), (), None, scalar=True)},
-                      params={}, request_numbers=[])
+                      params={}, request_numbers=[], figures=())
     assert statuses(m) == [("0.6912", "g", "untraced")] and m.untraced == ("0.6912",)
     m = match("Hedges g = 0.6912[^g]", [fact("g", RESULT, "/g")])               # an artifact.write body: no SourceValues
     assert statuses(m) == [("0.6912", "g", "untraced")]
@@ -355,7 +619,11 @@ def test_a_p_token_is_never_literal():
 def test_untraced_entries_are_in_text_order_and_cut_text_lists_them():
     m = match("a 1.5 then ![x](//e) and 2.5 %", [])
     assert m.untraced == ("1.5", "<url removed>", "2.5")
-    assert m.cut_text == (f"a {REMOVED} then x and {REMOVED} %\n\n## Numbers removed\n\n- 1.5\n- <url removed>\n- 2.5\n")
+    # K7 (M5a Revision 17's ruling 16): the list prints number tokens only; `- <url removed>` would be raw HTML
+    assert m.cut_text == f"a {REMOVED} then x and {REMOVED} %\n\n## Numbers removed\n\n- 1.5\n- 2.5\n"
+    assert strip_urls(m.cut_text, figures=()) == (m.cut_text, 0)
+    only = match("see ![x](//e) here", [])                  # a removed URL and no untraced number: no list at all
+    assert (only.untraced, only.cut_text) == (("<url removed>",), "see x here")
     assert match("a figure ![c](" + FIG + ") here", figures={FIG}).untraced == ()
     assert match("a figure ![c](" + FIG + ") here").untraced == ("<url removed>",)
     clean = match("no numbers here")
@@ -398,7 +666,7 @@ def _run(unit: str, n: int) -> str:
 def _cost(text: str) -> float:
     t0 = time.perf_counter()
     strip_urls(text, figures=())
-    match_numbers(text, [], {}, params={}, request_numbers=[])
+    match_numbers(text, [], {}, params={}, request_numbers=[], figures=())
     return time.perf_counter() - t0
 
 
