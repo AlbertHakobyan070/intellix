@@ -1,0 +1,226 @@
+{
+ "version": "2026-10-20",
+ "pair": "ledger",
+ "files": [
+  {
+   "path": "kits/web-ui/components/content.css",
+   "sha256": "eace45905161a8fa4a0371ed318724e18fc062dd72f7ade5acc19723f68512f8"
+  },
+  {
+   "path": "kits/web-ui/components/core.css",
+   "sha256": "60f6cfc3d499ab4f3a19106e3a23c2e16ea039470bb991bd28f76d82f8fe2d33"
+  },
+  {
+   "path": "kits/web-ui/components/layouts.css",
+   "sha256": "07202d3e2b79d67d3b0352e25db580986e30dc23f9a2f2a1ab717843ee839029"
+  },
+  {
+   "path": "kits/web-ui/components/overlay.css",
+   "sha256": "9ed0aef494e4a5129ccf6cdcfa75050924c1a37472170a062c3753a5c4b26dff"
+  },
+  {
+   "path": "kits/web-ui/components/shell.css",
+   "sha256": "5904e1194c9d2c88b586309e50ddcc06bbb4d40ee3cbdef0619b1c0a2c8c51da"
+  },
+  {
+   "path": "kits/web-ui/components/study.css",
+   "sha256": "18245b80c9f793694e428fbfdda9e7ef41c45e2912926351b23d6782b14cd90f"
+  },
+  {
+   "path": "kits/web-ui/components/themes.gen.css",
+   "sha256": "cb59bcba9544d3733ab18b1184e02abb44c9997447d85b5b37a2569b6e33d260"
+  },
+  {
+   "path": "kits/web-ui/icons/icons.js",
+   "sha256": "70512402f95bf0781f12823989d52d52b3c4ea9db3db2278f203b130481ec6f1"
+  },
+  {
+   "path": "kits/web-ui/motion/motion.css",
+   "sha256": "b1710a7ddc9dd0e4df91b6724dad638e2e19202b85817d3b99ab8b4fb4bfc07b"
+  },
+  {
+   "path": "kits/web-ui/type/faces/fraunces.css",
+   "sha256": "ba7bdc9f42ef616ab14db922ce65328265872ab349d94b37ec3f3d14494dfbaf"
+  },
+  {
+   "path": "kits/web-ui/type/faces/ibm-plex-mono.css",
+   "sha256": "03fd5fdb370a700ed8453c0d1b723fefc5c2bbd5f6ba81799dec8b5b25f9f252"
+  },
+  {
+   "path": "kits/web-ui/type/faces/ibm-plex-sans-condensed.css",
+   "sha256": "5d23a098e76aea551941de3c2055f4ea2cdda43f982732628f293a8624990f41"
+  },
+  {
+   "path": "kits/web-ui/type/faces/ibm-plex-sans.css",
+   "sha256": "02b53623a25d7ef5baeb9c40cc4ae2a5b152a869bde6c2ac70a294e4489e69f1"
+  },
+  {
+   "path": "kits/web-ui/type/pair-ledger.css",
+   "sha256": "9fb61e79b2300d1fcbde9662f2a90920bc05abe17008f5febaf6124b6dffba6c"
+  },
+  {
+   "path": "kits/web-ui/ui.classic.js",
+   "sha256": "e09a6bdc115d5ff2702990bf318dfafb2c94236339921fd252b2ae45f707fe36"
+  },
+  {
+   "path": "kits/web-ui/ui.css",
+   "sha256": "f8ebd547e9b313f4885c2148401342ff993ad209e350323015e993cb3c43c592"
+  },
+  {
+   "path": "tokens/base.css",
+   "sha256": "2bb9d08dc5aa7b877e2221085f1464a35b1aed7d7eb6152b53a1c4f3f916dc9d"
+  },
+  {
+   "path": "tokens/fonts.css",
+   "sha256": "ef34f922713e042b5c7f39206e1c6a1d63dacdacc380286ec692ba219fb4752b"
+  },
+  {
+   "path": "tokens/tokens.css",
+   "sha256": "157f557ad8eb99167518fbecb5210a0741e69cada15c6b06aba52860af72e3db"
+  },
+  {
+   "path": "vendor/fonts/web/fraunces/LICENSE.txt",
+   "sha256": "cd3384cafac6f2bddc3955273958a2e029f97027c8037ac539ef5744a77b579e"
+  },
+  {
+   "path": "vendor/fonts/web/fraunces/fraunces-latin-ext-opsz-italic.woff2",
+   "sha256": "4983926d3a16544eedcd2233448bd8a43f711e7bf1fabaae8431e78e0b798635"
+  },
+  {
+   "path": "vendor/fonts/web/fraunces/fraunces-latin-ext-opsz-normal.woff2",
+   "sha256": "a2930b27d13a228bd9ab6a49269b5f800237892ad560cb9dd7fab01b1620f88e"
+  },
+  {
+   "path": "vendor/fonts/web/fraunces/fraunces-latin-opsz-italic.woff2",
+   "sha256": "066710ce7ed235a339d3d6cdcc8b55c0bea5632232662d83aacea25852108271"
+  },
+  {
+   "path": "vendor/fonts/web/fraunces/fraunces-latin-opsz-normal.woff2",
+   "sha256": "7234ed860a9cc83045413c4faee63c960a8f2d1917adcf728119307d56e0d783"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/LICENSE.txt",
+   "sha256": "23b0a9d0c6d3f140a0b77e483c5cfa6bba574325ef5cb189ed9f2fec4884533f"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-400-italic.woff2",
+   "sha256": "0840095faae86403735a8c04014b72cb29e7923646b222b360b7e8252932e4e3"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-400-normal.woff2",
+   "sha256": "08949f728dc52d528e69b1667d15c89a5686a4ee9a296ff90983985f99c380f7"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-500-normal.woff2",
+   "sha256": "01d285447409c8a588692162439a038b8cbd7871309ee20267b0d2d91c6e8e22"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-600-normal.woff2",
+   "sha256": "0d1f0b8d0722224e32e9f28261bdc86c79115be73444ae5eceb73976a1bcdf83"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-ext-400-italic.woff2",
+   "sha256": "1b07eee6df7d26b31864581c2365131d384077605e0b63ae67c4a0a64363a6de"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-ext-400-normal.woff2",
+   "sha256": "6bc0f226a5b7884a8170e3f62c63d7675609d4631bdc5931b5cdab81821f00eb"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-ext-500-normal.woff2",
+   "sha256": "6bb06407c97584b0867a959e05e8874693bfeb8c317de190811c51598f2d99ea"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-mono/ibm-plex-mono-latin-ext-600-normal.woff2",
+   "sha256": "32057cf50dd14bdb21a2c93766c4a2c43e4abe688ea3922df3203cac7751a98b"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/LICENSE.txt",
+   "sha256": "251faa58c24c53a1855818116292bf449d591937cf5143fafc23e0be5e26ddc6"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-400-normal.woff2",
+   "sha256": "456bf5cda9c0b1f1ead43f01b80df5ba5af7cb41d7cbc0543091537c39fb4c89"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-500-normal.woff2",
+   "sha256": "e3b4fd97fd20bc70fda66d8d5f0745d8d6958068a024cb4724bbc1ffb6cbc183"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-600-normal.woff2",
+   "sha256": "3d72a0923c5830358b0a8e25b258aecadbecbf542b6ee9a25f387803e37d56b9"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-700-normal.woff2",
+   "sha256": "4768878c107d92c528a65bba206a87cdcf2c694514e75907fb91772cf8a388a5"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-ext-400-normal.woff2",
+   "sha256": "733d012e387e70d6ae5b2ecb7d7e10af7792a1c6d9d893b124bf445641ca2806"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-ext-500-normal.woff2",
+   "sha256": "a429de5d03bbd4696453c21f38d2f2e3fb96f009903e88657fbe1136b97d004c"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-ext-600-normal.woff2",
+   "sha256": "014b6bf624d39ae76c07de342b45fab064e66321c9e0d78854750948c815ecf0"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans-condensed/ibm-plex-sans-condensed-latin-ext-700-normal.woff2",
+   "sha256": "5a87e23666978e2a09671acd300ac22abc5c607e555fa96124221ddb187e145d"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/LICENSE.txt",
+   "sha256": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-400-italic.woff2",
+   "sha256": "6de912e531b6c98084f1b2d5e5a91bad77be4e68bc4e396e43c46fc435e5f3d9"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-400-normal.woff2",
+   "sha256": "3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-500-normal.woff2",
+   "sha256": "0717336fb31fcdcde4b8deb3675bb4a0f7f6d484864afcd6751ac29975962203"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-600-italic.woff2",
+   "sha256": "a18bdcbc7aaeb2ee3fb50b9af5d689111e9a79767d75e40f22d70de8ded5e4ba"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-600-normal.woff2",
+   "sha256": "8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-700-normal.woff2",
+   "sha256": "42e7b0c143c19df9d99fd896e76b48f846edf0902d200bc29796b34d12c33aa7"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-ext-400-italic.woff2",
+   "sha256": "c5c00e8a32022dfedd2e7e864898ed007232e1450c6de1d6b847fe8825c2c5ce"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-ext-400-normal.woff2",
+   "sha256": "c93d2a12aaa280f68b9ab7b726ff8dfedda67c99ef9abed047c1847a1cc6d583"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-ext-500-normal.woff2",
+   "sha256": "2846035d85100f84c79393f80f1442d4ee720129ab8b3ffa8969aae281db8c6c"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-ext-600-italic.woff2",
+   "sha256": "ff495e0841395139634bfee5ae7f851fad239f57d2af16e753fd0a71728f21d3"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-ext-600-normal.woff2",
+   "sha256": "b25dfd4f979e442ae1e25cd0894463434cf01ba21ac1a35d39f4a82bd4cc060e"
+  },
+  {
+   "path": "vendor/fonts/web/ibm-plex-sans/ibm-plex-sans-latin-ext-700-normal.woff2",
+   "sha256": "92f0392bd74fa3955bfa92f6ec747e7246d3567b6f46b32ddbaf271104836ab8"
+  }
+ ]
+}
