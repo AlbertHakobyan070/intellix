@@ -398,3 +398,15 @@ def test_many_dated_lines_are_traced_in_linear_time():
     trace_numbers(text, _NONE)
     number_sources(outputs=[cell(text)])
     assert time.monotonic() - t0 < 10
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("lift 0.5(evil.invalid/p) b", rf"lift {REMOVED}\(evil.invalid/p) b"),          # no inline link
+    ("!0.5(//evil.invalid/i.png)", rf"!{REMOVED}\(//evil.invalid/i.png)"),          # no inline image
+    ("0.5: //evil.invalid/d", rf"{REMOVED}\: //evil.invalid/d"),                    # no reference definition
+    ("x 0.5[r] y", rf"x {REMOVED}\[r] y"),                                          # no reference link
+    ("about 0.5 (n = 1)", f"about {REMOVED} (n = 1)"),                              # a space already separates: unchanged
+])
+def test_marker_never_opens_a_link_or_a_definition(text: str, expected: str) -> None:
+    out, removed = trace_numbers(text, NumberSources(values=(1.0,)))
+    assert out.partition("\n\n## Numbers removed")[0] == expected and removed == ("0.5",)

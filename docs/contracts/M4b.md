@@ -722,7 +722,10 @@ class NumberSources:
   `p_values`). `1.2 × 10^-5` tokenises as `1.2`, `10` and `5`, which are removed; the charter forbids that notation.
 - **Limit:** outside p tokens, the floor checks values, not labels (§13).
 - Each untraced number is replaced by `[untraced number removed]`, and a final "Numbers removed" heading lists them in order.
-  The run's degradations gain `numbers_untraced:<n>` when `n > 0`.
+  When `(`, `[` or `:` directly follows the removed number, a backslash goes between the marker and it, so the marker's
+  brackets never open a link, an image or a reference definition with what follows (amended 2026-11-18 by the lead's
+  security fix, round 6; an author-written definition labelled with the marker itself stays possible, a link as §6.2's
+  "other links stay" allows). The run's degradations gain `numbers_untraced:<n>` when `n > 0`.
 
 ### 6.4 Degradations (M4-5p; M4b-D26)
 
