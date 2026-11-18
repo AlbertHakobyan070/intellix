@@ -11,9 +11,10 @@ Contract:
   `Prepare` protocol, the extra `ToolCall` fields (`inputs`, `hooks`, `prepared`, `call_key`, and `show`, the step attempt's
   `ShowLimits` that the runtime computes once, M4a Revision 17) and `ToolAttemptEnd`, which `after` or `prepare` raises to end
   the attempt with a failure. The runtime (M4-5a) chains them; nothing here calls them.
-- `check_call` is pure: it returns the declaration, the implementation and the validated arguments, or the first `Refusal`
-  (section 5.3). The reach of `provider:<p>` is decided from the run's pinned engines snapshot (`engines.providers`), never a live
-  registry (L-34): a provider that is absent there counts as cloud.
+- `check_call` is pure apart from reading the environment's secret values for the bad_args message (B-89): it returns the
+  declaration, the implementation and the validated arguments, or the first `Refusal` (section 5.3). The reach of
+  `provider:<p>` is decided from the run's pinned engines snapshot (`engines.providers`), never a live registry (L-34): a
+  provider that is absent there counts as cloud.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from pydantic import BaseModel, ValidationError
 
 from ds_agents.plan.ir import TOOL_NAME, SideEffect
+from ds_agents.redact import scrub_text
 
 if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
@@ -207,5 +209,7 @@ def check_call(call: Call, step: Step, engines: Any, data_policy: DataPolicy) ->
     except ValidationError as error:
         first = error.errors()[0]
         where = ".".join(str(part) for part in first["loc"]) or "args"
-        return Refusal("bad_args", f"tool {tool}: {where}: {first['msg']}"[:300])
+        # B-89: `loc` can name a key the model wrote, a secret among them, so the message is scrubbed (the environment's secret
+        # values and the patterns) before it is cut to 300: no secret is left half-matched, and `tool.refused` holds none
+        return Refusal("bad_args", scrub_text(f"tool {tool}: {where}: {first['msg']}")[:300])
     return decl, impl, args
