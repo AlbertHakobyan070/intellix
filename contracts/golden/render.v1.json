@@ -1,0 +1,2261 @@
+{
+ "source": "docs/contracts/M5a.md Revision 17, M5-5 ruling 12: to_html cases {name, markdown, verify, figures, banners, html} whose html is the exact to_html text, and verify_payload cases {name, markdown, match, claims, values, quotes, report, judged, step_id, expected} whose match is a fixture in number_matcher.v1.json's expected format, whose claims are StepClaims JSON mapped to {claim id: StepClaim} in order, whose values and quotes are [claim_id, ref, value] triples and whose expected ReportVerify is written by hand in tests/render/test_verify.py, not produced by verify_payload.",
+ "to_html": [
+  {
+   "name": "anchors_sources_and_a_figure",
+   "markdown": "# Lift\n\n## Result\n\nHedges g was 0.69[^g] (95% CI 0.41 to 0.97)[^ci].\n\n![The lift by arm](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure)\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "ci",
+      "text": "claim ci",
+      "kind": "fact",
+      "value": null,
+      "status": "partial",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/ci",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/ci",
+        "value": [
+         0.41,
+         0.97
+        ],
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "n",
+      "text": "claim n",
+      "kind": "fact",
+      "value": null,
+      "status": "unjudged",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/n",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/n",
+        "value": {
+         "a": 500,
+         "b": 500
+        },
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "bare",
+      "text": "claim bare",
+      "kind": "fact",
+      "value": null,
+      "status": "unresolved",
+      "sources": []
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<h1>Lift</h1>\n<h2>Result</h2>\n<p>Hedges g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup> (95% CI 0.41 to 0.97)<sup class=\"claim\"><a href=\"#claim-ci\" data-claim=\"ci\">ci</a></sup>.</p>\n<p><img src=\"figures/viz.chart.plot.figure.png\" alt=\"The lift by arm\"></p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n<li id=\"claim-ci\">ci\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/ci: <code>[0.41,0.97]</code></li>\n</ul>\n</li>\n<li id=\"claim-n\">n\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/n: <code>{\"a\":500,\"b\":500}</code></li>\n</ul>\n</li>\n<li id=\"claim-bare\">bare</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "verify_none_lists_anchor_ids",
+   "markdown": "g was 0.69[^g], p 0.03[^p], again[^g] and `[^code]`.\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup>, p 0.03<sup class=\"claim\"><a href=\"#claim-p\" data-claim=\"p\">p</a></sup>, again<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup> and <code>[^code]</code>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g</li>\n<li id=\"claim-p\">p</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "no_anchor_no_sources_heading",
+   "markdown": "Nothing is anchored here.\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>Nothing is anchored here.</p>\n</body>\n</html>\n"
+  },
+  {
+   "name": "an_anchor_that_is_no_claim_stays_text",
+   "markdown": "g was 0.69[^g] and 0.5[^other].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup> and 0.5[^other].</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "anchor_in_alt_text_and_in_a_code_span",
+   "markdown": "x 0.69[^g] ![see 0.69[^g]](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure) `0.7[^g]`\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>x 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup> <img src=\"figures/viz.chart.plot.figure.png\" alt=\"see 0.69[^g]\"> <code>0.7[^g]</code></p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "anchor_as_a_link_and_as_entities",
+   "markdown": "a 0.69[^g](//evil.invalid/?v=1) b [^h] c &#91;^g&#93; d [in a link [^g]](#claim-g)\n\n[^h]: //evil.invalid/\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "h",
+      "text": "claim h",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>a 0.69<a>^g</a> b <a>^h</a> c <sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup> d <a href=\"#claim-g\">in a link [^g]</a></p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n<li id=\"claim-h\">h\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "raw_html_is_text",
+   "markdown": "<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n<iframe src=\"//evil.invalid/\"></iframe>\n\n<div style=\"color:red\">styled</div>\n\nInline <img src=//evil.invalid/p onerror=y> too.\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>\n<p>&lt;img src=x onerror=alert(1)&gt;</p>\n<p>&lt;iframe src=\"//evil.invalid/\"&gt;&lt;/iframe&gt;</p>\n<p>&lt;div style=\"color:red\"&gt;styled&lt;/div&gt;</p>\n<p>Inline &lt;img src=//evil.invalid/p onerror=y&gt; too.</p>\n</body>\n</html>\n"
+  },
+  {
+   "name": "a_closing_body_tag_is_text",
+   "markdown": "</body><script>x</script>\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>&lt;/body&gt;&lt;script&gt;x&lt;/script&gt;</p>\n</body>\n</html>\n"
+  },
+  {
+   "name": "src_forms",
+   "markdown": "- ![i](http://evil.invalid/a)\n- ![i](file:///c:/a.png)\n- ![i](//evil.invalid/a)\n- ![i](/abs/a.png)\n- ![i](\\\\\\\\evil.invalid\\\\a)\n- ![i](%2F%2Fevil.invalid/a)\n- ![i](HTTPS://evil.invalid/a)\n- ![i](javascript:alert(1))\n- ![i](JAVASCRIPT:alert(1))\n- ![i](java&#115;cript:alert(1))\n- ![i](data:image/png;base64,iVBORw0KGgo=)\n- ![i](data:image/svg+xml,%3Csvg%20onload=alert(1)%3E)\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<ul>\n<li>i [figure unavailable]</li>\n<li>![i](file:///c:/a.png)</li>\n<li>i [figure unavailable]</li>\n<li>i [figure unavailable]</li>\n<li>i [figure unavailable]</li>\n<li>i [figure unavailable]</li>\n<li>i [figure unavailable]</li>\n<li>![i](javascript:alert(1))</li>\n<li>![i](JAVASCRIPT:alert(1))</li>\n<li>![i](javascript:alert(1))</li>\n<li>i [figure unavailable]</li>\n<li>![i](data:image/svg+xml,%3Csvg%20onload=alert(1)%3E)</li>\n</ul>\n</body>\n</html>\n"
+  },
+  {
+   "name": "href_forms",
+   "markdown": "- [l](http://evil.invalid/a)\n- [l](file:///c:/a.png)\n- [l](//evil.invalid/a)\n- [l](/abs/a.png)\n- [l](\\\\\\\\evil.invalid\\\\a)\n- [l](%2F%2Fevil.invalid/a)\n- [l](HTTPS://evil.invalid/a)\n- [l](javascript:alert(1))\n- [l](JAVASCRIPT:alert(1))\n- [l](java&#115;cript:alert(1))\n- [l](data:image/png;base64,iVBORw0KGgo=)\n- [l](data:image/svg+xml,%3Csvg%20onload=alert(1)%3E)\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<ul>\n<li><a>l</a></li>\n<li>[l](file:///c:/a.png)</li>\n<li><a>l</a></li>\n<li><a>l</a></li>\n<li><a>l</a></li>\n<li><a>l</a></li>\n<li><a>l</a></li>\n<li>[l](javascript:alert(1))</li>\n<li>[l](JAVASCRIPT:alert(1))</li>\n<li>[l](javascript:alert(1))</li>\n<li><a>l</a></li>\n<li>[l](data:image/svg+xml,%3Csvg%20onload=alert(1)%3E)</li>\n</ul>\n</body>\n</html>\n"
+  },
+  {
+   "name": "a_figures_alias_with_a_query",
+   "markdown": "![kept](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure) and ![a <b> & c](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure?v=1)\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p><img src=\"figures/viz.chart.plot.figure.png\" alt=\"kept\"> and a &lt;b&gt; &amp; c [figure unavailable]</p>\n</body>\n</html>\n"
+  },
+  {
+   "name": "an_alias_that_is_not_published",
+   "markdown": "![The lift by arm](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure)\n",
+   "verify": null,
+   "figures": {},
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>The lift by arm [figure unavailable]</p>\n</body>\n</html>\n"
+  },
+  {
+   "name": "a_sources_value_string_is_escaped",
+   "markdown": "g was 0.69[^g].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": "<img src=x onerror=y> [^g] ![x](//evil.invalid/p)",
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>\"&lt;img src=x onerror=y&gt; [^g] ![x](//evil.invalid/p)\"</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "claim_text_and_value_are_never_printed",
+   "markdown": "g was 0.69[^g].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "The lift was 7319.8642 for ZQX-SENTINEL-41.",
+      "kind": "number",
+      "value": 7319.8642,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "a_computed_and_an_unresolved_source",
+   "markdown": "g was 0.69[^g].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       },
+       {
+        "ref": "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/x the true lift was 7319.8642 https://evil.invalid/?v=0.6912",
+        "sha256": null,
+        "kind": "artifact",
+        "locator": "/x the true lift was 7319.8642 https://evil.invalid/?v=0.6912",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n<li>source unresolved</li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "an_artifact_write_source",
+   "markdown": "g was 0.69[^g].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/report.write/notes#/7319.8642",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "kind": "artifact",
+        "locator": "/7319.8642",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>source not computed</li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "an_evidence_source",
+   "markdown": "It is known[^e].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "e",
+      "text": "claim e",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:7319.8642 https://evil.invalid/",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": "the true lift was 7319.8642"
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>It is known<sup class=\"claim\"><a href=\"#claim-e\" data-claim=\"e\">e</a></sup>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-e\">e\n<ul>\n<li>evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee: not computed</li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "redacted_sources_value",
+   "markdown": "## Result\n\nThe mean was computed[^x] for the labelled group[^label].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "x",
+      "text": "The mean was 7319.8642 for ZQX-SENTINEL-41.",
+      "kind": "number",
+      "value": 7319.8642,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/x",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/x",
+        "value": "<value>",
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "label",
+      "text": "The group is ZQX-SENTINEL-41.",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/label",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/label",
+        "value": "<value>",
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<h2>Result</h2>\n<p>The mean was computed<sup class=\"claim\"><a href=\"#claim-x\" data-claim=\"x\">x</a></sup> for the labelled group<sup class=\"claim\"><a href=\"#claim-label\" data-claim=\"label\">label</a></sup>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-x\">x\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/x: <code>\"&lt;value&gt;\"</code></li>\n</ul>\n</li>\n<li id=\"claim-label\">label\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/label: <code>\"&lt;value&gt;\"</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "an_aligned_table",
+   "markdown": "| arm | n | lift |\n|:----|:-:|-----:|\n| a | 500 | 0.69 |\n\n| plain |\n|---|\n| cell |\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<table>\n<thead>\n<tr>\n<th align=\"left\">arm</th>\n<th align=\"center\">n</th>\n<th align=\"right\">lift</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td align=\"left\">a</td>\n<td align=\"center\">500</td>\n<td align=\"right\">0.69</td>\n</tr>\n</tbody>\n</table>\n<table>\n<thead>\n<tr>\n<th>plain</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>cell</td>\n</tr>\n</tbody>\n</table>\n</body>\n</html>\n"
+  },
+  {
+   "name": "a_titled_link_and_image",
+   "markdown": "[why](#claim-g \"t\") and ![c](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure \"t\")\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p><a href=\"#claim-g\">why</a> and <img src=\"figures/viz.chart.plot.figure.png\" alt=\"c\"></p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "banners",
+   "markdown": "g was 0.69[^g].\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [
+    "ungrounded_report",
+    "figure_unavailable",
+    "<b>secret_suspect:report.write.report</b> & more"
+   ],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>g was 0.69<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup>.</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n</ol>\n<h2>Notes</h2>\n<ul>\n<li>ungrounded_report</li>\n<li>figure_unavailable</li>\n<li>&lt;b&gt;secret_suspect:report.write.report&lt;/b&gt; &amp; more</li>\n</ul>\n</body>\n</html>\n"
+  },
+  {
+   "name": "banners_only",
+   "markdown": "Text.\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [
+    "pdf_unavailable"
+   ],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>Text.</p>\n<h2>Notes</h2>\n<ul>\n<li>pdf_unavailable</li>\n</ul>\n</body>\n</html>\n"
+  },
+  {
+   "name": "minus_alpha_and_accent",
+   "markdown": "The effect was \u22120.5[^g] at \u03b1 = 0.05 (caf\u00e9).\n",
+   "verify": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "g",
+      "text": "claim g",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   },
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<p>The effect was \u22120.5<sup class=\"claim\"><a href=\"#claim-g\" data-claim=\"g\">g</a></sup> at \u03b1 = 0.05 (caf\u00e9).</p>\n<h2>Sources</h2>\n<ol>\n<li id=\"claim-g\">g\n<ul>\n<li>art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g: <code>0.6912</code></li>\n</ul>\n</li>\n</ol>\n</body>\n</html>\n"
+  },
+  {
+   "name": "report_format",
+   "markdown": "## Assumptions and limitations\n\n1. *One* and **two**\n2. `three`\n\n- item\n\n> quoted\n\n---\n\n```python\nprint('x')  # [^g]\n```\n\nline one  \nline two\n",
+   "verify": null,
+   "figures": {
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure": "figures/viz.chart.plot.figure.png"
+   },
+   "banners": [],
+   "html": "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>Report</title>\n</head>\n<body>\n<h2>Assumptions and limitations</h2>\n<ol>\n<li><em>One</em> and <strong>two</strong></li>\n<li><code>three</code></li>\n</ol>\n<ul>\n<li>item</li>\n</ul>\n<blockquote>\n<p>quoted</p>\n</blockquote>\n<hr>\n<pre><code>print('x')  # [^g]\n</code></pre>\n<p>line one<br>\nline two</p>\n</body>\n</html>\n"
+  }
+ ],
+ "verify_payload": [
+  {
+   "name": "judge_outcomes",
+   "markdown": "g was 0.69[^sup], the interval 0.41 to 0.97[^par]; see[^uns], [^unj] and [^mis].",
+   "match": {
+    "bindings": [
+     {
+      "start": 6,
+      "end": 10,
+      "text": "0.69",
+      "claim_id": "sup",
+      "status": "traced"
+     },
+     {
+      "start": 31,
+      "end": 35,
+      "text": "0.41",
+      "claim_id": "par",
+      "status": "traced"
+     },
+     {
+      "start": 39,
+      "end": 43,
+      "text": "0.97",
+      "claim_id": "par",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "g was 0.69[^sup], the interval 0.41 to 0.97[^par]; see[^uns], [^unj] and [^mis].",
+    "coarse": []
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "sup",
+       "text": "claim sup",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "par",
+       "text": "claim par",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/ci"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/ci",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/ci",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "uns",
+       "text": "claim uns",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "unj",
+       "text": "claim unj",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "mis",
+       "text": "claim mis",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     }
+    ]
+   },
+   "values": [
+    [
+     "sup",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+     0.6912
+    ],
+    [
+     "par",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/ci",
+     [
+      0.41,
+      0.97
+     ]
+    ],
+    [
+     "uns",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     {
+      "g": 0.6912,
+      "note": "<value>"
+     }
+    ]
+   ],
+   "quotes": [],
+   "report": "report",
+   "judged": {
+    "sup": "supported",
+    "par": "partial",
+    "uns": "unsupported",
+    "unj": "unjudged"
+   },
+   "step_id": "report.write",
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "sup",
+      "text": "claim sup",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "par",
+      "text": "claim par",
+      "kind": "fact",
+      "value": null,
+      "status": "partial",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/ci",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/ci",
+        "value": [
+         0.41,
+         0.97
+        ],
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "uns",
+      "text": "claim uns",
+      "kind": "fact",
+      "value": null,
+      "status": "unsupported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "",
+        "value": {
+         "g": 0.6912,
+         "note": "<value>"
+        },
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "unj",
+      "text": "claim unj",
+      "kind": "fact",
+      "value": null,
+      "status": "unjudged",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "mis",
+      "text": "claim mis",
+      "kind": "fact",
+      "value": null,
+      "status": "unjudged",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   }
+  },
+  {
+   "name": "unresolved_before_everything",
+   "markdown": "The effect[^unr] is large[^nos]; g was 0.5[^both].",
+   "match": {
+    "bindings": [
+     {
+      "start": 39,
+      "end": 42,
+      "text": "0.5",
+      "claim_id": "both",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.5"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [
+     "unr"
+    ],
+    "request_literals": [],
+    "cut_text": "The effect[^unr] is large[^nos]; g was 0.5[^both].",
+    "coarse": []
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "unr",
+       "text": "claim unr",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "sha256": null,
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": "unknown_artifact"
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "nos",
+       "text": "claim nos",
+       "kind": "interpretation",
+       "value": null,
+       "sources": []
+      },
+      "sources": []
+     },
+     {
+      "claim": {
+       "id": "both",
+       "text": "claim both",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+        "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "sha256": null,
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": "unknown_artifact"
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+        "sha256": null,
+        "kind": "tool_result",
+        "locator": "/rows",
+        "call_seq": 3,
+        "problem": "tool_result_pointer"
+       },
+       {
+        "ref": "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9",
+        "sha256": null,
+        "kind": "evidence",
+        "locator": "item_9",
+        "call_seq": null,
+        "problem": "evidence_unknown"
+       }
+      ]
+     }
+    ]
+   },
+   "values": [
+    [
+     "unr",
+     "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+     0.5
+    ],
+    [
+     "both",
+     "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+     0.5
+    ]
+   ],
+   "quotes": [
+    [
+     "both",
+     "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9",
+     "a quote"
+    ]
+   ],
+   "report": "report",
+   "judged": {
+    "unr": "supported",
+    "nos": "supported",
+    "both": "supported"
+   },
+   "step_id": "report.write",
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "unr",
+      "text": "claim unr",
+      "kind": "fact",
+      "value": null,
+      "status": "unresolved",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "sha256": null,
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "nos",
+      "text": "claim nos",
+      "kind": "interpretation",
+      "value": null,
+      "status": "unresolved",
+      "sources": []
+     },
+     {
+      "id": "both",
+      "text": "claim both",
+      "kind": "fact",
+      "value": null,
+      "status": "unresolved",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "sha256": null,
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+        "sha256": null,
+        "kind": "tool_result",
+        "locator": "/rows",
+        "value": null,
+        "step_id": "report.write",
+        "call_seq": 3,
+        "quote": null
+       },
+       {
+        "ref": "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9",
+        "sha256": null,
+        "kind": "evidence",
+        "locator": "item_9",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [
+     "0.5"
+    ],
+    "banners": []
+   }
+  },
+  {
+   "name": "untraced_wins_over_the_judge",
+   "markdown": "g = 0.69[^fal]; the sample mean 0.81[^coa]; lift 5%[^utb] and 0.35[^utb]; p = 0.03[^ok].",
+   "match": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 8,
+      "text": "0.69",
+      "claim_id": "fal",
+      "status": "traced"
+     },
+     {
+      "start": 32,
+      "end": 36,
+      "text": "0.81",
+      "claim_id": "coa",
+      "status": "traced"
+     },
+     {
+      "start": 49,
+      "end": 51,
+      "text": "5%",
+      "claim_id": "utb",
+      "status": "untraced"
+     },
+     {
+      "start": 62,
+      "end": 66,
+      "text": "0.35",
+      "claim_id": "utb",
+      "status": "traced"
+     },
+     {
+      "start": 78,
+      "end": 82,
+      "text": "0.03",
+      "claim_id": "ok",
+      "status": "traced"
+     }
+    ],
+    "untraced": [
+     "5"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [
+     "fal"
+    ],
+    "request_literals": [],
+    "cut_text": "g = 0.69[^fal]; the sample mean 0.81[^coa]; lift 5%[^utb] and 0.35[^utb]; p = 0.03[^ok].",
+    "coarse": [
+     "coa"
+    ]
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "fal",
+       "text": "claim fal",
+       "kind": "number",
+       "value": 0.6913,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "coa",
+       "text": "claim coa",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "utb",
+       "text": "claim utb",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "ok",
+       "text": "claim ok",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     }
+    ]
+   },
+   "values": [
+    [
+     "fal",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+     0.6912
+    ],
+    [
+     "utb",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+     0.6912
+    ],
+    [
+     "ok",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+     0.6912
+    ]
+   ],
+   "quotes": [],
+   "report": "report",
+   "judged": {
+    "fal": "supported",
+    "coa": "supported",
+    "utb": "supported",
+    "ok": "supported"
+   },
+   "step_id": "report.write",
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "fal",
+      "text": "claim fal",
+      "kind": "number",
+      "value": 0.6913,
+      "status": "untraced",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "coa",
+      "text": "claim coa",
+      "kind": "fact",
+      "value": null,
+      "status": "untraced",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "utb",
+      "text": "claim utb",
+      "kind": "fact",
+      "value": null,
+      "status": "untraced",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "ok",
+      "text": "claim ok",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": 0.6912,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [
+     "5"
+    ],
+    "banners": []
+   }
+  },
+  {
+   "name": "order_by_first_anchor",
+   "markdown": "Code `[^c]` first, then 1[^b], then 2[^a] and 3[^b] again; [^zz], [^B] and [^1x] name no claim.",
+   "match": {
+    "bindings": [],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Code `[^c]` first, then 1[^b], then 2[^a] and 3[^b] again; [^zz], [^B] and [^1x] name no claim.",
+    "coarse": []
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "z",
+       "text": "claim z",
+       "kind": "fact",
+       "value": null,
+       "sources": []
+      },
+      "sources": []
+     },
+     {
+      "claim": {
+       "id": "a",
+       "text": "claim a",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "y",
+       "text": "claim y",
+       "kind": "fact",
+       "value": null,
+       "sources": []
+      },
+      "sources": []
+     },
+     {
+      "claim": {
+       "id": "b",
+       "text": "claim b",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "c",
+       "text": "claim c",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     }
+    ]
+   },
+   "values": [],
+   "quotes": [],
+   "report": "report",
+   "judged": {},
+   "step_id": "report.write",
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "c",
+      "text": "claim c",
+      "kind": "fact",
+      "value": null,
+      "status": "unjudged",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "text": "claim b",
+      "kind": "fact",
+      "value": null,
+      "status": "unjudged",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "a",
+      "text": "claim a",
+      "kind": "fact",
+      "value": null,
+      "status": "unjudged",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     },
+     {
+      "id": "z",
+      "text": "claim z",
+      "kind": "fact",
+      "value": null,
+      "status": "unresolved",
+      "sources": []
+     },
+     {
+      "id": "y",
+      "text": "claim y",
+      "kind": "fact",
+      "value": null,
+      "status": "unresolved",
+      "sources": []
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   }
+  },
+  {
+   "name": "source_rules",
+   "markdown": "The lift held[^s].",
+   "match": {
+    "bindings": [],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The lift held[^s].",
+    "coarse": []
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "s",
+       "text": "claim s",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/report.write/notes",
+        "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+        "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+        "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       },
+       {
+        "ref": "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/report.write/notes",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "kind": "artifact",
+        "locator": "",
+        "call_seq": null,
+        "problem": "not_cell_derived"
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "kind": "tool_result",
+        "locator": "",
+        "call_seq": 3,
+        "problem": "not_cell_derived"
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+        "sha256": null,
+        "kind": "tool_result",
+        "locator": "/rows",
+        "call_seq": 3,
+        "problem": "tool_result_pointer"
+       },
+       {
+        "ref": "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "sha256": null,
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": "unknown_artifact"
+       },
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "call_seq": null,
+        "problem": null
+       },
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_2",
+        "call_seq": null,
+        "problem": null
+       },
+       {
+        "ref": "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9",
+        "sha256": null,
+        "kind": "evidence",
+        "locator": "item_9",
+        "call_seq": null,
+        "problem": "evidence_unknown"
+       }
+      ]
+     }
+    ]
+   },
+   "values": [
+    [
+     "s",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+     "held for artifact"
+    ],
+    [
+     "s",
+     "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/report.write/notes",
+     "held for artifact"
+    ],
+    [
+     "s",
+     "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "held for tool_result"
+    ],
+    [
+     "s",
+     "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+     "held for tool_result"
+    ],
+    [
+     "s",
+     "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+     "held for artifact"
+    ],
+    [
+     "s",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+     "held for evidence"
+    ],
+    [
+     "s",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+     "held for evidence"
+    ],
+    [
+     "s",
+     "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9",
+     "held for evidence"
+    ]
+   ],
+   "quotes": [
+    [
+     "s",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+     "held for artifact"
+    ],
+    [
+     "s",
+     "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/report.write/notes",
+     "held for artifact"
+    ],
+    [
+     "s",
+     "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "held for tool_result"
+    ],
+    [
+     "s",
+     "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+     "held for tool_result"
+    ],
+    [
+     "s",
+     "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+     "held for artifact"
+    ],
+    [
+     "s",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+     "held for evidence"
+    ],
+    [
+     "s",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+     "held for evidence"
+    ],
+    [
+     "s",
+     "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9",
+     "held for evidence"
+    ]
+   ],
+   "report": "report",
+   "judged": {
+    "s": "supported"
+   },
+   "step_id": "report.write",
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "s",
+      "text": "claim s",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": "held for artifact",
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       },
+       {
+        "ref": "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/report.write/notes",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "kind": "artifact",
+        "locator": "",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "kind": "tool_result",
+        "locator": "",
+        "value": null,
+        "step_id": "report.write",
+        "call_seq": 3,
+        "quote": null
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc#/rows",
+        "sha256": null,
+        "kind": "tool_result",
+        "locator": "/rows",
+        "value": null,
+        "step_id": "report.write",
+        "call_seq": 3,
+        "quote": null
+       },
+       {
+        "ref": "art://demo/sha256/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd#/g",
+        "sha256": null,
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       },
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": "held for evidence"
+       },
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_2",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": "held for evidence"
+       },
+       {
+        "ref": "evidence:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:item_9",
+        "sha256": null,
+        "kind": "evidence",
+        "locator": "item_9",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   }
+  },
+  {
+   "name": "no_step_id_and_missing_keys",
+   "markdown": "The lift held[^s].",
+   "match": {
+    "bindings": [],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The lift held[^s].",
+    "coarse": []
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "s",
+       "text": "claim s",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "call_seq": null,
+        "problem": null
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "kind": "tool_result",
+        "locator": "",
+        "call_seq": 3,
+        "problem": "not_cell_derived"
+       },
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     }
+    ]
+   },
+   "values": [
+    [
+     "other",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+     1
+    ],
+    [
+     "s",
+     "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/ci",
+     2
+    ]
+   ],
+   "quotes": [
+    [
+     "other",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+     "not this claim's"
+    ],
+    [
+     "s",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+     "nor this"
+    ]
+   ],
+   "report": "report",
+   "judged": {
+    "s": "partial"
+   },
+   "step_id": null,
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "s",
+      "text": "claim s",
+      "kind": "fact",
+      "value": null,
+      "status": "partial",
+      "sources": [
+       {
+        "ref": "art://demo/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#/g",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "artifact",
+        "locator": "/g",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       },
+       {
+        "ref": "art://demo/sha256/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "kind": "tool_result",
+        "locator": "",
+        "value": null,
+        "step_id": null,
+        "call_seq": 3,
+        "quote": null
+       },
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   }
+  },
+  {
+   "name": "quote_normalised_then_cut",
+   "markdown": "Sourced[^long] and [^acute].",
+   "match": {
+    "bindings": [],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Sourced[^long] and [^acute].",
+    "coarse": []
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "long",
+       "text": "claim long",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     },
+     {
+      "claim": {
+       "id": "acute",
+       "text": "claim acute",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_2",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     }
+    ]
+   },
+   "values": [],
+   "quotes": [
+    [
+     "long",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+     "\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958\u0958"
+    ],
+    [
+     "acute",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+     "cafe\u0301"
+    ]
+   ],
+   "report": "report",
+   "judged": {
+    "long": "supported",
+    "acute": "supported"
+   },
+   "step_id": "report.write",
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "long",
+      "text": "claim long",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": "\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c\u0915\u093c"
+       }
+      ]
+     },
+     {
+      "id": "acute",
+      "text": "claim acute",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_2",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_2",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": "caf\u00e9"
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   }
+  },
+  {
+   "name": "quote_with_a_lone_surrogate",
+   "markdown": "Sourced[^q].",
+   "match": {
+    "bindings": [],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Sourced[^q].",
+    "coarse": []
+   },
+   "claims": {
+    "schema_v": 1,
+    "step_id": "report.write",
+    "attempt": 1,
+    "claims": [
+     {
+      "claim": {
+       "id": "q",
+       "text": "claim q",
+       "kind": "fact",
+       "value": null,
+       "sources": [
+        "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1"
+       ]
+      },
+      "sources": [
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "call_seq": null,
+        "problem": null
+       }
+      ]
+     }
+    ]
+   },
+   "values": [],
+   "quotes": [
+    [
+     "q",
+     "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+     "before \ud800 after"
+    ]
+   ],
+   "report": "report",
+   "judged": {
+    "q": "supported"
+   },
+   "step_id": "report.write",
+   "expected": {
+    "schema_v": 1,
+    "report": "report",
+    "claims": [
+     {
+      "id": "q",
+      "text": "claim q",
+      "kind": "fact",
+      "value": null,
+      "status": "supported",
+      "sources": [
+       {
+        "ref": "evidence:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee:item_1",
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "kind": "evidence",
+        "locator": "item_1",
+        "value": null,
+        "step_id": null,
+        "call_seq": null,
+        "quote": null
+       }
+      ]
+     }
+    ],
+    "untraced": [],
+    "banners": []
+   }
+  }
+ ]
+}

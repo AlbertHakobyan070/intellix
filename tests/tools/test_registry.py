@@ -199,6 +199,7 @@ def test_the_registered_l3_and_l4_implementations_equal_the_effects_kinds(impls,
     assert l3_l4() != set(table)                                  # an L3 tool without an effect breaks the invariant
     effects.register_effect("git.push", noop_effect)
     assert l3_l4() == set(table) == {"git.push"}
+    impls.pop("report.render", None)          # production_deps registers the real one (M5-5); this test registers its own
     registry.register(ToolImpl("report.render", Args, noop))                     # an L1 tool needs no effect
     assert l3_l4() == set(table)
 

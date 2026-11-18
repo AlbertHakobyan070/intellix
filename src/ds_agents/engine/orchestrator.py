@@ -253,12 +253,14 @@ def _owner_chat_id(env: Mapping[str, str] | None = None) -> int | None:
 def production_deps(*, catalogue: Catalogue, acomplete: Callable[..., Awaitable[llm.LLMResult]] = llm.acomplete,
                     question_timeout_s: int = 14400) -> RuntimeDeps:
     """The runtime's production dependencies (M4b section 11, M4-7): the real egress filter, and the tools registered once."""
+    from ds_agents.agents import reporter
     from ds_agents.engine.runtime import RuntimeDeps
     from ds_agents.services import profiler
     from ds_agents.tools import registry as tool_registry
     from ds_agents.tools import sandbox_tools
 
-    for name, register in (("sandbox.exec", sandbox_tools.register), ("profiler.profile", profiler.register)):
+    for name, register in (("sandbox.exec", sandbox_tools.register), ("profiler.profile", profiler.register),
+                           ("report.render", reporter.register)):
         if tool_registry.implementation(name) is None:      # per tool: a registration that failed midway is retried, not doubled
             register()
     return RuntimeDeps(catalogue=catalogue, acomplete=acomplete, egress_filter=DataPolicyFilter(),

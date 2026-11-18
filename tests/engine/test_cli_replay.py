@@ -21,6 +21,7 @@ from ds_agents.engine.program import AttemptRow, StepResult
 from ds_agents.engine.substrate import CallSpec
 from ds_agents.plan.canonical import call_key, jcs, substrate_ref
 from ds_agents.redact import scrub
+from ds_agents.tools import registry as tools
 from tests.engine.test_runtime import KEY, RUN, SID, make  # noqa: F401
 
 PROGRAM = "tests.engine.test_cli_replay"
@@ -110,6 +111,8 @@ async def lifted(rig, cas_dir):
 def wired(monkeypatch, tmp_path):
     """The command's collaborators replaced; `wired.journal` is what `load_journal` returns."""
     state = SimpleNamespace(journal=None)
+    monkeypatch.setitem(tools._IMPLS, "report.render", None)     # recorded, then removed: the undo drops the report.render that
+    tools._IMPLS.pop("report.render")                            # production_deps registers, in the table a test installed too
 
     class Conn:
         async def __aenter__(self):
@@ -260,6 +263,7 @@ def replace_audit(audit, report):
 
 
 async def test_pg_the_command_reads_a_real_journal_and_replays_it_with_the_named_program(env, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(tools, "_IMPLS", dict(tools._IMPLS))
     import asyncio
 
     from tests.engine.substrate_child import seven_plan
