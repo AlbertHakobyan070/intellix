@@ -1,0 +1,167 @@
+/* DS Agents console: the page's own layout on the arsenal kit (docs/contracts/M7.md section 6; ported from the ARGUS
+   console's app.css at 44f7076, less its media library and its tab rail: the rail is the kit's own at every width).
+   Token variables only (tokens.css), so every theme of section 6.4 applies. The views own no stylesheet: their rules
+   are here, under each view's heading. */
+.row-id{display:block;margin-top:3px}
+.head-facts{margin-left:8px}
+#notice:not([hidden]),.sec-notice:not([hidden]){margin:18px 0 0}
+.problem{max-width:78ch}
+.sec-head + .kpis{margin-top:0}
+
+/* shell: the wordmark sits at the top bar's right; the version sits in the footer */
+.topbar .mark-word{text-decoration:none}
+.app-foot{margin-top:56px;padding-top:14px;border-top:1px solid var(--line-soft)}
+.rail-head{justify-content:flex-end}
+@media (max-width:1140px){.rail-head{display:none}}
+
+/* timeline */
+.timeline td:first-child{white-space:nowrap}
+.timeline tr[data-kind="trap"] td:last-child{color:var(--trap)}
+
+/* plan gate */
+.plan-summary{margin:0 0 var(--s4)}
+.plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:var(--s4) var(--s5);margin:0 0 var(--s5)}
+.plan-grid h3{font-size:15px;margin:0 0 var(--s2)}
+.plan-grid ol,.plan-grid ul{margin:0;padding-left:20px;font-size:14px}
+.plan-grid li{margin-bottom:6px;overflow-wrap:anywhere}
+.plan-anchors{margin:0 0 var(--s5);padding:var(--s3) var(--s4);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r);background:var(--panel)}
+.plan-anchors h3{font-size:15px;margin:0 0 var(--s2)}
+.plan-anchors ul{margin:0 0 var(--s2);padding-left:20px;font-size:14px}
+.plan-anchors li{overflow-wrap:anywhere}
+.plan-anchor-pages{margin:4px 0 6px;padding-left:18px;font-size:13px}
+.plan-anchors p{margin:0}
+.plan-knobs{margin:0 0 var(--s4)}
+.plan-knobs .seg{flex-wrap:wrap}
+.gate-actions{display:flex;flex-direction:column;gap:var(--s3);margin:var(--s4) 0}
+.gate-actions .hint{margin:0;font-size:12.4px;color:var(--ink-faint)}
+.edit-box,.revise-box{max-width:var(--measure)}
+
+/* report reader + tap-to-verify */
+.send-panel{margin:0 0 var(--s4)}
+.report{margin-top:var(--s5);overflow-wrap:anywhere}
+.report table{display:block;overflow-x:auto;border-collapse:collapse;font-size:13.4px;margin:0 0 16px}
+.report th,.report td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+.cite{font:600 .78em/1 var(--mono);color:var(--accent);cursor:pointer;white-space:nowrap;
+  border-bottom:1px dotted var(--accent-line);border-radius:var(--r-sm);padding:0 1px}
+.cite:hover,.cite:focus-visible{border-bottom-style:solid;background:var(--accent-soft)}
+.cite-demo{cursor:default}
+.cite-pop{max-width:min(380px,calc(100vw - 24px));max-height:min(70vh,calc(100vh - 16px));overflow-y:auto;overscroll-behavior:contain}
+.cite-pop .kicker{margin-bottom:6px}
+.cite-quote{margin:8px 0;padding:2px 0 2px 12px;border-left:2px solid var(--accent-line)}
+.cite-quote p{margin:0 0 5px;font-style:italic;color:var(--ink-dim)}
+
+/* engines */
+.engine-pick{display:flex;flex-wrap:wrap;gap:8px;flex:1;min-width:0}
+.engine-pick select.input{width:auto;min-width:9em}
+.engine-pick input.input{flex:1;min-width:12em;width:auto}
+.fallbacks{margin:0 0 8px;padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.set-row .row{min-width:0}
+.set-row .err:not([hidden]),.set-row .hint:not(:empty){margin:0}
+.tw td.url{overflow-wrap:anywhere;min-width:12em}
+select.input{width:auto;max-width:100%}
+section.sec[hidden] + section.sec{border-top:0}
+
+/* ==== shell + runs ==== */
+.track a:focus-visible{outline-offset:-2px}
+
+/* page head: the action sits on the heading's line; the content follows without a dead band */
+.page-head{align-items:flex-start;margin-bottom:0}
+@media (min-width:621px){.page-head .btn-row{padding-top:22px}}
+.page-head + section.sec,#run-head + #notice + section.sec,#report.sec{padding-top:var(--s5)}
+
+/* runs list: a whole row is the link; the topic is ink, not an underline wall */
+.runlist{list-style:none;margin:0 -12px;padding:0;border-top:1px solid var(--line-soft)}
+.run-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 24px;align-items:start;padding:14px 12px;
+  border-bottom:1px solid var(--line-soft);text-decoration:none;color:inherit;border-radius:var(--r-sm)}
+.run-row:hover{background:var(--accent-soft)}
+.run-row:focus-visible{outline-offset:-2px}
+.run-t{grid-column:1;font:500 15px/1.4 var(--body);color:var(--ink);overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.run-row:hover .run-t{color:var(--accent)}
+.run-m{grid-column:1;overflow-wrap:anywhere}
+.run-st{grid-column:2;grid-row:1 / span 2;padding-top:2px;white-space:nowrap}
+
+/* run page */
+.page-head .run-title{font-size:clamp(21px,2.6vw,28px);line-height:1.25;overflow-wrap:anywhere}
+.report h1{font-size:clamp(20px,2.2vw,26px);line-height:1.25;margin:0 0 var(--s3)}
+.report h2,.report h3{scroll-margin-top:72px}
+.report-meta,.report-toc{margin:0 0 var(--s3)}
+.report-toc ol{margin:0;padding-left:22px;columns:2 260px;column-gap:var(--s5);font-size:14px}
+.report-toc li{margin-bottom:6px;break-inside:avoid}
+.report-toc a{text-decoration:none}
+.report-toc a:hover{text-decoration:underline}
+.acc-b .tw{margin:14px 0 0}
+.acc > summary .meta{margin-left:10px}
+.send-panel .row{flex-wrap:wrap}
+
+@media (max-width:620px){
+  .run-row{grid-template-columns:minmax(0,1fr);gap:4px}
+  .run-st{grid-column:1;grid-row:1;padding:0}
+  .run-t{grid-row:2}
+  .run-m{grid-row:3}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .report-toc ol{columns:1}
+  .report p,.report li{font-size:15px;line-height:1.55}
+}
+/* ==== new + engines + settings ==== */
+/* settings: theme picks are labelled chips in a grid; the pick is a filled chip */
+.set-panel .themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:8px}
+.set-panel .tsw{width:auto;height:auto;display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:var(--r);text-align:left;color:var(--ink-dim);font:500 12.6px/1.2 var(--body);min-width:0}
+.set-panel .tsw i{width:18px;height:18px;flex:none}
+.set-panel .tsw span{min-width:0;overflow-wrap:anywhere;line-height:1.25}
+.set-panel .tsw[aria-checked="true"]{background:var(--accent-soft);border-color:var(--accent);box-shadow:none;color:var(--ink);font-weight:600}
+.set-panel .tsw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.set-row .set-l b .status{margin-left:8px;vertical-align:1px}
+#upd .set-row{align-items:start}
+#upd .set-row .btn{min-width:7.5em;justify-content:center}
+#upd .set-l small .mono{color:var(--ink-dim)}
+
+/* new: the form fills its column; the footer is a deliberate bar under the fields */
+#new-form .set-row > .input,#new-form .set-row > .seg{justify-self:end}
+#new-form .set-row select.input{min-width:13em}
+#new-form textarea.input{min-height:7.5em;resize:vertical}
+#new-form #overrides{min-height:5.5em}
+#new-form .set-panel-f{flex-wrap:wrap}
+#new-form .set-panel-f .hint{flex:1 1 18em;min-width:0}
+#new-form .set-panel-f .btn{white-space:nowrap;flex:none}
+@media (max-width:620px){
+  #new-form .set-row > .input,#new-form .set-row > .seg{justify-self:stretch}
+  #new-form .set-row select.input{width:100%}
+  #new-form .set-panel-f .btn{width:100%;justify-content:center}
+}
+
+/* engines: providers read as a ledger (name, url, key, models) with the note as a quiet line under each */
+#providers .tw table{width:100%;min-width:560px;table-layout:fixed}
+#providers th:nth-child(1){width:8em}#providers th:nth-child(3){width:13em}#providers th:nth-child(4){width:6em}
+#providers .status{white-space:normal;overflow-wrap:anywhere}
+#providers th,#providers td{padding-left:12px;padding-right:8px}
+#providers td.url{font-size:12.4px;overflow-wrap:anywhere;min-width:0}
+#providers tr.prov td{border-bottom:0;padding-bottom:2px}
+#providers tr.prov-note td{padding:0 12px 12px;font:12.4px/1.55 var(--body);color:var(--ink-faint);max-width:78ch;overflow-wrap:anywhere}
+#overrides #role-editor{background:var(--panel-2);border-top:1px solid var(--line)}
+#overrides .set-row.stack > .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#overrides .row > .engine-pick{flex:1 1 20em}
+/* ==== loading skeleton ==== */
+.skel-head{flex:1;max-width:520px}
+.skel-row{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+.skel-row .skel{margin:0}
+.skel-row .skel:first-child{flex:1;width:auto}
+.skel-row .skel:last-child{width:72px;flex:none}
+
+/* ==== the shell (sections 6.1 and 6.2) ==== */
+/* the problem and expired panels; the top bar's Settings link (the local page's stand-in for SettingsButton, R4-1) */
+.problem{margin-top:var(--s5)}
+.problem .btn-row{margin-top:var(--s3)}
+.topbar .btn[hidden]{display:none}
+.topbar .btn.on{border-color:var(--accent);color:var(--ink)}
+.crumbs,.crumbs ol{min-width:0}
+/* the local page's one primary action (common.js setMainButton without the SDK): it stays in reach under the view */
+.main-action{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));z-index:10;display:flex;justify-content:center;
+  width:100%;margin-top:var(--s5)}
+/* no horizontal page scroll at 360 px (section 6.6): long words wrap, the wordmark gives way to the actions */
+#view{overflow-wrap:anywhere;min-width:0}
+@media (max-width:620px){
+  .topbar .mark-word span{display:none}
+  .topbar{gap:8px}
+}
+@media (max-width:400px){.topbar .mark-word{display:none}}

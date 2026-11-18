@@ -5,3 +5,5 @@ images/** text eol=lf
 tools/mac/** text eol=lf
 # M4-7p seeded fixtures are pinned as bytes (their sha256 is the profiled input; M4b section 11): never convert line endings.
 tests/fixtures/stats/** -text
+# The console's static files are served and summed as committed (M7-4: the kit's MANIFEST.json): never convert them.
+src/ds_agents/api/static/** -text
