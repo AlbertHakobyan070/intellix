@@ -1,14 +1,22 @@
 """The report checks of docs/contracts/M5a.md 6.4 as Revision 16 amends it (M5-2 rulings 9, 16 and 22, S3 and S4; M5-F rulings
-18 and 20).
+18 and 20), and `match_inputs` (M5a Revision 18's ruling 14).
 
 Contract (each a `PlatformCheck` registered in `PLATFORM_CHECKS`). A check over reports reads the step's written `report.md`
 outputs in declared order, each at most `PROFILE_MAX_BYTES` as UTF-8, is `error` when none is written, and its rule holds for
 each report; with two or more reports a message names the output beside each item.
+- `match_inputs(plan, request, step, deviations, attempts)` is pure and gives the keyword arguments of `match_numbers`, one
+  set shared by `report.numbers_traced` and M5-4's grounding pass (M5a Revision 18's ruling 14): `params`, `plan.params`;
+  `request_numbers`, the finite values of `number_tokens` over `request["text"]` ("" when absent); `prereg_numbers`, the
+  numeric leaves of `prereg_projection(overlay(plan.preregistration, deviations))`, [] with no pre-registration; and
+  `figures`, the aliases of `step`'s `figure.png` input bindings that the runtime's `_resolve` binds over `attempts` (a run
+  input's alias, else the alias of the latest succeeded or degraded attempt's output of that name; 8.1; M5a Revision 17's
+  ruling 16, K5). A binding that cannot be bound adds nothing: it never raises `MissingRef`. A deviation `overlay` refuses
+  raises `DeviationError`; the caller names it. It tokenises the request, so a caller on an event loop runs it in a thread.
 - `report.numbers_traced`: 6.5's `match_numbers` over each report, with the step's claims; `SourceValues` only for a source of
-  kind `artifact` with a sha256 and no problem, from its JSON read bounded and strict (ruling 9); the plan's params; the
-  request's `text` numbers; the numeric leaves of `prereg_projection` of the overlaid pre-registration; and as `figures` the
-  aliases of the step's own bound `figure.png` inputs (8.1; M5a Revision 17's ruling 16, K5). Each report is parsed and
-  matched through `asyncio.to_thread`, one at a time (ruling 21, F4), so a large report never holds the event loop.
+  kind `artifact` with a sha256 and no problem, from its JSON read bounded and strict (ruling 9); and `match_inputs` of the
+  attempt's plan, the run's request, the step, this attempt's approved deviations and the run's attempts (a
+  `DeviationError` is `error`, `deviation_error`). The inputs are built, and each report is parsed and
+  matched, through `asyncio.to_thread`, one at a time (ruling 21, F4), so a large report never holds the event loop.
   A source above `PROFILE_MAX_BYTES` (never decoded) or not strict JSON (a
   figure, a CSV) has no JSON value: it gives no `SourceValues`, so a number bound to it is untraced (ruling 9's fail closed),
   and it is never `error`, whether or not a number is bound to it. It fails on any untraced number, removed URL or unknown
@@ -82,7 +90,7 @@ from ds_agents.checks.claims import (
     source_values,
     strip_urls_with_lines,
 )
-from ds_agents.checks.models import prereg_projection
+from ds_agents.checks.models import DeviationError, overlay, prereg_projection
 from ds_agents.checks.registry import (
     CheckError,
     declared,
@@ -94,15 +102,16 @@ from ds_agents.checks.registry import (
     shown,
     strict_json,
 )
-from ds_agents.engine.runtime import PROFILE_MAX_BYTES, resolve_inputs
+from ds_agents.engine.runtime import PROFILE_MAX_BYTES, _resolve  # ruling 14: `_resolve`'s rule, imported, never copied
 from ds_agents.plan.tables import TableError, parse_cell
 
 if TYPE_CHECKING:
-    from ds_agents.checks.models import CheckResult
+    from ds_agents.checks.models import CheckResult, DeviationRef
     from ds_agents.checks.registry import PlatformInputs
-    from ds_agents.plan.ir import Claim, InputBinding, Json, MethodChoice, PlanRevision, Preregistration
+    from ds_agents.engine.program import AttemptRow
+    from ds_agents.plan.ir import Claim, InputBinding, Json, MethodChoice, PlanRevision, Preregistration, Step
 
-__all__ = ["input_kind", "names", "numeric_leaves"]
+__all__ = ["input_kind", "match_inputs", "names", "numeric_leaves"]
 
 _SEP = r"(?:[ _\-‑–]|'s )"                     # 6.4: `_` equal to a space, a hyphen, U+2011, U+2013 or `'s `
 _LONGER: Mapping[str, tuple[str, ...]] = MappingProxyType({   # a name that a longer, different name holds (ruling 22's reading)
@@ -209,6 +218,21 @@ def numeric_leaves(value: Any) -> list[float]:
     return []
 
 
+def match_inputs(plan: PlanRevision, request: Mapping[str, Json], step: Step, deviations: Sequence[DeviationRef],
+                 attempts: Sequence[AttemptRow]) -> dict[str, Any]:
+    """The keyword arguments of `match_numbers` for `step`'s reports (M5a Revision 18's ruling 14; see the module docstring).
+    Pure. Raises `DeviationError` when `overlay` refuses a ref."""
+    p = plan.preregistration
+    # `_resolve` raises `MissingRef` only for a binding that is not optional, so the figure bindings are asked as optional
+    # ones: the set is the bound one, and a binding that cannot be bound adds nothing
+    asked = step.model_copy(update={"inputs": tuple(b.model_copy(update={"optional": True}) for b in step.inputs
+                                                    if input_kind(plan, b) == "figure.png")})
+    return {"params": plan.params,
+            "request_numbers": [t.value for t in number_tokens(str(request.get("text", ""))) if math.isfinite(t.value)],
+            "prereg_numbers": [] if p is None else numeric_leaves(prereg_projection(overlay(p, deviations))),
+            "figures": frozenset(bound.alias for bound in _resolve(asked, plan, attempts).values())}
+
+
 def _source_json(data: bytes) -> Any:
     """A claim source's JSON, read bounded and strict (ruling 9's caller); `_NO_JSON` when it has none, never an error."""
     if len(data) > PROFILE_MAX_BYTES:                            # never decoded (ruling 14's bound)
@@ -250,15 +274,10 @@ async def numbers_traced(inputs: PlatformInputs) -> CheckResult:
     reports = await _reports(inputs)
     ctx, claims = inputs.ctx, [c.claim for c in inputs.claims]
     sources = await _sources(inputs)
-    p = overlaid(inputs)
-    request = ctx.run.request.get("text", "") if isinstance(ctx.run.request, Mapping) else ""
-    bound = resolve_inputs(ctx)
-    figures = frozenset(bound[b.source].alias for b in ctx.step.inputs
-                        if b.source in bound and input_kind(ctx.plan, b) == "figure.png")
-    asked = await asyncio.to_thread(number_tokens, str(request))                 # ruling 21: off the event loop
-    kw: dict[str, Any] = {"params": ctx.plan.params, "figures": figures,
-                          "request_numbers": [t.value for t in asked if math.isfinite(t.value)],
-                          "prereg_numbers": numeric_leaves(prereg_projection(p)) if p is not None else []}
+    try:                                                         # ruling 14's one set of inputs; ruling 21: off the event loop
+        kw = await asyncio.to_thread(match_inputs, ctx.plan, ctx.run.request, ctx.step, inputs.deviations, ctx.run.attempts)
+    except DeviationError as error:                              # as `overlaid` names it: its message holds no proposed value
+        raise CheckError("an approved deviation cannot be applied", "deviation_error", error=str(error)) from None
     many = len(reports) > 1
     untraced: list[Json] = []
     unknown: list[Json] = []

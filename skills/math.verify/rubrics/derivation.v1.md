@@ -4,6 +4,7 @@ version: 1.0.0
 applies_to: [math.derive_verify]
 pass_score: 0.7
 judge_role: review.critique
+blocking_dimensions: [1]
 ---
 
 # Critic rubric: derivation and verification (v1)
