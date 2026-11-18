@@ -30,6 +30,9 @@ Contract:
   `checks_payload_too_large`. Nothing else: `StepKindUnavailable`, `BudgetExceeded`, `EngineError` and every `SubstrateError`
   (`Fenced`) reach `drive()`.
 - The runner logs nothing. `calls` goes only to the kernel; no platform check receives it and none calls a model (S6).
+- `run` never parses or matches a whole report on the event loop (M5a Revision 17's ruling 21, F4): `report.numbers_traced`,
+  the one check that does, calls `strip_urls_with_lines`, `number_tokens` and `match_numbers` through `asyncio.to_thread`
+  (checks/report.py), one report at a time, and `run` awaits it as it awaits every platform check.
 """
 from __future__ import annotations
 

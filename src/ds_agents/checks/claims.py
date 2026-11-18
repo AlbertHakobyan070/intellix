@@ -1,19 +1,32 @@
 """The number matcher and claims (docs/contracts/M5a.md 6.5 and 6.6 as Revision 16 amends them: M5-2 rulings 7 to 10, S1 and S2;
-and the lead's ruling of 2026-11-17 on M5a Revision 17's parser form). Pure: no I/O, no clock, no model call.
+the lead's ruling of 2026-11-17 on M5a Revision 17's parser form; and Revision 17's rulings 16 and 21, items 1
+to 7 of its list for M5-2's follow-up commit, with the lead's M5-5 build ruling 4). Pure: no I/O, no clock, no model call.
 
 Contract:
 - `REPORT_PARSER` is data, never an instance: the preset "commonmark", the options {"html": False} and the enabled rule "table",
   the parser M5-5 renders with. `report_parser(*, html=False)` builds a new `MarkdownIt` from it on each call: markdown-it-py
-  compiles its rule chains lazily, so an instance is not safe to share across threads, and no module keeps one.
-- `strip_urls(markdown, *, figures)` is rule 1's URL removal (as S1 amends it; also M5b 6.1's fallback): the text and the count
-  removed. Targets come from `report_parser()`'s parse (html off), after entity and backslash decoding, reference definitions
-  included; a target stays only when it equals a `figures` ref exactly or fully matches `#claim-[a-z][a-z0-9_]*`. A link keeps
-  its text, an image becomes its alt text, an autolink goes whole, a definition goes with its line breaks kept; each removed
-  inline destination, autolink and definition counts once (a reference link is unwrapped and its definition counts). Then
-  every bare URL (any `scheme://`, `//`, `\\` and `www.`, case-insensitive) that is not a `figures` ref goes and counts. The
-  text is parsed again until no target is left, since a removal can complete another construct (`[[b](//e)](&#47;&#47;x)`);
-  after four precise passes a block that still holds a target is emptied, line breaks kept, and counts once. Pending (M5a
-  Revision 17, not in this build): an html-on pass removing every raw HTML token; it joins the removals in `_strip`'s one loop.
+  compiles its rule chains lazily, so an instance is not safe to share across threads, and no module keeps one. Importing
+  this module fills mdurl's two shared caches (ruling 21, F3), so parsers in several threads never read one half filled.
+- `strip_urls(markdown, *, figures)` is rule 1's URL removal as ruling 16 has it (also M5b 6.1's): the text and the count
+  removed. Its unit is source lines, through the parse's line maps. Pass (1), `report_parser(html=True)`: the lines of every
+  `html_block`, and of every `inline` token whose children hold an `html_inline`, become one marker line `(url removed)`
+  (plain text, html on or off); each raw-HTML token counts. Pass (2), `report_parser()` over that result: a target stays only
+  when it equals a `figures` alias exactly or fully matches `#claim-[a-z][a-z0-9_]*`. Each `inline` token that holds a
+  refused target, a bare URL in a text child (any `scheme://`, `//`, `\\` and `www.`, case-insensitive, but a `figures`
+  alias) or a title is rewritten from its children, an image's children included (K2): text without its bare URLs, code,
+  link text and image alt, a break as a space, so its lines become one; a kept link or image is written back with its target
+  and no title, a kept image's alt as plain text; decoded text is written escaped (a backslash, `[` and `]` after a backslash,
+  `&`, `<` and `>` as entities), an anchor on that line too. Only what the token's `content` holds is rewritten: the block prefix
+  and a heading's closing marks stay; a table row is rewritten from every cell, `|` escaped, its outer pipes kept. A row
+  with text outside its cells and its block prefix, a list marker included (more cells than the table has columns: the
+  parser makes no token for the extra ones, so no pass could see a target there), becomes the marker line and counts
+  once more. A refused or titled reference definition loses its lines. Counts: one per refused link, image, autolink
+  (it goes whole; an autolink to a `figures` alias stays), bare URL and definition, a refused target's title going with it
+  (5R6), and one per title dropped from a target that stays. Code
+  spans and code blocks keep their text (O4). The re-check: the result is parsed with html on and off; while a raw-HTML
+  token, a refused target, a title, a bare URL in a text token or a refused or titled definition remains, the lines of each
+  become one marker line and count once, and a result a third check still finds unclean becomes the one marker line (fail
+  closed). So a result always parses clean both ways, and `strip_urls(cut, figures=f) == (cut, 0)` for each result `cut`.
   Every regex over report text is linear.
 - `source_values(value, pointer)` walks an RFC 6901 pointer as M5-R's resolver does (`~1` before `~0`; an array index `0` or up
   to 15 digits with no leading zero; no percent-decoding; "" is the whole artifact) and gives the numeric leaves there (depth
@@ -21,16 +34,22 @@ Contract:
   pointer's own keys included), the artifact's top-level `p` and `ci_level`, `array_len` for a non-empty all-number array and
   `scalar` for one number. A pointer it cannot walk gives empty `SourceValues` (fail closed). Its caller builds them only for
   a source with `kind` "artifact", `sha256` set and `problem` None (ruling 9), from JSON decoded strictly and bounded.
-- `match_numbers(...)` applies rules 1 to 7 to the text `strip_urls` leaves. `figures` (the step's `figure.png` refs) is a
-  keyword 6.5's frozen signature lacks: rule 1 cannot keep a figure ref without it (raised with the lead, 2026-11-17; the
-  matcher golden carries it per case). Anchors inside code are ignored; numbers in code are tokens
+- `match_numbers(...)` applies rules 1 to 7 to the text `strip_urls` leaves. `figures` is rule 1's set, a required keyword
+  with no default (ruling 16, K5): the aliases of the bound `figure.png` inputs, never identity refs (5R2); the matcher
+  golden carries it per case. Rule 3's sentence ends are public as `SENTENCE_BLANK`, `SENTENCE_STOP` and `SENTENCE_ITEM`
+  (the lead's M5-5 build ruling 4). Anchors inside code are ignored; numbers in code are tokens
   (S2). A source counts only when it is a key of `sources` and not an evidence ref (ruling 9). A fact-like claim traces
   only against scalar or all-number-array sources (M5-1 ruling 3 (c)), an array of at most `GROUNDING_LOCATOR_MAX` numbers
   (a reading from M5-2's review, raised with the lead: a sample cited whole would trace any figure in its range); a
   `number` claim keeps its value rule, and a source of more than `GROUNDING_LOCATOR_MAX` leaves traces nothing. Either
   names the claim in `coarse`. A p token is never literal
-  (ruling 8). `untraced` and `cut_text` list `text[start:number_end]` and `<url removed>` in text order; `unknown_anchors`
-  is in text order, once each; `false_claims` and `coarse` are sorted.
+  (ruling 8). `untraced` lists `text[start:number_end]` and `<url removed>` in text order; `cut_text`'s `## Numbers removed`
+  list prints the number tokens only, and is absent when no number is untraced (ruling 16, K7). The marker ends in `]`, so
+  outside code a `(` or `:` right after it is written with a backslash (else the marker would be a link or an image with
+  the target that follows, or a reference definition), and a `cut_text` that holds markers goes through rule 1's removal
+  once more (real text reaches it: a cut number that was a nested list marker, `- 1.`, ends its list, and code the item
+  held becomes a paragraph), each removal there adding `<url removed>` at the end of `untraced`. So `strip_urls` returns
+  every `cut_text` unchanged with count 0. `unknown_anchors` is in text order, once each; `false_claims` and `coarse` are sorted.
 - `citations_resolve(claims)` lists every (claim id, source) that M5-R did not resolve (6.6; Revision 13 ruling 17): it
   resolves nothing itself. A source resolves when it has a sha256 and no problem or `not_cell_derived` (a body the model
   wrote resolves for citation); any other problem code fails closed.
@@ -45,8 +64,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
 
+import mdurl
 from markdown_it import MarkdownIt
-from markdown_it.rules_inline import autolink, backtick, image, link
+from markdown_it.rules_inline import backtick, image
 from markdown_it.rules_inline.state_inline import StateInline
 from markdown_it.token import Token
 
@@ -54,8 +74,15 @@ from ds_agents.artifacts.numbers import _INEQUALITY_MAX, _P_KEY, REMOVED, Number
 from ds_agents.checks.models import ResolvedSource, StepClaim
 from ds_agents.plan.ir import Claim, Json
 
-__all__ = ["GROUNDING_LOCATOR_MAX", "REPORT_PARSER", "NumberBinding", "NumberMatch", "SourceValues", "citations_resolve",
-           "match_numbers", "report_parser", "source_values", "strip_urls"]
+__all__ = ["GROUNDING_LOCATOR_MAX", "REPORT_PARSER", "SENTENCE_BLANK", "SENTENCE_ITEM", "SENTENCE_STOP", "NumberBinding",
+           "NumberMatch", "SourceValues", "citations_resolve", "match_numbers", "report_parser", "source_values", "strip_urls",
+           "strip_urls_with_lines"]
+
+# Ruling 21 (F3): mdurl fills its two caches lazily and publishes each list before it is filled, and every parser instance
+# shares them, so a parse in a second thread could read a half-filled list. Both keys markdown-it-py uses are filled here,
+# under the import system's module lock, before any thread can reach `report_parser`. The warm-up, not a lock.
+mdurl.encode("")
+mdurl.decode("", mdurl.DECODE_DEFAULT_CHARS + "%")
 
 GROUNDING_LOCATOR_MAX = 20
 REPORT_PARSER: Mapping[str, Any] = MappingProxyType(
@@ -63,7 +90,7 @@ REPORT_PARSER: Mapping[str, Any] = MappingProxyType(
 
 
 def report_parser(*, html: bool = False) -> MarkdownIt:
-    """A new parser built from `REPORT_PARSER`; `html` changes only that option (the pending raw-HTML pass's)."""
+    """A new parser built from `REPORT_PARSER`; `html` changes only that option (ruling 16's pass (1) and its re-check)."""
     return MarkdownIt(REPORT_PARSER["preset"], {**REPORT_PARSER["options"], "html": html}).enable(list(REPORT_PARSER["enable"]))
 
 
@@ -94,41 +121,41 @@ class NumberMatch:
     false_claims: tuple[str, ...]            # number claims whose value equals no leaf at their locator (rule 5)
     request_literals: tuple[str, ...]        # unbound tokens kept only because they equal a request-text number (rule 6)
     cut_text: str                            # each untraced token -> "[untraced number removed]", then "## Numbers removed"
+    #                                          listing those tokens only, never `<url removed>` (ruling 16, K7)
     coarse: tuple[str, ...] = ()             # claims with a source over GROUNDING_LOCATOR_MAX numbers (ruling 9), sorted
 
 
 # --- rule 1: URLs ------------------------------------------------------------------------------------------------------------
 
-_URL_REMOVED = "<url removed>"
+_URL_REMOVED = "<url removed>"                         # rule 1's `untraced` entry
+_MARKER = "(url removed)"                              # ruling 16's marker line: plain text, html on or off
+_CHECKS = 3                                            # ruling 16's re-check: a third unclean check fails closed
 _FRAGMENT = re.compile(r"#claim-[a-z][a-z0-9_]*")
 _URL_CHARS = r"[^\s<>\"'`()\[\]|]"
 _BARE = re.compile(rf"(?i)(?:\b[a-z][a-z0-9+.\-]{{0,31}}:)?//{_URL_CHARS}+|\\\\{_URL_CHARS}+|\bwww\.{_URL_CHARS}+")
 _NEWLINE = re.compile(r"\r\n?|\n")                     # markdown-it's line endings (rules_core/normalize.py)
-_PRECISE_PASSES = 4
+_BACKTICKS = re.compile(r"`+")
+_PREFIX = re.compile(r"^(?:[ \t>]|[-*+](?=[ \t])|[0-9]{1,9}[.)](?=[ \t]))*")   # a row's block prefix: quote marks, list markers
+_ESCAPES = str.maketrans({"\\": "\\\\", "[": "\\[", "]": "\\]", "&": "&amp;", "<": "&lt;", ">": "&gt;"})   # ruling 16's rewrite
+
+_Edit = tuple[int, int, str, Sequence[int]]            # text[start:end] becomes a string; where its removals stand in it
+_Unit = tuple[int, int, int]                           # lines first:last become one marker line; the removals it counts
 
 
 @dataclass(frozen=True)
-class _Found:               # an inline construct of one parse, in its block's content coordinates
-    kind: Literal["link", "image", "autolink", "code"]
+class _Found:               # a code span of one parse, in its block's content coordinates
     block: int              # the index of the block's inline token
     start: int
-    label_start: int        # a link's or image's label (its text, its alt); for an autolink or a code span, start and end
-    label_end: int
     end: int
-    target: str
 
 
 def _parse(text: str) -> tuple[list[Token], dict[str, Any], list[_Found]]:
-    """`report_parser()`'s parse of `text`, with each link, image, autolink and code span recorded where it stands. Its rules
-    are markdown-it-py's own, wrapped on this instance only, so the parse is unchanged."""
+    """`report_parser()`'s parse of `text` (html off), with each code span recorded where it stands. Its rules are
+    markdown-it-py's own, wrapped on this instance only, so the parse is unchanged."""
     md = report_parser()
     found: list[_Found] = []
     block = [-1]
     base = [0]              # where the current inline source starts in its block's content (an image's alt is parsed apart)
-
-    def note(kind: Any, state: StateInline, start: int, label_start: int, label_end: int, target: Any) -> None:
-        b = base[-1]
-        found.append(_Found(kind, block[0], b + start, b + label_start, b + label_end, b + state.pos, str(target)))
 
     def inline(state: Any) -> None:                              # rules_core/inline.py, keeping the block's index
         for i, token in enumerate(state.tokens):
@@ -138,50 +165,26 @@ def _parse(text: str) -> tuple[list[Token], dict[str, Any], list[_Found]]:
                     token.children = []
                 state.md.inline.parse(token.content, state.md, state.env, token.children)
 
-    def link_rule(state: StateInline, silent: bool) -> bool:
-        start, n = state.pos, len(state.tokens)
-        if not link(state, silent):
-            return False
-        if not silent:                                           # the rule's own label end: its lookahead cache answers
-            label_end = state.md.helpers.parseLinkLabel(state, start, True)
-            opened = next(t for t in state.tokens[n:] if t.type == "link_open")
-            note("link", state, start, start + 1, label_end, opened.attrGet("href"))
-        return True
-
     def image_rule(state: StateInline, silent: bool) -> bool:
         if silent:
             return image(state, True)
-        start, n = state.pos, len(state.tokens)
-        base.append(base[-1] + start + 2)                        # the alt is parsed as its own source
+        base.append(base[-1] + state.pos + 2)                    # the alt is parsed as its own source
         try:
-            ok = image(state, False)
+            return image(state, False)
         finally:
             base.pop()
-        if ok:
-            token = next(t for t in reversed(state.tokens[n:]) if t.type == "image")
-            note("image", state, start, start + 2, start + 2 + len(token.content), token.attrGet("src"))
-        return ok
-
-    def autolink_rule(state: StateInline, silent: bool) -> bool:
-        start, n = state.pos, len(state.tokens)
-        if not autolink(state, silent):
-            return False
-        if not silent:
-            opened = next(t for t in state.tokens[n:] if t.type == "link_open")
-            note("autolink", state, start, start, start, opened.attrGet("href"))
-        return True
 
     def code_rule(state: StateInline, silent: bool) -> bool:
         start, n = state.pos, len(state.tokens)
         if not backtick(state, silent):
             return False
         if not silent and any(t.type == "code_inline" for t in state.tokens[n:]):
-            note("code", state, start, start, start, "")
+            found.append(_Found(block[0], base[-1] + start, base[-1] + state.pos))
         return True
 
     md.core.ruler.at("inline", inline)
-    for name, rule in (("link", link_rule), ("image", image_rule), ("autolink", autolink_rule), ("backticks", code_rule)):
-        md.inline.ruler.at(name, rule)
+    md.inline.ruler.at("image", image_rule)
+    md.inline.ruler.at("backticks", code_rule)
     env: dict[str, Any] = {}
     return md.parse(text, env), env, found
 
@@ -193,7 +196,7 @@ class _Lines:
         breaks = list(_NEWLINE.finditer(text))
         self.starts = [0] + [m.end() for m in breaks]
         self.ends = [m.start() for m in breaks] + [len(text)]
-        self.norm = text.replace("\0", "�")
+        self.norm = text.replace("\0", "\ufffd")
 
     def __call__(self, line: int) -> tuple[int, str]:
         return self.starts[line], self.norm[self.starts[line]:self.ends[line]]
@@ -213,7 +216,8 @@ def _place(row: str, part: str) -> int | None:
 
 def _segments(tokens: list[Token], lines: _Lines) -> dict[int, list[tuple[int, int]]]:
     """For each inline block placed in the text: (content offset, text offset) at the start of each content line, and after
-    each escaped pipe of a table cell. A block that cannot be placed is missing (it is emptied if it holds a target)."""
+    each escaped pipe of a table cell. A block that cannot be placed is missing (its lines become the marker line if it holds
+    a removal)."""
     out: dict[int, list[tuple[int, int]]] = {}
     limits: dict[int, int] = {}                                  # a table row's cells are placed right to left
     for i in range(len(tokens) - 1, 0, -1):
@@ -266,100 +270,249 @@ def _allowed(target: str, figures: Collection[str]) -> bool:
     return target in figures or _FRAGMENT.fullmatch(target) is not None
 
 
-def _targets(tokens: list[Token], env: Mapping[str, Any], found: list[_Found], segs: Mapping[int, list[tuple[int, int]]],
-             lines: _Lines, figures: Collection[str], *, precise: bool) -> tuple[list[tuple[int, int]], list[int]]:
-    """One pass's removals: spans of the text, and where each counted one starts."""
-    spans: list[tuple[int, int]] = []
-    marks: list[int] = []
-    emptied: set[int] = set()
-    for f in found:
-        if f.kind == "code" or _allowed(f.target, figures):
-            continue
-        seg = segs.get(f.block)
-        if seg is None or not precise:
-            emptied.add(f.block)
-        elif f.kind == "autolink":
-            spans.append((_at(seg, f.start), _at(seg, f.end)))
-            marks.append(spans[-1][0])
-        else:                                                    # keep the label: drop "[" or "![", and "](...)" or "][..]"
-            spans += [(_at(seg, f.start), _at(seg, f.label_start)), (_at(seg, f.label_end), _at(seg, f.end))]
-            if f.end > f.label_end + 1 and tokens[f.block].content[f.label_end + 1] == "(":   # an inline destination
-                marks.append(spans[-1][0])
-    for i in sorted(emptied):
-        first, last = tokens[i].map                             # type: ignore[misc]   # every inline block has its lines
-        spans.append((lines.starts[first], lines.ends[last - 1]))
-        marks.append(lines.starts[first])
-    for d in (*env.get("references", {}).values(), *env.get("duplicate_refs", ())):
-        if not _allowed(d["href"], figures):
-            first, last = d["map"]
-            start, row = lines(first)
-            spans.append((start + max(row.find("["), 0), lines.ends[last - 1]))
-            marks.append(spans[-1][0])
-    return spans, marks
+def _code_span(content: str) -> str:
+    """A code span that parses back to `content` (a longer backtick run around it; a space each side where CommonMark would
+    strip one)."""
+    fence = "`" * (max(map(len, _BACKTICKS.findall(content)), default=0) + 1)
+    pad = " " if content[:1] == "`" or content[-1:] == "`" or (content[:1] == " " == content[-1:] and content.strip(" ")) else ""
+    return f"{fence}{pad}{content}{pad}{fence}"
 
 
-def _delete(text: str, spans: Sequence[tuple[int, int]], marks: Sequence[int]) -> tuple[str, list[int]]:
-    """`text` without `spans` (merged; each keeps its line breaks, so line numbers hold), and `marks` moved into it."""
-    merged: list[list[int]] = []
-    for a, b in sorted(s for s in spans if s[1] > s[0]):
-        if merged and a <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], b)
+class _Rewrite:
+    """Pass (2)'s rewrite of one inline token from its children (ruling 16): text without its bare URLs, code, link text and
+    image alt, a break as a space; a target that stays is written back with no title; decoded text is written escaped. An
+    image's children are targets like any other (K2), and its alt is plain text. `marks` is where each removal stands in the
+    text written: a refused link, image or autolink (its title with it, 5R6), a title on a target that stays, a bare URL."""
+
+    def __init__(self, figures: Collection[str]) -> None:
+        self.figures = figures
+        self.out: list[str] = []
+        self.size = 0
+        self.marks: list[int] = []
+
+    def emit(self, piece: str) -> None:
+        self.out.append(piece)
+        self.size += len(piece)
+
+    def text(self, content: str) -> None:
+        cursor = 0
+        for m in _BARE.finditer(content):
+            if m.group() not in self.figures:
+                self.emit(content[cursor:m.start()].translate(_ESCAPES))
+                self.marks.append(self.size)
+                cursor = m.end()
+        self.emit(content[cursor:].translate(_ESCAPES))
+
+    def walk(self, children: Sequence[Token], *, plain: bool) -> None:
+        """`plain`: inside an image's alt, where a nested link or image leaves only its text (the HTML's `alt`)."""
+        i = 0
+        while i < len(children):
+            token = children[i]
+            i += 1
+            if token.type == "text":
+                self.text(token.content)
+            elif token.type == "code_inline":
+                self.emit(token.content.translate(_ESCAPES) if plain else _code_span(token.content))
+            elif token.type in ("softbreak", "hardbreak"):
+                self.emit(" ")
+            elif token.type == "image":
+                self.target(token, token.children or (), str(token.attrGet("src")), plain=plain, image=True)
+            elif token.type == "link_open":                      # links never nest: the next close is this link's
+                j = next((k for k in range(i, len(children)) if children[k].type == "link_close"), len(children))
+                self.target(token, children[i:j], str(token.attrGet("href")), plain=plain, image=False)
+                i = j + 1
+
+    def target(self, token: Token, inner: Sequence[Token], target: str, *, plain: bool, image: bool) -> None:
+        if not _allowed(target, self.figures):                   # a link keeps its text, an image becomes its alt text
+            self.marks.append(self.size)
+            if token.markup != "autolink":                       # an autolink's text is its URL: it goes whole
+                self.walk(inner, plain=plain or image)
         else:
-            merged.append([a, b])
+            if token.attrGet("title"):
+                self.marks.append(self.size)
+            if plain:
+                self.walk(inner, plain=True)
+            elif token.markup == "autolink":                     # a kept autolink (a figures alias) is written back whole
+                self.emit(f"<{target}>")
+            else:
+                self.emit("![" if image else "[")
+                self.walk(inner, plain=image)
+                self.emit(f"]({target})")
+
+
+def _cell(text: str, marks: Sequence[int]) -> tuple[str, list[int]]:
+    """A table cell's rewrite with its pipes escaped, and its marks moved with them."""
+    moved, shift, cursor = [], 0, 0
+    for mark in marks:
+        shift += text.count("|", cursor, mark)
+        cursor = mark
+        moved.append(mark + shift)
+    return text.replace("|", "\\|"), moved
+
+
+def _raw_html(text: str, lines: _Lines) -> list[_Unit]:
+    """Pass (1)'s units, from an html-on parse: each `html_block`, and each `inline` token whose children hold an
+    `html_inline` at any depth, with its count of raw-HTML tokens."""
+    units: list[_Unit] = []
+    # markdown-it-py 4.3.0 raises IndexError on an `html_block` in a list at the end of a text with no last line break
+    # (`>- <!t` then `>`: getLines reads one character past the text); with the break the parse and its line maps are the same
+    for token in report_parser(html=True).parse(text if text.endswith(("\n", "\r")) else text + "\n"):
+        count = 0
+        if token.type == "html_block":
+            count = 1
+        elif token.type == "inline":
+            stack = list(token.children or ())
+            while stack:
+                child = stack.pop()
+                count += child.type == "html_inline"
+                stack.extend(child.children or ())
+        if count:
+            first, last = token.map or (0, len(lines.starts))
+            units.append((first, last, count))
+    return units
+
+
+def _targets(text: str, lines: _Lines, figures: Collection[str], *, rewrite: bool,
+             ) -> tuple[list[_Edit], list[_Unit], list[tuple[int, int]]]:
+    """Pass (2) over an html-off parse of `text`: the edits for each `inline` token that holds a refused target, a bare URL
+    or a title, and for each refused or titled definition; and the text's code. With `rewrite`, a token is rewritten in
+    place from its children (a table row from every cell) and a definition loses its lines; a token that cannot be placed
+    in the text, and without `rewrite` (the re-check) every one, is a unit for the marker line."""
+    tokens, env, found = _parse(text)
+    segs = _segments(tokens, lines)
+    edits: list[_Edit] = []
+    units: list[_Unit] = []
+    rows: dict[int, list[tuple[int, _Rewrite]]] = {}             # a table row's cells, by the row's line
+    for i, token in enumerate(tokens):
+        if token.type != "inline" or not token.children:
+            continue
+        written = _Rewrite(figures)
+        written.walk(token.children, plain=False)
+        first, last = token.map or (0, len(lines.starts))
+        if tokens[i - 1].type in ("th_open", "td_open"):
+            rows.setdefault(first, []).append((i, written))
+        elif not written.marks:
+            continue
+        elif rewrite and i in segs:                              # the block prefix and a heading's closing marks stay
+            seg = segs[i]
+            edits.append((_at(seg, 0), _at(seg, len(token.content)), "".join(written.out), written.marks))
+        else:
+            units.append((first, last, len(written.marks)))
+    for first in sorted({t.map[0] for t in tokens if t.type == "tr_open" and t.map}):
+        cells = rows.get(first, [])
+        start, row = lines(first)
+        spare = list(row)                                        # the row outside its placed cells: pipes and whitespace
+        for i, _ in cells:                                       # after the block prefix (quote marks and list markers),
+            if i in segs:                                        # unless the row holds more cells than the table has
+                k = segs[i][0][1] - start                        # columns: no token holds those, so no pass sees a target there
+                size = len(tokens[i].content.replace("|", "\\|"))
+                spare[k:k + size] = " " * size
+        excess = bool(_PREFIX.sub("", "".join(spare), 1).replace("|", "").strip())
+        count = sum(len(written.marks) for _, written in cells) + excess
+        if not count:
+            continue
+        if rewrite and not excess:                               # the unit is the row: every cell, its outer pipes kept
+            for i, written in cells:
+                start = segs[i][0][1]
+                edits.append((start, start + len(tokens[i].content.replace("|", "\\|")),
+                              *_cell("".join(written.out), written.marks)))
+        else:
+            units.append((first, first + 1, count))
+    for d in (*env.get("references", {}).values(), *env.get("duplicate_refs", ())):
+        if d["title"] or not _allowed(d["href"], figures):
+            first, last = d["map"]
+            if rewrite:
+                edits.append((lines.starts[first], lines.starts[last] if last < len(lines.starts) else len(text), "", (0,)))
+            else:
+                units.append((first, last, 1))
+    code = [(lines.starts[t.map[0]], lines.ends[t.map[1] - 1]) for t in tokens if t.type in ("fence", "code_block") and t.map]
+    code += [(_at(segs[f.block], f.start), _at(segs[f.block], f.end)) for f in found if f.block in segs]
+    return edits, units, sorted(code)
+
+
+def _markers(units: Sequence[_Unit], lines: _Lines, *, each: bool) -> list[_Edit]:
+    """One marker line for each run of lines the units cover; `each` counts every removal of a run (the passes), else a run
+    counts once (the re-check)."""
+    merged: list[list[int]] = []
+    for first, last, count in sorted(units):
+        if merged and first < merged[-1][1]:
+            merged[-1][1:] = max(merged[-1][1], last), merged[-1][2] + count
+        else:
+            merged.append([first, last, count])
+    return [(lines.starts[first], lines.ends[last - 1], _MARKER, (0,) * (count if each else 1)) for first, last, count in merged]
+
+
+def _splice(text: str, edits: Sequence[_Edit], marks: Sequence[int], rows: Sequence[int]) -> tuple[str, list[int], list[int]]:
+    """`text` with each edit applied; the marks in it: `marks` moved (one inside an edit goes to its start), then each
+    edit's own; and `rows` moved (where each line of the first text starts: one inside an edit goes to the end of what the
+    edit wrote, so the lines an edit joins count before whatever follows it)."""
     out: list[str] = []
-    cursor = gone = 0
     starts: list[int] = []
-    before: list[int] = []
+    ends: list[int] = []
+    moved: list[int] = []
+    sizes: list[int] = []
     after: list[int] = []
-    for a, b in merged:
-        kept = "".join(ch for ch in text[a:b] if ch in "\r\n")
-        out += [text[cursor:a], kept]
-        starts.append(a)
-        before.append(gone)
-        gone += b - a - len(kept)
-        after.append(gone)
-        cursor = b
+    fresh: list[int] = []
+    cursor = shift = 0
+    for start, end, new, own in sorted(edits, key=lambda e: e[:2]):
+        if start < cursor:
+            raise RuntimeError("strip_urls: two edits overlap")
+        out += [text[cursor:start], new]
+        starts.append(start)
+        ends.append(end)
+        moved.append(start + shift)
+        sizes.append(len(new))
+        fresh += [start + shift + m for m in own]
+        shift += len(new) - (end - start)
+        after.append(shift)
+        cursor = end
     out.append(text[cursor:])
 
-    def move(p: int) -> int:
+    def move(p: int, row: bool = False) -> int:
         i = bisect_right(starts, p) - 1
         if i < 0:
             return p
-        return merged[i][0] - before[i] if p < merged[i][1] else p - after[i]
-    return "".join(out), [move(p) for p in marks]
+        if p >= ends[i]:
+            return p + after[i]
+        return moved[i] + (sizes[i] if row and p > starts[i] else 0)
+    return "".join(out), [*map(move, marks), *fresh], [move(p, True) for p in rows]
 
 
-def _code(tokens: list[Token], found: list[_Found], segs: Mapping[int, list[tuple[int, int]]],
-          lines: _Lines) -> list[tuple[int, int]]:
-    """The text's code: fenced and indented blocks, whole lines, and code spans, sorted."""
-    spans = [(lines.starts[t.map[0]], lines.ends[t.map[1] - 1]) for t in tokens if t.type in ("fence", "code_block") and t.map]
-    spans += [(_at(segs[f.block], f.start), _at(segs[f.block], f.end)) for f in found if f.kind == "code" and f.block in segs]
-    return sorted(spans)
-
-
-def _strip(markdown: str, figures: Collection[str]) -> tuple[str, list[int], list[tuple[int, int]]]:
-    """Rule 1's one loop: the text without URLs, where each removal stands in it (sorted), and its code as the last parse saw
-    it. The one place where URLs are removed; M5a Revision 17's html-on pass is to join it here."""
-    text, marks, passes = markdown, [], 0
-    while True:
-        tokens, env, found = _parse(text)
+def _strip(markdown: str, figures: Collection[str]) -> tuple[str, list[int], list[tuple[int, int]], list[int]]:
+    """Rule 1 as M5a Revision 17's ruling 16 has it: the text without raw HTML, refused targets, titles and bare URLs, where
+    each removal stands in it (sorted), its code as the last parse saw it, and where each line of `markdown` starts in it
+    (sorted: `bisect_right` of an offset is its 1-based line of `markdown`; a rewritten block's text counts as the block's
+    first line). The one place where URLs are removed."""
+    lines = _Lines(markdown)
+    html = _raw_html(markdown, lines)                            # pass (1): raw HTML goes first, by whole lines
+    text, marks, rows = _splice(markdown, _markers(html, lines, each=True), [], lines.starts)
+    lines = _Lines(text)
+    edits, units, code = _targets(text, lines, figures, rewrite=True)   # pass (2)
+    if not html and not edits and not units:
+        return text, [], code, rows
+    text, marks, rows = _splice(text, [*edits, *_markers(units, lines, each=True)], marks, rows)
+    for check in range(_CHECKS):                                 # the re-check: the result parses clean both ways
         lines = _Lines(text)
-        segs = _segments(tokens, lines)
-        spans, new = _targets(tokens, env, found, segs, lines, figures, precise=passes < _PRECISE_PASSES)
-        cut, marks = _delete(text, spans, [*marks, *new])
-        bare = [m.span() for m in _BARE.finditer(cut) if m.group() not in figures]
-        if not spans and not bare:
-            return text, sorted(marks), _code(tokens, found, segs, lines)
-        cut, marks = _delete(cut, bare, [*marks, *(a for a, _ in bare)])
-        if cut == text:                                          # every span holds a character that is not a line break
-            raise RuntimeError("strip_urls: a removal removed nothing")
-        text, passes = cut, passes + 1
+        html = _raw_html(text, lines)
+        _, units, code = _targets(text, lines, figures, rewrite=False)
+        if not html and not units:
+            return text, sorted(marks), code, rows
+        if check < _CHECKS - 1:
+            text, marks, rows = _splice(text, _markers([*html, *units], lines, each=False), marks, rows)
+    return _MARKER, [0] * (len(marks) + 1), [], [0]              # fail closed: the one marker line
+
+
+def strip_urls_with_lines(markdown: str, *, figures: Collection[str]) -> tuple[str, int, tuple[int, ...]]:
+    """`strip_urls` with its line map: the text, the count removed and, for each line of that text (split at CRLF, CR or
+    LF, the piece after a last break included), the 1-based line of `markdown` it starts at. A rewritten block and a
+    marker line stand at their block's first line; a text that failed closed is line 1."""
+    text, marks, _, rows = _strip(markdown, frozenset(figures))
+    return text, len(marks), tuple(bisect_right(rows, start) for start in _Lines(text).starts)
 
 
 def strip_urls(markdown: str, *, figures: Collection[str]) -> tuple[str, int]:
-    """Rule 1's URL removal (S1): the text and the count removed."""
-    text, marks, _ = _strip(markdown, frozenset(figures))
-    return text, len(marks)
+    """Rule 1's URL removal (S1; M5a Revision 17's ruling 16): the text and the count removed."""
+    return strip_urls_with_lines(markdown, figures=figures)[:2]
 
 
 # --- ruling 9: source values ------------------------------------------------------------------------------------------------
@@ -414,9 +567,15 @@ def source_values(value: Json, pointer: str) -> SourceValues:
 # --- rules 2 to 7: the matcher -----------------------------------------------------------------------------------------------
 
 _ANCHOR = re.compile(r"\[\^([a-z][a-z0-9_]*)\]")                     # rule 2
-_BLANK = re.compile(r"\r?\n[ \t]*\r?\n")                             # rule 3's ends: a blank line,
-_STOP = re.compile(r"[.!?](?=\s|$)|\|")                              # . ! ? before whitespace or the end, a table cell,
-_ITEM = re.compile(r"(?m)^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])(?=[ \t])")  # and a list item
+# Rule 3's sentence ends, public for M5-5's `report.render` (the lead's M5-5 build ruling 4): over the text `strip_urls`
+# leaves, a sentence is cut at 0, at the text's end, at each `.end()` of the first two and at each `.start()` of the third.
+SENTENCE_BLANK = re.compile(r"\r?\n[ \t]*\r?\n")
+"""Rule 3: a blank line ends a sentence; the cut is the match's end (the start of the line after it)."""
+SENTENCE_STOP = re.compile(r"[.!?](?=\s|$)|\|")
+"""Rule 3: `.`, `!` or `?` before whitespace or the text's end, or a table cell's `|`, ends a sentence; the cut is the
+match's end. A decimal point is never followed by whitespace, so `0.35` and `p < .001` end none."""
+SENTENCE_ITEM = re.compile(r"(?m)^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])(?=[ \t])")
+"""Rule 3: a list item starts a sentence; the cut is the match's start (the item's line, its indentation included)."""
 _HEAD12 = re.compile(r"(?m)^ {0,3}#{1,2}(?![^ \t\r\n])[^\r\n]*")     # a level-1 or level-2 heading line
 _CI_AFTER = re.compile(r"\s*(?:CI|confidence)\b", re.IGNORECASE)     # rule 6 (b)
 
@@ -472,12 +631,13 @@ def _sorted_numbers(xs: Sequence[float]) -> tuple[float, ...]:
 
 def match_numbers(markdown: str, claims: Sequence[Claim], sources: Mapping[str, SourceValues], *, params: Mapping[str, Json],
                   request_numbers: Sequence[float], prereg_numbers: Sequence[float] = (),
-                  figures: Collection[str] = ()) -> NumberMatch:
-    """Rules 1 to 7 of 6.5 over `markdown` (see the module docstring)."""
-    text, removals, code = _strip(markdown, frozenset(figures))
+                  figures: Collection[str]) -> NumberMatch:
+    """Rules 1 to 7 of 6.5 over `markdown` (see the module docstring). `figures` is rule 1's set, required (ruling 16, K5)."""
+    figures = frozenset(figures)
+    text, removals, code, _ = _strip(markdown, figures)
     tokens = number_tokens(text)
-    cuts = sorted({0, len(text), *(m.end() for m in _BLANK.finditer(text)), *(m.end() for m in _STOP.finditer(text)),
-                   *(m.start() for m in _ITEM.finditer(text))})
+    cuts = sorted({0, len(text), *(m.end() for m in SENTENCE_BLANK.finditer(text)),
+                   *(m.end() for m in SENTENCE_STOP.finditer(text)), *(m.start() for m in SENTENCE_ITEM.finditer(text))})
 
     def sentence(pos: int) -> int:
         return bisect_right(cuts, pos) - 1
@@ -575,18 +735,26 @@ def match_numbers(markdown: str, claims: Sequence[Claim], sources: Mapping[str, 
         else:
             status[i] = "untraced"
 
-    # rule 7: the cut text, M4b 6.3's format after the URL removal
-    entries = sorted([(p, 0, _URL_REMOVED) for p in removals] +
-                     [(t.start, 1, text[t.start:t.number_end]) for i, t in enumerate(tokens) if status[i] == "untraced"])
-    untraced = tuple(e[2] for e in entries)
+    # rule 7: the cut text, M4b 6.3's format after the URL removal. Its list prints number tokens only (ruling 16, K7):
+    # `- <url removed>` is raw HTML of an html-on parse, so a second `strip_urls` over the cut text would remove its line
+    numbers = [(t.start, 1, text[t.start:t.number_end]) for i, t in enumerate(tokens) if status[i] == "untraced"]
+    untraced = tuple(e[2] for e in sorted([(p, 0, _URL_REMOVED) for p in removals] + numbers))
+    # The marker ends in `]`, so outside code a `(` right after it would make it a link or an image with that target, and a
+    # `:` a reference definition for every other marker: that one character is written escaped (it renders the same).
     pieces: list[str] = []
     cursor = 0
     for i, t in enumerate(tokens):
         if status[i] == "untraced":
-            pieces += [text[cursor:t.start], REMOVED]
+            live = text[t.number_end:t.number_end + 1] in ("(", ":") and not _inside(code, t.number_end)
+            pieces += [text[cursor:t.start], REMOVED + "\\" if live else REMOVED]
             cursor = t.number_end
-    cut_text = text if not untraced else ("".join(pieces) + text[cursor:]).rstrip("\n") + "\n\n## Numbers removed\n\n" + "".join(
-        f"- {u}\n" for u in untraced)
+    cut_text = text if not numbers else ("".join(pieces) + text[cursor:]).rstrip("\n") + "\n\n## Numbers removed\n\n" + "".join(
+        f"- {n}\n" for _, _, n in numbers)
+    if numbers:                                                  # K7 by construction, and reachable: a cut number that was a
+        cut_text, extra, _, _ = _strip(cut_text, figures)        # nested list marker (`- 1.`, `> 1.`) ends its list, so the code
+        #                                                          the item held is a paragraph with live targets; they go as
+        #                                                          rule 1's removals go, and are counted
+        untraced += (_URL_REMOVED,) * len(extra)
     return NumberMatch(
         bindings=tuple(NumberBinding(t.start, t.end, t.text, bound.get(i), status[i]) for i, t in enumerate(tokens)),  # type: ignore[arg-type]
         untraced=untraced,

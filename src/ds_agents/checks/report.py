@@ -7,10 +7,13 @@ each report; with two or more reports a message names the output beside each ite
 - `report.numbers_traced`: 6.5's `match_numbers` over each report, with the step's claims; `SourceValues` only for a source of
   kind `artifact` with a sha256 and no problem, from its JSON read bounded and strict (ruling 9); the plan's params; the
   request's `text` numbers; the numeric leaves of `prereg_projection` of the overlaid pre-registration; and as `figures` the
-  aliases of the step's `figure.png` inputs (8.1). A source above `PROFILE_MAX_BYTES` (never decoded) or not strict JSON (a
+  aliases of the step's own bound `figure.png` inputs (8.1; M5a Revision 17's ruling 16, K5). Each report is parsed and
+  matched through `asyncio.to_thread`, one at a time (ruling 21, F4), so a large report never holds the event loop.
+  A source above `PROFILE_MAX_BYTES` (never decoded) or not strict JSON (a
   figure, a CSV) has no JSON value: it gives no `SourceValues`, so a number bound to it is untraced (ruling 9's fail closed),
   and it is never `error`, whether or not a number is bound to it. It fails on any untraced number, removed URL or unknown
-  anchor. The message names each untraced number by its line (`line 12`, `<output> line 12` with two reports) and its anchor
+  anchor. The message names each untraced number by its line of the report (`line 12`, `<output> line 12` with two reports;
+  a number in a block that rule 1 rewrote into one line is named by the block's first line) and its anchor
   id as `json.dumps`, never by its value, and counts removed URLs; `details.untraced` holds each entry with its text.
 - `report.citations_resolve`: fails on each (claim, source) `citations_resolve` lists (6.6), named by claim id and problem code.
 - `report.claims_cited`: fails on each claim of kind `number`, `fact` or `method` with no source.
@@ -60,6 +63,7 @@ Readings where 6.4 is silent (ruling 22; stated in M5-2's commit for its review)
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
@@ -70,7 +74,14 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from ds_agents.artifacts.numbers import NumberToken, number_tokens
-from ds_agents.checks.claims import SourceValues, citations_resolve, match_numbers, source_values, strip_urls
+from ds_agents.checks.claims import (
+    NumberMatch,
+    SourceValues,
+    citations_resolve,
+    match_numbers,
+    source_values,
+    strip_urls_with_lines,
+)
 from ds_agents.checks.models import prereg_projection
 from ds_agents.checks.registry import (
     CheckError,
@@ -89,9 +100,9 @@ from ds_agents.plan.tables import TableError, parse_cell
 if TYPE_CHECKING:
     from ds_agents.checks.models import CheckResult
     from ds_agents.checks.registry import PlatformInputs
-    from ds_agents.plan.ir import InputBinding, Json, MethodChoice, PlanRevision, Preregistration
+    from ds_agents.plan.ir import Claim, InputBinding, Json, MethodChoice, PlanRevision, Preregistration
 
-__all__ = ["names"]
+__all__ = ["input_kind", "names", "numeric_leaves"]
 
 _SEP = r"(?:[ _\-‑–]|'s )"                     # 6.4: `_` equal to a space, a hyphen, U+2011, U+2013 or `'s `
 _LONGER: Mapping[str, tuple[str, ...]] = MappingProxyType({   # a name that a longer, different name holds (ruling 22's reading)
@@ -174,7 +185,9 @@ def _section(text: str, heading: str) -> list[str] | None:
 # --- report.numbers_traced (6.5) ------------------------------------------------------------------------------------------------
 
 
-def _kind(plan: PlanRevision, binding: InputBinding) -> str | None:
+def input_kind(plan: PlanRevision, binding: InputBinding) -> str | None:
+    """The artifact kind a step input is bound to: a run input's kind for `run.<name>`, else the producer step's output
+    contract's; None when the plan holds neither. Public for M5-5's `report.render` (the lead's M5-5 build ruling 4)."""
     head, _, name = binding.source.rpartition(".")
     if head == "run":
         return next((i.kind for i in plan.inputs if i.name == name), None)
@@ -182,15 +195,17 @@ def _kind(plan: PlanRevision, binding: InputBinding) -> str | None:
     return None if step is None else next((c.kind for c in step.outputs if c.name == name), None)
 
 
-def _leaves(value: Any) -> list[float]:
+def numeric_leaves(value: Any) -> list[float]:
+    """Every number at any depth of a JSON value, as floats, in document order; a boolean is no number. The check gives it
+    `prereg_projection`'s value for rule 6 (a)'s `prereg_numbers`. Public for M5-5's `report.render` (as `input_kind`)."""
     if isinstance(value, bool):
         return []
     if isinstance(value, int | float):
         return [float(value)]
     if isinstance(value, Mapping):
-        return [x for v in value.values() for x in _leaves(v)]
+        return [x for v in value.values() for x in numeric_leaves(v)]
     if isinstance(value, list | tuple):
-        return [x for v in value for x in _leaves(v)]
+        return [x for v in value for x in numeric_leaves(v)]
     return []
 
 
@@ -218,6 +233,18 @@ async def _sources(inputs: PlatformInputs) -> dict[str, SourceValues]:
     return out
 
 
+def _matched(text: str, claims: Sequence[Claim], sources: Mapping[str, SourceValues], kw: Mapping[str, Any],
+             ) -> tuple[NumberMatch, list[int]]:
+    """One report's `NumberMatch` and the report's line of each of its untraced tokens, in text order. The match's
+    offsets are in the text rule 1 leaves, so `strip_urls_with_lines` gives that text once more with its line map (one
+    strip for the map). It parses the whole report, so its caller runs it in a thread (M5a Revision 17's ruling 21, F4);
+    each call builds its own parsers."""
+    match = match_numbers(text, claims, sources, **kw)
+    stripped, _, rows = strip_urls_with_lines(text, figures=kw["figures"])
+    starts = [0, *(m.end() for m in _NEWLINE.finditer(stripped))]
+    return match, [rows[bisect_right(starts, b.start) - 1] for b in match.bindings if b.status == "untraced"]
+
+
 @platform("report.numbers_traced")
 async def numbers_traced(inputs: PlatformInputs) -> CheckResult:
     reports = await _reports(inputs)
@@ -227,26 +254,28 @@ async def numbers_traced(inputs: PlatformInputs) -> CheckResult:
     request = ctx.run.request.get("text", "") if isinstance(ctx.run.request, Mapping) else ""
     bound = resolve_inputs(ctx)
     figures = frozenset(bound[b.source].alias for b in ctx.step.inputs
-                        if b.source in bound and _kind(ctx.plan, b) == "figure.png")
+                        if b.source in bound and input_kind(ctx.plan, b) == "figure.png")
+    asked = await asyncio.to_thread(number_tokens, str(request))                 # ruling 21: off the event loop
     kw: dict[str, Any] = {"params": ctx.plan.params, "figures": figures,
-                          "request_numbers": [t.value for t in number_tokens(str(request)) if math.isfinite(t.value)],
-                          "prereg_numbers": _leaves(prereg_projection(p)) if p is not None else []}
+                          "request_numbers": [t.value for t in asked if math.isfinite(t.value)],
+                          "prereg_numbers": numeric_leaves(prereg_projection(p)) if p is not None else []}
     many = len(reports) > 1
     untraced: list[Json] = []
     unknown: list[Json] = []
     items: list[str] = []
     urls, false_claims, coarse, literals = 0, set(), set(), []
     for name, text in reports:
-        match = match_numbers(text, claims, sources, **kw)
-        stripped = strip_urls(text, figures=figures)[0]          # the text match_numbers' offsets are in; lines kept
-        tokens = iter(b for b in match.bindings if b.status == "untraced")
+        # ruling 21 (F4): a report has no size cap, so each is parsed and matched in a thread, one at a time. match_numbers'
+        # offsets are in the text rule 1 leaves, where a rewritten block or a marker line joins lines (M5a Revision 17's
+        # ruling 16); `numbers` holds each untraced token's line of the report (M5-F ruling 20: the report's line number)
+        match, numbers = await asyncio.to_thread(_matched, text, claims, sources, kw)
+        tokens = iter(zip((b for b in match.bindings if b.status == "untraced"), numbers, strict=True))
         for entry in match.untraced:
             if entry == _URL:
                 urls += 1
                 untraced.append({"output": name, "text": entry})
                 continue
-            token = next(tokens)
-            number = len(_NEWLINE.findall(stripped, 0, token.start)) + 1
+            token, number = next(tokens)
             untraced.append({"output": name, "line": number, "text": entry, "anchor": token.claim_id})
             items.append(f"{name} line {number}" if many else f"line {number}")
             if token.claim_id is not None:

@@ -6,8 +6,11 @@ fake `KernelChecks`. The last cases drive a real attempt (M3b's rig, tests/engin
 so the runtime's mapping of what the runner returns or raises is shown end to end. Hermetic: no kernel, no database, no model."""
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +20,7 @@ from referencing.exceptions import Unresolvable
 
 from ds_agents.artifacts.cas import BlobCorrupt
 from ds_agents.checks import registry
+from ds_agents.checks import report as report_module
 from ds_agents.checks.models import PLATFORM_CHECK_IDS, CheckResult
 from ds_agents.checks.registry import value_origin
 from ds_agents.checks.runner import CheckRunner, KernelChecks
@@ -27,6 +31,7 @@ from ds_agents.engines.ledger import BudgetExceeded
 from ds_agents.llm import EngineError
 from ds_agents.plan.ir import CheckSpec, Hypothesis, Preregistration
 from ds_agents.policy.data_policy import DataPolicyFilter
+from tests.checks import test_platform_report as platform_report
 from tests.checks.support import EMPTY_CATALOGUE, Fixture, dev, make_plan, make_step, out
 from tests.checks.test_platform_schema import SPEC, cv_record
 from tests.checks.test_platform_schema import TEMPLATE as SCHEMA_TEMPLATE
@@ -195,6 +200,47 @@ async def test_what_ruling_14_does_not_catch_propagates(monkeypatch, raised):
     spy(monkeypatch, raises=raised)
     with pytest.raises(type(raised)):
         await run(CheckRunner(EMPTY_CATALOGUE), ml_split(), CheckSpec(id="report.sections_present"))
+
+
+async def test_numbers_traced_parses_and_matches_each_report_in_a_thread_so_the_loop_keeps_running(monkeypatch):
+    """M5a Revision 17's ruling 21 (F4): `CheckRunner.run` reaches `report.numbers_traced`'s `strip_urls_with_lines`,
+    `number_tokens` and `match_numbers` through `asyncio.to_thread`; while the call, patched to sleep, runs in its thread, a
+    concurrent task still runs. One call at a time: the two reports are matched one after the other."""
+    main, threads, active, ticks = threading.get_ident(), [], [], 0
+
+    def slow(name: str) -> Any:
+        real = getattr(report_module, name)
+
+        def call(*args: Any, **kw: Any) -> Any:
+            threads.append((name, threading.get_ident()))
+            active.append(1)
+            assert len(active) == 1                              # never two at once
+            time.sleep(0.15 if name == "match_numbers" else 0)
+            active.pop()
+            return real(*args, **kw)
+        return call
+
+    for name in ("match_numbers", "strip_urls_with_lines", "number_tokens"):
+        monkeypatch.setattr(report_module, name, slow(name))
+
+    async def ticker() -> None:
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    fx = platform_report.reporter(reports=("report", "summary"), request="Was the lift 12%?")
+    outputs = fx.written(report="No numbers.\n", summary="The lift was 12%.\n")
+    task = asyncio.create_task(ticker())
+    try:
+        report = await run(CheckRunner(EMPTY_CATALOGUE), fx, CheckSpec(id="report.numbers_traced"), outputs=outputs)
+    finally:
+        task.cancel()
+    assert report.status == "pass" and list(report.result.details["request_literals"]) == ["12%"]
+    assert ticks >= 5                                            # 0.3 s of sleeping calls never held the loop
+    assert [n for n, _ in threads].count("match_numbers") == 2 and {n for n, _ in threads} == {
+        "match_numbers", "strip_urls_with_lines", "number_tokens"}
+    assert all(ident != main for _, ident in threads)
 
 
 async def test_fenced_from_the_cas_inside_a_platform_check_propagates(monkeypatch):

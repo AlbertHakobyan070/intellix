@@ -4,14 +4,18 @@ M5-2 rulings 9 and 22), `report.citations_resolve` and `report.claims_cited` (6.
 and stays quiet on its clean twin."""
 from __future__ import annotations
 
+import ast
 import hashlib
+import inspect
 import re
 from typing import Any
 
 import pytest
 
+from ds_agents.checks import report as report_module
+from ds_agents.checks.claims import match_numbers
 from ds_agents.checks.models import CheckResult, ResolvedSource, StepClaim
-from ds_agents.checks.report import _CLAUSE, _LONGER, _set_cell
+from ds_agents.checks.report import _CLAUSE, _LONGER, _set_cell, input_kind, numeric_leaves
 from ds_agents.engine.runtime import PROFILE_MAX_BYTES
 from ds_agents.plan.canonical import jcs
 from ds_agents.plan.ir import Claim, Hypothesis, MethodChoice, Preregistration
@@ -84,11 +88,44 @@ async def test_two_reports_name_the_output_beside_the_line():
     assert plain(result.details["untraced"]) == [{"output": "summary", "line": 3, "text": "7319.8642", "anchor": None}]
 
 
+@pytest.mark.parametrize("report, line", [
+    ("<div>\nx\n</div>\n\nThe mean was 0.5.\n", 5),                             # a raw-HTML block becomes one marker line
+    ("A [why](//e.invalid)\nsecond\nthird.\n\nThe mean was 0.5.\n", 5),           # a rewritten block becomes one line
+    ("a\n\n[r]: //e.invalid\n\nThe mean was 0.5.\n", 5),                          # a refused definition loses its line
+    ("Intro.\n\n> A [why](//e.invalid)\n> mean 0.5 here.\n", 3),                  # in a rewritten block: its first line
+    ("| h |\n|---|\n| a | //e.invalid |\n\n<b>x</b>\ny\n\n[r]: //e.invalid\n[q]: //e.invalid\n\n# T 0.5 [z](//e.invalid)\n", 11),
+    # the re-check's marker line keeps the map: pass (2) leaves a bare URL (`ww` + `w.evil...`, `//` + `a`)
+    ("The lift ww[](//e.invalid/x)w.evil.invalid/p here.\nsecond\n\nthird\n\nThe mean was 0.5.\n", 6),
+    ("//[a](//evil.invalid/q)\nb\n\nThe mean was 0.5.\n", 4),
+])
+async def test_an_untraced_number_is_named_by_its_line_of_the_report_after_any_removal(report, line):
+    """M5-F ruling 20 (M5a.md:2174) with ruling 16's removals: they join and delete lines of the text the matcher reads,
+    and the message still names the report's own line."""
+    result = await traced(reporter(), report=report)
+    assert result.status == "fail" and result.message.startswith(f"untraced numbers at line {line}; urls removed: ")
+    assert [u["line"] for u in plain(result.details["untraced"]) if "line" in u] == [line]
+
+
+async def test_a_report_with_cr_line_ends_names_the_line_of_its_number():
+    result = await traced(reporter(), report="a\r\rThe mean was 0.5.\r")
+    assert result.status == "fail" and result.message == "untraced numbers at line 3"
+
+
+async def test_a_kept_figure_in_a_multi_line_paragraph_does_not_shift_the_line_of_a_number_below_it():
+    """The line map is built with the same figures as the matcher: a kept figure image is not a removal."""
+    fx, plot = plotted()
+    result = await traced(fx, report=f"![trend]({plot})\nsecond\n\nThe mean was 0.5.\n")
+    assert result.status == "fail" and result.message.startswith("untraced numbers at line 4")
+
+
 async def test_a_url_and_an_unknown_anchor_fail():
     fx = reporter()
-    url = await traced(fx, (claim(fx, "g", "/g"),), report="g = 0.69[^g] ![x](//evil.example/p.png?v=0.6912)\n")
+    url = await traced(fx, (claim(fx, "g", "/g"),), report="g = 0.69[^g]\n\n![x](//evil.example/p.png?v=0.6912)\n")
     assert url.status == "fail" and url.message == "urls removed: 1"
     assert plain(url.details["untraced"]) == [{"output": "report", "text": "<url removed>"}]
+    # M5a Revision 17's ruling 16: a block that holds a removal is rewritten escaped, its anchors too, so its number is unbound
+    same = await traced(fx, (claim(fx, "g", "/g"),), report="g = 0.69[^g] ![x](//evil.example/p.png?v=0.6912)\n")
+    assert same.status == "fail" and same.message == "untraced numbers at line 1; urls removed: 1"
     unknown = await traced(fx, (claim(fx, "g", "/g"),), report="g = 0.69[^zz]\n")
     assert unknown.status == "fail" and plain(unknown.details["unknown_anchors"]) == [{"output": "report", "anchor": "zz"}]
     assert 'unknown anchors: "zz"' in unknown.message
@@ -147,6 +184,42 @@ async def test_a_figure_input_in_the_report_stays_and_the_same_ref_changed_is_a_
     assert plain(changed.details["untraced"]) == [{"output": "report", "text": "<url removed>"}]
     data = await traced(fx, g, report=f"# Result\n\n![r]({alias('ab.analyze', 'result')})\n\nHedges' g was 0.69[^g].\n")
     assert (data.status, data.message) == ("fail", "urls removed: 1")
+
+
+async def test_the_check_passes_match_numbers_the_aliases_of_the_steps_own_figure_inputs(monkeypatch):
+    """M5a Revision 17's ruling 16 (K5, 5R2): `figures` holds the bound figure.png inputs' aliases, never identity refs."""
+    seen: list[Any] = []
+
+    def spy(*args: Any, **kw: Any) -> Any:
+        seen.append(kw["figures"])
+        return match_numbers(*args, **kw)
+
+    fx, plot = plotted()
+    monkeypatch.setattr(report_module, "match_numbers", spy)
+    assert (await traced(fx, (claim(fx, "g", "/g"),), report=f"![trend]({plot})\n")).status == "pass"
+    assert seen == [frozenset({plot})] and plot.startswith("art://") and "/sha256/" not in plot
+    plain_fx = reporter()                                    # no figure.png input: the empty set, passed all the same
+    assert (await traced(plain_fx, (), report="No figure.\n")).status == "pass" and seen[1] == frozenset()
+
+
+def test_the_input_kind_and_the_numeric_leaves_are_public_and_the_private_names_are_gone():
+    """The lead's M5-5 build ruling 4: `report.render` imports them; no alias stays."""
+    fx, _ = plotted()
+    by_name = {b.name: input_kind(fx.plan, b) for b in fx.step.inputs}
+    assert by_name == {"result": "result.json", "plot": "figure.png"}
+    assert input_kind(fx.plan, fx.step.inputs[0].model_copy(update={"source": "ab.analyze.absent"})) is None
+    assert input_kind(fx.plan, fx.step.inputs[0].model_copy(update={"source": "no.step.result"})) is None
+    assert numeric_leaves({"a": 0.05, "b": [1, True, "2", {"c": 2.5}], "d": None}) == [0.05, 1.0, 2.5]
+    assert {"input_kind", "numeric_leaves"} <= set(report_module.__all__)
+
+
+def test_the_report_checks_import_nothing_private_from_the_matcher():
+    """The lead's ruling on BR3: no private name crosses modules; the line map comes from `strip_urls_with_lines`."""
+    tree = ast.parse(inspect.getsource(report_module))
+    names = [a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "ds_agents.checks.claims"
+             for a in n.names]
+    assert "strip_urls_with_lines" in names and not [n for n in names if n.startswith("_")]
+    assert not {"_kind", "_leaves"} & set(vars(report_module))
 
 
 @pytest.mark.parametrize("blob", [PNG, b"t,y\n" + b"1,2\n" * (PROFILE_MAX_BYTES // 4 + 1)], ids=["figure", "large_csv"])
