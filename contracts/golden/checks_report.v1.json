@@ -1,0 +1,45 @@
+{
+ "source": "docs/contracts/M5a.md 6.1 and Revision 16's M5-2 ruling 10: one ChecksReport per CheckOutcome effect (not_applicable is the skipped outcome), one with a critic ref and one with a deviation, each as the RFC 8785 (jcs) text of its model_dump(mode=\"json\"). Written by hand in tests/checks/test_checks_report_golden.py.",
+ "cases": [
+  {
+   "name": "passed",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"report.numbers_traced\",\"effect\":\"passed\",\"message\":\"every number traces\",\"on_fail\":\"retry\",\"result_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"pass\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "warned",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":false,\"check_id\":\"repro.seeded\",\"effect\":\"warned\",\"message\":\"1 sandbox.exec results hold the unseeded-generator note: seed every generator with DSA_RNG\",\"on_fail\":\"warn\",\"result_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"warn\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "fix_round",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"report.sections_present\",\"effect\":\"fix_round\",\"message\":\"missing ## Methods\",\"on_fail\":\"retry\",\"result_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"status\":\"fail\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "gated",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"stat.prereg_followed\",\"effect\":\"gated\",\"message\":\"message withheld: data_policy cloud_ok\",\"on_fail\":\"gate\",\"result_sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"status\":\"fail\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "aborted",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"leak.temporal_split\",\"effect\":\"aborted\",\"message\":\"checks_kernel_unavailable\",\"on_fail\":\"abort\",\"result_sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"status\":\"error\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "overridden",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"report.prereg_adherence\",\"effect\":\"overridden\",\"message\":\"## Pre-registration does not name the primary metric\",\"on_fail\":\"gate\",\"result_sha256\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"status\":\"fail\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "rejected",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"schema.scheme_matches_choice\",\"effect\":\"rejected\",\"message\":\"output split_spec: scheme \\\"kfold\\\" is not expanding_window_forward_chaining (row time)\",\"on_fail\":\"gate\",\"result_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"status\":\"fail\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "not_applicable_skipped",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"leak.feature_after_label\",\"effect\":\"not_applicable\",\"message\":\"not applicable (skip_when)\",\"on_fail\":\"gate\",\"result_sha256\":null,\"status\":\"skipped\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "a_critic_ref",
+   "jcs": "{\"attempt\":1,\"critic\":{\"rubric\":\"skills/stats.test_selection/rubrics/ab.v1.md\",\"status\":\"revise\",\"verdict_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"},\"deviations\":[],\"injection_suspect\":0,\"outcomes\":[{\"blocking\":true,\"check_id\":\"report.claims_cited\",\"effect\":\"passed\",\"message\":\"every claim cites a source\",\"on_fail\":\"retry\",\"result_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"status\":\"pass\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  },
+  {
+   "name": "a_deviation",
+   "jcs": "{\"attempt\":1,\"critic\":null,\"deviations\":[{\"decision\":\"approved\",\"field\":\"hypotheses.H1.alpha\",\"gate_id\":\"gate_01JC000000000000000000000G\",\"proposed\":0.1}],\"injection_suspect\":1,\"outcomes\":[{\"blocking\":true,\"check_id\":\"stat.prereg_followed\",\"effect\":\"passed\",\"message\":\"the prereg member is followed\",\"on_fail\":\"gate\",\"result_sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"status\":\"pass\"}],\"schema_v\":1,\"step_id\":\"ab.analyze\"}"
+  }
+ ]
+}

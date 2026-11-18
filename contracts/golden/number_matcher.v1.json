@@ -1,0 +1,2551 @@
+{
+ "source": "docs/contracts/M5a.md 6.5 and Revision 16's M5-2 ruling 10. A case's SourceValues are source_values(artifacts[<sha>], <pointer>) for each claim source art://<project>/sha256/<sha>#<pointer> whose sha is a key of artifacts (the computed artifact sources; any other source has none); request_numbers are the finite values of number_tokens(request); figures are the step's figure.png refs. The expected NumberMatch is written by hand in tests/checks/test_number_matcher_golden.py, not produced by match_numbers.",
+ "cases": [
+  {
+   "name": "m45p_hedges_g",
+   "text": "p = 0.027[^p], Hedges g = 0.71[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "32c723bc9313d460cbe7d9cf788c2d1721bc7fe8f78df4c612ec75949f615c0f": {
+     "p": 0.0268,
+     "g": 0.6912
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/32c723bc9313d460cbe7d9cf788c2d1721bc7fe8f78df4c612ec75949f615c0f#/p"
+     ]
+    },
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/32c723bc9313d460cbe7d9cf788c2d1721bc7fe8f78df4c612ec75949f615c0f#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 9,
+      "text": "0.027",
+      "claim_id": "p",
+      "status": "traced"
+     },
+     {
+      "start": 26,
+      "end": 30,
+      "text": "0.71",
+      "claim_id": "g",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.71"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p = 0.027[^p], Hedges g = [untraced number removed][^g]\n\n## Numbers removed\n\n- 0.71\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_p_leading_dot",
+   "text": "p = .027[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "12114636cadd5f55fd1bda1803b0bf7dc529be343b8a7b01bd896ca2bfd303cd": {
+     "p": 0.0268
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/12114636cadd5f55fd1bda1803b0bf7dc529be343b8a7b01bd896ca2bfd303cd#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 8,
+      "text": ".027",
+      "claim_id": "p",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p = .027[^p]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_p_below_a_bound_removed",
+   "text": "p < .001[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "3f9504f6ebcd2756356f73485be71f9400c91dba1cedbf0d359eedc65073e02b": {
+     "p": 0.27
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/3f9504f6ebcd2756356f73485be71f9400c91dba1cedbf0d359eedc65073e02b#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 8,
+      "text": ".001",
+      "claim_id": "p",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     ".001"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p < [untraced number removed][^p]\n\n## Numbers removed\n\n- .001\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_p_below_a_bound_kept",
+   "text": "p < 0.001[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "457f5131d2d8a682d60d5411bd7da8594d7c773336111a837d2891a6647c90d0": {
+     "p": 3e-09
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/457f5131d2d8a682d60d5411bd7da8594d7c773336111a837d2891a6647c90d0#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 9,
+      "text": "0.001",
+      "claim_id": "p",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p < 0.001[^p]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_p_below_a_bound_underflow",
+   "text": "p < 0.001[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "010f48523b8a9f1fb0f56721e6177fdbfcfc7bbd4e117ad2180d1c73f8c9d113": {
+     "p": 0.0
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/010f48523b8a9f1fb0f56721e6177fdbfcfc7bbd4e117ad2180d1c73f8c9d113#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 9,
+      "text": "0.001",
+      "claim_id": "p",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p < 0.001[^p]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_only_the_primary_p_supports_an_inequality",
+   "text": "the difference is significant (p < 0.001)[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "bcee58652ab1f1cca5a68b0bd596848d1648d7de1dd0d2e3b9616987e122694f": {
+     "p": 0.31,
+     "srm_p": 0.0004
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/bcee58652ab1f1cca5a68b0bd596848d1648d7de1dd0d2e3b9616987e122694f#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 35,
+      "end": 40,
+      "text": "0.001",
+      "claim_id": "p",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.001"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "the difference is significant (p < [untraced number removed])[^p]\n\n## Numbers removed\n\n- 0.001\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_exponent_removed",
+   "text": "p = 2.1e-8[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "51b0106f2ad385d091c31cb4f2d23cd2ff77cb1b0bed935cf08cfb06f2f01529": {
+     "p": 0.03
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/51b0106f2ad385d091c31cb4f2d23cd2ff77cb1b0bed935cf08cfb06f2f01529#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 10,
+      "text": "2.1e-8",
+      "claim_id": "p",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "2.1e-8"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p = [untraced number removed][^p]\n\n## Numbers removed\n\n- 2.1e-8\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_exponent_kept",
+   "text": "p = 2.1e-8[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "1d4820ca786a8ecc0b715e66569eb9f6e065b24fe976547872cb90df143fb83f": {
+     "p": 2.06e-08
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/1d4820ca786a8ecc0b715e66569eb9f6e065b24fe976547872cb90df143fb83f#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 10,
+      "text": "2.1e-8",
+      "claim_id": "p",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p = 2.1e-8[^p]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_a_param_never_traces_a_p_claim",
+   "text": "p-value: 0.05[^p]",
+   "params": {
+    "alpha": 0.05
+   },
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "104d5cb8750ebb4a41772610f220891d71d8e6691792182e8fa40f7350a67d66": {
+     "p": 0.0012
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/104d5cb8750ebb4a41772610f220891d71d8e6691792182e8fa40f7350a67d66#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 9,
+      "end": 13,
+      "text": "0.05",
+      "claim_id": "p",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.05"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p-value: [untraced number removed][^p]\n\n## Numbers removed\n\n- 0.05\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_p_greater_than_a_param",
+   "text": "p > 0.05[^p]",
+   "params": {
+    "alpha": 0.05
+   },
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "104d5cb8750ebb4a41772610f220891d71d8e6691792182e8fa40f7350a67d66": {
+     "p": 0.0012
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/104d5cb8750ebb4a41772610f220891d71d8e6691792182e8fa40f7350a67d66#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 8,
+      "text": "0.05",
+      "claim_id": "p",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.05"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p > [untraced number removed][^p]\n\n## Numbers removed\n\n- 0.05\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_rounding_is_a_tolerance",
+   "text": "The estimate was 2.68[^e].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "41d975f5ca2cf025272bd3fb106bc31e206edc7e7e8c25f58c2e8421befe976d": {
+     "estimate": 2.675
+    }
+   },
+   "claims": [
+    {
+     "id": "e",
+     "text": "claim e",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/41d975f5ca2cf025272bd3fb106bc31e206edc7e7e8c25f58c2e8421befe976d#/estimate"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 17,
+      "end": 21,
+      "text": "2.68",
+      "claim_id": "e",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The estimate was 2.68[^e].",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_ci_with_unicode_minus",
+   "text": "95 % CI \u22120.0007 to +0.0077[^ci]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "8766a60fc42e2236915daef3b080e278c8889f013b2c93a60c63246bea8155a8": {
+     "rd": 0.0035,
+     "ci": [
+      -0.0007,
+      0.0077
+     ],
+     "ci_level": 0.95
+    }
+   },
+   "claims": [
+    {
+     "id": "ci",
+     "text": "claim ci",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/8766a60fc42e2236915daef3b080e278c8889f013b2c93a60c63246bea8155a8#/ci"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 0,
+      "end": 4,
+      "text": "95 %",
+      "claim_id": null,
+      "status": "literal"
+     },
+     {
+      "start": 8,
+      "end": 15,
+      "text": "\u22120.0007",
+      "claim_id": "ci",
+      "status": "traced"
+     },
+     {
+      "start": 19,
+      "end": 26,
+      "text": "+0.0077",
+      "claim_id": "ci",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "95 % CI \u22120.0007 to +0.0077[^ci]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_percentage_points",
+   "text": "B converted 0.35 pp[^rd] more than A (95 % CI \u22120.07 to +0.77 pp)[^ci]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "8766a60fc42e2236915daef3b080e278c8889f013b2c93a60c63246bea8155a8": {
+     "rd": 0.0035,
+     "ci": [
+      -0.0007,
+      0.0077
+     ],
+     "ci_level": 0.95
+    }
+   },
+   "claims": [
+    {
+     "id": "rd",
+     "text": "claim rd",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/8766a60fc42e2236915daef3b080e278c8889f013b2c93a60c63246bea8155a8#/rd"
+     ]
+    },
+    {
+     "id": "ci",
+     "text": "claim ci",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/8766a60fc42e2236915daef3b080e278c8889f013b2c93a60c63246bea8155a8#/ci"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 12,
+      "end": 19,
+      "text": "0.35 pp",
+      "claim_id": "rd",
+      "status": "traced"
+     },
+     {
+      "start": 38,
+      "end": 42,
+      "text": "95 %",
+      "claim_id": null,
+      "status": "literal"
+     },
+     {
+      "start": 46,
+      "end": 51,
+      "text": "\u22120.07",
+      "claim_id": "ci",
+      "status": "traced"
+     },
+     {
+      "start": 55,
+      "end": 63,
+      "text": "+0.77 pp",
+      "claim_id": "ci",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "B converted 0.35 pp[^rd] more than A (95 % CI \u22120.07 to +0.77 pp)[^ci]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "m45p_hyphen_range",
+   "text": "CI 0.12-0.45[^ci]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "afa904e29c13d889ac0be985428e9db2086d3f39dc8ad6921fb85bdd081802f6": {
+     "ci": [
+      0.12,
+      0.45
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "ci",
+     "text": "claim ci",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/afa904e29c13d889ac0be985428e9db2086d3f39dc8ad6921fb85bdd081802f6#/ci"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 3,
+      "end": 7,
+      "text": "0.12",
+      "claim_id": "ci",
+      "status": "traced"
+     },
+     {
+      "start": 8,
+      "end": 12,
+      "text": "0.45",
+      "claim_id": "ci",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "CI 0.12-0.45[^ci]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "swapped_label_whole_artifact",
+   "text": "Hedges g = 0.03[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "number",
+     "value": 0.6912,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 11,
+      "end": 15,
+      "text": "0.03",
+      "claim_id": "g",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.03"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Hedges g = [untraced number removed][^g]\n\n## Numbers removed\n\n- 0.03\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "range_with_one_anchor",
+   "text": "The interval was 0.41 to 0.97[^ci].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "ci",
+     "text": "claim ci",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/ci"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 17,
+      "end": 21,
+      "text": "0.41",
+      "claim_id": "ci",
+      "status": "traced"
+     },
+     {
+      "start": 25,
+      "end": 29,
+      "text": "0.97",
+      "claim_id": "ci",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The interval was 0.41 to 0.97[^ci].",
+    "coarse": []
+   }
+  },
+  {
+   "name": "unanchored_figure_equal_to_a_param",
+   "text": "We used alpha 0.05 throughout.",
+   "params": {
+    "alpha": 0.05
+   },
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 14,
+      "end": 18,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "literal"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "We used alpha 0.05 throughout.",
+    "coarse": []
+   }
+  },
+  {
+   "name": "anchor_inside_a_code_span_is_ignored",
+   "text": "Hedges g was 0.6912 `[^g]`.",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 13,
+      "end": 19,
+      "text": "0.6912",
+      "claim_id": null,
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.6912"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Hedges g was [untraced number removed] `[^g]`.\n\n## Numbers removed\n\n- 0.6912\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "percent_equal_to_a_param_not_named",
+   "text": "Treatment lifted conversion by 5%.",
+   "params": {
+    "alpha": 0.05,
+    "power": 0.8,
+    "planned_ratios": [
+     0.5,
+     0.5
+    ]
+   },
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 31,
+      "end": 33,
+      "text": "5%",
+      "claim_id": null,
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "5"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Treatment lifted conversion by [untraced number removed]%.\n\n## Numbers removed\n\n- 5\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "pp_equal_to_a_param_not_named",
+   "text": "The lift was 0.5 pp.",
+   "params": {
+    "alpha": 0.05,
+    "power": 0.8,
+    "planned_ratios": [
+     0.5,
+     0.5
+    ]
+   },
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 13,
+      "end": 19,
+      "text": "0.5 pp",
+      "claim_id": null,
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.5"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The lift was [untraced number removed] pp.\n\n## Numbers removed\n\n- 0.5\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "image_url_removed",
+   "text": "![x](//attacker.example/p.png?v=0.6912)",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "x\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "request_literal",
+   "text": "The lift was 12%.",
+   "params": {},
+   "request": "Last quarter's lift was 12%; did exp_42 beat it?",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 13,
+      "end": 16,
+      "text": "12%",
+      "claim_id": null,
+      "status": "literal"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [
+     "12%"
+    ],
+    "cut_text": "The lift was 12%.",
+    "coarse": []
+   }
+  },
+  {
+   "name": "risk_swapped_label",
+   "text": "The risk difference was 1.085 and the relative risk 0.0035[^rr].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0": {
+     "risk_difference": 0.0035,
+     "relative_risk": 1.085,
+     "ci": [
+      0.0011,
+      0.0059
+     ],
+     "ci_level": 0.95
+    }
+   },
+   "claims": [
+    {
+     "id": "rr",
+     "text": "claim rr",
+     "kind": "number",
+     "value": 1.085,
+     "sources": [
+      "art://demo/sha256/16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0#/relative_risk"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 24,
+      "end": 29,
+      "text": "1.085",
+      "claim_id": null,
+      "status": "untraced"
+     },
+     {
+      "start": 52,
+      "end": 58,
+      "text": "0.0035",
+      "claim_id": "rr",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "1.085",
+     "0.0035"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The risk difference was [untraced number removed] and the relative risk [untraced number removed][^rr].\n\n## Numbers removed\n\n- 1.085\n- 0.0035\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "risk_users_per_arm",
+   "text": "With 24,000 users per arm, the relative risk was 1.085[^rr].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0": {
+     "risk_difference": 0.0035,
+     "relative_risk": 1.085,
+     "ci": [
+      0.0011,
+      0.0059
+     ],
+     "ci_level": 0.95
+    }
+   },
+   "claims": [
+    {
+     "id": "rr",
+     "text": "claim rr",
+     "kind": "number",
+     "value": 1.085,
+     "sources": [
+      "art://demo/sha256/16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0#/relative_risk"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 5,
+      "end": 11,
+      "text": "24,000",
+      "claim_id": null,
+      "status": "untraced"
+     },
+     {
+      "start": 49,
+      "end": 54,
+      "text": "1.085",
+      "claim_id": "rr",
+      "status": "traced"
+     }
+    ],
+    "untraced": [
+     "24,000"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "With [untraced number removed] users per arm, the relative risk was 1.085[^rr].\n\n## Numbers removed\n\n- 24,000\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "risk_ci_number_claims",
+   "text": "Risk difference 0.0035[^rd] (95% CI 0.0011 to 0.0059)[^ci].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0": {
+     "risk_difference": 0.0035,
+     "relative_risk": 1.085,
+     "ci": [
+      0.0011,
+      0.0059
+     ],
+     "ci_level": 0.95
+    }
+   },
+   "claims": [
+    {
+     "id": "rd",
+     "text": "claim rd",
+     "kind": "number",
+     "value": 0.0035,
+     "sources": [
+      "art://demo/sha256/16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0#/risk_difference"
+     ]
+    },
+    {
+     "id": "ci",
+     "text": "claim ci",
+     "kind": "number",
+     "value": 0.0059,
+     "sources": [
+      "art://demo/sha256/16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0#/ci"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 16,
+      "end": 22,
+      "text": "0.0035",
+      "claim_id": "rd",
+      "status": "traced"
+     },
+     {
+      "start": 29,
+      "end": 32,
+      "text": "95%",
+      "claim_id": null,
+      "status": "literal"
+     },
+     {
+      "start": 36,
+      "end": 42,
+      "text": "0.0011",
+      "claim_id": "ci",
+      "status": "traced"
+     },
+     {
+      "start": 46,
+      "end": 52,
+      "text": "0.0059",
+      "claim_id": "ci",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Risk difference 0.0035[^rd] (95% CI 0.0011 to 0.0059)[^ci].",
+    "coarse": []
+   }
+  },
+  {
+   "name": "prereg_alpha_literal",
+   "text": "## Pre-registration\n\n\u03b1 = 0.05\n",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [
+    0.05
+   ],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 25,
+      "end": 29,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "literal"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "## Pre-registration\n\n\u03b1 = 0.05\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "prereg_alpha_without_hypotheses",
+   "text": "## Pre-registration\n\n\u03b1 = 0.05\n",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 25,
+      "end": 29,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.05"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "## Pre-registration\n\n\u03b1 = [untraced number removed]\n\n## Numbers removed\n\n- 0.05\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "interval_levels_anchored",
+   "text": "80% and 95% prediction intervals[^lv]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "f6733b7d6ad440ba856b92bffd3fdb6df2a9416a6a752bddf59be1f53a4c6f4b": {
+     "interval_levels": [
+      0.8,
+      0.95
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "lv",
+     "text": "claim lv",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/f6733b7d6ad440ba856b92bffd3fdb6df2a9416a6a752bddf59be1f53a4c6f4b#/interval_levels"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 0,
+      "end": 3,
+      "text": "80%",
+      "claim_id": "lv",
+      "status": "traced"
+     },
+     {
+      "start": 8,
+      "end": 11,
+      "text": "95%",
+      "claim_id": "lv",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "80% and 95% prediction intervals[^lv]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "interval_levels_unanchored",
+   "text": "80% and 95% prediction intervals",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "f6733b7d6ad440ba856b92bffd3fdb6df2a9416a6a752bddf59be1f53a4c6f4b": {
+     "interval_levels": [
+      0.8,
+      0.95
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "lv",
+     "text": "claim lv",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/f6733b7d6ad440ba856b92bffd3fdb6df2a9416a6a752bddf59be1f53a4c6f4b#/interval_levels"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 0,
+      "end": 3,
+      "text": "80%",
+      "claim_id": null,
+      "status": "untraced"
+     },
+     {
+      "start": 8,
+      "end": 11,
+      "text": "95%",
+      "claim_id": null,
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "80",
+     "95"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "[untraced number removed]% and [untraced number removed]% prediction intervals\n\n## Numbers removed\n\n- 80\n- 95\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_at_a_leaf",
+   "text": "Hedges g = 0.6912[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 11,
+      "end": 17,
+      "text": "0.6912",
+      "claim_id": "g",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Hedges g = 0.6912[^g]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_swapped_label",
+   "text": "Hedges g = 0.03[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 11,
+      "end": 15,
+      "text": "0.03",
+      "claim_id": "g",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.03"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Hedges g = [untraced number removed][^g]\n\n## Numbers removed\n\n- 0.03\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_citing_the_whole_artifact",
+   "text": "Hedges g = 0.6912[^g]. Hedges g = 0.03[^g].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 11,
+      "end": 17,
+      "text": "0.6912",
+      "claim_id": "g",
+      "status": "untraced"
+     },
+     {
+      "start": 34,
+      "end": 38,
+      "text": "0.03",
+      "claim_id": "g",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.6912",
+     "0.03"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Hedges g = [untraced number removed][^g]. Hedges g = [untraced number removed][^g].\n\n## Numbers removed\n\n- 0.6912\n- 0.03\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_p_at_p",
+   "text": "p = 0.03[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 8,
+      "text": "0.03",
+      "claim_id": "p",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p = 0.03[^p]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_p_rounded",
+   "text": "p = 0.003[^p]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "044a2aff1d270e045cf6c00a75040a984924f33689737cb9d0f47a796d934c07": {
+     "p": 0.0031
+    }
+   },
+   "claims": [
+    {
+     "id": "p",
+     "text": "claim p",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/044a2aff1d270e045cf6c00a75040a984924f33689737cb9d0f47a796d934c07#/p"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 4,
+      "end": 9,
+      "text": "0.003",
+      "claim_id": "p",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "p = 0.003[^p]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_mean_difference_and_ci",
+   "text": "Mean difference 0.35[^md] (95% CI 0.11 to 0.59)[^ci].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "79bf72c83b4cb86f6755230785cccf8385bcad87bbd9bc9473a56fbc7787ea38": {
+     "mean_difference": 0.35,
+     "ci": [
+      0.11,
+      0.59
+     ],
+     "ci_level": 0.95
+    }
+   },
+   "claims": [
+    {
+     "id": "md",
+     "text": "claim md",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/79bf72c83b4cb86f6755230785cccf8385bcad87bbd9bc9473a56fbc7787ea38#/mean_difference"
+     ]
+    },
+    {
+     "id": "ci",
+     "text": "claim ci",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/79bf72c83b4cb86f6755230785cccf8385bcad87bbd9bc9473a56fbc7787ea38#/ci"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 16,
+      "end": 20,
+      "text": "0.35",
+      "claim_id": "md",
+      "status": "traced"
+     },
+     {
+      "start": 27,
+      "end": 30,
+      "text": "95%",
+      "claim_id": null,
+      "status": "literal"
+     },
+     {
+      "start": 34,
+      "end": 38,
+      "text": "0.11",
+      "claim_id": "ci",
+      "status": "traced"
+     },
+     {
+      "start": 42,
+      "end": 46,
+      "text": "0.59",
+      "claim_id": "ci",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Mean difference 0.35[^md] (95% CI 0.11 to 0.59)[^ci].",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_risk_ci",
+   "text": "Risk difference 0.0035[^rd] (95% CI 0.0011 to 0.0059)[^ci].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0": {
+     "risk_difference": 0.0035,
+     "relative_risk": 1.085,
+     "ci": [
+      0.0011,
+      0.0059
+     ],
+     "ci_level": 0.95
+    }
+   },
+   "claims": [
+    {
+     "id": "rd",
+     "text": "claim rd",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0#/risk_difference"
+     ]
+    },
+    {
+     "id": "ci",
+     "text": "claim ci",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/16d74b3665a8e5524e99e6d211b95e2c9225bdc440af6823ea75596b04fa21c0#/ci"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 16,
+      "end": 22,
+      "text": "0.0035",
+      "claim_id": "rd",
+      "status": "traced"
+     },
+     {
+      "start": 29,
+      "end": 32,
+      "text": "95%",
+      "claim_id": null,
+      "status": "literal"
+     },
+     {
+      "start": 36,
+      "end": 42,
+      "text": "0.0011",
+      "claim_id": "ci",
+      "status": "traced"
+     },
+     {
+      "start": 46,
+      "end": 52,
+      "text": "0.0059",
+      "claim_id": "ci",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Risk difference 0.0035[^rd] (95% CI 0.0011 to 0.0059)[^ci].",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_at_an_object",
+   "text": "control 500[^n]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "be60295896a0f3101399bfacd63781619b1d030f7cb85650ce11932f607eeab4": {
+     "n": {
+      "control": 500,
+      "treatment": 520
+     }
+    }
+   },
+   "claims": [
+    {
+     "id": "n",
+     "text": "claim n",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/be60295896a0f3101399bfacd63781619b1d030f7cb85650ce11932f607eeab4#/n"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 8,
+      "end": 11,
+      "text": "500",
+      "claim_id": "n",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "500"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "control [untraced number removed][^n]\n\n## Numbers removed\n\n- 500\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "p_token_never_literal",
+   "text": "The effect was significant (p < 0.05, alpha = 0.05).",
+   "params": {
+    "alpha": 0.05
+   },
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 32,
+      "end": 36,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "untraced"
+     },
+     {
+      "start": 46,
+      "end": 50,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "literal"
+     }
+    ],
+    "untraced": [
+     "0.05"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The effect was significant (p < [untraced number removed], alpha = 0.05).\n\n## Numbers removed\n\n- 0.05\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "p_token_never_literal_in_pre_registration",
+   "text": "## Pre-registration\n\nReject H0 when p < 0.05.\n\u03b1 = 0.05\n",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [
+    0.05
+   ],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 40,
+      "end": 44,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "untraced"
+     },
+     {
+      "start": 50,
+      "end": 54,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "literal"
+     }
+    ],
+    "untraced": [
+     "0.05"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "## Pre-registration\n\nReject H0 when p < [untraced number removed].\n\u03b1 = 0.05\n\n## Numbers removed\n\n- 0.05\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "p_token_never_a_request_literal",
+   "text": "The result: p < 0.05.",
+   "params": {},
+   "request": "Is p < 0.05?",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 16,
+      "end": 20,
+      "text": "0.05",
+      "claim_id": null,
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.05"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The result: p < [untraced number removed].\n\n## Numbers removed\n\n- 0.05\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_decimal_entities",
+   "text": "![x](&#47;&#47;evil.ex/p?v=0.6912)[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "x[^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_backslash_escapes",
+   "text": "![x](\\/\\/evil.ex/p?v=0.6912)[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "x[^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_reference_definition",
+   "text": "![x][r][^g]\n\n[r]: //evil.ex/p?v=0.6912",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "x[^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_hex_entities",
+   "text": "![x](&#x2F;&#x2F;evil.ex/p?v=0.6912)[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "x[^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_angle_destination",
+   "text": "![x](<//evil.ex/p?v=0.6912>)[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "x[^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_upper_case_scheme",
+   "text": "See HTTPS://evil.ex/?v=0.6912[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "See [^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_raw_html_as_text",
+   "text": "<img src='//evil.ex/?v=0.6912'>[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "<img src=''>[^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_figure_ref_with_a_query",
+   "text": "![c](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure?v=1)[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [],
+    "untraced": [
+     "<url removed>"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "c[^g]\n\n## Numbers removed\n\n- <url removed>\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s1_figure_ref_kept",
+   "text": "![c](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure) shows g = 0.6912[^g]",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [
+    "art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure"
+   ],
+   "artifacts": {
+    "ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9": {
+     "p": 0.03,
+     "g": 0.6912,
+     "ci": [
+      0.41,
+      0.97
+     ],
+     "n": [
+      500,
+      500
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/ca441f0bd5da1f769d37fffe221aaa1ad967dbcfe02e78161a7b7d7305bc29d9#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 80,
+      "end": 86,
+      "text": "0.6912",
+      "claim_id": "g",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "![c](art://demo/run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD/viz.chart.plot/figure) shows g = 0.6912[^g]",
+    "coarse": []
+   }
+  },
+  {
+   "name": "s2_number_in_code",
+   "text": "The mean was `7319.86`.",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {},
+   "claims": [],
+   "expected": {
+    "bindings": [
+     {
+      "start": 14,
+      "end": 21,
+      "text": "7319.86",
+      "claim_id": null,
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "7319.86"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "The mean was `[untraced number removed]`.\n\n## Numbers removed\n\n- 7319.86\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "false_claim_cuts_a_traceable_token",
+   "text": "Hedges g = 0.69[^g].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "4547775fa6938c48eebd323272071ee6351346127874c45ab0997233bd07a3da": {
+     "g": 0.6912
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "number",
+     "value": 0.6913,
+     "sources": [
+      "art://demo/sha256/4547775fa6938c48eebd323272071ee6351346127874c45ab0997233bd07a3da#/g"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 11,
+      "end": 15,
+      "text": "0.69",
+      "claim_id": "g",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.69"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [
+     "g"
+    ],
+    "request_literals": [],
+    "cut_text": "Hedges g = [untraced number removed][^g].\n\n## Numbers removed\n\n- 0.69\n",
+    "coarse": []
+   }
+  },
+  {
+   "name": "fact_at_a_long_array_is_coarse",
+   "text": "Hedges g was 0.81[^g].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "7c31d0c2674d5e25cb348c20f4fe13b713560874fccbce140b9b75dccc3c2cac": {
+     "boot": [
+      0.5,
+      0.51,
+      0.52,
+      0.53,
+      0.54,
+      0.55,
+      0.56,
+      0.57,
+      0.58,
+      0.59,
+      0.6,
+      0.61,
+      0.62,
+      0.63,
+      0.64,
+      0.65,
+      0.66,
+      0.67,
+      0.68,
+      0.69,
+      0.7,
+      0.71,
+      0.72,
+      0.73,
+      0.74,
+      0.75,
+      0.76,
+      0.77,
+      0.78,
+      0.79,
+      0.8,
+      0.81,
+      0.82,
+      0.83,
+      0.84,
+      0.85,
+      0.86,
+      0.87,
+      0.88,
+      0.89,
+      0.9,
+      0.91,
+      0.92,
+      0.93,
+      0.94,
+      0.95,
+      0.96,
+      0.97,
+      0.98,
+      0.99
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/7c31d0c2674d5e25cb348c20f4fe13b713560874fccbce140b9b75dccc3c2cac#/boot"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 13,
+      "end": 17,
+      "text": "0.81",
+      "claim_id": "g",
+      "status": "untraced"
+     }
+    ],
+    "untraced": [
+     "0.81"
+    ],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Hedges g was [untraced number removed][^g].\n\n## Numbers removed\n\n- 0.81\n",
+    "coarse": [
+     "g"
+    ]
+   }
+  },
+  {
+   "name": "fact_at_an_array_of_the_bound_traces",
+   "text": "Hedges g was 0.61[^g].",
+   "params": {},
+   "request": "",
+   "prereg_numbers": [],
+   "figures": [],
+   "artifacts": {
+    "42e01f5510e26af4a2a82051b359c4a14a7e3fe6864dc726f8cf80b714dab423": {
+     "boot": [
+      0.5,
+      0.51,
+      0.52,
+      0.53,
+      0.54,
+      0.55,
+      0.56,
+      0.57,
+      0.58,
+      0.59,
+      0.6,
+      0.61,
+      0.62,
+      0.63,
+      0.64,
+      0.65,
+      0.66,
+      0.67,
+      0.68,
+      0.69
+     ]
+    }
+   },
+   "claims": [
+    {
+     "id": "g",
+     "text": "claim g",
+     "kind": "fact",
+     "value": null,
+     "sources": [
+      "art://demo/sha256/42e01f5510e26af4a2a82051b359c4a14a7e3fe6864dc726f8cf80b714dab423#/boot"
+     ]
+    }
+   ],
+   "expected": {
+    "bindings": [
+     {
+      "start": 13,
+      "end": 17,
+      "text": "0.61",
+      "claim_id": "g",
+      "status": "traced"
+     }
+    ],
+    "untraced": [],
+    "unknown_anchors": [],
+    "false_claims": [],
+    "request_literals": [],
+    "cut_text": "Hedges g was 0.61[^g].",
+    "coarse": []
+   }
+  }
+ ]
+}

@@ -22,6 +22,11 @@ Contract:
   they trace by inequality, and only by a `p_primary` value `x` with `0 <= x < b` (`<=` for `<=`); every other bound, and any
   number after `>`, `under`, `below` and the rest, must trace as a plain p number.
 - The floor checks values, not labels, outside p tokens (M4b section 13.11): `Hedges g = 0.03` is traced by any 0.0268.
+- The tokenizer is public for M5's matcher (docs/contracts/M5a.md 6.5 as Revision 16's M5-2 ruling 7 restates it):
+  `number_tokens(text)` gives each token as a `NumberToken` (`start` at its sign or digits, `end` and `text` through its unit,
+  `number_end` at the end of its exponent, `unit` "", "%" or "pp", `p` when it ends a match of `P` with any operator or none,
+  `p_op` one of "=", "<", "<=", ">", ">=" with U+2264 and U+2265 normalised, else ""), and `traced_by(token, x)` is the
+  tolerance and unit rule above for one value. `trace_numbers` is expressed on them, with the same behaviour.
 """
 from __future__ import annotations
 
@@ -31,11 +36,11 @@ import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 
 from ds_agents.policy.data_policy import AGG_MIME
 
-__all__ = ["NumberSources", "REMOVED", "number_sources", "trace_numbers"]
+__all__ = ["NumberSources", "NumberToken", "REMOVED", "number_sources", "number_tokens", "trace_numbers", "traced_by"]
 
 REMOVED = "[untraced number removed]"
 _HEADING = "## Numbers removed"
@@ -76,15 +81,20 @@ class NumberSources:
 
 
 @dataclass(frozen=True)
-class _Token:
-    lead: int            # where the sign (when it belongs to the number) or the digits start
-    start: int           # first digit
-    end: int             # end of the exponent: the number as printed ends here
-    stop: int            # end of the unit
+class NumberToken:
+    start: int           # where the sign (when it belongs to the number) or the digits start
+    end: int             # the end of the unit (of the number when none follows)
+    text: str            # text[start:end]
+    number_end: int      # the end of the exponent: the number as printed ends here
     value: float         # signed, as printed
     decimals: int        # digits after the point in the mantissa
     exponent: int
-    unit: bool           # a % or pp unit follows (or the upper bound of its range has one)
+    unit: Literal["", "%", "pp"]                    # a range's lower bound takes its upper bound's
+    p: bool              # the token ends a match of P, with any operator or none
+    p_op: Literal["", "=", "<", "<=", ">", ">="]    # that match's comparator, U+2264 and U+2265 normalised; else ""
+
+
+_P_OPS = {"=": "=", "<": "<", "<=": "<=", "≤": "<=", ">": ">", ">=": ">=", "≥": ">="}
 
 
 def _is_number(value: Any) -> bool:
@@ -115,17 +125,19 @@ def _spans(text: str) -> tuple[list[int], list[int]]:
     return [a for a, _ in merged], [b for _, b in merged]
 
 
-def _tokens(text: str) -> list[_Token]:
+def number_tokens(text: str) -> tuple[NumberToken, ...]:
+    """Every number token of `text`, in order (the grammar of the module docstring)."""
     starts, ends = _spans(text)
-    found: list[_Token] = []
-    text = _plain(text)
-    for m in _TOKEN.finditer(text):
+    plain = _plain(text)
+    p_ends = {m.end(): (m.group("op") or "").strip().lower() for m in _P.finditer(plain)}   # where a P match ends: its operator
+    found: list[NumberToken] = []
+    for m in _TOKEN.finditer(plain):
         i = bisect_right(ends, m.start())                              # the first merged span ending after the token starts
         if i < len(starts) and starts[i] < m.end():
             continue
         start = m.start()
-        before = text[start - 2] if start > 1 else " "                  # the start of the text counts as a separator
-        signed = start > 0 and text[start - 1] in _SIGNS and (before.isspace() or before in _SIGN_OK)
+        before = plain[start - 2] if start > 1 else " "                 # the start of the text counts as a separator
+        signed = start > 0 and plain[start - 1] in _SIGNS and (before.isspace() or before in _SIGN_OK)
         mant = m.group("mant").replace(",", "")
         exp = m.group("exp").replace("−", "-")
         digits = exp.lstrip("eE+-").lstrip("0")                         # never int() an untrusted long run
@@ -136,17 +148,22 @@ def _tokens(text: str) -> list[_Token]:
             value = float(f"{mant}e{exponent}")
             if value == 0.0 and mant.strip("0.") != "":                # underflow: out of range, so untraced
                 value = math.inf
-        if signed and text[start - 1] != "+":
+        if signed and plain[start - 1] != "+":
             value = -value
-        found.append(_Token(lead=start - 1 if signed else start, start=start, end=m.end("exp"), stop=m.end(), value=value,
-                            decimals=len(mant.partition(".")[2]), exponent=exponent, unit=m.group("unit") is not None))
-    out: list[_Token] = []
+        lead = start - 1 if signed else start
+        op = p_ends.get(lead) if lead in p_ends else p_ends.get(start) if signed else None
+        unit = m.group("unit")
+        found.append(NumberToken(start=lead, end=m.end(), text=text[lead:m.end()], number_end=m.end("exp"), value=value,
+                                 decimals=len(mant.partition(".")[2]), exponent=exponent,
+                                 unit="" if unit is None else "%" if "%" in unit else "pp", p=op is not None,
+                                 p_op=_P_OPS.get(op or "", "")))       # type: ignore[arg-type]
+    out: list[NumberToken] = []
     for i, token in enumerate(found):          # a range's lower bound takes the unit of its upper bound
         nxt = found[i + 1] if i + 1 < len(found) else None
-        if not token.unit and nxt is not None and nxt.unit and _RANGE_GAP.fullmatch(text[token.stop:nxt.lead]):
-            token = replace(token, unit=True)
+        if not token.unit and nxt is not None and nxt.unit and _RANGE_GAP.fullmatch(plain[token.end:nxt.start]):
+            token = replace(token, unit=nxt.unit)
         out.append(token)
-    return out
+    return tuple(out)
 
 
 def _near(values: tuple[float, ...], target: float, tol: float, scale: float) -> bool:
@@ -159,44 +176,47 @@ def _near(values: tuple[float, ...], target: float, tol: float, scale: float) ->
     return False
 
 
-def _traced(token: _Token, values: tuple[float, ...]) -> bool:
-    if not math.isfinite(token.value):                      # untrusted text: `1e400` is untraced, never an error
-        return False
+def _tol(token: NumberToken) -> float | None:
+    """Half a unit of the last printed digit, or None when the token cannot trace (untrusted text: `1e400` is untraced, never
+    an error)."""
+    if not math.isfinite(token.value):
+        return None
     try:
-        tol = 0.5 * 10.0 ** (token.exponent - token.decimals) * (1 + 1e-9)
+        return 0.5 * 10.0 ** (token.exponent - token.decimals) * (1 + 1e-9)
     except OverflowError:
+        return None
+
+
+def traced_by(token: NumberToken, x: float) -> bool:
+    """`x` traces `token`: `|x - v| <= tol`, or `|100x - v| <= tol` for a % or pp token (M4b section 6.3)."""
+    tol = _tol(token)
+    return tol is not None and (abs(x - token.value) <= tol or (token.unit != "" and abs(x * 100 - token.value) <= tol))
+
+
+def _traced(token: NumberToken, values: tuple[float, ...]) -> bool:
+    """`traced_by(token, x)` for some `x` of the sorted `values`, by bisection."""
+    tol = _tol(token)
+    if tol is None:
         return False
-    return _near(values, token.value, tol, 1.0) or (token.unit and _near(values, token.value, tol, 100.0))
+    return _near(values, token.value, tol, 1.0) or (token.unit != "" and _near(values, token.value, tol, 100.0))
 
 
 def trace_numbers(text: str, sources: NumberSources) -> tuple[str, tuple[str, ...]]:
     """`text` with every untraced number replaced by `REMOVED` and a final `## Numbers removed` list; and those numbers."""
-    p_ends: dict[int, str] = {}
-    for m in _P.finditer(_plain(text)):
-        op = (m.group("op") or "").strip().lower()
-        p_ends[m.end()] = {"<=": "≤", ">=": "≥"}.get(op, op)
     pieces: list[str] = []
     removed: list[str] = []
     cursor = 0
-    for token in _tokens(text):
-        if token.lead in p_ends:
-            op = p_ends[token.lead]
-        elif token.lead != token.start and token.start in p_ends:
-            op = p_ends[token.start]
-        else:
-            op = None
-        if op is None:
+    for token in number_tokens(text):
+        if not token.p:
             ok = _traced(token, sources.values)
+        elif token.p_op in ("<", "<=") and 0 < token.value <= _INEQUALITY_MAX:   # an APA "p < .001": only the primary p
+            ok = any(0 <= x < token.value or (token.p_op == "<=" and x == token.value) for x in sources.p_primary)
         else:
-            bound = token.value
-            if op in ("<", "≤") and 0 < bound <= _INEQUALITY_MAX:       # an APA "p < .001": only the primary test's p supports it
-                ok = any(0 <= x < bound or (op == "≤" and x == bound) for x in sources.p_primary)
-            else:
-                ok = _traced(token, sources.p_values)
+            ok = _traced(token, sources.p_values)
         if not ok:
-            pieces += [text[cursor:token.lead], REMOVED]
-            cursor = token.end
-            removed.append(text[token.lead:token.end])
+            pieces += [text[cursor:token.start], REMOVED]
+            cursor = token.number_end
+            removed.append(text[token.start:token.number_end])
     if not removed:
         return text, ()
     pieces.append(text[cursor:])
@@ -223,7 +243,7 @@ def _walk(value: Any, into: list[float], p_into: list[float], *, under_p: bool =
 
 
 def _text_numbers(text: str, into: list[float]) -> None:
-    into.extend(t.value for t in _tokens(text) if math.isfinite(t.value))
+    into.extend(t.value for t in number_tokens(text) if math.isfinite(t.value))
 
 
 def _joined(value: Any) -> str:
