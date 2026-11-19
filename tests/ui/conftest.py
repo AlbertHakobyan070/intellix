@@ -62,7 +62,7 @@ from tests.api import support  # noqa: E402
 SDK_URL = "https://telegram.org/js/telegram-web-app.js"
 # views/<module>.js of section 6.3's table
 VIEW_MODULES = ("home", "new", "runs", "run", "step", "gate", "artifact", "evidence", "projects", "cookbooks", "engines",
-                "ops", "settings", "studio", "recipes", "upload")
+                "ops", "settings", "recipes", "upload")
 _VIEW_URL = re.compile(r"^http://(?:127\.0\.0\.1|console\.test):[0-9]+/static/views/([^/?#]+)\.js$")
 
 VIEW = """\

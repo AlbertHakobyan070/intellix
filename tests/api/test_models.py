@@ -312,7 +312,7 @@ def refused(model, **fields):
 
 
 def test_appearance_defaults_and_theme_ids():
-    assert m.Appearance().model_dump() == {"mode": "follow_telegram", "light": "ledger", "dark": "dark", "pinned": None,
+    assert m.Appearance().model_dump() == {"mode": "follow_telegram", "light": "lab-day", "dark": "lab-night", "pinned": None,
                                            "studio_quality": "auto"}
     for theme in ("", "Ledger", "a b", "x" * 41, "../x"):
         refused(m.Appearance, light=theme)

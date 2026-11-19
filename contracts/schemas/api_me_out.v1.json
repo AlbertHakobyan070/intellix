@@ -4,13 +4,13 @@
       "additionalProperties": false,
       "properties": {
         "dark": {
-          "default": "dark",
+          "default": "lab-night",
           "pattern": "^[a-z0-9-]{1,40}$",
           "title": "Dark",
           "type": "string"
         },
         "light": {
-          "default": "ledger",
+          "default": "lab-day",
           "pattern": "^[a-z0-9-]{1,40}$",
           "title": "Light",
           "type": "string"

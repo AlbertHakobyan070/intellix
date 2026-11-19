@@ -62,8 +62,8 @@ class SessionOut(Frozen):
 
 class Appearance(Frozen):                    # core.settings "console.appearance"; these defaults when absent
     mode: Literal["follow_telegram", "pinned"] = "follow_telegram"
-    light: ThemeId = "ledger"
-    dark: ThemeId = "dark"
+    light: ThemeId = "lab-day"
+    dark: ThemeId = "lab-night"
     pinned: ThemeId | None = None
     studio_quality: Literal["auto", "high", "medium", "low", "2d"] = "auto"
 

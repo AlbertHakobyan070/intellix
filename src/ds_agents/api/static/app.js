@@ -1,5 +1,13 @@
-// The console's shell (docs/contracts/M7.md sections 6.1, 6.3, 6.4; ported from ARGUS static/app.js at 44f7076: the hash
-// router with its stale-route guard and per-view cleanup, the loading skeleton and the theme bridge).
+// The console's shell (docs/contracts/M7.md sections 6.1, 6.3, 6.4, as Revision 12's section 30.3 amends them; ported from
+// ARGUS static/app.js at 44f7076: the hash router with its stale-route guard and per-view cleanup, the loading skeleton
+// and the theme bridge).
+//
+// The lab shell's top bar (section 30.3's 6.1 and 6.3; docs/CONSOLE_DESIGN.md section 5): the route's Library entry is
+// marked and its name is the bar's title, in the breadcrumbs' place (none on Home); on the building (#/ and #/studio) the
+// view switch shows, its ?view= marked ("section" when there is none). The Library button opens the Library (a sheet
+// below 980 px, a menu at 980 px or more); a link, a route, Esc or a tap outside it closes it. The stage's height
+// (CONSOLE_DESIGN.md section 5.1) is app.css's, from the root's --viewport-h: Telegram.WebApp.viewportStableHeight,
+// re-read on viewportChanged, or innerHeight without the SDK, re-read on resize.
 //
 // Boot, in this order (section 6.1):
 //   1. The SDK, before anything changes `location` (it parses the hash at its load): unless the page's host is local,
@@ -20,6 +28,7 @@
 // and common.js's page button for MainButton.
 //
 // Another module changes the appearance by dispatching `dsa:appearance` on window with the new Appearance as `detail`.
+// <html> carries the applied appearance: data-theme, and data-studio-quality for the studio scene (studio/ui/session.js).
 import { ApiError, api } from "./api.js";
 import { onExpired, signIn } from "./auth.js";
 import { clearMainButton, h, problemPanel, skeleton } from "./views/common.js";
@@ -29,7 +38,7 @@ const LOCAL = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);  
 const SDK_WAIT_MS = 15000;
 const tg = () => window.Telegram?.WebApp;
 
-// [pattern, views/<module>.js, the parameters' names, the rail's entry]
+// [pattern, views/<module>.js, the parameters' names, the Library's entry ("home": none)]
 const ROUTES = [
   [/^\/$/, "home", [], "home"],
   [/^\/new$/, "new", [], "new"],
@@ -46,8 +55,9 @@ const ROUTES = [
   [/^\/engines$/, "engines", [], "engines"],
   [/^\/ops$/, "ops", [], "ops"],
   [/^\/settings$/, "settings", [], "settings"],
-  [/^\/studio$/, "studio", [], "studio"],
-  [/^\/studio\/agent\/([^/]+)$/, "studio", ["agent"], "studio"],
+  [/^\/studio$/, "home", [], "home"],
+  [/^\/studio\/floor\/([^/]+)$/, "home", ["level"], "home"],
+  [/^\/studio\/agent\/([^/]+)$/, "home", ["agent"], "home"],
   [/^\/recipes$/, "recipes", [], "recipes"],
   [/^\/recipes\/([^/]+)$/, "recipes", ["id"], "recipes"],
   [/^\/upload$/, "upload", [], "new"],
@@ -55,6 +65,10 @@ const ROUTES = [
 const ALIAS = /^\/runs\/([^/]+)$/;                             // M2a's link (M7-D11): #/runs/:id is #/run/:id
 
 const view = document.getElementById("view");
+const title = document.getElementById("title");
+const viewSwitch = document.getElementById("switch");
+const library = document.getElementById("library");
+const libraryButton = document.getElementById("library-button");
 let ready = false;                 // signed in: routes may mount
 let stopped = false;               // the session expired: the panel stays, nothing routes
 let routeSeq = 0;                  // the latest route
@@ -63,7 +77,7 @@ let abort = null;                  // the mounted view's signal
 let cleanup = null;                // the mounted view's cleanup
 
 // ---- themes (section 6.4) ------------------------------------------------------------------------------------------
-let appearance = { mode: "follow_telegram", light: "ledger", dark: "dark", pinned: null };     // models.Appearance's defaults
+let appearance = { mode: "follow_telegram", light: "lab-day", dark: "lab-night", pinned: null };   // models.Appearance's defaults
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
 function applyTheme() {
@@ -71,6 +85,7 @@ function applyTheme() {
   const dark = sdk ? sdk.colorScheme === "dark" : systemDark.matches;
   const theme = appearance.mode === "pinned" && appearance.pinned ? appearance.pinned : dark ? appearance.dark : appearance.light;
   document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.dataset.studioQuality = appearance.studio_quality || "auto";     // the scene's quality (session.js)
   const ground = getComputedStyle(document.documentElement).getPropertyValue("--ground").trim();
   if (sdk?.isVersionAtLeast?.("6.9") && /^#[0-9a-f]{6}$/i.test(ground)) {
     sdk.setHeaderColor(ground);
@@ -79,6 +94,33 @@ function applyTheme() {
 }
 systemDark.addEventListener("change", applyTheme);
 window.addEventListener("dsa:appearance", (e) => { appearance = e.detail; applyTheme(); });
+
+// ---- the stage's height (CONSOLE_DESIGN.md section 5.1) ------------------------------------------------------------
+// viewportStableHeight is the height of the last stable state, so reading it on every viewportChanged changes the stage
+// only once the state is stable. A client that has not reported one yet (0) gets innerHeight, as the local page does.
+function viewport() {
+  const height = tg()?.viewportStableHeight || window.innerHeight;
+  document.documentElement.style.setProperty("--viewport-h", `${height}px`);
+}
+window.addEventListener("resize", () => { if (!tg()) viewport(); });
+
+// ---- the Library (section 30.3's 6.1) ------------------------------------------------------------------------------
+function showLibrary(open, refocus = false) {
+  library.hidden = !open;
+  libraryButton.setAttribute("aria-expanded", String(open));
+  if (open) library.querySelector("a").focus();
+  else if (refocus) libraryButton.focus();
+}
+libraryButton.addEventListener("click", () => showLibrary(library.hidden));
+library.addEventListener("click", (e) => { if (e.target.closest("a")) showLibrary(false); });
+library.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  e.stopPropagation();                                           // Esc closes the Library; it is not a view's Esc
+  showLibrary(false, true);
+});
+document.addEventListener("click", (e) => {
+  if (!library.hidden && !library.contains(e.target) && !libraryButton.contains(e.target)) showLibrary(false);
+});
 
 // ---- the SDK (section 6.1; C3-4) -----------------------------------------------------------------------------------
 function loadSdk() {
@@ -135,6 +177,7 @@ function leave() {
   if (cleanup) cleanup();
   cleanup = null;
   clearMainButton();
+  showLibrary(false);
 }
 
 const goBack = () => { if (history.length > 1) history.back(); else location.hash = "#/"; };
@@ -154,20 +197,20 @@ function settingsButton() {
   document.getElementById("settings-link").hidden = true;
 }
 
-function mark(nav) {
-  let label = null;
+function mark(nav, path, query) {
+  let label = "";
   for (const a of document.querySelectorAll("[data-route]")) {
     const on = a.dataset.route === nav;
     a.classList.toggle("on", on);
-    if (on) { a.setAttribute("aria-current", "page"); label = a.querySelector(".nl")?.textContent || a.textContent; } else a.removeAttribute("aria-current");
+    if (on) { a.setAttribute("aria-current", "page"); label = a.textContent.trim(); } else a.removeAttribute("aria-current");
   }
-  const here = h("li");
-  here.append(h("span", "", label || "DS Agents"));
-  here.firstChild.setAttribute("aria-current", "page");
-  const home = h("li");
-  home.append(h("a", "", "DS Agents"));
-  home.firstChild.setAttribute("href", "#/");
-  document.getElementById("crumbs").replaceChildren(...(nav === "home" || !label ? [here] : [home, here]));
+  title.textContent = label;                                     // "home" has no entry: the wordmark stands alone
+  const building = path === "/" || path === "/studio";
+  const mode = query.get("view") || "section";
+  viewSwitch.hidden = !building;
+  for (const a of viewSwitch.querySelectorAll("[data-mode]")) {
+    if (building && a.dataset.mode === mode) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
 }
 
 function parse() {
@@ -202,7 +245,8 @@ async function route() {
   }
   if (location.hash !== shown) { window.scrollTo(0, 0); shown = location.hash; }
   const hit = match(path);
-  mark(hit ? hit.nav : null);
+  const query = new URLSearchParams(search);
+  mark(hit ? hit.nav : null, path, query);
   backButton(path !== "/");
   // Each route paints its own box: a view that answers after a newer route paints a detached box.
   const box = h("div");
@@ -247,7 +291,7 @@ async function route() {
   }
   if (!current()) return;
   try {
-    const done = (await mod.mount(box, { params: hit.params, query: new URLSearchParams(search), signal: mine.signal })) || null;
+    const done = (await mod.mount(box, { params: hit.params, query, signal: mine.signal })) || null;
     if (!current()) { if (done) done(); return; }
     cleanup = done;
   } catch (e) {
@@ -276,8 +320,10 @@ async function boot() {
       sdk.ready?.();
       sdk.expand?.();
       sdk.onEvent?.("themeChanged", applyTheme);
+      sdk.onEvent?.("viewportChanged", viewport);
     }
     applyTheme();
+    viewport();
     await signIn();
     normaliseLocation();
     me = await api("GET", "/api/me");

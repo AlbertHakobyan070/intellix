@@ -1,5 +1,6 @@
 """The console's shell in a real browser (docs/contracts/M7.md section 13, M7-4's Playwright list; sections 6.1 to 6.3,
-6.4, 6.6, 14.1; C3-4, C4-2, R4-1, R4-2, R6-2).
+6.4, 6.6, 14.1; C3-4, C4-2, R4-1, R4-2, R6-2; Revision 12's lab shell, section 30.3's 6.1, 6.3 and 6.4, and
+docs/CONSOLE_DESIGN.md sections 3 and 5).
 
 Each test runs the real static files and the real CSP against the app over fakes (tests/ui/conftest.py). Section 6.3's
 view modules are other packages'; the shell is driven with conftest's stand-in views, so "every built route" is every
@@ -45,8 +46,9 @@ ROUTES = [
     ("/engines", "engines", {}, ""),
     ("/ops", "ops", {}, ""),
     ("/settings", "settings", {}, ""),
-    ("/studio?view=roster", "studio", {}, "view=roster"),
-    ("/studio/agent/planner", "studio", {"agent": "planner"}, ""),
+    ("/studio?view=roster", "home", {}, "view=roster"),                     # Home is the studio (section 30.3's 6.3)
+    ("/studio/floor/bench", "home", {"level": "bench"}, ""),
+    ("/studio/agent/planner", "home", {"agent": "planner"}, ""),
     ("/recipes", "recipes", {}, ""),
     ("/recipes/rc1", "recipes", {"id": "rc1"}, ""),
     ("/upload?project=demo", "upload", {}, "project=demo"),
@@ -346,9 +348,221 @@ def test_follow_telegram_reads_the_systems_colour_scheme_on_the_local_page(shell
     page.emulate_media(color_scheme="dark")
     open_local(shell, console, local_init_data)
     shows(page, "home")
-    assert page.get_attribute("html", "data-theme") == "dark"
+    assert page.get_attribute("html", "data-theme") == "lab-night"
     page.emulate_media(color_scheme="light")
-    page.wait_for_function("() => document.documentElement.dataset.theme === 'ledger'")
+    page.wait_for_function("() => document.documentElement.dataset.theme === 'lab-day'")
+    assert shell.errors == [] and shell.csp == []
+
+
+# --- the lab shell (section 30.3's 6.1, 6.3 and 6.4; CONSOLE_DESIGN.md sections 3 and 5) -------------------------------
+
+SIZES = [(390, 664), (360, 640), (1280, 800)]           # the phone WebView sizes (CONSOLE_DESIGN.md section 5.1), and wide
+GROUND = {"lab-night": "#0E1311", "lab-day": "#ECEFE9"}  # section 3.2
+LIBRARY = [("New", "/new", "new"), ("Runs", "/runs", "runs"), ("Projects", "/projects", "projects"),
+           ("Cookbooks", "/cookbooks", "cookbooks"), ("Recipes", "/recipes", "recipes"), ("Engines", "/engines", "engines"),
+           ("Ops", "/ops", "ops"), ("Settings", "/settings", "settings")]
+BOX = "(el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }"
+ROOT_TOKEN = "(name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()"
+# Home's grid as home.js builds it (CONSOLE_DESIGN.md section 5): the left rail, the stage, the right panel (the sheet)
+LAB_VIEW = """import { h } from "./common.js";
+export async function mount(el, { params, query }) {
+  const box = h("section", "", "");
+  box.dataset.view = "home";
+  box.dataset.params = JSON.stringify(params);
+  box.dataset.query = query.toString();
+  const lab = h("div", "lab");
+  lab.append(h("aside", "lab-rail"), h("div", "lab-stage"), h("aside", "lab-panel"));
+  box.append(lab);
+  el.append(box);
+}
+"""
+GRID = """() => [...document.querySelectorAll(".lab > *")].map((el) => {
+  const r = el.getBoundingClientRect();
+  return [getComputedStyle(el).display, getComputedStyle(el).position, Math.round(r.width), Math.round(r.height)];
+})"""
+STAGE_HEIGHT = "(h) => Math.round(document.querySelector('.lab-stage').getBoundingClientRect().height) === h"
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize(("width", "height"), SIZES, ids=[f"{w}x{h}" for w, h in SIZES])
+def test_the_lab_shell_in_each_theme_at_each_size(shell, console, local_init_data, theme, width, height):
+    """6.1: the top bar (the mark in an img, the wordmark, the view switch, the Library button, the Settings link), #view and
+    the footer #who; the kit's rail and breadcrumbs are gone; 6.4's two themes; nothing scrolls sideways."""
+    page = shell.page
+    page.set_viewport_size({"width": width, "height": height})
+    console.appearance.update(mode="pinned", pinned=theme)
+    open_local(shell, console, local_init_data)
+    shows(page, "home")
+    assert page.get_attribute("html", "data-theme") == theme
+    assert page.evaluate(ROOT_TOKEN, "--ground").upper() == GROUND[theme]
+    mark = page.locator("header.topbar img.brand-mark")
+    assert mark.is_visible() and mark.get_attribute("alt") == "DS Agents"
+    assert mark.get_attribute("src") == "/static/brand/mark.svg"
+    assert mark.evaluate("(img) => img.complete && img.naturalWidth") > 0               # the file loaded under the CSP
+    assert page.locator("header.topbar .wordmark").inner_text() == "DS AGENTS"
+    for selector in ("#switch", "#library-button", "#settings-link"):
+        assert page.locator(f"header.topbar {selector}").is_visible(), selector
+    assert page.locator("#library").is_hidden() and page.get_attribute("#library-button", "aria-expanded") == "false"
+    assert page.locator(".rail, #nav, #crumbs, .crumbs, .mark-word").count() == 0       # the kit's rail and breadcrumbs go
+    assert page.locator("#view").count() == 1 and page.inner_text("#who") == "DS Agents 0.0.0-test, local session"
+    assert page.locator("header.topbar").evaluate(BOX)[3] == 48                          # the KPI strip is empty: one row
+    scroll, body, client = page.evaluate(WIDTHS)
+    assert client == width and scroll <= client and body <= client, (scroll, body, client)
+    fonts = [url for _, url in shell.requests if url.endswith(".woff2")]
+    assert fonts and not [url for url in fonts if "fraunces" in url]                    # no lab rule names --serif (3.3)
+    shell.offline()
+    assert shell.errors == [] and shell.csp == []
+
+
+@pytest.mark.parametrize(("width", "height"), [(390, 664), (1280, 800)], ids=["phone", "wide"])
+def test_the_library_reaches_every_secondary_route(shell, console, local_init_data, width, height):
+    """6.1: the Library's eight links, a sheet on the phone and a menu on wide screens, with 44 px targets."""
+    page = shell.page
+    page.set_viewport_size({"width": width, "height": height})
+    open_local(shell, console, local_init_data)
+    shows(page, "home")
+    button, library = page.locator("#library-button"), page.locator("#library")
+    for label, route, name in LIBRARY:
+        button.click()
+        assert library.is_visible() and button.get_attribute("aria-expanded") == "true"
+        assert library.locator("a").all_text_contents() == [entry[0] for entry in LIBRARY]
+        left, top, wide, high = library.evaluate(BOX)
+        if width < 980:                                                     # a sheet: the whole width, on the bottom edge
+            assert (left, wide, round(top + high)) == (0, width, height), (left, top, wide, high)
+        else:                                                               # a menu under the top bar, at its right
+            assert top >= 48 and left + wide <= width and wide <= 320, (left, top, wide, high)
+        assert min(link.evaluate(BOX)[3] for link in library.locator("a").all()) >= 44
+        scroll, body, client = page.evaluate(WIDTHS)
+        assert scroll <= client and body <= client
+        library.get_by_role("link", name=label, exact=True).click()
+        shows(page, name, {}, "")
+        assert path_of(page, console.local) == "/#" + route
+        assert library.is_hidden() and button.get_attribute("aria-expanded") == "false"
+        assert library.locator(f'a[href="#{route}"]').get_attribute("aria-current") == "page"
+        assert page.text_content("#title") == label
+    button.click()                                                          # Esc closes it, and the focus goes back
+    assert page.evaluate("document.activeElement.getAttribute('href')") == "#/new"
+    page.keyboard.press("Escape")
+    assert library.is_hidden() and page.evaluate("document.activeElement.id") == "library-button"
+    button.click()                                                          # so does a tap outside it, and the button
+    page.mouse.click(5, 140)
+    assert library.is_hidden() and button.get_attribute("aria-expanded") == "false"
+    button.click()
+    button.click()
+    assert library.is_hidden()
+    assert shell.errors == [] and shell.csp == []
+
+
+def test_the_top_bar_names_the_route_and_switches_the_studio_view(shell, console, local_init_data):
+    """6.3: the top bar's title per route replaces the breadcrumbs; the view switch (?view=) shows on the building."""
+    page = shell.page
+    open_local(shell, console, local_init_data)
+    shows(page, "home")
+    switch = page.locator("#switch")
+    for route, name, params, query, title, current in [
+            ("/?view=list", "home", {}, "view=list", "", "list"),
+            ("/", "home", {}, "", "", "section"),
+            ("/studio?view=roster", "home", {}, "view=roster", "", "roster"),
+            ("/studio/floor/bench", "home", {"level": "bench"}, "", "", None),
+            ("/studio/agent/planner", "home", {"agent": "planner"}, "", "", None),
+            ("/runs", "runs", {}, "", "Runs", None),
+            ("/run/r1", "run", {"id": "r1"}, "", "Runs", None),
+            ("/upload", "upload", {}, "", "New", None),
+            ("/settings", "settings", {}, "", "Settings", None)]:
+        go(page, route)
+        shows(page, name, params, query)
+        assert page.text_content("#title") == title, route
+        assert switch.is_visible() is (current is not None), route
+        marked = switch.locator("[aria-current]")
+        assert [a.get_attribute("data-mode") for a in marked.all()] == ([current] if current else []), route
+    go(page, "/")
+    shows(page, "home", {}, "")
+    switch.get_by_role("link", name="Roster").click()
+    shows(page, "home", {}, "view=roster")
+    assert path_of(page, console.local) == "/#/?view=roster"
+    go(page, "/nowhere")
+    page.wait_for_selector('[data-panel="problem"][data-code="not_found"]')
+    assert page.text_content("#title") == "" and switch.is_hidden()
+    assert shell.errors == [] and shell.csp == []
+
+
+def test_the_stage_fills_the_viewport_less_the_top_bar_and_the_kpi_strip(shell, console, views, local_init_data):
+    """CONSOLE_DESIGN.md section 5.1 without the SDK: innerHeight less 48 and 40 px; below 980 px one column with the sheet
+    on the bottom edge; at 980 px or more the 272 px rail, the stage and the 360 px panel (the KPI strip in the bar)."""
+    page = shell.page
+    views["home"] = LAB_VIEW
+    page.set_viewport_size({"width": 390, "height": 664})
+    open_local(shell, console, local_init_data)
+    shows(page, "home")
+    rail, stage, panel = page.evaluate(GRID)
+    assert rail[0] == "none" and stage[2:] == [390, 664 - 48 - 40] and panel[1:3] == ["fixed", 390]
+    assert round(sum(page.locator(".lab-panel").evaluate(BOX)[1::2])) == 664                 # on the bottom edge
+    page.set_viewport_size({"width": 360, "height": 640})
+    page.wait_for_function(STAGE_HEIGHT, arg=640 - 48 - 40)
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_function(STAGE_HEIGHT, arg=800 - 48)
+    rail, stage, panel = page.evaluate(GRID)
+    assert (rail[0], rail[2], stage[2], panel[1], panel[2]) == ("block", 272, 1280 - 272 - 360, "static", 360)
+    sky = page.locator(".lab-stage").evaluate("(el) => getComputedStyle(el).backgroundImage")
+    assert sky.startswith("linear-gradient")                                           # the sky behind the canvas (3.2)
+    assert shell.errors == [] and shell.csp == []
+
+
+def test_with_the_sdk_the_stage_follows_the_viewports_stable_height(shell, console, views, telegram_stub,
+                                                                       telegram_init_data):
+    page = shell.page
+    views["home"] = LAB_VIEW
+    page.set_viewport_size({"width": 390, "height": 664})
+    page.add_init_script(telegram_stub(telegram_init_data))
+    page.add_init_script("window.Telegram.WebApp.viewportStableHeight = 600;")
+    page.goto(f"{console.local}/#/")
+    shows(page, "home")
+    page.wait_for_function(STAGE_HEIGHT, arg=600 - 48 - 40)
+    assert "onEvent viewportChanged" in page.evaluate(SDK_CALLS)
+    page.evaluate("() => { window.Telegram.WebApp.viewportStableHeight = 500; window.__sdk.fire('viewportChanged'); }")
+    page.wait_for_function(STAGE_HEIGHT, arg=500 - 48 - 40)
+    assert shell.errors == [] and shell.csp == []
+
+
+IDENTITY = """() => {
+  const view = document.getElementById("view");
+  const add = (className, text, status) => {
+    const el = document.createElement("span");
+    el.className = className;
+    el.textContent = text;
+    if (status) el.dataset.s = status;
+    view.append(el);
+    return el;
+  };
+  const style = (el, pseudo) => getComputedStyle(el, pseudo);
+  const font = (el) => [style(el).fontFamily.split(",")[0], style(el).fontVariantNumeric];
+  const word = style(document.querySelector(".wordmark"));
+  const callout = add("lab-callout", "fold 3 of 5");
+  const badge = add("status status-badge", "Blocked", "serious");
+  return {
+    word: [word.fontFamily.split(",")[0], word.fontWeight, word.textTransform,
+           Math.round(parseFloat(word.letterSpacing) / parseFloat(word.fontSize) * 100)],
+    numbers: [font(add("elev", "+03 BENCH")), font(add("dim-label", "A 7/10")), font(add("num", "1.84")),
+              font(document.getElementById("clock"))],
+    callout: [style(callout).borderRadius, style(callout).borderTopStyle, style(callout, "::after").content],
+    badge: [style(badge).color, style(badge).borderTopColor, style(badge, "::before").backgroundColor],
+  };
+}"""
+
+
+def test_the_lab_identity_type_callouts_and_badges(shell, console, local_init_data):
+    """CONSOLE_DESIGN.md sections 3.1 to 3.3: the wordmark in Plex Sans Condensed 600, upper case, --track-kicker; every
+    number in Plex Mono with tabular figures; a callout is a rectangle with a leader line; a status badge has its colour
+    on its icon and edge and its label in --ink (lab-day's serious is 4.01:1, under 4.5 for text)."""
+    page = shell.page
+    console.appearance.update(mode="pinned", pinned="lab-day")
+    open_local(shell, console, local_init_data)
+    shows(page, "home")
+    got = page.evaluate(IDENTITY)
+    assert got["word"] == ['"IBM Plex Sans Condensed"', "600", "uppercase", 16]
+    assert got["numbers"] == [['"IBM Plex Mono"', "tabular-nums"]] * 4
+    assert got["callout"] == ["0px", "solid", '""']
+    assert got["badge"] == ["rgb(23, 32, 28)", "rgb(180, 83, 42)", "rgb(180, 83, 42)"]   # --ink; --status-serious
     assert shell.errors == [] and shell.csp == []
 
 
@@ -447,11 +661,15 @@ def test_with_the_sdk_the_client_holds_the_buttons_and_the_page_renders_none(she
     assert page.evaluate("window.__clicks") == 1
     assert (page.evaluate(calls))[-3:] == ["MainButton.onClick", "MainButton.enable", "MainButton.show"]
     # follow_telegram: the client's colour scheme, its themeChanged, and the header and background from --ground (6.9)
-    assert page.get_attribute("html", "data-theme") == "dark"
+    assert page.get_attribute("html", "data-theme") == "lab-night"
     ground = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()")
+    assert ground.upper() == GROUND["lab-night"]
     assert f"setHeaderColor {ground}" in did and f"setBackgroundColor {ground}" in did
     page.evaluate("window.__sdk.fire('themeChanged', 'light')")
-    assert page.get_attribute("html", "data-theme") == "ledger"
+    assert page.get_attribute("html", "data-theme") == "lab-day"
+    day = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()")
+    assert day.upper() == GROUND["lab-day"]
+    assert (page.evaluate(calls))[-2:] == [f"setHeaderColor {day}", f"setBackgroundColor {day}"]
     # SettingsButton opens #/settings and replaces the top bar's link; BackButton shows on every route but #/
     assert "SettingsButton.show" in did and page.locator("#settings-link").is_hidden()
     assert "BackButton.show" in did
@@ -660,11 +878,11 @@ def test_a_view_that_is_there_and_does_not_load_is_an_error_not_a_missing_screen
     assert panel.get_attribute("data-code") == "client" and "views/engines.js exports no mount" in panel.text_content()
     until(page, lambda: len(shell.errors) > seen)
     assert "exports no mount" in shell.errors[-1]
-    page.route("**/static/views/studio.js", lambda route: route.fulfill(status=502, body="bad gateway"))
-    go(page, "/studio")                                                     # there, and answered 502: the network panel
+    page.route("**/static/views/cookbooks.js", lambda route: route.fulfill(status=502, body="bad gateway"))
+    go(page, "/cookbooks")                                                  # there, and answered 502: the network panel
     page.wait_for_selector('#view [data-panel="problem"][data-code="network"]')
-    assert "GET /static/views/studio.js did not reach the console's server (502)" in panel.text_content()
-    page.unroute("**/static/views/studio.js")
+    assert "GET /static/views/cookbooks.js did not reach the console's server (502)" in panel.text_content()
+    page.unroute("**/static/views/cookbooks.js")
     page.route("**/static/views/recipes.js", lambda route: route.abort())  # the file cannot be asked for at all
     go(page, "/recipes")
     page.wait_for_selector('#view [data-panel="problem"][data-code="network"]')

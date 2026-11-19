@@ -193,7 +193,7 @@ async def test_me_carries_the_upload_limit_and_local_is_false_for_a_telegram_ses
     assert status == 200 and me.local is False                       # a local request, but a Telegram session (S3-4)
     assert (me.user_id, me.upload_max_bytes, me.public_url) == (OWNER_ID, 12345, "https://console.example.invalid")
     assert me.session_expires_at == NOW + timedelta(hours=1) and me.version
-    assert me.appearance.model_dump() == {"mode": "follow_telegram", "light": "ledger", "dark": "dark", "pinned": None,
+    assert me.appearance.model_dump() == {"mode": "follow_telegram", "light": "lab-day", "dark": "lab-night", "pinned": None,
                                           "studio_quality": "auto"}
 
 
@@ -525,11 +525,11 @@ async def test_pg_me_session_expires_at_is_the_session_rows(pg, pg_dsn, watch):
                                       (sha(session["token"]),))
         me = MeOut.model_validate(body)
         assert status == 200 and me.session_expires_at == expires_at and me.local is local is False       # R3-7, S3-4
-        assert me.upload_max_bytes == deps.config.upload_max_bytes and me.appearance.light == "ledger"
+        assert me.upload_max_bytes == deps.config.upload_max_bytes and me.appearance.light == "lab-day"
         pg.x("INSERT INTO core.settings (key, value, updated_by) VALUES ('console.appearance', %s, 'owner:1')",
              (Jsonb({"mode": "pinned", "pinned": "noetrix-ink", "studio_quality": "2d"}),))
         me = MeOut.model_validate((await get(client, "/api/me", session["token"]))[1])
-        assert (me.appearance.pinned, me.appearance.studio_quality, me.appearance.dark) == ("noetrix-ink", "2d", "dark")
+        assert (me.appearance.pinned, me.appearance.studio_quality, me.appearance.dark) == ("noetrix-ink", "2d", "lab-night")
 
 
 async def test_pg_the_project_list_reads_core_projects_and_marks_exactly_the_default(pg, pg_dsn):
