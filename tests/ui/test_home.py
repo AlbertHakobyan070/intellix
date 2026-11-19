@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import time
@@ -78,19 +79,35 @@ export async function createScene(stage, options) {
   for (const [k, v] of [["position", "absolute"], ["inset", "0"], ["width", "100%"], ["height", "100%"]]) {
     canvas.style.setProperty(k, v);
   }
-  canvas.addEventListener("click", () => { if (window.__hit) options.onPick(window.__hit); });
+  let down = null;                                   // the real scene picks on pointerup: no pick after a move of 8 px or more
+  canvas.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener("pointerup", (e) => {
+    const moved = down === null || Math.abs(e.clientX - down.x) > 8;
+    down = null;
+    if (!moved && !e.target.closest("button") && window.__hit) options.onPick(window.__hit);
+  });
   stage.append(canvas);
   const note = (method) => (...args) => { log.calls.push([method, ...args.map(name)]); };
   const scene = {
     tier: window.__sceneTier ?? "2d", degraded: window.__sceneDegraded ?? null,
     levels: () => { if (window.__boom) throw new Error("boom"); return window.__levels ?? []; },
     info: () => ({ contexts: 1, drawCalls: 0, triangles: 0, tier: scene.tier, frames: 0,
-                   firstFrameMs: window.__firstFrame ?? null }),
+                   firstFrameMs: window.__firstFrame ?? null, zoom: { ...window.__zoom } }),
     attach(el) { log.calls.push(["attach", name(el)]); el.append(canvas); },
     detach() { log.calls.push(["detach"]); canvas.remove(); },
   };
-  for (const method of ["setSnapshot", "applyDelta", "setTimeline", "setTime", "setStop", "setRoster", "setStale", "setOcclusion",
+  for (const method of ["setSnapshot", "applyDelta", "setTimeline", "setTime", "setRoster", "setStale", "setOcclusion",
                         "dispose"]) scene[method] = note(method);
+  // the zoom contract (section 30.4 as extended): the view transform's scale is window.__zoom.scale, a test may set it
+  window.__zoom ??= { scale: 1, x: 0, y: 0 };
+  scene.setStop = (...a) => { log.calls.push(["setStop", ...a.map(name)]); window.__zoom = { scale: 1, x: 0, y: 0 }; };
+  scene.setZoom = (s, cx, cy) => {
+    if (![s, cx, cy].every(Number.isFinite)) throw new TypeError("setZoom: non-finite");
+    log.calls.push(["setZoom", s, cx, cy]);
+    window.__zoom.scale = Math.min(4, Math.max(1, s));
+  };
+  scene.panBy = (dx, dy) => { log.calls.push(["panBy", dx, dy]); };
+  scene.zoom = () => ({ ...window.__zoom });
   return scene;
 }
 """
@@ -638,6 +655,248 @@ def test_the_stage_gestures_navigate_and_vertical_swipes_are_off_while_it_is_mou
     view.go("/runs")
     view.until(lambda: swipes()[-1:] == ["enableVerticalSwipes"], "vertical swipes on again")
     view.clean("studio/ui/cards.js")
+
+
+# --- zoom: the view transform's Home side (the lead's zoom contract, M7 section 30.4 as extended) ----------------------------
+
+
+def zoom_view(lab, route="", **options):
+    view = lab(Api(), route, **options)
+    view.ready()
+    box = view.page.locator(".lab-canvas").bounding_box()
+    return view, box
+
+
+def set_scale(view, scale: float) -> None:
+    view.page.evaluate("(scale) => { window.__zoom.scale = scale; }", scale)
+
+
+def test_a_pinch_out_zooms_about_the_fingers_midpoint_and_a_pinch_in_at_zoom_goes_no_stop_up(lab):
+    """Two fingers apart: continuous setZoom(s0 * spread / spread0, midpoint in stage px). Closing a pinch that began zoomed
+    in is a zoom out, not "up one stop" (that rule is for a pinch that began at scale 1)."""
+    view, box = zoom_view(lab, "/studio/floor/bench", touch=True)
+    x, y = box["x"] + box["width"] / 2, box["y"] + 180
+    touch(view.page, [(x - 60, y), (x + 60, y)], [(x - 120, y), (x + 120, y)])
+    last = view.calls("setZoom")[-1]
+    assert last[0] == pytest.approx(2, abs=0.01) and last[1] == pytest.approx(x - box["x"], abs=1)
+    assert last[2] == pytest.approx(y - box["y"], abs=1)
+    assert len(view.calls("setZoom")) >= 4 and view.hash == "#/studio/floor/bench"
+    set_scale(view, 2)
+    view.page.evaluate("() => { window.__scene.calls.length = 0; }")
+    touch(view.page, [(x - 120, y), (x + 120, y)], [(x - 60, y), (x + 60, y)])
+    assert view.calls("setZoom")[-1][0] == pytest.approx(1, abs=0.01)         # 2 * 120 / 240
+    view.page.wait_for_timeout(150)
+    assert view.hash == "#/studio/floor/bench" and view.calls("panBy") == []
+
+
+def test_a_one_finger_drag_pans_only_when_zoomed_and_is_then_no_tap_no_double_tap_and_no_flick(lab):
+    view, box = zoom_view(lab, "/studio/floor/bench")
+    page = view.page
+    x, y = box["x"] + box["width"] / 2, box["y"] + 200
+    page.evaluate("() => { window.__hit = { kind: 'level', id: 'press' }; }")      # the fake picks on pointerup as S3's does
+    set_scale(view, 2)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y - 90, steps=3)                                       # 90 px up: a flick at scale 1, and a pick (dx < 8)
+    page.mouse.up()
+    pans = view.calls("panBy")
+    assert pans and sum(p[0] for p in pans) == pytest.approx(0) and sum(p[1] for p in pans) == pytest.approx(-90)
+    page.wait_for_timeout(150)
+    assert view.hash == "#/studio/floor/bench"                                # no flick, and the pointerup was not a pick
+    for _ in range(2):                                                        # two short drags are not a double tap
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 20, y, steps=2)
+        page.mouse.up()
+    page.wait_for_timeout(150)
+    assert view.hash == "#/studio/floor/bench" and view.calls("setZoom") == []
+    set_scale(view, 1)
+    page.evaluate("() => { window.__scene.calls.length = 0; window.__hit = null; }")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 20, steps=3)
+    page.mouse.up()
+    assert view.calls("panBy") == []                                          # at scale 1 nothing is a pan
+
+
+def test_a_mouse_drag_released_outside_the_stage_stops_panning(lab):
+    view, box = zoom_view(lab, "/studio/floor/bench")
+    page = view.page
+    x, y = box["x"] + box["width"] / 2, box["y"] + 200
+    set_scale(view, 2)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x, y - 40, steps=2)
+    page.mouse.move(x, box["y"] - 20, steps=2)
+    page.mouse.up()                                                           # released above the stage: no pointerup there
+    page.evaluate("() => { window.__scene.calls.length = 0; }")
+    page.mouse.move(x, y, steps=4)                                            # back over the stage, no button held
+    assert view.calls("panBy") == []
+
+
+def test_the_wheel_zooms_about_the_cursor_and_is_prevented_with_or_without_ctrl(lab):
+    view, box = zoom_view(lab)
+    page = view.page
+    page.evaluate("() => addEventListener('wheel', (e) => { (window.__wheel ??= []).push(e.defaultPrevented); })")
+    x, y = box["x"] + 100, box["y"] + 150
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -100)
+    view.until(lambda: len(view.calls("setZoom")) == 1, "the wheel's setZoom")
+    call = view.calls("setZoom")[0]
+    assert call[0] == pytest.approx(math.exp(0.2), abs=1e-6) and call[1:] == [pytest.approx(100), pytest.approx(150)]
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, 100)
+    page.keyboard.up("Control")
+    view.until(lambda: len(view.calls("setZoom")) == 2, "the ctrl wheel's setZoom")
+    assert view.calls("setZoom")[1][0] == pytest.approx(1, abs=1e-6)          # exp(0.2) * exp(-0.2), from the scene's own scale
+    view.until(lambda: len(view.get("window.__wheel")) == 2, "both wheels seen")
+    assert view.get("window.__wheel") == [True, True]
+
+
+@pytest.mark.parametrize("size", [PHONE, WIDE], ids=["390x664", "1280x800"])
+def test_the_zoom_control_has_three_44_px_buttons_that_step_about_the_centre(lab, size):
+    view, box = zoom_view(lab, size=size)
+    page = view.page
+    names = ["Zoom in", "Zoom out", "Reset zoom"]
+    buttons = [page.get_by_role("button", name=name, exact=True) for name in names]
+    boxes = [b.bounding_box() for b in buttons]
+    stage = page.locator(".lab-stage").bounding_box()
+    assert all(b["width"] >= 44 and b["height"] >= 44 for b in boxes), boxes
+    assert page.locator(".zoom-btn svg").count() == 3                          # the kit's icons rendered
+    assert all(b["x"] + b["width"] <= stage["x"] + stage["width"] + 0.5 and b["y"] >= stage["y"] for b in boxes)
+    assert all(b["x"] > stage["x"] + stage["width"] / 2 and b["y"] < stage["y"] + stage["height"] / 3 for b in boxes)  # top right
+    if size == PHONE:                                                          # clear of the floor rail
+        rail = page.locator(".floor-rail").bounding_box()
+        assert max(b["y"] + b["height"] for b in boxes) <= rail["y"]
+    centre = [pytest.approx(box["width"] / 2), pytest.approx(box["height"] / 2)]
+    buttons[0].click()
+    assert view.calls("setZoom")[-1] == [1.5, *centre]
+    set_scale(view, 3)
+    buttons[1].click()
+    assert view.calls("setZoom")[-1] == [2, *centre]
+    buttons[2].click()
+    assert view.calls("setZoom")[-1][0] == 1
+    assert view.hash == "#/"
+
+
+def test_the_keys_plus_equals_minus_zoom_about_the_centre_and_zero_goes_to_the_building_and_resets(lab):
+    view, box = zoom_view(lab, "/studio/floor/bench")
+    page = view.page
+    centre = [pytest.approx(box["width"] / 2), pytest.approx(box["height"] / 2)]
+    page.keyboard.press("Shift+Equal")                                          # "+"
+    assert view.calls("setZoom")[-1] == [1.5, *centre]
+    page.keyboard.press("Equal")                                                # "=" (the scene's own scale is now 1.5)
+    assert view.calls("setZoom")[-1] == [2.25, *centre]
+    page.keyboard.press("Minus")
+    assert view.calls("setZoom")[-1] == [1.5, *centre]
+    page.keyboard.press("Digit0")
+    view.at("#/")
+    assert view.calls("setZoom")[-1][0] == 1                                    # reset, and the stop moved to the building
+    set_scale(view, 2)                                                          # at the building already: "0" still resets
+    page.keyboard.press("Digit0")
+    assert view.calls("setZoom")[-1][0] == 1 and view.hash == "#/"
+    view.clean("studio/ui/cards.js")
+
+
+def test_a_double_tap_resets_a_zoomed_view_and_otherwise_goes_to_the_building(lab):
+    view, box = zoom_view(lab, "/studio/floor/bench", touch=True)
+    x, y = box["x"] + box["width"] / 2 - 40, box["y"] + 180
+    set_scale(view, 2.5)
+    view.page.touchscreen.tap(x, y)
+    view.page.touchscreen.tap(x, y)
+    view.until(lambda: view.calls("setZoom") != [], "the double tap's reset")
+    assert view.calls("setZoom")[-1] == [1, pytest.approx(x - box["x"], abs=1), pytest.approx(y - box["y"], abs=1)]
+    view.page.wait_for_timeout(150)
+    assert view.hash == "#/studio/floor/bench"
+    view.page.touchscreen.tap(x, y)
+    view.page.touchscreen.tap(x, y)
+    view.at("#/")
+
+
+@pytest.mark.parametrize(("size", "inset"), [(PHONE, True), (SMALL, True), (WIDE, False)], ids=["390x664", "360x640", "1280x800"])
+def test_the_scene_is_told_the_sheet_and_the_floor_rail_at_the_phone_and_zero_at_desktop(lab, size, inset):
+    view, _ = zoom_view(lab, size=size)
+    page = view.page
+    bottom, right = view.calls("setOcclusion")[-1]
+    if not inset:
+        assert (bottom, right) == (0, 0)
+        return
+    stage, rail = page.locator(".lab-stage").bounding_box(), page.locator(".floor-rail").bounding_box()
+    assert bottom == 112
+    assert right == pytest.approx(stage["x"] + stage["width"] - rail["x"], abs=1) and right >= rail["width"]
+
+
+@pytest.mark.parametrize("route", ["/runs", f"/run/{RUN}"])
+def test_the_wide_main_button_rule_is_home_only(lab, route):
+    api = Api()
+    api.details[RUN] = detail(waiting=[item()])                                  # the Run page's "Review gate" button
+    view = lab(api, route, size=WIDE)
+    page = view.page
+    button = page.locator("#main-action")
+    view.until(lambda: button.count() == 1, "the local MainButton")
+    view.until(lambda: page.locator("#main").bounding_box() is not None, "the main column")
+    box = button.bounding_box()
+    assert box["x"] == pytest.approx(24, abs=1) and box["width"] == pytest.approx(1232, abs=2)  # the whole content
+
+
+def test_the_zoom_row_is_clear_of_the_strips_and_hidden_without_a_scene_or_over_the_roster(lab):
+    view = lab(Api(snapshot(banners=["A long banner name to wrap", "Another long banner name to wrap"])))
+    view.ready()
+    page = view.page
+    zoom = page.locator(".zoom-ctl").bounding_box()
+    for strip in page.locator(".strip").all():
+        box = strip.bounding_box()
+        assert box["x"] + box["width"] <= zoom["x"] + 0.5 or box["y"] + box["height"] <= zoom["y"]
+    for route, scene in (("", False), ("/?view=roster", True)):
+        gone = lab(Api(), route, scene=scene)
+        gone.ready()
+        assert not gone.page.locator(".zoom-ctl").is_visible()
+
+
+def test_on_a_short_plain_browser_the_zoom_row_clears_the_floor_rail(lab):
+    view, _ = zoom_view(lab, size=(360, 560))
+    rail, zoom = view.page.locator(".floor-rail").bounding_box(), view.page.locator(".zoom-ctl").bounding_box()
+    assert zoom["x"] + zoom["width"] <= rail["x"] + 0.5 or zoom["y"] + zoom["height"] <= rail["y"]
+
+
+@pytest.mark.parametrize("width", [360, 390, 430, 620, 979])
+def test_the_wordmark_is_never_cut_and_never_overlaps_its_neighbours(lab, width):
+    view, _ = zoom_view(lab, size=(width, 664))
+    page = view.page
+    mark = page.locator(".wordmark").bounding_box()
+    if mark["width"] > 2:                                                        # else it is clipped to a pixel: the mark alone
+        brand = page.locator(".brand").bounding_box()
+        assert mark["x"] + mark["width"] <= brand["x"] + brand["width"] + 0.5
+        for neighbour in ("#live", ".bar-tools"):
+            box = page.locator(neighbour).bounding_box()
+            if box and box["width"] > 2:
+                assert mark["x"] + mark["width"] <= box["x"] + 0.5, (neighbour, mark, box)
+    else:
+        assert width < 620
+    assert page.locator(".brand").get_attribute("href") == "#/"
+    assert page.locator(".brand-mark").get_attribute("alt") == "DS Agents"
+    brand, mark = page.locator(".brand").bounding_box(), page.locator(".brand-mark").bounding_box()
+    assert mark["x"] + mark["width"] <= brand["x"] + brand["width"] + 0.5
+    assert view.get("document.documentElement.scrollWidth") <= width
+
+
+@pytest.mark.parametrize("size", [WIDE, (980, 700)], ids=["1280x800", "980x700"])
+def test_the_main_button_sits_in_the_stage_column_never_under_a_rail_or_panel(lab, size):
+    view = lab(Api(home_view=home(waiting=(item(),))), size=size)
+    view.ready()
+    page = view.page
+    button = page.locator("#main-action")
+    view.until(lambda: button.count() == 1, "the local MainButton")
+    box, rail, panel = button.bounding_box(), page.locator(".lab-rail").bounding_box(), page.locator(".lab-panel").bounding_box()
+    assert box["x"] >= rail["x"] + rail["width"] and box["x"] + box["width"] <= panel["x"]
+
+
+def test_on_the_phone_the_main_button_stays_above_the_sheet(lab):
+    view = lab(Api(home_view=home(waiting=(item(),))))
+    view.ready()
+    button = view.page.locator("#main-action")
+    view.until(lambda: button.count() == 1, "the local MainButton")
+    assert button.bounding_box()["y"] + button.bounding_box()["height"] <= view.page.locator(".lab-panel").bounding_box()["y"]
 
 
 # --- MainButton (CONSOLE_DESIGN.md section 5.3) ------------------------------------------------------------------------------

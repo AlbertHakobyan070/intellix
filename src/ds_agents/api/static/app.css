@@ -153,7 +153,7 @@ section.sec[hidden] + section.sec{border-top:0}
 .main-action{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));z-index:10;display:flex;justify-content:center;
   width:100%;margin-top:var(--s5)}
 /* no horizontal page scroll at 360 px (section 6.6): long words wrap, and the wordmark is the top bar's one part that
-   gives way */
+   gives way (it is hidden below 620 px, never cut) */
 #view{overflow-wrap:anywhere;min-width:0}
 
 /* ==== the lab shell (section 30.3's 6.1; CONSOLE_DESIGN.md sections 3 and 5) ==== */
@@ -173,7 +173,7 @@ section.sec[hidden] + section.sec{border-top:0}
 .brand{grid-area:brand;display:flex;align-items:center;gap:6px;min-width:0;height:var(--bar-h);color:var(--ink);
   text-decoration:none}
 .brand-mark{width:28px;height:28px;flex:none}
-.wordmark{min-width:0;overflow:hidden;white-space:nowrap;font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker);
+.wordmark{flex:none;white-space:nowrap;font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker);
   text-transform:uppercase;color:var(--ink)}
 .bar-title{grid-area:title;min-width:0;padding-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;color:var(--ink-dim)}
@@ -198,6 +198,7 @@ section.sec[hidden] + section.sec{border-top:0}
 .view-switch svg{width:16px;height:16px}
 #refresh{display:none}
 @media (max-width:619px){
+  .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}   /* the mark alone, as the label below */
   #settings-link .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 }
 @media (min-width:980px){
@@ -268,7 +269,7 @@ section.sec[hidden] + section.sec{border-top:0}
   .lab-main:has(.lab) .main-action{bottom:calc(var(--peek) + 12px + env(safe-area-inset-bottom))}
 }
 .lab-canvas{position:absolute;inset:0;touch-action:none}
-.stage-top{position:absolute;z-index:3;top:8px;left:8px;right:60px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+.stage-top{position:absolute;z-index:3;top:8px;left:8px;right:148px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;
   pointer-events:none}
 .stage-top > *{pointer-events:auto;max-width:100%}
 .stop-head{display:flex;align-items:center;gap:8px;padding-right:10px;background:var(--panel);border:1px solid var(--line)}
@@ -280,6 +281,14 @@ section.sec[hidden] + section.sec{border-top:0}
 .strip{margin:0;padding:4px 8px;background:var(--panel);border:1px solid var(--status-warning);border-left-width:3px;color:var(--ink);
   font:500 12px/1.35 var(--body);overflow-wrap:anywhere}
 .agent-focus{margin:0;padding:4px 8px;background:var(--panel);border:1px solid var(--accent);font:500 12px/1.35 var(--body)}
+.zoom-ctl{position:absolute;z-index:3;top:8px;right:max(4px,env(safe-area-inset-right));display:flex;gap:2px}
+.zoom-ctl[hidden]{display:none}
+.zoom-btn{display:grid;place-items:center;width:44px;height:44px;padding:0;background:var(--panel);border:1px solid var(--line);
+  color:var(--ink);cursor:pointer}
+.zoom-btn:hover{background:var(--panel-2)}
+.zoom-btn svg{width:18px;height:18px}
+/* a short phone in a plain browser: the floor rail rises to meet the zoom row, which then moves left of the rail's column */
+@media (max-width:979px) and (max-height:589px){.zoom-ctl{right:calc(max(4px,env(safe-area-inset-right)) + 48px)}.stage-top{right:196px}}
 .floor-rail{position:absolute;z-index:3;right:max(4px,env(safe-area-inset-right));bottom:calc(var(--peek) + 8px);display:flex;
   flex-direction:column;gap:2px}
 .floor-rail .floor-tick{position:relative;display:grid;place-items:center;width:44px;height:44px;background:var(--panel);
@@ -338,7 +347,7 @@ section.sec[hidden] + section.sec{border-top:0}
 .rail-waiting{padding:0 12px}
 @media (min-width:980px){
   .floor-rail,.tabbar,.lab-panel .tabpanel[data-tab="waiting"]{display:none}
-  .stage-top{right:8px}
+  .lab-main:has(.lab) .main-action{width:auto;margin-left:calc(var(--rail) - var(--pad));margin-right:calc(360px - var(--pad))}   /* the stage column */
   .stage-state{right:12px}
   .lab-panel .tabpanel{display:block}
   .lab-panel[data-tab] .tabpanel[data-tab="waiting"]{display:none}
