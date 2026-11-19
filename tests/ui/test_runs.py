@@ -162,7 +162,7 @@ def test_run_overview_with_its_mini_section_waiting_banners_withheld_and_main_bu
     view = lab(api, f"/run/{RUN}", size=SMALL)
     shown(view, ".run-page")
     page = view.page
-    assert view.text(".run-page h2") == "A/B test: checkout button"
+    assert view.text(".run-page h1") == "A/B test: checkout button"
     head = view.text(".run-head")
     assert "waiting for your approval" in head and "T2" in head and "$0.84 + $0.30 reserved / $3.00" in head
     assert "passed 3 · warned 1 · failed 0" in view.text(".run-facts")

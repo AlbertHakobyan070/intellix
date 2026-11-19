@@ -1,6 +1,8 @@
 # axe-core 4.14.0 (vendored for the console's browser tests only)
 
-Deque's accessibility engine, used by `tests/ui` to run axe's rules in Playwright (`page.add_script_tag(path=...)`).
+Deque's accessibility engine, used by `tests/ui` to run axe's rules in Playwright: `tests/ui/conftest.py`'s `load_axe`
+answers a same-origin test URL with this file through `page.route` and loads it as a `<script src>`, so the console's
+CSP (`script-src 'self'`) stays as served; `add_script_tag(path=...)` would inline it, which that CSP refuses.
 It is never served by the console and never imported by `src/`. Added on the owner's go of 2026-11-19 ("yes, vendor
 axe-core under tests/ui/vendor").
 

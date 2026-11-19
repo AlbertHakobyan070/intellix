@@ -53,7 +53,7 @@ function overview(box, detail) {
   if (detail.published_path) fact(facts, "Published", detail.published_path, "RunDetail.published_path");
   out.push(facts);
   if (detail.waiting.length) {
-    out.push(h("h3", "pane-head", "Waiting for you"));
+    out.push(h("h2", "pane-head", "Waiting for you"));
     for (const item of detail.waiting) {
       const link = h("a", "wait-card");
       link.setAttribute("href", routeHref(["run", item.run_id, "gate", item.id]));
@@ -64,7 +64,7 @@ function overview(box, detail) {
       out.push(link);
     }
   }
-  if (detail.request_text) out.push(h("h3", "pane-head", "Request"), h("p", "", detail.request_text));
+  if (detail.request_text) out.push(h("h2", "pane-head", "Request"), h("p", "", detail.request_text));
   box.replaceChildren(...out);
 }
 
@@ -162,7 +162,7 @@ export async function mount(el, { params, query, signal }) {
     nav.append(link);
   }
   const body = h("div", "run-body");
-  page.append(h("h2", "run-title", run.title), head, mini, nav, body);
+  page.append(h("h1", "run-title", run.title), head, mini, nav, body);
   el.replaceChildren(page);
 
   // the mini section: the page's session on this run (section 30.3's 6.5)

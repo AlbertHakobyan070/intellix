@@ -124,7 +124,7 @@ export function mountRoster(el, { session }) {
     background: "var(--panel)" });
   services.dataset.agent = "services";
   const stations = h("ul", "act-list");
-  services.append(h("h3", "pane-head", "Services"), stations);
+  services.append(h("h2", "pane-head", "Services"), stations);
   services.setAttribute("aria-label", "Services");
   grid.append(strips, ...tiles.map((t) => t.tile), services);
   root.append(layer, grid);

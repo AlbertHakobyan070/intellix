@@ -6,27 +6,23 @@ CONSOLE_DESIGN.md sections 2, 3.2, 3.4, 4.7, 5.1, 6, 7, 8 and 11; AGENT_STUDIO.m
 The Roster's tests serve `ROSTER_SCENE`, the harness's fake scene with setRoster recording its tiles as given; its tier is
 `window.__sceneTier`. They start on #/runs (no scene) and then go to the Roster, so the route set after the page loaded is
 the one the scene's first import meets. The one-context Roster test and the five-instant replay test run S3's real scene
-at the chosen quality "high" (no auto step-down), as the accessibility test does; the 2D-fallback Roster test runs it with
-every WebGL context refused. A timeline is M7-8's t2_ab_test
+at the chosen quality "high" (no auto step-down); the 2D-fallback Roster test runs it with every WebGL context refused.
+A timeline is M7-8's t2_ab_test
 checkpoints as section 9.3 serves one: the first keyframe holds the whole room, each later one what changed.
 
 The harness is tests/ui/test_home.py's (`make_lab`, `Api`, the fixtures): the console over fakes with the real static files
 and the real CSP, the studio and Home reads scripted through `page.route` from M7-8's scenario checkpoints (each fixture
 validated by its model), S1's `views/home.js`, `runs.js` and `run.js` as they are, and S3's scene the fake that records its
-calls, but in the accessibility test, which reloads the page onto the real `studio/scene/scene.js`. A studio stream is held
-until a test fulfils it with its frames; on iOS (the stub SDK's platform) the studio polls every 2 s, which the List test
-drives with Playwright's clock.
+calls, but where a test serves the real `studio/scene/scene.js`. A studio stream is held until a test fulfils it with its
+frames; on iOS (the stub SDK's platform) the studio polls every 2 s, which the List test drives with Playwright's clock.
 
 Single-run scope (`#/run/:id`'s studio tab) is where `Activity.run_tag` is the run's title (projector.py:1006) while the
 dag_board rows keep the letter (:958): `single_run` builds that snapshot from a checkpoint, and the agent card is mounted
 on the page's own studio session there, since S1's Run tab shows the replay and no card.
 
-axe-core is not in the repository nor in the environment (no download is allowed), so `AXE` checks by hand the axe rules a
-page script can decide: image-alt, button-name, link-name, label, duplicate-id, aria-valid-attr, aria-valid-attr-value (for
-the attributes the console uses), aria-roles, aria-required-children and -parent (tablist, tab, list items), aria-hidden-focus,
-nested-interactive, list, listitem, definition-list, scrollable-region-focusable, html-has-lang, document-title and
-color-contrast (WCAG's ratio over the element's own opaque backgrounds; text over a gradient or an image is axe's
-"incomplete" and is skipped)."""
+AGENT_STUDIO.md section 12's "axe is clean" (section 30.5's building, floor, agent and List, and the rest of the console)
+is tests/ui/test_a11y.py's matrix, by axe-core 4.14.0 (tests/ui/vendor); the Roster's and the replay controls' tests here
+run the same axe (tests/ui/conftest.py's `load_axe` and `axe`) on their page, over the fake scene, and want no violation."""
 from __future__ import annotations
 
 import json
@@ -43,6 +39,7 @@ pytest.importorskip("playwright")
 
 from ds_agents.studio.models import StudioSnapshot, StudioTimeline  # noqa: E402
 from tests.ui import test_home as harness  # noqa: E402
+from tests.ui.conftest import axe, load_axe  # noqa: E402
 from tests.ui.test_studio_scene import COUNT  # noqa: E402
 
 pytestmark = pytest.mark.ui
@@ -559,188 +556,6 @@ def test_on_the_phone_the_lists_last_row_scrolls_clear_of_the_sheet(lab, size):
     view.clean()
 
 
-# --- accessibility --------------------------------------------------------------------------------------------------------
-
-AXE = r"""() => {
-  const ARIA = ["aria-activedescendant", "aria-atomic", "aria-autocomplete", "aria-braillelabel", "aria-brailleroledescription",
-    "aria-busy", "aria-checked", "aria-colcount", "aria-colindex", "aria-colindextext", "aria-colspan", "aria-controls",
-    "aria-current", "aria-describedby", "aria-description", "aria-details", "aria-disabled", "aria-dropeffect",
-    "aria-errormessage", "aria-expanded", "aria-flowto", "aria-grabbed", "aria-haspopup", "aria-hidden", "aria-invalid",
-    "aria-keyshortcuts", "aria-label", "aria-labelledby", "aria-level", "aria-live", "aria-modal", "aria-multiline",
-    "aria-multiselectable", "aria-orientation", "aria-owns", "aria-placeholder", "aria-posinset", "aria-pressed",
-    "aria-readonly", "aria-relevant", "aria-required", "aria-roledescription", "aria-rowcount", "aria-rowindex",
-    "aria-rowindextext", "aria-rowspan", "aria-selected", "aria-setsize", "aria-sort", "aria-valuemax", "aria-valuemin",
-    "aria-valuenow", "aria-valuetext"];
-  const VALUES = { "aria-hidden": ["true", "false"], "aria-selected": ["true", "false"],
-    "aria-pressed": ["true", "false", "mixed"], "aria-expanded": ["true", "false"], "aria-live": ["off", "polite", "assertive"],
-    "aria-current": ["page", "step", "location", "date", "time", "true", "false"] };
-  const ROLES = ("alert alertdialog application article banner blockquote button caption cell checkbox code columnheader " +
-    "combobox complementary contentinfo definition deletion dialog directory document emphasis feed figure form generic grid " +
-    "gridcell group heading img insertion link list listbox listitem log main marquee math menu menubar menuitem " +
-    "menuitemcheckbox menuitemradio meter navigation none note option paragraph presentation progressbar radio radiogroup " +
-    "region row rowgroup rowheader scrollbar search searchbox separator slider spinbutton status strong subscript " +
-    "superscript switch tab table tablist tabpanel term textbox time timer toolbar tooltip tree treegrid treeitem").split(" ");
-  const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex], [contenteditable]";
-  const focusable = (e) => e.matches(FOCUSABLE) && !e.disabled && e.getAttribute("tabindex") !== "-1" && !e.closest("[inert]")
-    && !(e.tagName === "INPUT" && e.type === "hidden");
-  const shown = (e) => e.checkVisibility({ visibilityProperty: true });
-  const text = (e) => [...e.childNodes].map((n) => n.nodeType === 3 ? n.data : n.nodeType !== 1
-    || n.getAttribute("aria-hidden") === "true" ? "" : n.tagName === "IMG" ? n.alt || "" : text(n)).join("");
-  const named = (e) => {
-    const by = e.getAttribute("aria-labelledby");
-    const got = by ? by.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ")
-      : e.getAttribute("aria-label") || text(e) || e.getAttribute("title") || "";
-    return got.trim() !== "";
-  };
-  const out = [];
-  const bad = (rule, e) => out.push(`${rule}: ${e.tagName.toLowerCase()}${e.className && typeof e.className === "string"
-    ? "." + e.className.trim().split(/\s+/).join(".") : ""} "${(e.textContent || "").trim().slice(0, 40)}"`);
-  if (!document.documentElement.lang) out.push("html-has-lang");
-  if (!document.title.trim()) out.push("document-title");
-  const all = [...document.body.querySelectorAll("*")];
-  const ids = all.filter((e) => e.id).map((e) => e.id);
-  for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) out.push(`duplicate-id: ${id}`);
-  for (const e of all.filter(shown)) {
-    const tag = e.tagName.toLowerCase();
-    const role = e.getAttribute("role");
-    if (tag === "img" && !e.hasAttribute("alt") && role !== "presentation" && role !== "none") bad("image-alt", e);
-    if (tag === "svg" && role === "img" && !named(e)) bad("svg-img-alt", e);
-    if ((tag === "button" || role === "button") && !named(e)) bad("button-name", e);
-    if (tag === "a" && e.hasAttribute("href") && !named(e)) bad("link-name", e);
-    if (["input", "select", "textarea"].includes(tag) && e.type !== "hidden" && !(e.labels?.length || named(e))) bad("label", e);
-    for (const attr of e.getAttributeNames().filter((a) => a.startsWith("aria-"))) {
-      if (!ARIA.includes(attr)) bad(`aria-valid-attr ${attr}`, e);
-      else if (VALUES[attr] && !VALUES[attr].includes(e.getAttribute(attr))) bad(`aria-valid-attr-value ${attr}`, e);
-    }
-    if (role !== null && !role.trim().split(/\s+/).every((r) => ROLES.includes(r))) bad(`aria-roles ${role}`, e);
-    if ((tag === "button" || (tag === "a" && e.hasAttribute("href"))) && [...e.querySelectorAll(FOCUSABLE)].some(focusable)) {
-      bad("nested-interactive", e);
-    }
-    if ((tag === "ul" || tag === "ol") && [...e.children].some((c) => !["LI", "SCRIPT", "TEMPLATE"].includes(c.tagName))) {
-      bad("list", e);
-    }
-    if (tag === "li" && !e.parentElement.matches("ul, ol, menu, [role=list]")) bad("listitem", e);
-    if (tag === "dl" && [...e.children].some((c) => !["DT", "DD", "DIV", "SCRIPT", "TEMPLATE"].includes(c.tagName))) {
-      bad("definition-list", e);
-    }
-    if (role === "tablist" && [...e.children].some((c) => c.getAttribute("role") !== "tab")) bad("aria-required-children", e);
-    if (role === "tab" && !e.parentElement.closest("[role=tablist]")) bad("aria-required-parent", e);
-    const cs = getComputedStyle(e);
-    const scrolls = /auto|scroll/.test(cs.overflowY) && e.scrollHeight > e.clientHeight
-      || /auto|scroll/.test(cs.overflowX) && e.scrollWidth > e.clientWidth;
-    if (scrolls && !focusable(e) && ![...e.querySelectorAll(FOCUSABLE)].some(focusable)) bad("scrollable-region-focusable", e);
-  }
-  for (const e of document.querySelectorAll("[aria-hidden=true]")) {
-    for (const f of [e, ...e.querySelectorAll(FOCUSABLE)]) if (focusable(f) && shown(f)) bad("aria-hidden-focus", f);
-  }
-  // color-contrast: WCAG's ratio, the text's colour over its own backgrounds up to the first opaque one
-  const rgba = (c) => {
-    let m = /^rgba?\(([^)]*)\)$/.exec(c);
-    if (m) { const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
-    m = /^color\(srgb ([^)]*)\)$/.exec(c);
-    if (m) {
-      const p = m[1].split(/[\s/]+/).filter(Boolean).map(Number);
-      return [p[0] * 255, p[1] * 255, p[2] * 255, p.length > 3 ? p[3] : 1];
-    }
-    return null;
-  };
-  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3])).concat(1);
-  const lum = (c) => {
-    const [r, g, b] = c.slice(0, 3).map((v) => {
-      const s = v / 255;
-      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const backdrop = (e) => {
-    const layers = [];
-    let opacity = 1;
-    for (let n = e; n; n = n.parentElement) {
-      const cs = getComputedStyle(n);
-      opacity *= Number(cs.opacity);
-      if (cs.backgroundImage !== "none") return null;                   // axe's "incomplete": not decided here
-      const c = rgba(cs.backgroundColor);
-      if (c === null) return null;
-      if (c[3] > 0) layers.push(c);
-      if (c[3] >= 1) break;
-    }
-    return [layers.reverse().reduce((under, top) => over(top, under), [255, 255, 255, 1]), opacity];
-  };
-  let checked = 0;
-  for (const e of all.filter(shown)) {
-    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
-    const box = e.getBoundingClientRect();
-    if (box.width <= 1 || box.height <= 1 || e.closest(":disabled")) continue;
-    const found = backdrop(e);
-    const fg = rgba(getComputedStyle(e).color);
-    if (!found || !fg) continue;
-    checked += 1;
-    const [bg, opacity] = found;
-    const ink = over([fg[0], fg[1], fg[2], fg[3] * opacity], bg);
-    const [hi, lo] = [lum(ink), lum(bg)].sort((a, b) => b - a);
-    const ratio = (hi + 0.05) / (lo + 0.05);
-    const cs = getComputedStyle(e);
-    const large = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.66 && Number(cs.fontWeight) >= 700);
-    if (ratio < (large ? 3 : 4.5)) bad(`color-contrast ${ratio.toFixed(2)}`, e);
-  }
-  return [out, checked];
-}"""
-# One fixture per rule family, appended to the page: AXE must name each, so a clean answer is not a vacuous one.
-BROKEN = """() => {
-  const box = document.createElement('div');
-  const faint = document.createElement('p');
-  faint.textContent = 'faint';
-  faint.style.setProperty('color', '#777');
-  faint.style.setProperty('background-color', '#888');
-  const list = document.createElement('ul');
-  list.append(document.createElement('div'));
-  const hidden = document.createElement('div');
-  hidden.setAttribute('aria-hidden', 'true');
-  hidden.append(document.createElement('button'));
-  hidden.firstChild.textContent = 'hidden';
-  const tabs = document.createElement('div');
-  tabs.setAttribute('role', 'tablist');
-  tabs.append(document.createElement('button'));
-  tabs.firstChild.textContent = 'not a tab';
-  box.append(faint, document.createElement('button'), list, hidden, tabs);
-  document.body.append(box);
-}"""
-
-
-@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
-def test_the_building_a_floor_an_agent_and_the_list_pass_the_axe_rules_checked_by_hand(lab, console, theme):
-    """AGENT_STUDIO.md section 12's "axe is clean" on section 30.5's four: the building, a floor, an agent and the List,
-    with S3's real scene (the page reloaded onto it) and S4's card and List, in both lab themes at the phone size.
-    axe-core cannot be loaded offline: `AXE` checks its rules that a page script can decide (the module's docstring)."""
-    snap = busy_analyst()
-    view = lab(Api(snap, home()), "", size=PHONE, theme=theme)
-    view.ready()
-    page = view.page
-    page.unroute(f"{console.local}/static/studio/scene/scene.js")
-    page.reload()
-    view.ready()
-    view.until(lambda: view.get("document.querySelectorAll('[data-studio] button[aria-label]').length") >= 7,
-               "the real scene's labels")
-    assert view.get("window.__scene ?? null") is None
-    found = {"building": page.evaluate(AXE)}
-    view.go("/studio/floor/bench")
-    card_ready(view, "floor")
-    found["floor"] = page.evaluate(AXE)
-    view.go("/studio/agent/analyst")
-    card_ready(view, "agent")
-    found["agent"] = page.evaluate(AXE)
-    view.go("/?view=list")
-    view.until(lambda: page.locator(".lab-mode [data-list=agents]").count() == 1, "the List")
-    found["list"] = page.evaluate(AXE)
-    assert {stop: out for stop, (out, _) in found.items()} == {stop: [] for stop in found}
-    assert all(checked >= 20 for _, checked in found.values()), found       # the contrast rule saw the page's text
-    page.evaluate(BROKEN)
-    out, _ = page.evaluate(AXE)
-    assert {line.split(":")[0].split(" ")[0] for line in out} == {
-        "aria-required-children", "color-contrast", "button-name", "list", "aria-hidden-focus"}, out
-    view.clean()
-
-
 # --- the Roster ----------------------------------------------------------------------------------------------------------
 
 AGENTS = ("intake", "planner", "researcher", "data_engineer", "analyst", "reporter", "critic")
@@ -840,7 +655,8 @@ def test_the_roster_is_eight_tiles_whose_figures_are_set_roster_rects_on_the_one
     assert view.get(f"{grid}.scrollWidth <= {grid}.clientWidth")
     assert page.evaluate(UNTITLED) == [] and page.evaluate(SMALL_TARGETS) == [] and page.evaluate(BADGE_INK) == []
     assert page.evaluate(BADGES, f"{agent_tiles} [data-f=state]") == badges([p["state"] for p in snap["agents"]])
-    assert page.evaluate(AXE)[0] == []
+    load_axe(page, console.local)
+    assert axe(page)["violations"] == []
     push(view, delta(30, "2026-11-18T09:00:12Z", presence=presence(snap, "critic", state="blocked")))
     view.until(lambda: page.evaluate(FIELDS, ".lab-mode .roster-tile[data-agent=critic]")[0]["state"] == "blocked", "the delta")
     kernels = {**next(s for s in snap["stations"] if s["station"] == "kernels"), "state": "down", "label": "Kernels 0/4"}
@@ -1092,7 +908,8 @@ def test_the_replay_controls_scrub_play_pause_speeds_ticks_and_next_gate_and_fai
     assert all(abs(where - ms / span) < 0.01 for ms, _, where in ticks)
     assert page.evaluate(PRESSED, "[data-replay] [data-speed]") == [["1×", "true"], ["10×", "false"], ["60×", "false"],
                                                                    ["600×", "false"]]
-    assert page.evaluate(AXE)[0] == [] and page.evaluate(UNTITLED) == [] and page.evaluate(SMALL_CONTROLS) == []
+    load_axe(page, console.local)
+    assert axe(page)["violations"] == [] and page.evaluate(UNTITLED) == [] and page.evaluate(SMALL_CONTROLS) == []
     page.clock.pause_at(view.get("Date.now()") / 1000 + 1)
 
     def press(sel: str) -> None:                                              # a click that waits for no animation frame

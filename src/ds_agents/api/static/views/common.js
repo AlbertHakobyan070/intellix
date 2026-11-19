@@ -8,7 +8,8 @@
 //   h(tag, className, text): a new element.
 //   problemPanel(el, apiError, {retry, title}): replaces el's content with the explicit panel: what failed, by its code
 //     (section 2.6, or the client's "network": the Connection panel), the server's own message, and a "Try again"
-//     button when `retry` is given. `title` replaces the code's own title (app.js's, for the local page's sign-in).
+//     button when `retry` is given. `title` replaces the code's own title (app.js's, for the local page's sign-in). Its
+//     head is the page's h1 when `el` is the view or app.js's route box in it, else an h2 under the page's h1.
 //   skeleton(el, kind): replaces el's content with a loading placeholder; kind is "page", "list" or "text".
 //   setMainButton({text, onClick, enabled = true, signal}) / clearMainButton(): the screen's one primary action. A view
 //     passes its mount `signal`: once that is aborted (the view was left) the call sets nothing, and a button it set
@@ -59,12 +60,13 @@ export function problemPanel(el, apiError, { retry, title: given } = {}) {
   const code = apiError.code || "internal";
   const [kicker, own] = PROBLEMS[code] || ["Error", code];
   const title = given || own;
-  const box = h("aside", "callout problem");
+  const box = h("div", "callout problem");                     // a div: role=alert is not allowed on an aside
   box.dataset.kind = "trap";
   box.dataset.panel = "problem";
   box.dataset.code = code;
   box.setAttribute("role", "alert");
-  const head = h("h4", "", kicker);
+  // the page's h1 when the panel is the page (the view, or app.js's route box in it), else an h2 under the page's h1
+  const head = h(el.id === "view" || el.parentElement?.id === "view" ? "h1" : "h2", "", kicker);
   head.append(h("i", "", title));
   box.append(head, h("p", "", apiError.message), h("p", "meta", apiError.status ? `${code}, HTTP ${apiError.status}` : code));
   if (retry) {
