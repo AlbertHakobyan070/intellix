@@ -16,9 +16,19 @@
 //     is the client's MainButton (setText, onClick, offClick, show, hide, enable, disable) and the page shows no button
 //     of its own (CONSOLE_UX_BRIEF.md:104). Without `window.Telegram?.WebApp` (the local page, R4-1) it is one page
 //     button, `#main-action`, that honours `enabled`. A second tap while onClick still runs is ignored.
-//   toast(text, kind): a short notice in the kit's toast region; kind is the kit's "info", "cost", "trap", "why" or "mech".
+//   toast(text, kind) -> element: a short notice in the kit's toast region; kind is the kit's "info", "cost", "trap", "why"
+//     or "mech". It returns the notice, which leaves by itself after 4.6 s.
+//   namedState(code, text) -> element: a named state in place of a panel (section 30.3's 6.5), its code in data-code.
+//   laterPanel(el, load, start, signal) -> Promise<cleanup | null>: a panel of a module another package adds (section
+//     30.3's 6.5): load() imports it; when that fails, el shows the named state "This panel is not available yet" and the
+//     answer is null; else start(module) mounts it and its cleanup is the answer. A module that is there and fails to
+//     start rejects: that is an error, not a missing panel.
 //   fmtUsd(x), fmtDuration(s), fmtTime(iso): display formats; a missing value reads "n/a".
 //   renderedHtml(el, html): puts HTML that render.py produced into el. Never call it with anything else.
+//   routeHref(parts, query = null): the one way a view links or navigates to a route built from data (section 30.6):
+//     "#/" + each part percent-encoded, joined by "/", plus "?" + URLSearchParams(query) when a query is given. The router
+//     decodes each parameter back unchanged (app.js's match()), so a value holding "/", "#", "?" or ".." stays one value.
+//     Use it only as setAttribute("href", routeHref(...)) or location.hash = routeHref(...).
 
 export function h(tag, className, text) {
   const el = document.createElement(tag);
@@ -159,6 +169,25 @@ export function toast(text, kind = "info") {
   box.append(body, close);
   region.append(box);
   setTimeout(() => box.remove(), 4600);
+  return box;
+}
+
+export function namedState(code, text) {
+  const box = h("p", "named-state", text);
+  box.dataset.code = code;
+  return box;
+}
+
+export async function laterPanel(el, load, start, signal) {
+  let mod;
+  try {
+    mod = await load();
+  } catch {
+    if (!signal?.aborted) el.replaceChildren(namedState("unavailable", "This panel is not available yet"));
+    return null;
+  }
+  if (signal?.aborted) return null;
+  return (await start(mod)) || null;
 }
 
 const missing = (x) => x === null || x === undefined || x === "" || Number.isNaN(Number(x));
@@ -187,4 +216,9 @@ export function fmtTime(iso) {
 // The one place HTML enters the page: `html` is render.py's output, sanitised on the server (section 1.4).
 export function renderedHtml(el, html) {
   el.innerHTML = html;
+}
+
+export function routeHref(parts, query = null) {
+  const path = "#/" + parts.map((part) => encodeURIComponent(part)).join("/");
+  return query === null ? path : `${path}?${new URLSearchParams(query)}`;
 }

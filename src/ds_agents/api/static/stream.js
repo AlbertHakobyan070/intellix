@@ -31,6 +31,18 @@
 // - Visibility: not used; Telegram Desktop never fires the page-visibility event (ADR-0005:70-71).
 // - A callback that throws does not stop the view: its error is thrown again from a timer, so the page's error handler
 //   sees it.
+//
+// The studio mode (section 30.3's 6.2, S1): openStream({url, pollUrl, lastId, onEvent, onState, studio = false}). The
+// line below keeps M7-3's five names (tests/ui/test_stream.py pins it), so `studio` is read from the options object.
+// - studio: true: an id is an opaque cursor matching CURSOR, `lastId` one or null; it is sent back verbatim as
+//   Last-Event-ID. A frame whose id is any other value, or that has none, fails the stream (a failure, as above): it and
+//   the rest of its body reach no callback, and the next request resumes from the last good cursor.
+// - Each poll is one GET of pollUrl (which must be given) with after=<cursor> (omitted before the first) and
+//   poll=<reason>, answering a StudioPoll: onEvent("snapshot", poll.snapshot, poll.cursor) when it is set, then
+//   onEvent(delta.kind, delta, delta.cursor) for each delta; the next poll is after poll.cursor. Before the first cursor
+//   the route answers the scope's StudioSnapshot (section 9.3), given as onEvent("snapshot", it, it.cursor). An answer
+//   holding a cursor that is no cursor is a failed poll: nothing of it is given.
+// - Every other rule above holds as written. studio: false is section 5.4 byte for byte in behaviour.
 
 import { expired, token } from "./auth.js";
 
@@ -45,6 +57,7 @@ const POLL_LIMIT = 200; // section 5.2's default page
 const OFFLINE_AFTER = 3;
 const HOME_POLL_URL = "/api/home";
 const TUNNEL_SUFFIX = ".trycloudflare.com";
+const CURSOR = /^[0-9a-f]{8}\.[0-9]+$/; // the studio's <epoch>.<n> (section 9.2)
 
 function surface(error) {
   setTimeout(() => { throw error; }, 0);
@@ -73,7 +86,17 @@ function seq(value) {
   return value;
 }
 
+function opaque(value) {
+  if (typeof value !== "string" || !CURSOR.test(value)) throw new Error("the studio gave an id that is no cursor");
+  return value;
+}
+
 export function openStream({ url, pollUrl, lastId, onEvent, onState }) {
+  const studio = arguments[0].studio === true; // the sixth option of section 30.3's 6.2 (see the contract above)
+  if (studio && pollUrl == null) throw new TypeError("openStream: the studio mode polls its own route, and none was given");
+  if (studio && lastId != null && (typeof lastId !== "string" || !CURSOR.test(lastId))) {
+    throw new TypeError("openStream: the studio's lastId is not a cursor");
+  }
   for (const path of [url, pollUrl ?? HOME_POLL_URL]) { // the bearer goes to the console's own API only, as api() holds
     if (!String(path).startsWith("/api/")) throw new TypeError(`openStream: ${String(path).split("?")[0]} is not an /api/ path`);
   }
@@ -131,6 +154,13 @@ export function openStream({ url, pollUrl, lastId, onEvent, onState }) {
 
   function dispatch(block) {
     if (block.event === null || block.data === null) return; // a heartbeat or `retry:`
+    if (studio) {
+      const id = opaque(block.id); // before the parse and the cursor: a bad id fails the stream and is never kept
+      const data = JSON.parse(block.data);
+      cursor = id;
+      emit(block.event, data, id);
+      return;
+    }
     const data = JSON.parse(block.data);
     if (block.event === "reset") { // section 5.1: the view drops its timeline; the stream goes on from last_seq + 1
       cursor = seq(data.last_seq);
@@ -220,7 +250,9 @@ export function openStream({ url, pollUrl, lastId, onEvent, onState }) {
   async function get(reason) {
     const target = new URL(pollUrl ?? HOME_POLL_URL, location.href);
     target.searchParams.set("poll", reason);
-    if (pollUrl != null) {
+    if (studio) {
+      if (cursor !== null) target.searchParams.set("after", cursor);
+    } else if (pollUrl != null) {
       target.searchParams.set("after", String(cursor ?? 0));
       target.searchParams.set("limit", String(POLL_LIMIT));
     }
@@ -241,8 +273,26 @@ export function openStream({ url, pollUrl, lastId, onEvent, onState }) {
     }
   }
 
-  // One poll: Home once, or a run's pages until one is shorter than the limit (section 5.2).
+  // One poll: the studio's one answer, Home once, or a run's pages until one is shorter than the limit (section 5.2).
   async function round(reason) {
+    if (studio) {
+      const body = await get(reason);
+      if (body === null || closed) return;
+      const answer = cursor === null && !("deltas" in body) ? { cursor: body.cursor, snapshot: body, deltas: [] } : body;
+      const next = opaque(answer.cursor); // every cursor is checked before anything of the answer is given
+      answer.deltas.forEach((delta) => opaque(delta.cursor));
+      if (answer.snapshot != null) {
+        cursor = next;
+        emit("snapshot", answer.snapshot, next);
+      }
+      for (const delta of answer.deltas) {
+        if (closed) return;
+        cursor = delta.cursor;
+        emit(delta.kind, delta, delta.cursor);
+      }
+      cursor = next;
+      return;
+    }
     if (pollUrl == null) {
       const home = await get(reason);
       if (home === null || closed) return;

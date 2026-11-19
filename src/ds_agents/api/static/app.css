@@ -1,18 +1,17 @@
-/* DS Agents console: the page's own layout on the arsenal kit (docs/contracts/M7.md section 6; ported from the ARGUS
-   console's app.css at 44f7076, less its media library and its tab rail: the rail is the kit's own at every width).
-   Token variables only (tokens.css), so every theme of section 6.4 applies. The views own no stylesheet: their rules
-   are here, under each view's heading. */
+/* DS Agents console: the lab shell and its identity on the arsenal kit (docs/contracts/M7.md section 6 and Revision 12's
+   section 30.3's 6.1; docs/CONSOLE_DESIGN.md sections 3 and 5), then the views' rules (ported from the ARGUS console's
+   app.css at 44f7076), each under its view's heading: the views own no stylesheet. Token variables only, so lab-night,
+   lab-day (lab.css), ledger, dark and every Noetrix theme apply. No rule names --serif, so Fraunces is never fetched.
+
+   The class names a view uses for the lab (section "the lab shell" below): .lab with .lab-rail, .lab-stage and
+   .lab-panel (Home's grid; .lab-panel is the sheet below 980 px, its height --sheet-h, 112 px by default), .elev,
+   .lab-callout (its leader line through --leader and --leader-angle), .dim-label, .status-badge, .num. */
 .row-id{display:block;margin-top:3px}
 .head-facts{margin-left:8px}
 #notice:not([hidden]),.sec-notice:not([hidden]){margin:18px 0 0}
 .problem{max-width:78ch}
 .sec-head + .kpis{margin-top:0}
-
-/* shell: the wordmark sits at the top bar's right; the version sits in the footer */
-.topbar .mark-word{text-decoration:none}
 .app-foot{margin-top:56px;padding-top:14px;border-top:1px solid var(--line-soft)}
-.rail-head{justify-content:flex-end}
-@media (max-width:1140px){.rail-head{display:none}}
 
 /* timeline */
 .timeline td:first-child{white-space:nowrap}
@@ -61,9 +60,7 @@
 select.input{width:auto;max-width:100%}
 section.sec[hidden] + section.sec{border-top:0}
 
-/* ==== shell + runs ==== */
-.track a:focus-visible{outline-offset:-2px}
-
+/* ==== runs ==== */
 /* page head: the action sits on the heading's line; the content follows without a dead band */
 .page-head{align-items:flex-start;margin-bottom:0}
 @media (min-width:621px){.page-head .btn-row{padding-top:22px}}
@@ -149,19 +146,228 @@ section.sec[hidden] + section.sec{border-top:0}
 .skel-row .skel:last-child{width:72px;flex:none}
 
 /* ==== the shell (sections 6.1 and 6.2) ==== */
-/* the problem and expired panels; the top bar's Settings link (the local page's stand-in for SettingsButton, R4-1) */
+/* the problem and expired panels */
 .problem{margin-top:var(--s5)}
 .problem .btn-row{margin-top:var(--s3)}
-.topbar .btn[hidden]{display:none}
-.topbar .btn.on{border-color:var(--accent);color:var(--ink)}
-.crumbs,.crumbs ol{min-width:0}
 /* the local page's one primary action (common.js setMainButton without the SDK): it stays in reach under the view */
 .main-action{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));z-index:10;display:flex;justify-content:center;
   width:100%;margin-top:var(--s5)}
-/* no horizontal page scroll at 360 px (section 6.6): long words wrap, the wordmark gives way to the actions */
+/* no horizontal page scroll at 360 px (section 6.6): long words wrap, and the wordmark is the top bar's one part that
+   gives way */
 #view{overflow-wrap:anywhere;min-width:0}
-@media (max-width:620px){
-  .topbar .mark-word span{display:none}
-  .topbar{gap:8px}
+
+/* ==== the lab shell (section 30.3's 6.1; CONSOLE_DESIGN.md sections 3 and 5) ==== */
+:root{--bar-h:48px;--kpi-h:40px;--pad:12px}
+@media (min-width:980px){:root{--kpi-h:0px;--pad:24px}}
+.lab-main{min-width:0;padding:0 max(var(--pad),env(safe-area-inset-right)) calc(70px + env(safe-area-inset-bottom))
+  max(var(--pad),env(safe-area-inset-left))}
+
+/* the top bar: a 48 px row of named areas (the brand link is the row's full height and keeps 44 px; the live clock gives
+   way first, so nothing wraps); below 980 px the KPI strip is a second, 40 px row, at 980 px or more it takes the row's free space. An empty or
+   hidden part leaves its area empty. The line under the bar is a shadow, so it adds nothing to the stage's sum. */
+.topbar{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:minmax(44px,auto) minmax(0,1fr) minmax(0,auto) auto;
+  grid-template-rows:var(--bar-h) auto;grid-template-areas:"brand title live tools" "kpi kpi kpi kpi";align-items:center;
+  gap:0;min-height:0;margin:0;
+  padding:env(safe-area-inset-top) max(var(--pad),env(safe-area-inset-right)) 0 max(var(--pad),env(safe-area-inset-left));
+  background:var(--ground);border:0;box-shadow:0 1px 0 var(--line)}
+.brand{grid-area:brand;display:flex;align-items:center;gap:6px;min-width:0;height:var(--bar-h);color:var(--ink);
+  text-decoration:none}
+.brand-mark{width:28px;height:28px;flex:none}
+.wordmark{min-width:0;overflow:hidden;white-space:nowrap;font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker);
+  text-transform:uppercase;color:var(--ink)}
+.bar-title{grid-area:title;min-width:0;padding-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;color:var(--ink-dim)}
+.live{grid-area:live;display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;margin-left:6px;font-size:12px;
+  color:var(--ink-dim)}
+.live-dot{width:8px;height:8px;border-radius:50%;background:var(--ink-faint)}
+.live[data-state="live"] .live-dot{background:var(--status-good)}
+.live[data-state="stale"] .live-dot{background:var(--status-warning)}
+.kpi-strip{grid-area:kpi;height:var(--kpi-h);display:flex;flex-wrap:wrap;align-content:center;gap:2px 12px;overflow:hidden;
+  font-size:11.5px;line-height:1.3;color:var(--ink-dim)}
+.bar-tools{grid-area:tools;display:flex;align-items:center;gap:4px;margin-left:6px}
+.bar-tools > *{flex:none}
+.topbar .ib{width:44px;height:44px;background:none;border-color:transparent}
+.topbar .btn{min-width:44px;height:44px}
+.topbar .btn.on{border-color:var(--accent);color:var(--ink)}
+.topbar .ib svg,.topbar .btn svg{width:16px;height:16px}
+.view-switch{display:inline-flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--panel)}
+.view-switch a{display:inline-grid;place-items:center;width:44px;height:44px;color:var(--ink-dim)}
+.view-switch a + a{border-left:1px solid var(--line)}
+.view-switch a:hover{color:var(--ink);background:var(--panel-2)}
+.view-switch a[aria-current]{color:var(--on-fill);background:var(--accent)}
+.view-switch svg{width:16px;height:16px}
+#refresh{display:none}
+@media (max-width:619px){
+  #settings-link .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 }
-@media (max-width:400px){.topbar .mark-word{display:none}}
+@media (min-width:980px){
+  .topbar{grid-template-columns:minmax(0,auto) auto auto minmax(0,1fr) auto;grid-template-rows:var(--bar-h);
+    grid-template-areas:"brand title live kpi tools"}
+  .kpi-strip{height:auto;padding-left:16px}
+  #refresh{display:inline-grid}
+}
+
+/* the Library: a sheet on the bottom edge below 980 px, a menu under the bar's right end at 980 px or more; 44 px rows */
+.library{position:fixed;z-index:60;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+  padding:12px max(12px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  background:var(--panel);border-top:1px solid var(--line);box-shadow:var(--pop-shadow)}
+.library a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:var(--r);color:var(--ink);
+  font:500 15px/1.2 var(--body);text-decoration:none}
+.library a:hover{background:var(--panel-2)}
+.library a[aria-current]{color:var(--accent);background:var(--accent-soft)}
+@media (min-width:980px){
+  .library{top:calc(var(--bar-h) + env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));bottom:auto;left:auto;
+    width:240px;grid-template-columns:minmax(0,1fr);padding:6px;border:1px solid var(--line);border-radius:var(--r)}
+}
+
+/* Home's grid (CONSOLE_DESIGN.md section 5): one column below 980 px, the panel being the sheet on the bottom edge; at
+   980 px or more the 272 px rail, the stage and the 360 px panel. The stage is the Mini App's stable viewport (app.js's
+   --viewport-h) less the top bar and the KPI strip (section 5.1); its sky is a gradient behind the canvas (section 3.2). */
+.lab{display:grid;grid-template-columns:minmax(0,1fr);margin:0 calc(-1 * var(--pad))}
+.lab-rail{display:none}
+.lab-stage{position:relative;overflow:hidden;
+  height:calc(var(--viewport-h,100dvh) - env(safe-area-inset-top) - var(--bar-h) - var(--kpi-h));
+  background:linear-gradient(var(--sky-top,var(--ground)),var(--sky-bottom,var(--panel)))}
+.lab-panel{position:fixed;z-index:15;left:0;right:0;bottom:0;height:var(--sheet-h,112px);overflow:auto;
+  padding-bottom:env(safe-area-inset-bottom);background:var(--panel);border-top:1px solid var(--line)}
+@media (min-width:980px){
+  .lab{grid-template-columns:var(--rail) minmax(0,1fr) 360px}
+  .lab-rail{display:block;border-right:1px solid var(--line)}
+  .lab-panel{position:static;height:auto;border-top:0;border-left:1px solid var(--line)}
+}
+
+/* the section drawing's DOM (CONSOLE_DESIGN.md sections 3.1 and 3.3): every number, elevation, tag and time in Plex Mono
+   with tabular figures; an elevation mark ("▽ +03 BENCH", its level name in condensed signage); a callout, a rectangle
+   with a leader line whose length and angle a view sets through CSSOM; a dimension string's label */
+.num,.elev,.dim-label,.kpi-strip,.live,time{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.elev{font-size:11px;font-weight:500;line-height:1;letter-spacing:.04em;white-space:nowrap;color:var(--ink-dim)}
+.elev b{font:600 11px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;color:var(--ink)}
+.lab-callout{position:absolute;max-width:min(32ch,70vw);padding:5px 8px;font:400 12.5px/1.35 var(--body);color:var(--ink);
+  background:var(--panel);border:1px solid var(--ink-dim);border-radius:0;box-shadow:var(--shadow)}
+.lab-callout::after{content:"";position:absolute;left:12px;top:100%;width:1px;height:var(--leader,14px);background:var(--ink-dim);
+  transform-origin:top;transform:rotate(var(--leader-angle,0deg))}
+.dim-label{font-size:10.5px;font-weight:500;line-height:1;white-space:nowrap;color:var(--ink-dim)}
+/* a status badge: the colour on its icon (the kit's shape, or an svg) and its edge, the label in --ink (section 3.2:
+   lab-day's --status-serious, 4.01:1, and --status-good, 4.38:1, are under 4.5:1 for text) */
+.status-badge{padding:3px 8px;border:1px solid var(--sc);border-radius:var(--r-sm);background:var(--panel);color:var(--ink)}
+.status-badge svg{color:var(--sc)}
+
+/* ==== Home: the studio (CONSOLE_DESIGN.md sections 4.7, 4.8, 5 and 8; views/home.js) ==== */
+/* the KPI strip: two lines below 980 px, one at 980 px or more; a value's colour only when SpendView.warn */
+.kpi-line{display:flex;gap:0 6px;width:100%;white-space:nowrap}
+.kpi-line:empty{display:none}
+.kpi-fig + .kpi-fig::before{content:"·";margin-right:6px;color:var(--ink-faint)}
+.kpi-k{font:600 10.5px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;color:var(--ink-dim)}
+.kpi-fig .num{color:var(--ink)}
+.kpi-fig[data-warn] .num,.riser[data-warn] .num{color:var(--why)}
+@media (min-width:980px){.kpi-line{width:auto}.kpi-line + .kpi-line:not(:empty)::before{content:"·";color:var(--ink-faint)}}
+/* the sheet's peek stays clear of the page's end and of the local page's button */
+:root{--peek:112px}
+@media (max-width:979px){
+  .lab-main:has(.lab){padding-bottom:calc(var(--peek) + 24px + env(safe-area-inset-bottom))}
+  .lab-main:has(.lab) .main-action{bottom:calc(var(--peek) + 12px + env(safe-area-inset-bottom))}
+}
+.lab-canvas{position:absolute;inset:0;touch-action:none}
+.stage-top{position:absolute;z-index:3;top:8px;left:8px;right:60px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;
+  pointer-events:none}
+.stage-top > *{pointer-events:auto;max-width:100%}
+.stop-head{display:flex;align-items:center;gap:8px;padding-right:10px;background:var(--panel);border:1px solid var(--line)}
+.stop-head b{font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase}
+.stop-head .back{display:inline-grid;place-items:center;width:44px;height:44px;color:var(--ink);text-decoration:none;font-size:20px}
+.stop-head .here,.stop-head .num{font-size:12px;color:var(--ink-dim)}
+.lab-strips{display:flex;flex-direction:column;gap:4px}
+.lab-strips:empty{display:none}
+.strip{margin:0;padding:4px 8px;background:var(--panel);border:1px solid var(--status-warning);border-left-width:3px;color:var(--ink);
+  font:500 12px/1.35 var(--body);overflow-wrap:anywhere}
+.agent-focus{margin:0;padding:4px 8px;background:var(--panel);border:1px solid var(--accent);font:500 12px/1.35 var(--body)}
+.floor-rail{position:absolute;z-index:3;right:max(4px,env(safe-area-inset-right));bottom:calc(var(--peek) + 8px);display:flex;
+  flex-direction:column;gap:2px}
+.floor-rail .floor-tick{position:relative;display:grid;place-items:center;width:44px;height:44px;background:var(--panel);
+  border:1px solid var(--line);color:var(--ink);text-decoration:none;font-size:12px}
+.floor-rail .floor-tick[aria-current]{border-color:var(--accent);background:var(--accent-soft)}
+.badge{position:absolute;right:2px;min-width:14px;padding:0 3px;border-radius:7px;font:600 9.5px/14px var(--mono);text-align:center;
+  color:var(--ink);background:var(--panel-2);border:1px solid var(--sc)}
+.badge.wait{top:2px;--sc:var(--status-warning)}
+.badge.block{bottom:2px;--sc:var(--status-critical)}
+.badge.wait::before{content:"◆ ";color:var(--sc)}
+.badge.block::before{content:"✕ ";color:var(--sc)}
+.quiet{position:absolute;z-index:2;left:0;right:0;top:42%;margin:0;text-align:center;pointer-events:none;
+  font:600 13px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;color:var(--ink-dim)}
+.stage-state{position:absolute;z-index:4;left:12px;right:64px;top:30%}
+.stage-state:empty{display:none}
+.stage-state .problem{margin:0}
+.named-state{margin:0;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--mech);
+  color:var(--ink);font:500 13px/1.45 var(--body)}
+.lab-mode{position:absolute;z-index:5;inset:0;overflow:auto;padding:12px;background:var(--ground)}
+/* the sheet: its tab bar (44 px) and handle, three detents; at 980 px or more the CONTEXT panel shows every part but Waiting */
+.lab-panel{--sheet-h:var(--peek)}
+.lab-panel[data-detent="half"]{--sheet-h:calc(var(--viewport-h,100dvh) * .5)}
+.lab-panel[data-detent="full"]{--sheet-h:calc(var(--viewport-h,100dvh) - var(--bar-h) - var(--kpi-h) - env(safe-area-inset-top))}
+.tabbar{position:sticky;top:0;z-index:1;display:flex;align-items:stretch;height:44px;background:var(--panel);
+  box-shadow:inset 0 -1px 0 var(--line-soft)}                 /* a rule that takes none of the tabs' 44 px */
+.tabbar [role="tab"]{flex:1 1 0;min-width:0;border:0;border-bottom:2px solid transparent;background:none;color:var(--ink-dim);
+  font:600 11.5px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;cursor:pointer}
+.tabbar [role="tab"][aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.tabbar .sheet-handle{flex:none;width:44px;height:44px}
+.lab-panel .tabpanel{display:none;padding:4px 12px 12px}
+.lab-panel[data-tab="waiting"] .tabpanel[data-tab="waiting"],.lab-panel[data-tab="activity"] .tabpanel[data-tab="activity"],
+.lab-panel[data-tab="runs"] .tabpanel[data-tab="runs"]{display:block}
+.stop-card{padding:8px 12px 0}
+.stop-card:empty{display:none}
+.pane-head,.rail-head{margin:12px 0 4px;font:600 11px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;
+  color:var(--ink-dim)}
+.wait-card{display:block;min-height:44px;padding:8px 0;border-bottom:1px solid var(--line-soft);color:var(--ink);text-decoration:none}
+.wait-card:hover .wait-title{color:var(--accent)}
+.wait-line{display:block;font-size:11.5px;color:var(--ink-dim)}
+.wait-title{display:block;font:400 14px/1.35 var(--body);overflow-wrap:anywhere}
+.act-list,.health{list-style:none;margin:0;padding:0}
+.act-row,.health li{padding:6px 0;border-bottom:1px solid var(--line-soft);font-size:13px;overflow-wrap:anywhere}
+.act-row time{color:var(--ink-dim)}
+.riser{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0}
+.lab-panel .runlist{margin:0}
+.announce{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.rail-head{margin:14px 12px 4px}
+.rail-level{position:relative;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;color:var(--ink);
+  text-decoration:none;border-bottom:1px solid var(--line-soft)}
+.rail-level[aria-current]{background:var(--accent-soft)}
+.rail-level b{font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker)}
+.rail-level .count{margin-left:auto;color:var(--ink-dim)}
+.rail-level .badge{position:static}
+/* the local page's own MainButton (common.js) sits above the sheet: the floor rail rises above it */
+.lab-main:has(.main-action) .floor-rail{bottom:calc(var(--peek) + 64px)}
+.rail-waiting{padding:0 12px}
+@media (min-width:980px){
+  .floor-rail,.tabbar,.lab-panel .tabpanel[data-tab="waiting"]{display:none}
+  .stage-top{right:8px}
+  .stage-state{right:12px}
+  .lab-panel .tabpanel{display:block}
+  .lab-panel[data-tab] .tabpanel[data-tab="waiting"]{display:none}
+  .lab-rail,.lab-panel{max-height:calc(var(--viewport-h,100dvh) - env(safe-area-inset-top) - var(--bar-h));overflow:auto}
+}
+
+/* ==== Runs and Run (views/runs.js, views/run.js) ==== */
+.run-meter{display:inline-flex;align-items:center;gap:8px;min-width:0;vertical-align:middle}
+.run-meter .bar{display:flex;flex:none;width:72px}
+.run-meter .bar > i{flex:none;border-radius:0}
+.run-meter .bar > i.held{background:repeating-linear-gradient(135deg,var(--cost) 0 2px,transparent 2px 4px)}
+.run-filters{display:flex;flex-wrap:wrap;gap:8px 12px;margin:var(--s3) 0}
+.run-filters label{display:flex;flex-direction:column;gap:4px;min-width:0;font:500 12px/1.2 var(--body);color:var(--ink-dim)}
+.run-filters select{min-height:44px;max-width:100%}
+.runs-page > .btn{margin-top:var(--s3);min-height:44px}
+.chip.policy{margin-right:4px}
+.run-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:var(--s3) 0;font-size:13px}
+.run-mini{margin:0 calc(-1 * var(--pad))}
+.lab-stage.mini{height:200px}
+@media (min-width:980px){.lab-stage.mini{height:280px}}
+.run-tabs{display:flex;gap:2px;margin:0 0 var(--s3);border-bottom:1px solid var(--line);overflow-x:auto}
+.run-tabs a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;color:var(--ink-dim);text-decoration:none;
+  border-bottom:2px solid transparent;font:600 11.5px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase}
+.run-tabs a[aria-current]{color:var(--ink);border-bottom-color:var(--accent)}
+.run-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0 0 var(--s3);font-size:13.5px}
+.run-facts dt{color:var(--ink-dim)}
+.run-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.run-body .strip{margin:0 0 6px}
+.event-list{list-style:none;margin:0;padding:0}
+.event-list li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;padding:8px 0;border-bottom:1px solid var(--line-soft);
+  font-size:13px;overflow-wrap:anywhere}
+.event-list .kind{font-family:var(--mono);color:var(--ink)}

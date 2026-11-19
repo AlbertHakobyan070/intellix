@@ -1,7 +1,7 @@
 {
   "appearance": {
-    "dark": "dark",
-    "light": "ledger",
+    "dark": "lab-night",
+    "light": "lab-day",
     "mode": "pinned",
     "pinned": "noetrix-ink",
     "studio_quality": "auto"

@@ -21,6 +21,16 @@ The files are read from `server.STATIC_DIR` itself and checked against M7-1's ru
   becomes an `href` or a `src`; app JS holds one HTML sink, `renderedHtml`, for render.py's HTML (section 1.4); the
   session token is in no storage, no log and no URL, and the Bearer goes only to this origin's `/api/`; the scripts the
   page loads fit 150 KB gzip. The files are parsed, never run in a browser: that part is tests/ui (the `ui` marker).
+- Revision 12 (section 30.6), each rule a function of a static root, held on the real tree with or without S3's files and
+  shown refusing a temporary tree that breaks it: a `.wasm` is the studio engine's module only (its magic, its directory
+  named by its MANIFEST's sha256), read by the secret scan; the scripts outside app JS are the kit's two and the three
+  bundle's files its README.md sums; the origin scan covers `studio/vendor/`, the bundle naming only its two; the page
+  loads lab.css between app.css and the Noetrix themes; only `studio/engine/engine.js` names `WebAssembly`, and only to
+  instantiate with an empty import object; no file holds the quoted tokens `'unsafe-eval'` or `'unsafe-inline'`; studio
+  JS fits 60 KB gzip; a route built from data is `views/common.js`'s `routeHref`, the one door the navigation rule opens.
+- Revision 12's lab shell (section 30.3's 6.1 and 6.4; CONSOLE_DESIGN.md sections 3.1 and 3.2): the page's top bar and
+  Library without the kit's rail and breadcrumbs; the mark a plain SVG file; lab.css's two themes define every token of
+  a kit theme block, the status and scene tokens, with the design's values, and pass M7-4's palette rule with no relief.
 """
 from __future__ import annotations
 
@@ -39,10 +49,48 @@ from ds_agents.api import server
 
 STATIC = server.STATIC_DIR
 UNSERVED = "/.gitattributes"                               # the kit's own, beside its manifest; never another dot-file
-BINARY = {".woff2"}                                        # every other file is text
-FILES = sorted(p.relative_to(STATIC).as_posix() for p in STATIC.rglob("*") if p.is_file())
+BINARY = {".woff2", ".wasm"}                               # every other file is text (section 30.6 adds the engine's module)
+MAGIC = {".woff2": b"wOF2", ".wasm": b"\0asm"}
+KIT_FONT = re.compile(r"vendor/arsenal@[^/]+/vendor/fonts/.+\.woff2")
+ENGINE = re.compile(r"studio/vendor/dsa-engine@([0-9a-f]{8})/engine\.wasm")  # <sha8>: its sha256's first 8 hex (ADR-0017 §3)
+ENGINE_JS = "studio/engine/engine.js"                      # the one file that names `WebAssembly` (section 30.2)
+THREE = re.compile(r"studio/vendor/three@[^/]+/")         # the three bundle's directory (section 30.4)
+THREE_BUNDLE = re.compile(r"studio/vendor/three@[^/]+/three\.min\.js")
+THREE_ORIGINS = ("http://www.w3.org", "https://jcgt.org")  # in the bundle: the XHTML namespace and a citation (section 30.6)
+VENDORED = ("vendor/", "studio/vendor/")                   # server._VENDOR's two roots
+STUDIO_BUDGET = 60_000                                     # section 30.3's 6.6: static/studio/** but vendor/, gzip
+UNSAFE = re.compile(rb"'unsafe-(?:eval|inline)'")          # with its quotes: the bare word is inside 'wasm-unsafe-eval'
+
+
+def _files(root: Path) -> list[str]:
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+def _text_files(root: Path) -> list[str]:
+    """What the CR scan reads: every file but a binary one."""
+    return [rel for rel in _files(root) if Path(rel).suffix.lower() not in BINARY]
+
+
+def _scanned(root: Path) -> list[str]:
+    """What the secret scan reads: every file but a font. A `.wasm` keeps a data segment's strings uncompressed, and
+    `/static/` is served without sign-in (section 30.6)."""
+    return [rel for rel in _files(root) if Path(rel).suffix.lower() != ".woff2"]
+
+
+def _tree(root: Path, files: dict[str, str | bytes]) -> Path:
+    """A temporary static tree of `files` (section 30.6: each rule is shown refusing a fixture that breaks it)."""
+    root.mkdir(parents=True, exist_ok=True)
+    for rel, body in files.items():
+        path = root.joinpath(*rel.split("/"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
+    return root
+
+
+FILES = _files(STATIC)
 SERVED = [rel for rel in FILES if not rel.endswith(UNSERVED)]
-TEXT = [rel for rel in FILES if Path(rel).suffix not in BINARY]
+TEXT = _text_files(STATIC)
+SCANNED = _scanned(STATIC)
 # What a secret or a machine's path looks like: a bot token, a provider key, a private key, signed initData, a session
 # header's value, a drive or home path, a private address. A sha256 (the manifest's) is none of them.
 SECRETS = re.compile(
@@ -50,6 +98,7 @@ SECRETS = re.compile(
     rb"|\bhash=[0-9a-f]{64}\b|tgWebAppData=[^\"'&\s]{16,}|Bearer [A-Za-z0-9_-]{20,}"
     rb"|(?<![A-Za-z])[A-Za-z]:[\\/](?![\\/])\w|/(?:Users|home)/\w|\b(?:192\.168|10\.\d+)\.\d+\.\d+\b")
 REMOTE = re.compile(r"(?:[a-z][a-z0-9+.-]*:)?//[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", re.I)       # scheme://host or //host
+USERINFO = re.compile(r"""(?:[a-z][a-z0-9+.-]*:)?//[^/\s"'`@]+@""", re.I)         # //user@host: the host is after the @
 
 
 def _kit() -> Path:
@@ -102,28 +151,69 @@ def test_every_static_path_is_one_the_server_serves(rel):
     assert server.static_file(STATIC, rel) == STATIC.joinpath(*rel.split("/"))
 
 
-@pytest.mark.parametrize("rel", [rel for rel in SERVED if rel.startswith("vendor/")])
+@pytest.mark.parametrize("rel", [rel for rel in SERVED if rel.startswith(VENDORED)])
 def test_every_vendored_path_is_answered_immutable(rel):
-    assert server._VENDOR.fullmatch(rel), rel                                # vendor/<lib>@<version>/...
+    assert server._VENDOR.fullmatch(rel), rel                                # [studio/]vendor/<lib>@<version>/...
+
+
+def _unversioned(root: Path) -> list[str]:
+    """The files under a `vendor/` that `_VENDOR` would not answer immutable."""
+    return [rel for rel in _files(root) if "vendor/" in rel and not rel.endswith(UNSERVED) and not server._VENDOR.fullmatch(rel)]
 
 
 def test_nothing_is_vendored_outside_a_versioned_directory():
-    assert all(server._VENDOR.fullmatch(rel) for rel in FILES if "vendor/" in rel and not rel.endswith(UNSERVED))
+    assert _unversioned(STATIC) == []
     assert any(rel.startswith("vendor/") for rel in SERVED)
+
+
+def test_the_vendor_rule_refuses_an_unversioned_studio_vendor_path(tmp_path):
+    good = ("studio/vendor/three@0.186.1/three.min.js", "studio/vendor/dsa-engine@0123abcd/engine.wasm", "vendor/k@1/a.css")
+    bad = ("studio/vendor/three.min.js", "studio/vendor/three/three.min.js", "studio/scene/vendor/x@1/a.js", "vendor/a.css")
+    assert _unversioned(_tree(tmp_path, dict.fromkeys(good + bad, ""))) == sorted(bad)
 
 
 # --- nothing from another origin, no CR, no secret (section 2.3; M7-D6) -----------------------------------------------
 
-@pytest.mark.parametrize("rel", [rel for rel in SERVED if rel.startswith(("vendor/", "themes-noetrix."))
-                                 and Path(rel).suffix in (".css", ".js", ".html")])
+def _origin_scanned(files: list[str]) -> list[str]:
+    """The vendored sources and the Noetrix themes, which the origin scan reads."""
+    return [rel for rel in files
+            if rel.startswith((*VENDORED, "themes-noetrix.")) and Path(rel).suffix in (".css", ".js", ".html")]
+
+
+def _vendored_origins(root: Path, rel: str) -> list[str]:
+    """What a vendored file names of another origin outside a comment: a host, or a CSS reference leaving its snapshot.
+    The three bundle may name exactly THREE_ORIGINS (section 30.6)."""
+    code = re.sub(r"/\*.*?\*/|<!--.*?-->", "", root.joinpath(rel).read_text(encoding="utf-8"), flags=re.S)
+    found = USERINFO.findall(code)                                           # before the allow-list: its host is another
+    found += [url for url in REMOTE.findall(code) if not (THREE_BUNDLE.fullmatch(rel) and url in THREE_ORIGINS)]
+    if rel.endswith(".css"):                                                 # each reference stays inside the snapshot
+        found += [ref for ref in re.findall(r"""url\(\s*["']?([^"')]+)""", code)
+                  if not (not ref.startswith(("/", "\\")) and ":" not in ref.split("/")[0] or ref.startswith("data:image/"))]
+    return found
+
+
+@pytest.mark.parametrize("rel", _origin_scanned(SERVED))
 def test_no_vendored_file_names_another_origin(rel):
     """A font, an image, an `@import`, a script or a link from another host: outside a comment there is none at all."""
-    text = STATIC.joinpath(rel).read_text(encoding="utf-8")
-    code = re.sub(r"/\*.*?\*/|<!--.*?-->", "", text, flags=re.S)
-    assert REMOTE.findall(code) == [], rel
-    if rel.endswith(".css"):
-        for ref in re.findall(r"""url\(\s*["']?([^"')]+)""", code):          # each reference stays inside the snapshot
-            assert not ref.startswith(("/", "\\")) and ":" not in ref.split("/")[0] or ref.startswith("data:image/"), ref
+    assert _vendored_origins(STATIC, rel) == [], rel
+
+
+def test_the_origin_scan_covers_the_studios_vendor_and_allows_the_bundle_its_two(tmp_path):
+    two = 'const a = "http://www.w3.org/1999/xhtml", b = "https://jcgt.org/published/0003/02/03/";\n'
+    root = _tree(tmp_path, {"studio/vendor/three@0.186.1/three.min.js": two,
+                            "studio/vendor/three@0.186.1/extra.js": two,               # only the bundle may name them
+                            "studio/vendor/dsa-engine@0123abcd/x.js": 'fetch("https://cdn.example.com/x.js");\n',
+                            "studio/vendor/kit@1/a.css": "a { background: url(https://img.example.com/a.png); }\n"})
+    scanned = _origin_scanned(_files(root))
+    assert len(scanned) == 4
+    assert {rel: _vendored_origins(root, rel) for rel in scanned} == {
+        "studio/vendor/three@0.186.1/three.min.js": [], "studio/vendor/three@0.186.1/extra.js": list(THREE_ORIGINS),
+        "studio/vendor/dsa-engine@0123abcd/x.js": ["https://cdn.example.com"],
+        "studio/vendor/kit@1/a.css": ["https://img.example.com", "https://img.example.com/a.png"]}
+    _tree(root, {"studio/vendor/three@0.186.1/three.min.js": two + 'const c = "https://www.w3.org";\n'})
+    assert _vendored_origins(root, "studio/vendor/three@0.186.1/three.min.js") == ["https://www.w3.org"]
+    _tree(root, {"studio/vendor/three@0.186.1/three.min.js": two + 'fetch("http://www.w3.org@evil.example/x");\n'})
+    assert _vendored_origins(root, "studio/vendor/three@0.186.1/three.min.js") == ["http://www.w3.org@"]   # userinfo
 
 
 @pytest.mark.parametrize("rel", TEXT)
@@ -131,24 +221,90 @@ def test_no_text_file_holds_a_cr_byte(rel):
     assert b"\r" not in STATIC.joinpath(rel).read_bytes(), rel
 
 
-def test_every_binary_file_is_a_font_of_the_kit():
-    binary = [rel for rel in FILES if Path(rel).suffix in BINARY]
-    assert all(rel.startswith(_kit().relative_to(STATIC).as_posix() + "/vendor/fonts/") for rel in binary)
-    assert all(STATIC.joinpath(rel).read_bytes()[:4] == b"wOF2" for rel in binary)
+def _binary_problems(root: Path) -> list[str]:
+    """Section 30.6: every binary is a font of the kit or the studio engine's module, each with its magic; the module is
+    `studio/vendor/dsa-engine@<sha8>/engine.wasm`, its MANIFEST.json gives its sha256, and <sha8> is that sum's start."""
+    out = []
+    for rel in _files(root):
+        suffix = Path(rel).suffix.lower()                                    # server._PART allows upper case
+        if suffix not in BINARY:
+            continue
+        data = root.joinpath(rel).read_bytes()
+        if data[:4] != MAGIC[suffix]:
+            out.append(f"{rel}: not a {suffix} file")
+        elif suffix == ".woff2" and not KIT_FONT.fullmatch(rel):
+            out.append(f"{rel}: a font outside the kit")
+        elif suffix == ".wasm":
+            engine, manifest = ENGINE.fullmatch(rel), root.joinpath(rel).parent / "MANIFEST.json"
+            listed = json.loads(manifest.read_text(encoding="utf-8")).get("sha256") if manifest.is_file() else None
+            digest = hashlib.sha256(data).hexdigest()
+            if not engine or listed != digest or engine.group(1) != digest[:8]:
+                out.append(f"{rel}: not the engine module its directory and MANIFEST.json name")
+    return out
 
 
-@pytest.mark.parametrize("rel", TEXT)
+def _engine_files(data: bytes, sha8: str | None = None, listed: str | None = None, name: str = "engine.wasm") -> dict:
+    digest = hashlib.sha256(data).hexdigest()
+    folder = f"studio/vendor/dsa-engine@{sha8 or digest[:8]}"
+    return {f"{folder}/{name}": data, f"{folder}/MANIFEST.json": json.dumps({"sha256": listed or digest, "bytes": len(data)})}
+
+
+def _module(data: bytes = b"") -> bytes:
+    """A minimal WebAssembly module: one memory, and `data` as an active data segment at offset 0."""
+    segment = b"\x00\x41\x00\x0b" + bytes([len(data)]) + data               # memory 0, i32.const 0, end, the bytes
+    return b"\0asm\x01\0\0\0" + b"\x05\x03\x01\x00\x01" + b"\x0b" + bytes([len(segment) + 1]) + b"\x01" + segment
+
+
+def test_every_binary_file_is_a_kit_font_or_the_engine_module():
+    assert _binary_problems(STATIC) == []
+    assert any(KIT_FONT.fullmatch(rel) for rel in FILES)
+
+
+def test_the_binary_rule_refuses_each_broken_module_and_font(tmp_path):
+    wasm, other = _module(b"abc"), hashlib.sha256(b"another module").hexdigest()
+    good = {**_engine_files(wasm), "vendor/arsenal@1/vendor/fonts/a.woff2": b"wOF2rest"}
+    assert _binary_problems(_tree(tmp_path / "good", good)) == []
+    broken = [{"engine.wasm": wasm},                                         # outside its directory
+              _engine_files(b"\0asx" + wasm[4:]),                            # not a module
+              _engine_files(wasm, sha8="0123abcd"),                          # a directory its sum does not name
+              _engine_files(wasm, listed=other),                             # a MANIFEST that gives another sum
+              {k: v for k, v in _engine_files(wasm).items() if k.endswith(".wasm")},       # no MANIFEST
+              _engine_files(wasm, name="other.wasm"),                        # another name
+              _engine_files(wasm, name="engine.WASM"),                       # its suffix in upper case (server._PART allows it)
+              {"fonts/a.woff2": b"wOF2rest"},                                # a font outside the kit
+              {"vendor/arsenal@1/vendor/fonts/a.woff2": b"OTTOrest"}]       # not a woff2
+    for i, files in enumerate(broken):
+        assert len(_binary_problems(_tree(tmp_path / str(i), files))) == 1, files
+
+
+@pytest.mark.parametrize("rel", SCANNED)
 def test_no_static_file_holds_a_secret_looking_value(rel):
     found = SECRETS.search(STATIC.joinpath(rel).read_bytes())
     assert found is None, (rel, found.group(0)[:12])
 
+
+def test_the_scans_read_the_engine_module_for_secrets_and_skip_it_for_crs(tmp_path):
+    """Section 30.6: a `.woff2` is skipped by the CR and secret scans, a `.wasm` by the CR scan only."""
+    machine = _module(b"\r\nA:/DS_Agents/studio-engine/src/lib.rs")
+    root = _tree(tmp_path, {**_engine_files(machine), "vendor/arsenal@1/vendor/fonts/a.woff2": b"wOF2\r\nA:/DS_Agents",
+                            "studio/ui/a.js": "export const a = 1;\r\n"})
+    assert [rel for rel in _scanned(root) if SECRETS.search(root.joinpath(rel).read_bytes())] == [
+        rel for rel in _engine_files(machine) if rel.endswith(".wasm")]
+    assert [rel for rel in _text_files(root) if b"\r" in root.joinpath(rel).read_bytes()] == ["studio/ui/a.js"]
+    assert _binary_problems(root) == []                                      # a well-formed module: only the scan refuses it
+
 # --- the shell: its pages and scripts (sections 6.1 to 6.3, 6.5, 6.6; M7-4's hermetic acceptance; C3-4) ---------------
 
-SHELL = ("index.html", "app.css", "app.js", "api.js", "auth.js", "views/common.js")
+SHELL = ("index.html", "app.css", "lab.css", "app.js", "api.js", "auth.js", "views/common.js")
 SDK = "https://telegram.org/js/telegram-web-app.js"                         # only app.js names it, and only off the local page
 # The kit's two classic scripts, which index.html loads: vendored, each covered by the kit's MANIFEST.json. They are not
 # app JS, so the DOM rule's scan leaves them out; the `eval(` scan does not (no vendored script is exempt from it).
 KIT_SCRIPTS = ("kits/web-ui/icons/icons.js", "kits/web-ui/ui.classic.js")
+KIT_SCRIPT = re.compile(r"vendor/arsenal@[^/]+/(?:" + "|".join(map(re.escape, KIT_SCRIPTS)) + ")")
+# Section 30.3's 6.1: the kit's sheets (pair-ledger.css for the Plex faces), then these, then the kit's two scripts, app.js
+KIT_SHEETS = ("tokens/tokens.css", "tokens/base.css", "kits/web-ui/type/pair-ledger.css", "kits/web-ui/ui.css",
+              "kits/web-ui/motion/motion.css")
+OWN_SHEETS = ("app.css", "lab.css", "themes-noetrix.css")
 EVAL_EXEMPT: tuple[str, ...] = ()
 # Section 1.4 (:369): HTML reaches the DOM only from render.py, and through this one function; everything else is
 # `textContent`. The count is the function's own single assignment.
@@ -159,7 +315,7 @@ EVAL = re.compile(r"\beval\s*\(|\bnew\s+Function\s*\(")
 IMPORT = re.compile(r"""^\s*import\s*["']([^"']+)["']|^\s*(?:import|export)\b[^"'`;()=]*?\bfrom\s*["']([^"']+)["']""", re.M)
 BUDGET = 150_000                                                            # section 6.6: app JS, gzip, before chart libraries
 VIEWS = ("home", "new", "runs", "run", "step", "gate", "artifact", "evidence", "projects", "cookbooks", "engines", "ops",
-         "settings", "studio", "recipes", "upload")                         # section 6.3's modules, each views/<name>.js
+         "settings", "recipes", "upload")         # section 6.3's modules, each views/<name>.js; no studio.js (section 30.3's 6.3)
 HTML = [rel for rel in SERVED if rel.endswith(".html")]
 # Run by node over fakes of the browser's globals: sign in, then ask api() for each path; print what was fetched with a
 # credential after the sign-in, and what api() refused.
@@ -304,19 +460,35 @@ def test_the_page_names_no_telegram_script():
     assert "telegram" not in _text("index.html").lower()
 
 
+def _loads(text: str) -> list[str]:
+    """The stylesheets and scripts a page loads, in document order."""
+    return [(f.get("src") if tag == "script" else f.get("href")) or "" for tag, f in _Page(text).tags
+            if tag == "script" or tag == "link" and f.get("rel") == "stylesheet"]
+
+
+def _wanted_loads() -> list[str]:
+    """Section 30.3's 6.1: the kit's sheets, app.css, lab.css, themes-noetrix.css, then the kit's two scripts and app.js."""
+    return ["/static/" + rel for rel in (*map(_kit_rel, KIT_SHEETS), *OWN_SHEETS, *map(_kit_rel, KIT_SCRIPTS), "app.js")]
+
+
 def test_the_page_loads_its_styles_then_the_module():
-    page = _index()
-    sheets = [_static_ref(f["href"]) for tag, f in page.tags if tag == "link" and f.get("rel") == "stylesheet"]
-    assert "app.css" in sheets and "themes-noetrix.css" in sheets
-    kit = _kit().relative_to(STATIC).as_posix() + "/"
-    assert any(rel.startswith(kit) and rel.endswith(".css") for rel in sheets)
-    assert len(sheets) == len(set(sheets))
+    assert [_static_ref(url) for url in _loads(_text("index.html"))] == [url.removeprefix("/static/") for url in _wanted_loads()]
     scripts = _scripts()
     assert [f for f in scripts if f.get("type") == "module"] == [scripts[-1]]          # one module, the last script
-    assert scripts[-1]["src"] == "/static/app.js"
-    assert [_static_ref(f["src"]) for f in scripts[:-1]] == [_kit_rel(name) for name in KIT_SCRIPTS]
-    order = [tag if tag == "script" else f.get("rel") for tag, f in page.tags if tag in ("script", "link")]
-    assert "stylesheet" not in order[order.index("script"):]                # every stylesheet before the first script
+
+
+def test_the_load_order_check_refuses_a_missing_or_misplaced_sheet():
+    def page(urls: list[str]) -> str:
+        return "".join(f'<script src="{u}"></script>' if u.endswith(".js") else f'<link rel="stylesheet" href="{u}">'
+                       for u in urls)
+
+    wanted = _wanted_loads()
+    lab, themes = wanted.index("/static/lab.css"), wanted.index("/static/themes-noetrix.css")
+    swapped = list(wanted)
+    swapped[lab], swapped[themes] = swapped[themes], swapped[lab]
+    assert _loads(page(wanted)) == wanted
+    for urls in (wanted[:lab] + wanted[lab + 1:], swapped, wanted[:lab] + wanted[lab + 1:] + ["/static/lab.css"]):
+        assert _loads(page(urls)) != wanted
 
 
 def test_every_reference_of_the_page_is_a_served_static_file():
@@ -329,16 +501,158 @@ def test_every_reference_of_the_page_is_a_served_static_file():
                 _static_ref(url)
 
 
+# --- the lab shell and its identity (section 30.3's 6.1 and 6.4; CONSOLE_DESIGN.md sections 3.1, 3.2, 5.1) -------------
+
+# Section 30.3's 6.1 (CONSOLE_DESIGN.md section 5.1): the eight secondary screens, in this order
+LIBRARY = [("New", "#/new"), ("Runs", "#/runs"), ("Projects", "#/projects"), ("Cookbooks", "#/cookbooks"),
+           ("Recipes", "#/recipes"), ("Engines", "#/engines"), ("Ops", "#/ops"), ("Settings", "#/settings")]
+TOP_BAR = ("title", "live", "clock", "kpi", "switch", "settings-link", "library-button")
+LAB = ("lab-night", "lab-day")
+STATUS = ("status-good", "status-warning", "status-serious", "status-critical")
+SCENE = ("poche", "lamp", "screen", "sky-top", "sky-bottom")
+TEXT_TOKENS = ("ink", "ink-dim", "ink-faint", "accent", "why", "trap", "mech", "cost")      # tokens a rule may set text in
+# CONSOLE_DESIGN.md section 3.2's values; its --c1 to --c7 are the kit's set for the mode (tokens.css:172-178, :138-144)
+LAB_GIVEN = {
+    "lab-night": {"ground": "#0E1311", "panel": "#151C19", "panel-2": "#1C2420", "sunk": "#0A0E0D", "line": "#2C3833",
+                  "line-soft": "#212B27", "ink": "#E4EBE6", "ink-dim": "#A3B0A9", "ink-faint": "#7F8C86", "accent": "#6FD6A8",
+                  "on-fill": "#0E1311", "status-good": "#0CA30C", "status-warning": "#FAB219", "status-serious": "#EC835A",
+                  "status-critical": "#F2665E", "poche": "#26302C", "lamp": "#FFD59A", "screen": "#8FE3FF",
+                  "sky-top": "#0A1220", "sky-bottom": "#13202B"},
+    "lab-day": {"ground": "#ECEFE9", "panel": "#F7F9F5", "panel-2": "#E3E8E1", "sunk": "#D9E0D8", "line": "#C3CCC3",
+                "line-soft": "#D6DDD5", "ink": "#17201C", "ink-dim": "#4E5B55", "ink-faint": "#5C6962", "accent": "#0A6E52",
+                "on-fill": "#FFFFFF", "status-good": "#1D7A1D", "status-warning": "#8A5A00", "status-serious": "#B4532A",
+                "status-critical": "#B3302C", "poche": "#C9D2C9", "lamp": "#FFE7C2", "screen": "#2E8FB0",
+                "sky-top": "#DCE9EE", "sky-bottom": "#EEF3F1"},
+}
+LAB_KIT = {"lab-night": ("dark", "dark"), "lab-day": ("ledger", "light")}    # the kit block of its mode, its color-scheme
+
+
+def _block(css: str, theme: str) -> dict[str, str]:
+    """A theme block's tokens (tests/scripts/test_noetrix_themes.py:40-43)."""
+    found = re.search(r':root\[data-theme="' + theme + r'"\][^{]*\{([^}]*)\}', css)
+    assert found, f"no block for {theme}"
+    return {k: v.strip() for k, v in re.findall(r"--([\w-]+):\s*([^;]+);", found.group(1))}
+
+
+def _luminance(colour: str) -> float:
+    """WCAG 2.1 relative luminance of `#rrggbb` (tests/scripts/test_noetrix_themes.py:46-50)."""
+    rgb = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a: str, b: str) -> float:
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _palette_below(block: dict[str, str]) -> list[str]:
+    """M7-4's palette rule (tests/scripts/test_noetrix_themes.py:89-92): the chart steps under 3:1 on the theme's --panel."""
+    return [f"c{i}" for i in range(1, 9) if _contrast(block[f"c{i}"], block["panel"]) < 3.0]
+
+
+def test_the_top_bar_and_the_library_of_section_30_3():
+    """6.1: the kit's rail and breadcrumbs go; the top bar holds the mark, the wordmark, the live dot and clock, the view
+    switch, the KPI strip, the Library button and the Settings link; the Library is a nav of the eight secondary routes."""
+    text, tags = _text("index.html"), _index().tags
+    ids = {fields.get("id") for _, fields in tags}
+    assert {"topbar", *TOP_BAR, "library", "view", "who", "main"} <= ids
+    assert not ids & {"nav", "crumbs"} and not re.search(r'class="[^"]*\b(?:rail|crumbs|mark-word)\b', text)
+    assert ("img", {"class": "brand-mark", "src": "/static/brand/mark.svg", "alt": "DS Agents", "width": "28",
+                    "height": "28"}) in tags
+    library = re.search(r'<nav class="library" id="library" aria-label="Library" hidden>(.*?)</nav>', text, re.S)
+    assert library is not None
+    assert re.findall(r'<a href="([^"]+)" data-route="[a-z]+">([^<]+)</a>', library.group(1)) == [(h, n) for n, h in LIBRARY]
+    switch = re.search(r'<nav class="view-switch" id="switch" aria-label="Studio view" hidden>(.*?)</nav>', text, re.S)
+    assert switch is not None and re.findall(r'href="([^"]+)"', switch.group(1)) == [
+        "#/?view=section", "#/?view=roster", "#/?view=list"]
+
+
+def test_the_mark_is_a_plain_svg_file():
+    """CONSOLE_DESIGN.md section 3.1: a file with no script and no style attribute; it names no other origin and no
+    other file (the SVG namespace is a name, not a fetch)."""
+    text = _text("brand/mark.svg")
+    page = _Page(text)
+    assert page.refused == [] and page.tags[0][0] == "svg"
+    assert not {tag for tag, _ in page.tags} & {"script", "style", "foreignobject", "a", "image", "use", "feimage"}
+    assert not [name for _, fields in page.tags for name in fields if name.endswith("href") or name.startswith("on")]
+    assert REMOTE.findall(text.replace('"http://www.w3.org/2000/svg"', '""', 1)) == []
+
+
+def test_the_lab_themes_define_every_kit_token_with_the_designs_values():
+    """6.4: every token a kit theme block defines, the four --status-* and the scene's five, with section 3.2's values."""
+    css, kit = _text("lab.css"), _text(_kit_rel("tokens/tokens.css"))
+    for theme, given in LAB_GIVEN.items():
+        block = _block(css, theme)
+        kit_block = _block(kit, LAB_KIT[theme][0])
+        assert set(kit_block) | set(STATUS) | set(SCENE) <= set(block), theme
+        assert {k: block[k].upper() for k in given} == given, theme
+        assert {f"c{i}": block[f"c{i}"] for i in range(1, 8)} == {f"c{i}": kit_block[f"c{i}"] for i in range(1, 8)}, theme
+        assert re.search(r':root\[data-theme="' + theme + r'"\][^}]*color-scheme: ' + LAB_KIT[theme][1] + ";", css), theme
+
+
+@pytest.mark.parametrize("theme", LAB)
+def test_the_lab_themes_pass_the_palette_rule_with_no_relief(theme):
+    """6.4: --c1 to --c8 at 3:1 or more on --panel, no relief entry. Text tokens reach 4.5:1 on both panels and --on-fill on
+    --accent; a status colour, which is never text (its label is --ink), reaches 3:1 on --panel-2 (WCAG 1.4.11)."""
+    block = _block(_text("lab.css"), theme)
+    assert _palette_below(block) == []
+    assert [(k, s) for k in TEXT_TOKENS for s in ("panel", "panel-2") if _contrast(block[k], block[s]) < 4.5] == []
+    assert _contrast(block["on-fill"], block["accent"]) >= 4.5
+    assert [k for k in STATUS if _contrast(block[k], block["panel-2"]) < 3.0] == []
+
+
+def test_the_palette_rule_refuses_a_weak_step():
+    block = {"panel": "#F7F9F5", **{f"c{i}": "#17201C" for i in range(1, 9)}, "c3": "#FAB219"}
+    assert _palette_below(block) == ["c3"]
+    assert round(_contrast("#E4EBE6", "#0E1311"), 2) == 15.47                  # CONSOLE_DESIGN.md section 3.2's ink on ground
+
+
 @pytest.mark.parametrize("rel", JS)
 def test_no_script_evaluates_text_as_code(rel):
     assert rel in EVAL_EXEMPT or EVAL.findall(_text(rel)) == [], rel
 
 
-def test_the_scripts_outside_app_js_are_the_kits_two_and_its_manifest_covers_them():
+def _outside_app_js(root: Path) -> list[str]:
+    """Section 30.6: the vendored scripts that are neither the kit's two nor a three bundle file its directory's README.md
+    lists with its sha256 (on one line, beside its name)."""
+    out = []
+    for rel in (rel for rel in _files(root) if rel.endswith(".js") and server._VENDOR.fullmatch(rel)):
+        three = THREE.match(rel)
+        if three:
+            readme = root / three.group(0) / "README.md"
+            lines = readme.read_text(encoding="utf-8").splitlines() if readme.is_file() else []
+            name, sha = rel.removeprefix(three.group(0)), _sha(root / rel)
+            if any(name in line and sha in line for line in lines):
+                continue
+        elif KIT_SCRIPT.fullmatch(rel):
+            continue
+        out.append(rel)
+    return out
+
+
+def test_the_scripts_outside_app_js_are_the_kits_two_and_the_three_bundles():
     listed = _manifest_paths()
     assert {_kit_rel(p) for p in listed} >= set(EVAL_EXEMPT)
-    assert set(KIT_SCRIPTS) <= listed
-    assert sorted(rel for rel in JS if rel not in APP_JS) == sorted(_kit_rel(name) for name in KIT_SCRIPTS)
+    assert set(KIT_SCRIPTS) <= listed                                        # the kit's MANIFEST.json covers its two
+    assert _outside_app_js(STATIC) == []
+    assert sorted(rel for rel in JS if rel not in APP_JS and not THREE.match(rel)) == sorted(map(_kit_rel, KIT_SCRIPTS))
+
+
+def test_the_outside_scripts_rule_refuses_an_unlisted_script(tmp_path):
+    bundle = "export const Scene = 1;\n"
+    sha = hashlib.sha256(bundle.encode()).hexdigest()
+    folder = "studio/vendor/three@0.186.1/"
+    good = {folder + "three.min.js": bundle, folder + "README.md": f"| `three.min.js` | {sha} |\n",
+            "vendor/arsenal@1/kits/web-ui/ui.classic.js": "", "vendor/arsenal@1/kits/web-ui/icons/icons.js": ""}
+    assert _outside_app_js(_tree(tmp_path / "good", good)) == []
+    broken = [{folder + "three.min.js": bundle},                                                   # no README.md
+              {folder + "three.min.js": bundle, folder + "README.md": f"| `three.min.js` | {'0' * 64} |\n"},  # another sum
+              {folder + "three.min.js": bundle, folder + "README.md": f"| `three.min.js` |\n| {sha} |\n"},    # apart
+              {**good, folder + "extra.js": bundle},                                               # a file it does not list
+              {"vendor/lib@1/x.js": ""}, {"studio/vendor/lib@1/x.js": ""}]                         # another library
+    for i, files in enumerate(broken):
+        assert len(_outside_app_js(_tree(tmp_path / str(i), files))) == 1, files
 
 
 @pytest.mark.parametrize("rel", APP_JS)
@@ -366,7 +680,7 @@ def test_the_origin_scan_sees_a_protocol_relative_url_and_not_a_comment(text, cs
     assert bool(seen) is not text.startswith("// "), (text, seen)
 
 
-@pytest.mark.parametrize("rel", [*APP_JS, "app.css", "index.html"])
+@pytest.mark.parametrize("rel", [*APP_JS, "app.css", "lab.css", "index.html"])
 def test_the_shells_own_files_name_no_other_origin_but_the_sdk(rel):
     """Section 2.3: a fetch, a font, an `@import` or an image from another host. app.js names the SDK's URL, once."""
     code = re.sub(r"<!--.*?-->", "", _uncommented(_text(rel), rel.endswith(".css")), flags=re.S)
@@ -390,19 +704,79 @@ def test_the_only_dynamic_import_takes_its_name_from_the_route_table():
     assert {row.group(1) for row in rows} == set(VIEWS)
 
 
+ROUTE_LITERAL = re.compile(r'"#/[a-z/]*"')                # a fixed route: "#/", "#/new", "#/settings"
+
+
+def _one_call(value: str, name: str) -> bool:
+    """`value` is exactly one call of `name`: the parenthesis it opens closes at its end."""
+    if not value.startswith(name + "("):
+        return False
+    depth = 0
+    for i, ch in enumerate(value):
+        depth += (ch == "(") - (ch == ")")
+        if ch == ")" and depth == 0:
+            return i == len(value) - 1
+    return False
+
+
+def _rest_of_call(code: str, start: int) -> str:
+    """The text from `start` to the parenthesis that closes the call `start` is inside."""
+    depth = 1
+    for i in range(start, len(code)):
+        depth += (code[i] == "(") - (code[i] == ")")
+        if depth == 0:
+            return code[start:i].strip()
+    return code[start:]
+
+
+def _route_value(value: str) -> bool:
+    """Section 30.6's one door: a fixed route literal, or a single `routeHref(...)` call and nothing around it."""
+    return bool(ROUTE_LITERAL.fullmatch(value)) or _one_call(value, "routeHref")
+
+
+def _navigation_problems(code: str) -> list[str]:
+    """What in `code` moves the page, or becomes an `href`, a `src` or a form's target, other than a fixed route."""
+    moves = (r"location\s*\.\s*(?:assign|replace)\b|location(?:\.href)?\s*=[^=]|window\.open\b|\.action\s*=|\.href\s*=|pushState"
+             r"""|location\s*\[|setAttributeNS\b|\[\s*["'](?:href|src|action|formaction|srcdoc|hash)["']\s*\]\s*=[^=]"""
+             r"|location\s*\.\s*(?:search|pathname|host|hostname|protocol|port)\s*=[^=]|location\s*\.\s*hash\s*\+="
+             # an object-literal key, quoted or not, after `{` or `,` (a ternary's `? href :` is no key)
+             r"""|[{,]\s*["']?\b(?:href|src|action|formaction|srcdoc)["']?\s*:""")
+    out = re.findall(moves, code)
+    out += [f"location.hash = {v}" for v in re.findall(r"location\.hash\s*=\s*([^;]+);", code) if not _route_value(v.strip())]
+    out += [f"replaceState({v})" for v in re.findall(r"history\.replaceState\(([^;]*)\);", code)
+            if v not in ('null, "", "/#" + route', 'null, "", "/#" + path + search')]
+    for found in re.finditer(r"""setAttribute\(\s*["'`](href|src|action|formaction|srcdoc|style)["'`]\s*,\s*""", code, re.I):
+        value = _rest_of_call(code, found.end())
+        if found.group(1).lower() != "href" or not _route_value(value):
+            out.append(f"setAttribute({found.group(1)}, {value})")
+    out += [f".src = {v}" for v in re.findall(r"\.src\s*=\s*([^;]+);", code) if v != "SDK"]
+    return out
+
+
 @pytest.mark.parametrize("rel", APP_JS)
 def test_the_page_never_navigates_by_a_value(rel):
-    """`?r=`, the hash or a query's value never reaches `location`, an `href`, a `src` or a form: only fixed routes do."""
-    code = _code(rel)
-    moves = r"location\s*\.\s*(?:assign|replace)\b|location(?:\.href)?\s*=[^=]|window\.open\b|\.action\s*=|\.href\s*=|pushState"
-    assert not re.search(moves, code), rel
-    assert set(re.findall(r"location\.hash\s*=\s*([^;]+);", code)) <= {'"#/"', '"#/settings"'}, rel
-    replaced = set(re.findall(r"history\.replaceState\(([^;]*)\);", code))
-    assert replaced <= {'null, "", "/#" + route', 'null, "", "/#" + path + search'}, rel
-    attributes = r"""setAttribute\(\s*["'](href|src|action|formaction|srcdoc|style)["']\s*,\s*([^)]*)\)"""
-    for name, value in re.findall(attributes, code):
-        assert name == "href" and value == '"#/"', (rel, name, value)
-    assert set(re.findall(r"\.src\s*=\s*([^;]+);", code)) <= {"SDK"}, rel
+    """`?r=`, the hash or a query's value never reaches `location`, an `href`, a `src` or a form: only fixed routes do, and
+    a route built from data goes through `routeHref` (section 30.6), which encodes each part."""
+    assert _navigation_problems(_code(rel)) == [], rel
+
+
+def test_the_navigation_rule_opens_one_door():
+    good = ['a.setAttribute("href", routeHref(["run", card.run_id], { tab: "steps" }));',
+            'location.hash = routeHref(["run", id]);', 'location.hash = "#/new";', 'a.setAttribute("href", "#/runs");',
+            'history.replaceState(null, "", "/#" + route);', 'const x = on ? href : "#/";', 'return ok ? href : null;']
+    bad = ['a.setAttribute("href", "#/run/" + id);', 'location.hash = "#/run/" + id;', 'a.href = routeHref(["run", id]);',
+           'location.hash = routeHref(["run", id]) + extra;', 'a.setAttribute("href", routeHref(x) + y);',
+           'a.setAttribute("href", routeHref(x), y);', 'img.setAttribute("src", routeHref(["run", id]));',
+           'a.setAttribute("style", "color: red");', 'location.hash = routeHref(a) || b;', 'location = routeHref(["run", id]);',
+           'window.open(routeHref(["run", id]));', 'img.src = routeHref(["run", id]);', 'location.hash = `#/run/${id}`;',
+           'Object.assign(a, { href: "#/run/" + id });', 'a.setAttributeNS(null, "href", "#/run/" + id);',
+           'a["href"] = "#/run/" + id;', 'location["hash"] = "#/run/" + id;',
+           'Object.assign(a, { "href": "#/run/" + id });', "Object.assign(a, { 'src': x });", 'f(a, { x: 1, href: y });',
+           'a.setAttribute("HREF", "#/run/" + id);', "a.setAttribute(`href`, '#/run/' + id);", 'a.setAttribute("Style", x);',
+           'location.search = "?r=" + id;', 'location.pathname = "/x";', 'location.host = h;', 'location.hostname = h;',
+           'location.protocol = "http:";', 'location.port = "80";', 'location.hash += id;']
+    assert [_navigation_problems(line) for line in good] == [[]] * len(good)
+    assert all(_navigation_problems(line) for line in bad), [line for line in bad if not _navigation_problems(line)]
 
 
 @pytest.mark.parametrize("rel", APP_JS)
@@ -438,8 +812,72 @@ def test_the_apps_scripts_fit_the_budget():
         if rel not in graph:
             graph.append(rel)
             todo += _imports(rel) if rel in APP_JS else []
-    assert set(SHELL) - {"index.html", "app.css"} <= set(graph)
+    assert set(SHELL) - {"index.html", "app.css", "lab.css"} <= set(graph)
     assert sum(len(gzip.compress(STATIC.joinpath(rel).read_bytes(), 9)) for rel in graph) <= BUDGET
+
+
+def _studio_js_gzip(root: Path) -> int:
+    """Section 30.3's 6.6: every `.js` under static/studio/ but vendor/, gzip -9, summed per file as the app's budget is."""
+    studio = [rel for rel in _files(root)
+              if rel.startswith("studio/") and not rel.startswith("studio/vendor/") and rel.endswith(".js")]
+    return sum(len(gzip.compress(root.joinpath(rel).read_bytes(), 9)) for rel in studio)
+
+
+def test_the_studio_scripts_fit_their_budget():
+    assert _studio_js_gzip(STATIC) <= STUDIO_BUDGET
+
+
+def test_the_studio_budget_counts_its_scripts_and_not_its_vendor(tmp_path):
+    noise = "".join(hashlib.sha256(str(i).encode()).hexdigest() for i in range(4000))      # hex: about half survives gzip
+    vendored = _tree(tmp_path / "vendor", {"studio/vendor/three@0.186.1/three.min.js": noise, "studio/ui/a.js": "export {};\n"})
+    assert _studio_js_gzip(vendored) <= STUDIO_BUDGET
+    assert _studio_js_gzip(_tree(tmp_path / "own", {"studio/scene/big.js": noise})) > STUDIO_BUDGET
+
+
+def _wasm_named(root: Path) -> list[str]:
+    """Section 30.2: the files that name `WebAssembly` other than `studio/engine/engine.js` calling
+    `WebAssembly.instantiate(<bytes>, {})` (its comments may name it; no other file's may)."""
+    out = []
+    for rel in _text_files(root):
+        data = root.joinpath(rel).read_bytes()
+        if rel != ENGINE_JS:
+            out += [rel] if b"WebAssembly" in data else []
+            continue
+        code = re.sub(r"/\*.*?\*/|(?<!:)//[^\n]*", "", data.decode("utf-8"), flags=re.S)
+        calls = re.findall(r"\bWebAssembly\.instantiate\(\s*[A-Za-z_$][\w$]*\s*,\s*\{\s*\}\s*\)", code)
+        out += [rel] if code.count("WebAssembly") != len(calls) else []
+    return out
+
+
+def test_only_the_engine_names_webassembly():
+    assert _wasm_named(STATIC) == []
+
+
+def test_the_webassembly_rule_refuses_every_other_use(tmp_path):
+    call = "export async function load(bytes) { return WebAssembly.instantiate(bytes, {}); }\n"
+    good = {ENGINE_JS: "// the one file that names WebAssembly (section 30.2)\n" + call}
+    assert _wasm_named(_tree(tmp_path / "good", good)) == []
+    broken = [{ENGINE_JS: call + "const ok = typeof WebAssembly;\n"}, {ENGINE_JS: call.replace("{})", "imports)")},
+              {ENGINE_JS: call.replace("instantiate(bytes", "instantiateStreaming(fetch(url)")},
+              {ENGINE_JS: call.replace("instantiate", "compile").replace(", {}", "")},
+              {"studio/scene/scene.js": call}, {"studio/ui/session.js": "// no WebAssembly here\n"},
+              {"studio/engine/abi.js": call}]
+    for i, files in enumerate(broken):
+        assert _wasm_named(_tree(tmp_path / str(i), files)) == list(files), files
+
+
+def test_no_static_file_and_not_the_csp_holds_an_unsafe_source():
+    """Section 30.2: with its quotes, so `'wasm-unsafe-eval'` (in S3's CSP line, and in a comment) is not one."""
+    assert [rel for rel in SCANNED if UNSAFE.search(STATIC.joinpath(rel).read_bytes())] == []
+    assert UNSAFE.search(server.CSP.encode()) is None
+
+
+def test_the_unsafe_scan_sees_the_quoted_tokens_only(tmp_path):
+    root = _tree(tmp_path, {"a.js": "// 'wasm-unsafe-eval' lets the engine's module compile; unsafe-eval is never sent\n",
+                            "b.js": "const csp = \"script-src 'self' 'unsafe-eval'\";\n", "c.css": "/* 'unsafe-inline' */\n",
+                            **_engine_files(_module(b"'unsafe-inline'"))})
+    assert [rel for rel in _scanned(root) if UNSAFE.search(root.joinpath(rel).read_bytes())] == [
+        "b.js", "c.css", next(rel for rel in _engine_files(_module(b"'unsafe-inline'")) if rel.endswith(".wasm"))]
 
 
 @pytest.mark.parametrize("rel", APP_JS)
@@ -523,12 +961,198 @@ def test_the_stream_sends_the_bearer_only_to_the_consoles_own_api(tmp_path):
     assert sent == [] and refused == ["TypeError"] * (2 * len(hostile))
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH: the client's own guard is not run here")
+def test_the_studio_stream_sends_the_bearer_only_to_the_consoles_own_api_and_resumes_only_from_a_cursor(tmp_path):
+    """Section 30.3's 6.2: the studio mode keeps section 5.4's guard (a stream or poll path that is not `/api/...` is
+    refused before anything is fetched), polls only its own route (no pollUrl is a TypeError, never /api/home), and takes a
+    `lastId` that is null or an opaque cursor `^[0-9a-f]{8}\\.[0-9]+$` only. A good call opens, and is closed before it
+    fetches."""
+    studio = "/api/studio/stream?run=run_1"
+    hostile = ("https://evil.example/api/studio", "//evil.example/api/studio", "/static/x", "api/studio")
+    calls = [[h, "/api/studio", None] for h in hostile] + [[studio, h, None] for h in hostile] + [[studio, None, None]]
+    bad_ids = [12, "12", "0A1B2C3D.1", "0a1b2c3d", "0a1b2c3d.", "0a1b2c3d.1 ", "0a1b2c3d.-1", "0a1b2c3d.1\n", "0a1b2c3.1"]
+    calls += [[studio, "/api/studio?run=run_1", bad] for bad in bad_ids]
+    good = [[studio, "/api/studio?run=run_1", "0a1b2c3d.0"], [studio, "/api/studio?run=run_1", None]]
+    probe = tmp_path / "studio_probe.mjs"
+    probe.write_text(BEARER_PROBE.split("const { api }")[0] + "await auth.signIn();\n"
+                     'const { openStream } = await import(S + "stream.js");\n'
+                     f"for (const [url, pollUrl, lastId] of {json.dumps(calls + good)}) {{\n"
+                     "  try {\n"
+                     "    openStream({ url, pollUrl, lastId, onEvent() {}, onState() {}, studio: true }).close();\n"
+                     "    refused.push('opened');\n"
+                     "  } catch (e) { refused.push(e.name); }\n}\n"
+                     "await new Promise((done) => setTimeout(done, 50));\n"
+                     "process.stdout.write(JSON.stringify([sent.slice(1), refused]));\n", encoding="utf-8", newline="\n")
+    done = subprocess.run(["node", str(probe), STATIC.as_uri() + "/"], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-400:]
+    sent, refused = json.loads(done.stdout)
+    assert sent == []                                                        # nothing at all after the sign-in
+    assert refused == ["TypeError"] * len(calls) + ["opened"] * len(good)
+
+
+# The studio mode's behaviour by node over fakes (section 30.5's S1 acceptance): a scripted fetch answers each request in
+# turn, from argv[3]'s plan of [status, body, content type]; every wait runs at once, the 15 s and 30 s watchdogs never.
+STUDIO_PROBE = """\
+const S = process.argv[2];
+const PLAN = JSON.parse(process.argv[3]);
+const later = globalThis.setTimeout;
+globalThis.setTimeout = (run, ms, ...rest) => {
+  const timer = later(run, ms >= 15000 ? 2 ** 31 - 1 : 0, ...rest);
+  if (ms >= 15000) timer.unref();
+  return timer;
+};
+globalThis.window = {};
+globalThis.sessionStorage = { getItem: () => "x", setItem() {} };
+globalThis.location = { hash: "", hostname: "127.0.0.1", search: "", href: "http://127.0.0.1/" };
+const sent = [], events = [], states = [], expired = [];
+let finish;
+const finished = new Promise((done) => { finish = done; });
+globalThis.fetch = async (url, init) => {
+  const u = new URL(String(url), location.href);
+  if (u.pathname === "/api/session") {
+    return new Response(JSON.stringify({ token: "T", expires_at: "x" }), { headers: { "Content-Type": "application/json" } });
+  }
+  sent.push([u.pathname, Object.fromEntries(u.searchParams), init.headers["Last-Event-ID"] ?? null, init.headers.Authorization]);
+  const next = PLAN.shift();
+  if (!next) { finish(); return new Promise(() => {}); }
+  return new Response(next[1], { status: next[0], headers: { "Content-Type": next[2] } });
+};
+const auth = await import(S + "auth.js");
+auth.onExpired((message) => { expired.push(message); });
+await auth.signIn();
+const { openStream } = await import(S + "stream.js");
+const view = openStream({ url: "/api/studio/stream?run=r", pollUrl: "/api/studio?run=r", lastId: "0a1b2c3d.10", studio: true,
+  onEvent: (kind, data, id) => { events.push([kind, id]); },
+  onState: (state, reason) => { states.push([state, reason]); if (state === "expired") finish(); } });
+await Promise.race([finished, new Promise((done) => later(done, 5000))]);
+await new Promise((done) => later(done, 50));
+view.close();
+process.stdout.write(JSON.stringify({ sent, events, states, expired }));
+process.exit(0);
+"""
+
+
+# Five studio sessions in a row (mounted, released, disposed at once: the 120 s timer runs at 0), on a copy of the static
+# files whose auth.js also exports its listener count. Each [listeners, a new session came, the disposed one's leftovers].
+LEAK_PROBE = """\
+const S = process.argv[2];
+const later = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...rest) => later(fn, ms >= 100000 ? 0 : ms, ...rest);
+globalThis.window = {};
+globalThis.location = { href: "http://127.0.0.1/", hostname: "127.0.0.1", hash: "", search: "" };
+globalThis.sessionStorage = { getItem: () => "", setItem() {} };
+globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
+globalThis.fetch = () => new Promise(() => {});
+const auth = await import(S + "auth.js");
+const { studioSession } = await import(S + "studio/ui/session.js");
+const tick = () => new Promise((done) => later(done, 20));
+const out = [];
+for (let i = 0; i < 5; i++) {
+  const session = studioSession();
+  session.open({ run_id: null, project: null }).catch(() => {});
+  const release = session.mountStage({}, { stop: { kind: "building" } });
+  await tick();
+  release();
+  await tick();
+  out.push([auth.__count(), studioSession() !== session, [session.snapshot, session.home, session.activity.length]]);
+}
+process.stdout.write(JSON.stringify(out));
+process.exit(0);
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH: the studio session is not run over fakes here")
+def test_a_disposed_studio_session_leaves_no_listener_behind(tmp_path):
+    """AR4: auth.js keeps every onExpired listener and cannot drop one, so session.js registers one for the page's life
+    (it ends the latest session), not one per session; a disposed session keeps no snapshot, Home view or activity."""
+    copy = tmp_path / "static"
+    shutil.copytree(STATIC, copy, ignore=shutil.ignore_patterns("vendor", "scene", "engine"))
+    with copy.joinpath("auth.js").open("a", encoding="utf-8", newline="\n") as out:
+        out.write("export const __count = () => listeners.length;\n")
+    probe = tmp_path / "leak_probe.mjs"
+    probe.write_text(LEAK_PROBE, encoding="utf-8", newline="\n")
+    done = subprocess.run(["node", str(probe), copy.as_uri() + "/"], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-400:]
+    cycles = json.loads(done.stdout)
+    assert [count for count, _, _ in cycles] == [1] * 5 and all(renewed for _, renewed, _ in cycles)
+    assert all(left == [None, None, 0] for _, _, left in cycles)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH: the studio mode is not run over fakes here")
+def test_the_studio_mode_by_node_over_fakes(tmp_path):
+    """Section 30.3's 6.2 by node: a frame whose id is no cursor fails the stream and is never sent back; three failures
+    poll with after=<cursor> and poll=failures (no limit); a StudioPoll gives its snapshot, then its deltas; a poll holding
+    a delta whose cursor is no cursor gives nothing; a 401 gives the state expired and exactly one expired(<message>)."""
+    def sse(kind: str, cursor: str) -> str:
+        return f"id: {cursor}\nevent: {kind}\ndata: {json.dumps({'kind': kind, 'cursor': cursor})}\n\n"
+
+    def poll(cursor: str, snapshot: bool, deltas: list[str]) -> list:
+        body = {"cursor": cursor, "snapshot": {"cursor": cursor} if snapshot else None,
+                "deltas": [{"kind": "banner", "cursor": one} for one in deltas]}
+        return [200, json.dumps(body), "application/json"]
+
+    refused = [503, json.dumps({"error": {"code": "unavailable", "message": "down"}}), "application/json"]
+    plan = [[200, sse("presence", "0a1b2c3d.11") + sse("presence", "../0a1b2c3d.12") + sse("presence", "0a1b2c3d.13"),
+             "text/event-stream"], refused, refused,
+            poll("ffff0000.20", True, ["ffff0000.18", "ffff0000.19"]),
+            poll("ffff0000.30", False, ["ffff0000.21", "ffff0000."]),
+            [401, json.dumps({"error": {"code": "expired", "message": "The session has ended."}}), "application/json"]]
+    probe = tmp_path / "studio_mode.mjs"
+    probe.write_text(STUDIO_PROBE, encoding="utf-8", newline="\n")
+    done = subprocess.run(["node", str(probe), STATIC.as_uri() + "/", json.dumps(plan)], capture_output=True, text=True,
+                          timeout=60)
+    assert done.returncode == 0, done.stderr[-600:]
+    out = json.loads(done.stdout)
+    stream, polled = ["/api/studio/stream", {"run": "r"}], ["/api/studio", {"run": "r", "poll": "failures"}]
+    assert out["sent"] == [[*stream, "0a1b2c3d.10", "Bearer T"], [*stream, "0a1b2c3d.11", "Bearer T"],
+                           [*stream, "0a1b2c3d.11", "Bearer T"],
+                           *([polled[0], {**polled[1], "after": after}, None, "Bearer T"]
+                             for after in ("0a1b2c3d.11", "ffff0000.20", "ffff0000.20"))]
+    assert out["events"] == [["presence", "0a1b2c3d.11"], ["snapshot", "ffff0000.20"], ["banner", "ffff0000.18"],
+                             ["banner", "ffff0000.19"]]
+    assert out["states"] == [["live", None], ["reconnecting", None], ["polling", "failures"], ["expired", None]]
+    assert out["expired"] == ["The session has ended."]
+
+
+# routeHref (views/common.js) feeds app.js's own router, its table, parse() and match() taken from its text: each value
+# reaches the run view as one parameter, decoded unchanged (section 30.6; app.js:179-189).
+ROUTE_PROBE = """\
+const { routeHref } = await import(process.argv[2] + "views/common.js");
+globalThis.location = { hash: "" };
+ROUTER
+const out = VALUES.map((x) => {
+  location.hash = routeHref(["run", x]);
+  const { path, search } = parse();
+  return [location.hash, search, match(path)];
+});
+out.push(routeHref(["run", "r 1"], { tab: "studio" }), routeHref(["runs"]), routeHref([]));
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH: routeHref is not run against the router here")
+def test_route_href_reaches_the_run_view_as_one_parameter_decoded_unchanged(tmp_path):
+    code = _code("app.js")
+    router = [re.search(pattern, code, re.S | re.M).group(0) for pattern in
+              (r"^const ROUTES = \[\n.*?\n\];$", r"^function parse\(\) \{\n.*?\n\}$", r"^function match\(path\) \{\n.*?\n\}$")]
+    hrefs = {"../x": "#/run/..%2Fx", "a/b": "#/run/a%2Fb", "#": "#/run/%23", "?x=1": "#/run/%3Fx%3D1", "%2F": "#/run/%252F"}
+    probe = tmp_path / "route_probe.mjs"
+    probe.write_text(ROUTE_PROBE.replace("ROUTER", "\n".join(router)).replace("VALUES", json.dumps(list(hrefs))),
+                     encoding="utf-8", newline="\n")
+    done = subprocess.run(["node", str(probe), STATIC.as_uri() + "/"], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-600:]
+    *runs, with_query, runs_list, home = json.loads(done.stdout)
+    assert runs == [[href, "", {"name": "run", "nav": "runs", "params": {"id": x}}] for x, href in hrefs.items()]
+    assert (with_query, runs_list, home) == ("#/run/r%201?tab=studio", "#/runs", "#/")
+
+
 def test_the_modules_export_section_6_2s_names():
     exports = {rel: set(re.findall(r"^export (?:async )?(?:function|class|const) (\w+)", _text(rel), re.M)) for rel in APP_JS}
     assert exports["auth.js"] == {"signIn", "token", "onExpired", "expired"}
     assert exports["api.js"] >= {"ApiError", "api", "newKey"}
     assert exports["views/common.js"] >= {"problemPanel", "skeleton", "setMainButton", "clearMainButton", "toast", "fmtUsd",
-                                          "fmtDuration", "fmtTime", HTML_SINK[1]}
+                                          "fmtDuration", "fmtTime", HTML_SINK[1], "routeHref"}
     assert "{ body, key, signal, timeoutMs = 15000 } = {}" in _text("api.js")
 
 
