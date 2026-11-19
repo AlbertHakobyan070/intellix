@@ -14,3 +14,5 @@ src/ds_agents/render/fonts/** -text
 studio-engine/** -text
 scripts/studio/** -text
 contracts/golden/studio_engine_frames.v1.json -text
+# Test-only vendored libraries are kept as released (their README records each file's sha256): never convert them.
+tests/ui/vendor/** -text
