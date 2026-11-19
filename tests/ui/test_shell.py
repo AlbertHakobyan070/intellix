@@ -632,7 +632,7 @@ def test_the_local_expired_panel_says_to_run_dsa_console_open_again_over_the_401
     panel = page.locator('[data-panel="expired"]')
     panel.wait_for()
     assert panel.count() == 1
-    assert panel.locator("h4").text_content() == "Session" + EXPIRED_LOCAL
+    assert panel.locator("h1").text_content() == "Session" + EXPIRED_LOCAL
     assert panel.locator("p").all_text_contents() == [auth.CLOCK_AHEAD_MESSAGE]       # under it, the 401's message
     assert page.inner_text("#who") == "not signed in"
     assert len(shell.errors) == 1 and FAILED_LOAD in shell.errors[0] and "401" in shell.errors[0]
@@ -737,7 +737,7 @@ def test_off_the_local_page_the_expired_panel_says_to_reopen_from_the_menu_butto
     page.goto(f"{console.edge}/")
     panel = page.locator('[data-panel="expired"]')
     panel.wait_for()
-    assert panel.locator("h4").text_content() == "Session" + EXPIRED_EDGE
+    assert panel.locator("h1").text_content() == "Session" + EXPIRED_EDGE
     assert panel.locator("p").all_text_contents() == [auth.CLOCK_AHEAD_MESSAGE]
     shell.offline()
 

@@ -125,7 +125,7 @@ export async function mount(el, { params, query, signal }) {
   const railLevels = h("nav", "rail-levels");
   railLevels.setAttribute("aria-label", "Levels");
   const railWaiting = h("div", "rail-waiting");
-  rail.append(h("h3", "rail-head", "Levels"), railLevels, h("h3", "rail-head", "Waiting on you"), railWaiting);
+  rail.append(h("h2", "rail-head", "Levels"), railLevels, h("h2", "rail-head", "Waiting on you"), railWaiting);
 
   const stage = h("div", "lab-stage");
   const host = h("div", "lab-canvas");                           // the scene's: its canvas and labels go in here
@@ -189,7 +189,8 @@ export async function mount(el, { params, query, signal }) {
   tabbar.append(tablist, handle);
   sheet.append(tabbar, ...(stop.kind === "building" ? [] : [card]), panes.waiting, panes.activity, panes.runs);
   say.textContent = "";                                          // said already: not again as the region moves in
-  root.append(rail, stage, sheet, say);
+  const where = stop.kind === "floor" ? LEVEL[stop.id][1] : stop.kind === "agent" ? AGENT[stop.id][1] : null;
+  root.append(h("h1", "vh", where ? `Studio: ${where}` : "Studio"), rail, stage, sheet, say);   // the page's heading, for readers
 
   const ticks = {};
   const rows = {};
@@ -317,16 +318,19 @@ export async function mount(el, { params, query, signal }) {
   function paintLevels() {
     const counts = session.scene ? Object.fromEntries(session.scene.levels().map((one) => [one.level, one])) : null;
     once("levels", JSON.stringify(counts), () => {
-      for (const [id, name] of LEVELS) {
+      for (const [id, name, , tick] of LEVELS) {
         const c = counts?.[id];
         const badges = [];
         if (c?.waiting) badges.push(Object.assign(h("span", "badge wait", c.waiting), { title: "scene.levels(): waiting" }));
         if (c?.blocked) badges.push(Object.assign(h("span", "badge block", c.blocked), { title: "scene.levels(): blocked" }));
         ticks[id].replaceChildren(ticks[id].firstChild, ...badges);
-        ticks[id].setAttribute("aria-label", c ? `${name}: ${c.present} here, ${c.waiting} waiting, ${c.blocked} blocked` : name);
+        // WCAG 2.5.3: the name starts with the tick's visible text; the badges' counts are in it, so they are hidden from it
+        const label = `${tick} ${name}`;
+        ticks[id].setAttribute("aria-label", c ? `${label}: ${c.present} here, ${c.waiting} waiting, ${c.blocked} blocked` : label);
         rows[id].querySelector(".count").textContent = c ? String(c.present) : "";
         for (const old of rows[id].querySelectorAll(".badge")) old.remove();
         rows[id].append(...badges.map((b) => b.cloneNode(true)));
+        for (const b of badges) b.setAttribute("aria-hidden", "true");
       }
       if (stop.kind === "floor") here.textContent = counts?.[stop.id] ? `${counts[stop.id].present} here` : "";
     });
@@ -414,7 +418,7 @@ export async function mount(el, { params, query, signal }) {
           ` ${t.source ?? "?"} → ${t.target ?? "?"} · ${t.artifact_kinds.join(", ") || t.kind}`);
         list.append(row);
       }
-      panes.activity.replaceChildren(h("h3", "pane-head", "Since you opened"),
+      panes.activity.replaceChildren(h("h2", "pane-head", "Since you opened"),
         list.childElementCount ? list : h("p", "meta empty", "Nothing has moved since you opened"));
     });
   }
@@ -433,8 +437,8 @@ export async function mount(el, { params, query, signal }) {
         out.push(riser);
       }
       const list = (cards) => { const ul = h("ul", "runlist"); ul.append(...cards.map(runRow)); return ul; };
-      out.push(h("h3", "pane-head", "Active"), home.active.length ? list(home.active) : h("p", "meta empty", "No active runs"));
-      if (home.recent.length) out.push(h("h3", "pane-head", "Last 5 finished"), list(home.recent));
+      out.push(h("h2", "pane-head", "Active"), home.active.length ? list(home.active) : h("p", "meta empty", "No active runs"));
+      if (home.recent.length) out.push(h("h2", "pane-head", "Last 5 finished"), list(home.recent));
       if (home.health.length) {
         const ul = h("ul", "health");
         for (const one of home.health) {
@@ -444,7 +448,7 @@ export async function mount(el, { params, query, signal }) {
           row.append(st, " ", h("span", "meta", [one.state, one.detail].filter(Boolean).join(" · ")));
           ul.append(row);
         }
-        out.push(h("h3", "pane-head", "Health"), ul);
+        out.push(h("h2", "pane-head", "Health"), ul);
       }
       panes.runs.replaceChildren(...out);
     });

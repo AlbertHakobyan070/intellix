@@ -127,7 +127,7 @@ export async function mount(el, { query, signal }) {
 
   const page = h("div", "runs-page");
   const head = h("div", "page-head");
-  head.append(h("h2", "", "Runs"));
+  head.append(h("h1", "", "Runs"));
   const empty = Object.keys(chosen).length ? "No runs match these filters" : "No runs yet";
   page.append(head, form, first.runs.length ? list : h("p", "meta empty", empty), note, older);
   el.replaceChildren(page);

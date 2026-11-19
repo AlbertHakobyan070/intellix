@@ -158,11 +158,11 @@ function normaliseLocation() {
 onExpired((message) => {
   stopped = true;
   leave();
-  const box = h("aside", "callout problem");
+  const box = h("div", "callout problem");                     // as views/common.js's problem panel; it is the page
   box.dataset.kind = "trap";
   box.dataset.panel = "expired";
   box.setAttribute("role", "alert");
-  const head = h("h4", "", "Session");
+  const head = h("h1", "", "Session");
   head.append(h("i", "", LOCAL ? "Session expired - run `dsa console open` again" : "Session expired - reopen from the menu button"));
   box.append(head, h("p", "", message || ""));
   view.replaceChildren(box);

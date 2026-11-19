@@ -35,6 +35,16 @@ For a test's own waits: the real CSP has no `unsafe-eval`, so `page.wait_for_fun
 never a bare expression, which Playwright would evaluate as text. `inner_text()` gives the text as the kit's CSS shows it
 (upper-case kickers); `text_content()` gives it as the shell wrote it.
 
+axe-core 4.14.0 (tests/ui/vendor, the owner's go of 2026-11-19), under the console's own CSP: `load_axe(page, origin)`
+answers a same-origin URL the console does not serve (`AXE_URL`) with the vendored file through `page.route`, and loads it
+as a `<script src>` (script-src 'self'); nothing is inlined. `axe(page, rules=None)` runs it over the document with
+`AXE_TAGS` (or only `rules`) once CSS transitions have ended, with `preload: false`: axe's cssom preload parses each sheet
+in an inline `<style>`, which style-src 'self' refuses (a violation per sheet). Only css-orientation-lock reads that
+preload, and in 4.14 it is tagged "experimental", so `AXE_TAGS` never selects it; run by its id, it would be "incomplete".
+Its answer: the rule ids that passed, and each violation's and each incomplete rule's nodes (`target`, `scene` when the
+node is S3's markup under `[data-studio]`, the start of its `html`, and for color-contrast `fg`, `bg` and `ratio`: `fg`
+named by the first of `TOKENS` the theme defines with that value, `bg` by the first of `SURFACES`, then `TOKENS`).
+
 Section 14.1 names two stubs served through `page.route` (M7-3's and M7-5a's); `views` is a third, of this package's own.
 """
 from __future__ import annotations
@@ -45,6 +55,7 @@ import re
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -124,6 +135,55 @@ _STUB = """\
   };
 })();
 """
+
+
+AXE_FILE = Path(__file__).resolve().parent / "vendor" / "axe-core@4.14.0" / "axe.min.js"
+AXE_URL = "/__tests__/axe-core@4.14.0/axe.min.js"          # answered by page.route alone: the console serves no such path
+AXE_TAGS = ("wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice")
+# the tokens a text colour is named by, first match first (lab.css and the kit's theme blocks)
+TOKENS = ("ink", "ink-dim", "ink-faint", "accent", "on-fill", "why", "trap", "mech", "cost", "status-good", "status-warning",
+          "status-serious", "status-critical")
+SURFACES = ("ground", "panel", "panel-2", "accent")     # the theme's surfaces, which name a background before TOKENS do
+_AXE = """async ([tags, rules, tokens, surfaces]) => {
+  await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => null)));
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const run = await axe.run(document, { runOnly: rules ? { type: "rule", values: rules } : { type: "tag", values: tags },
+                                        resultTypes: ["violations", "incomplete"], elementRef: true, preload: false });
+  const hex = (c) => "#" + c.match(/[\\d.]+/g).slice(0, 3).map((v) => Math.round(Number(v)).toString(16).padStart(2, "0"))
+    .join("");
+  const probe = document.createElement("i");
+  document.body.append(probe);
+  const root = getComputedStyle(document.documentElement);
+  const naming = (names) => {
+    const named = {};
+    for (const name of names.filter((one) => root.getPropertyValue(`--${one}`).trim())) {    // the theme's own, only
+      probe.style.setProperty("color", `var(--${name})`);
+      named[hex(getComputedStyle(probe).color)] ??= name;
+    }
+    return named;
+  };
+  const fg = naming(tokens), bg = naming([...surfaces, ...tokens]);
+  probe.remove();
+  const node = (n) => {
+    const c = [...n.any, ...n.all, ...n.none].find((one) => one.id === "color-contrast")?.data;
+    return { target: n.target.join(" "), scene: n.element?.closest("[data-studio]") != null, html: n.html.slice(0, 160),
+             ...(c ? { fg: fg[c.fgColor] ?? c.fgColor, bg: bg[c.bgColor] ?? c.bgColor, ratio: c.contrastRatio } : {}) };
+  };
+  const nodes = (v) => ({ id: v.id, nodes: v.nodes.map(node) });
+  return { passes: run.passes.map((v) => v.id), violations: run.violations.map(nodes), incomplete: run.incomplete.map(nodes) };
+}"""
+
+
+def load_axe(page: Page, origin: str) -> None:
+    url = origin + AXE_URL
+    page.route(url, lambda route: route.fulfill(status=200, content_type="text/javascript; charset=utf-8",
+                                                body=AXE_FILE.read_bytes()))
+    page.add_script_tag(url=url)
+    assert page.evaluate("() => window.axe?.version") == "4.14.0"
+
+
+def axe(page: Page, rules: tuple[str, ...] | None = None) -> dict[str, Any]:
+    return page.evaluate(_AXE, [list(AXE_TAGS), list(rules) if rules else None, list(TOKENS), list(SURFACES)])
 
 
 @dataclass
