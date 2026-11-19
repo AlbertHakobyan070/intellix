@@ -129,6 +129,25 @@ Priorities: **P0** must ship in v1 (M0–M8), **P1** v1.x (M9–M10), **P2** lat
 | FR-58 | **Hooks**: owner automations (schedule, inbox file, run event, threshold → a recipe), always through the normal gates, data policy and budgets | P2 |
 | FR-59 | Visual walkthrough per recipe (studio replay clip, plan diagram, sample outputs) | P3 |
 
+### 5.6a Console and Studio (added 2026-11-19)
+
+The owner, 2026-11-18: "I thought there would be agents or the 3D live building with live stuff, and I also thought
+that the ui layout and design would be more special to the project and not a copy of Argus telegram mini-app design."
+The design is [`CONSOLE_DESIGN.md`](CONSOLE_DESIGN.md); the decision is
+[ADR-0017](adr/0017-studio-first-console-and-rust-studio-engine.md); the contract is
+[`contracts/M7.md` §30](contracts/M7.md). These rows supersede FR-53's "ARGUS's look" and FR-55's Home strip (Home is
+the studio; `/team` stays), and raise the Studio of FR-54 to P0.
+
+| ID | Requirement | P |
+|---|---|---|
+| FR-80 | **Studio first:** the console opens on a live 3D building of the lab with all seven agents and all nine stations visible at once, each agent placed and posed by its presence state | P0 |
+| FR-81 | **Its own identity:** DS Agents' section-drawing look (poche, elevation marks, dimension strings, callouts), two lab themes as defaults (`lab-night`, `lab-day`), the Plex faces, a lab cast with role props; nothing of the ARGUS console's look; the kit's and the Noetrix themes stay selectable | P0 |
+| FR-82 | **Camera stops as routes:** building, floor and agent, with Telegram's BackButton walking back through them; a phone layout (scene, KPI strip, sheet, a floor rail under the thumb) and a wide layout (rails beside the scene) | P0 |
+| FR-83 | **Panels with traced numbers:** waiting on you (deep links to the gate screen; nothing is approved from the scene), the session's activity, runs, the day's spend and the agent counts, each from a served field (`CONSOLE_DESIGN.md` §6); a figure with no served source is not shown | P0 |
+| FR-84 | **Rust and three.js:** a zero-dependency Rust engine compiled to WebAssembly computes the scene's motion as a pure function of presence and time, so replay is exact; three.js renders; the only CSP change is `'wasm-unsafe-eval'` | P0 |
+| FR-85 | **Never blank, never silent:** a text List view, an `aria-live` region for waiting, blocked and delivered, reduced motion honoured, and a 2D section with a named banner when WebGL2 or WebAssembly is unavailable | P0 |
+| FR-86 | **Fast on a phone:** the DOM shell and 2D section within 1.5 s and the 3D scene within 2.5 s through the tunnel; no frame drawn while nothing moves; the budgets of `CONSOLE_DESIGN.md` §12 | P1 |
+
 ### 5.7 Operability
 | ID | Requirement | P |
 |---|---|---|
