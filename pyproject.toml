@@ -83,8 +83,9 @@ markers = [
     "kernel: runs a real ipykernel session (needs the `kernel` extra); opt in with -m kernel (docs/contracts/M4a.md §10)",
     "posix: real POSIX syscalls (O_NOFOLLOW, dir_fd, fwalk, prctl); opt in with -m posix, fails off Linux (M4a §10, L-73)",
     "ui: a real browser through Playwright (needs the `ui` extra and chromium); opt in with -m ui (docs/contracts/M7.md §14)",
+    "e2e: the whole console chain (the real app over a pg clone, the real static files and scene in a browser); opt in with -m e2e (tests/e2e; M7 section 30.12)",
 ]
-addopts = "-m 'not live and not kernel and not posix and not ui'"
+addopts = "-m 'not live and not kernel and not posix and not ui and not e2e'"
 
 [tool.ruff]
 line-length = 130
