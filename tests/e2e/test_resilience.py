@@ -64,8 +64,7 @@ def test_a_refused_webgl2_shows_the_2d_section_with_every_agents_label(stack: St
 
 
 @pytest.mark.parametrize("size", [
-    pytest.param("phone", marks=pytest.mark.xfail(strict=True, reason="E2E-7: in the 2D tier on the phone an agent's name label "
-                                                  "runs past the stage's right edge (x 279 + 115 px of a 390 px stage)")),
+    "phone",
     "desktop"])
 def test_the_2d_sections_labels_stay_inside_the_stage(stack: Stack, tab_factory, size: str) -> None:
     stack.seed("two_concurrent_runs")

@@ -305,6 +305,7 @@ section.sec[hidden] + section.sec{border-top:0}
 .stage-state{position:absolute;z-index:4;left:12px;right:64px;top:30%}
 .stage-state:empty{display:none}
 .stage-state .problem{margin:0}
+.lab:not([data-mode="section"]) .stage-state:has([data-panel=problem]){z-index:6}   /* a refused read stays above the List and the Roster */
 .named-state{margin:0;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--mech);
   color:var(--ink);font:500 13px/1.45 var(--body)}
 .lab-mode{position:absolute;z-index:5;inset:0;overflow:auto;padding:12px;background:var(--ground)}
@@ -314,6 +315,7 @@ section.sec[hidden] + section.sec{border-top:0}
 .lab-panel[data-detent="full"]{--sheet-h:calc(var(--viewport-h,100dvh) - var(--bar-h) - var(--kpi-h) - env(safe-area-inset-top))}
 .tabbar{position:sticky;top:0;z-index:1;display:flex;align-items:stretch;height:44px;background:var(--panel);
   box-shadow:inset 0 -1px 0 var(--line-soft)}                 /* a rule that takes none of the tabs' 44 px */
+.tabbar [role="tablist"]{display:flex;flex:1 1 auto;min-width:0}
 .tabbar [role="tab"]{flex:1 1 0;min-width:0;border:0;border-bottom:2px solid transparent;background:none;color:var(--ink-dim);
   font:600 11.5px/1 var(--disp);letter-spacing:var(--track-kicker);text-transform:uppercase;cursor:pointer}
 .tabbar [role="tab"][aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}

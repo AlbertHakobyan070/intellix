@@ -286,7 +286,7 @@ SEEN = """() => ({
     count: e.querySelector('.count').textContent,
     wait: Number(e.querySelector('.badge.wait')?.textContent ?? 0),
     block: Number(e.querySelector('.badge.block')?.textContent ?? 0)}])),
-  labels: Object.fromEntries([...document.querySelectorAll('[data-agent]')]
+  labels: Object.fromEntries([...document.querySelectorAll('[data-studio] button[data-agent]')]
     .map((e) => [e.dataset.agent, e.getAttribute('aria-label')])),
 })"""
 

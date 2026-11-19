@@ -153,8 +153,6 @@ def test_a_run_of_the_studio_tab_and_the_scene_handed_back(stack: Stack, tab: Ta
     quiet(tab)
 
 
-@pytest.mark.xfail(strict=True, reason="E2E-1: a run's Studio tab never reads GET /api/runs/{run}/studio/timeline: "
-                                       "views/run.js imports studio/ui/replay.js, which is not in the package (S4)")
 def test_the_studio_tab_of_an_ended_run_replays_its_timeline(stack: Stack, tab: Tab) -> None:
     stack.seed("two_concurrent_runs")
     stack.sql("UPDATE core.runs SET status = 'completed' WHERE id = %s", (sc.RUN_A,))
@@ -163,8 +161,6 @@ def test_the_studio_tab_of_an_ended_run_replays_its_timeline(stack: Stack, tab: 
     wait_until(tab, lambda: any(url.endswith("/studio/timeline") for _, url in tab.requests), "the timeline's request", seconds=8)
 
 
-@pytest.mark.xfail(strict=True, reason="E2E-4: a floor or agent stop imports studio/ui/cards.js, which is not in the package: "
-                                       "a 404 and a console error at every stop, the sheet's card never painted")
 def test_a_floor_stop_requests_nothing_that_is_missing(stack: Stack, tab: Tab) -> None:
     stack.seed("two_concurrent_runs")
     tab.home(stack, "/studio/floor/bench")

@@ -154,13 +154,20 @@ export async function mount(el, { params, query, signal }) {
   }
   stage.append(host, top, zoomCtl, floorRail, quiet, state);
   const modeBox = h("div", "lab-mode");
-  if (mode !== "section") stage.append(modeBox);
+  if (mode !== "section") {                                      // the mode's box covers the stage: nothing under it is read or tabbed to
+    stage.append(modeBox);
+    for (const covered of [host, top, floorRail]) {              // inert, and hidden for readers that ignore it
+      covered.inert = true;
+      covered.setAttribute("aria-hidden", "true");
+    }
+  }
 
   const sheet = h("section", "lab-panel");
   sheet.setAttribute("aria-label", "Context");
   Object.assign(sheet.dataset, { detent: "peek", tab: "waiting" });
   const tabbar = h("div", "tabbar");
-  tabbar.setAttribute("role", "tablist");
+  const tablist = h("div");                                      // a tablist owns tabs only: the handle sits beside it
+  tablist.setAttribute("role", "tablist");
   const handle = h("button", "sheet-handle ib", "⌃");
   handle.type = "button";
   handle.setAttribute("aria-label", "Resize the sheet");
@@ -174,12 +181,12 @@ export async function mount(el, { params, query, signal }) {
     tabs[name].setAttribute("role", "tab");
     tabs[name].setAttribute("aria-selected", String(name === "waiting"));
     tabs[name].addEventListener("click", () => pick(name));
-    tabbar.append(tabs[name]);
+    tablist.append(tabs[name]);
     panes[name] = h("div", "tabpanel");
     panes[name].dataset.tab = name;
     panes[name].setAttribute("role", "tabpanel");
   }
-  tabbar.append(handle);
+  tabbar.append(tablist, handle);
   sheet.append(tabbar, ...(stop.kind === "building" ? [] : [card]), panes.waiting, panes.activity, panes.runs);
   say.textContent = "";                                          // said already: not again as the region moves in
   root.append(rail, stage, sheet, say);

@@ -698,13 +698,13 @@ BROKEN = """() => {
   hidden.setAttribute('aria-hidden', 'true');
   hidden.append(document.createElement('button'));
   hidden.firstChild.textContent = 'hidden';
-  box.append(faint, document.createElement('button'), list, hidden);
+  const tabs = document.createElement('div');
+  tabs.setAttribute('role', 'tablist');
+  tabs.append(document.createElement('button'));
+  tabs.firstChild.textContent = 'not a tab';
+  box.append(faint, document.createElement('button'), list, hidden, tabs);
   document.body.append(box);
 }"""
-# S1's gap, reported as a blocker: views/home.js appends the sheet's handle (a button) to its role=tablist (.tabbar), which
-# axe's aria-required-children refuses (a tablist owns tabs only). Pinned exactly: the test fails when S1's fix lands, and
-# this line goes with it.
-S1_TABLIST = 'aria-required-children: div.tabbar "Waiting 0ActivityRuns⌃"'
 
 
 @pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
@@ -732,7 +732,7 @@ def test_the_building_a_floor_an_agent_and_the_list_pass_the_axe_rules_checked_b
     view.go("/?view=list")
     view.until(lambda: page.locator(".lab-mode [data-list=agents]").count() == 1, "the List")
     found["list"] = page.evaluate(AXE)
-    assert {stop: out for stop, (out, _) in found.items()} == {stop: [S1_TABLIST] for stop in found}
+    assert {stop: out for stop, (out, _) in found.items()} == {stop: [] for stop in found}
     assert all(checked >= 20 for _, checked in found.values()), found       # the contrast rule saw the page's text
     page.evaluate(BROKEN)
     out, _ = page.evaluate(AXE)
@@ -840,7 +840,7 @@ def test_the_roster_is_eight_tiles_whose_figures_are_set_roster_rects_on_the_one
     assert view.get(f"{grid}.scrollWidth <= {grid}.clientWidth")
     assert page.evaluate(UNTITLED) == [] and page.evaluate(SMALL_TARGETS) == [] and page.evaluate(BADGE_INK) == []
     assert page.evaluate(BADGES, f"{agent_tiles} [data-f=state]") == badges([p["state"] for p in snap["agents"]])
-    assert page.evaluate(AXE)[0] == ([S1_TABLIST] if size[0] < 980 else [])
+    assert page.evaluate(AXE)[0] == []
     push(view, delta(30, "2026-11-18T09:00:12Z", presence=presence(snap, "critic", state="blocked")))
     view.until(lambda: page.evaluate(FIELDS, ".lab-mode .roster-tile[data-agent=critic]")[0]["state"] == "blocked", "the delta")
     kernels = {**next(s for s in snap["stations"] if s["station"] == "kernels"), "state": "down", "label": "Kernels 0/4"}

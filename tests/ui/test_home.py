@@ -11,8 +11,8 @@ is `SCENE`, served at `/static/studio/scene/scene.js`, recording every call of s
 (setTime too: Home only ever sends null) and answering `levels()` from `window.__levels`; a click on
 its canvas is its hit test, which calls onPick with `window.__hit` when set. One test answers it 404. The view modules
 `home`, `runs` and `run` are the real files; every other one is conftest's stand-in `VIEW`. S4's modules
-(`studio/ui/cards.js`, `roster.js`, `list.js`, `replay.js`) are not on this branch, so their 404 is the named state's
-test. Nothing leaves the console's origin.
+(`studio/ui/cards.js`, `roster.js`, `list.js`, `replay.js`) are the real files; the one test of the named state routes
+the three panels' modules to a 404. Nothing leaves the console's origin.
 
 Chromium logs "Failed to load resource" as a console error for every 4xx or 5xx answer: a test that provokes one names
 the URL it expects (`Lab.clean`); every other console error, uncaught error or CSP violation fails the test. A screenshot
@@ -1055,6 +1055,39 @@ def test_home_error_shows_each_failed_read_with_a_retry(lab):
     other.clean(HOME)
 
 
+@pytest.mark.parametrize("mode", ["list", "roster"])
+def test_a_refused_studio_read_is_a_retry_on_top_of_the_list_and_the_roster(lab, mode):
+    """A3: the List's and the Roster's box (.lab-mode) covers the stage, and the stage's problem panel for a refused studio
+    read must stay above it: its "Try again" is the top element at its centre, and the retry loads."""
+    api = Api(snapshot(), home())
+    api.studio = (503, "unavailable", "the studio is starting")
+    view = lab(api, f"/?view={mode}", size=WIDE)
+    again = view.page.locator(".stage-state [data-panel=problem]").get_by_role("button", name="Try again")
+    view.until(lambda: again.count() == 1, "the problem panel")
+    top = """(b) => { const r = b.getBoundingClientRect();
+      return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }"""
+    assert again.evaluate(top)
+    api.studio = None
+    again.click()
+    view.ready()
+    assert view.page.locator(".stage-state [data-panel=problem]").count() == 0
+    view.clean(STUDIO)
+
+
+@pytest.mark.parametrize("mode", ["list", "roster"])
+def test_each_degradation_strip_is_read_once_under_the_list_and_the_roster(lab, mode):
+    """AR2: the List and the Roster carry their own strips, so Home's covered ones (and the scene, the rail) are inert: each
+    name occurs once in the page's accessibility tree."""
+    api = Api(snapshot("noetrix_degraded", 1), home())
+    api.streams[STUDIO_STREAM] = deque([(503, "unavailable", "the studio stream is down")])
+    view = lab(api, f"/?view={mode}", size=WIDE, init=("window.__sceneDegraded = 'studio_webgl_unavailable';",))
+    view.until(lambda: view.page.locator(".lab-mode .strip").count() == 3, "the mode's three strips")
+    tree = view.page.locator("body").aria_snapshot()
+    for name in ("Live view paused", "Degraded: no_vault_evidence", "Degraded: studio_webgl_unavailable"):
+        assert tree.count(name) == 1, name
+    view.clean(STUDIO_STREAM)
+
+
 def test_home_expired_shows_one_expired_panel(lab):
     """Expired: a 401 on the studio's read calls expired() once (api.js); the shell's expired panel replaces Home."""
     api = Api()
@@ -1090,12 +1123,14 @@ def test_home_withheld_shows_the_title_where_a_note_is_withheld(lab):
 def test_the_floor_and_agent_stops_and_s4s_panels(lab):
     """The floor stop's header says "<present> here" from scene.levels(), whose waiting and blocked counts badge the rail;
     at the floor and agent stops S4's card (../studio/ui/cards.js), and with ?view=roster and ?view=list S4's Roster and
-    List, show "This panel is not available yet" when their module cannot be loaded (always, on this branch). An unknown
+    List, show "This panel is not available yet" when their module cannot be loaded (routed to a 404 here). An unknown
     level or agent is the not_found panel."""
     snap = snapshot()
-    view = lab(Api(snap, home()), "/studio/floor/bench", init=(levels_script(snap),))
+    view = lab(Api(snap, home()), "", init=(levels_script(snap),))
     view.ready()
     page = view.page
+    page.route(re.compile(r".*/static/studio/ui/(cards|roster|list)\.js$"), lambda r: r.fulfill(status=404, body=""))
+    view.go("/studio/floor/bench")
     view.stopped_at("floor", "bench")
     view.until(lambda: view.text(".stop-head .here") == "2 here", "2 here")
     assert page.get_attribute(".floor-rail a[data-level=bench]", "aria-current") == "page"

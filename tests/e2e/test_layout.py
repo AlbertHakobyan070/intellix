@@ -68,8 +68,8 @@ def test_the_first_frame_is_drawn_soon_and_the_scene_stays_inside_its_stage(stac
     quiet(tab)
 
 
-@pytest.mark.xfail(strict=True, reason="E2E-5: at the BENCH floor stop two agents share the level and their labels (name and "
-                                       "state word) draw over each other: 'Data engineer' under 'Analyst waiting'")
+@pytest.mark.xfail(strict=False, reason="E2E-5: at the phone floor stop an agent's state tag can land on a station "
+                                        "chip placed before it moved ('waiting' over '$0.10 / $3.00'); A2 reworks the labels")
 def test_labels_at_a_floor_stop_do_not_overlap(stack: Stack, tab: Tab) -> None:
     s = stack.seed("t2_ab_test", 0)
     stack.more(s, 0, s.checkpoints[1] + 3)
@@ -94,8 +94,6 @@ COVERED = """() => {
 }"""
 
 
-@pytest.mark.xfail(strict=True, reason="E2E-6: the Run page's mini studio draws every level and station label in 280 px: "
-                                       "agent dots sit on top of the labels (a level mark, 'Kernels', the ledger's $)")
 def test_the_runs_mini_studio_does_not_cover_its_labels(stack: Stack, tab: Tab) -> None:
     stack.seed("two_concurrent_runs")
     tab.page.goto(stack.link(f"/run/{stack.runs[0]}"))

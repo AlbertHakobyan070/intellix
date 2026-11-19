@@ -217,10 +217,13 @@ def test_run_steps_link_to_their_step_and_events_read_then_follow_the_run_stream
 @pytest.mark.parametrize("status", ["running", "completed"])
 def test_run_studio_tab_replays_only_an_ended_run_and_names_a_missing_panel(lab, status):
     """6.5: the studio tab mounts S4's ../studio/ui/replay.js once the run has ended; "This panel is not available yet"
-    when that import fails (always, on this branch)."""
+    when that import fails (routed to a 404 here)."""
     api = Api(snapshot(scope={"run_id": RUN, "project": None}))
     api.details[RUN] = detail(run=card(status=status, status_label=status))
-    view = lab(api, f"/run/{RUN}?tab=studio", size=WIDE)
+    view = lab(api, f"/run/{RUN}", size=WIDE)
+    shown(view, ".run-page")
+    view.page.route("**/static/studio/ui/replay.js", lambda r: r.fulfill(status=404, body=""))
+    view.go(f"/run/{RUN}?tab=studio")
     shown(view, ".run-body .named-state, .run-body .empty")
     if status == "running":
         assert view.text(".run-body") == "The replay opens when the run ends"
@@ -295,7 +298,7 @@ def test_a_deep_link_to_the_studio_tab_hands_the_scene_to_the_replay(lab, telegr
     view.go(f"/run/{RUN}?tab=overview")
     view.until(lambda: len(view.calls("setSnapshot")) == 1, "the reset to the live state")
     assert view.calls("applyDelta") == [] and view.calls("setTime") == [[None]]
-    view.clean("studio/ui/replay.js")
+    view.clean("/studio/timeline")                      # S4's real replay asks for the timeline; the refusal drives no scene
 
 
 def test_every_number_on_runs_and_run_names_its_served_field(lab):
