@@ -1,0 +1,5 @@
+# ADR-0017 Decision 3: honoured only when cargo runs inside this folder with RUSTFLAGS unset (scripts/studio/build_engine.py).
+# The 64 KiB stack keeps the module at a few memory pages; rustc's 1 MiB default gives 17. The module keeps the crate-relative
+# file name of its bounds-check panic locations: the remap writes it with "/" on Windows too, so every host builds the same bytes.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=65536", "--remap-path-prefix", 'src\=src/']

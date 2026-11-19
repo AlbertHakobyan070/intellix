@@ -9,3 +9,8 @@ tests/fixtures/stats/** -text
 src/ds_agents/api/static/** -text
 # The PDF fonts and their licence files are copied byte for byte from their releases (M5-5, the lead's ruling 7; L-135).
 src/ds_agents/render/fonts/** -text
+# The studio engine's crate and recipes are hashed byte for byte (MANIFEST.json's source_sha256; the three bundle's README
+# sums scripts/studio/three_entry.js), and so is the engine's frame golden: never convert them (M7 section 30.11, S3).
+studio-engine/** -text
+scripts/studio/** -text
+contracts/golden/studio_engine_frames.v1.json -text

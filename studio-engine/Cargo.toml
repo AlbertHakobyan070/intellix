@@ -1,0 +1,18 @@
+# The studio engine (ADR-0017 Decision 2; docs/contracts/M7.md section 30.4). Zero dependencies, dev-dependencies
+# included, and no build.rs: tests/studio/test_engine_wasm.py::test_engine_crate_has_no_dependencies holds both.
+# The committed module is built only by scripts/studio/build_engine.py (ADR-0017 Decision 3).
+[package]
+name = "studio-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true
