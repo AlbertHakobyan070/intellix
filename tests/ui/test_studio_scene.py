@@ -1001,6 +1001,7 @@ def test_callouts_keep_section_4_7s_order_count_and_cut(shell, console, views, l
                                 ".map((c) => c.textContent)")
     order = [note if shown == 6 else note[:59] + "…", "T-critic", "T-data_engineer", "T-researcher", "T-analyst", "T-intake"]
     assert texts == order[:shown], texts
+    assert _overlaps(shell.page.evaluate(LABELS)["boxes"]) == []                  # the callouts cover no other label
     _clean(shell)
 
 
@@ -1371,6 +1372,311 @@ def test_eng_step_and_a_24_kb_snapshots_ingest_are_within_their_budgets_in_the_p
     _clean(shell)
 
 
+# --- zoom (the lead's studio-zoom contract, M7.md section 30.4 extended: a view transform V(p) = s * p + o) ---------------
+
+# every label's visible box in stage px: a button's visible children (its 44 px target is not a label), else the element
+LABELS = """() => {
+  const s = window.__stage.getBoundingClientRect();
+  const out = [];
+  const add = (kind, id, el, parts) => {
+    const rs = parts.filter((c) => c.checkVisibility({ visibilityProperty: true })).map((c) => c.getBoundingClientRect())
+      .filter((r) => r.width > 0);
+    if (!el.checkVisibility() || !rs.length) return;
+    out.push({ kind, id, l: Math.min(...rs.map((r) => r.left)) - s.left, t: Math.min(...rs.map((r) => r.top)) - s.top,
+              r: Math.max(...rs.map((r) => r.right)) - s.left, b: Math.max(...rs.map((r) => r.bottom)) - s.top });
+  };
+  for (const b of window.__stage.querySelectorAll("button[data-level]")) add("level", b.dataset.level, b, [...b.children]);
+  for (const b of window.__stage.querySelectorAll("button[data-agent]")) add("agent", b.dataset.agent, b, [...b.children]);
+  for (const c of window.__stage.querySelectorAll("[data-callout]")) add("callout", c.textContent.slice(0, 12), c, [c]);
+  for (const c of window.__stage.querySelectorAll("[data-run]")) add("run", c.textContent, c, [c]);
+  for (const b of window.__stage.querySelectorAll("button[data-station]")) add("station", b.dataset.station, b, [...b.children]);
+  return { stage: [s.width, s.height], boxes: out };
+}"""
+DOT = ("(a) => { const r = window.__stage.querySelector(`button[data-agent='${a}'] [data-dot]`).getBoundingClientRect();"
+       " const s = window.__stage.getBoundingClientRect();"
+       " return [r.left + r.width / 2 - s.left, r.top + r.height / 2 - s.top]; }")
+ZOOM = "() => window.__studio.zoom()"
+
+
+def _overlaps(boxes: list[dict]) -> list[tuple]:
+    return [(a["kind"], a["id"], b["kind"], b["id"]) for i, a in enumerate(boxes) for b in boxes[i + 1:]
+            if min(a["r"], b["r"]) - max(a["l"], b["l"]) > 1 and min(a["b"], b["b"]) - max(a["t"], b["t"]) > 1]
+
+
+def test_zoom_clamps_pans_and_reports_through_zoom_and_info(shell, console, views, local_init_data):
+    """setZoom clamps the scale to [1, 4], keeps o inside [w (1 - s), 0] x [h (1 - s), 0], panBy moves it only above 1x;
+    a non-finite argument is a TypeError; zoom() and info().zoom agree."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate("""() => {
+      const z = window.__studio; const w = window.__stage.clientWidth; const h = window.__stage.clientHeight;
+      const out = { start: z.zoom() };
+      z.panBy(30, 30); out.pan1 = z.zoom();
+      z.setZoom(9, w / 2, h / 2); out.max = z.zoom();
+      z.setZoom(1, 0, 0); z.setZoom(2, 0, 0); out.corner = z.zoom();
+      z.panBy(-5000, -5000); out.far = z.zoom();
+      z.panBy(5000, 5000); out.back = z.zoom();
+      z.setZoom(0.2, 10, 10); out.min = z.zoom();
+      out.errors = [[NaN, 1, 1], [Infinity, 1, 1], [2, undefined, 1], ["2", 1, 1], [2, 1, null]].map((args) => {
+        try { z.setZoom(...args); return "none"; } catch (e) { return e.name; } });
+      try { z.panBy(NaN, 0); out.panError = "none"; } catch (e) { out.panError = e.name; }
+      z.setZoom(3, 40, 50); out.info = [z.info().zoom, z.zoom()]; out.size = [w, h];
+      return out;
+    }""")
+    w, h = seen["size"]
+    assert seen["start"] == {"scale": 1, "x": 0, "y": 0} and seen["pan1"] == seen["start"]
+    assert seen["max"]["scale"] == 4
+    assert (seen["max"]["x"], seen["max"]["y"]) == (pytest.approx(-1.5 * w), pytest.approx(-1.5 * h))
+    assert seen["corner"] == {"scale": 2, "x": 0, "y": 0}
+    assert (seen["far"]["x"], seen["far"]["y"]) == (pytest.approx(-w), pytest.approx(-h))
+    assert (seen["back"]["x"], seen["back"]["y"]) == (0, 0)
+    assert seen["min"] == {"scale": 1, "x": 0, "y": 0}
+    assert seen["errors"] == ["TypeError"] * 5 and seen["panError"] == "TypeError"
+    assert seen["info"][0] == seen["info"][1] and seen["info"][1]["scale"] == 3
+    _clean(shell)
+
+
+@pytest.mark.parametrize("refuse", [False, True])
+def test_the_point_under_the_focus_stays_under_it_for_every_agent(shell, console, views, local_init_data, refuse):
+    """Zoom about an agent's anchor leaves that anchor where it was (within 1 px), in 3D and in the 2D fallback."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], refuse_webgl=refuse, wait=READY_2D if refuse else READY_3D)
+    shell.page.wait_for_function("() => window.__studio.info().frames > 0")
+    _settle(shell)
+    for agent in AGENTS:
+        before = shell.page.evaluate(DOT, agent)
+        shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", before)
+        _settle(shell)
+        after = shell.page.evaluate(DOT, agent)
+        assert math.dist(before, after) <= 1, (agent, before, after)
+        shell.page.evaluate("() => window.__studio.setZoom(1, 0, 0)")
+        _settle(shell)
+    _clean(shell)
+
+
+def test_a_body_pixel_moves_as_v_says_and_set_stop_resets_the_zoom(shell, console, views, local_init_data):
+    """V(p) = s p + o on the 3D canvas too: the colour that sat at p unzoomed sits at V(p) zoomed (the orthographic
+    projection takes the NDC transform exactly); a stop change is a camera move and resets the lens."""
+    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    _wide(shell)
+    box = shell.page.evaluate(BOX)
+    dot = shell.page.evaluate(DOT, "intake")
+    body = [dot[0], dot[1] + 27]                                           # the standing body under the agent's dot
+    centre = dot                                                           # zoom about the dot: V(body) is 54 px below it
+    want = _pixel(shell, box[0] + body[0], box[1] + body[1])
+    moved = [dot[0], dot[1] + 54]
+    old = _pixel(shell, box[0] + moved[0], box[1] + moved[1])
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", centre)
+    shell.page.wait_for_timeout(300)
+    got = _pixel(shell, box[0] + moved[0], box[1] + moved[1])
+    assert sum(abs(a - b) for a, b in zip(want, got, strict=True)) <= 24, (want, got, old)
+    assert sum(abs(a - b) for a, b in zip(want, old, strict=True)) > 24, (want, old)      # it did move
+    shell.page.evaluate("() => window.__studio.setStop('floor', 'bench')")
+    assert shell.page.evaluate(ZOOM) == {"scale": 1, "x": 0, "y": 0}
+    _clean(shell)
+
+
+def test_anchors_outside_the_visible_stage_are_hidden_and_the_hit_test_follows_v(shell, console, views, local_init_data):
+    """At 1.6x about the stage's corner the agents beyond five eighths of it are hidden; a tap 25 px from a shown agent's dot
+    (outside its 44 px target, inside the 28 px reach) picks that agent through the transformed anchor."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    _wide(shell)
+    box = shell.page.evaluate(BOX)
+    shell.page.evaluate("() => window.__studio.setZoom(1.6, 0, 0)")
+    _settle(shell)
+    seen = shell.page.evaluate(TARGETS)
+    shown = [t["agent"] for t in seen if t["shown"]]
+    assert shown and len(shown) < 7, shown
+    assert all(t["inside"] for t in seen if t["shown"]), seen
+    agent = shown[0]
+    x, y = shell.page.evaluate(DOT, agent)
+    shell.page.evaluate("() => { window.__picks.length = 0; }")
+    shell.page.mouse.click(box[0] + x - 25, box[1] + y)
+    picks = shell.page.evaluate("() => window.__picks")
+    assert picks == [{"kind": "agent", "id": agent}], picks
+    _clean(shell)
+
+
+def test_the_right_inset_keeps_callouts_chips_and_labels_left_of_it(shell, console, views, local_init_data):
+    """setOcclusion(bottom, right): every label is placed left of the right inset and above the bottom one."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(390, 844), occlusion=120)
+    shell.page.evaluate("() => window.__studio.setOcclusion(120, 60)")
+    _settle(shell)
+    seen = shell.page.evaluate(LABELS)
+    width, height = seen["stage"]
+    kinds = {b["kind"] for b in seen["boxes"]}
+    assert {"level", "station", "run"} <= kinds, kinds
+    for b in seen["boxes"]:
+        assert b["r"] <= width - 60 + 0.5 and b["b"] <= height - 120 + 0.5 and b["l"] >= -0.5 and b["t"] >= -0.5, b
+    assert shell.page.evaluate("() => window.__studio.info().zoom.scale") == 1
+    _clean(shell)
+
+
+def test_the_2d_fallback_zooms_too(shell, console, views, local_init_data):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], refuse_webgl=True, wait=READY_2D)
+    shell.page.wait_for_function("() => window.__studio.info().frames > 0")
+    band = "() => window.__stage.querySelector('svg [data-band]').getBoundingClientRect().width"
+    before = shell.page.evaluate(band)
+    shell.page.evaluate("() => window.__studio.setZoom(2, 0, 0)")
+    assert shell.page.evaluate(band) == pytest.approx(2 * before, rel=0.01)
+    zoomed = shell.page.evaluate(band)
+    shell.page.evaluate("() => window.__studio.setStop('floor', 'bench')")                     # the engine's camera moves
+    assert shell.page.evaluate(ZOOM) == {"scale": 1, "x": 0, "y": 0}
+    assert shell.page.evaluate(band) < zoomed
+    _clean(shell)
+
+
+@pytest.mark.parametrize(("size", "stop"), [((390, 844), None), ((1280, 800), None), ((390, 844), ("floor", "bench")),
+                                           ((390, 844), ("agent", "analyst"))])
+def test_no_label_covers_another_nor_is_cut_and_the_run_strings_stay(shell, console, views, local_init_data, size, stop):
+    """Labels go in priority order (level marks, agents and callouts, run strings, station chips); a later one moves along its
+    row or is hidden, so no two visible boxes intersect by more than 1 px and none is cut by the stage. A hidden station
+    chip keeps its button and accessible name."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
+    if size[0] >= 980:
+        _wide(shell)
+    else:
+        shell.page.evaluate(PIN)
+        _settle(shell)
+    if stop:
+        _stop(shell, *stop)
+    seen = shell.page.evaluate(LABELS)
+    width, height = seen["stage"]
+    assert _overlaps(seen["boxes"]) == []
+    for b in seen["boxes"]:
+        assert b["l"] >= -0.5 and b["t"] >= -0.5 and b["r"] <= width + 0.5 and b["b"] <= height + 0.5, b
+    runs = [b for b in seen["boxes"] if b["kind"] == "run"]
+    if stop is None:                                                   # the roof's run strings are in view at the building stop
+        assert any(b["id"].startswith("A") for b in runs), runs
+    levels = [b for b in seen["boxes"] if b["kind"] == "level"]
+    assert len(levels) == (0 if stop and stop[0] == "agent" else 6) and all(b["r"] - b["l"] > 40 for b in levels)
+    chips = shell.page.evaluate("() => [...window.__stage.querySelectorAll('button[data-station]')]"
+                                ".map((b) => b.getAttribute('aria-label'))")
+    assert len(chips) == 9 and all(chips)
+    _clean(shell)
+
+
+def test_a_zoom_while_the_stream_is_stale_moves_the_building_with_its_labels(shell, console, views, local_init_data):
+    """setStale freezes the loop, not the owner's lens: a zoom redraws the 3D camera once (the frame count stays) so the body
+    sits at V(body) where the label dots are."""
+    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    _wide(shell)
+    box = shell.page.evaluate(BOX)
+    dot = shell.page.evaluate(DOT, "intake")
+    body, moved = [dot[0], dot[1] + 27], [dot[0], dot[1] + 54]
+    shell.page.evaluate("() => window.__studio.setStale(true)")
+    shell.page.wait_for_timeout(300)
+    _settle(shell)
+    frozen = _frames(shell)
+    want = _pixel(shell, box[0] + body[0], box[1] + body[1])
+    old = _pixel(shell, box[0] + moved[0], box[1] + moved[1])
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", dot)
+    shell.page.wait_for_timeout(300)
+    got = _pixel(shell, box[0] + moved[0], box[1] + moved[1])
+    assert _frames(shell) == frozen
+    assert sum(abs(a - b) for a, b in zip(want, got, strict=True)) <= 24, (want, got, old)
+    assert sum(abs(a - b) for a, b in zip(want, old, strict=True)) > 24, (want, old)
+    _clean(shell)
+
+
+def test_a_zoomed_drag_or_a_pinch_never_orbits_the_floor_camera(shell, console, views, local_init_data):
+    """At 1x one finger orbits; above 1x the drag is Home's pan, and a second finger makes a pinch: neither turns the camera."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    _stop(shell, "floor", "bench")
+    box = shell.page.evaluate(BOX)
+    start = (box[0] + box[2] - 10, box[1] + box[3] / 2)
+
+    def drag() -> list[float]:
+        shell.page.mouse.move(*start)
+        shell.page.mouse.down()
+        shell.page.mouse.move(start[0] - 120, start[1], steps=6)
+        shell.page.mouse.up()
+        _settle(shell)
+        return shell.page.evaluate(DOT, "analyst")
+
+    pinch = """() => {
+      const ev = (type, id, x) => window.__stage.querySelector('canvas').dispatchEvent(new PointerEvent(type, {
+        pointerId: id, clientX: x, clientY: 300, bubbles: true, isPrimary: id === 1 }));
+      ev("pointerdown", 1, 200); ev("pointerdown", 2, 260); ev("pointermove", 1, 80);
+      ev("pointerup", 1, 80); ev("pointerup", 2, 260);
+    }"""
+    flat = shell.page.evaluate(DOT, "analyst")
+    shell.page.evaluate(pinch)
+    _settle(shell)
+    assert math.dist(shell.page.evaluate(DOT, "analyst"), flat) <= 1                      # a pinch is not an orbit
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", [box[2] / 2, box[3] / 2])
+    _settle(shell)
+    zoomed = shell.page.evaluate(DOT, "analyst")
+    assert math.dist(drag(), zoomed) <= 1                                                 # a zoomed drag is not an orbit
+    shell.page.evaluate("() => window.__studio.setZoom(1, 0, 0)")
+    _settle(shell)
+    before = shell.page.evaluate(DOT, "analyst")
+    assert math.dist(drag(), before) > 4                                                  # at 1x it still orbits
+    _clean(shell)
+
+
+def test_a_station_chip_that_has_no_room_keeps_its_button_in_the_tab_order(shell, console, views, local_init_data):
+    """Zoomed about an agent at 1280: a station whose anchor is in view keeps a displayed button (focusable, 44 px) even when
+    its chip finds no free slot."""
+    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    _wide(shell)
+    spots = shell.page.evaluate("() => [...window.__stage.querySelectorAll('button[data-station]')].map((b) => {"
+                                " const r = b.getBoundingClientRect(); const s = window.__stage.getBoundingClientRect();"
+                                " return [b.dataset.station, r.left + r.width / 2 - s.left, r.top + r.height / 2 - s.top]; })")
+    width, height = shell.page.evaluate(BOX)[2:]
+    seen = 0
+    for agent, scale in [("analyst", 2)]:           # where a chip finds no room
+        dot = shell.page.evaluate(DOT, agent)
+        shell.page.evaluate("([s, x, y]) => window.__studio.setZoom(s, x, y)", [scale, *dot])
+        _settle(shell)
+        for name, x, y in spots:
+            vx, vy = dot[0] + scale * (x - dot[0]), dot[1] + scale * (y - dot[1])
+            if 5 <= vx <= width - 5 and 5 <= vy <= height - 5:
+                seen += 1
+                assert shell.page.evaluate("(n) => window.__stage.querySelector(`button[data-station='${n}']`).checkVisibility()",
+                                           name), (agent, scale, name)
+        shell.page.evaluate("() => window.__studio.setZoom(1, 0, 0)")
+    assert seen >= 3, spots
+    _clean(shell)
+
+
+def test_set_stop_while_zoomed_glides_from_what_the_owner_sees(shell, console, views, local_init_data):
+    """A stop change at 2x starts its glide from the drawn, zoomed view: the planner's dot does not jump inside setStop."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    _wide(shell)
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", shell.page.evaluate(DOT, "analyst"))
+    _settle(shell)
+    before = shell.page.evaluate(DOT, "planner")
+    after = shell.page.evaluate(f"() => {{ window.__studio.setStop('floor', 'bench'); return ({DOT})('planner'); }}")
+    assert math.dist(before, after) <= 2, (before, after)
+    _clean(shell)
+
+
+@pytest.mark.parametrize(("pick", "where"), [("agent:critic", "top"), ("station:vault", "top"), ("station:dag_board", "bottom"),
+                                            ("station:window", "bottom")])
+def test_no_label_crosses_the_top_nor_the_bottom_inset_when_zoomed(shell, console, views, local_init_data, pick, where):
+    """2x about the element's column, panned until one element sits 4 px inside the top (or above the 300 px bottom inset):
+    an agent's tag is clamped inside the stage, every other label is hidden rather than cut."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(1280, 800), occlusion=300)
+    _wide(shell)
+    kind, ident = pick.split(":")
+    px, py = shell.page.evaluate(
+        "([k, i]) => { const el = window.__stage.querySelector(k === 'agent' ? `button[data-agent='${i}'] [data-dot]`"
+        " : `button[data-station='${i}']`); const r = el.getBoundingClientRect();"
+        " const s = window.__stage.getBoundingClientRect();"
+        " return [r.left + r.width / 2 - s.left, r.top + r.height / 2 - s.top]; }", [kind, ident])
+    height = shell.page.evaluate(BOX)[3]
+    shell.page.evaluate("(x) => window.__studio.setZoom(2, x, 0)", px)
+    target = 4 if where == "top" else height - 300 - 4
+    shell.page.evaluate("(dy) => window.__studio.panBy(0, dy)", target - 2 * py)
+    _settle(shell)
+    assert shell.page.evaluate(ZOOM)["y"] == pytest.approx(target - 2 * py), (py, target)
+    seen = shell.page.evaluate(LABELS)
+    assert kind != "agent" or ident in [b["id"] for b in seen["boxes"] if b["kind"] == "agent"]       # never hidden
+    assert seen["boxes"]
+    for b in seen["boxes"]:
+        assert b["t"] >= -0.5 and b["b"] <= height - 300 + 0.5, b
+    _clean(shell)
+
+
 # --- screenshots for L10 (outside the repository: DSA_STUDIO_SHOTS, else pytest's tmp_path) ------------------------------
 
 def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console, views, local_init_data, tmp_path):
@@ -1403,13 +1709,20 @@ def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console
         shell.page.set_viewport_size({"width": width, "height": height})
         for theme in ("lab-night", "lab-day", "ledger"):
             shot(f"building-{width}x{height}", theme)
+    for width, height in [(390, 844), (1280, 800)]:                      # twice the size about the analyst, at the phone and wide
+        shell.page.set_viewport_size({"width": width, "height": height})
+        _settle(shell)
+        shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", shell.page.evaluate(DOT, "analyst"))
+        shot(f"zoom2-{width}x{height}", "lab-night")
+        shell.page.evaluate("() => window.__studio.setZoom(1, 0, 0)")
     shell.page.set_viewport_size({"width": 390, "height": 664})
     shell.page.evaluate("() => window.__studio.setStop('floor', 'bench')")
     shot("floor-bench-390x664", "lab-night")
     shell.page.evaluate("() => window.__studio.setStop('agent', 'analyst')")
     shot("agent-analyst-390x664", "lab-night")
     print("screenshots:", *shots, sep="\n  ")
-    assert len(shots) == 8
+    assert len(shots) == 10
     assert shell.page.evaluate("() => [window.__studio.tier, window.__studio.degraded]")[1] is None
     _clean(shell)
+
 
