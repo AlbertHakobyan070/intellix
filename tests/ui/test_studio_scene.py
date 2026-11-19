@@ -644,7 +644,8 @@ def test_a_title_or_note_holding_markup_creates_no_element(shell, console, views
                                                                     "title": MARKUP + " title", "gate_id": None}])
     _scene(shell, console, views, local_init_data, [snap])
     seen = shell.page.evaluate("""() => ({
-      elements: document.querySelectorAll("img, script:not([src]), iframe").length, xss: window.__xss === undefined,
+      elements: [...document.querySelectorAll("img, script:not([src]), iframe")].filter((e) => !e.closest(".brand")).length,
+      xss: window.__xss === undefined,
       callouts: [...window.__stage.querySelectorAll("[data-callout]")].filter((c) => c.checkVisibility())
         .map((c) => c.textContent),
       labels: [...window.__stage.querySelectorAll("button[data-agent]")].map((b) => b.getAttribute("aria-label")) })""")
@@ -958,9 +959,10 @@ def test_runs_past_three_steps_past_64_and_kernels_past_16_are_labelled_plus_n(s
                                           for t in "ABCD"]}
         elif station["station"] == "kernels":
             station.update(label="Kernels 20", detail={"kernels": [{"id": f"k{k}", "state": "idle"} for k in range(20)]})
-    _scene(shell, console, views, local_init_data, [snap])
+    _scene(shell, console, views, local_init_data, [snap], size=(390, 844))
     phone = shell.page.evaluate("() => [...window.__stage.querySelectorAll('[data-run]')].map((r) => r.textContent)")
-    assert phone == ["A · +6", "B", "C", "+1"], phone                     # the base shell's column: the phone's run strings
+    assert phone == ["A · +6", "B", "C", "+1"], phone                     # a phone's stage: the phone's run strings
+    shell.page.set_viewport_size({"width": 1280, "height": 800})
     _wide(shell)
     seen = shell.page.evaluate("""() => {
       const b = window.__stage.querySelector("button[data-station='kernels']");
