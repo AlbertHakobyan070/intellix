@@ -39,6 +39,17 @@
 //   flag's when the state has none; a "…" beside a thinking agent's); station tags carry section 4.2's words (the clock's
 //   p50-p80 band and "+ your approval", the vault's evidence count) and a degraded station's triangle-alert; "+n" marks
 //   the runs past the three slots, a run's steps past 64 and the kernels past 16 (section 30.4); "±0.00" labels the datum.
+// - Zoom is a view transform applied here, after the engine (its frames, ABI and golden are untouched): a point p in CSS px
+//   as the engine's anchors give it is shown at V(p) = s * p + o, s in [1, 4], o inside [w (1 - s), 0] x [h (1 - s), 0].
+//   setZoom(scale, cx, cy) keeps the content under (cx, cy) under it, panBy(dx, dy) moves o above 1x, zoom() reads
+//   {scale, x, y}, and setStop resets it. 3D takes the equivalent NDC transform on the projection (orthographic: exact), 2D
+//   composes V into the elevation's fit, and every anchor, label and hit target follows V. An anchor outside the visible
+//   stage (less setOcclusion's bottom and right insets) is hidden.
+// - Labels are placed in priority order: the level marks, the agents' tags, the callouts, the run strings, then the station
+//   chips. A later label never covers an earlier one: it moves along its own row (to the right, then the left) to the nearest
+//   free place, or is hidden when there is none (a station chip keeps its button and accessible name; a callout tries the
+//   rows above and below its own first, since section 4.7 shows its callouts); a label is never cut by the stage's edge or
+//   the insets. An agent's tag is never hidden by a collision.
 // - Colours come from the theme's tokens (abi.js's PALETTE), read at start and on each data-theme change, applied in place.
 //   A theme without the scene's own tokens (the kit's, Noetrix's) takes --poche from --line, --lamp from --status-warning
 //   and --screen from --accent (CSS var() fallbacks). The sky is a CSS gradient on the stage.
@@ -57,6 +68,9 @@ const ERROR = "studio_engine_error";
 const WIDE = 980;                                                     // CONSOLE_DESIGN.md section 5: the phone layout below
 const HIT_PX = 28;
 const DRAG_PX = 8;
+const ZOOM_MAX = 4;
+const GAP_PX = 2;                                                    // between two labels a moved one is put clear of
+const OVERLAP_PX = 1;                                                // an intersection above this is a collision
 const STEP_P90_MS = 24;
 const MIN_SAMPLE = 20;                                               // frames before the step-down's p90 is read
 const ORBIT_MRAD = 436;                                              // 25 degrees; the engine clamps it as well
@@ -157,8 +171,13 @@ class Studio {
     Object.assign(this, { firstFrameMs: null, work: [], drawCalls: 0, triangles: 0, hasData: false, drag: null });
     Object.assign(this, { aLast: 0, pLast: 0, epoch: null, pinned: null, frozen: null, timeline: null, kf: 0 });
     this.data = { at: null, agents: new Map(), stations: new Map(), runs: [] };
-    this.anchors = new Float32Array(ANCHOR.count * 3);
-    this.cam = new Float32Array(32);                                  // the camera gl.js drew last: view, then projection
+    this.anchors = new Float32Array(ANCHOR.count * 3);                // the engine's anchors, in the unzoomed stage's px
+    this.vis = new Float32Array(ANCHOR.count * 3);                    // the same through V, with the visible flag
+    this.zm = { s: 1, x: 0, y: 0 };                                   // the zoom: V(p) = s * p + (x, y)
+    this.inset = 0;                                                   // the right inset (the phone's floor rail), CSS px
+    this.zcam = new Float32Array(32);
+    this.sizes = new Map();                                           // each label's measured [width, height, chip height]
+    this.cam = new Float32Array(32);                               // the camera gl.js drew last: view, then projection
     this.glide = null;                                                // a move between stops: {from, anchors, start}
     this.fit = [1, 0, -1, 0];                                         // the 2D elevation's fit
     this.levelCounts = new Float32Array(3 * LEVEL.length);
@@ -186,6 +205,13 @@ class Studio {
     this.relabel();
     this.place(this.jsAnchors());
 
+    if (document.fonts && document.fonts.ready) {                    // a late font changes the labels' widths
+      document.fonts.ready.then(() => {
+        if (this.disposed) return;
+        this.sizes.clear();
+        this.place(this.anchors);
+      });
+    }
     this.resizer = new ResizeObserver(() => this.resize());
     this.resizer.observe(this.root);
     this.listen(document, "visibilitychange", () => this.wake(ALL));
@@ -398,14 +424,14 @@ class Studio {
       if (dirty & LIGHTS) this.flat.setLights(out.subarray(OUT.lights, OUT.lights + LEVEL.length));
     } else {
       if (dirty & CAMERA) anchors = this.drawn(out, anchors, stamp);
-      this.gl.frame(out, dirty, this.cam);
+      this.gl.frame(out, dirty, this.zoomCam());
       ({ calls: this.drawCalls, triangles: this.triangles } = this.gl.render(this.roster));
     }
-    if (dirty & ANCHORS) this.place(anchors);
     if (dirty & LIGHTS) {
       this.levelCounts.set(out.subarray(OUT.levels, OUT.levels + 3 * LEVEL.length));
-      this.marks();
+      this.marks();                                                   // before the placing: a mark's "blocked" chip is its width
     }
+    if (dirty & (ANCHORS | LIGHTS)) this.place(anchors);
     this.frames += 1;
     if (this.tier !== "2d") this.measured(started);
     const moves = [];
@@ -443,7 +469,11 @@ class Studio {
   cut() {
     if (this.tier === "2d" || !this.gl || this.firstFrameMs === null) return;
     if (this.reduced || this.tier === "low") page.canvas.animate([{ opacity: 1 }, { opacity: 0.6 }, { opacity: 1 }], DIP_MS);
-    else this.glide = { from: this.cam.slice(), anchors: this.anchors.slice(), start: null };
+    else if (this.zm.s === 1) this.glide = { from: this.cam.slice(), anchors: this.anchors.slice(), start: null };
+    else {                                                            // zoomed: from the view the owner sees (V is reset after)
+      this.glide = { from: this.zoomCam().slice(), anchors: this.vis.slice(), start: null };
+      this.anchors.set(this.vis);
+    }
   }
 
   /** The first 3D frame cross-fades. Its work holds three's shader compiles, so it is never sampled; the first second of the
@@ -476,12 +506,56 @@ class Studio {
   measure() {
     this.w = Math.max(1, this.root.clientWidth);
     this.h = Math.max(1, this.root.clientHeight);
+    this.zm = this.clamped(this.zm.s, this.zm.x, this.zm.y);
+    this.sizes.clear();
     this.setFit(frontFit(this.w, this.h, this.occl));
   }
 
+  /** The 2D elevation's fit (this.fit: the engine's, unzoomed) with V composed in. */
   setFit(fit) {
     this.fit = fit;
-    this.flat.setFit(fit);
+    const [a, b, c, e] = fit;
+    const { s, x, y } = this.zm;
+    this.flat.setFit([s * a, s * b + x, s * c, s * e + y]);
+  }
+
+  /** The zoom with o clamped so the view never shows past the unzoomed stage's edges; 1x is the identity. */
+  clamped(s, x, y) {
+    if (s <= 1) return { s: 1, x: 0, y: 0 };
+    return { s, x: Math.min(0, Math.max(this.w * (1 - s), x)), y: Math.min(0, Math.max(this.h * (1 - s), y)) };
+  }
+
+  /** setZoom's rule: the content under the stage point (cx, cy) stays under it. */
+  zoomAt(scale, cx, cy) {
+    const { s: s0, x, y } = this.zm;
+    const s = Math.min(ZOOM_MAX, Math.max(1, scale));
+    this.zm = this.clamped(s, cx - s * (cx - x) / s0, cy - s * (cy - y) / s0);
+    this.zoomed();
+  }
+
+  zoomed() {
+    this.setFit(this.fit);
+    this.place(this.anchors);
+    // a stale scene's loop is frozen: the zoom redraws the camera once, from the engine's last frame
+    if (this.stale && this.gl && this.engine && this.firstFrameMs !== null && !this.disposed) {
+      this.gl.frame(this.engine.out(), CAMERA, this.zoomCam());
+      this.gl.render(this.roster);
+    }
+    this.wake(ALL);
+  }
+
+  /** The drawn camera with V as an NDC transform on its projection (the camera is orthographic, so w = 1 and it is exact). */
+  zoomCam() {
+    const { s, x, y } = this.zm;
+    if (s === 1) return this.cam;
+    const [tx, ty] = [s - 1 + 2 * x / this.w, 1 - s - 2 * y / this.h];
+    const out = this.zcam;
+    out.set(this.cam);
+    for (let p = 16; p < 32; p += 4) {
+      out[p] = s * this.cam[p] + tx * this.cam[p + 3];
+      out[p + 1] = s * this.cam[p + 1] + ty * this.cam[p + 3];
+    }
+    return out;
   }
 
   /** The datum's right end in stage px: through the drawn camera in 3D, the elevation's fit in 2D. */
@@ -511,7 +585,12 @@ class Studio {
 
   down(e) {
     if (e.target.closest("button")) return;
-    this.drag = { id: e.pointerId, x: e.clientX, orbit: this.orbit, moved: false };
+    if (this.drag && e.pointerId !== this.drag.id) {                  // a second finger: a pinch, never an orbit nor a tap
+      this.drag.multi = true;
+      this.drag.moved = true;
+      return;
+    }
+    this.drag = { id: e.pointerId, x: e.clientX, orbit: this.orbit, moved: false, multi: false };
   }
 
   move(e) {
@@ -522,7 +601,7 @@ class Studio {
       d.moved = true;
       if (this.root.setPointerCapture) this.root.setPointerCapture(e.pointerId);
     }
-    if (d.moved && this.stop.kind !== "building" && this.engine) {
+    if (d.moved && this.stop.kind !== "building" && this.engine && this.zm.s === 1 && !d.multi) {   // above 1x the drag is a pan
       this.orbit = Math.max(-ORBIT_MRAD, Math.min(ORBIT_MRAD, Math.round(d.orbit + dx * MRAD_PER_PX)));
       this.engine.orbit(this.orbit);
       this.wake();
@@ -541,8 +620,8 @@ class Studio {
       ["level", LEVEL, ANCHOR.levels]]) {
       ids.forEach((id, i) => {
         const o = 3 * (base + i);
-        const dist = Math.hypot(this.anchors[o] - x, this.anchors[o + 1] - y);
-        if (this.anchors[o + 2] > 0 && dist <= near) [best, near] = [{ kind, id }, dist];
+        const dist = Math.hypot(this.vis[o] - x, this.vis[o + 1] - y);
+        if (this.vis[o + 2] > 0 && dist <= near) [best, near] = [{ kind, id }, dist];
       });
     }
     if (best) this.pick(best.kind, best.id);
@@ -619,6 +698,7 @@ class Studio {
 
   /** The labels' words and which show: on a change of the data, the stop, the tier or the width class. */
   relabel() {
+    this.sizes.clear();
     const wide = this.w >= WIDE;
     const named = this.tier === "2d" || this.stop.kind !== "building";
     const at = this.data.at ? timeMs(this.data.at) : null;
@@ -702,55 +782,142 @@ class Studio {
     this.marksEl.forEach((b, k) => {
       const row = counts[k];
       const l = LEVEL.indexOf(row.level);
-      b.firstChild.textContent = `▽ ${MARK[l]} ${row.level.toUpperCase()}`;
+      const text = `▽ ${MARK[l]} ${row.level.toUpperCase()}`;
+      if (b.firstChild.textContent !== text || (b.lastChild.style.display === "none") === row.blocked > 0) this.sizes.delete(b);
+      b.firstChild.textContent = text;
       show(b.lastChild, row.blocked > 0);
       b.setAttribute("aria-label", `${row.level.toUpperCase()}, level ${MARK[l]}: ${row.present} here, ${row.waiting} waiting for you,`
         + ` ${row.blocked} blocked`);
     });
   }
 
-  /** Each label at its anchor ([x, y, visible] in stage px, abi.js's ANCHOR order). */
+  /** The anchors ([x, y, visible] in the unzoomed stage's px, abi.js's ANCHOR order) through V, then every label placed in
+   *  priority order (the header's): a later one moves along its own row, to the right and then the left, to the nearest free
+   *  place, or is hidden when there is none. A label is never cut by the stage's edge, the bottom inset or the right inset. */
   place(anchors) {
     if (anchors !== this.anchors) this.anchors.set(anchors);
-    const a = this.anchors;
-    const wide = this.w >= WIDE;
     show(this.layer, !this.tiles);
-    const at = (i) => [a[3 * i], a[3 * i + 1], a[3 * i + 2] > 0];
-    this.agentsEl.forEach((b, i) => {
-      const [x, y, on] = at(ANCHOR.agents + i);
-      show(b, on);
-      b.style.transform = `translate(${x - 22}px, ${y - 22}px)`;
-    });
-    this.stationsEl.forEach((b, i) => {
-      const [x, y, on] = at(ANCHOR.stations + i);
-      show(b, on);
-      b.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-    });
-    this.marksEl.forEach((b, k) => {
-      const [x, y, on] = at(ANCHOR.levels + LEVEL.length - 1 - k);
-      show(b, on);
-      b.style.transform = wide ? `translate(${x}px, ${y}px) translate(-100%, -50%)` : `translate(${x}px, ${y}px) translate(0, -50%)`;
-    });
+    if (this.tiles) return;
+    const { s, x: ox, y: oy } = this.zm;
+    const [maxX, maxY] = [this.w - this.inset, this.h - this.occl];
+    const wide = this.w >= WIDE;
+    const [a, v] = [this.anchors, this.vis];
+    const inside = (x, y) => x >= 0 && x <= maxX && y >= 0 && y <= maxY;
+    for (let i = 0; i < ANCHOR.count; i += 1) {
+      const [x, y] = [s * a[3 * i] + ox, s * a[3 * i + 1] + oy];
+      v.set([x, y, a[3 * i + 2] > 0 && inside(x, y) ? 1 : 0], 3 * i);
+    }
+    const at = (i) => [v[3 * i], v[3 * i + 1], v[3 * i + 2] > 0];
     const rows = ((this.data.stations.get("dag_board") || {}).detail || {}).runs || [];
-    this.runs.forEach((el, k) => {
+    // each label: its element, whether its anchor shows, and its visible box ({l, t, w, h} in stage px, and the offset
+    // {ex, ey} of that box from the element's own top-left) from the element's measured size [W, H, C: its chip's height]
+    const label = (el, on, fit, extra = {}) => ({ el, on, fit, ...extra });
+    const marks = this.marksEl.map((el, k) => {
+      const [x, y, on] = at(ANCHOR.levels + LEVEL.length - 1 - k);
+      return label(el, on, ([W, H, C]) => ({ l: wide ? x - W : x, t: y - C / 2, w: W, h: C, ex: 0, ey: (H - C) / 2 }));
+    });
+    const [dx, dy] = this.datum();                                            // "±0.00" above the datum's right end
+    const [vdx, vdy] = [s * dx + ox, s * dy + oy];
+    const datum = label(this.datumEl, inside(vdx, vdy), ([W, H]) => ({ l: vdx - W, t: vdy - H, w: W, h: H, ex: 0, ey: 0 }),
+      { fixed: true });
+    const agents = this.agentsEl.map((el, i) => {
+      const [x, y, on] = at(ANCHOR.agents + i);
+      return label(el, on, ([W, H]) => ({ l: x - 12, t: y - 12, w: W - 16, h: 24, ex: 10, ey: (H - 24) / 2 }), { keep: true });
+    });
+    const callouts = this.callouts.map((el, k) => {
+      const i = this.calloutFor ? this.calloutFor[k] : undefined;
+      const [x1, y1, on1] = i === undefined ? [0, 0, false] : at(ANCHOR.callouts + i);
+      const on = i !== undefined && at(ANCHOR.agents + i)[2] && on1;
+      return label(el, on, ([W, H]) => ({ l: x1, t: y1 - H, w: W, h: H, ex: 0, ey: 0 }), { rows: true });
+    });
+    const runs = this.runs.map((el, k) => {
       const [x, y, on] = at(ANCHOR.runs + k);
-      show(el, on && Boolean(rows[k]));
-      el.style.transform = `translate(${x}px, ${y - (wide ? 20 * k : 0)}px) translate(-50%, -100%)`;
+      const yy = y - (wide ? 20 * k : 0);
+      return label(el, on && Boolean(rows[k]), ([W, H]) => ({ l: x - W / 2, t: yy - H, w: W, h: H, ex: 0, ey: 0 }));
     });
     const [cx, cy, con] = at(ANCHOR.runs + ARENA.run_slots - 1);                // "+n" beside the last run string
-    show(this.runsMore, con && rows.length > ARENA.run_slots);
-    this.runsMore.style.transform = wide ? `translate(${cx}px, ${cy - 20 * ARENA.run_slots}px) translate(-50%, -100%)`
-      : `translate(${cx + 12}px, ${cy}px) translate(0, -100%)`;
-    const [dx, dy] = this.datum();                                             // "±0.00" above the datum's right end
-    show(this.datumEl, dx >= 0 && dx <= this.w && dy >= 0 && dy <= this.h - this.occl);
-    this.datumEl.style.transform = `translate(${dx}px, ${dy}px) translate(-100%, -100%)`;
-    this.callouts.forEach((el, k) => {
+    runs.push(label(this.runsMore, con && rows.length > ARENA.run_slots, ([W, H]) => (wide
+      ? { l: cx - W / 2, t: cy - 20 * ARENA.run_slots - H, w: W, h: H, ex: 0, ey: 0 }
+      : { l: cx + 12, t: cy - H, w: W, h: H, ex: 0, ey: 0 })));
+    const stations = this.stationsEl.map((el, i) => {
+      const [x, y, on] = at(ANCHOR.stations + i);
+      return label(el, on, ([W, H, C]) => ({ l: x - W / 2, t: y - C / 2, w: W, h: C, ex: 0, ey: (H - C) / 2 }),
+        { chipOnly: true });
+    });
+    const all = [...marks, datum, ...agents, ...callouts, ...runs, ...stations];
+    // sizes are measured once per text (relabel, marks and resize forget them): shown, then read together, so a steady frame
+    // does no layout
+    for (const it of all) if (it.on && !this.sizes.has(it.el)) show(it.el, true);
+    for (const it of all) {
+      if (!it.on) continue;
+      if (!this.sizes.has(it.el)) {
+        const { el } = it;
+        this.sizes.set(el, [el.offsetWidth, el.offsetHeight, (el.firstElementChild || el).offsetHeight || el.offsetHeight]);
+      }
+      it.size = this.sizes.get(it.el);
+    }
+    const placed = [];
+    const hits = (l, g) => placed.filter((b) => l < b[2] - OVERLAP_PX && l + g.w > b[0] + OVERLAP_PX
+      && g.t < b[3] - OVERLAP_PX && g.t + g.h > b[1] + OVERLAP_PX);
+    const slot = (g) => {                                                       // the nearest free left on g's row, or null
+      const hi = maxX - g.w;
+      if (g.t < 0 || g.t + g.h > maxY || hi < 0) return null;
+      for (let l = Math.max(g.l, 0); l <= hi;) {
+        const hit = hits(l, g);
+        if (!hit.length) return l;
+        l = Math.max(...hit.map((b) => b[2])) + GAP_PX;
+      }
+      for (let l = Math.min(g.l, hi); l >= 0;) {
+        const hit = hits(l, g);
+        if (!hit.length) return l;
+        l = Math.min(...hit.map((b) => b[0])) - GAP_PX - g.w;
+      }
+      return null;
+    };
+    for (const it of all) {
+      if (!it.on) {
+        show(it.el, false);
+        continue;
+      }
+      let g = it.fit(it.size);
+      let l = it.fixed ? g.l : slot(g);
+      // a callout whose row has no room tries the rows above and below it, nearest first, before it is hidden
+      for (let k = 1; l === null && it.rows && k <= 6; k += 1) {
+        const dy = Math.ceil(k / 2) * (g.h + GAP_PX) * (k % 2 ? -1 : 1);
+        const moved = { ...g, t: g.t + dy };
+        l = slot(moved);
+        if (l !== null) g = moved;
+      }
+      if (l === null && it.keep) {                                        // an agent's tag is never hidden by a collision: clamped
+        g = { ...g, t: Math.max(0, Math.min(g.t, maxY - g.h)) };
+        l = slot(g) ?? Math.max(0, Math.min(g.l, maxX - g.w));
+      }
+      if (it.chipOnly) {                                                  // no room: the chip goes, the button stays (keys, names)
+        it.el.style.setProperty("pointer-events", l === null ? "none" : "auto");
+        for (const c of it.el.children) c.style.setProperty("visibility", l === null ? "hidden" : "");
+        if (l === null) {
+          show(it.el, true);
+          it.el.style.transform = `translate(${g.l - g.ex}px, ${g.t - g.ey}px)`;
+          continue;
+        }
+      }
+      show(it.el, l !== null);
+      if (l === null) {
+        it.on = false;
+        continue;
+      }
+      placed.push([l, g.t, l + g.w, g.t + g.h]);
+      it.el.style.transform = `translate(${l - g.ex}px, ${g.t - g.ey}px)`;
+      it.at = { l, t: g.t, w: g.w, h: g.h };
+    }
+    callouts.forEach((c, k) => {                                                // the leader: from the agent's dot to the callout
       const i = this.calloutFor ? this.calloutFor[k] : undefined;
-      const [x0, y0, on0] = i === undefined ? [0, 0, false] : at(ANCHOR.agents + i);
-      const [x1, y1, on1] = i === undefined ? [0, 0, false] : at(ANCHOR.callouts + i);
-      show(el, on0 && on1);
-      show(this.leaders[k], on0 && on1);
-      el.style.transform = `translate(${x1}px, ${y1}px) translate(0, -100%)`;
+      const [dot, box] = [i === undefined ? null : agents[i].at, c.at];
+      const on = c.on && Boolean(dot);
+      show(c.el, on);
+      show(this.leaders[k], on);
+      if (!on) return;
+      const [x0, y0, x1, y1] = [dot.l + 12, dot.t + 12, box.l, box.t + box.h];
       this.leaders[k].style.width = `${Math.hypot(x1 - x0, y1 - y0)}px`;
       this.leaders[k].style.transform = `translate(${x0}px, ${y0}px) rotate(${Math.atan2(y1 - y0, x1 - x0)}rad)`;
     });
@@ -846,7 +1013,9 @@ class Studio {
         const same = self.stop.kind === kind && self.stop.idx === idx && self.orbit === 0;     // no move, so no cut
         self.stop = { kind, id: ids ? id : null, idx };
         self.orbit = 0;
-        if (!same) self.cut();
+        if (!same || self.zm.s !== 1) self.cut();                      // from the drawn view, so before the lens resets
+        self.zm = { s: 1, x: 0, y: 0 };                                // a stop change is a camera move: the lens resets
+        self.setFit(self.fit);
         if (self.engine) {
           self.engine.stop(k, idx);
           self.engine.orbit(0);
@@ -874,7 +1043,19 @@ class Studio {
         if (page.canvas && page.canvas.parentNode === self.root) css(page.canvas, { filter });
         self.wake(ALL);
       }),
-      setOcclusion: live((px) => {
+      setZoom: live((scale, cx, cy) => {
+        if (![scale, cx, cy].every(Number.isFinite)) throw new TypeError("setZoom takes a scale and a stage point, all finite");
+        self.zoomAt(scale, cx, cy);
+      }),
+      panBy: live((dx, dy) => {
+        if (![dx, dy].every(Number.isFinite)) throw new TypeError("panBy takes finite CSS px");
+        if (self.zm.s <= 1) return;
+        self.zm = self.clamped(self.zm.s, self.zm.x + dx, self.zm.y + dy);
+        self.zoomed();
+      }),
+      zoom: () => ({ scale: self.zm.s, x: self.zm.x, y: self.zm.y }),
+      setOcclusion: live((px, rightPx = 0) => {
+        self.inset = Math.max(0, Math.round(Number(rightPx) || 0));
         self.occl = Math.max(0, Math.round(Number(px) || 0));
         self.setFit(frontFit(self.w, self.h, self.occl));
         self.view();
@@ -887,7 +1068,8 @@ class Studio {
       detach: live(() => self.root.remove()),
       levels: () => self.levels(),
       info: () => ({ contexts: page.renderer && !page.lost ? 1 : 0, drawCalls: self.drawCalls, triangles: self.triangles,
-        tier: self.tier, frames: self.frames, firstFrameMs: self.firstFrameMs }),
+        tier: self.tier, frames: self.frames, firstFrameMs: self.firstFrameMs,
+        zoom: { scale: self.zm.s, x: self.zm.x, y: self.zm.y } }),
       dispose: () => self.dispose(),
     });
   }
