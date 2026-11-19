@@ -51,6 +51,7 @@ GUIDE = """/start — Introduction and the command guide
 /upload — Send a large file through the console
 /status — Health of every component
 /runs — Recent runs with status and spend
+/team — What each agent is doing now
 /cancel — Cancel a run: running steps finish, state is kept
 /continue — Resume a cancelled or paused run
 /whoami — Your Telegram user id
@@ -254,8 +255,8 @@ async def test_a_failing_leave_is_logged_and_does_not_stop_the_update_pipeline(h
 
 def test_the_command_list_is_ready_for_setmycommands():
     assert all(isinstance(c, BotCommand) for c in COMMANDS)
-    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "task", "inbox", "upload", "status", "runs", "cancel",
-                                             "continue", "whoami", "logout"]
+    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "task", "inbox", "upload", "status", "runs", "team",
+                                             "cancel", "continue", "whoami", "logout"]
     assert all(1 <= len(c.description) <= 256 for c in COMMANDS)
     inbox = [c.description for c in COMMANDS if c.command == "inbox"]
     assert inbox == ["Files you dropped into workspace\\inbox\\drop on the PC"]

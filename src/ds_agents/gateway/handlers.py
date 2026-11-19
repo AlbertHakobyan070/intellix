@@ -42,7 +42,7 @@ from telegram.ext import (
 )
 
 from ds_agents.artifacts.cas import UnsafeSource
-from ds_agents.gateway import gate_cards, menu
+from ds_agents.gateway import gate_cards, menu, team
 from ds_agents.gateway.callbacks import parse_callback
 from ds_agents.gateway.config import GatewayConfig
 from ds_agents.gateway.inbox import (
@@ -91,6 +91,7 @@ COMMANDS: tuple[BotCommand, ...] = (
     BotCommand("upload", "Send a large file through the console"),
     BotCommand("status", "Health of every component"),
     BotCommand("runs", "Recent runs with status and spend"),
+    BotCommand("team", "What each agent is doing now"),
     BotCommand("cancel", "Cancel a run: running steps finish, state is kept"),
     BotCommand("continue", "Resume a cancelled or paused run"),
     BotCommand("whoami", "Your Telegram user id"),
@@ -440,6 +441,7 @@ def register(app: Application, deps: Deps) -> None:
                            ("ask", handlers.ask), ("task", handlers.task), ("inbox", handlers.inbox),
                            ("status", handlers.status), ("runs", handlers.runs),
                            ("cancel", handlers.cancel), ("continue", handlers.continue_),
+                           *team.commands(deps.config),                    # /team (M7 §9.4)
                            *menu.commands(deps.config)):                   # /logout and /upload (M7 §8.7)
         app.add_handler(CommandHandler(name, callback))
     app.add_handler(MessageHandler(filters.COMMAND, handlers.unknown))

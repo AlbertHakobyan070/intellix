@@ -29,7 +29,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from psycopg.types.json import Jsonb
 
-from ds_agents.api import ApiDeps, policy, server, sse
+from ds_agents.api import ApiDeps, policy, server, sse, studio
 from ds_agents.api.models import EventPage, EventView, HealthItem, HomeView, SpendView, WaitingItem
 from ds_agents.api.routes import core
 from ds_agents.events import listen
@@ -53,6 +53,12 @@ def watch(caplog):
     values: list[str] = [SENTINEL]
     yield values
     assert support.leaks(caplog, values) == []
+
+
+@pytest.fixture(autouse=True)
+def no_studio_service(monkeypatch):
+    """M7-9's studio hook would start a real StudioService over these fake databases; these tests are about /events."""
+    monkeypatch.setattr(studio, "setup", lambda app: None)
 
 
 # --- the fixture run -----------------------------------------------------------------------------------------------------
