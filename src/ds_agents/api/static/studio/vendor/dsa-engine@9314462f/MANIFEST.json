@@ -1,0 +1,72 @@
+{
+  "sha256": "9314462f76fbee7bd9d4a413bd00046822d6b4f9b65405a5fb26a1f879736551",
+  "bytes": 30993,
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+  "flags": {
+    "cargo": [
+      "build",
+      "--release",
+      "--frozen",
+      "--target",
+      "wasm32-unknown-unknown"
+    ],
+    "rustflags": [
+      "-C",
+      "link-arg=-zstack-size=65536",
+      "--remap-path-prefix",
+      "src\\=src/"
+    ]
+  },
+  "sources": [
+    [
+      "studio-engine/.cargo/config.toml",
+      "1bc4b9cd5fc52f9d1ad1817b6a7d47c93ead417b2561433c4ff8863d2782841c"
+    ],
+    [
+      "studio-engine/.gitignore",
+      "306fd52e74fca6746e12acc750f232de15e71da917756a1270d74c91f5eb7368"
+    ],
+    [
+      "studio-engine/Cargo.lock",
+      "1f7566a90ae9f9f18b0d19f3ac616654ab6b990c661a896c69bf9c080c96cc3c"
+    ],
+    [
+      "studio-engine/Cargo.toml",
+      "410da594b3c35da6e78fd9d5442b8a05f80d666b440b5397b18b1e0f76c6cb0a"
+    ],
+    [
+      "studio-engine/src/abi.rs",
+      "cad0b25b4091b97a408588cc8e84fb76ae61f14c43a209c7c7604b1eb22a0760"
+    ],
+    [
+      "studio-engine/src/engine.rs",
+      "be6b5780e10ea447bd19a4423a363a59b872b524cb3f4f411b500475b6dfa3fb"
+    ],
+    [
+      "studio-engine/src/layout.rs",
+      "4eb083df316de035059c446d1d6e5195bb2fc53492d65150c0fdbe28d51ac2c5"
+    ],
+    [
+      "studio-engine/src/lib.rs",
+      "fb0fc38df807d5fcf514163e5be95037fcc0333ac0c13113fc866ae9d2557019"
+    ],
+    [
+      "studio-engine/src/math.rs",
+      "28c1b1c246f7e465d4632cd542fbd7534e42531136e3b2e4b1e711ca4952fe45"
+    ],
+    [
+      "studio-engine/tests/generated.rs",
+      "9f79bf5392550eb434b05f2b44605016b1c89c30e77f7fa2c203607fe60ae029"
+    ],
+    [
+      "studio-engine/tests/golden.rs",
+      "d824825f44cdbdc5eab049f5d593d15a9f5a83e43afd90ee688662f21a731495"
+    ],
+    [
+      "studio-engine/tests/properties.rs",
+      "790a571ce16014d796167b036bab89b81208af90989946498401e2a1865612d1"
+    ]
+  ],
+  "source_sha256": "fec508c54870fc30f2a9b33479fd17de66272f1ae610fa91db0e17299f3ae63e"
+}

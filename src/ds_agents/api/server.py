@@ -88,10 +88,11 @@ TRACE_MAX = 32                         # how many exceptions of one failure's gr
 WALK_MAX = 8 * TRACE_MAX               # how many steps that walk takes, repeats included; past it, `...`
 FRAMES_MAX = 64                        # how many frames of one exception the log holds: the last ones, after a `...`
 
-# Section 2.3: the eight directives, in this order, joined by one space into one line.
+# Section 2.3: the eight directives, in this order, joined by one space into one line. 'wasm-unsafe-eval' lets the studio
+# engine's module compile, and nothing else (section 30.2; ADR-0017 Decision 5).
 CSP = " ".join((
     "default-src 'self';",
-    "script-src 'self' https://telegram.org/js/telegram-web-app.js;",
+    "script-src 'self' 'wasm-unsafe-eval' https://telegram.org/js/telegram-web-app.js;",
     "style-src 'self';",
     "img-src 'self' data:;",
     "connect-src 'self';",

@@ -35,9 +35,9 @@ from ds_agents.api.models import ApiError
 from tests.api import support
 from tests.api.support import EDGE_HOST, client_for, make_deps, pg_deps, sign_init_data
 
-# Section 2.3, written out: the eight directives in order, joined by one space into one line.
+# Section 2.3 as section 30.2 amends it, written out: the eight directives in order, joined by one space into one line.
 CSP = ("default-src 'self'; "
-       "script-src 'self' https://telegram.org/js/telegram-web-app.js; "
+       "script-src 'self' 'wasm-unsafe-eval' https://telegram.org/js/telegram-web-app.js; "
        "style-src 'self'; "
        "img-src 'self' data:; "
        "connect-src 'self'; "
@@ -188,9 +188,27 @@ def test_the_csp_is_section_2_3s_byte_for_byte_and_has_no_inline_script():
     d = {part.split()[0]: part.split()[1:] for part in server.CSP.split("; ")}
     assert list(d) == ["default-src", "script-src", "style-src", "img-src", "connect-src", "frame-ancestors", "base-uri",
                        "form-action"]
-    assert d["script-src"] == ["'self'", "https://telegram.org/js/telegram-web-app.js"]      # the one file (S2-12)
+    # the one file (S2-12) and section 30.2's one keyword, which lets the studio engine's module compile (ADR-0017)
+    assert d["script-src"] == ["'self'", "'wasm-unsafe-eval'", "https://telegram.org/js/telegram-web-app.js"]
     assert "'unsafe-inline'" not in server.CSP and "'unsafe-eval'" not in server.CSP
     assert d["base-uri"] == d["form-action"] == ["'none'"]
+
+
+async def test_no_answer_but_the_download_carries_unsafe_eval_or_unsafe_inline(static, watch):
+    """Section 30.2: the quoted tokens, searched with their quotes (the bare word is inside `'wasm-unsafe-eval'`), on `/`, a
+    static file, an `/api/` answer and an error. The download route's own CSP (section 7.4, with its `'unsafe-inline'`) is
+    M7-6's and not on this base: the probe route only shows that the server passes a download's own header through."""
+    quoted = ("'unsafe-eval'", "'unsafe-inline'")
+    assert not [t for t in quoted if t in server.CSP] and "unsafe-eval" in server.CSP     # the control: the bare word is there
+    async with client_for(make_deps(), probe_routes()) as client:
+        bearer = await token(client, watch)
+        for path, headers, status in (("/", {}, 200), ("/static/app.js", {}, 200), ("/api/things/7", bearer, 200),
+                                      ("/api/boom", bearer, 500), ("/api/none", {}, 401)):
+            r = await client.get(path, headers=headers)
+            assert r.status == status, path
+            assert not [(k, t) for k, v in r.headers.items() for t in quoted if t in v], path
+        r = await client.get("/api/artifacts/p1/r1/s1/figure.svg/download", headers=bearer)
+        assert r.headers.getall("Content-Security-Policy") == [DOWNLOAD_CSP]
 
 
 async def test_the_headers_are_on_every_answer(static, watch):

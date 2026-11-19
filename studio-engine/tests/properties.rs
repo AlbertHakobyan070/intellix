@@ -1,0 +1,488 @@
+//! The engine's properties (docs/contracts/M7.md section 30.5, S3's acceptance: E1 to E5, E7, E8) and the behaviours of
+//! section 30.4 and docs/CONSOLE_DESIGN.md sections 4.3 to 4.6 and 7 that the frame carries. E3 over real records and the
+//! golden's frame hashes are in tests/golden.rs; E6 in tests/generated.rs.
+
+use studio_engine::abi::*;
+use studio_engine::engine::Engine;
+use studio_engine::layout::*;
+use studio_engine::math;
+
+type R = [i32; 8];
+
+fn r(op: i32, at: i32, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32) -> R {
+    [op, at, a, b, c, d, e, f]
+}
+
+fn reset(at: i32) -> R {
+    r(OP_RESET, at, 0, 0, 0, 0, 0, 0)
+}
+
+fn presence(at: i32, agent: usize, state: u8, since: i32, place: i32, target: i32) -> R {
+    r(OP_PRESENCE, at, agent as i32, state as i32, since, 0, place, target)
+}
+
+fn engine() -> Box<Engine> {
+    Engine::boxed()
+}
+
+fn feed(e: &mut Engine, records: &[R]) -> i32 {
+    e.ingest_records(records)
+}
+
+fn frame(e: &mut Engine, t: f64) -> Vec<u32> {
+    e.step(t);
+    e.out().iter().map(|x| x.to_bits()).collect()
+}
+
+fn count(e: &Engine, family: usize) -> usize {
+    e.out()[OUT_COUNTS + family] as usize
+}
+
+fn palette(e: &Engine, family: usize, i: usize) -> usize {
+    e.out()[PAL_OFF[family] + i] as usize
+}
+
+/// A busy scene at t = 1000: six agents in six states, every station, kernels, a run with a board, transients.
+fn busy() -> Vec<R> {
+    let at = 1000;
+    let mut v = vec![
+        reset(at),
+        presence(at, 0, S_THINKING, 900, -1, -1),
+        presence(at, 1, S_WAITING_OWNER, 400, -1, 16 + ST_OWNER as i32),
+        presence(at, 2, S_WORKING, 950, ST_VAULT as i32, -1),
+        presence(at, 3, S_BLOCKED, 100, -1, -1),
+        presence(at, 4, S_WORKING, 990, ST_KERNELS as i32, -1),
+        presence(at, 5, S_IDLE, NEVER, -1, -1),
+        presence(at, 6, S_REVIEWING, 800, -1, 4),
+        r(OP_STATION, at, ST_LEDGER as i32, 2, 184, 500, 1, -1),
+        r(OP_STATION, at, ST_KERNELS as i32, 1, 3, -1, -1, -1),
+        r(OP_KERNEL, at, 0, 0, 0, 0, 0, 0),
+        r(OP_KERNEL, at, 1, 1, 1, 0, 0, 0),
+        r(OP_KERNEL, at, 2, 2, 0, 0, 0, 0),
+        r(OP_RUN, at, 0, 10, 0, 0, 0, 0),
+        r(OP_TRANSIENT, 800, TK_HANDOFF as i32, 3, 4, 1600, 0x21, 0),
+        r(OP_TRANSIENT, 950, TK_VERDICT as i32, 6, 4, 3000, 0, 0),
+        r(OP_TRANSIENT, 990, TK_DELIVERY as i32, 5, 16 + ST_OWNER as i32, 2400, 0x6, 0),
+    ];
+    for j in 0..10 {
+        v.push(r(OP_BOARD_STEP, at, 0, j, if j < 6 { 2 } else if j == 6 { 1 } else { 0 }, 0, 0, 0));
+    }
+    v
+}
+
+#[test]
+fn e1_the_same_records_and_t_give_the_same_bytes() {
+    let (mut a, mut b) = (engine(), engine());
+    assert_eq!(feed(&mut a, &busy()), 0);
+    assert_eq!(feed(&mut b, &busy()), 0);
+    for t in [1000.0, 1333.0, 2500.0, 9000.0] {
+        assert_eq!(frame(&mut a, t), frame(&mut b, t));
+    }
+    assert_eq!(frame(&mut a, 1777.0), frame(&mut a, 1777.0));
+}
+
+#[test]
+fn e2_many_small_steps_equal_one() {
+    let (mut a, mut b) = (engine(), engine());
+    feed(&mut a, &busy());
+    feed(&mut b, &busy());
+    let mut t = 1000.0;
+    while t < 2600.0 {
+        a.step(t);
+        t += 16.7;
+    }
+    assert_eq!(frame(&mut a, 2600.0), frame(&mut b, 2600.0));
+}
+
+#[test]
+fn e3_a_replay_to_t_equals_the_live_fold_at_t() {
+    let mut records = busy();
+    records.push(presence(1400, 0, S_WAITING_OWNER, 1400, -1, 16 + ST_OWNER as i32));
+    records.push(presence(1600, 6, S_IDLE, 1600, -1, -1));
+    records.push(r(OP_TRANSIENT, 1700, TK_CHECK_FLAG as i32, -1, 4, 3000, 0, 0));
+    records.push(presence(2100, 1, S_THINKING, 2100, -1, -1));
+    // live: the batches arrive with frames in between
+    let mut live = engine();
+    let cuts = [27usize, 28, 29, 30, records.len()];
+    let mut from = 0;
+    for (n, cut) in cuts.iter().enumerate() {
+        assert_eq!(feed(&mut live, &records[from..*cut]), 0);
+        live.step(1000.0 + 200.0 * n as f64);
+        from = *cut;
+    }
+    // replay: one fold of every record with at <= t
+    let mut replay = engine();
+    assert_eq!(feed(&mut replay, &records), 0);
+    assert_eq!(frame(&mut live, 2300.0), frame(&mut replay, 2300.0));
+    // a backward scrub resets and re-ingests the prefix: it equals a fresh fold of that prefix
+    let mut fresh = engine();
+    feed(&mut fresh, &records[..28]);
+    feed(&mut replay, &records[..28]);
+    assert_eq!(frame(&mut replay, 1450.0), frame(&mut fresh, 1450.0));
+}
+
+#[test]
+fn e4_each_error_code_stops_at_its_bad_record() {
+    let good = presence(1000, 0, S_WORKING, 1000, -1, -1);
+    let later = presence(1200, 2, S_THINKING, 1200, -1, -1);
+    let bad: [(R, i32); 12] = [
+        (r(9, 1000, 0, 0, 0, 0, 0, 0), ERR_UNKNOWN_OP),
+        (r(-1, 1000, 0, 0, 0, 0, 0, 0), ERR_UNKNOWN_OP),
+        (presence(1000, 7, S_IDLE, NEVER, -1, -1), ERR_RANGE),
+        (presence(1000, 1, 11, NEVER, -1, -1), ERR_RANGE),
+        (presence(1000, 1, S_IDLE, NEVER, 9, -1), ERR_RANGE),
+        (presence(1000, 1, S_IDLE, NEVER, -1, 7), ERR_RANGE),
+        (r(OP_STATION, 1000, 1, 0, -2, -1, -1, -1), ERR_RANGE),
+        (r(OP_KERNEL, 1000, 16, 0, 0, 0, 0, 0), ERR_RANGE),
+        (r(OP_TRANSIENT, 1000, 0, 0, 1, 1600, 0x8, 0), ERR_RANGE),
+        (r(OP_RESET, 1000, 1, 0, 0, 0, 0, 0), ERR_RANGE),
+        (presence(999, 0, S_IDLE, 999, -1, -1), ERR_PRESENCE_ORDER),
+        (r(OP_RUN, 1000, 3, 4, 0, 0, 0, 0), ERR_RANGE),
+    ];
+    for (record, code) in bad {
+        let mut a = engine();
+        assert_eq!(feed(&mut a, &[reset(1000), good, record, later]), code, "{record:?}");
+        let mut b = engine();
+        assert_eq!(feed(&mut b, &[reset(1000), good]), 0);
+        assert_eq!(frame(&mut a, 1500.0), frame(&mut b, 1500.0), "{record:?} applied something after it");
+    }
+    let mut a = engine();
+    assert_eq!(a.ingest(IN_CAP as u32 + 1), ERR_CAPACITY);
+}
+
+#[test]
+fn e4_minus_3_is_never_returned() {
+    let mut seed: u64 = 0x5eed;
+    let mut next = |m: i64| -> i32 {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) as i64 % m) as i32
+    };
+    let mut e = engine();
+    for round in 0..400 {
+        let mut batch = Vec::new();
+        for _ in 0..40 {
+            let op = next(9) - 1;
+            let at = 1000 + round * 10 + next(5);
+            let mut rec = [op, at, next(26) - 1, next(12) - 1, next(3000) - 1000, next(70) - 3, next(30) - 2, next(30) - 2];
+            if next(4) == 0 {
+                rec[4] = NEVER;
+            }
+            batch.push(rec);
+        }
+        let code = feed(&mut e, &batch);
+        assert_ne!(code, ERR_RESERVED);
+        assert!(code == 0 || (-5..=-1).contains(&code));
+    }
+    let mut full = vec![reset(0)];
+    for i in 0..200 {
+        full.push(r(OP_TRANSIENT, i, TK_VERDICT as i32, 6, (i % 7) as i32, 3000, 0, 0));
+    }
+    assert_eq!(feed(&mut engine(), &full), 0);
+}
+
+#[test]
+fn e5_33_transients_in_one_batch_keep_the_newest_32() {
+    let verdict = |at: i32| r(OP_TRANSIENT, at, TK_VERDICT as i32, 6, (at % 7) as i32, 60_000, 0, 0);
+    let mut all = vec![reset(0)];
+    all.extend((0..33).map(verdict));
+    let mut newest = vec![reset(0)];
+    newest.extend((1..33).map(verdict));
+    let (mut a, mut b) = (engine(), engine());
+    assert_eq!(feed(&mut a, &all), 0);
+    assert_eq!(feed(&mut b, &newest), 0);
+    assert_eq!(frame(&mut a, 40.0), frame(&mut b, 40.0));
+    assert_eq!(count(&a, F_MARKERS), TRANSIENT_CAP);
+    // the earliest ingested of equal at_ms goes first
+    let mut tie = vec![reset(0)];
+    tie.extend((0..33).map(|i| r(OP_TRANSIENT, 5, TK_CHECK_FLAG as i32, -1, (i % 7) as i32, 60_000, 0, 0)));
+    let mut kept = vec![reset(0)];
+    kept.extend((1..33).map(|i| r(OP_TRANSIENT, 5, TK_CHECK_FLAG as i32, -1, (i % 7) as i32, 60_000, 0, 0)));
+    let (mut c, mut d) = (engine(), engine());
+    feed(&mut c, &tie);
+    feed(&mut d, &kept);
+    assert_eq!(frame(&mut c, 40.0), frame(&mut d, 40.0));
+}
+
+#[test]
+fn e5_seventeen_kernels_draw_sixteen() {
+    let mut records = vec![reset(0), r(OP_STATION, 0, ST_KERNELS as i32, 1, 17, -1, -1, -1)];
+    records.extend((0..16).map(|i| r(OP_KERNEL, 0, i, 0, 0, 0, 0, 0)));
+    let mut e = engine();
+    assert_eq!(feed(&mut e, &records), 0);
+    e.step(0.0);
+    assert_eq!(count(&e, F_KERNELS), KERNEL_SLOTS);
+    assert_eq!(feed(&mut e, &[r(OP_KERNEL, 0, 16, 0, 0, 0, 0, 0)]), ERR_RANGE);
+}
+
+#[test]
+fn e7_a_since_of_minus_2_pow_31_is_settled_with_no_blend() {
+    let mut e = engine();
+    feed(&mut e, &[reset(5000), presence(5000, 4, S_IDLE, NEVER, -1, -1), presence(5000, 1, S_WAITING_OWNER, NEVER, -1, 24)]);
+    let (dest, _) = e.destination(4);
+    assert_eq!(e.position(4, 5000.0), dest);
+    assert_eq!(e.position(1, 5000.0), e.destination(1).0);
+    let settled = frame(&mut e, 5000.0);
+    assert_eq!(e.step(5000.0) & (1 << DIRTY_ANIMATING), 0, "a blend, a pulse or a walk ran");
+    assert_eq!(settled, frame(&mut e, 5001.0 + 3000.0));
+    // the same records with a real since walk from the desk, blend and pulse
+    let mut f = engine();
+    feed(&mut f, &[reset(5000), presence(5000, 4, S_IDLE, 4900, -1, -1), presence(5000, 1, S_WAITING_OWNER, 4900, -1, 24)]);
+    assert_ne!(f.position(4, 5000.0), dest);
+    assert_ne!(f.step(5000.0) & (1 << DIRTY_ANIMATING), 0);
+}
+
+#[test]
+fn e8_a_step_before_the_latest_at_equals_the_step_at_it() {
+    let mut e = engine();
+    feed(&mut e, &busy());
+    feed(&mut e, &[presence(1800, 0, S_WAITING_OWNER, 1800, -1, 24)]);
+    let at = frame(&mut e, 1800.0);
+    assert_eq!(frame(&mut e, 1200.0), at);
+    assert_eq!(frame(&mut e, -5.0), at);
+    assert_eq!(frame(&mut e, f64::NAN), at);
+}
+
+// --- placement (CONSOLE_DESIGN.md section 4.5) -----------------------------------------------------------------------------
+
+#[test]
+fn waiting_agents_take_the_counter_slots_by_since_then_index_and_queue_behind() {
+    let mut e = engine();
+    let mut records = vec![reset(0)];
+    for (agent, since) in [(0usize, 50), (1, 10), (2, 10), (3, 5), (5, 70)] {
+        records.push(presence(100, agent, S_WAITING_OWNER, since, -1, 24));
+    }
+    feed(&mut e, &records);
+    let at = |a: usize| e.destination(a).0;
+    let slot = |k: usize| node_pos(N_COUNTER + k);
+    assert_eq!(at(3), slot(0));
+    assert_eq!(at(1), slot(1));
+    assert_eq!(at(2), slot(2));
+    assert_eq!(at(0), node_pos(N_QUEUE));
+    assert_eq!(at(5), node_pos(N_QUEUE + 1));
+    e.step(100.0);
+    assert_eq!(palette(&e, F_SLOT_LAMPS, 0), P_C1 + 3);
+    assert_eq!(palette(&e, F_SLOT_LAMPS, 2), P_C1 + 2);
+    let counts = &e.out()[OUT_LEVELS..OUT_LEVELS + 3];
+    assert_eq!(counts, &[5.0, 5.0, 0.0]);       // the lobby: the five riders present, five waiting
+}
+
+#[test]
+fn each_state_has_its_place() {
+    let mut e = engine();
+    feed(&mut e, &busy());
+    assert_eq!(e.destination(0).0, node_pos(N_DESK));                                       // thinking: its desk
+    assert_eq!(e.destination(2).0, node_pos(N_STATION + ST_VAULT as usize));                // noetrix.*: the vault
+    assert_eq!(e.destination(3).0, node_pos(N_DESK + 3));                                   // blocked: its desk
+    assert_eq!(e.destination(4).0, node_pos(N_STATION + ST_KERNELS as usize));              // sandbox.*: the rack
+    assert_eq!(e.destination(5).0, node_pos(N_WINDOW + 4));                                 // idle: its level's window spot
+    let side = node_pos(N_DESK + 4);
+    assert_eq!(e.destination(6), ([side[0] + SIDE_SLOT[0], side[1], side[2] + SIDE_SLOT[1]], 3));   // the critic at BENCH
+    // two agents at one station: the next spot by agent index
+    feed(&mut e, &[presence(1100, 3, S_WORKING, 1100, ST_VAULT as i32, -1)]);
+    let vault = node_pos(N_STATION + ST_VAULT as usize);
+    assert_eq!(e.destination(2).0, vault);
+    assert_eq!(e.destination(3).0, [vault[0] + SHARE[1][0], vault[1], vault[2] + SHARE[1][1]]);
+}
+
+#[test]
+fn a_level_change_is_a_floor_move_event_and_rides_the_lift() {
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 6, S_IDLE, NEVER, -1, -1)]);
+    e.step(0.0);
+    assert!(e.events().is_empty());
+    feed(&mut e, &[presence(1000, 6, S_REVIEWING, 1000, -1, 4)]);
+    let dirty = e.step(1000.0);
+    assert_eq!(e.events(), &[EV_FLOOR_MOVE, 6, 5, 3]);
+    assert_ne!(dirty & (1 << DIRTY_EVENTS), 0);
+    assert_ne!(dirty & (1 << DIRTY_ANIMATING), 0);
+    e.step(1016.0);
+    assert!(e.events().is_empty(), "an event is reported once");
+    // on its way down it passes through the shaft
+    let rode = (0..40).any(|i| {
+        let p = e.position(6, 1000.0 + 100.0 * i as f64);
+        (p[0] - LIFT_X).abs() < 1e-3 && p[1] < 15.0 && p[1] > 9.0
+    });
+    assert!(rode);
+    assert_eq!(e.position(6, 5001.0), e.destination(6).0);
+}
+
+#[test]
+fn a_path_longer_than_four_seconds_is_time_scaled_to_four() {
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 6, S_IDLE, NEVER, -1, -1), presence(10, 6, S_WAITING_OWNER, 10, -1, 24)]);
+    let dest = e.destination(6).0;
+    assert_ne!(e.position(6, 4009.0), dest);
+    assert_eq!(e.position(6, 4010.0), dest);
+    assert_eq!(e.step(4010.0) & (1 << DIRTY_ANIMATING), 0);              // the walk, the blends and the ring are over
+}
+
+#[test]
+fn a_place_change_re_routes_from_where_the_agent_is() {
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 4, S_IDLE, NEVER, -1, -1), presence(1000, 4, S_WORKING, 1000, ST_KERNELS as i32, -1)]);
+    let mid = e.position(4, 1500.0);
+    feed(&mut e, &[presence(1500, 4, S_THINKING, 1500, -1, -1)]);
+    assert_eq!(e.position(4, 1500.0), mid);
+    assert_eq!(e.position(4, 9000.0), node_pos(N_DESK + 4));
+}
+
+#[test]
+fn reduced_motion_and_the_low_tier_cut_positions() {
+    for (reduced, tier) in [(1, 0), (0, 2)] {
+        let mut e = engine();
+        e.motion(reduced, tier);
+        feed(&mut e, &[reset(0), presence(0, 6, S_IDLE, NEVER, -1, -1), presence(1000, 6, S_REVIEWING, 1000, -1, 4)]);
+        e.step(1301.0);
+        let mut g = engine();
+        g.motion(reduced, tier);
+        feed(&mut g, &[reset(0), presence(0, 6, S_IDLE, NEVER, -1, -1), presence(1000, 6, S_REVIEWING, 1000, -1, 4)]);
+        g.step(9000.0);
+        let body = MAT_OFF[F_BODIES] + 6 * 16;
+        assert_eq!(e.out()[body + 12..body + 15], g.out()[body + 12..body + 15], "reduced {reduced} tier {tier}");
+    }
+}
+
+#[test]
+fn reduced_motion_has_no_looping_motion() {
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 4, S_WORKING, NEVER, -1, -1)]);
+    let full = e.step(10_000.0);
+    assert_ne!(full & (1 << DIRTY_LOOPING), 0);
+    e.motion(1, 0);
+    assert_eq!(e.step(10_000.0) & ((1 << DIRTY_LOOPING) | (1 << DIRTY_ANIMATING)), 0);
+}
+
+// --- light, counts, transients (sections 4.3, 4.6; section 30.4's Output) ---------------------------------------------------
+
+#[test]
+fn the_quiet_lab_goes_dark_from_the_roof_down() {
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 4, S_WORKING, NEVER, -1, -1), r(OP_RUN, 0, 0, 3, 0, 0, 0, 0)]);
+    e.step(0.0);
+    let lights = |e: &Engine| e.out()[OUT_LIGHTS..OUT_LIGHTS + 6].to_vec();
+    assert_eq!(lights(&e), vec![0.3, 0.3, 0.3, 1.0, 0.3, 0.3]);
+    feed(&mut e, &[presence(1000, 4, S_IDLE, 1000, -1, -1), r(OP_RUN_REMOVED, 1000, 0, 0, 0, 0, 0, 0)]);
+    e.step(1300.0);
+    let l = lights(&e);
+    assert_eq!(l[5], 0.0);
+    assert!(l[4] > 0.0 && l[1] > 0.0, "{l:?}");
+    e.step(1000.0 + 300.0 * 5.0);
+    assert_eq!(lights(&e), vec![0.3, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(e.step(5001.0) & (1 << DIRTY_ANIMATING), 0, "no frame after the fade and the walk to the window");
+}
+
+#[test]
+fn a_snapshot_is_drawn_settled_with_no_fade() {
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 4, S_WORKING, NEVER, -1, -1), r(OP_RUN, 0, 0, 3, 0, 0, 0, 0)]);
+    assert_eq!(e.step(0.0) & ((1 << DIRTY_ANIMATING) | (1 << DIRTY_LOOPING)), (1 << DIRTY_ANIMATING) | (1 << DIRTY_LOOPING));
+    e.motion(1, 0);
+    assert_eq!(e.step(0.0) & (1 << DIRTY_ANIMATING), 0);
+}
+
+#[test]
+fn transients_draw_capsules_by_family_and_markers() {
+    let mut e = engine();
+    feed(&mut e, &busy());
+    e.step(1000.0);
+    // the handoff's two capsules (tray, then vial): the second leaves 250 ms after the first
+    assert_eq!(count(&e, F_CAPSULES), 1);
+    assert_eq!(count(&e, F_CAPSULES + 1), 0);
+    e.step(1100.0);
+    assert_eq!(count(&e, F_CAPSULES + 1), 1);
+    assert_eq!(count(&e, F_MARKERS), 1);                     // the verdict's stamp
+    assert_eq!(count(&e, F_CAPSULES + 5), 1);               // the delivery's folio
+    e.step(2401.0);
+    assert_eq!(count(&e, F_CAPSULES) + count(&e, F_CAPSULES + 1), 0);
+    e.step(10_000.0);
+    assert_eq!((0..7).map(|f| count(&e, F_CAPSULES + f)).sum::<usize>() + count(&e, F_MARKERS), 0);
+}
+
+#[test]
+fn the_board_kernels_and_runs_fill_their_families() {
+    let mut e = engine();
+    feed(&mut e, &busy());
+    e.step(1000.0);
+    assert_eq!(count(&e, F_PEGBOARD), 10);
+    assert_eq!(count(&e, F_DIMENSION), 10);
+    assert_eq!(count(&e, F_KERNELS), 3 + 1);                 // three columns and the egress lamp
+    assert_eq!(count(&e, F_BODIES), 7);
+    assert_eq!(count(&e, F_ARMS), 14);
+    assert_eq!(count(&e, F_BADGES), 6);                      // every agent but the idle reporter
+    assert_eq!(palette(&e, F_PEGBOARD, 6), P_ACCENT);       // running
+    assert_eq!(e.out()[OUT_ANCHORS + 3 * (ANCHOR_RUNS + 1) + 2], 0.0);      // slot B is empty
+    assert_eq!(e.out()[OUT_ANCHORS + 3 * ANCHOR_RUNS + 2], 1.0);
+    feed(&mut e, &[r(OP_RUN_REMOVED, 1001, 0, 0, 0, 0, 0, 0)]);
+    e.step(1001.0);
+    assert_eq!(count(&e, F_PEGBOARD), 0);
+}
+
+#[test]
+fn the_building_stop_fits_every_level_above_the_sheet() {
+    for (w, h, occl) in [(390u32, 664u32, 112u32), (360, 640, 112), (1280, 800, 0)] {
+        let mut e = engine();
+        e.view(w, h, occl, 2000);
+        feed(&mut e, &[reset(0)]);
+        e.step(0.0);
+        for level in 0..6 {
+            let a = OUT_ANCHORS + 3 * (ANCHOR_LEVELS + level);
+            let (x, y, visible) = (e.out()[a], e.out()[a + 1], e.out()[a + 2]);
+            assert_eq!(visible, 1.0, "level {level} at {w}x{h}");
+            assert!(x >= 0.0 && x <= w as f32 && y >= 0.0 && y <= (h - occl) as f32);
+        }
+        for agent in 0..7 {
+            assert_eq!(e.out()[OUT_ANCHORS + 3 * agent + 2], 1.0);
+        }
+    }
+}
+
+#[test]
+fn the_camera_stops_and_the_orbit() {
+    let mut e = engine();
+    feed(&mut e, &busy());
+    e.step(1000.0);
+    let building = e.out()[OUT_CAMERA..OUT_CAMERA + 32].to_vec();
+    e.orbit(300);
+    e.step(1000.0);
+    assert_eq!(e.out()[OUT_CAMERA..OUT_CAMERA + 32], building[..], "the building stop ignores the orbit");
+    e.stop(1, 3);
+    let d = e.step(1000.0);
+    assert_ne!(d & (1 << DIRTY_CAMERA), 0);
+    let floor = e.out()[OUT_CAMERA..OUT_CAMERA + 32].to_vec();
+    e.orbit(10_000);
+    e.step(1000.0);
+    let clamped = e.out()[OUT_CAMERA..OUT_CAMERA + 32].to_vec();
+    e.orbit(436);
+    e.step(1000.0);
+    assert_eq!(e.out()[OUT_CAMERA..OUT_CAMERA + 32], clamped[..], "the orbit is clamped to 25 degrees");
+    assert_ne!(floor, clamped);
+    e.stop(2, 4);
+    e.orbit(0);
+    e.step(1000.0);
+    let a = OUT_ANCHORS + 3 * 4;
+    let (y, visible) = (e.out()[a + 1], e.out()[a + 2]);
+    assert_eq!(visible, 1.0);
+    assert!(y < 664.0 / 2.0, "the agent sits in the upper third: {y}");
+    e.motion(0, 3);
+    e.step(1000.0);
+    let view = &e.out()[OUT_CAMERA..OUT_CAMERA + 16];
+    assert_eq!((view[0], view[1], view[2]), (1.0, 0.0, 0.0), "tier 3 is the front elevation");
+}
+
+#[test]
+fn sin_and_cos_track_std() {
+    let mut x = -40.0f32;
+    while x < 40.0 {
+        assert!((math::sin(x) - x.sin()).abs() < 2e-5, "{x}");
+        assert!((math::cos(x) - x.cos()).abs() < 2e-5, "{x}");
+        x += 0.0137;
+    }
+}
+
+#[test]
+fn shortest_paths_take_the_lift_between_levels() {
+    let e = engine();
+    let path = e.path(N_DESK + 6, N_DESK + 4);
+    assert_eq!(path, vec![N_DESK + 6, N_HATCH + 5, N_LIFT + 5, N_LIFT + 4, N_LIFT + 3, N_HATCH + 3, N_DESK + 4]);
+    assert_eq!(e.path(N_DESK + 3, N_DESK + 4), vec![N_DESK + 3, N_DESK + 4]);
+}

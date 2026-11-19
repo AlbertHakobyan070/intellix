@@ -1,0 +1,1413 @@
+"""The studio engine and scene in a real browser under the real CSP (docs/contracts/M7.md sections 30.2, 30.4 and 30.5's
+S3 acceptance; docs/CONSOLE_DESIGN.md sections 4, 7 and 8; ADR-0017's security notes; section 14.1's rules).
+
+The app over fakes serves the real static files with `server.CSP` (tests/ui/conftest.py's `console` and `shell`). S1's
+`views/home.js` is not on this package's base, so `#/` is answered by a stand-in from conftest's `views` fixture:
+
+- `ENGINE_HOME` loads `studio/engine/engine.js` alone, feeds the module the first record batch of M7-8's first scenario
+  golden (as contracts/golden/studio_engine_frames.v1.json holds it) and paints `wasm` and the frame's FNV-1a 64, or the
+  degradation's code, on `#view [data-engine]`.
+- `SCENE_HOME` mounts the real `studio/scene/scene.js` on a stage sized as CONSOLE_DESIGN.md section 5.1's (the viewport
+  minus the 88 px of the top bar and the KPI strip) and drives it with M7-8's checkpoints, embedded as a JS literal; the
+  Scene is `window.__studio`, its picks and events `window.__picks` and `window.__events`. The busiest checkpoint (the
+  most non-idle agents and transients over every scenario) is `t2_ab_test`'s fifth.
+
+Init scripts count `WebAssembly.instantiate` calls and the WebGL contexts the page makes (a wrapper of
+`HTMLCanvasElement.prototype.getContext`: each canvas that got one), and can refuse WebGL. Nothing reaches the network:
+`shell.offline()` holds each test to it, and every test asserts zero CSP violations and console errors.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import os
+import re
+import struct
+import zlib
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+
+pytest.importorskip("playwright")
+
+from playwright.sync_api import Route  # noqa: E402
+
+from ds_agents.api import server  # noqa: E402
+from ds_agents.studio.models import StudioSnapshot  # noqa: E402
+from tests.ui.conftest import Console, Shell  # noqa: E402
+
+pytestmark = pytest.mark.ui
+
+ROOT = Path(__file__).resolve().parents[2]
+GOLDEN = json.loads((ROOT / "contracts" / "golden" / "studio_engine_frames.v1.json").read_text(encoding="utf-8"))
+MODULE = "**/static/studio/vendor/dsa-engine@*/engine.wasm"
+THREE = "**/static/studio/vendor/three@0.186.1/three.min.js"
+KEYWORD = " 'wasm-unsafe-eval'"
+AGENTS = ("intake", "planner", "researcher", "data_engineer", "analyst", "reporter", "critic")
+NAMES = ("Intake", "Planner", "Researcher", "Data engineer", "Analyst", "Reporter", "Critic")
+LEVELS = ("lobby", "drafting", "stacks", "bench", "press", "review")
+MARKUP = '<img src=x onerror="window.__xss=1">'
+
+
+def _checkpoints() -> list[tuple[str, int, dict]]:
+    out = []
+    for path in sorted((ROOT / "contracts" / "golden").glob("studio_scenario_*.v1.json")):
+        golden = json.loads(path.read_text(encoding="utf-8"))
+        out += [(golden["name"], i, cp["snapshot"]) for i, cp in enumerate(golden["checkpoints"])]
+    return out
+
+
+CHECKPOINTS = _checkpoints()
+BUSIEST = max(CHECKPOINTS, key=lambda c: sum(a["state"] != "idle" for a in c[2]["agents"]) + len(c[2]["transients"]))
+QUIET = next(c for c in CHECKPOINTS if c[:2] == ("l3_gate_outbox", 1))          # the analyst idle on BENCH
+LOOPING = next(c for c in CHECKPOINTS if c[:2] == ("t2_ab_test", 1))             # a thinking analyst: looping motion only
+
+
+COUNT = """\
+window.__instantiate = 0;
+const real = WebAssembly.instantiate;
+WebAssembly.instantiate = function (...args) {
+  window.__instantiate += 1;
+  return real.apply(this, args).then((r) => { window.__wasm = r.instance; return r; });     // read-only: the frame drawn
+};
+window.__gl = { contexts: 0, refused: 0 };
+const getContext = HTMLCanvasElement.prototype.getContext;
+const seen = new WeakSet();
+HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+  const gl = /webgl/i.test(String(type));
+  if (gl && window.__refuseWebgl) { window.__gl.refused += 1; return null; }
+  const ctx = getContext.call(this, type, ...rest);
+  if (gl && ctx && !seen.has(this)) { seen.add(this); window.__gl.contexts += 1; }
+  return ctx;
+};
+"""
+
+# views/home.js: the engine alone, on the golden's first batch at its first case
+ENGINE_HOME = """\
+import { h } from "./common.js";
+import { loadEngine } from "../studio/engine/engine.js";
+const RECORDS = __RECORDS__;
+const CASE = __CASE__;
+function fnv1a64(data) {
+  let hi = 0xcbf29ce4;
+  let lo = 0x84222325;
+  for (const b of data) {
+    lo = (lo ^ b) >>> 0;
+    const a = lo * 0x1b3;
+    hi = (hi * 0x1b3 + Math.floor(a / 4294967296) + ((lo << 8) >>> 0)) >>> 0;
+    lo = a >>> 0;
+  }
+  return hi.toString(16).padStart(8, "0") + lo.toString(16).padStart(8, "0");
+}
+export async function mount(el) {
+  const box = h("section", "sec", "studio engine");
+  box.dataset.view = "home";
+  el.append(box);
+  const { engine, degraded } = await loadEngine();
+  if (engine) {
+    engine.init();
+    engine.ingest(Int32Array.from(RECORDS));
+    engine.view(...CASE.view);
+    engine.stop(...CASE.stop);
+    engine.orbit(CASE.orbit);
+    engine.motion(...CASE.motion);
+    engine.step(CASE.t_ms);
+    const f = engine.out();
+    box.dataset.hash = fnv1a64(new Uint8Array(f.buffer, f.byteOffset, f.byteLength));
+  }
+  box.dataset.engine = engine && !engine.degraded ? "wasm" : (degraded || engine.degraded).code;
+}
+"""
+
+# views/home.js: the real scene on a stage of section 5.1's size, driven by M7-8's checkpoints
+SCENE_HOME = """\
+import { createScene } from "../studio/scene/scene.js";
+import * as abi from "../studio/engine/abi.js";
+const SNAPS = __SNAPS__;
+const o = window.__studioOptions || {};
+window.__picks = [];
+window.__events = [];
+window.__snaps = SNAPS;
+window.__make = async (stage, more = {}) => {
+  const opts = { ...o, ...more };
+  const reducedMotion = opts.reducedMotion ?? matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const scene = await createScene(stage, { quality: opts.quality || "auto", reducedMotion,
+    onPick: (p) => window.__picks.push(p), onEvent: (e) => window.__events.push(e) });
+  scene.setOcclusion(opts.occlusion || 0);
+  if (opts.snap !== null) scene.setSnapshot(SNAPS[opts.snap || 0]);
+  window.__studio = scene;
+  return scene;
+};
+// the frame the scene drew last, read from the module's memory: each family's instances as [x, y, z, palette slot]
+window.__read = (names = null) => {
+  const x = window.__wasm.exports;
+  const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
+  const fam = {};
+  abi.FAMILY.forEach((d, i) => {
+    const n = f[abi.OUT.counts + i];
+    if (!n || (names && !names.includes(d.name))) return;
+    fam[d.name] = Array.from({ length: n }, (_, k) => [...f.subarray(d.matrices + 16 * k + 12, d.matrices + 16 * k + 15),
+      f[d.palette + k]]);
+  });
+  return { fam, lights: Array.from(f.subarray(abi.OUT.lights, abi.OUT.lights + abi.LEVEL.length)),
+           frames: window.__studio.info().frames };
+};
+// a fixture pair's deltas, each at its delay in ms, while every animation frame for `ms` is sampled
+window.__play = (deltas, ms, names) => new Promise((resolve) => {
+  const t0 = performance.now();
+  const samples = [];
+  for (const [after, delta] of deltas) setTimeout(() => window.__studio.applyDelta(delta), after);
+  const tick = () => {
+    samples.push({ t: performance.now() - t0, ...window.__read(names) });
+    if (performance.now() - t0 < ms) requestAnimationFrame(tick); else resolve(samples);
+  };
+  requestAnimationFrame(tick);
+});
+window.__three = () => import("../studio/scene/three.js");
+// the engine alone, a second instance: a 24 KB snapshot's encode and ingest, then eng_step over its transients
+window.__bench = async (heavy, reps, steps) => {
+  const { loadEngine } = await import("../studio/engine/engine.js");
+  const { Encoder, timeMs } = await import("../studio/engine/encode.js");
+  const { engine } = await loadEngine();
+  engine.init();
+  engine.view(390, 576, 0, 3000);
+  engine.motion(0, 0);
+  const encoder = new Encoder();
+  const [ingest, encodeOnly, step] = [[], [], []];
+  for (let i = 0; i < reps; i += 1) {
+    const t0 = performance.now();
+    const records = encoder.snapshot(heavy);
+    const t1 = performance.now();
+    if (!engine.ingest(records)) throw new Error("the engine refused the snapshot");
+    ingest.push(performance.now() - t0);
+    encodeOnly.push(t1 - t0);
+  }
+  const at = timeMs(heavy.at) - encoder.epoch;
+  for (let i = 0; i < steps; i += 1) {
+    const t0 = performance.now();
+    engine.step(at + 4 * (i % 400));                             // inside the handoffs' 1600 ms: every capsule moves
+    step.push(performance.now() - t0);
+  }
+  const out = engine.out();
+  return { ingest, encodeOnly, step, records: encoder.snapshot(heavy).length / abi.RECORD, degraded: engine.degraded,
+           capsules: abi.FAMILY.reduce((n, d, k) => n + (d.name.startsWith("capsule_") ? out[abi.OUT.counts + k] : 0), 0) };
+};
+export async function mount(el) {
+  const stage = document.createElement("div");
+  stage.dataset.view = "home";
+  stage.dataset.stage = "";
+  stage.style.setProperty("height", Math.max(240, innerHeight - (o.chrome ?? 88)) + "px");
+  el.append(stage);
+  window.__stage = stage;
+  await window.__make(stage);
+}
+"""
+
+READY_3D = "() => window.__studio !== undefined && window.__studio.info().firstFrameMs !== null"
+READY_2D = "() => window.__studio !== undefined && window.__studio.tier === '2d'"
+# each agent's target: its name, accessible name and box, and whether its dot's centre is inside the stage above the sheet
+TARGETS = """() => {
+  const stage = window.__stage.getBoundingClientRect();
+  const occl = window.__occlusion || 0;
+  return [...window.__stage.querySelectorAll("button[data-agent]")].map((b) => {
+    const r = b.getBoundingClientRect();
+    const dot = b.querySelector("[data-dot]").getBoundingClientRect();
+    const [x, y] = [dot.left + dot.width / 2, dot.top + dot.height / 2];
+    return { agent: b.dataset.agent, label: b.getAttribute("aria-label"), name: b.querySelector("[data-name]").textContent,
+             shown: r.width > 0 && getComputedStyle(b).display !== "none", w: r.width, h: r.height,
+             inside: x >= stage.left && x <= stage.right && y >= stage.top && y <= stage.bottom - occl };
+  });
+}"""
+BOX = "() => { const r = window.__stage.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }"
+MARKS = """() => {
+  const stage = window.__stage.getBoundingClientRect();
+  return [...window.__stage.querySelectorAll("button[data-level]")].map((b) => {
+    const r = b.getBoundingClientRect();
+    return { level: b.dataset.level, text: b.textContent, shown: getComputedStyle(b).display !== "none",
+             inside: r.width > 0 && r.left >= stage.left - 0.5 && r.right <= stage.right + 0.5 && r.top >= stage.top - 0.5
+               && r.bottom <= stage.bottom + 0.5 };
+  });
+}"""
+
+
+LAYOUT_JS = (server.STATIC_DIR / "studio" / "engine" / "layout.js").read_text(encoding="utf-8")
+
+
+def _layout(name: str):
+    """A constant of the generated layout.js (the crate's own numbers)."""
+    return json.loads(re.search(rf"export const {name} = Object\.freeze\((.*)\);", LAYOUT_JS).group(1))
+
+
+NODES, NODE, BUILDING = _layout("NODES"), _layout("NODE"), _layout("BUILDING")
+DESK = {d["agent"]: d["pos"] for d in _layout("DESKS")}
+SPOT = {s["id"]: s["pos"] for s in _layout("STATIONS")}
+SIDE = _layout("SIDE_SLOT")
+CARRY = 0.9                                                        # a capsule rides at hand height (layout.rs CARRY_Y)
+ACCENT, LINE = 10, 18                                              # abi.js PALETTE slots: --accent, --line
+CAPSULES = ["capsule_" + f for f in ("tray", "vial", "plate", "core", "booklet", "folio", "crate")]
+T2 = [cp["snapshot"] for cp in json.loads((ROOT / "contracts" / "golden" / "studio_scenario_t2_ab_test.v1.json")
+                                          .read_text(encoding="utf-8"))["checkpoints"]]
+L3 = [cp["snapshot"] for cp in json.loads((ROOT / "contracts" / "golden" / "studio_scenario_l3_gate_outbox.v1.json")
+                                          .read_text(encoding="utf-8"))["checkpoints"]]
+
+# CONSOLE_DESIGN.md section 3.2's lab-night and lab-day tokens: S1's lab.css is not on this branch, so the screenshots
+# serve this test-owned sheet at /static/lab.css through page.route (the kit's dark and light --c1..--c7 sets)
+LAB = {
+    "lab-night": "--ground:#0E1311;--panel:#151C19;--panel-2:#1C2420;--sunk:#0A0E0D;--line:#2C3833;--line-soft:#212B27;"
+                 "--ink:#E4EBE6;--ink-dim:#A3B0A9;--ink-faint:#7F8C86;--accent:#6FD6A8;--on-fill:#0E1311;"
+                 "--status-good:#0CA30C;--status-warning:#FAB219;--status-serious:#EC835A;--status-critical:#F2665E;"
+                 "--c1:#5A86D8;--c2:#C08026;--c3:#1FA08A;--c4:#D5675C;--c5:#9580CC;--c6:#7A9A44;--c7:#CC7495;"
+                 "--poche:#26302C;--lamp:#FFD59A;--screen:#8FE3FF;--sky-top:#0A1220;--sky-bottom:#13202B;",
+    "lab-day": "--ground:#ECEFE9;--panel:#F7F9F5;--panel-2:#E3E8E1;--sunk:#D9E0D8;--line:#C3CCC3;--line-soft:#D6DDD5;"
+               "--ink:#17201C;--ink-dim:#4E5B55;--ink-faint:#5C6962;--accent:#0A6E52;--on-fill:#FFFFFF;"
+               "--status-good:#1D7A1D;--status-warning:#8A5A00;--status-serious:#B4532A;--status-critical:#B3302C;"
+               "--c1:#2B63A8;--c2:#C07A12;--c3:#008C7E;--c4:#B8473C;--c5:#7B5AA6;--c6:#5F7F24;--c7:#C4628A;"
+               "--poche:#C9D2C9;--lamp:#FFE7C2;--screen:#2E8FB0;--sky-top:#DCE9EE;--sky-bottom:#EEF3F1;",
+}
+LAB_CSS = "".join(f':root[data-theme="{theme}"]{{{tokens}}}\n' for theme, tokens in LAB.items())
+
+# frame time: each animation-frame callback of the scene that drew a frame, as [vsync stamp, its own work in ms]
+WORK = """\
+window.__work = null;
+const raf = window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame = (cb) => raf((stamp) => {
+  const s = window.__work && window.__studio;
+  const n = s ? s.info().frames : 0;
+  const t0 = performance.now();
+  cb(stamp);
+  if (s && window.__work && s.info().frames > n) window.__work.push([stamp, performance.now() - t0]);
+});
+"""
+HIDE = ("() => { for (const [k, v] of [['hidden', true], ['visibilityState', 'hidden']]) Object.defineProperty(document, k,"
+        " { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }")
+SHOW = ("() => { delete document.hidden; delete document.visibilityState;"
+        " document.dispatchEvent(new Event('visibilitychange')); }")
+
+
+def _later(at: str, seconds: float) -> str:
+    return (datetime.fromisoformat(at) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+
+
+def _ms(at: str) -> float:
+    return datetime.fromisoformat(at).timestamp() * 1000
+
+
+def _deltas(a: dict, b: dict) -> list[list]:
+    """The StudioDeltas taking snapshot `a` to `b`, as [delay in ms after the first, delta]: a new transient at its own
+    instant (as the stream sends it), every presence, station and run that changed at b's."""
+    out: list[tuple[str, dict]] = []
+    old = {t["id"] for t in a["transients"]}
+    out += [(max(t["at"], a["at"], key=_ms), {"kind": "transient", "transient": t})
+            for t in b["transients"] if t["id"] not in old]
+    agents = {p["agent"]: p for p in a["agents"]}
+    out += [(b["at"], {"kind": "presence", "presence": p}) for p in b["agents"] if agents.get(p["agent"]) != p]
+    stations = {s["station"]: s for s in a["stations"]}
+    out += [(b["at"], {"kind": "station", "station": s}) for s in b["stations"] if stations.get(s["station"]) != s]
+    runs = {r["run_id"]: r for r in a["runs"]}
+    out += [(b["at"], {"kind": "run", "run": r}) for r in b["runs"] if runs.get(r["run_id"]) != r]
+    out += [(b["at"], {"kind": "run_removed", "run_id": r}) for r in runs if r not in {x["run_id"] for x in b["runs"]}]
+    out.sort(key=lambda d: _ms(d[0]))
+    first = _ms(out[0][0])
+    return [[round(_ms(at) - first), {"cursor": "", "at": at, **d}] for at, d in out]
+
+
+def _activity(snap: dict, state: str, since: str, **more) -> dict:
+    return {"run_id": snap["runs"][0]["run_id"], "run_tag": "A", "step_id": "s9", "title": "Step", "state": state,
+            "since": since, "desk": None, "tool": None, "model": None, "note": None, "attempt": 1, "reason": None,
+            "gate_id": None, "targets": [], "eta_p50_s": None, "eta_p80_s": None} | more
+
+
+def _presence(snap: dict, agent: str, at: str, state: str, since: str, **activity) -> dict:
+    """A presence delta at `at`: `agent` in `state` since `since`, with one activity."""
+    base = next(p for p in snap["agents"] if p["agent"] == agent)
+    return {"cursor": "", "at": at, "kind": "presence",
+            "presence": {**base, "state": state, "since": since, "activities": [_activity(snap, state, since, **activity)]}}
+
+
+def _near(p: list[float], q: list[float], tol: float = 0.45) -> bool:
+    """`p` (an instance's point) over `q` on the same level: within `tol` in plan, x and z."""
+    return math.hypot(p[0] - q[0], p[2] - q[2]) <= tol and p[1] // 3 == q[1] // 3
+
+
+def _reach(shell: Shell, want: dict[int, list[float]], timeout: int = 9000) -> list[list[float]]:
+    """Waits until each agent's body (by catalogue index) stands at its point; the bodies then."""
+    shell.page.wait_for_function("""(want) => { const b = window.__read(["bodies"]).fam.bodies;
+      return Object.entries(want).every(([a, p]) => Math.hypot(b[a][0] - p[0], b[a][2] - p[2]) <= 0.45
+        && Math.floor(b[a][1] / 3) === Math.floor(p[1] / 3)); }""", arg={str(k): v for k, v in want.items()}, timeout=timeout)
+    return shell.page.evaluate("() => window.__read(['bodies']).fam.bodies")
+
+
+def _play(shell: Shell, deltas: list[list], ms: int, names: list[str]) -> list[dict]:
+    return shell.page.evaluate("([d, ms, names]) => window.__play(d, ms, names)", [deltas, ms, names])
+
+
+def _still(shell: Shell, ms: int = 500, timeout: int = 9000) -> None:
+    """Waits until the scene draws no frame for `ms`. The predicate is synchronous: wait_for_function stops polling at the
+    first truthy value, and a Promise is one, whatever it resolves to (checked: it returned after 0.34 s with false)."""
+    shell.page.evaluate("() => { window.__still = null; }")
+    shell.page.wait_for_function("""(ms) => {
+      const [n, now, was] = [window.__studio.info().frames, performance.now(), window.__still];
+      if (!was || was.n !== n) { window.__still = { n, at: now }; return false; }
+      return now - was.at >= ms;
+    }""", arg=ms, timeout=timeout)
+
+
+# the stage where section 5.1 puts it: the full width under the 88 px of the top bar and the KPI strip (S1's), above the
+# base shell's own page, whose column is narrower than 980 px
+PIN = ("() => { for (const [k, v] of [['position', 'fixed'], ['left', '0'], ['top', '88px'], ['width', '100vw'],"
+       " ['height', 'calc(100vh - 88px)'], ['z-index', '1000']]) window.__stage.style.setProperty(k, v); }")
+
+
+def _wide(shell: Shell) -> None:
+    """Pins the stage at the viewport's full width (980 px or more: the wide labels) and waits for the frame that follows."""
+    before = shell.page.evaluate("() => window.__studio.info().frames")
+    shell.page.evaluate(PIN)
+    shell.page.wait_for_function(f"() => window.__stage.clientWidth >= 980 && window.__studio.info().frames > {before}")
+    _settle(shell)
+
+
+def _stop(shell: Shell, kind: str, level_or_agent: str | None = None) -> None:
+    """setStop, then waits out the 550 ms move between stops (CONSOLE_DESIGN.md section 4.4) and two more frames."""
+    shell.page.evaluate("([k, i]) => window.__studio.setStop(k, i)", [kind, level_or_agent])
+    shell.page.wait_for_timeout(700)
+    _settle(shell)
+
+
+def _p(values: list[float], q: float) -> float:
+    s = sorted(values)
+    return s[min(len(s) - 1, max(0, math.ceil(q * len(s)) - 1))]
+
+
+def _heavy() -> dict:
+    """A 24 KB snapshot for three runs (section 6.6's stream budget): BUSIEST with three runs of 64 board steps, 20 kernels
+    (the engine gets 16), 32 handoffs of three capsules each and seven working agents with two noted activities."""
+    snap = copy.deepcopy(BUSIEST[2])
+    at = snap["at"]
+    snap["runs"] = [{**snap["runs"][0], "run_id": f"run_01JAAAAAAAAAAAAAAAAAAAAAA{t}", "tag": t} for t in "ABC"]
+    tools = ["sandbox.exec", "noetrix.search", "argus.judge", "web.fetch", None, "sandbox.exec", None]
+    note = ("Fitting the gradient-boosted model on the cleaned table; cross-validation folds 3 of 5 are done, the "
+            "holdout is untouched and the seed is fixed.")[:140]
+    for agent, tool in zip(snap["agents"], tools, strict=True):
+        act = _activity(snap, "working", at, title="Fit the model", tool=tool, note=note, desk=f"{agent['agent']}.desk")
+        agent.update(state="working", since=at, activities=[act, {**act, "state": "queued", "step_id": "s10"}])
+    steps = ["done", "running", "pending", "failed", "skipped"]
+    for station in snap["stations"]:
+        if station["station"] == "dag_board":
+            station["detail"] = {"runs": [{"tag": t, "locked": True, "steps": [{"id": f"step.{k:02d}", "state": steps[k % 5]}
+                                                                              for k in range(64)]} for t in "ABC"]}
+        elif station["station"] == "kernels":
+            station["detail"] = {"kernels": [{"id": f"k{k:02d}", "state": ["idle", "queued", "oom", "timeout"][k % 4]}
+                                             | ({"egress_host": "pypi.org"} if k == 3 else {}) for k in range(20)]}
+    kinds = ["table.parquet", "result.json", "figure.png", "model.sklearn", "notebook.ipynb", "report.md", "file.blob"]
+    snap["transients"] = [{"id": f"9{k:02d}:0", "kind": "handoff", "run_id": snap["runs"][k % 3]["run_id"],
+                           "source": AGENTS[k % 7], "target": AGENTS[(k * 3 + 1) % 7], "label": "three artifacts",
+                           "artifact_kinds": [kinds[(k + j) % 7] for j in range(3)], "at": at, "duration_ms": 1600}
+                          for k in range(32)]
+    return snap
+
+
+def _batch() -> tuple[list[int], dict, str]:
+    batch = GOLDEN["scenarios"][0]["batches"][0]
+    frame = batch["frames"][0]
+    case = {**GOLDEN["cases"][frame["case"]], "t_ms": frame["t_ms"]}
+    return [v for row in batch["records"] for v in row], case, frame["fnv1a64"]
+
+
+def _goto(shell: Shell, console: Console, init_data: str) -> None:
+    # the local page's launch fragment at #/, as `dsa console open` writes it
+    shell.page.goto(f"{console.local}/#tgWebAppData={quote(init_data, safe='')}&tgWebAppVersion=7.0&tgWebAppPlatform=tdesktop")
+
+
+def _open(shell: Shell, console: Console, views: dict[str, str], init_data: str) -> dict[str, str | None]:
+    records, case, _ = _batch()
+    views["home"] = ENGINE_HOME.replace("__RECORDS__", json.dumps(records)).replace("__CASE__", json.dumps(case))
+    shell.page.add_init_script(COUNT)
+    _goto(shell, console, init_data)
+    box = shell.page.wait_for_selector("#view [data-engine]")
+    return {"engine": box.get_attribute("data-engine"), "hash": box.get_attribute("data-hash"),
+            "instantiated": shell.page.evaluate("() => window.__instantiate")}
+
+
+def _scene(shell: Shell, console: Console, views: dict[str, str], init_data: str, snaps: list[dict], *,
+           size: tuple[int, int] = (1280, 800), refuse_webgl: bool = False, wait: str | None = READY_3D,
+           **options) -> None:
+    views["home"] = SCENE_HOME.replace("__SNAPS__", json.dumps(snaps))
+    shell.page.set_viewport_size({"width": size[0], "height": size[1]})
+    shell.page.add_init_script(COUNT)
+    shell.page.add_init_script(f"window.__studioOptions = {json.dumps(options)}; window.__occlusion = "
+                               f"{int(options.get('occlusion', 0))}; window.__refuseWebgl = {json.dumps(refuse_webgl)};")
+    _goto(shell, console, init_data)
+    if wait:
+        shell.page.wait_for_function(wait)
+
+
+def _clean(shell: Shell) -> None:
+    assert shell.csp == []
+    assert shell.errors == []
+    assert shell.outside == []
+    shell.offline()
+
+
+def _frames(shell: Shell) -> int:
+    return shell.page.evaluate("() => window.__studio.info().frames")
+
+
+def _settle(shell: Shell) -> None:
+    """Two animation frames: whatever the scene scheduled has been drawn."""
+    shell.page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def _pixel(shell: Shell, x: float, y: float) -> tuple[int, int, int]:
+    """The page's pixel at (x, y): a 1x1 screenshot. In a one-pixel PNG every row filter leaves the pixel as it is."""
+    png = shell.page.screenshot(clip={"x": x, "y": y, "width": 1, "height": 1})
+    pos, data, kind = 8, b"", None
+    while pos < len(png):
+        size, tag = struct.unpack(">I4s", png[pos:pos + 8])
+        body = png[pos + 8:pos + 8 + size]
+        kind = body[9] if tag == b"IHDR" else kind
+        data += body if tag == b"IDAT" else b""
+        pos += 12 + size
+    assert kind in (2, 6)                                                          # RGB or RGBA, 8 bits
+    raw = zlib.decompress(data)
+    return raw[1], raw[2], raw[3]
+
+
+# --- the engine alone (stage 2) -------------------------------------------------------------------------------------------
+
+def test_the_committed_module_instantiates_under_the_real_csp(shell, console, views, local_init_data):
+    seen = _open(shell, console, views, local_init_data)
+    assert seen == {"engine": "wasm", "hash": _batch()[2], "instantiated": 1}      # the browser's frame is the golden's
+    assert KEYWORD.strip() in server.CSP
+    _clean(shell)
+
+
+@pytest.mark.parametrize("change", ["a byte altered", "a byte more"])
+def test_an_altered_module_names_studio_engine_error_and_is_never_instantiated(shell, console, views, local_init_data,
+                                                                               change):
+    folder = next((server.STATIC_DIR / "studio" / "vendor").glob("dsa-engine@*"))
+    data = bytearray((folder / "engine.wasm").read_bytes())
+    if change == "a byte altered":
+        data[len(data) // 2] ^= 0x01
+    else:
+        data.append(0)
+    served: list[str] = []
+
+    def altered(route: Route) -> None:
+        served.append(route.request.url)
+        route.fulfill(status=200, content_type="application/wasm", body=bytes(data))
+
+    shell.page.route(MODULE, altered)
+    seen = _open(shell, console, views, local_init_data)
+    assert len(served) == 1
+    assert seen == {"engine": "studio_engine_error", "hash": None, "instantiated": 0}
+    assert shell.csp == []
+    assert shell.errors == []
+    shell.offline()
+
+
+# --- the scene ------------------------------------------------------------------------------------------------------------
+
+def test_without_the_keyword_the_scene_is_the_2d_tier_naming_studio_engine_unavailable(shell, console, views,
+                                                                                      local_init_data, monkeypatch):
+    assert KEYWORD in server.CSP
+    monkeypatch.setattr(server, "CSP", server.CSP.replace(KEYWORD, ""))         # the app's own header, one keyword shorter
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], wait=READY_2D)
+    header = shell.page.evaluate("() => fetch('/static/app.js').then((r) => r.headers.get('content-security-policy'))")
+    assert header == server.CSP and "wasm-unsafe-eval" not in header
+    scene = shell.page.evaluate("() => ({tier: window.__studio.tier, degraded: window.__studio.degraded,"
+                                " info: window.__studio.info(), n: window.__instantiate,"
+                                " banner: window.__stage.querySelector('[data-degraded]').textContent})")
+    assert (scene["tier"], scene["degraded"], scene["n"]) == ("2d", "studio_engine_unavailable", 1)
+    assert "studio_engine_unavailable" in scene["banner"]
+    assert scene["info"]["firstFrameMs"] is None
+    targets = shell.page.evaluate(TARGETS)
+    assert [t["name"] for t in targets] == list(NAMES) and all(t["shown"] and t["inside"] for t in targets)
+    assert shell.page.evaluate("() => window.__stage.querySelectorAll('canvas').length") == 0
+    assert shell.csp == ["script-src wasm-eval"]                                  # the browser's refusal, seen
+    assert shell.errors == []
+    shell.offline()
+
+
+def test_one_webgl_context_through_the_stops_the_roster_a_theme_change_and_ten_cycles(shell, console, views,
+                                                                                    local_init_data):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    first = shell.page.evaluate("() => window.__studio.info()")
+    assert first["tier"] in ("high", "medium") and first["contexts"] == 1 and first["drawCalls"] > 0
+    seen = shell.page.evaluate("""async () => {
+      const s = window.__studio;
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const out = [];
+      for (const [kind, id] of [["floor", "bench"], ["agent", "analyst"], ["building", null]]) {
+        s.setStop(kind, id);
+        await frame();
+        out.push(s.info().frames);
+      }
+      const box = window.__stage.getBoundingClientRect();
+      s.setRoster(window.__snaps[0].agents.map((a, i) => ({ agent: a.agent,
+        rect: { x: (i % 4) * box.width / 4, y: Math.floor(i / 4) * box.height / 2, width: box.width / 4,
+                height: box.height / 2 } })));
+      await frame();
+      const roster = [s.info().frames, window.__stage.querySelector("button[data-agent]").checkVisibility()];
+      s.setRoster(null);
+      const theme = document.documentElement.getAttribute("data-theme");
+      document.documentElement.setAttribute("data-theme", theme === "dark" ? "ledger" : "dark");
+      await frame();
+      const themed = s.info().frames;
+      const other = document.createElement("div");
+      window.__stage.after(other);
+      s.detach();
+      const detached = window.__stage.children.length;
+      s.attach(other);
+      await frame();
+      const moved = [other.querySelectorAll("canvas").length, window.__stage.children.length];
+      s.attach(window.__stage);
+      other.remove();
+      // the page's one renderer, read only: three calls each drawn mesh's onBeforeRender(renderer, ...)
+      const three = await window.__three();
+      let renderer = null;
+      three.Mesh.prototype.onBeforeRender = function (r) { renderer = r; };
+      s.setStop("floor", "lobby");
+      await frame();
+      delete three.Mesh.prototype.onBeforeRender;
+      const memory = [];
+      for (let i = 0; i < 10; i += 1) {
+        window.__studio.dispose();
+        await window.__make(window.__stage);
+        await new Promise((r) => {
+          const w = () => (window.__studio.info().firstFrameMs !== null ? r() : requestAnimationFrame(w));
+          w();
+        });
+        memory.push({ ...renderer.info.memory, programs: renderer.info.programs.length });
+      }
+      return { out, roster, themed, detached, moved, gl: window.__gl, info: window.__studio.info(), memory,
+               canvases: document.querySelectorAll("canvas").length, roots: window.__stage.children.length };
+    }""")
+    print(f"renderer.info.memory after each of ten mount and dispose cycles: {seen['memory']}")
+    assert seen["memory"][0]["geometries"] > 0 and all(m == seen["memory"][0] for m in seen["memory"]), seen["memory"]
+    assert seen["out"] == sorted(seen["out"]) and seen["out"][0] > first["frames"]       # every stop drew a frame
+    assert seen["themed"] > seen["roster"][0]                                               # the theme change redrew
+    assert seen["detached"] == 0 and seen["moved"] == [1, 0]                                # attach moves the one canvas
+    assert seen["roster"][1] is False                                                       # labels hidden under the roster
+    assert seen["gl"] == {"contexts": 1, "refused": 0}                                      # one context for all of it
+    assert seen["info"]["contexts"] == 1 and seen["info"]["drawCalls"] == first["drawCalls"]  # stable after ten cycles
+    assert seen["canvases"] == 1 and seen["roots"] == 1                                     # nothing left behind
+    _clean(shell)
+
+
+def test_webgl2_refused_shows_the_2d_section_with_every_agents_label(shell, console, views, local_init_data):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], refuse_webgl=True, wait=READY_2D)
+    shell.page.wait_for_function("() => window.__studio.info().frames > 0")             # the engine's tier-3 anchors drawn
+    scene = shell.page.evaluate("() => ({tier: window.__studio.tier, degraded: window.__studio.degraded,"
+                                " info: window.__studio.info(), gl: window.__gl, n: window.__instantiate,"
+                                " svg: window.__stage.querySelectorAll('svg [data-band]').length,"
+                                " canvases: window.__stage.querySelectorAll('canvas').length,"
+                                " banner: window.__stage.querySelector('[data-degraded]').textContent})")
+    assert (scene["tier"], scene["degraded"]) == ("2d", "studio_webgl_unavailable")
+    assert "studio_webgl_unavailable" in scene["banner"]
+    assert scene["gl"]["contexts"] == 0 and scene["gl"]["refused"] >= 1 and scene["n"] == 1   # the engine still runs
+    assert scene["svg"] == 6 and scene["canvases"] == 0                                       # six level bands, no canvas
+    assert scene["info"]["firstFrameMs"] is None and scene["info"]["contexts"] == 0
+    targets = shell.page.evaluate(TARGETS)
+    assert [t["name"] for t in targets] == list(NAMES) and all(t["shown"] and t["inside"] for t in targets)
+    marks = shell.page.evaluate(MARKS)
+    assert [m["level"] for m in marks] == list(reversed(LEVELS)) and all(m["shown"] and m["inside"] for m in marks)
+    _clean(shell)
+
+
+def test_a_theme_change_keeps_the_context_and_changes_the_palette(shell, console, views, local_init_data):
+    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    _stop(shell, "agent", "analyst")
+    box = shell.page.evaluate(BOX)
+    body = (box[0] + box[2] / 2, box[1] + box[3] / 3)                       # the agent stop puts the agent's body there
+    theme = shell.page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+    before = _pixel(shell, *body), _frames(shell)
+    shell.page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{'ledger' if theme == 'dark' else 'dark'}')")
+    shell.page.wait_for_function(f"() => window.__studio.info().frames > {before[1]}")
+    _settle(shell)
+    after = _pixel(shell, *body)
+    assert sum(abs(a - b) for a, b in zip(before[0], after, strict=True)) > 30, (before[0], after)
+    assert shell.page.evaluate("() => [window.__gl.contexts, window.__studio.info().contexts]") == [1, 1]
+    _clean(shell)
+
+
+def test_a_title_or_note_holding_markup_creates_no_element(shell, console, views, local_init_data):
+    snap = copy.deepcopy(BUSIEST[2])
+    at = snap["at"]
+    activity = {"run_id": snap["runs"][0]["run_id"], "run_tag": "A", "step_id": "s1", "title": "Plan", "state": "waiting_owner",
+                "since": at, "desk": None, "tool": None, "model": None, "note": MARKUP, "attempt": 1, "reason": "gate:plan",
+                "gate_id": "g1", "targets": [], "eta_p50_s": None, "eta_p80_s": None}
+    snap["agents"][1].update(state="waiting_owner", since=at, activities=[activity])
+    snap["agents"][6].update(state="blocked", since=at, activities=[{**activity, "state": "blocked", "note": None,
+                                                                    "title": MARKUP + " title", "gate_id": None}])
+    _scene(shell, console, views, local_init_data, [snap])
+    seen = shell.page.evaluate("""() => ({
+      elements: document.querySelectorAll("img, script:not([src]), iframe").length, xss: window.__xss === undefined,
+      callouts: [...window.__stage.querySelectorAll("[data-callout]")].filter((c) => c.checkVisibility())
+        .map((c) => c.textContent),
+      labels: [...window.__stage.querySelectorAll("button[data-agent]")].map((b) => b.getAttribute("aria-label")) })""")
+    assert seen["elements"] == 0 and seen["xss"] is True
+    assert MARKUP in seen["callouts"] and MARKUP + " title" in seen["callouts"]       # the note, and the title for a None note
+    assert any(MARKUP + " title" in label for label in seen["labels"])
+    _clean(shell)
+
+
+def test_the_canvas_is_aria_hidden_and_every_agent_has_a_named_target_of_44_px(shell, console, views, local_init_data):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    assert shell.page.evaluate("() => window.__stage.querySelector('canvas').getAttribute('aria-hidden')") == "true"
+    targets = shell.page.evaluate(TARGETS)
+    assert [t["agent"] for t in targets] == list(AGENTS)
+    for target, name in zip(targets, NAMES, strict=True):
+        assert target["label"].startswith(name + ", ") and target["shown"], target
+        assert target["w"] >= 44 and target["h"] >= 44, target
+    # a tap on a target picks it; a tap within 28 px of an anchor (outside every target) picks its nearest anchor
+    shell.page.click("button[data-agent='analyst']")
+    shell.page.click("button[data-level='bench']")
+    _stop(shell, "agent", "analyst")
+    dot = shell.page.evaluate("() => { const r = window.__stage.querySelector(\"button[data-agent='analyst'] [data-dot]\")"
+                              ".getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
+    shell.page.mouse.click(dot[0] - 25, dot[1])
+    shell.page.mouse.click(dot[0] - 60, dot[1] + 60)                                   # nothing within 28 px: no pick
+    assert shell.page.evaluate("() => window.__picks") == [{"kind": "agent", "id": "analyst"}, {"kind": "level", "id": "bench"},
+                                                           {"kind": "agent", "id": "analyst"}]
+    _clean(shell)
+
+
+def test_a_drag_orbits_at_the_floor_stop_and_a_stale_stream_freezes_the_scene(shell, console, views, local_init_data):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    _stop(shell, "floor", "bench")
+    where = "() => window.__stage.querySelector(\"button[data-agent='analyst'] [data-dot]\").getBoundingClientRect().left"
+    x0 = shell.page.evaluate(where)
+    box = shell.page.evaluate(BOX)
+    start = (box[0] + box[2] - 10, box[1] + box[3] / 2)                       # the riser's side: no label there
+    shell.page.mouse.move(*start)
+    shell.page.mouse.down()
+    shell.page.mouse.move(start[0] - 120, start[1], steps=6)
+    shell.page.mouse.up()
+    _settle(shell)
+    assert abs(shell.page.evaluate(where) - x0) > 4                                      # the camera turned
+    assert shell.page.evaluate("() => window.__picks") == []                             # a drag is never a tap
+    shell.page.evaluate("() => window.__studio.setStale(true)")
+    _settle(shell)
+    frozen = _frames(shell)
+    assert shell.page.evaluate("() => getComputedStyle(window.__stage.querySelector('canvas')).filter") == "saturate(0.4)"
+    shell.page.wait_for_timeout(400)
+    assert _frames(shell) == frozen
+    shell.page.evaluate("() => window.__studio.setStale(false)")
+    assert shell.page.evaluate("() => getComputedStyle(window.__stage.querySelector('canvas')).filter") == "none"
+    _clean(shell)
+
+
+def test_a_level_change_is_a_floor_move_event_and_moves_the_level_counts(shell, console, views, local_init_data):
+    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    before = shell.page.evaluate("() => window.__studio.levels()")
+    assert [row["level"] for row in before] == list(reversed(LEVELS))                     # review first
+    analyst = next(a for a in QUIET[2]["agents"] if a["agent"] == "analyst")
+    assert analyst["state"] == "idle"
+    later = _later(QUIET[2]["at"], 30)        # ahead of the live clock, which jumps to it: the walk starts at this frame
+    activity = {"run_id": QUIET[2]["runs"][0]["run_id"], "run_tag": "A", "step_id": "s9", "title": "Search", "state": "working",
+                "since": later, "desk": None, "tool": "noetrix.search", "model": None, "note": None, "attempt": 1, "reason": None,
+                "gate_id": None, "targets": [], "eta_p50_s": None, "eta_p80_s": None}
+    delta = {"cursor": "", "at": later, "kind": "presence",
+             "presence": {**analyst, "state": "working", "since": later, "activities": [activity]}}
+    shell.page.evaluate(f"() => window.__studio.applyDelta({json.dumps(delta)})")
+    shell.page.wait_for_function("() => window.__events.length > 0")
+    assert shell.page.evaluate("() => window.__events") == [{"kind": "floor_move", "agent": "analyst", "from": "bench",
+                                                             "to": "stacks"}]
+    after = {row["level"]: row["present"] for row in shell.page.evaluate("() => window.__studio.levels()")}
+    was = {row["level"]: row["present"] for row in before}
+    assert (after["bench"], after["stacks"]) == (was["bench"] - 1, was["stacks"] + 1)
+    # section 4.5: an analyst with an open noetrix tool walks and rides down to the vault on STACKS (it starts on BENCH)
+    assert shell.page.evaluate("() => window.__read(['bodies']).fam.bodies[4][1]") // 3 == 3
+    assert _near(_reach(shell, {4: SPOT["vault"]})[4], SPOT["vault"])
+    _clean(shell)
+
+
+@pytest.mark.parametrize("size", [(390, 664), (360, 640)])
+def test_the_building_and_all_seven_agents_are_inside_the_stage_with_no_horizontal_scroll(shell, console, views,
+                                                                                         local_init_data, size):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size, occlusion=112)
+    targets = shell.page.evaluate(TARGETS)
+    assert [t["agent"] for t in targets] == list(AGENTS) and all(t["shown"] and t["inside"] for t in targets), targets
+    marks = shell.page.evaluate(MARKS)
+    assert len(marks) == 6 and all(m["shown"] and m["inside"] for m in marks), marks
+    widths = shell.page.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+    assert widths[0] <= widths[1], widths
+    _clean(shell)
+
+
+def test_the_2d_section_paints_while_three_and_the_module_are_held_and_the_cross_fade_follows(shell, console, views,
+                                                                                             local_init_data):
+    held: list[Route] = []
+    shell.page.route(THREE, lambda route: held.append(route))
+    shell.page.route(MODULE, lambda route: held.append(route))
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], wait=None)
+    shell.page.wait_for_function("() => window.__stage !== undefined && window.__stage.querySelectorAll('button[data-agent]')"
+                                 ".length === 7")
+    shell.page.wait_for_timeout(300)
+    assert sorted(r.request.url.rsplit("/", 1)[1] for r in held) == ["engine.wasm", "three.min.js"]
+    targets = shell.page.evaluate(TARGETS)
+    assert [t["name"] for t in targets] == list(NAMES) and all(t["shown"] and t["inside"] for t in targets)
+    painted = shell.page.evaluate("() => ({studio: window.__studio === undefined, bands: window.__stage.querySelectorAll("
+                                  "'svg [data-band]').length, canvases: window.__stage.querySelectorAll('canvas').length})")
+    assert painted == {"studio": True, "bands": 6, "canvases": 0}                # the 2D section first, nothing of 3D yet
+    for route in held:
+        route.continue_()
+    shell.page.wait_for_function(READY_3D)
+    shell.page.wait_for_function("() => getComputedStyle(window.__stage.querySelector('canvas')).opacity === '1'"
+                                 " && getComputedStyle(window.__stage.querySelector('svg')).visibility === 'hidden'")
+    info = shell.page.evaluate("() => window.__studio.info()")
+    assert info["tier"] in ("high", "medium") and info["firstFrameMs"] > 0
+    _clean(shell)
+
+
+def test_the_start_tier_follows_the_device_and_reduced_motion_and_quality_is_the_callers(shell, console, views,
+                                                                                       local_init_data):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    tiers = shell.page.evaluate("""async () => {
+      const out = [];
+      const device = (cores, memory) => {
+        Object.defineProperty(navigator, "hardwareConcurrency", { configurable: true, get: () => cores });
+        Object.defineProperty(navigator, "deviceMemory", { configurable: true, get: () => memory });
+      };
+      for (const [cores, memory, opts] of [[8, 8, {}], [4, 8, {}], [8, 4, {}], [8, 8, { reducedMotion: true }],
+                                           [8, 8, { quality: "low" }], [2, 2, { quality: "high" }], [8, 8, { quality: "2d" }]]) {
+        device(cores, memory);
+        window.__studio.dispose();
+        const s = await window.__make(window.__stage, opts);
+        out.push([s.tier, s.degraded]);
+      }
+      return out;
+    }""")
+    assert tiers == [["high", None], ["medium", None], ["medium", None], ["low", None], ["low", None], ["high", None],
+                     ["2d", None]]
+    assert shell.page.evaluate("() => window.__gl.contexts") == 1
+    _clean(shell)
+
+
+def test_a_lost_context_moves_the_scene_to_the_2d_tier_named_studio_context_lost(shell, console, views, local_init_data):
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    shell.page.evaluate("() => window.__stage.querySelector('canvas').getContext('webgl2')"
+                        ".getExtension('WEBGL_lose_context').loseContext()")
+    shell.page.wait_for_function("() => window.__studio.tier === '2d'")
+    seen = shell.page.evaluate("() => ({degraded: window.__studio.degraded, contexts: window.__studio.info().contexts,"
+                               " svg: getComputedStyle(window.__stage.querySelector('svg')).visibility,"
+                               " banner: window.__stage.querySelector('[data-degraded]').textContent})")
+    assert seen == {"degraded": "studio_context_lost", "contexts": 0, "svg": "visible",
+                    "banner": "studio_context_lost: the browser lost the WebGL context"}
+    targets = shell.page.evaluate(TARGETS)
+    assert [t["name"] for t in targets] == list(NAMES) and all(t["shown"] and t["inside"] for t in targets)
+    _clean(shell)
+
+
+def test_a_slow_first_second_steps_an_auto_tier_down_once_and_a_chosen_quality_never(shell, console, views,
+                                                                                    local_init_data):
+    # a slow device, deterministically: each clear of the renderer's buffers takes 30 ms of the scene's own frame work
+    shell.page.add_init_script("""
+      window.__slowMs = 0;
+      const clear = WebGL2RenderingContext.prototype.clear;
+      WebGL2RenderingContext.prototype.clear = function (...args) {
+        const until = performance.now() + window.__slowMs;
+        while (performance.now() < until) { /* busy */ }
+        return clear.apply(this, args);
+      };""")
+    _scene(shell, console, views, local_init_data, [LOOPING[2]])
+    tiers = shell.page.evaluate("""async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const out = [];
+      window.__slowMs = 30;
+      for (const opts of [{}, { quality: "high" }]) {
+        window.__studio.dispose();
+        const s = await window.__make(window.__stage, opts);
+        const start = s.tier;
+        await wait(3000);
+        out.push([start, s.tier]);
+      }
+      window.__slowMs = 0;
+      return out;
+    }""")
+    assert tiers == [["high", "medium"], ["high", "high"]], tiers                  # one step down, never two; never forced
+    _clean(shell)
+
+
+def _quiet_lab() -> dict:
+    """The quiet lab as the projector serves it with no run in scope: every agent idle since NEVER (projector.py:1029)."""
+    snap = copy.deepcopy(QUIET[2])
+    for agent in snap["agents"]:
+        agent.update(state="idle", since="1970-01-01T00:00:00Z", activities=[], flags=[])
+    snap["runs"], snap["transients"] = [], []
+    for station in snap["stations"]:
+        if station["station"] == "dag_board":
+            station["detail"] = {"runs": []}
+    return snap
+
+
+def test_a_still_auto_scene_is_not_stepped_down_by_its_first_frames(shell, console, views, local_init_data):
+    """A still scene draws a frame or two in its first second, and the first holds three's shader compiles: that frame is
+    left out and the p90 waits for 20 frames. Here the first two frames are made slow (each clear of the buffers 40 ms),
+    the second inside the first second, as a still scene's next frame (a refit) would be."""
+    shell.page.add_init_script("""
+      for (const [k, v] of [["hardwareConcurrency", 8], ["deviceMemory", 8]]) {
+        Object.defineProperty(navigator, k, { configurable: true, get: () => v });
+      }
+      window.__slowFrames = { 0: 40, 1: 40 };
+      const clear = WebGL2RenderingContext.prototype.clear;
+      WebGL2RenderingContext.prototype.clear = function (...args) {
+        const until = performance.now() + (window.__slowFrames[window.__studio ? window.__studio.info().frames : -1] || 0);
+        while (performance.now() < until) { /* busy */ }
+        return clear.apply(this, args);
+      };""")
+    _scene(shell, console, views, local_init_data, [_quiet_lab()])
+    assert shell.page.evaluate("() => window.__studio.tier") == "high"
+    shell.page.evaluate("() => window.__studio.setOcclusion(0)")                      # the second frame, inside the second
+    shell.page.wait_for_function("() => window.__studio.info().frames >= 2")
+    shell.page.wait_for_timeout(1200)
+    for kind, level in (("floor", "bench"), ("building", None), ("floor", "press")):
+        _stop(shell, kind, level)
+    seen = shell.page.evaluate("() => [window.__studio.tier, window.__studio.info().frames]")
+    assert seen[0] == "high" and seen[1] > 21, seen                    # the 20 frames were sampled and high was kept
+    _clean(shell)
+
+
+# The drawn camera on each frame: three calls each drawn mesh's onBeforeRender(renderer, scene, camera), read only
+CAMERA_SAMPLES = """async ([kind, id]) => {
+  const three = await window.__three();
+  const s = window.__studio;
+  const seen = [];
+  three.Mesh.prototype.onBeforeRender = function (r, scene, camera) {
+    const n = s.info().frames;
+    if (!seen.length || seen[seen.length - 1][0] !== n) seen.push([n, performance.now(), camera.projectionMatrix.elements[0]]);
+  };
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  s.setOcclusion(0);
+  await frame();
+  const before = seen.length;
+  s.setStop(kind, id);
+  const dips = window.__stage.querySelector("canvas").getAnimations().filter((a) => !(a instanceof CSSTransition))
+    .map((a) => a.effect.getTiming().duration);
+  await new Promise((r) => setTimeout(r, 900));
+  delete three.Mesh.prototype.onBeforeRender;
+  return { was: seen[before - 1][2], after: seen.slice(before).map(([, t, x]) => [t, x]), dips };
+}"""
+
+
+@pytest.mark.parametrize("motion", ["full", "reduced"])
+def test_a_move_between_stops_eases_over_550_ms_and_under_reduced_motion_cuts_with_a_140_ms_dip(
+        shell, console, views, local_init_data, motion):
+    """CONSOLE_DESIGN.md sections 4.4 and 7: moves between stops take 550 ms (--t-slow, --ease-io); under reduced motion the
+    camera cuts and the canvas dips in opacity for 140 ms."""
+    if motion == "reduced":
+        shell.page.emulate_media(reduced_motion="reduce")
+    _scene(shell, console, views, local_init_data, [_quiet_lab()])
+    seen = shell.page.evaluate(CAMERA_SAMPLES, ["floor", "bench"])
+    scale = [x for _, x in seen["after"]]
+    target = scale[-1]
+    assert target != pytest.approx(seen["was"], rel=1e-3)                          # the floor stop is closer
+    if motion == "full":
+        assert seen["dips"] == []
+        assert scale[0] == pytest.approx(seen["was"], rel=1e-6)                      # it starts where the last frame drew
+        moving = [x for x in scale if min(seen["was"], target) < x < max(seen["was"], target)]
+        assert len(moving) >= 5 and moving == sorted(moving, reverse=seen["was"] > target), scale   # eased, one way
+        arrived = next(t for t, x in seen["after"] if x == target)
+        assert 450 <= arrived - seen["after"][0][0] <= 750, seen["after"]
+        start = seen["after"][0][0]
+        early = min(seen["after"], key=lambda s: abs(s[0] - start - 0.2 * (arrived - start)))
+        assert abs(early[1] - seen["was"]) <= 0.10 * abs(target - seen["was"]), early   # --ease-io: 3% there, linear 20%
+    else:
+        assert seen["dips"] == [140]                                                  # the dip that marks the cut
+        assert all(x == target for x in scale), scale                                 # a cut: no frame in between
+    _clean(shell)
+
+
+@pytest.mark.parametrize(("quality", "reduced"), [("high", True), ("low", False)])
+def test_reduced_motion_at_a_chosen_high_tier_and_the_low_tier_each_cut_with_the_dip(shell, console, views, local_init_data,
+                                                                                    quality, reduced):
+    """Section 7's "reduced motion or the low tier": each half alone cuts (a chosen quality is the caller's)."""
+    _scene(shell, console, views, local_init_data, [_quiet_lab()], quality=quality, reducedMotion=reduced)
+    assert shell.page.evaluate("() => window.__studio.tier") == quality
+    seen = shell.page.evaluate(CAMERA_SAMPLES, ["floor", "bench"])
+    scale = [x for _, x in seen["after"]]
+    assert seen["dips"] == [140], seen["dips"]
+    assert scale and all(x == scale[-1] for x in scale), scale                   # a cut: no frame in between
+    _clean(shell)
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_a_set_stop_to_the_stop_the_scene_is_at_draws_at_most_one_frame_and_has_no_dip(shell, console, views,
+                                                                                      local_init_data, reduced):
+    """Section 7: no frame is drawn while nothing animates, and a dip marks a cut: setStop to the current stop is no cut."""
+    _scene(shell, console, views, local_init_data, [_quiet_lab()], reducedMotion=reduced)
+    _still(shell)
+    seen = shell.page.evaluate(CAMERA_SAMPLES, ["building", None])
+    assert seen["dips"] == [] and len(seen["after"]) <= 1, seen
+    _clean(shell)
+
+
+def test_runs_past_three_steps_past_64_and_kernels_past_16_are_labelled_plus_n(shell, console, views, local_init_data):
+    """Section 30.4: later runs get no slot and the DOM shows "+n"; a run's board rows beyond 64 steps are cut and labelled
+    "+n"; the rack draws 16 kernels and the DOM shows "+n" from the kernels station's count."""
+    snap = copy.deepcopy(BUSIEST[2])
+    snap["runs"] = [{**snap["runs"][0], "run_id": f"run_01JAAAAAAAAAAAAAAAAAAAAAA{t}", "tag": t, "eta_p50_s": None,
+                     "eta_p80_s": None} for t in "ABCD"]
+    for station in snap["stations"]:
+        if station["station"] == "dag_board":
+            station["detail"] = {"runs": [{"tag": t, "locked": True, "steps": [{"id": f"s{k}", "state": "done"}
+                                                                             for k in range(70 if t == "A" else 4)]}
+                                          for t in "ABCD"]}
+        elif station["station"] == "kernels":
+            station.update(label="Kernels 20", detail={"kernels": [{"id": f"k{k}", "state": "idle"} for k in range(20)]})
+    _scene(shell, console, views, local_init_data, [snap])
+    phone = shell.page.evaluate("() => [...window.__stage.querySelectorAll('[data-run]')].map((r) => r.textContent)")
+    assert phone == ["A · +6", "B", "C", "+1"], phone                     # the base shell's column: the phone's run strings
+    _wide(shell)
+    seen = shell.page.evaluate("""() => {
+      const b = window.__stage.querySelector("button[data-station='kernels']");
+      const m = b.querySelector("[data-more]");
+      return { runs: [...window.__stage.querySelectorAll("[data-run]")].map((r) => [r.dataset.run,
+                 r.checkVisibility() ? r.textContent : null]),
+               kernels: [m.checkVisibility() ? m.textContent : null, b.getAttribute("aria-label")] };
+    }""")
+    assert seen["runs"] == [["0", "A · 70/70 · +6"], ["1", "B · 4/4"], ["2", "C · 4/4"], ["more", "+1"]], seen["runs"]
+    assert seen["kernels"][0] == "+4" and seen["kernels"][1].endswith(", +4 more"), seen["kernels"]
+    _clean(shell)
+
+
+@pytest.mark.parametrize(("size", "shown"), [((390, 664), 3), ((1280, 800), 6)])
+def test_callouts_keep_section_4_7s_order_count_and_cut(shell, console, views, local_init_data, size, shown):
+    """At most three callouts on a phone and six at 980 px or wider, in the order waiting_owner, blocked, the focused agent,
+    then working by since; the note cut to 60 characters on a phone (140 is the served maximum), the title for a None note."""
+    snap = copy.deepcopy(BUSIEST[2])
+    at = snap["at"]
+    note = ("Fitting the gradient-boosted model on the cleaned table; fold 3 of 5 is done and the holdout is untouched, "
+            "seed fixed.")
+    assert 60 < len(note) <= 140
+    plan = {"intake": ("working", -1), "planner": ("waiting_owner", -9), "researcher": ("working", -3),
+            "data_engineer": ("blocked", -9), "analyst": ("working", -2), "reporter": ("idle", -9),
+            "critic": ("waiting_owner", -8)}
+    for agent in snap["agents"]:
+        state, ago = plan[agent["agent"]]
+        since = _later(at, ago)
+        acts = [] if state == "idle" else [_activity(snap, state, since, title="T-" + agent["agent"],
+                                                     note=note if agent["agent"] == "planner" else None)]
+        agent.update(state=state, since=since, activities=acts, flags=[])
+    _scene(shell, console, views, local_init_data, [snap], size=size)
+    if shown == 6:
+        _wide(shell)
+    texts = shell.page.evaluate("() => [...window.__stage.querySelectorAll('[data-callout]')].filter((c) => c.checkVisibility())"
+                                ".map((c) => c.textContent)")
+    order = [note if shown == 6 else note[:59] + "…", "T-critic", "T-data_engineer", "T-researcher", "T-analyst", "T-intake"]
+    assert texts == order[:shown], texts
+    _clean(shell)
+
+
+def test_station_tags_carry_the_clocks_band_the_vaults_evidence_a_degraded_badge_and_the_datum(shell, console, views,
+                                                                                                local_init_data):
+    """CONSOLE_DESIGN.md section 4.2: the clock shows detail.p50_s-p80_s as "~6-9 min" and "+ your approval" while the owner
+    is waited on; the vault its evidence count, greyed with the triangle-alert badge when degraded; section 3.1's datum."""
+    snap = copy.deepcopy(BUSIEST[2])
+    for station in snap["stations"]:
+        if station["station"] == "clock":
+            station.update(label="A ~6 min", detail={"p50_s": 340.0, "p80_s": 530.0, "owner_wait": True})
+        elif station["station"] == "vault":
+            station.update(state="degraded", label="Noetrix · degraded", detail={"evidence": 7})
+    _scene(shell, console, views, local_init_data, [snap])
+    seen = shell.page.evaluate("""() => {
+      const tag = (id) => { const b = window.__stage.querySelector(`button[data-station='${id}']`);
+        return [b.querySelector("[data-label]").textContent, [...b.querySelectorAll("[data-glyph]")]
+          .filter((g) => g.checkVisibility() && g.querySelector("svg")).map((g) => g.dataset.glyph)]; };
+      const d = window.__stage.querySelector("[data-datum]");
+      const r = d.getBoundingClientRect();
+      const s = window.__stage.getBoundingClientRect();
+      return { clock: tag("clock"), vault: tag("vault"), door: tag("door"),
+               datum: [d.textContent, d.checkVisibility(), r.left >= s.left && r.right <= s.right && r.top >= s.top
+                 && r.bottom <= s.bottom] };
+    }""")
+    assert seen["clock"] == ["~6–9 min + your approval", ["timer"]]
+    assert seen["vault"] == ["Noetrix · degraded · 7", ["triangle-alert"]]
+    assert seen["door"] == ["Door", ["mail"]]
+    assert seen["datum"] == ["±0.00", True, True]
+    _clean(shell)
+
+
+def test_the_edge_lines_hold_every_shell_boxs_12_edges_and_the_datum_line(shell, console, views, local_init_data):
+    """CONSOLE_DESIGN.md section 3.1: the datum line at ground level across the front is drawn with the edges (gl.js merges it
+    into the shell's LineSegments as one more flat box)."""
+    _scene(shell, console, views, local_init_data, [_quiet_lab()])
+    counts = shell.page.evaluate("""async () => {
+      const three = await window.__three();
+      const seen = new Set();
+      three.LineSegments.prototype.onBeforeRender = function () { seen.add(this.geometry.attributes.position.count); };
+      window.__studio.setOcclusion(0);
+      await new Promise((r) => setTimeout(r, 300));
+      delete three.LineSegments.prototype.onBeforeRender;
+      return [...seen];
+    }""")
+    # gl.js SHELL: 7 slabs, 2 walls, the parapet, 4 posts = 14 boxes; 12 edges a box, two ends each; the datum line is a 15th
+    assert counts == [15 * 12 * 2], counts
+    _clean(shell)
+
+
+def test_each_state_with_an_icon_shows_its_badge_at_the_building_stop(shell, console, views, local_init_data):
+    """CONSOLE_DESIGN.md sections 3.4 and 4.5: the state shows as pose, badge icon and label, so a status colour is never
+    alone; a flag's icon stands in when the state has none, and a thinking agent shows a "…"."""
+    snap = copy.deepcopy(BUSIEST[2])
+    at = snap["at"]
+    retry = [{"kind": "retrying", "label": "retry 2", "run_id": None, "step_id": None, "since": at}]
+    for agent, state in zip(snap["agents"], ["waiting_owner", "blocked", "paused", "thinking", "queued", "done", "working"],
+                            strict=True):
+        agent.update(state=state, since=at, activities=[_activity(snap, state, at)], flags=retry if state == "working" else [])
+    alert = [copy.deepcopy(snap) for _ in ("degraded", "provider_degraded")]
+    for one, kind in zip(alert, ("degraded", "provider_degraded"), strict=True):         # a working agent has no icon of its own
+        one["agents"][6]["flags"] = [{**retry[0], "kind": kind, "label": kind}]
+    _scene(shell, console, views, local_init_data, [snap, _quiet_lab(), *alert])
+    badges = """() => [...window.__stage.querySelectorAll("button[data-agent] [data-badge]")].map((b) =>
+      b.checkVisibility() ? [b.dataset.badge, Boolean(b.querySelector("svg")), b.textContent] : null)"""
+    assert shell.page.evaluate(badges) == [["bell", True, ""], ["circle-x", True, ""], ["pause", True, ""],
+                                           ["brain", True, "…"], ["hourglass", True, ""], ["circle-check", True, ""],
+                                           ["rotate-ccw", True, ""]]
+    shell.page.evaluate("() => window.__studio.setSnapshot(window.__snaps[1])")
+    assert shell.page.evaluate(badges) == [None] * 7                                # idle: no badge
+    for n in (2, 3):
+        shell.page.evaluate("(n) => window.__studio.setSnapshot(window.__snaps[n])", n)
+        assert shell.page.evaluate(badges)[6] == ["triangle-alert", True, ""]
+    shell.page.evaluate("() => window.__studio.setSnapshot(window.__snaps[0])")
+    row = shell.page.evaluate("""() => [...window.__stage.querySelectorAll("button[data-agent]")].map((b) => {
+      const [dot, badge] = [b.querySelector("[data-dot]"), b.querySelector("[data-badge]")];
+      const [d, g] = [dot.getBoundingClientRect(), badge.getBoundingClientRect()];
+      return [Boolean(dot), g.top < d.bottom && g.left >= d.right - 0.5]; })""")
+    assert row == [[True, True]] * 7, row                                           # one row: the badge sits beside its dot
+    _clean(shell)
+
+
+def test_the_loop_draws_at_most_30_fps_of_looping_motion_none_while_deactivated_and_none_once_quiet(
+        shell, console, views, local_init_data, telegram_stub):
+    shell.page.add_init_script(telegram_stub())
+    still = copy.deepcopy(QUIET[2])                                     # the quiet lab: no run, every agent idle
+    for agent in still["agents"]:
+        agent.update(state="idle", activities=[], flags=[])
+    still["runs"] = []
+    still["transients"] = []
+    for station in still["stations"]:
+        if station["station"] == "dag_board":
+            station["detail"] = {"runs": []}
+    _scene(shell, console, views, local_init_data, [LOOPING[2], still])
+    shell.page.wait_for_timeout(1800)                                    # the checkpoint's 1600 ms handoff is over
+    rate = shell.page.evaluate("""async () => {
+      const [a, t] = [window.__studio.info().frames, performance.now()];
+      await new Promise((r) => setTimeout(r, 1000));
+      return (window.__studio.info().frames - a) * 1000 / (performance.now() - t);
+    }""")
+    assert 5 <= rate <= 32, rate          # looping motion only: 30 fps (the cap allows 2 ms of a vsync interval)
+    shell.page.evaluate("() => window.__sdk.fire('deactivated')")
+    _settle(shell)
+    paused = _frames(shell)
+    shell.page.wait_for_timeout(400)
+    assert _frames(shell) == paused
+    shell.page.evaluate("() => window.__sdk.fire('activated')")
+    shell.page.wait_for_function(f"() => window.__studio.info().frames > {paused}")
+    shell.page.evaluate(HIDE)                                            # the page hidden: no frame until it shows again
+    _settle(shell)
+    hidden = _frames(shell)
+    shell.page.wait_for_timeout(400)
+    assert _frames(shell) == hidden
+    shell.page.evaluate(SHOW)
+    shell.page.wait_for_function(f"() => window.__studio.info().frames > {hidden}")
+    shell.page.evaluate("() => window.__studio.setSnapshot(window.__snaps[1])")
+    _still(shell)                                                        # the quiet lab: frames end
+    still = _frames(shell)
+    shell.page.wait_for_timeout(1000)
+    assert _frames(shell) == still                                       # and none follows
+    assert sum(row["present"] for row in shell.page.evaluate("() => window.__studio.levels()")) == 7
+    _clean(shell)
+
+
+def test_replay_follows_set_time_forward_and_back(shell, console, views, local_init_data):
+    golden = json.loads((ROOT / "contracts" / "golden" / "studio_scenario_t2_ab_test.v1.json").read_text(encoding="utf-8"))
+    points = [cp["snapshot"] for cp in golden["checkpoints"]]
+    start = _later(points[0]["at"], -1)
+    timeline = {"run_id": points[0]["runs"][0]["run_id"], "start": start, "end": _later(points[-1]["at"], 1),
+                "keyframes": [{"at": p["at"], "seq": i, "agents": p["agents"], "stations": p["stations"],
+                               "transients": p["transients"]} for i, p in enumerate(points)]}
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    ms = [int((datetime.fromisoformat(p["at"]) - datetime.fromisoformat(start)).total_seconds() * 1000) for p in points]
+    words = {"waiting_owner": "needs you", "handing_off": "handing off"}
+    shell.page.evaluate(f"() => window.__studio.setTimeline({json.dumps(timeline)})")
+    for k in (2, 4, 0, 3):                                                # forward, then back, then forward again
+        shell.page.evaluate(f"() => window.__studio.setTime({ms[k]})")
+        _settle(shell)
+        labels = [t["label"] for t in shell.page.evaluate(TARGETS)]
+        expected = [f"{name}, {words.get(a['state'], a['state'])}" for name, a in zip(NAMES, points[k]["agents"], strict=True)]
+        assert [label.split(":")[0].split(", for")[0] for label in labels] == expected, (k, labels)
+    assert shell.page.evaluate("() => window.__studio.degraded") is None
+    _clean(shell)
+
+
+# --- motion: CONSOLE_DESIGN.md sections 4.3, 4.5, 4.6 and 7, each end state from a pair of fixture snapshots -------------
+
+def test_waiting_agents_take_the_lit_counter_slots_by_since_then_index_and_a_fourth_queues_as_plus_n(
+        shell, console, views, local_init_data):
+    a = T2[0]                                                            # the planner waits for the owner since a's instant
+    planner = next(p for p in a["agents"] if p["agent"] == "planner")
+    assert planner["state"] == "waiting_owner" and planner["since"] == a["at"]
+    gate = planner["activities"][0]
+    _scene(shell, console, views, local_init_data, [a])
+    at = _later(a["at"], 3)
+    # the critic since +1 s, the researcher and the data engineer both since +2 s: the researcher (index 2) goes first
+    deltas = [_presence(a, agent, at, "waiting_owner", _later(a["at"], s), title=gate["title"], reason=gate["reason"],
+                        gate_id=gate["gate_id"], targets=list(gate["targets"]))
+              for agent, s in (("critic", 1), ("researcher", 2), ("data_engineer", 2))]
+    shell.page.evaluate("(d) => d.forEach((x) => window.__studio.applyDelta(x))", deltas)
+    slot = [NODES[NODE["counter"] + k] for k in range(3)]
+    _reach(shell, {1: slot[0], 6: slot[1], 2: slot[2], 3: NODES[NODE["queue"]]})
+    lamps = shell.page.evaluate("() => window.__read(['slot_lamps']).fam.slot_lamps")
+    assert [lamp[3] for lamp in lamps] == [1, 6, 2]                     # each slot lamp in its agent's colour: --c2, --c7, --c3
+    lobby = next(row for row in shell.page.evaluate("() => window.__studio.levels()") if row["level"] == "lobby")
+    assert lobby["waiting"] == 4
+    more = shell.page.evaluate("""() => { const b = window.__stage.querySelector("button[data-station='owner']");
+      const m = b.querySelector("[data-more]");
+      return [m && m.checkVisibility() ? m.textContent : null, b.getAttribute("aria-label")]; }""")
+    assert more[0] == "+1" and "+1" in more[1], more                    # the fourth queues behind: "+n" at the counter
+    _clean(shell)
+
+
+def test_a_cross_level_handoff_rides_the_shaft_and_the_critic_reviews_on_its_targets_level(shell, console, views,
+                                                                                         local_init_data):
+    a, b = T2[1], T2[2]                                                  # the analyst hands result.json to the critic
+    deltas = _deltas(a, b)
+    handoff = deltas[0][1]["transient"]
+    assert (handoff["kind"], handoff["source"], handoff["target"], handoff["artifact_kinds"]) == (
+        "handoff", "analyst", "critic", ["result.json"])
+    critic = next(p for p in b["agents"] if p["agent"] == "critic")
+    assert critic["state"] == "reviewing" and critic["activities"][0]["targets"][0] == "analyst"
+    _scene(shell, console, views, local_init_data, [a])
+    samples = _play(shell, deltas, handoff["duration_ms"] + 400, ["capsule_vial", "spine_segments"])
+    lift = BUILDING["lift"]["x"]
+    vials = [p for s in samples for p in s["fam"].get("capsule_vial", [])]
+    riding = [p[1] for p in vials if abs(p[0] - lift) < 0.01]
+    assert len(riding) >= 3 and riding == sorted(riding) and riding[0] < 12 < riding[-1], riding   # up the shaft
+    assert any(abs(x - lift) < 0.01 and slot == ACCENT for s in samples for x, _, _, slot in s["fam"]["spine_segments"])
+    dst = DESK["critic"]
+    assert _near(vials[-1], [dst[0], dst[1] + CARRY, dst[2]], 0.3), vials[-1]     # it lands on the critic's desk
+    assert "capsule_vial" not in samples[-1]["fam"]                              # and is gone after its 1600 ms
+    side = [DESK["analyst"][0] + SIDE[0], DESK["analyst"][1], DESK["analyst"][2] + SIDE[1]]
+    assert _near(_reach(shell, {6: side})[6], side)                     # the critic leans over the analyst's side slot
+    move = {"kind": "floor_move", "agent": "critic", "from": "review", "to": "bench"}
+    assert move in shell.page.evaluate("() => window.__events")
+    _clean(shell)
+
+
+def test_a_delivery_drops_down_the_chute_to_the_counter(shell, console, views, local_init_data):
+    a, b = L3[1], L3[2]                                                  # the reporter delivers report.md
+    deltas = _deltas(a, b)
+    delivery = deltas[0][1]["transient"]
+    assert (delivery["kind"], delivery["target"], delivery["artifact_kinds"]) == ("delivery", "owner", ["report.md"])
+    _scene(shell, console, views, local_init_data, [a])
+    samples = _play(shell, deltas, delivery["duration_ms"] + 400, ["capsule_folio", "spine_segments"])
+    chute = BUILDING["chute"]["x"]
+    folios = [p for s in samples for p in s["fam"].get("capsule_folio", [])]
+    falling = [p[1] for p in folios if abs(p[0] - chute) < 0.01]
+    assert len(falling) >= 3 and falling == sorted(falling, reverse=True) and falling[0] - falling[-1] > 6, falling
+    assert any(abs(x - chute) < 0.01 and slot == ACCENT for s in samples for x, _, _, slot in s["fam"]["spine_segments"])
+    dst = SPOT["owner"]
+    assert _near(folios[-1], [dst[0], dst[1] + CARRY, dst[2]], 0.3), folios[-1]   # it reaches the You counter
+    assert "capsule_folio" not in samples[-1]["fam"]
+    _clean(shell)
+
+
+def test_the_quiet_lab_goes_dark_from_the_roof_down_but_the_lobby_and_draws_no_frame_after_the_fade(
+        shell, console, views, local_init_data):
+    a = QUIET[2]                                                         # the reporter works, one run in scope
+    b = copy.deepcopy(a)
+    b["at"] = _later(a["at"], 1)
+    for agent in b["agents"]:
+        if agent["state"] != "idle":
+            agent.update(state="idle", since=b["at"], activities=[], flags=[])
+    b["runs"], b["transients"] = [], []
+    for station in b["stations"]:
+        if station["station"] == "dag_board":
+            station["detail"] = {"runs": []}
+    _scene(shell, console, views, local_init_data, [a])
+    samples = _play(shell, _deltas(a, b), 2400, [])
+    dark = [next(s["t"] for s in samples if s["lights"][level] <= 1e-6) for level in range(1, 6)]
+    assert dark == sorted(dark, reverse=True) and dark[0] - dark[-1] > 900, dark   # REVIEW first, DRAFTING last, ~300 ms apart
+    assert all(abs(s["lights"][0] - 0.3) < 1e-6 for s in samples)       # the lobby stays lit
+    _still(shell)                                                        # the fade and the reporter's walk to the window end
+    frames = _frames(shell)
+    shell.page.wait_for_timeout(1000)
+    assert _frames(shell) == frames
+    assert shell.page.evaluate("() => window.__read([]).lights") == pytest.approx([0.3, 0, 0, 0, 0, 0], abs=1e-6)
+    _clean(shell)
+
+
+def test_reduced_motion_starts_low_cuts_positions_draws_no_arcs_and_a_quiet_second_draws_no_frame(
+        shell, console, views, local_init_data):
+    shell.page.emulate_media(reduced_motion="reduce")                    # prefers-reduced-motion, which the session passes on
+    a, b = T2[0], T2[1]                                                  # a handoff on BENCH (an arc), then a thinking analyst
+    _scene(shell, console, views, local_init_data, [a])
+    assert shell.page.evaluate("() => [window.__studio.tier, window.__studio.degraded]") == ["low", None]
+    deltas = _deltas(a, b)
+    handoff = deltas[0][1]["transient"]
+    assert (handoff["source"], handoff["target"]) == ("data_engineer", "analyst")
+    samples = _play(shell, deltas, handoff["duration_ms"] + 400, ["capsule_tray"])
+    trays = [p for s in samples for p in s["fam"].get("capsule_tray", [])]
+    dst = [DESK["analyst"][0], DESK["analyst"][1] + CARRY, DESK["analyst"][2]]
+    assert trays and all(max(abs(p[i] - dst[i]) for i in range(3)) < 0.01 for p in trays)   # at its target: no arc
+    assert "capsule_tray" not in samples[-1]["fam"]
+    _settle(shell)
+    frames = _frames(shell)
+    shell.page.wait_for_timeout(1000)                                    # a thinking agent loops only with full motion
+    assert _frames(shell) == frames
+    later = _later(b["at"], 30)               # ahead of the live clock: with full motion the walk would start here
+    shell.page.evaluate("(d) => window.__studio.applyDelta(d)", _presence(b, "analyst", later, "working", later,
+                                                                       tool="noetrix.search"))
+    _settle(shell)
+    assert _near(shell.page.evaluate("() => window.__read(['bodies']).fam.bodies[4]"), SPOT["vault"])   # cut, no walk
+    _clean(shell)
+
+
+# --- the measured budgets: CONSOLE_DESIGN.md section 12 -------------------------------------------------------------------
+
+def test_the_busiest_checkpoint_draws_at_most_60_calls_and_40k_triangles_at_the_building_stop_and_with_the_roster(
+        shell, console, views, local_init_data):
+    assert BUSIEST[:2] == ("t2_ab_test", 4)                              # six agents not idle and a delivery in flight
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate("""async () => {
+      const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const out = {};
+      for (const quality of ["high", "medium", "low"]) {
+        window.__studio.dispose();
+        const s = await window.__make(window.__stage, { quality });
+        await new Promise((r) => { const w = () => (s.info().firstFrameMs !== null ? r() : requestAnimationFrame(w)); w(); });
+        const building = s.info();
+        const box = window.__stage.getBoundingClientRect();
+        s.setRoster(window.__snaps[0].agents.map((a, i) => ({ agent: a.agent, rect: { x: (i % 4) * box.width / 4,
+          y: Math.floor(i / 4) * box.height / 2, width: box.width / 4, height: box.height / 2 } })));
+        await frame();
+        out[quality] = { building, roster: s.info() };
+        s.setRoster(null);
+      }
+      return out;
+    }""")
+    for quality, row in seen.items():
+        print(f"{quality}: building stop {row['building']['drawCalls']} draw calls, {row['building']['triangles']} triangles;"
+              f" roster {row['roster']['drawCalls']} draw calls, {row['roster']['triangles']} triangles")
+        assert row["roster"]["frames"] > row["building"]["frames"] and row["roster"]["tier"] == quality
+        for where in ("building", "roster"):
+            if where == "roster" and quality == "low":
+                continue                                                 # the low tier draws no figure in a tile
+            assert 0 < row[where]["drawCalls"] <= 60 and 0 < row[where]["triangles"] <= 40_000, (quality, where, row)
+    _clean(shell)
+
+
+MEASURE = """async ({ quality, warm, frames }) => {
+  window.__studio.dispose();
+  const s = await window.__make(window.__stage, { quality });
+  const start = s.tier;
+  await new Promise((r) => { const w = () => (s.info().firstFrameMs !== null ? r() : setTimeout(w, 20)); w(); });
+  // every animation frame fully dirty: setTime(null) forces the camera, anchors, lights and every family's matrices
+  let run = true;
+  const pump = () => { if (run) { s.setTime(null); requestAnimationFrame(pump); } };
+  requestAnimationFrame(pump);
+  await new Promise((r) => setTimeout(r, warm));
+  window.__work = [];
+  const t0 = performance.now();
+  await new Promise((r) => { const w = () => (window.__work.length >= frames || performance.now() - t0 > 30000 ? r()
+    : setTimeout(w, 50)); w(); });
+  run = false;
+  const work = window.__work;
+  window.__work = null;
+  return { start, tier: s.tier, work, info: s.info() };
+}"""
+
+
+@pytest.mark.parametrize("quality", ["auto", "high", "medium", "low"])
+def test_frame_time_p95_at_4x_cpu_throttle_is_within_the_tiers_budget(shell, console, views, local_init_data, quality):
+    """`high` is measured as high (a chosen quality never steps down; `auto` may step down from a slow high tier and then
+    budgets the tier it ended at). The same measurement unthrottled shows the throttle in effect: its p50 at least halves."""
+    shell.page.add_init_script(WORK)
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    plain = shell.page.evaluate(MEASURE, {"quality": quality, "warm": 1500, "frames": 120})
+    cdp = shell.page.context.new_cdp_session(shell.page)
+    cdp.send("Emulation.setCPUThrottlingRate", {"rate": 4})
+    try:
+        seen = shell.page.evaluate(MEASURE, {"quality": quality, "warm": 1500, "frames": 240})
+    finally:
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+        cdp.detach()
+    work = [w for _, w in seen["work"]]
+    base = [w for _, w in plain["work"]]
+    stamps = [stamp for stamp, _ in seen["work"]]
+    gaps = [y - x for x, y in zip(stamps, stamps[1:], strict=False)]
+    budget = 33 if seen["tier"] == "low" else 16
+    print(f"quality {quality}: tier {seen['start']} -> {seen['tier']}, {len(work)} frames after a 1.5 s warm-up at 4x CPU"
+          f" throttle; the scene's own work per frame p50 {_p(work, .5):.1f} ms, p95 {_p(work, .95):.1f} ms, max"
+          f" {max(work):.1f} ms (budget {budget}); frame intervals p50 {_p(gaps, .5):.1f} ms, p95 {_p(gaps, .95):.1f} ms;"
+          f" {seen['info']['drawCalls']} draw calls; unthrottled p50 {_p(base, .5):.1f} ms ({plain['tier']})")
+    assert len(work) >= 200 and len(base) >= 100                         # enough frames for a p95
+    assert _p(work, .5) >= 2 * _p(base, .5)                              # the 4x throttle is in effect
+    assert seen["tier"] == quality if quality != "auto" else seen["tier"] in ("high", "medium", "low")
+    assert seen["start"] == seen["tier"] or quality == "auto"            # a chosen quality is measured as itself
+    assert _p(work, .95) <= budget
+    _clean(shell)
+
+
+def test_eng_step_and_a_24_kb_snapshots_ingest_are_within_their_budgets_in_the_page(shell, console, views, local_init_data):
+    heavy = _heavy()
+    StudioSnapshot.model_validate(heavy)
+    size = len(json.dumps(heavy).encode())
+    assert 24 * 1024 <= size <= 28 * 1024, size
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate("(h) => window.__bench(h, 200, 2000)", heavy)
+    assert seen["degraded"] is None and seen["capsules"] == 96         # 32 handoffs of three capsules, all in flight
+    print(f"a {size} B snapshot ({seen['records']} records): encode and eng_ingest p50 {_p(seen['ingest'], .5):.2f} ms,"
+          f" p95 {_p(seen['ingest'], .95):.2f} ms (the encode alone p95 {_p(seen['encodeOnly'], .95):.2f} ms), 200 runs;"
+          f" eng_step p50 {_p(seen['step'], .5):.2f} ms, p95 {_p(seen['step'], .95):.2f} ms, 2000 steps (timer 0.1 ms)")
+    assert _p(seen["ingest"], .95) <= 1.0
+    assert _p(seen["step"], .95) <= 0.5
+    _clean(shell)
+
+
+# --- screenshots for L10 (outside the repository: DSA_STUDIO_SHOTS, else pytest's tmp_path) ------------------------------
+
+def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console, views, local_init_data, tmp_path):
+    folder = Path(os.environ.get("DSA_STUDIO_SHOTS") or tmp_path)
+    folder.mkdir(parents=True, exist_ok=True)
+    shell.page.route("**/static/lab.css", lambda route: route.fulfill(status=200, content_type="text/css; charset=utf-8",
+                                                                     body=LAB_CSS))
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(390, 664))
+    shell.page.evaluate("() => new Promise((r) => { const l = document.createElement('link'); l.rel = 'stylesheet';"
+                        " l.href = '/static/lab.css'; l.addEventListener('load', r); document.head.append(l); })")
+    shots = []
+
+    def shot(name: str, theme: str) -> None:
+        before = _frames(shell)
+        shell.page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{theme}')")
+        shell.page.evaluate("() => window.__studio.setOcclusion(0)")       # a fresh frame in every case
+        shell.page.wait_for_function(f"() => window.__studio.info().frames > {before}")
+        _still(shell, 300)
+        path = folder / f"{name}-{theme}.png"
+        png = shell.page.locator("#view [data-stage]").screenshot(path=str(path))   # the stage alone
+        box = shell.page.evaluate(BOX)
+        size = struct.unpack(">II", png[16:24])
+        assert abs(size[0] - box[2]) <= 1 and abs(size[1] - box[3]) <= 1, (size, box)        # whole device pixels
+        shots.append(str(path))
+
+    # the stage where section 5.1 puts it: the full width under the 88 px of the top bar and the KPI strip (S1's), above
+    # the base shell's own page, so no sticky bar of the base covers it
+    shell.page.evaluate(PIN)
+    for width, height in [(390, 664), (1280, 800)]:
+        shell.page.set_viewport_size({"width": width, "height": height})
+        for theme in ("lab-night", "lab-day", "ledger"):
+            shot(f"building-{width}x{height}", theme)
+    shell.page.set_viewport_size({"width": 390, "height": 664})
+    shell.page.evaluate("() => window.__studio.setStop('floor', 'bench')")
+    shot("floor-bench-390x664", "lab-night")
+    shell.page.evaluate("() => window.__studio.setStop('agent', 'analyst')")
+    shot("agent-analyst-390x664", "lab-night")
+    print("screenshots:", *shots, sep="\n  ")
+    assert len(shots) == 8
+    assert shell.page.evaluate("() => [window.__studio.tier, window.__studio.degraded]")[1] is None
+    _clean(shell)
+
