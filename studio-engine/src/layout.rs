@@ -1,12 +1,14 @@
 //! The building, "Assay House" (docs/CONSOLE_DESIGN.md section 2 and 4.1), in scene units (1 u is an agent's height / 1.6):
-//! six levels in catalogue order, each agent's home desk and each station's place by section 2's table, the lift and its
-//! hatches, the outbox chute, the You counter's three slots and its queue, each level's window spot, the street, and the
-//! navigation nodes over them. x runs left to right along the section, y up (a level's floor at index * LEVEL_H), z from
-//! the back wall (0) to the cut plane (DEPTH), which faces the camera. `tests/generated.rs` renders layout.js from here.
+//! six levels in catalogue order, each agent's home desk and each station's prop and use spot by section 2's table, the
+//! lift and its hatches, the outbox chute, the You counter's three slots and its queue, each level's window spot at the
+//! glass, the street, and the navigation nodes over them; then the decor anchors the renderer furnishes the building and
+//! its site from. x runs left to right along the section, y up (a level's floor at index * LEVEL_H; every height here is
+//! level * LEVEL_H + an offset), z from the back wall (0) to the glass front (DEPTH), which faces the camera.
+//! `tests/generated.rs` renders layout.js from here.
 
 use crate::abi::{AGENTS, LEVELS, STATIONS};
 
-pub const LEVEL_H: f32 = 3.0;
+pub const LEVEL_H: f32 = 3.4; //                     a seated agent at a front desk is seen under the slab above
 pub const FLOOR_X: f32 = 16.0; //                     a floor plate runs x 0..16
 pub const DEPTH: f32 = 6.0;
 pub const AISLE_Z: f32 = 3.0;
@@ -19,31 +21,70 @@ pub const RISER_X: f32 = 19.0; //                     the ledger's gauge up the 
 pub const DIM_X: f32 = 20.0; //                       the first dimension string (run slot A); the next 0.6 u right
 pub const DIM_STEP: f32 = 0.6;
 pub const MARK_X: f32 = -0.8; //                      the elevation marks at each level's left
-pub const ROOF_Y: f32 = 18.0;
-pub const PARAPET_Y: f32 = 18.6;
+pub const ROOF_Y: f32 = 6.0 * LEVEL_H; //             the top of the back and left walls: REVIEW is an open roof deck
+pub const PARAPET_Y: f32 = 5.0 * LEVEL_H + 1.1; //     the roof deck's balustrade rail
 pub const STREET: [f32; 2] = [-2.5, 4.8]; //          outside the lobby door: where an envelope comes from
 
 /// The level of each agent's home desk: catalogue order rises floor by floor (section 2).
 pub const HOME_LEVEL: [u8; AGENTS] = [0, 1, 2, 3, 3, 4, 5];
-/// [x, z] of each agent's home desk on its level.
-pub const DESK: [[f32; 2]; AGENTS] = [[4.5, 3.4], [9.0, 3.4], [7.5, 3.4], [3.5, 3.4], [12.0, 3.4], [7.0, 3.4], [9.5, 3.4]];
+/// [x, z] of each agent's home desk on its level: where it sits, facing +z over the desk top in front of it.
+pub const DESK: [[f32; 2]; AGENTS] = [[4.5, 3.9], [9.0, 3.9], [7.5, 3.9], [3.5, 3.9], [12.0, 3.9], [7.0, 3.9], [9.5, 3.9]];
 /// Each station's level: door, dag_board, vault, window, kernels, ledger (the riser, drawn up the right face), clock (the
-/// roof parapet), outbox (the chute's mouth), owner (the You counter).
+/// roof deck's balustrade), outbox (the chute's hopper), owner (the You counter).
 pub const STATION_LEVEL: [u8; STATIONS] = [0, 1, 2, 2, 3, 0, 5, 4, 0];
-pub const STATION_POS: [[f32; 2]; STATIONS] = [[1.0, 5.0], [3.5, 1.0], [2.5, 1.0], [12.5, 1.0], [7.8, 1.0], [RISER_X, DEPTH],
-    [2.0, 5.2], [14.8, 3.0], [11.0, 4.8]];
-/// Where each station's label sits: above its place, the ledger's at the top of the riser.
-pub const STATION_ANCHOR: [[f32; 3]; STATIONS] = [[1.0, 2.4, 5.0], [3.5, 5.6, 1.0], [2.5, 8.4, 1.0], [12.5, 8.4, 1.0],
-    [7.8, 11.2, 1.0], [RISER_X, ROOF_Y + 0.4, DEPTH], [2.0, 17.4, 5.2], [14.8, 14.4, 3.0], [11.0, 2.2, 4.8]];
+/// Each station's prop [x, z]: the freestanding pegboard and kernel rack face the glass; the engine draws the pegs, the
+/// kernel columns and the counter's lamps from it.
+pub const STATION_POS: [[f32; 2]; STATIONS] = [[1.0, 5.0], [3.0, 4.7], [2.5, 1.0], [12.5, 1.0], [7.8, 4.5], [RISER_X, DEPTH],
+    [2.0, 5.2], [14.6, 4.4], [11.0, 5.1]];
+/// Where each station's label sits: above its prop, the ledger's at the top of the riser.
+pub const STATION_ANCHOR: [[f32; 3]; STATIONS] = [[1.0, 2.6, 5.0], [3.0, LEVEL_H + 2.5, 4.7], [2.5, 2.0 * LEVEL_H + 2.7, 1.0],
+    [12.5, 2.0 * LEVEL_H + 2.7, 1.0], [7.8, 3.0 * LEVEL_H + 2.3, 4.5], [RISER_X, ROOF_Y + 0.4, DEPTH],
+    [2.0, 5.0 * LEVEL_H + 1.9, 5.2], [14.6, 4.0 * LEVEL_H + 2.3, 4.4], [11.0, 2.4, 5.1]];
 /// The You counter's three lamp slots (an agent stands behind the counter, facing out), then the queue behind them ("+n").
-pub const COUNTER: [[f32; 2]; 3] = [[10.0, 4.0], [11.0, 4.0], [12.0, 4.0]];
-pub const QUEUE: [[f32; 2]; 4] = [[13.3, 3.6], [13.9, 2.8], [13.3, 2.0], [13.9, 1.2]];
-/// Each level's window spot, where an idle agent leans (section 4.5).
-pub const WINDOW: [[f32; 2]; LEVELS] = [[7.0, 1.0], [14.2, 1.0], [14.2, 1.0], [14.2, 1.0], [14.2, 1.0], [14.2, 1.0]];
-/// When several agents share one station or spot, each takes the next spot around it by agent index (section 4.5).
-pub const SHARE: [[f32; 2]; AGENTS] = [[0.0, 0.0], [0.8, 0.0], [-0.8, 0.0], [0.0, 0.8], [0.8, 0.8], [-0.8, 0.8], [0.0, -0.8]];
+pub const COUNTER: [[f32; 2]; 3] = [[10.0, 4.4], [11.0, 4.4], [12.0, 4.4]];
+pub const QUEUE: [[f32; 2]; 4] = [[13.3, 4.0], [13.9, 3.2], [13.3, 2.4], [13.9, 1.6]];
+/// Each level's window spot at the glass, where an idle agent leans (section 4.5).
+pub const WINDOW: [[f32; 2]; LEVELS] = [[7.2, 5.3], [13.8, 5.3], [4.6, 5.3], [14.4, 5.3], [2.4, 5.3], [13.6, 5.3]];
+/// When several agents share one station or spot, each takes the next spot around it by agent index (section 4.5), as
+/// [side, back] in the frame of the way the spot faces (STATION_FACE, else +z; side is +x when it faces +z, back is away
+/// from what it faces): the later ones stand beside and behind the first, the seventh a second row back, never in a prop or
+/// outside the glass.
+pub const SHARE: [[f32; 2]; AGENTS] = [[0.0, 0.0], [0.8, 0.0], [-0.8, 0.0], [0.0, 0.8], [0.8, 0.8], [-0.8, 0.8], [0.0, 1.6]];
 /// A reviewer leans over the side slot of the desk under review.
 pub const SIDE_SLOT: [f32; 2] = [-0.9, 0.0];
+/// Where an agent working at or reviewing a station stands, and the way it faces there ([x, z], a unit vector), so it never
+/// stands inside the station's prop (STATION_POS); the station's navigation node is built at its use spot.
+pub const STATION_USE: [[f32; 2]; STATIONS] = [[1.0, 5.0], [3.0, 3.7], [2.5, 2.2], [12.5, 2.2], [7.8, 3.5], [RISER_X, DEPTH],
+    [2.0, 4.4], [14.6, 3.6], [11.0, 4.4]];
+pub const STATION_FACE: [[f32; 2]; STATIONS] = [[0.0, 1.0], [0.0, 1.0], [0.0, -1.0], [0.0, -1.0], [0.0, 1.0], [0.0, 1.0],
+    [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]];
+
+// --- decor anchors (docs/CONSOLE_DESIGN.md sections 4 and 5): the renderer's furniture and site; the engine never reads
+// them, so the module's bytes do not depend on them. tests/generated.rs writes them into layout.js. ------------------------
+/// Rugs as [level, x0, z0, x1, z1], one under each work zone (BENCH has a mat under each desk).
+pub const RUGS: [[f32; 5]; 7] = [[0.0, 2.8, 2.6, 8.2, 5.4], [1.0, 6.6, 2.6, 11.4, 5.4], [2.0, 5.2, 2.6, 9.8, 5.4],
+    [3.0, 2.3, 3.0, 4.7, 5.2], [3.0, 10.8, 3.0, 13.2, 5.2], [4.0, 4.6, 2.6, 9.4, 5.4], [5.0, 7.6, 2.0, 11.4, 5.0]];
+/// Potted plants as [level, x, z, scale]: two per level near the glass corners, REVIEW's four planters at the deck corners.
+pub const PLANTS: [[f32; 4]; 14] = [[0.0, 2.6, 5.5, 1.0], [0.0, 15.3, 5.4, 1.0], [1.0, 0.7, 5.4, 1.0], [1.0, 15.3, 0.8, 1.0],
+    [2.0, 15.3, 5.4, 1.0], [2.0, 10.6, 5.4, 1.0], [3.0, 0.7, 5.4, 1.0], [3.0, 15.3, 0.8, 1.0], [4.0, 0.7, 5.4, 1.0],
+    [4.0, 15.3, 5.4, 1.0], [5.0, 0.7, 0.7, 1.3], [5.0, 15.3, 0.7, 1.3], [5.0, 0.7, 5.3, 1.3], [5.0, 15.3, 5.3, 1.3]];
+/// Lamps as [level, x, z]: a pendant under each level's ceiling; REVIEW is open to the sky, its two are deck lamps.
+pub const PENDANTS: [[f32; 3]; 12] = [[0.0, 4.5, 3.9], [0.0, 11.0, 3.4], [1.0, 9.0, 3.9], [1.0, 3.0, 3.4], [2.0, 7.5, 3.9],
+    [2.0, 2.5, 2.2], [3.0, 3.5, 3.9], [3.0, 12.0, 3.9], [4.0, 7.0, 3.9], [4.0, 3.0, 2.0], [5.0, 6.5, 4.8], [5.0, 11.8, 1.2]];
+pub const DECOR_KINDS: [&str; 7] = ["bench_seat", "plan_chest", "bookcase", "lab_bench", "fume_hood", "page_press",
+    "deck_bench"];
+/// Furniture beyond the desks and the station props as (kind, level, x, z); its size is the renderer's recipe per kind.
+pub const DECOR: [(u8, u8, f32, f32); 7] = [(0, 0, 7.6, 1.2), (1, 1, 13.6, 0.6), (2, 2, 7.5, 0.3), (3, 3, 8.0, 0.4),
+    (4, 3, 13.5, 0.5), (5, 4, 3.0, 0.8), (6, 5, 5.0, 1.0)];
+/// The site: trees as [x, z, scale], bollard lamps as [x, z], paths and the plaza as [x0, z0, x1, z1] (the entry path to the
+/// lobby door, the side path, the walk out from the plaza's front).
+pub const TREES: [[f32; 3]; 16] = [[-4.0, 1.5, 1.0], [-7.0, -1.0, 1.15], [-10.5, 1.8, 0.9], [-10.0, 8.5, 1.1],
+    [-13.5, 7.0, 0.95], [25.0, 1.0, 1.0], [27.5, -2.0, 1.15], [25.5, 4.5, 0.9], [29.0, 3.0, 1.05], [28.0, 8.0, 1.0],
+    [2.0, -4.5, 1.1], [7.0, -5.0, 0.95], [12.0, -4.5, 1.05], [17.0, -5.0, 1.0], [-3.0, 12.5, 1.0], [20.0, 12.5, 1.0]];
+pub const BOLLARDS: [[f32; 2]; 10] = [[-3.0, 3.8], [-7.0, 3.8], [-11.0, 3.8], [-6.0, 10.9], [0.0, 10.9], [6.0, 10.9],
+    [12.0, 10.9], [18.0, 10.9], [24.0, 10.9], [24.0, -3.0]];
+pub const PATHS: [[f32; 4]; 3] = [[-12.0, 4.4, -0.6, 5.6], [22.0, -10.0, 23.2, 6.6], [7.4, 10.4, 8.6, 40.0]];
+pub const PLAZA: [f32; 4] = [-8.0, 6.6, 26.0, 10.4];
 
 // --- motion (docs/CONSOLE_DESIGN.md section 7) ----------------------------------------------------------------------------
 pub const WALK: f32 = 1.2; //                         u/s
@@ -54,9 +95,13 @@ pub const CAPSULE_STAGGER_MS: f64 = 250.0;
 pub const ARC_H: f32 = 1.2;
 pub const CARRY_Y: f32 = 0.9; //                      a capsule rides at hand height
 
-// --- the camera (section 4.4) ---------------------------------------------------------------------------------------------
-pub const AZIMUTH_DEG: f32 = 30.0;
-pub const ELEVATION_DEG: f32 = 18.0;
+// --- the camera (section 4.4): a high three-quarter view looking down into the levels -------------------------------------
+pub const AZIMUTH_DEG: f32 = 40.0; //                 the building stop, the agent stop, and the floor stop on a landscape stage
+pub const ELEVATION_DEG: f32 = 28.0; //               the building stop
+pub const FLOOR_ELEVATION_DEG: f32 = 34.0;
+pub const FLOOR_AZIMUTH_PORTRAIT_DEG: f32 = 58.0; //  the floor stop when the stage is narrower than it is tall above the sheet
+pub const AGENT_ELEVATION_DEG: f32 = 22.0;
+pub const AGENT_BOX: [f32; 3] = [2.6, 2.0, 1.3]; //   the agent stop's half extents around the agent
 pub const ORBIT_MRAD: i32 = 436; //                   25 degrees, at the floor and agent stops
 
 // --- navigation nodes: their index ranges ---------------------------------------------------------------------------------
@@ -95,7 +140,7 @@ const fn build() -> ([[f32; 3]; NODES], [u8; NODES]) {
     }
     let mut s = 0;
     while s < STATIONS {
-        pos[N_STATION + s] = at(STATION_LEVEL[s], STATION_POS[s]);
+        pos[N_STATION + s] = at(STATION_LEVEL[s], STATION_USE[s]);
         level[N_STATION + s] = STATION_LEVEL[s];
         s += 1;
     }
@@ -114,10 +159,28 @@ const fn build() -> ([[f32; 3]; NODES], [u8; NODES]) {
 pub const NODE_POS: [[f32; 3]; NODES] = build().0;
 pub const NODE_LEVEL: [u8; NODES] = build().1;
 
+const fn props() -> [[f32; 3]; STATIONS] {
+    let mut out = [[0.0f32; 3]; STATIONS];
+    let mut s = 0;
+    while s < STATIONS {
+        out[s] = at(STATION_LEVEL[s], STATION_POS[s]);
+        s += 1;
+    }
+    out
+}
+
+/// Each station's prop on its level.
+pub const STATION_PROP: [[f32; 3]; STATIONS] = props();
+
 pub const fn node_pos(i: usize) -> [f32; 3] {
     NODE_POS[i]
 }
 
 pub const fn is_lift(i: usize) -> bool {
     i < N_HATCH
+}
+
+/// The way an agent at node `i` faces when it stands there: a station's STATION_FACE, else +z (out through the glass).
+pub const fn node_face(i: usize) -> [f32; 2] {
+    if i >= N_STATION && i < N_STATION + STATIONS { STATION_FACE[i - N_STATION] } else { [0.0, 1.0] }
 }

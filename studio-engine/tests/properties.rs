@@ -277,11 +277,12 @@ fn each_state_has_its_place() {
     assert_eq!(e.destination(5).0, node_pos(N_WINDOW + 4));                                 // idle: its level's window spot
     let side = node_pos(N_DESK + 4);
     assert_eq!(e.destination(6), ([side[0] + SIDE_SLOT[0], side[1], side[2] + SIDE_SLOT[1]], 3));   // the critic at BENCH
-    // two agents at one station: the next spot by agent index
+    // two agents at one station: the next spot by agent index, beside the first in the station's frame (the vault faces -z)
     feed(&mut e, &[presence(1100, 3, S_WORKING, 1100, ST_VAULT as i32, -1)]);
     let vault = node_pos(N_STATION + ST_VAULT as usize);
+    assert_eq!(STATION_FACE[ST_VAULT as usize], [0.0, -1.0]);
     assert_eq!(e.destination(2).0, vault);
-    assert_eq!(e.destination(3).0, [vault[0] + SHARE[1][0], vault[1], vault[2] + SHARE[1][1]]);
+    assert_eq!(e.destination(3).0, [vault[0] - SHARE[1][0], vault[1], vault[2] + SHARE[1][1]]);
 }
 
 #[test]
@@ -479,10 +480,376 @@ fn sin_and_cos_track_std() {
     }
 }
 
+// --- the art pass: camera, poses, seats, facing, loops, decor (docs/CONSOLE_DESIGN.md sections 2 to 5, 7) -----------------
+
+fn mat(e: &Engine, family: usize, i: usize) -> [f32; 16] {
+    let o = MAT_OFF[family] + 16 * i;
+    e.out()[o..o + 16].try_into().unwrap()
+}
+
+fn col(m: &[f32; 16], c: usize) -> [f32; 3] {
+    [m[4 * c], m[4 * c + 1], m[4 * c + 2]]
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn unit(a: [f32; 3]) -> [f32; 3] {
+    let n = dot(a, a).sqrt();
+    [a[0] / n, a[1] / n, a[2] / n]
+}
+
+/// An arm's swing about the hip's x axis (the pose's arm value), read from the frame: the arm part's y axis in the hip's
+/// frame, which the body's y and z axes give.
+fn arm_angle(e: &Engine, a: usize, side: usize) -> f32 {
+    let body = mat(e, F_BODIES, a);
+    let w = col(&mat(e, F_ARMS, 2 * a + side), 1);
+    dot(unit(col(&body, 2)), w).atan2(dot(unit(col(&body, 1)), w))
+}
+
+/// The walk's roll: the body's x axis leaves the horizontal by it.
+fn roll(e: &Engine, a: usize) -> f32 {
+    let x = col(&mat(e, F_BODIES, a), 0);
+    (x[1] / dot(x, x).sqrt()).asin()
+}
+
+/// The head's height above the agent's floor.
+fn head_height(e: &Engine, a: usize) -> f32 {
+    let y = mat(e, F_HEADS, a)[13];
+    y - (y / LEVEL_H).floor() * LEVEL_H
+}
+
+/// (azimuth, elevation) of the frame's camera in degrees.
+fn angles(e: &Engine) -> (f32, f32) {
+    let v = &e.out()[OUT_CAMERA..OUT_CAMERA + 16];
+    (v[2].atan2(v[10]).to_degrees(), v[6].asin().to_degrees())
+}
+
+#[test]
+fn the_camera_stops_take_the_briefs_angles_and_scales() {
+    // the art brief's section 2: (stage, building px/u, floor azimuth, floor px/u, agent px/u), computed with the fit
+    let cases = [((390, 664, 112), 17.3, 58.0, 25.8, 66.3), ((360, 640, 112), 16.0, 58.0, 23.8, 61.2),
+        ((648, 752, 0), 26.1, 58.0, 42.9, 110.2), ((1280, 800, 0), 27.8, 40.0, 62.2, 134.8)];
+    for ((w, h, occl), building, floor_az, floor, agent) in cases {
+        let mut e = engine();
+        e.view(w, h, occl, 1000);
+        feed(&mut e, &busy());
+        for (stop, idx, az, el, scale) in [(0, 0, 40.0, 28.0, building), (1, 3, floor_az, 34.0, floor), (2, 4, 40.0, 22.0, agent)] {
+            e.stop(stop, idx);
+            e.step(1000.0);
+            let (found_az, found_el) = angles(&e);
+            assert!((found_az - az).abs() < 0.01 && (found_el - el).abs() < 0.01, "{w}x{h} stop {stop}: {found_az} {found_el}");
+            let px = e.out()[OUT_CAMERA + 16] * w as f32 / 2.0; //   the projection's 2 / (s w): px per scene unit
+            assert!((px - scale).abs() < 0.051, "{w}x{h} stop {stop}: {px} px/u, the brief has {scale}");
+        }
+    }
+    // the floor stop turns to 58 degrees only on a portrait stage (w < h - occlusion); a square one keeps 40
+    for (w, h, occl, az) in [(600, 712, 112, 40.0), (599, 712, 112, 58.0)] {
+        let mut e = engine();
+        e.view(w, h, occl, 1000);
+        e.stop(1, 2);
+        e.step(0.0);
+        assert!((angles(&e).0 - az).abs() < 0.01, "{w}x{h}");
+    }
+}
+
+#[test]
+fn a_seated_working_agent_is_lower_than_a_standing_idle_one_and_sits_only_at_its_home_desk() {
+    let mut e = engine();
+    // on BENCH: the analyst works at its desk, the data engineer stands idle at the window, both settled
+    feed(&mut e, &[reset(0), presence(0, 4, S_WORKING, NEVER, -1, -1), presence(0, 3, S_IDLE, NEVER, -1, -1)]);
+    e.motion(1, 0);
+    e.step(0.0);
+    let (seated, standing) = (head_height(&e, 4), head_height(&e, 3));
+    assert!(seated < standing - 0.2, "seated {seated}, standing {standing}");
+    assert!(mat(&e, F_BODIES, 4)[13] < mat(&e, F_BODIES, 3)[13] - 0.1);
+    // working at a station it stands
+    feed(&mut e, &[presence(0, 4, S_WORKING, NEVER, ST_KERNELS as i32, -1)]);
+    e.step(0.0);
+    assert!(head_height(&e, 4) > seated + 0.2, "at the kernels {}", head_height(&e, 4));
+    // walking to its desk it stands; it sits over the 300 ms after it arrives
+    let mut w = engine();
+    feed(&mut w, &[reset(0), presence(0, 4, S_IDLE, NEVER, -1, -1), presence(1000, 4, S_THINKING, 1000, -1, -1)]);
+    let desk = node_pos(N_DESK + 4);
+    let arrive = (1000..6000).map(|t| t as f64).find(|&t| w.position(4, t) == desk).expect("it arrives");
+    w.step(arrive - 20.0);
+    let walking = head_height(&w, 4);
+    w.step(arrive + 150.0);
+    let sitting = head_height(&w, 4);
+    w.step(arrive + 300.0);
+    let sat = head_height(&w, 4);
+    assert!(walking > sitting + 0.05 && sitting > sat + 0.05, "{walking} {sitting} {sat}");
+    assert!((walking - sat - 0.25).abs() < 0.07, "the seat drop is 0.25: {walking} {sat}");
+    // leaving the desk for a station it rises over the route's first 300 ms
+    feed(&mut w, &[presence(9000, 4, S_WORKING, 9000, ST_KERNELS as i32, -1)]);
+    w.step(9000.0);
+    let rising = head_height(&w, 4);
+    w.step(9300.0);
+    assert!((rising - sat).abs() < 0.07 && head_height(&w, 4) > rising + 0.15, "{rising} {}", head_height(&w, 4));
+}
+
+#[test]
+fn every_station_user_stands_at_its_use_spot_facing_the_prop() {
+    for s in 0..STATIONS {
+        let (prop, spot, face) = (STATION_POS[s], STATION_USE[s], STATION_FACE[s]);
+        assert!((face[0] * face[0] + face[1] * face[1] - 1.0).abs() < 1e-6, "{}", STATION_NAMES[s]);
+        let d = [prop[0] - spot[0], prop[1] - spot[1]];
+        let gap = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        if s != ST_DOOR as usize && s != ST_LEDGER as usize {
+            assert!(gap >= 0.6 && d[0] * face[0] + d[1] * face[1] > 0.0, "{} stands {gap} u from its prop", STATION_NAMES[s]);
+        }
+        assert_eq!(node_pos(N_STATION + s), [spot[0], STATION_LEVEL[s] as f32 * LEVEL_H, spot[1]], "{}", STATION_NAMES[s]);
+    }
+    // the analyst at the kernels and the researcher at the vault: at the use spots, facing +z and -z
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 4, S_WORKING, NEVER, ST_KERNELS as i32, -1),
+        presence(0, 2, S_WORKING, NEVER, ST_VAULT as i32, -1)]);
+    e.step(0.0);
+    for (a, s) in [(4, ST_KERNELS as usize), (2, ST_VAULT as usize)] {
+        assert_eq!(e.position(a, 0.0), node_pos(N_STATION + s));
+        let x = unit(col(&mat(&e, F_BODIES, a), 0));
+        let f = STATION_FACE[s];
+        assert!((x[0] - f[1]).abs() < 1e-5 && (x[2] + f[0]).abs() < 1e-5, "agent {a} faces {x:?}");
+    }
+}
+
+#[test]
+fn a_waiting_owner_agent_waves_for_three_seconds_then_stands_still() {
+    let mut e = engine();
+    e.motion(0, 2); //                                          positions cut: the intake stands at its counter slot at once
+    feed(&mut e, &[reset(0), presence(0, 0, S_THINKING, NEVER, -1, -1), presence(1000, 0, S_WAITING_OWNER, 1000, -1, 24)]);
+    let wave = |e: &mut Engine, t: f64| {
+        e.step(t);
+        (arm_angle(e, 0, 0), arm_angle(e, 0, 1))
+    };
+    let (l1, r1) = wave(&mut e, 2250.0); //                    sin(2 pi e / 1000) = 1
+    let (l2, r2) = wave(&mut e, 2750.0); //                    = -1
+    let (l3, r3) = wave(&mut e, 4500.0);
+    assert!((r1 - (-2.7 + 0.25)).abs() < 1e-3 && (r2 - (-2.7 - 0.25)).abs() < 1e-3 && (r3 + 2.7).abs() < 1e-3,
+            "{r1} {r2} {r3}");
+    assert!(l1.abs() < 1e-3 && l2.abs() < 1e-3 && l3.abs() < 1e-3);
+    assert_ne!(e.step(3900.0) & (1 << DIRTY_ANIMATING), 0, "the ring and the wave");
+    assert_eq!(e.step(4001.0) & (1 << DIRTY_ANIMATING), 0, "after three seconds it stands still");
+    assert_eq!(frame(&mut e, 4001.0), frame(&mut e, 9000.0));
+}
+
+#[test]
+fn a_walk_bobs_rolls_and_swings_the_arms_in_opposite_phase() {
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 6, S_IDLE, NEVER, -1, -1), presence(1000, 6, S_REVIEWING, 1000, -1, 4)]);
+    // past the 300 ms pose blend, on its first walk to the lift: the step is phased from the route's start (1000), so
+    // sin(2 pi (t - 1000) / 625) is 1 at 1781.25 and -1 at 2093.75
+    for (t, w) in [(1781.25, 1.0f32), (2093.75, -1.0)] {
+        e.step(t);
+        assert!((roll(&e, 6) - 0.07 * w).abs() < 1e-3, "roll {}", roll(&e, 6));
+        assert!((arm_angle(&e, 6, 0) - (-0.3 + 0.4 * w)).abs() < 1e-3, "left {}", arm_angle(&e, 6, 0));
+        assert!((arm_angle(&e, 6, 1) - (-1.0 - 0.4 * w)).abs() < 1e-3, "right {}", arm_angle(&e, 6, 1));
+        // the bob lifts the figure 0.06 at the top of the step: hip 0.42 over the floor, coat 0.05 over the hip
+        let lift = mat(&e, F_BODIES, 6)[13] - e.position(6, t)[1];
+        let want = 0.06 + 0.07f32.cos() * (0.42 + 0.05 * 0.45f32.cos());
+        assert!((lift - want).abs() < 1e-4, "{lift} {want}");
+    }
+    e.step(9000.0);
+    assert_eq!(roll(&e, 6), 0.0, "standing still, no roll");
+}
+
+#[test]
+fn each_loop_runs_under_the_30_fps_bit() {
+    for (state, target) in [(S_WORKING, -1), (S_THINKING, -1), (S_REVIEWING, 4)] {
+        let mut e = engine();
+        feed(&mut e, &[reset(0), presence(0, 6, state, NEVER, -1, target)]);
+        let both = (1 << DIRTY_LOOPING) | (1 << DIRTY_ANIMATING);
+        assert_eq!(e.step(10_000.0) & both, both, "state {state}");
+    }
+    // typing: the arms swing 0.12 rad at 4 Hz about the pose's -1.1
+    let mut e = engine();
+    feed(&mut e, &[reset(0), presence(0, 4, S_WORKING, NEVER, -1, -1)]);
+    e.step(10_062.5);
+    assert!((arm_angle(&e, 4, 0) - (-1.1 + 0.12)).abs() < 1e-3 && (arm_angle(&e, 4, 1) - (-1.1 - 0.12)).abs() < 1e-3);
+    // the one-shot motions end: an agent that sat down and a waving one draw no frame once settled
+    feed(&mut e, &[presence(11_000, 4, S_WAITING_OWNER, 11_000, -1, 24), presence(11_000, 3, S_WAITING, 11_000, -1, -1)]);
+    assert_ne!(e.step(13_000.0) & (1 << DIRTY_ANIMATING), 0);
+    assert_eq!(e.step(16_000.0) & ((1 << DIRTY_ANIMATING) | (1 << DIRTY_LOOPING)), 0);
+}
+
+#[test]
+fn many_small_steps_equal_one_through_walks_seats_and_waves() {
+    let records = [reset(0), presence(0, 4, S_THINKING, NEVER, -1, -1), presence(0, 6, S_IDLE, NEVER, -1, -1),
+        presence(500, 4, S_WORKING, 500, ST_KERNELS as i32, -1), presence(700, 6, S_WAITING_OWNER, 700, -1, 24),
+        presence(2500, 4, S_THINKING, 2500, -1, -1)];
+    let (mut a, mut b) = (engine(), engine());
+    feed(&mut a, &records[..4]);
+    feed(&mut b, &records);
+    let mut t = 500.0;
+    for (k, cut) in [(5, 700.0), (6, 2500.0)] {
+        while t < cut {
+            a.step(t);
+            t += 16.7;
+        }
+        feed(&mut a, &records[k - 1..k]);
+    }
+    while t < 7000.0 {
+        a.step(t);
+        t += 16.7;
+    }
+    for t in [7000.0, 7333.0] {
+        assert_eq!(frame(&mut a, t), frame(&mut b, t));
+    }
+}
+
+#[test]
+fn decor_stands_clear_of_every_place_an_agent_stands_and_no_tree_is_on_a_path() {
+    // the places an agent stands: every navigation node, the shared spots around stations and windows, the side slots
+    let mut spots: Vec<(u8, f32, f32)> = (0..NODES).map(|i| (NODE_LEVEL[i], node_pos(i)[0], node_pos(i)[2])).collect();
+    for i in (N_STATION..N_STATION + STATIONS).chain(N_WINDOW..N_WINDOW + LEVELS) {
+        let f = if i < N_COUNTER { STATION_FACE[i - N_STATION] } else { [0.0, 1.0] };
+        for [dx, dz] in SHARE {
+            spots.push((NODE_LEVEL[i], node_pos(i)[0] + dx * f[1] - dz * f[0], node_pos(i)[2] - dx * f[0] - dz * f[1]));
+        }
+    }
+    for a in 0..AGENTS {
+        spots.push((HOME_LEVEL[a], DESK[a][0] + SIDE_SLOT[0], DESK[a][1] + SIDE_SLOT[1]));
+    }
+    let clear = |level: u8, x: f32, z: f32, what: &str| {
+        for &(l, sx, sz) in &spots {
+            let d = ((sx - x).powi(2) + (sz - z).powi(2)).sqrt();
+            assert!(l != level || d >= 0.6, "{what} at level {level} [{x}, {z}] is {d} u from a spot at [{sx}, {sz}]");
+        }
+    };
+    for p in PLANTS {
+        clear(p[0] as u8, p[1], p[2], "a plant");
+    }
+    for (kind, level, x, z) in DECOR {
+        clear(level, x, z, DECOR_KINDS[kind as usize]);
+    }
+    for p in PENDANTS.iter().filter(|p| p[0] == 5.0) {
+        clear(5, p[1], p[2], "a deck lamp"); //                    the others hang from the ceiling
+    }
+    for a in 0..AGENTS {
+        let (l, [x, z]) = (HOME_LEVEL[a] as f32, DESK[a]);
+        assert!(RUGS.iter().any(|r| r[0] == l && r[1] < x && x < r[3] && r[2] < z && z < r[4]), "no rug under desk {a}");
+    }
+    // the site: no crown over a path, the plaza or the building (its plinth and the dimension strings), no lamp on one
+    let footprint = [-0.6, -0.6, DIM_X + 2.0 * DIM_STEP + 0.4, DEPTH + 0.6];
+    let keep_out: Vec<[f32; 4]> = PATHS.iter().copied().chain([PLAZA, footprint]).collect();
+    let outside = |x: f32, z: f32, margin: f32| keep_out.iter().all(|r| {
+        x < r[0] - margin || x > r[2] + margin || z < r[1] - margin || z > r[3] + margin
+    });
+    for [x, z, s] in TREES {
+        assert!(outside(x, z, 0.7 * s), "a tree at [{x}, {z}]");
+    }
+    for [x, z] in BOLLARDS {
+        assert!(outside(x, z, 0.2), "a bollard at [{x}, {z}]");
+    }
+}
+
 #[test]
 fn shortest_paths_take_the_lift_between_levels() {
     let e = engine();
     let path = e.path(N_DESK + 6, N_DESK + 4);
     assert_eq!(path, vec![N_DESK + 6, N_HATCH + 5, N_LIFT + 5, N_LIFT + 4, N_LIFT + 3, N_HATCH + 3, N_DESK + 4]);
     assert_eq!(e.path(N_DESK + 3, N_DESK + 4), vec![N_DESK + 3, N_DESK + 4]);
+}
+
+/// Every place agent `a` can stand alone, as the presence that puts it there: its desk, its level's window, the counter, and
+/// each station but the ledger (whose place is the riser outside the glass).
+fn places(a: usize, at: i32, since: i32) -> Vec<R> {
+    let mut v = vec![presence(at, a, S_THINKING, since, -1, -1), presence(at, a, S_IDLE, since, -1, -1),
+        presence(at, a, S_WAITING_OWNER, since, -1, TARGET_STATION + ST_OWNER as i32)];
+    v.extend((0..STATIONS).filter(|&s| s != ST_LEDGER as usize).map(|s| presence(at, a, S_WORKING, since, s as i32, -1)));
+    v
+}
+
+#[test]
+fn no_walk_crosses_a_desk_top_or_a_freestanding_prop() {
+    // the art brief's footprints (section 4.2) as [level, x0, z0, x1, z1]: the desk tops at z 4.35..4.95 (the intake's 1.8
+    // wide, the others 1.4; the critic's dais is a low step), the pegboard, the kernel rack (0.4 deep: the brief gives no
+    // depth) and the You counter
+    let mut boxes: Vec<[f32; 5]> = (0..AGENTS - 1)
+        .map(|a| {
+            let w = if a == 0 { 0.9 } else { 0.7 };
+            [HOME_LEVEL[a] as f32, DESK[a][0] - w, 4.35, DESK[a][0] + w, 4.95]
+        })
+        .collect();
+    boxes.extend([[1.0, 0.0, 4.65, 6.0, 4.75], [3.0, 6.5, 4.3, 9.1, 4.7], [0.0, 9.4, 4.85, 12.6, 5.45]]);
+    // each agent alone, from each of its places to each other one
+    for a in 0..AGENTS {
+        let (from, to) = (places(a, 0, NEVER), places(a, 1000, 1000));
+        for i in 0..from.len() {
+            for j in (0..to.len()).filter(|&j| j != i) {
+                let mut e = engine();
+                feed(&mut e, &[reset(0), from[i], to[j]]);
+                for t in (1000..5100).step_by(10) {
+                    let p = e.position(a, t as f64);
+                    let level = (p[1] / LEVEL_H).round();
+                    for b in &boxes {
+                        assert!(b[0] != level || p[0] <= b[1] || p[0] >= b[3] || p[2] <= b[2] || p[2] >= b[4],
+                                "agent {a}, place {i} to {j}: at {p:?} at t {t}, inside {b:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_walk_eases_its_step_in_and_out_and_stands_still_in_the_lift() {
+    // no step pops in or out: through a walk on one floor (the analyst, desk to window) and one by the lift (the critic,
+    // REVIEW to BENCH), the roll and the left arm move under 0.01 and 0.04 rad per 4 ms frame (the eased step alone moves
+    // them at most 0.005 and 0.027); riding the shaft the figure neither rolls nor swings its arms
+    let cases = [(4, presence(0, 4, S_QUEUED, NEVER, -1, -1), presence(2000, 4, S_IDLE, 2000, -1, -1)),
+        (6, presence(0, 6, S_IDLE, NEVER, -1, -1), presence(2000, 6, S_REVIEWING, 2000, -1, 4))];
+    for (a, first, then) in cases {
+        let mut e = engine();
+        feed(&mut e, &[reset(0), first, then]);
+        let (mut t, mut last, mut rode) = (2000.0, None::<(f32, f32)>, false);
+        while t < 6500.0 {
+            e.step(t);
+            let (r, arm) = (roll(&e, a), arm_angle(&e, a, 0));
+            if let Some((r0, arm0)) = last {
+                assert!((r - r0).abs() < 0.01 && (arm - arm0).abs() < 0.04, "agent {a} at t {t}: roll {r0} to {r}, arm {arm0} to {arm}");
+            }
+            last = Some((r, arm));
+            let p = e.position(a, t);
+            let between = (p[1] / LEVEL_H - (p[1] / LEVEL_H).round()).abs() > 1e-3;
+            if (p[0] - LIFT_X).abs() < 1e-3 && between {
+                rode = true;
+                assert!(r.abs() < 1e-6 && (arm + 0.3).abs() < 1e-4, "riding at t {t}: roll {r}, arm {arm}");
+            }
+            t += 4.0;
+        }
+        assert_eq!(rode, a == 6);
+    }
+}
+
+#[test]
+fn seven_agents_at_one_station_stand_clear_of_its_prop_and_inside_the_glass() {
+    // the door's and the ledger's use spot is the prop itself (the doorway, the riser)
+    for s in (0..STATIONS).filter(|&s| STATION_USE[s] != STATION_POS[s]) {
+        let mut e = engine();
+        let mut records = vec![reset(0)];
+        records.extend((0..AGENTS).map(|a| presence(0, a, S_WORKING, NEVER, s as i32, -1)));
+        feed(&mut e, &records);
+        let prop = STATION_PROP[s];
+        for a in 0..AGENTS {
+            let (p, level) = e.destination(a);
+            let gap = ((p[0] - prop[0]).powi(2) + (p[2] - prop[2]).powi(2)).sqrt();
+            assert!(level == STATION_LEVEL[s] && gap >= 0.6 && p[2] > 0.0 && p[2] < DEPTH,
+                    "{}: sharer {a} at {p:?} is {gap} u from the prop", STATION_NAMES[s]);
+        }
+    }
+}
+
+#[test]
+fn a_seat_blend_keeps_the_animating_bit_until_it_settles() {
+    // the analyst walks home from its window and sits (waiting: seated, no loop to keep frames coming); scene.js asks for
+    // the next frame only while the bit is set, so a sit without it would freeze half way down
+    let mut w = engine();
+    feed(&mut w, &[reset(0), presence(0, 4, S_IDLE, NEVER, -1, -1), presence(1000, 4, S_WAITING, 1000, -1, -1)]);
+    let desk = node_pos(N_DESK + 4);
+    let arrive = (1000..6000).map(|t| t as f64).find(|&t| w.position(4, t) == desk).expect("it arrives");
+    assert!(arrive > 1300.0, "the pose blend is over before it sits");
+    assert_ne!(w.step(arrive + 150.0) & (1 << DIRTY_ANIMATING), 0, "sitting down");
+    assert_eq!(w.step(arrive + 320.0) & (1 << DIRTY_ANIMATING), 0, "seated");
 }
