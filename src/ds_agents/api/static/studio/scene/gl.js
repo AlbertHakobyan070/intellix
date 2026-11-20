@@ -13,7 +13,8 @@
 //   GreaterDepth, so an agent they hide shows as a silhouette); the rest (0) with the cast's outline (their back faces
 //   pushed 1.4 px out); glass, pools, washes and edges after. No depth clear.
 // - frame(out, bits, cam) copies the engine's output (matrices, palette colours, the camera, the level lights); nothing
-//   here computes motion. clip(y) cuts above y (null: none) and drops the focused level's glass and mullions. theme()
+//   here computes motion. clip(y) cuts above y (null: none) and drops the focused level's glass and mullions; clip(y, open)
+//   is a move's opening instead: every material lifts and dissolves what lies over open.from (one uniform). theme()
 //   recolours in place (--scene-night lights it for night); no tone mapping, sRGB out, no shadow map (blobs and the
 //   contact shadow: a map cast the cut levels' furniture through the floors). setTier() sets the pixel ratio and the low
 //   tier's drops (no pools, washes, trees, bollards or glass). render(tiles)
@@ -302,9 +303,34 @@ export function createGl(T, renderer, tier) {
     xray: own(new T.MeshBasicMaterial({ vertexColors: true, opacity: 0.35, depthWrite: false, depthFunc: 6, blending: 5 })),
     hull: own(new T.MeshBasicMaterial({ side: 1 })),
   };
+  // the opening (clip's `open`): over world y `from` each level rises by k (lift + half a level per level up) and dissolves
+  // by k^2 as a screen-door (opaque: nothing to sort), and nothing over `to` is drawn; [from, to, rise, dissolve], inert
+  // while from is 1e4. Every material carries it: one uniform, no new program variant, no draw call
+  const open = { value: [1e4, 1e4, 0, 0] };
+  const opening = (s) => {
+    s.uniforms.dsaOpen = open;
+    const head = "uniform vec4 dsaOpen;\nvarying float vDsaY;\n";
+    s.vertexShader = head + s.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
+#ifdef USE_INSTANCING
+vec4 dsaW = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+#else
+vec4 dsaW = modelMatrix * vec4(transformed, 1.0);
+#endif
+vDsaY = dsaW.y;
+if (dsaW.y > dsaOpen.x) {
+  vec4 dsaUp = viewMatrix * vec4(0.0, dsaOpen.z * (1.0 + 0.5 * floor((dsaW.y - dsaOpen.x) / ${LH.toFixed(4)})), 0.0, 0.0);
+  mvPosition += dsaUp;
+  gl_Position += projectionMatrix * dsaUp;
+}`);
+    s.fragmentShader = head + s.fragmentShader.replace("void main() {", `void main() {
+if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
+  || fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < dsaOpen.w)) discard;`);
+  };
+  for (const m of Object.values(mat)) m.onBeforeCompile = opening;
   // the cast's outline: the coats' and heads' back faces pushed 1.4 px out along their screen normal (px: NDC per px)
   const px = { value: new T.Vector2() };
   mat.hull.onBeforeCompile = (s) => {
+    opening(s);
     s.uniforms.px = px;
     s.vertexShader = "uniform vec2 px;\n" + s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n"
       + "vec2 hn = (projectionMatrix * modelViewMatrix * instanceMatrix * vec4(normal, 0.)).xy;\n"
@@ -876,10 +902,12 @@ export function createGl(T, renderer, tier) {
       drawLights(true);
       if (out) drawFamilies();
     },
-    /** Cuts everything above world y (the floor and agent stops), or nothing for null. */
-    clip(y) {
-      clipY = y;
-      if (y !== null) plane.constant = y;
+    /** Cuts everything above world y (the floor and agent stops), or nothing for null; with `o` ({from, k, lift}: a move
+     *  between two cuts) the levels over `from` rise and dissolve by k in the shaders instead, and y is cut there too. */
+    clip(y, o = null) {
+      clipY = o ? null : y;  // the opening discards in the shaders: three's plane is off
+      if (clipY !== null) plane.constant = clipY;
+      open.value = o ? [o.from, y ?? 1e4, o.lift * o.k, o.k * o.k] : [1e4, 1e4, 0, 0];
       const [c, g] = y === null ? [Infinity, Infinity] : starts[Math.min(NL - 1, Math.max(0, Math.ceil(y / LH) - 1))];
       cageMesh.geometry.setDrawRange(0, c);
       glass.geometry.setDrawRange(0, g);

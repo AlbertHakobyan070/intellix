@@ -108,6 +108,8 @@ export async function createScene(stage, options) {
   };
   scene.panBy = (dx, dy) => { log.calls.push(["panBy", dx, dy]); };
   scene.zoom = () => ({ ...window.__zoom });
+  // the level drawn at a stage point (L1's Scene API addition): window.__levelAt, a test may set it
+  scene.levelAt = (x, y) => { log.calls.push(["levelAt", x, y]); return window.__levelAt ?? null; };
   return scene;
 }
 """
@@ -576,17 +578,53 @@ def test_the_keys_move_between_stops_and_never_create_a_second_scene(lab):
     view.clean("studio/ui/cards.js")
 
 
-def test_a_floor_move_shows_one_toast_at_a_time_and_is_not_announced(lab):
-    """4.7: the scene's onEvent floor moves become toasts ("Critic is heading to BENCH"), visual only, one at a time."""
-    view = lab(Api(), size=WIDE)
+# a floor move's chip: its parts, its box and the stage's, and its animation's keyframes
+CHIP = """() => {
+  const chip = document.querySelector(".lab-stage .move-toast");
+  if (!chip) return null;
+  const [pip, name, arrow, badge, level] = chip.children;
+  const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const [a] = chip.getAnimations();
+  return { count: document.querySelectorAll(".move-toast").length, hidden: chip.getAttribute("aria-hidden"),
+    pip: [pip.className, pip.style.background], name: name.textContent, arrow: arrow.dataset.glyph ?? null,
+    svg: Boolean(chip.querySelector("svg")), badge: [badge.textContent, badge.style.background], level: level.textContent,
+    box: box(chip), stage: box(document.querySelector(".lab-stage")),
+    frames: a ? a.effect.getKeyframes().map((k) => [Math.round(k.computedOffset * 10000) / 10000, Number(k.opacity),
+      k.transform]) : [],
+    duration: a ? a.effect.getTiming().duration : null };
+}"""
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_a_floor_move_shows_one_chip_at_a_time_above_the_sheet_and_is_not_announced(lab, reduced):
+    """4.7 as the art brief's section 7 draws it: the scene's onEvent floor moves become a chip bottom-centre above the sheet
+    (the bottom occlusion) with the agent's pip and name, the kit's arrow-right, the level's badge and name; 2.4 s, one at a
+    time, visual only (aria-hidden, nothing in the live region nor the kit's toasts). Under reduced motion only a 140 ms fade
+    in and out; otherwise a 300 ms rise."""
+    view = lab(Api(), size=PHONE)
+    if reduced:
+        view.page.emulate_media(reduced_motion="reduce")
     view.ready()
     page = view.page
     page.evaluate("() => window.__sceneEvent({ kind: 'floor_move', agent: 'critic', from: 'review', to: 'bench' })")
-    toasts = page.locator(".toasts .toast")
-    assert view.texts(".toasts .toast p") == ["Critic is heading to BENCH"]
+    page.wait_for_timeout(400)                                               # past the rise: the box at rest
+    seen = page.evaluate(CHIP)
+    assert (seen["count"], seen["hidden"], seen["name"], seen["arrow"], seen["svg"], seen["level"]) == (
+        1, "true", "Critic", "arrow-right", True, "BENCH"), seen
+    assert seen["pip"] == ["move-pip", "var(--c7)"] and seen["badge"] == ["+3", "var(--lv-3, var(--ink))"], seen
+    bottom, _ = view.calls("setOcclusion")[-1]
+    (left, _, right, low), (s_left, _, s_right, s_low) = seen["box"], seen["stage"]
+    assert abs((left + right) / 2 - (s_left + s_right) / 2) <= 1 and low <= s_low - bottom - 7.5, (seen, bottom)
+    edge = 140 / 2400 if reduced else 300 / 2400
+    rise = "none" if reduced else "translateY(8px)"
+    assert seen["duration"] == 2400 and seen["frames"] == [[0, 0, rise], [round(edge, 4), 1, "none"],
+                                                           [round(1 - edge, 4), 1, "none"], [1, 0, "none"]], seen
     page.evaluate("() => window.__sceneEvent({ kind: 'floor_move', agent: 'analyst', from: 'bench', to: 'stacks' })")
-    assert view.texts(".toasts .toast p") == ["Analyst is heading to STACKS"]
-    assert toasts.first.get_attribute("aria-hidden") == "true" and view.text(".announce") == ""
+    seen = page.evaluate(CHIP)
+    assert (seen["count"], seen["name"], seen["badge"][0], seen["level"]) == (1, "Analyst", "+2", "STACKS"), seen
+    assert view.text(".announce") == "" and page.locator(".toasts .toast").count() == 0
+    page.wait_for_timeout(2600)
+    assert page.evaluate(CHIP) is None                                       # gone after its 2.4 s
     view.clean()
 
 
@@ -813,6 +851,77 @@ def test_a_double_tap_resets_a_zoomed_view_and_otherwise_goes_to_the_building(la
     view.at("#/")
 
 
+@pytest.mark.parametrize("method", ["wheel", "button", "key", "pinch"])
+def test_a_zoom_past_2_5_at_the_building_enters_the_floor_under_its_centre_whatever_the_method(lab, method):
+    """The owner, 2026-11-20: at the building stop a zoom that would pass 2.5x (the wheel, the Zoom in button, the + key, a
+    pinch spread) enters the floor stop of the level the scene draws under the zoom's centre (scene.levelAt at the cursor,
+    the fingers' midpoint, the stage's centre for the button and the key): the route changes and setStop glides there; the
+    lens is never set past 2.5x on the way."""
+    view, box = zoom_view(lab, size=PHONE if method == "pinch" else WIDE, touch=method == "pinch")
+    page = view.page
+    page.evaluate("() => { window.__levelAt = 'stacks'; }")
+    set_scale(view, 2)
+    x, y = box["x"] + 150, box["y"] + 200
+    centre = [x - box["x"], y - box["y"]]
+    if method == "wheel":
+        page.mouse.move(x, y)
+        page.mouse.wheel(0, -200)                                             # 2 * exp(0.4) = 2.98
+    elif method == "button":
+        page.get_by_role("button", name="Zoom in", exact=True).click()       # 2 * 1.5 = 3
+        centre = [box["width"] / 2, box["height"] / 2]
+    elif method == "key":
+        page.keyboard.press("Shift+Equal")
+        centre = [box["width"] / 2, box["height"] / 2]
+    else:
+        touch(page, [(x - 60, y), (x + 60, y)], [(x - 120, y), (x + 120, y)])  # 2.5 at the first step, 3 at the second
+    view.at("#/studio/floor/stacks")
+    view.stopped_at("floor", "stacks")
+    near = 10 if method == "pinch" else 1                                    # the midpoint as one finger's move is seen
+    assert view.calls("levelAt")[0] == [pytest.approx(centre[0], abs=near), pytest.approx(centre[1], abs=near)]
+    assert all(call[0] <= 2.5 for call in view.calls("setZoom")), view.calls("setZoom")
+    view.clean("studio/ui/cards.js")
+
+
+def test_a_zoom_out_from_past_2_5_at_the_building_stays_at_the_building(lab):
+    """Only a zoom in enters a floor: from 4x (reached over the street, with no level there) a wheel out over a level that
+    still ends past 2.5x zooms out and asks for no level."""
+    view, box = zoom_view(lab, size=WIDE)
+    page = view.page
+    page.evaluate("() => { window.__levelAt = 'stacks'; }")
+    set_scale(view, 4)
+    page.mouse.move(box["x"] + 150, box["y"] + 200)
+    page.mouse.wheel(0, 100)                                                  # 4 * exp(-0.2) = 3.27
+    view.until(lambda: view.calls("setZoom") != [], "the wheel's setZoom")
+    assert view.calls("setZoom")[-1][0] == pytest.approx(4 * math.exp(-0.2))
+    page.wait_for_timeout(150)
+    assert view.hash == "#/" and view.calls("levelAt") == []
+    view.clean()
+
+
+def test_with_no_level_under_its_centre_or_at_a_floor_stop_a_zoom_past_2_5_zooms(lab):
+    """No level drawn under the centre (levelAt null): the building zooms on, clamped by the scene as before. At a floor
+    stop a zoom never changes the stop and asks for no level."""
+    view, box = zoom_view(lab, size=WIDE)
+    page = view.page
+    set_scale(view, 2)
+    page.mouse.move(box["x"] + 20, box["y"] + 20)
+    page.mouse.wheel(0, -200)
+    view.until(lambda: view.calls("setZoom") != [], "the wheel's setZoom")
+    assert view.calls("setZoom")[-1][0] == pytest.approx(2 * math.exp(0.4)) and view.hash == "#/"
+    assert len(view.calls("levelAt")) == 1
+    floor_view, floor_box = zoom_view(lab, "/studio/floor/bench", size=WIDE)
+    floor_view.page.evaluate("() => { window.__levelAt = 'stacks'; }")
+    set_scale(floor_view, 2)
+    floor_view.page.mouse.move(floor_box["x"] + 150, floor_box["y"] + 200)
+    floor_view.page.mouse.wheel(0, -200)
+    floor_view.until(lambda: floor_view.calls("setZoom") != [], "the wheel's setZoom")
+    assert floor_view.calls("setZoom")[-1][0] == pytest.approx(2 * math.exp(0.4))
+    floor_view.page.wait_for_timeout(150)
+    assert floor_view.hash == "#/studio/floor/bench" and floor_view.calls("levelAt") == []
+    view.clean()
+    floor_view.clean("studio/ui/cards.js")
+
+
 @pytest.mark.parametrize(("size", "inset"), [(PHONE, True), (SMALL, True), (WIDE, False)], ids=["390x664", "360x640", "1280x800"])
 def test_the_scene_is_told_the_sheet_and_the_floor_rail_at_the_phone_and_zero_at_desktop(lab, size, inset):
     view, _ = zoom_view(lab, size=size)
@@ -821,8 +930,16 @@ def test_the_scene_is_told_the_sheet_and_the_floor_rail_at_the_phone_and_zero_at
     if not inset:
         assert (bottom, right) == (0, 0)
         return
+    # L1 (the a11y pass's OCCLUSION_PENDING): the local page's #main-action floats over the stage above the sheet's 112 px
+    # peek, so the bottom occlusion is the larger of the sheet and the band from the button's top to the stage's bottom
+    # (the stage measured with the button there: the button takes 40 px of the column)
+    view.until(lambda: page.locator("#main-action").count() == 1, "the local MainButton")
     stage, rail = page.locator(".lab-stage").bounding_box(), page.locator(".floor-rail").bounding_box()
-    assert bottom == 112
+    button = page.locator("#main-action").bounding_box()
+    band = max(112, stage["y"] + stage["height"] - button["y"])
+    view.until(lambda: abs(view.calls("setOcclusion")[-1][0] - band) <= 1, "the occlusion with the button")
+    bottom, right = view.calls("setOcclusion")[-1]
+    assert bottom > 112, (bottom, button, stage)
     assert right == pytest.approx(stage["x"] + stage["width"] - rail["x"], abs=1) and right >= rail["width"]
 
 

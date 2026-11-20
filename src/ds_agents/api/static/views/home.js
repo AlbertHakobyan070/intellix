@@ -23,23 +23,25 @@
 // - the sheet (below 980 px: three detents, peek 112 px, half and full; the tabs Waiting, Activity and Runs) or the
 //   CONTEXT panel (wide; Waiting is the rail's WAITING ON YOU): HomeView.waiting oldest first, each card linked to its
 //   gate; this session's transients ("since you opened"); HomeView.active, the last five finished, the riser (the ledger
-//   station, "runs in view") and HomeView.health. The scene's occlusion is the sheet's height and, at the phone, the floor rail's right inset.
+//   station, "runs in view") and HomeView.health. The scene's occlusion: at the phone, the larger of the sheet's height and
+//   the band the local page's #main-action covers, and the floor rail's right inset; zero when wide.
 // - the MainButton of CONSOLE_DESIGN.md section 5.3; a polite region announcing only an agent that starts waiting for
 //   the owner, one that becomes blocked and a delivered run, at most one every 5 s (Home's only live region; its queue and
-//   spacing outlive a stop change); the scene's floor moves as toasts,
+//   spacing outlive a stop change); the scene's floor moves as a chip over the stage's bottom band (art brief section 7),
 //   visual only and one at a time; the footer's "studio <tier> · engine <wasm|none> · 3d <ms>" (section 30.3's 6.1).
 // Interaction (section 7), all of it here (S4's modules add no page-level handler): the keys 0 (the building), 1 to 6
 // (the levels from the lobby up), the arrows between agents in catalogue order (the focused one is named on the stage),
 // Enter (its stop) and Esc (back); on the stage a tap reaches the scene, whose onPick opens that stop; two fingers that
 // come together go up one stop only when the pinch began at zoom 1, else a pinch zooms (continuous, about the fingers'
 // midpoint); the wheel zooms about the cursor; the keys + = - zoom about the centre, 0 goes to the building and resets
-// the zoom; the zoom control has Zoom in, Zoom out and Reset zoom; when zoomed one finger pans and is then no tap, double
-// tap or flick; a double tap resets a zoomed view, else goes to the building; at a floor stop a vertical flick of 48 px
+// the zoom; the zoom control has Zoom in, Zoom out and Reset zoom; at the building any of these zooming past 2.5x enters
+// the floor stop of the level drawn under its centre (the scene's levelAt; none there: it zooms on to 4x); when zoomed
+// one finger pans and is then no tap, double tap or flick; a double tap resets a zoomed view, else goes to the building; at a floor stop a vertical flick of 48 px
 // goes to the next level, up the building for a flick up. While the stage is mounted the client's vertical swipes are off (Bot API
 // 7.7). Every link built from data goes through routeHref. Nothing is approved here (AGENT_STUDIO.md:31).
 import { ApiError } from "../api.js";
 import { studioSession } from "../studio/ui/session.js";
-import { fmtUsd, h, laterPanel, namedState, problemPanel, routeHref, setMainButton, skeleton, toast } from "./common.js";
+import { fmtUsd, h, laterPanel, namedState, problemPanel, routeHref, setMainButton, skeleton } from "./common.js";
 import { meter, runRow } from "./runs.js";
 
 // [level, name, elevation, rail tick], from the lobby up: the keys 1 to 6 (CONSOLE_DESIGN.md section 2)
@@ -64,6 +66,8 @@ const NO_ENGINE = ["studio_engine_unavailable", "studio_engine_error"];
 const SAY_MS = 5000;
 const TAP_MS = 300;
 const FLICK_PX = 48;
+const ENTER_SCALE = 2.5;                                         // a zoom past this at the building enters the floor under it
+const [TOAST_MS, TOAST_IN_MS, TOAST_FADE_MS] = [2400, 300, 140];  // a floor move's chip: on show, its ease in, the reduced fade
 
 const hms = (ms) => new Date(ms).toTimeString().slice(0, 8);     // the database's instant, in the client's time zone
 const hm = (iso) => new Date(iso).toTimeString().slice(0, 5);
@@ -238,15 +242,37 @@ export async function mount(el, { params, query, signal }) {
     occlude();
   }
   handle.addEventListener("click", () => detent({ peek: "half", half: "full", full: "peek" }[sheet.dataset.detent]));
-  function occlude() {                                           // the sheet below, and the floor rail's width on the right
-    const rail = wide.matches ? 0 : Math.round(stage.getBoundingClientRect().right - floorRail.getBoundingClientRect().left);
-    session.scene?.setOcclusion(wide.matches ? 0 : Math.round(sheet.getBoundingClientRect().height), rail);
+  let occluded = 0;                                              // the bottom occlusion last sent: the toast sits above it
+  let moved = null;                                              // the floor move's chip on show (moveToast)
+  let sent = "";
+  // the sheet below, and the floor rail's width on the right; measured at each paint (the KPI strip and the local page's
+  // button move the stage and its band without resizing it), sent when it changes or to a new scene (force)
+  function occlude(force = false) {
+    const box = stage.getBoundingClientRect();
+    const rail = wide.matches ? 0 : Math.round(box.right - floorRail.getBoundingClientRect().left);
+    // the phone's local page: its #main-action (views/common.js) floats over the stage's bottom band, above the sheet
+    const button = wide.matches ? null : document.getElementById("main-action")?.getBoundingClientRect();
+    const under = button && button.height > 0 ? box.bottom - button.top : 0;
+    occluded = wide.matches ? 0 : Math.round(Math.max(sheet.getBoundingClientRect().height, under));
+    if (moved) moved.style.setProperty("bottom", `${occluded + 8}px`);
+    if (!session.scene || (force !== true && sent === `${occluded} ${rail}`)) return;
+    sent = `${occluded} ${rail}`;
+    session.scene.setOcclusion(occluded, rail);
   }
   // ---- zoom: the scene owns the view transform; Home only drives it (setZoom about a stage point, panBy)
   const scale = () => session.scene?.zoom().scale ?? 1;
+  // every zoom (pinch, wheel, the buttons, the keys) comes here: at the building, a zoom in past ENTER_SCALE enters the floor
+  // of the level drawn under its centre (the scene's levelAt), and the stop's glide starts from the zoomed view; none there: it zooms
+  let entering = false;
   function zoomTo(next, x, y) {                                  // about (x, y) in CSS px of the stage, else its centre
     const box = host.getBoundingClientRect();
-    session.scene?.setZoom(next, x ?? box.width / 2, y ?? box.height / 2);
+    const [cx, cy] = [x ?? box.width / 2, y ?? box.height / 2];
+    if (entering) return;
+    if (stop.kind === "building" && next > ENTER_SCALE && next > scale() && typeof session.scene?.levelAt === "function") {
+      const level = session.scene.levelAt(cx, cy);
+      if (has(LEVEL, level)) { entering = true; floor(level); return; }
+    }
+    session.scene?.setZoom(next, cx, cy);
   }
   const zoomBy = (factor) => { if (session.scene) zoomTo(scale() * factor); };
   wide.addEventListener("change", occlude);
@@ -512,6 +538,7 @@ export async function mount(el, { params, query, signal }) {
     paintRuns(snap, home);
     paintMain(snap, home);
     paintFoot();
+    occlude();                                                   // the local page's button is part of the bottom band
   }
 
   // ---- what the polite region hears (its queue and spacing are the module's, above)
@@ -535,7 +562,35 @@ export async function mount(el, { params, query, signal }) {
   }
 
   // ---- the scene's picks and floor moves
-  let moved = null;
+  // a floor move (art brief section 7): a chip bottom-centre above the sheet, the agent's pip and name, arrow-right, the
+  // level's badge and name; 2.4 s, one at a time; visual only (aria-hidden), app.css's .move-toast moves it
+  function moveToast(who, to) {
+    moved?.remove();
+    const chip = h("div", "move-toast");
+    chip.setAttribute("aria-hidden", "true");
+    const pip = h("span", "move-pip");
+    pip.style.setProperty("background", `var(--c${AGENTS.findIndex((row) => row[0] === who) + 1})`);
+    const arrow = h("span", "move-arrow");                       // the kit renders its <i data-icon> as an svg in here
+    arrow.dataset.glyph = "arrow-right";
+    const icon = h("i");
+    icon.dataset.icon = "arrow-right";
+    arrow.append(icon);
+    const level = LEVELS.findIndex((row) => row[0] === to);
+    const mark = h("span", "move-lv num", LEVELS[level][2]);
+    mark.style.setProperty("background", `var(--lv-${level}, var(--ink))`);
+    chip.append(pip, h("span", "", AGENT[who][1]), arrow, mark, h("b", "", LEVELS[level][1]));
+    chip.style.setProperty("bottom", `${occluded + 8}px`);
+    stage.append(chip);
+    window.UI?.init?.(chip);
+    // the Web Animations API: base.css stops CSS animations under reduced motion, which keeps only the 140 ms fade
+    const [edge, rise] = matchMedia("(prefers-reduced-motion: reduce)").matches ? [TOAST_FADE_MS, "none"]
+      : [TOAST_IN_MS, "translateY(8px)"];
+    chip.animate([{ opacity: 0, transform: rise }, { opacity: 1, transform: "none", offset: edge / TOAST_MS },
+      { opacity: 1, transform: "none", offset: 1 - edge / TOAST_MS }, { opacity: 0, transform: "none" }],
+    { duration: TOAST_MS, fill: "both" });
+    setTimeout(() => { chip.remove(); if (moved === chip) moved = null; }, TOAST_MS);
+    moved = chip;
+  }
   const off = session.on((change) => {
     if (change.kind === "pick") {
       const { kind, id } = change.pick;
@@ -546,14 +601,11 @@ export async function mount(el, { params, query, signal }) {
     }
     if (change.kind === "scene_event") {
       const { kind, agent: who, to } = change.event ?? {};
-      if (kind !== "floor_move" || !has(AGENT, who) || !has(LEVEL, to)) return;
-      moved?.remove();
-      moved = toast(`${AGENT[who][1]} is heading to ${LEVEL[to][1]}`);   // visual only (CONSOLE_DESIGN.md section 4.7)
-      moved.setAttribute("aria-hidden", "true");
+      if (kind === "floor_move" && has(AGENT, who) && has(LEVEL, to)) moveToast(who, to);   // CONSOLE_DESIGN.md 4.7
       return;
     }
     hear(change);
-    if (change.kind === "scene") occlude();
+    if (change.kind === "scene") occlude(true);
     paint();
   });
 
@@ -600,7 +652,7 @@ export async function mount(el, { params, query, signal }) {
     const box = host.getBoundingClientRect();
     if (pinch !== null && fingers.size === 2) {                  // continuous, about the fingers' midpoint
       const [a, b] = [...fingers.values()];
-      session.scene?.setZoom(pinch.scale * spread() / pinch.spread, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
+      zoomTo(pinch.scale * spread() / pinch.spread, (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
     } else if (!many && fingers.size === 1 && scale() > 1) {      // zoomed in, one finger pans: no tap, double tap or flick
       session.scene.panBy(f.x - x, f.y - y);
       if (Math.hypot(f.x - f.x0, f.y - f.y0) > 10) f.panned = true;
@@ -611,7 +663,7 @@ export async function mount(el, { params, query, signal }) {
     if (!session.scene || mode !== "section") return;
     e.preventDefault();
     const box = host.getBoundingClientRect();
-    session.scene.setZoom(scale() * Math.exp(-e.deltaY / 500), e.clientX - box.left, e.clientY - box.top);
+    zoomTo(scale() * Math.exp(-e.deltaY / 500), e.clientX - box.left, e.clientY - box.top);
   }, { passive: false });
   function lift(e) {
     const f = fingers.get(e.pointerId);

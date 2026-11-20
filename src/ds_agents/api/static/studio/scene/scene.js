@@ -14,17 +14,25 @@
 // - Words are textContent; a style is written only when it changes. Each agent, station and mark is a 44 px button
 //   (onPick); a tap elsewhere picks the nearest anchor within 28 px; a horizontal drag at the floor and agent stops orbits.
 // - Zoom: V(p) = s p + o, s in [1, 4], o inside the stage; setZoom keeps (cx, cy), panBy moves o above 1x, setStop resets
-//   it; anchors, labels and targets follow V; an anchor outside the stage less its insets is hidden.
+//   it; anchors, labels and targets follow V; an anchor outside the stage less its insets is hidden. levelAt(x, y) names
+//   the level drawn at a stage point (Home's zoom into a floor), a function of the drawn view alone.
+// - What is labelled is detail(stop, scale)'s, the owner's tiers of 2026-11-20, in 3D and 2D alike: the building's
+//   overview (under 1.5x) the marks' badges and the agents waiting for the owner or blocked (pip, badge, callout), the
+//   others' buttons kept with no visible part; from 1.5x the marks named and counted, every agent in view named, the run
+//   strings and the datum; station icons from 2.5x. The floor and agent stops as below, notes in callouts from 2x at the
+//   floor (always at the agent stop).
 // - Labels in priority order: level marks, agents' tags, run strings, station chips with room by their place, callouts,
 //   the other chips. None covers an earlier one or a shown agent's figure (its own tag excepted): it slides along its
 //   row, a callout or a named tag tries the rows near it, a station chip the row above under its level's ceiling; else
 //   it hides (a chip keeps its button, a tag its pip). Level chip: ▽, badge, name (980 px wide, or the focused level),
 //   count, bell and circle-x badges. Agent tag: pip and state icon ("…" thinking, "!" waiting_owner, edged by state),
 //   named in 2D and on the focused level at the floor and agent stops. Callouts (3 under 980 px, else 6: waiting_owner,
-//   blocked, focused, working by since) sit over their pip, the leader as tail. Station chips carry section 4.2's words;
-//   "+n" marks overflow; "±0.00" the datum. Under 400 px tall: marks and pips only.
-// - The floor and agent stops cut the levels above (gl.js's clip), gliding; a label or tap above the cut is off, and
-//   another level's agent below it keeps its button with no visible part.
+//   blocked, focused, working by since; at a 3D floor or agent stop its level's agents only) sit over their pip, the
+//   leader as tail. Station chips carry section 4.2's words; "+n" marks overflow; "±0.00" the datum. Under 400 px tall: marks and pips only.
+// - The floor and agent stops cut the levels above (gl.js's clip). A move between two cuts opens: over the lower cut the
+//   levels rise and dissolve as it goes down (and come back as it goes up), the cut alone at the end; a cut under reduced
+//   motion, and at low (no glide there, so no opening: the low tier's named degradation, in info().tier). A label or tap
+//   above the cut is off, and another level's agent below it keeps its button with no visible part.
 // - Colours are the theme's tokens (gl.js's TOKENS and FALLBACK), read again on each data-theme change, with --scene-night.
 
 import { AGENT, ANCHOR, ARENA, EVENT, FAMILY, LEVEL, OUT, STATION, TIER } from "../engine/abi.js";
@@ -67,6 +75,25 @@ const STATE_ICON = { waiting_owner: "bell", blocked: "circle-x", paused: "pause"
 const FLAG_ICON = { retrying: "rotate-ccw", degraded: ALERT, provider_degraded: ALERT };
 const WORD = { waiting_owner: "needs you", handing_off: "handing off" };
 const DATUM = [B.dims.x + 2 * B.dims.step + 0.4, 0, B.depth];  // the datum line's right end (section 3.1)
+const ALERT_STATES = ["waiting_owner", "blocked"];  // the attention the building's overview still shows
+const [NEAR, ICONS, NOTES] = [1.5, 2.5, 2];  // the zoom scales where the building names, shows station icons; notes
+const LIFT = 3;  // u: how far the first level over a floor stop rises as it opens (each next one half a level more)
+
+/** What the scene labels at a stop ("building" | "floor" | "agent") and zoom scale, and nothing else: the same view gets
+ *  the same labels whatever gesture led there (the owner, 2026-11-20). marks: "short" (the badge alone), "auto" (named
+ *  when 980 px wide or the focused level) or "named"; count: the marks' present count; tags: "alert" (a pip and badge
+ *  only for waiting_owner and blocked), "name" (every agent in view named) or "focus" (the focused level's, with their
+ *  state word); stations: "none", "icon" or "words"; callouts: "alert" or "all" (section 4.7's order); notes: a
+ *  callout's note (else its title); runs and datum: the roof's run strings and the "±0.00". */
+export function detail(stop, scale) {
+  if (stop === "building") {
+    const near = scale >= NEAR;
+    return { marks: near ? "named" : "short", count: near, tags: near ? "name" : "alert", stations: scale >= ICONS ? "icon"
+      : "none", callouts: "alert", notes: false, runs: near, datum: near };
+  }
+  return { marks: "auto", count: true, tags: "focus", stations: "words", callouts: "all", notes: stop === "agent"
+    || scale >= NOTES, runs: true, datum: true };
+}
 
 const page = { canvas: null, renderer: null, lost: false, engine: null, live: null };
 
@@ -99,6 +126,7 @@ function make(tag, props = {}, text = null) {
 }
 
 const STYLE = new WeakMap();
+const MARKED = new WeakMap();  // each level mark's and agent tag's parts as last written (no attribute: axe's selectors)
 /** A style write only when the value changes: a steady frame touches no style. */
 function restyle(el, prop, value) {
   let s = STYLE.get(el);
@@ -476,8 +504,17 @@ class Studio {
       to = (Math.abs(f - Math.round(f)) < 0.06 ? Math.round(f) : f) * LEVEL_H + LEVEL_H - 0.3;
     }
     const m = this.glide;
-    const y = m && m.e !== undefined ? m.clip + (to - m.clip) * m.e : m ? m.clip : to;
-    this.clipNow = y >= NO_CUT - 1e-3 ? null : y;
+    if (m && Math.abs(m.clip - to) > 1e-3) {
+      // the opening (an exploded view, the owner's 2026-11-20): over the lower cut the levels rise and dissolve as the move
+      // goes down into a floor, and come back as it goes up; above the higher cut nothing is drawn. The labels over the
+      // lower cut are off from the start. The end state is the cut alone.
+      const [lo, hi] = [Math.min(m.clip, to), Math.max(m.clip, to)];
+      const e = m.e ?? 0;
+      this.clipNow = lo;
+      this.gl.clip(hi >= NO_CUT - 1e-3 ? null : hi, { from: lo, k: to < m.clip ? e : 1 - e, lift: LIFT });
+      return;
+    }
+    this.clipNow = to >= NO_CUT - 1e-3 ? null : to;
     this.gl.clip(this.clipNow);
   }
 
@@ -553,7 +590,8 @@ class Studio {
 
   zoomed() {
     this.setFit(this.fit);
-    this.place(this.anchors);
+    if (JSON.stringify(this.tiers()) !== this.tierKey) this.relabel();  // a zoom past a tier's scale: its words and callouts
+    else this.place(this.anchors);
     // a stale scene's loop is frozen: the zoom redraws the camera once, from the engine's last frame
     if (this.stale && this.gl && this.engine && this.firstFrameMs !== null && !this.disposed) {
       this.gl.frame(this.engine.out(), CAMERA, this.zoomCam());
@@ -574,6 +612,31 @@ class Studio {
       out[p + 1] = s * this.cam[p + 1] + ty * this.cam[p + 3];
     }
     return out;
+  }
+
+  /** The level whose part of the building is drawn at stage point (x, y) (CSS px, as shown, V included), or null: the drawn
+   *  camera's ray through it (2D: the elevation's fit) meets the front face (z = depth) or the right end (the chute's outer
+   *  face), and the height there names the level. A function of the drawn view alone. */
+  levelAt(x, y) {
+    const { s, x: ox, y: oy } = this.zm;
+    const [qx, qy] = [(x - ox) / s, (y - oy) / s];
+    const [right, depth] = [B.chute.x + B.chute.w / 2, B.depth];
+    let p = null;
+    if (this.tier === "2d" || this.firstFrameMs === null) {
+      const [a, b, c, e] = this.fit;
+      p = [(qx - b) / a, (qy - e) / c, depth];
+    } else {
+      const v = this.cam;  // view, then the orthographic projection (column-major)
+      const [vx, vy] = [((qx / this.w) * 2 - 1 - v[28]) / v[16], (1 - (qy / this.h) * 2 - v[29]) / v[21]];
+      const at = (vz) => [0, 1, 2].map((j) => v[4 * j] * (vx - v[12]) + v[4 * j + 1] * (vy - v[13]) + v[4 * j + 2] * (vz - v[14]));
+      const [o, d] = [at(0), [v[2], v[6], v[10]]];
+      const meet = (axis, value) => (Math.abs(d[axis]) < 1e-9 ? null : o.map((c, j) => c + d[j] * (value - o[axis]) / d[axis]));
+      p = meet(2, depth);
+      if (p && p[0] > right) p = meet(0, right);
+    }
+    if (!p || p[0] < -0.2 || p[0] > right + 1e-3 || p[2] < -1e-3 || p[2] > depth + 1e-3) return null;
+    if (p[1] < -0.3 || p[1] > B.roof_y) return null;
+    return LEVEL[Math.min(LEVEL.length - 1, Math.floor((p[1] + 0.3) / LEVEL_H))];
   }
 
   /** The datum's right end in stage px (the drawn camera; 2D's fit). */
@@ -678,7 +741,9 @@ class Studio {
     this.runsMore.dataset.run = "more";
     this.datumEl = make("span", { ...ABS, ...MONO, "font-size": "11px", color: "var(--ink-dim)", padding: "0 2px" }, "±0.00");
     this.datumEl.dataset.datum = "";
-    // a level chip (art brief section 7): ▽, badge, name, count; a waiting and a blocked badge
+    // a level chip (art brief section 7): ▽, badge, name, count; a waiting and a blocked badge. The counts are drawn from
+    // data-n (app.css's [data-n]::after): the visible label is "▽ +3 BENCH", which the name starts with (WCAG 2.5.3), and
+    // the name says the counts in words
     const count = (icon, edge) => {
       const el = make("span", { ...CHIP, ...ROW, gap: "2px", padding: "0 4px", "border-color": edge });
       el.append(glyph(icon), make("span"));
@@ -690,10 +755,10 @@ class Studio {
       b.type = "button";
       b.dataset.level = level;
       const chip = make("span", { ...CHIP, ...ROW, height: "24px", "box-sizing": "border-box", padding: "0 6px 0 4px" });
-      chip.append(make("span", { color: "var(--ink-dim)" }, "▽"),
+      chip.append(make("span", { color: "var(--ink-dim)" }, "▽"), " ",
         make("span", { display: "inline-flex", "align-items": "center", "justify-content": "center", width: "20px",
           height: "20px", "border-radius": "4px", background: fallback(`--lv-${l}`), color: "var(--lv-ink, var(--panel))",
-          "font-size": "11px", "font-weight": "600", "box-shadow": "0 0 0 1px rgba(255,255,255,.35)" }, MARK[l]),
+          "font-size": "11px", "font-weight": "600", "box-shadow": "0 0 0 1px rgba(255,255,255,.35)" }, MARK[l]), " ",
         make("span", { "font-family": "var(--disp)", "font-weight": "600", "letter-spacing": "var(--track-kicker)" },
           level.toUpperCase()),
         make("span", { color: "var(--ink-dim)" }));
@@ -728,7 +793,7 @@ class Studio {
       const name = make("span", { ...CHIP, "font-family": "var(--body)" }, NAME[i]);
       name.dataset.name = "";
       const state = make("span", { ...CHIP, color: "var(--ink-dim)" });
-      b.append(dot, badge, name, state);
+      b.append(dot, badge, name, " ", state);  // the space: the visible text reads "Analyst working", as the name does
       this.listen(b, "click", () => this.pick("agent", id));
       return b;
     });
@@ -739,6 +804,8 @@ class Studio {
   /** The labels' words and which show (on a change of data, stop, tier or width class). */
   relabel() {
     this.sizes.clear();
+    const tier = this.tiers();
+    this.tierKey = JSON.stringify(tier);
     const wide = this.w >= WIDE;
     const at = this.data.at ? timeMs(this.data.at) : null;
     this.agentsEl.forEach((b, i) => {
@@ -784,7 +851,7 @@ class Studio {
       show(own, !s || s.state !== "degraded");
       show(alert, Boolean(s) && s.state === "degraded");
       text.textContent = label;
-      show(text, this.stop.kind !== "building");  // the building stop's chips are icons, at every width
+      show(text, tier.stations === "words");  // the building stop's chips are icons, at every width
       b.lastChild.textContent = `+${more}`;
       show(b.lastChild, more > 0);
     });
@@ -800,21 +867,30 @@ class Studio {
       el.textContent = parts.filter(Boolean).join(" · ");
     });
     this.runsMore.textContent = `+${rows.length - ARENA.run_slots}`;
-    // callouts: waiting_owner, blocked, the focused agent, then working by since; at most 3 on a phone, 6 when wide
+    // callouts: waiting_owner, blocked, the focused agent, then working by since; at most 3 on a phone, 6 when wide; at a
+    // floor or agent stop the focused level's agents only, before the cap (place() picks again when an agent's level changes)
     const order = [];
     const states = AGENT.map((id) => this.data.agents.get(id));
-    const add = (i) => { if (!order.includes(i) && states[i] && states[i].activities && states[i].activities.length) order.push(i); };
-    for (const state of ["waiting_owner", "blocked"]) states.forEach((p, i) => { if (p && p.state === state) add(i); });
-    if (this.stop.kind === "agent") add(this.stop.idx);
-    states.map((p, i) => [p, i]).filter(([p]) => p && p.state === "working").sort(([a], [b]) => timeMs(a.since) - timeMs(b.since))
-      .forEach(([, i]) => add(i));
+    const level = this.focus();
+    this.levelsAt = AGENT.map((_, i) => this.levelOf(i)).join();
+    const add = (i) => {
+      if (!order.includes(i) && (level === null || this.levelOf(i) === level) && states[i] && states[i].activities
+        && states[i].activities.length) order.push(i);
+    };
+    for (const state of ALERT_STATES) states.forEach((p, i) => { if (p && p.state === state) add(i); });
+    if (tier.callouts === "all") {
+      if (this.stop.kind === "agent") add(this.stop.idx);
+      states.map((p, i) => [p, i]).filter(([p]) => p && p.state === "working")
+        .sort(([a], [b]) => timeMs(a.since) - timeMs(b.since)).forEach(([, i]) => add(i));
+    }
     this.calloutFor = order.slice(0, wide ? 6 : 3);
     this.callouts.forEach((el, k) => {
       const a = this.calloutFor[k];
       if (a === undefined) return;
       const act = states[a].activities[0];
       const [bang, text] = el.children;
-      text.textContent = act.note === null || act.note === undefined ? cut(act.title, wide ? 140 : 60) : cut(act.note, wide ? 140 : 60);
+      const note = tier.notes && act.note !== null && act.note !== undefined;  // the title until the tier shows notes
+      text.textContent = cut(note ? act.note : act.title, wide ? 140 : 60);
       // the "!" tag of a waiting_owner agent pulses three times at 1 Hz from its since, as the engine's ring does
       const ring = states[a].state === "waiting_owner" ? `${a} ${states[a].since}` : "";
       show(bang, Boolean(ring));
@@ -836,26 +912,33 @@ class Studio {
   marks() {
     const counts = this.levels();
     const compact = this.compact();
-    const [wide, focus] = [this.w >= WIDE, this.focus()];
+    const [wide, focus, d] = [this.w >= WIDE, this.focus(), this.tiers()];
+    const short = d.marks === "short";  // the overview: the badge, and a waiting or blocked badge when not zero
     this.marksEl.forEach((b, k) => {
       const row = counts[k];
       const l = LEVEL.indexOf(row.level);
       const [chip, waiting, blocked] = b.children;
-      const named = !compact && (wide || l === focus);
-      const key = `${row.present} ${row.waiting} ${row.blocked} ${compact} ${named}`;
-      if (b.dataset.key === key) return;  // unchanged: no write, no layout
+      const named = !compact && (d.marks === "named" || (d.marks === "auto" && (wide || l === focus)));
+      const key = `${row.present} ${row.waiting} ${row.blocked} ${compact} ${named} ${short} ${d.count}`;
+      if (MARKED.get(b) === key) return;  // unchanged: no write, no layout (no attribute: axe's selectors stay stable)
       this.sizes.delete(b);
-      b.dataset.key = key;
-      chip.lastChild.textContent = String(row.present);
-      waiting.lastChild.textContent = String(row.waiting);
-      blocked.lastChild.textContent = String(row.blocked);
+      MARKED.set(b, key);
+      chip.lastElementChild.dataset.n = String(row.present);
+      waiting.lastElementChild.dataset.n = String(row.waiting);
+      blocked.lastElementChild.dataset.n = String(row.blocked);
+      show(chip.firstElementChild, !short);
       show(chip.children[2], named);
-      show(chip.lastChild, !compact);
+      show(chip.lastElementChild, !compact && d.count);
       show(waiting, !compact && row.waiting > 0);
       show(blocked, !compact && row.blocked > 0);
-      b.setAttribute("aria-label", `${row.level.toUpperCase()}, level ${MARK[l]}: ${row.present} here, ${row.waiting} waiting for you,`
+      b.setAttribute("aria-label", `${MARK[l]} ${row.level.toUpperCase()}: ${row.present} here, ${row.waiting} waiting for you,`
         + ` ${row.blocked} blocked`);
     });
+  }
+
+  /** detail() at this stop and zoom. */
+  tiers() {
+    return detail(this.stop.kind, this.zm.s);
   }
 
   compact() {
@@ -870,12 +953,12 @@ class Studio {
 
   /** An agent tag's parts as relabel() wants, the stop names and the room allows: compact or small leave the pip (and,
    *  but compact, the icon). */
-  tag(b, compact, small, named) {
+  tag(b, compact, small, named, worded) {
     const [icon, busy] = this.want.get(b) || [false, false];
     const [, badge, name, chip] = b.children;
     show(badge, icon && !compact);
     show(name, named && !compact && !small);
-    show(chip, named && busy && !compact && !small);
+    show(chip, named && busy && !compact && !small && worded);  // the state word: floor, agent
   }
 
   /** Agent i's level: its foot's, rounded. */
@@ -895,14 +978,18 @@ class Studio {
     if (anchors !== this.anchors) this.anchors.set(anchors);
     show(this.layer, !this.tiles);
     if (this.tiles) return;
+    if (this.focus() !== null && AGENT.map((_, i) => this.levelOf(i)).join() !== this.levelsAt) return this.relabel();
     const { s, x: ox, y: oy } = this.zm;
     const [maxX, maxY] = [this.w - this.inset, this.h - this.occl];
     const wide = this.w >= WIDE;
     const compact = this.compact();
     // the focused level: only its station chips and callouts show, its agents are named (at the agent stop, that agent only)
     const focus = this.focus();
-    const namedOf = (i) => this.tier === "2d" || (this.stop.kind === "floor" ? this.levelOf(i) === focus
-      : this.stop.kind === "agent" && i === this.stop.idx);
+    const d = this.tiers();  // what this stop and zoom label (detail())
+    const namedOf = (i) => d.tags === "name" || (d.tags === "focus" && (this.tier === "2d"
+      || (this.stop.kind === "floor" ? this.levelOf(i) === focus : this.stop.kind === "agent" && i === this.stop.idx)));
+    // the overview: an agent neither waiting for the owner nor blocked keeps its button with no visible part
+    const quiet = (i) => d.tags === "alert" && !ALERT_STATES.includes((this.data.agents.get(AGENT[i]) || {}).state);
     const cutY = this.tier === "2d" ? null : this.clipNow;
     const above = (y) => cutY !== null && y > cutY + 1e-3;  // an anchor the cut removes
     const [a, v] = [this.anchors, this.vis];
@@ -932,20 +1019,21 @@ class Studio {
     });
     const [dx, dy] = this.datum();  // "±0.00" above the datum's right end
     const [vdx, vdy] = [s * dx + ox, s * dy + oy];
-    const datum = label(this.datumEl, !compact && inside(vdx, vdy), ([W, H]) => ({ l: vdx - W, t: vdy - H, w: W, h: H, ex: 0,
-      ey: 0 }), { fixed: true });
+    const datum = label(this.datumEl, d.datum && !compact && inside(vdx, vdy), ([W, H]) => ({ l: vdx - W, t: vdy - H, w: W,
+      h: H, ex: 0, ey: 0 }), { fixed: true });
     const agents = this.agentsEl.map((el, i) => {
       const [x, y, on] = at(ANCHOR.agents + i);
       const named = namedOf(i);
-      if (el.dataset.named !== String(named)) {
-        el.dataset.named = String(named);
+      const parts = `${named} ${d.tags}`;
+      if (MARKED.get(el) !== parts) {
+        MARKED.set(el, parts);
         this.sizes.delete(el);
       }
-      this.tag(el, compact, false, named);
+      this.tag(el, compact, false, named, d.tags === "focus");
       // the floor and agent stops tag their level's agents only: another level's drawn agent keeps its button, untagged
       return label(el, on, ([W, H, C]) => ({ l: x - PIP / 2, t: y - C / 2, w: W - TAG_PAD - 6, h: C, ex: TAG_PAD,
         ey: (H - C) / 2 }), { keep: true, rows: named && !compact, agent: true, named, self: i, fig: on,
-        ghost: focus !== null && this.levelOf(i) !== focus });
+        ghost: (focus !== null && this.levelOf(i) !== focus) || quiet(i) });
     });
     // each drawn agent's figure, from under its pip (the anchor is the foot + 2.05 u) to its foot, 0.76 u wide
     const [px, py] = this.scales().map((k) => k * s);
@@ -966,10 +1054,11 @@ class Studio {
     const runs = this.runs.map((el, k) => {
       const [x, y, on] = at(ANCHOR.runs + k);
       const yy = y - (wide ? 20 * k : 0);
-      return label(el, on && !compact && Boolean(rows[k]), ([W, H]) => ({ l: x - W / 2, t: yy - H, w: W, h: H, ex: 0, ey: 0 }));
+      return label(el, on && d.runs && !compact && Boolean(rows[k]), ([W, H]) => ({ l: x - W / 2, t: yy - H, w: W, h: H, ex: 0,
+        ey: 0 }));
     });
     const [cx, cy, con] = at(ANCHOR.runs + ARENA.run_slots - 1);  // "+n" beside the last run string
-    runs.push(label(this.runsMore, con && !compact && rows.length > ARENA.run_slots, ([W, H]) => (wide
+    runs.push(label(this.runsMore, con && d.runs && !compact && rows.length > ARENA.run_slots, ([W, H]) => (wide
       ? { l: cx - W / 2, t: cy - 20 * ARENA.run_slots - H, w: W, h: H, ex: 0, ey: 0 }
       : { l: cx + 12, t: cy - H, w: W, h: H, ex: 0, ey: 0 })));
     const stations = this.stationsEl.map((el, i) => {
@@ -977,7 +1066,8 @@ class Studio {
       const { level, anchor } = STATIONS[i];
       const room = (level + 1) * LEVEL_H - anchor[1];  // to its level's ceiling over the anchor (the ledger's is above: none)
       return label(el, on, ([W, H, C]) => ({ l: x - W / 2, t: y - C / 2, w: W, h: C, ex: 0,
-        ey: (H - C) / 2 }), { chipOnly: true, station: true, none: compact || (focus !== null && level !== focus),
+        ey: (H - C) / 2 }), { chipOnly: true, station: true,
+        none: compact || d.stations === "none" || (focus !== null && level !== focus),
         top: room > 0 ? y - room * py : -1e9 });
     });
     const all = [...marks, datum, ...agents, ...callouts, ...runs, ...stations];
@@ -1053,6 +1143,7 @@ class Studio {
     };
     const veil = (it, g, on) => {  // off: the button stays (keys, names) with no visible part, a tap falls to up()
       restyle(it.el, "pointer-events", on ? "auto" : "none");
+      restyle(it.el, "z-index", on ? "auto" : "1");  // no visible part, no pointer: it never lies under a shown target
       for (const c of it.el.children) restyle(c, "visibility", on ? "" : "hidden");
       show(it.el, true);
       if (!on) restyle(it.el, "transform", `translate(${g.l - g.ex}px, ${g.t - g.ey}px)`);
@@ -1091,7 +1182,7 @@ class Studio {
       const g0 = { ...it.fit(it.size), self: it.self };
       let [g, l, small] = fitted(it, g0);
       if (l === null && !it.none) [g, l, small] = fitted(it, { ...g0, loose: true });  // no room clear of the figures
-      if (it.agent) this.tag(it.el, compact, small, it.named);
+      if (it.agent) this.tag(it.el, compact, small, it.named, d.tags === "focus");
       if (l === null && it.keep) {  // an agent's tag is never hidden by a collision: clamped
         g = { ...g, t: Math.max(0, Math.min(g.t, maxY - g.h)), loose: true };
         l = slot(g) ?? Math.max(0, Math.min(g.l, maxX - g.w));
@@ -1255,6 +1346,10 @@ class Studio {
         self.zoomed();
       }),
       zoom: () => ({ scale: self.zm.s, x: self.zm.x, y: self.zm.y }),
+      levelAt: (x, y) => {  // the level drawn at a stage point (Home's zoom into a floor), or null
+        if (![x, y].every(Number.isFinite)) throw new TypeError("levelAt takes a stage point, finite");
+        return self.levelAt(x, y);
+      },
       setOcclusion: live((px, rightPx = 0) => {
         self.inset = Math.max(0, Math.round(Number(rightPx) || 0));
         self.occl = Math.max(0, Math.round(Number(px) || 0));
