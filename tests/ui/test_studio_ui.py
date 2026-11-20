@@ -330,8 +330,9 @@ def test_the_agent_card_shows_state_activities_flags_desk_and_step_strips(lab):
 
 
 def test_the_agent_card_of_an_agent_waiting_for_the_owner_opens_its_gate(lab):
-    """t2_ab_test's plan gate: the planner in waiting_owner with a gate_id gets Open gate (#/run/:id/gate/:gid by
-    routeHref), which deep-links and approves nothing; its activities have no step, so no strip and no Open step."""
+    """t2_ab_test's plan gate: the planner in waiting_owner with a gate_id gets Review gate on its Talk tab
+    (#/run/:id/gate/:gid by routeHref; tests/ui/test_agent_tabs.py), which deep-links and approves nothing; its activities
+    have no step, so no strip and no Open step."""
     snap = snapshot("t2_ab_test", 0)
     view = lab(Api(snap, home()), "/studio/agent/planner", size=WIDE)
     view.ready()
@@ -342,9 +343,9 @@ def test_the_agent_card_of_an_agent_waiting_for_the_owner_opens_its_gate(lab):
         {"tag": "A", "title": "Gate", "state": "waiting_owner", "attempt": "try 1"},
         {"tag": "A", "title": "Drafting the plan", "state": "done", "attempt": "try 1"}]
     assert page.locator(".stop-card [data-part=flags] li, .stop-card [data-part=desk] a").count() == 0
-    assert page.evaluate(HREFS, ".stop-card [data-part=actions] a") == [
-        ["gate", f"#/run/{RUN}/gate/{GATE}"], ["floor", "#/studio/floor/drafting"]]
-    assert page.locator(".stop-card button").count() == 0                    # links only: the card decides nothing
+    assert page.evaluate(HREFS, ".stop-card [data-part=actions] a") == [["floor", "#/studio/floor/drafting"]]
+    assert page.locator(".stop-card [data-pane=status] button").count() == 0  # links only: the card decides nothing
+    page.locator(".stop-card [role=tab][data-kind=talk]").click()
     page.locator(".stop-card [data-kind=gate]").click()
     view.until(lambda: view.get("document.querySelector('[data-view=gate]')?.dataset.params ?? null") is not None, "the gate")
     assert json.loads(view.get("document.querySelector('[data-view=gate]').dataset.params")) == {"id": RUN, "gid": GATE}
@@ -1082,9 +1083,13 @@ OWN = {"cards.js": ["mountAgentCard", "mountFloorCard"], "list.js": ["mountList"
 def test_each_view_exports_its_function_alone_and_adds_no_page_level_handler_nor_a_context(rel):
     """Section 30.3's 6.5 and section 30.5: each module exports exactly its function; none adds a key handler or any
     handler on the document or the window (the keys are S1's), and none makes a canvas or a context (the Roster draws
-    through scene.setRoster on the session's one scene)."""
+    through scene.setRoster on the session's one scene). The agent card's two key handlers are its own: its tablist's
+    (the WAI tabs pattern) and its cancel dialog's, which keeps a key pressed in the dialog from Home."""
     code = re.sub(r"(?m)//.*$", "", (UI / rel).read_text(encoding="utf-8"))
     assert sorted(re.findall(r"^export\s+(?:async\s+)?function\s+(\w+)", code, re.M)) == OWN[rel]
     assert len(re.findall(r"^\s*export\b", code, re.M)) == len(OWN[rel])
     assert not re.search(r"\b(?:document|window|globalThis|self)\s*\.\s*(?:addEventListener|on[a-z]+\s*=)", code)
+    own = re.findall(r"\b(\w+)\.addEventListener\(\"keydown\"", code)
+    assert sorted(own) == (["bar", "d"] if rel == "cards.js" else [])
+    code = re.sub(r"\b(?:bar|d)\.addEventListener\(\"keydown\"", "", code)
     assert not re.search(r"\bkey(?:down|up|press)\b|getContext|webgl|OffscreenCanvas|[\"'`]canvas[\"'`]", code, re.I)
