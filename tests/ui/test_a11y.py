@@ -83,16 +83,16 @@ THEME_PENDING: dict[str, set[str]] = {
 # elevation, tokyo-night's --ink-dim on its --accent-soft over --panel (app.css's .rail-level[aria-current]), 3.46:1. A
 # lifted --ink-dim need not clear it, so it stays named here.
 OFF_SURFACE = {("floor", "desktop"): {
-    ("tokyo-night", "color-contrast", 'a[href$="#/studio/floor/bench"][aria-current="page"][data-level="bench"] > .elev')}}
+    ("tokyo-night", "color-contrast", 'a[href$="#/studio/floor/bench"] > .elev')}}
 # The console's incomplete results in lab-night and lab-day, per view (or state) and size, {rule: nodes}; none elsewhere.
-# color-contrast: the phone's sheet handle "⌃" (Home), the current floor tick's one digit (the floor, phone) and Runs'
-# three <select> filters (their arrow is a background gradient). label-content-name-mismatch ("unable to determine"): the
-# back link "‹" (the floor and the agent), the sheet handle (Home, phone) and the "R" review tick (the stops, phone).
+# color-contrast: the phone's sheet handle "⌃" (Home and the stops) and Runs' three <select> filters (their arrow is a
+# background gradient). label-content-name-mismatch ("unable to determine"): the back link "‹" (the floor and the agent)
+# and the sheet handle (Home, phone). There is no floor rail at the phone (the LEVELS rail is hidden there).
 INCOMPLETE = {
-    ("building", "phone"): Counter({"color-contrast": 1, "label-content-name-mismatch": 2}),
-    ("floor", "phone"): Counter({"color-contrast": 2, "label-content-name-mismatch": 3}),
+    ("building", "phone"): Counter({"color-contrast": 1, "label-content-name-mismatch": 1}),
+    ("floor", "phone"): Counter({"color-contrast": 1, "label-content-name-mismatch": 2}),
     ("floor", "desktop"): Counter({"label-content-name-mismatch": 1}),
-    ("agent", "phone"): Counter({"color-contrast": 1, "label-content-name-mismatch": 3}),
+    ("agent", "phone"): Counter({"color-contrast": 1, "label-content-name-mismatch": 2}),
     ("agent", "desktop"): Counter({"label-content-name-mismatch": 1}),
     ("list", "phone"): Counter({"color-contrast": 1, "label-content-name-mismatch": 1}),
     ("roster", "phone"): Counter({"color-contrast": 1, "label-content-name-mismatch": 1}),
