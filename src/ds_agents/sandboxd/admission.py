@@ -190,7 +190,9 @@ class HostGate:
         return "fresh" if self._fresh(now) else "stale"
 
     def age_s(self, now: float) -> int | None:
-        return None if self._last_change is None else int(now - self._last_change)
+        # never negative: health() reads `now` before awaiting Docker, and a reading taken meanwhile is newer (the 422s
+        # on /v1/health that made the owner's chat flap, 2026-11-20)
+        return None if self._last_change is None else max(0, int(now - self._last_change))
 
     def ok(self, now: float) -> bool:
         """The reading passes: fresh, corroborated and not unpatched. False queues a create ``host_unknown``."""

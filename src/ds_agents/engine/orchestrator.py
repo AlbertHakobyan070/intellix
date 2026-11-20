@@ -38,6 +38,7 @@ import logging
 import os
 import signal
 import threading
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC
@@ -182,6 +183,11 @@ _HOST_NOTICE = {
     "unknown": "Host snapshot: unknown (sandboxd does not answer). No kernel can start until it does.",
 }
 
+# The owner, 2026-11-20: the chat filled with "unknown" / "fresh again" pairs a few minutes apart. A host state that is not
+# fresh reaches the chat only once it has lasted this long, and "fresh again" only after such a notice; shorter flaps stay
+# in the heartbeat row (the console's Health list and /ops) and the log (the lead's ruling, L-142).
+HOST_NOTICE_AFTER_S = 600.0
+
 PUBLISHER_FAILURES_BEFORE_NOTICE = 3
 _PUBLISHER_NOTICE = ("The publisher (the task that writes finished files to the project folder) failed several times in a "
                      "row and keeps being restarted. Finished runs may not be published; check the orchestrator log.")
@@ -197,12 +203,21 @@ class HostNoticeHeartbeater(Heartbeater):
     the freshest ``orchestrator`` row of any instance (none, or one without the probe, counts as ``fresh``); afterwards it is the
     state of this process's last committed beat. A beat without the probe (the first, before the probe thread answers) leaves
     it. Every process that sees a change sends a notice (two orchestrators may send a duplicate, never zero: a gate on the pump
-    holder would lose the change if the holder died before its next beat)."""
+    holder would lose the change if the holder died before its next beat).
+
+    L-142: a state other than ``fresh`` is told only once it has lasted ``notice_after_s`` (the problem's start is this
+    process's clock; a restart that reads a stored non-fresh state counts it as told), and ``fresh`` only after a told
+    problem, so a flap shorter than ``notice_after_s`` sends nothing; it is logged."""
 
     def __init__(self, pool: AsyncConnectionPool, *, detail: Callable[[], HeartbeatDetail], owner_chat_id: int | None,
-                 instance: str | None = None, interval_s: float = INTERVAL_S) -> None:
+                 instance: str | None = None, interval_s: float = INTERVAL_S,
+                 notice_after_s: float = HOST_NOTICE_AFTER_S, clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(pool, "orchestrator", detail=detail, instance=instance, interval_s=interval_s)
         self._owner_chat_id = owner_chat_id
+        self._notice_after_s = notice_after_s
+        self._clock = clock
+        self._told: str | None = None           # the last state told to the owner; None until the first beat
+        self._since = 0.0                       # when the current run of non-fresh states began (this process's clock)
         self._seen: str | None = None           # the last committed state; None until this process's first beat commits
         self._last_probe: ProbeResult | None = None   # the last known host_snapshot probe (stored one first)
 
@@ -218,13 +233,23 @@ class HostNoticeHeartbeater(Heartbeater):
                 stored = None if row is None else _stored_probe(row[0])
                 seen = host_state_of(stored) or "fresh"
                 self._last_probe = stored
+                self._told, self._since = seen, self._clock()
             if state is None and self._last_probe is not None:
                 # a probe-less beat must not erase the known state from the row a restart will read (A1), however many there are
                 detail = detail.model_copy(update={"probes": {**detail.probes, "host_snapshot": self._last_probe}})
             await beat(conn, self.service, self.instance, detail)
             if state is not None:
                 if state != seen:
+                    log.info("host snapshot: %s -> %s", seen, state)
+                    if seen == "fresh":
+                        self._since = self._clock()
+                if state == "fresh":
+                    if self._told != "fresh":
+                        await self._notify(conn, state)
+                        self._told = "fresh"
+                elif state != self._told and self._clock() - self._since >= self._notice_after_s:
                     await self._notify(conn, state)
+                    self._told = state
                 seen = state
         self._seen = seen
         if state is not None:
