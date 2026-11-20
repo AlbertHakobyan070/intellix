@@ -442,9 +442,9 @@ def shots(tmp_path: Path) -> Path:
 def test_home_at_each_size_in_each_lab_theme(lab, tmp_path, size, theme):
     """S1's acceptance: Home at the phone WebView sizes and at 1280x800 in lab-night and lab-day, over the fake scene. The
     stage is the viewport less the top bar and the KPI strip (CONSOLE_DESIGN.md section 5.1); on the phone the floor rail's
-    six 44 px ticks all sit above the sheet's 112 px peek; at 1280 the LEVELS rail (272 px) with WAITING ON YOU and the
-    CONTEXT panel (360 px) replace the floor rail and the Waiting tab (5.2). One createScene, at the building stop. No
-    horizontal scroll, no CSP violation, no console error."""
+    KPI strip is one line that fits the width; the sheet's peek is 112 px and there is no floor rail; at 1280 the LEVELS rail
+    (272 px) with WAITING ON YOU and the CONTEXT panel (360 px) replace the Waiting tab (5.2). The quiet line is visually
+    hidden over the scene. One createScene, at the building stop. No horizontal scroll, no CSP violation, no console error."""
     snap = snapshot()
     view = lab(Api(snap, home(waiting=(item(),), active=(card(),))), size=size, theme=theme, init=(levels_script(snap),))
     view.ready()
@@ -452,6 +452,7 @@ def test_home_at_each_size_in_each_lab_theme(lab, tmp_path, size, theme):
     assert view.get("document.documentElement.dataset.theme") == theme
     assert view.calls("createScene") == [[".lab-canvas", "auto", False, True]]
     view.stopped_at("building", None)
+    assert view.get("document.querySelector('.quiet').classList.contains('vh')") is True
     scroll, client = view.get("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
     assert client == size[0] and scroll <= client
     stage = page.locator(".lab-stage").bounding_box()
@@ -466,10 +467,11 @@ def test_home_at_each_size_in_each_lab_theme(lab, tmp_path, size, theme):
         sheet = page.locator(".lab-panel").bounding_box()
         assert round(sheet["height"]) == 112 and round(sheet["y"] + sheet["height"]) == size[1]
         assert round(stage["height"]) == size[1] - 88 and round(stage["y"] + stage["height"]) == size[1]
-        ticks = [page.locator(f".floor-rail a[data-level={level}]").bounding_box() for level in REVIEW_FIRST]
-        assert [t["y"] for t in ticks] == sorted(t["y"] for t in ticks)                        # R at the top, 0 at the bottom
-        assert all(t["height"] >= 44 and t["width"] >= 44 and t["y"] >= stage["y"] and t["y"] + t["height"] <= sheet["y"]
-                   for t in ticks), (ticks, sheet)
+        keys = ("work", "wait", "stuck", "rest", "you", "spend")
+        figures = [page.locator(f"#kpi [data-kpi={key}]").bounding_box() for key in keys]
+        assert len({round(box["y"]) for box in figures}) == 1                                 # one line of figures
+        assert max(box["x"] + box["width"] for box in figures) <= size[0]                     # and all of it in view
+        assert page.locator(".floor-rail").count() == 0                                       # no floor rail at the phone
         assert page.locator(".lab-rail").is_hidden()
         assert page.locator(".tabbar button[data-tab=waiting]").is_visible()
     else:
@@ -483,6 +485,16 @@ def test_home_at_each_size_in_each_lab_theme(lab, tmp_path, size, theme):
         assert page.locator(".lab-panel .tabpanel[data-tab=runs]").is_visible()
         assert page.locator(".lab-panel .tabpanel[data-tab=activity]").is_visible()
     page.screenshot(path=str(shots(tmp_path) / f"home-{theme}-{size[0]}x{size[1]}.png"))
+    view.clean()
+
+
+def test_the_phone_peek_over_an_empty_tab_is_the_tab_bar_and_one_line(lab):
+    """Below 980 px the peek over the Waiting tab's "Nothing is waiting for you" is the 44 px tab bar and one line, not 112 px."""
+    view = lab(Api(snapshot(), home()), size=PHONE)
+    view.ready()
+    sheet = view.page.locator(".lab-panel").bounding_box()
+    assert view.page.get_attribute(".lab-panel", "data-empty") == "true"
+    assert round(sheet["height"]) == 78 and round(sheet["y"] + sheet["height"]) == PHONE[1]
     view.clean()
 
 
@@ -803,10 +815,7 @@ def test_the_zoom_control_has_three_44_px_buttons_that_step_about_the_centre(lab
     assert page.locator(".zoom-btn svg").count() == 3                          # the kit's icons rendered
     assert all(b["x"] + b["width"] <= stage["x"] + stage["width"] + 0.5 and b["y"] >= stage["y"] for b in boxes)
     assert all(b["x"] > stage["x"] + stage["width"] / 2 and b["y"] < stage["y"] + stage["height"] / 3 for b in boxes)  # top right
-    if size == PHONE:                                                          # clear of the floor rail
-        rail = page.locator(".floor-rail").bounding_box()
-        assert max(b["y"] + b["height"] for b in boxes) <= rail["y"]
-    centre = [pytest.approx(box["width"] / 2), pytest.approx(box["height"] / 2)]
+    centre =[pytest.approx(box["width"] / 2), pytest.approx(box["height"] / 2)]
     buttons[0].click()
     assert view.calls("setZoom")[-1] == [1.5, *centre]
     set_scale(view, 3)
@@ -923,7 +932,7 @@ def test_with_no_level_under_its_centre_or_at_a_floor_stop_a_zoom_past_2_5_zooms
 
 
 @pytest.mark.parametrize(("size", "inset"), [(PHONE, True), (SMALL, True), (WIDE, False)], ids=["390x664", "360x640", "1280x800"])
-def test_the_scene_is_told_the_sheet_and_the_floor_rail_at_the_phone_and_zero_at_desktop(lab, size, inset):
+def test_the_scene_is_told_the_sheet_and_no_right_inset(lab, size, inset):
     view, _ = zoom_view(lab, size=size)
     page = view.page
     bottom, right = view.calls("setOcclusion")[-1]
@@ -934,13 +943,13 @@ def test_the_scene_is_told_the_sheet_and_the_floor_rail_at_the_phone_and_zero_at
     # peek, so the bottom occlusion is the larger of the sheet and the band from the button's top to the stage's bottom
     # (the stage measured with the button there: the button takes 40 px of the column)
     view.until(lambda: page.locator("#main-action").count() == 1, "the local MainButton")
-    stage, rail = page.locator(".lab-stage").bounding_box(), page.locator(".floor-rail").bounding_box()
+    stage = page.locator(".lab-stage").bounding_box()
     button = page.locator("#main-action").bounding_box()
     band = max(112, stage["y"] + stage["height"] - button["y"])
     view.until(lambda: abs(view.calls("setOcclusion")[-1][0] - band) <= 1, "the occlusion with the button")
     bottom, right = view.calls("setOcclusion")[-1]
     assert bottom > 112, (bottom, button, stage)
-    assert right == pytest.approx(stage["x"] + stage["width"] - rail["x"], abs=1) and right >= rail["width"]
+    assert right == 0                                                          # no floor rail to keep clear of
 
 
 @pytest.mark.parametrize("route", ["/runs", f"/run/{RUN}"])
@@ -968,12 +977,6 @@ def test_the_zoom_row_is_clear_of_the_strips_and_hidden_without_a_scene_or_over_
         gone = lab(Api(), route, scene=scene)
         gone.ready()
         assert not gone.page.locator(".zoom-ctl").is_visible()
-
-
-def test_on_a_short_plain_browser_the_zoom_row_clears_the_floor_rail(lab):
-    view, _ = zoom_view(lab, size=(360, 560))
-    rail, zoom = view.page.locator(".floor-rail").bounding_box(), view.page.locator(".zoom-ctl").bounding_box()
-    assert zoom["x"] + zoom["width"] <= rail["x"] + 0.5 or zoom["y"] + zoom["height"] <= rail["y"]
 
 
 @pytest.mark.parametrize("width", [360, 390, 430, 620, 979])
@@ -1062,7 +1065,6 @@ def test_without_the_scene_the_stage_names_it_and_the_kpis_sheet_and_library_wor
     assert NO_SCENE in state.text_content()
     assert state.locator("a").get_attribute("href") == "#/?view=list"
     assert view.text("#kpi [data-kpi=wait] .num") == "5" and view.text("#kpi [data-kpi=you] .num") == "1"
-    assert page.locator(".floor-rail a.floor-tick").count() == 6 and page.locator(".floor-rail .badge").count() == 0
     assert page.locator(".tabpanel[data-tab=waiting] a.wait-card").count() == 1
     page.locator(".tabbar button[data-tab=activity]").click()
     sheet = page.locator(".lab-panel")
@@ -1071,7 +1073,7 @@ def test_without_the_scene_the_stage_names_it_and_the_kpis_sheet_and_library_wor
     page.locator(".sheet-handle").click()
     assert sheet.get_attribute("data-detent") == "full"
     page.locator(".sheet-handle").click()
-    assert sheet.get_attribute("data-detent") == "peek" and round(sheet.bounding_box()["height"]) == 112
+    assert sheet.get_attribute("data-detent") == "peek" and round(sheet.bounding_box()["height"]) == 78   # Activity is empty
     assert view.get("document.getElementById('studio-foot')") is None                  # no scene: nothing reported
     page.locator("#library-button").click()
     page.locator("#library a[data-route=runs]").click()
@@ -1250,9 +1252,9 @@ def test_the_floor_and_agent_stops_and_s4s_panels(lab):
     view.go("/studio/floor/bench")
     view.stopped_at("floor", "bench")
     view.until(lambda: view.text(".stop-head .here") == "2 here", "2 here")
-    assert page.get_attribute(".floor-rail a[data-level=bench]", "aria-current") == "page"
-    assert view.text(".floor-rail a[data-level=lobby] .badge.wait") == "1"               # planner at the counter
-    assert page.locator(".floor-rail .badge.block").count() == 0
+    assert page.get_attribute(".rail-level[data-level=bench]", "aria-current") == "page"
+    assert view.text(".rail-level[data-level=lobby] .badge.wait") == "1"                 # planner at the counter
+    assert page.locator(".rail-level .badge.block").count() == 0
     view.until(lambda: view.text(".stop-card") == NOT_YET, "the floor card's named state")
     view.go("/studio/agent/analyst")
     view.stopped_at("agent", "analyst")

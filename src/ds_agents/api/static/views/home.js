@@ -15,8 +15,8 @@
 // - the stage: the scene at its stop; strips naming the stale stream ("Live view paused, <state> · last update
 //   <snapshot.at>"), section 5.5's live_polling banners, each snapshot.banners name and the scene's .degraded; "The lab is
 //   quiet" with no run in scope and every agent idle; when the scene cannot load, its named state with a link to the List;
-//   when the studio's read is refused, its problem panel with a retry. The floor rail (the phone) and the LEVELS rail
-//   (980 px or more): the six levels, with scene.levels()' waiting and blocked counts; a floor stop's header says
+//   when the studio's read is refused, its problem panel with a retry. The LEVELS rail (980 px or more): the six levels,
+//   with scene.levels()' waiting and blocked counts (no floor rail at the phone: the scene's level marks show them); a floor stop's header says
 //   "<present> here" from the same counts. Without a scene no count is shown. ?view=roster and ?view=list mount S4's
 //   Roster and List over the stage, S4's cards sit in the sheet at the floor and agent stops: each by a dynamic import,
 //   "This panel is not available yet" when it fails.
@@ -24,7 +24,7 @@
 //   CONTEXT panel (wide; Waiting is the rail's WAITING ON YOU): HomeView.waiting oldest first, each card linked to its
 //   gate; this session's transients ("since you opened"); HomeView.active, the last five finished, the riser (the ledger
 //   station, "runs in view") and HomeView.health. The scene's occlusion: at the phone, the larger of the sheet's height and
-//   the band the local page's #main-action covers, and the floor rail's right inset; zero when wide.
+//   the band the local page's #main-action covers, and no right inset; zero when wide.
 // - the MainButton of CONSOLE_DESIGN.md section 5.3; a polite region announcing only an agent that starts waiting for
 //   the owner, one that becomes blocked and a delivered run, at most one every 5 s (Home's only live region; its queue and
 //   spacing outlive a stop change); the scene's floor moves as a chip over the stage's bottom band (art brief section 7),
@@ -138,8 +138,6 @@ export async function mount(el, { params, query, signal }) {
   const strips = h("div", "lab-strips");
   const focusLine = h("p", "agent-focus");
   top.append(head, strips, focusLine);
-  const floorRail = h("nav", "floor-rail");
-  floorRail.setAttribute("aria-label", "Floors");
   const quiet = h("p", "quiet", "The lab is quiet");
   const state = h("div", "stage-state");
   const zoomCtl = h("div", "zoom-ctl");                          // the view transform's three buttons (the zoom contract)
@@ -156,11 +154,11 @@ export async function mount(el, { params, query, signal }) {
     button.addEventListener("click", go);
     zoomCtl.append(button);
   }
-  stage.append(host, top, zoomCtl, floorRail, quiet, state);
+  stage.append(host, top, zoomCtl, quiet, state);
   const modeBox = h("div", "lab-mode");
   if (mode !== "section") {                                      // the mode's box covers the stage: nothing under it is read or tabbed to
     stage.append(modeBox);
-    for (const covered of [host, top, floorRail]) {              // inert, and hidden for readers that ignore it
+    for (const covered of [host, top]) {                         // inert, and hidden for readers that ignore it
       covered.inert = true;
       covered.setAttribute("aria-hidden", "true");
     }
@@ -196,21 +194,15 @@ export async function mount(el, { params, query, signal }) {
   const where = stop.kind === "floor" ? LEVEL[stop.id][1] : stop.kind === "agent" ? AGENT[stop.id][1] : null;
   root.append(h("h1", "vh", where ? `Studio: ${where}` : "Studio"), rail, stage, sheet, say);   // the page's heading, for readers
 
-  const ticks = {};
   const rows = {};
-  for (const [id, name, elevation, tick] of [...LEVELS].reverse()) {
-    ticks[id] = h("a", "floor-tick");
-    ticks[id].setAttribute("href", routeHref(["studio", "floor", id]));
-    ticks[id].dataset.level = id;
-    ticks[id].append(h("span", "num", tick));
-    floorRail.append(ticks[id]);
+  for (const [id, name, elevation] of [...LEVELS].reverse()) {
     rows[id] = h("a", "rail-level");
     rows[id].setAttribute("href", routeHref(["studio", "floor", id]));
     rows[id].dataset.level = id;
     rows[id].append(h("span", "elev", elevation), h("b", "", name),
       Object.assign(h("span", "count num"), { title: "scene.levels(): present" }));
     railLevels.append(rows[id]);
-    if (stop.id === id) for (const a of [ticks[id], rows[id]]) a.setAttribute("aria-current", "page");
+    if (stop.id === id) rows[id].setAttribute("aria-current", "page");
   }
   const here = h("span", "here num");
   here.title = "scene.levels(): present";
@@ -245,19 +237,21 @@ export async function mount(el, { params, query, signal }) {
   let occluded = 0;                                              // the bottom occlusion last sent: the toast sits above it
   let moved = null;                                              // the floor move's chip on show (moveToast)
   let sent = "";
-  // the sheet below, and the floor rail's width on the right; measured at each paint (the KPI strip and the local page's
-  // button move the stage and its band without resizing it), sent when it changes or to a new scene (force)
+  // the sheet below; measured at each paint (the KPI strip and the local page's button move the stage and its band without
+  // resizing it), sent when it changes or to a new scene (force). No right inset: the phone has no floor rail.
   function occlude(force = false) {
     const box = stage.getBoundingClientRect();
-    const rail = wide.matches ? 0 : Math.round(box.right - floorRail.getBoundingClientRect().left);
+    // a peek over an empty tab is the tab bar and one line (app.css), not the 112 px peek
+    const tab = panes[sheet.dataset.tab];
+    sheet.dataset.empty = String(tab.children.length > 0 && [...tab.children].every((c) => c.matches(".empty, .pane-head")));
     // the phone's local page: its #main-action (views/common.js) floats over the stage's bottom band, above the sheet
     const button = wide.matches ? null : document.getElementById("main-action")?.getBoundingClientRect();
     const under = button && button.height > 0 ? box.bottom - button.top : 0;
     occluded = wide.matches ? 0 : Math.round(Math.max(sheet.getBoundingClientRect().height, under));
     if (moved) moved.style.setProperty("bottom", `${occluded + 8}px`);
-    if (!session.scene || (force !== true && sent === `${occluded} ${rail}`)) return;
-    sent = `${occluded} ${rail}`;
-    session.scene.setOcclusion(occluded, rail);
+    if (!session.scene || (force !== true && sent === `${occluded}`)) return;
+    sent = `${occluded}`;
+    session.scene.setOcclusion(occluded, 0);
   }
   // ---- zoom: the scene owns the view transform; Home only drives it (setZoom about a stage point, panBy)
   const scale = () => session.scene?.zoom().scale ?? 1;
@@ -306,8 +300,9 @@ export async function mount(el, { params, query, signal }) {
       if (home) {
         second.append(fig("you", "YOU", home.waiting.length, "HomeView.waiting: one per open gate or question batch"));
         const { today_usd: today, cap_usd: cap, warn } = home.spend;
-        const spend = fig("spend", "", `${fmtUsd(today)}${cap === null ? "" : ` / ${fmtUsd(cap)}`} today`,
+        const spend = fig("spend", "", `${fmtUsd(today)}${cap === null ? "" : ` / ${fmtUsd(cap)}`}`,
           "SpendView.today_usd / SpendView.cap_usd");
+        spend.querySelector(".num").append(h("span", "kpi-today", " today"));   // hidden below 980 px (app.css)
         if (warn) spend.dataset.warn = "true";
         second.append(spend);
       }
@@ -344,15 +339,11 @@ export async function mount(el, { params, query, signal }) {
   function paintLevels() {
     const counts = session.scene ? Object.fromEntries(session.scene.levels().map((one) => [one.level, one])) : null;
     once("levels", JSON.stringify(counts), () => {
-      for (const [id, name, , tick] of LEVELS) {
+      for (const [id] of LEVELS) {
         const c = counts?.[id];
         const badges = [];
         if (c?.waiting) badges.push(Object.assign(h("span", "badge wait", c.waiting), { title: "scene.levels(): waiting" }));
         if (c?.blocked) badges.push(Object.assign(h("span", "badge block", c.blocked), { title: "scene.levels(): blocked" }));
-        ticks[id].replaceChildren(ticks[id].firstChild, ...badges);
-        // WCAG 2.5.3: the name starts with the tick's visible text; the badges' counts are in it, so they are hidden from it
-        const label = `${tick} ${name}`;
-        ticks[id].setAttribute("aria-label", c ? `${label}: ${c.present} here, ${c.waiting} waiting, ${c.blocked} blocked` : label);
         rows[id].querySelector(".count").textContent = c ? String(c.present) : "";
         for (const old of rows[id].querySelectorAll(".badge")) old.remove();
         rows[id].append(...badges.map((b) => b.cloneNode(true)));
@@ -532,6 +523,7 @@ export async function mount(el, { params, query, signal }) {
     paintStop(snap);
     paintFocus(snap);
     quiet.hidden = !(snap && snap.runs.length === 0 && snap.agents.every((a) => a.state === "idle"));
+    quiet.classList.toggle("vh", Boolean(session.scene));       // read by screen readers; never drawn over a scene
     paintState();
     paintWaiting(snap, home);
     paintActivity();
