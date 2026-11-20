@@ -65,14 +65,16 @@ def test_the_floor_stops_by_tap_and_by_keys_and_the_way_back(stack: Stack, tab: 
 def test_the_agent_stops_by_tap_by_arrows_and_enter_and_by_hash(stack: Stack, tab: Tab) -> None:
     stack.seed("two_concurrent_runs")
     tab.home(stack)
-    # a tap on the agent's own button in the scene (onPick) opens its stop
+    # a tap on the bot opens its stop: at the building overview its button is veiled (L1's tiers), so the tap lands on the
+    # canvas at the button's place and the scene's hit test (onPick) picks the agent
     button = tab.page.locator("[data-agent=analyst]")
     box = button.bounding_box()
     assert box is not None and box["width"] >= 44 and box["height"] >= 44, box              # a target of at least 44 px
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     if tab.size == "phone":
-        button.tap()
+        tab.page.touchscreen.tap(x, y)
     else:
-        button.click()
+        tab.page.mouse.click(x, y)
     goes_to(tab, "#/studio/agent/analyst")
     tab.wait("() => document.querySelector('.lab')?.dataset.stop === 'agent'")
     state = tab.api("/api/studio")["agents"][4]

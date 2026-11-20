@@ -15,7 +15,8 @@ pytestmark = [pytest.mark.ui, pytest.mark.pg, pytest.mark.e2e]
 OVERLAPS = """() => {
   const spans = [...document.querySelectorAll('.lab-canvas [data-agent] > [data-name],"""\
     """ .lab-canvas [data-agent] > :nth-child(4), .lab-canvas [data-station] [data-label], .lab-canvas [data-callout]')]
-    .filter((e) => e.offsetParent !== null && e.textContent.trim() !== '' && e.getBoundingClientRect().width > 0);
+    .filter((e) => e.offsetParent !== null && e.checkVisibility({ visibilityProperty: true }) && e.textContent.trim() !== ''
+            && e.getBoundingClientRect().width > 0);
   const out = [];
   for (let i = 0; i < spans.length; i++) for (let j = i + 1; j < spans.length; j++) {
     const a = spans[i].getBoundingClientRect(), b = spans[j].getBoundingClientRect();
@@ -68,8 +69,6 @@ def test_the_first_frame_is_drawn_soon_and_the_scene_stays_inside_its_stage(stac
     quiet(tab)
 
 
-@pytest.mark.xfail(strict=False, reason="E2E-5: at the phone floor stop an agent's state tag can land on a station "
-                                        "chip placed before it moved ('waiting' over '$0.10 / $3.00'); A2 reworks the labels")
 def test_labels_at_a_floor_stop_do_not_overlap(stack: Stack, tab: Tab) -> None:
     s = stack.seed("t2_ab_test", 0)
     stack.more(s, 0, s.checkpoints[1] + 3)

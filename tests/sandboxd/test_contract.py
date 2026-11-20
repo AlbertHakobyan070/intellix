@@ -655,7 +655,7 @@ def test_pyproject_carries_w0as_additions():
     markers = {m.split(":", 1)[0] for m in pytest_cfg["markers"]}
     assert {"kernel", "posix", "live", "pg"} <= markers
     # kernel and posix are opt-in (M4a §10); ui too, from M7's pre-step (M7 §14)
-    assert pytest_cfg["addopts"] == "-m 'not live and not kernel and not posix and not ui'"
+    assert pytest_cfg["addopts"] == "-m 'not live and not kernel and not posix and not ui and not e2e'"
 
 
 def test_the_test_image_dockerfile_follows_section_10():

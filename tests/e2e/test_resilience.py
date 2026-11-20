@@ -46,6 +46,16 @@ def test_a_dropped_studio_stream_reconnects_and_catches_up_without_duplicates(st
     assert tab.csp == [] and tab.outside == []
 
 
+FLOOR = "() => document.querySelector('.lab')?.dataset.stop === 'floor'"
+
+
+def at_floor(tab) -> None:
+    """L1's tiers name agents at the 2D building overview only from 1.5x; a 2D floor stop (no cut) names every agent."""
+    tab.page.evaluate("location.hash = '#/studio/floor/bench'")
+    tab.wait(FLOOR)
+    tab.page.wait_for_timeout(500)
+
+
 @pytest.mark.parametrize("size", ["phone", "desktop"])
 def test_a_refused_webgl2_shows_the_2d_section_with_every_agents_label(stack: Stack, tab_factory, size: str) -> None:
     stack.seed("two_concurrent_runs")
@@ -55,6 +65,9 @@ def test_a_refused_webgl2_shows_the_2d_section_with_every_agents_label(stack: St
         assert tab.session("s => s.scene.degraded") == "studio_webgl_unavailable"
         assert tab.page.locator("[data-degraded]:visible, .strip[data-name=studio_webgl_unavailable]").count() >= 1
         assert agrees(tab) == []
+        for agent in tab.page.locator("[data-agent]").all():               # at the overview each keeps its spoken name
+            assert agent.get_attribute("aria-label"), agent.get_attribute("data-agent")
+        at_floor(tab)
         names = tab.page.evaluate("() => [...document.querySelectorAll('[data-agent] [data-name]')].map((e) => e.textContent)")
         assert names == list(NAMES)
         for agent in tab.page.locator("[data-agent]").all():
@@ -70,7 +83,7 @@ def test_the_2d_sections_labels_stay_inside_the_stage(stack: Stack, tab_factory,
     stack.seed("two_concurrent_runs")
     with tab_factory(size, webgl=False) as tab:
         tab.home(stack)
-        tab.page.wait_for_timeout(500)
+        at_floor(tab)
         tab.shot("webgl-refused-labels")
         stage = tab.page.locator(".lab-stage").bounding_box()
         out = []
