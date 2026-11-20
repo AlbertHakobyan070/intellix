@@ -1,6 +1,8 @@
 /* The lab's two themes (docs/contracts/M7.md section 30.3's 6.4; docs/CONSOLE_DESIGN.md section 3.2): "lab-night" and
    "lab-day", Appearance's defaults. Each block defines every token of the kit's theme blocks (tokens.css:114-180), the
-   four --status-* tokens and the scene's --poche, --lamp, --screen, --sky-top and --sky-bottom. index.html loads this
+   four --status-* tokens, the scene's --poche, --lamp, --screen, --sky-top and --sky-bottom, and (at each block's end) the
+   art brief's scene tokens of 2026-11-19 (section 6.5: site, glass, walls, floors, rugs, level badges, figure, props and
+   --scene-night, a number: 1 lights the scene for night). index.html loads this
    sheet after app.css and before themes-noetrix.css (section 30.3's 6.1); the kit's files are never edited.
 
    Section 3.2 gives the surfaces, lines, inks, accent, --on-fill, the status set, the scene's five and --c1 to --c7 (the
@@ -54,6 +56,42 @@
   --screen: #8FE3FF;
   --sky-top: #0A1220;
   --sky-bottom: #13202B;
+  /* the scene's own (art brief of 2026-11-19, section 6.5) */
+  --site-ground: #121A17;
+  --site-edge: #0A0F0D;
+  --site-paving: #1E2824;
+  --tree: #2E5844;
+  --trunk: #3A2F27;
+  --glass: #A8DCE8;
+  --mullion: #3B4944;
+  --window: #13202B;
+  --wall: #7E918A;
+  --floor-0: #B9B2A4;
+  --floor-1: #D6C3A0;
+  --floor-2: #8A6B4E;
+  --floor-3: #8FA39D;
+  --floor-4: #BF9A78;
+  --floor-5: #9A968C;
+  --rug-0: #144433;
+  --rug-1: #214172;
+  --rug-2: #772820;
+  --rug-3: #154348;
+  --rug-4: #5F3C0E;
+  --rug-5: #46387E;
+  --lv-0: #2F6A55;
+  --lv-1: #3D5C84;
+  --lv-2: #7A3B33;
+  --lv-3: #2B6A6E;
+  --lv-4: #8E5B14;
+  --lv-5: #5A5170;
+  --lv-ink: #FFFFFF;
+  --figure: #D9E1E0;
+  --figure-dim: #858A84;
+  --eye: #18201D;
+  --prop: #E4DED0;
+  --hardhat: #F2B84B;
+  --paper: #F4EFE3;
+  --scene-night: 1;
   color-scheme: dark;
 }
 :root[data-theme="lab-day"] {
@@ -97,5 +135,41 @@
   --screen: #2E8FB0;
   --sky-top: #DCE9EE;
   --sky-bottom: #EEF3F1;
+  /* the scene's own (art brief of 2026-11-19, section 6.5) */
+  --site-ground: #E4E9E1;
+  --site-edge: #D3DBCF;
+  --site-paving: #EEF1EA;
+  --tree: #7FA676;
+  --trunk: #8C7A66;
+  --glass: #BFD9E2;
+  --mullion: #9AA79F;
+  --window: #CFE3EA;
+  --wall: #F1EDE4;
+  --floor-0: #D2C9B6;
+  --floor-1: #E0C79C;
+  --floor-2: #B8977A;
+  --floor-3: #B7C6C0;
+  --floor-4: #D5B48F;
+  --floor-5: #C4BFB3;
+  --rug-0: #A9CCBB;
+  --rug-1: #ADBFDD;
+  --rug-2: #DDAFA6;
+  --rug-3: #A5CDCB;
+  --rug-4: #E2C49C;
+  --rug-5: #C3BADD;
+  --lv-0: #2F6A55;
+  --lv-1: #3D5C84;
+  --lv-2: #7A3B33;
+  --lv-3: #2B6A6E;
+  --lv-4: #8E5B14;
+  --lv-5: #5A5170;
+  --lv-ink: #FFFFFF;
+  --figure: #F3EFE6;
+  --figure-dim: #CFC9BD;
+  --eye: #222A26;
+  --prop: #3B4540;
+  --hardhat: #E0A12E;
+  --paper: #FFFFFF;
+  --scene-night: 0;
   color-scheme: light;
 }

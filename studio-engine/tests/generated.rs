@@ -88,7 +88,11 @@ fn render_abi() -> String {
 fn render_layout() -> String {
     let mut s = String::from(HEAD);
     s += "// The building in scene units (docs/CONSOLE_DESIGN.md section 2): x along the section, y up, z from the back wall to\n\
-// the cut plane. three.js builds the static building from it once; the 2D tier draws its front elevation from it.\n";
+// the glass front. three.js builds the static building from it once; the 2D tier draws its front elevation from it.\n\
+// A station's pos is its navigation node (where its user stands, facing face); prop is where its prop stands. RUGS are\n\
+// [level, x0, z0, x1, z1], PLANTS [level, x, z, scale], PENDANTS [level, x, z] (REVIEW's two are deck lamps), DECOR\n\
+// [kind (DECOR_KINDS), level, x, z], TREES [x, z, scale], BOLLARDS [x, z], PATHS and PLAZA [x0, z0, x1, z1]: the engine\n\
+// never reads them.\n";
     s += &constant("LEVEL_H", num(LEVEL_H));
     let levels: Vec<String> = (0..LEVELS).map(|l| object(&[("id", format!("\"{}\"", LEVEL_NAMES[l])),
         ("y", num(l as f32 * LEVEL_H))])).collect();
@@ -109,18 +113,33 @@ fn render_layout() -> String {
     let desks: Vec<String> = (0..AGENTS).map(|a| object(&[("agent", format!("\"{}\"", AGENT_NAMES[a])),
         ("level", HOME_LEVEL[a].to_string()), ("pos", v3(node_pos(N_DESK + a)))])).collect();
     s += &frozen("DESKS", format!("[{}]", desks.join(",")));
-    let stations: Vec<String> = (0..STATIONS).map(|i| object(&[("id", format!("\"{}\"", STATION_NAMES[i])),
-        ("level", STATION_LEVEL[i].to_string()), ("pos", v3(node_pos(N_STATION + i))), ("anchor", v3(STATION_ANCHOR[i]))]))
-        .collect();
-    s += &frozen("STATIONS", format!("[{}]", stations.join(",")));
     let spots = |list: &[[f32; 2]]| format!("[{}]", list.iter().map(|p| format!("[{},{}]", num(p[0]), num(p[1])))
         .collect::<Vec<_>>().join(","));
+    let stations: Vec<String> = (0..STATIONS).map(|i| object(&[("id", format!("\"{}\"", STATION_NAMES[i])),
+        ("level", STATION_LEVEL[i].to_string()), ("pos", v3(node_pos(N_STATION + i))),
+        ("face", format!("[{},{}]", num(STATION_FACE[i][0]), num(STATION_FACE[i][1]))), ("prop", v3(STATION_PROP[i])),
+        ("anchor", v3(STATION_ANCHOR[i]))]))
+        .collect();
+    s += &frozen("STATIONS", format!("[{}]", stations.join(",")));
     s += &frozen("SHARE", spots(&SHARE));
     s += &frozen("SIDE_SLOT", format!("[{},{}]", num(SIDE_SLOT[0]), num(SIDE_SLOT[1])));
     s += &frozen("MOTION", object(&[("walk", num(WALK)), ("lift_per_level", num(LIFT_PER_LEVEL)), ("path_max", num(PATH_MAX)),
         ("blend_ms", BLEND_MS.to_string()), ("capsule_stagger_ms", CAPSULE_STAGGER_MS.to_string())]));
     s += &frozen("CAMERA", object(&[("azimuth_deg", num(AZIMUTH_DEG)), ("elevation_deg", num(ELEVATION_DEG)),
-        ("orbit_mrad", ORBIT_MRAD.to_string())]));
+        ("floor_elevation_deg", num(FLOOR_ELEVATION_DEG)), ("floor_azimuth_portrait_deg", num(FLOOR_AZIMUTH_PORTRAIT_DEG)),
+        ("agent_elevation_deg", num(AGENT_ELEVATION_DEG)), ("agent_box", v3(AGENT_BOX)), ("orbit_mrad", ORBIT_MRAD.to_string())]));
+    let rows = |list: &[&[f32]]| format!("[{}]", list.iter().map(|r| format!("[{}]", r.iter().map(|x| num(*x))
+        .collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(","));
+    s += &frozen("RUGS", rows(&RUGS.iter().map(|r| &r[..]).collect::<Vec<_>>()));
+    s += &frozen("PLANTS", rows(&PLANTS.iter().map(|r| &r[..]).collect::<Vec<_>>()));
+    s += &frozen("PENDANTS", rows(&PENDANTS.iter().map(|r| &r[..]).collect::<Vec<_>>()));
+    s += &frozen("DECOR_KINDS", names(&DECOR_KINDS));
+    s += &frozen("DECOR", format!("[{}]", DECOR.iter().map(|(k, l, x, z)| format!("[{k},{l},{},{}]", num(*x), num(*z)))
+        .collect::<Vec<_>>().join(",")));
+    s += &frozen("TREES", rows(&TREES.iter().map(|r| &r[..]).collect::<Vec<_>>()));
+    s += &frozen("BOLLARDS", spots(&BOLLARDS));
+    s += &frozen("PATHS", rows(&PATHS.iter().map(|r| &r[..]).collect::<Vec<_>>()));
+    s += &frozen("PLAZA", format!("[{}]", PLAZA.iter().map(|x| num(*x)).collect::<Vec<_>>().join(",")));
     s
 }
 

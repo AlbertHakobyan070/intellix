@@ -29,21 +29,26 @@ const EPS: f32 = 1.0e-4;
 const ZERO3: V3 = [0.0; 3];
 const IDENTITY: M4 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
-/// [body pitch, head pitch, left arm, right arm, seat drop] per PresenceState (section 4.5's poses); a negative arm angle
-/// swings the arm forward and up.
+/// [body pitch, head pitch, left arm, right arm, seat drop] per PresenceState (section 3.4's poses); a negative arm angle
+/// swings the arm forward and up. The seat drop applies only at the agent's own desk (`Engine::seat`).
 const POSES: [[f32; 5]; 11] = [
-    [0.0, -0.1, 0.0, -2.6, 0.0],    // waiting_owner: faces out, one arm raised
-    [0.45, 0.6, 0.15, 0.15, 0.12],  // blocked: slumped
-    [0.25, 0.45, -1.3, -1.3, 0.0],  // paused: arms folded
+    [0.0, -0.15, 0.0, -2.7, 0.0],   // waiting_owner: behind the counter facing out, one arm raised (it waves 3 s)
+    [0.5, 0.65, 0.2, 0.2, 0.25],    // blocked: slumped at the desk
+    [0.2, 0.4, -1.3, -1.3, 0.0],    // paused: standing, arms folded
     [0.0, 0.0, 0.0, -1.5, 0.0],     // handing_off: arm out toward the hatch
     [0.45, 0.35, -0.3, -1.0, 0.0],  // reviewing: leaning in with the magnifier
-    [0.12, 0.2, -0.95, -0.95, 0.0], // working: typing
-    [0.0, -0.3, 0.0, -2.0, 0.22],   // thinking: seated, head tilted, hand to chin
+    [0.12, 0.25, -1.1, -1.1, 0.25], // working: seated, typing (standing at a station)
+    [0.0, -0.3, 0.0, -2.0, 0.25],   // thinking: seated, hand to chin
     [0.0, 0.0, 0.0, 0.0, 0.0],      // queued: standing
-    [0.0, 0.15, -0.2, -0.2, 0.22],  // waiting: seated
+    [0.0, 0.15, -0.2, -0.2, 0.25],  // waiting: seated
     [0.0, 0.25, 0.0, -0.6, 0.0],    // done: a nod
-    [0.1, 0.0, 0.0, 0.0, 0.0],      // idle: leaning, still
+    [-0.08, -0.05, 0.1, 0.1, 0.0],  // idle: leaning back at the glass, still
 ];
+const WAVE_MS: f64 = 3000.0; //                       a waiting_owner agent waves while its ring pulses, then stands still
+const STEP_MS: f64 = 625.0; //                        a walking step: the bob, the roll and the arm swing
+const GAIT_S: f32 = 0.15; //                          the step eases in and out over it at each end of a walk on a floor
+const FRONT_Z: f32 = 4.45; //                         past every use spot and counter slot (z <= 4.4): a window, the door,
+//                                                    the street, the riser, in front of the desk tops and the props
 
 // --- vectors and matrices (three's column-major Matrix4) ------------------------------------------------------------------
 
@@ -104,6 +109,11 @@ fn trs(p: V3, s: V3) -> M4 {
 fn rot_x(angle: f32) -> M4 {
     let (c, s) = (cos(angle), sin(angle));
     [1.0, 0.0, 0.0, 0.0, 0.0, c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0]
+}
+
+fn rot_z(angle: f32) -> M4 {
+    let (c, s) = (cos(angle), sin(angle));
+    [c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 }
 
 /// The rotation about y that turns local +z to the unit direction [x, z].
@@ -197,6 +207,28 @@ impl Route {
         let dir = if d > EPS { [(b[0] - a[0]) / d, (b[2] - a[2]) / d] } else { [0.0, 1.0] };
         (lerp(a, b, f), true, dir)
     }
+
+    /// The step's weight at `t` (0..1): 0 riding the lift; on a floor it eases in over GAIT_S from where that walk starts
+    /// (the route's start or the lift's door) and out over GAIT_S before it stops, so no step pops in or out.
+    fn gait(&self, t: f64) -> f32 {
+        let e = ((t - self.start) / 1000.0) as f32;
+        let level = |i: usize| abs(self.pts[i + 1][1] - self.pts[i][1]) <= EPS; // segment i stays on its floor
+        let mut i = 0;
+        while i + 2 < self.n && self.cum[i + 1] <= e {
+            i += 1;
+        }
+        if self.n < 2 || !level(i) {
+            return 0.0;
+        }
+        let (mut a, mut b) = (i, i + 1);
+        while a > 0 && level(a - 1) {
+            a -= 1;
+        }
+        while b + 1 < self.n && level(b) {
+            b += 1;
+        }
+        clamp01(min(e - self.cum[a], self.cum[b] - e) / GAIT_S)
+    }
 }
 
 fn seg_time(a: V3, b: V3) -> f32 {
@@ -216,6 +248,7 @@ struct Agent {
     node: usize, // the destination: a navigation node, and the point at or beside it
     dest: V3,
     route: Route,
+    seat_from: f32, //                                the seat drop when the route began: it blends out as the agent rises
     pose_from: [f32; 5],
     pose_start: f64,
     pose_settled: bool,
@@ -223,7 +256,7 @@ struct Agent {
 
 impl Agent {
     const ZERO: Agent = Agent { known: false, state: 0, since: 0, flags: 0, place: 0, target: 0, last_at: 0.0, node: 0,
-        dest: ZERO3, route: Route::ZERO, pose_from: [0.0; 5], pose_start: 0.0, pose_settled: false };
+        dest: ZERO3, route: Route::ZERO, seat_from: 0.0, pose_from: [0.0; 5], pose_start: 0.0, pose_settled: false };
 
     fn state(&self) -> u8 {
         if self.known { self.state } else { S_IDLE }
@@ -619,7 +652,8 @@ impl Engine {
         for a in 0..AGENTS {
             if share[a] {
                 let k = (0..a).filter(|&b| share[b] && node[b] == node[a]).count();
-                point[a] = add(NODE_POS[node[a]], [SHARE[k][0], 0.0, SHARE[k][1]]);
+                let ([side, back], f) = (SHARE[k], node_face(node[a]));
+                point[a] = add(NODE_POS[node[a]], [side * f[1] - back * f[0], 0.0, -side * f[0] - back * f[1]]);
             }
         }
         (node, point)
@@ -634,6 +668,14 @@ impl Engine {
             if !initial && node[a] == ag.node && dest[a] == ag.dest {
                 continue;
             }
+            // the seat it rises from: kept by a same-instant re-target, as the route's origin and start are
+            let seat_from = if initial {
+                0.0
+            } else if ag.route.created == s {
+                ag.seat_from
+            } else {
+                self.seat(a, s, self.pose_at(a, s, false)[4], false).0
+            };
             let route = if initial {
                 if ag.since == NEVER {
                     Route::settled(dest[a], s)
@@ -668,6 +710,7 @@ impl Engine {
             self.agents[a].node = node[a];
             self.agents[a].dest = dest[a];
             self.agents[a].route = route;
+            self.agents[a].seat_from = seat_from;
         }
     }
 
@@ -775,9 +818,23 @@ impl Engine {
             r.push(NODE_POS[k]);
             hops += 1;
         }
-        r.push(dest);
-        r.time();
-        r
+        // a front point (FRONT_Z) is entered and left straight from the aisle behind it, so no walk on a floor cuts across
+        // the desk tops and the freestanding props; the last step, from the node to the spot beside it, is short and kept
+        let mut out = Route::ZERO;
+        for i in 0..r.n {
+            let p = r.pts[i];
+            if i > 0 {
+                let q = r.pts[i - 1];
+                if (p[2] > FRONT_Z) != (q[2] > FRONT_Z) && abs(p[1] - q[1]) <= EPS && abs(p[0] - q[0]) > EPS {
+                    let f = if p[2] > FRONT_Z { p } else { q };
+                    out.push([f[0], f[1], AISLE_Z]);
+                }
+            }
+            out.push(p);
+        }
+        out.push(dest);
+        out.time();
+        out
     }
 
     fn pose_at(&self, a: usize, t: f64, cut: bool) -> [f32; 5] {
@@ -793,6 +850,30 @@ impl Engine {
             p[i] = ag.pose_from[i] + (to[i] - ag.pose_from[i]) * f;
         }
         p
+    }
+
+    /// The seat drop at `t` and whether it is still blending (section 3.4): the pose's `drop` only at the agent's own desk
+    /// once its route has arrived, blended in over 300 ms from the arrival instant; leaving, the drop the route began with
+    /// blends out over its first 300 ms, so the agent rises as it sets off. Settled routes and cut motion take the drop the
+    /// place gives at once.
+    fn seat(&self, a: usize, t: f64, drop: f32, cut: bool) -> (f32, bool) {
+        let ag = &self.agents[a];
+        let r = &ag.route;
+        let home = ag.node == N_DESK + a;
+        if cut || r.settled {
+            return (if home { drop } else { 0.0 }, false);
+        }
+        let u = ((t - r.start) / BLEND_MS) as f32;
+        let leaving = ag.seat_from != 0.0 && u < 1.0;
+        let mut seat = if leaving { ag.seat_from * (1.0 - smoothstep(u)) } else { 0.0 };
+        let mut blending = leaving;
+        let arrive = r.start + r.cum[if r.n == 0 { 0 } else { r.n - 1 }] as f64 * 1000.0;
+        if home && t >= arrive {
+            let v = ((t - arrive) / BLEND_MS) as f32;
+            seat = max(seat, drop * smoothstep(v));
+            blending |= drop != 0.0 && v < 1.0;
+        }
+        (seat, blending)
     }
 
     fn quiet(&self) -> bool {
@@ -916,7 +997,8 @@ impl Engine {
         }
     }
 
-    /// The agent's figure at `t`: body, head, visor, arms, its prop and its badge (docs/CONSOLE_DESIGN.md section 3.5).
+    /// The agent's figure at `t` (docs/CONSOLE_DESIGN.md section 3): a lab coat that reaches the floor, a round head, goggles
+    /// for eyes, two arms, its role prop and its badge; seated only at its own desk; at a station it faces STATION_FACE.
     fn draw_agent(&mut self, a: usize, t: f64, f: &mut Frame) -> V3 {
         let ag = self.agents[a];
         let state = ag.state();
@@ -924,19 +1006,32 @@ impl Engine {
         let looping = !self.reduced && self.tier < 3;
         let (mut p, moving, dir) = if cut { (ag.route.end(), false, [0.0, 1.0]) } else { ag.route.eval(t) };
         let mut pose = self.pose_at(a, t, self.reduced);
+        let (seat, seating) = self.seat(a, t, pose[4], cut);
+        let mut roll = 0.0;
         if moving {
-            f.anim = true;
-            p[1] += 0.05 * abs(sin(TAU * phase(t, 625.0)));
+            f.anim = true; //                                    a step: bob, roll, and the arms swing in opposite phase,
+            let r = &ag.route; //                                stepping from the route's start, eased by the gait
+            let w = r.gait(t) * sin(TAU * phase(t - r.start, STEP_MS));
+            p[1] += 0.06 * abs(w);
+            roll = 0.07 * w;
+            pose[2] += 0.4 * w;
+            pose[3] -= 0.4 * w;
         }
-        if !self.reduced && !ag.pose_settled && t - ag.pose_start < BLEND_MS {
+        if seating || (!self.reduced && !ag.pose_settled && t - ag.pose_start < BLEND_MS) {
             f.anim = true;
         }
-        let rest = if state == S_REVIEWING || state == S_HANDING_OFF { [1.0, 0.0] } else { [0.0, 1.0] };
+        let rest = if ag.node >= N_STATION && ag.node < N_STATION + STATIONS {
+            node_face(ag.node)
+        } else if state == S_REVIEWING || state == S_HANDING_OFF {
+            [1.0, 0.0]
+        } else {
+            [0.0, 1.0]
+        };
         let mut breathe = 1.0;
         if looping && (state == S_WORKING || state == S_THINKING || state == S_REVIEWING) {
             f.looping = true;
             if state == S_WORKING {
-                let osc = 0.1 * sin(TAU * phase(t, 250.0));
+                let osc = 0.12 * sin(TAU * phase(t, 250.0)); //  typing at 4 Hz
                 pose[2] += osc;
                 pose[3] -= osc;
             } else if state == S_THINKING {
@@ -946,40 +1041,48 @@ impl Engine {
                 pose[1] += 0.08 * sin(TAU * phase(t, 1500.0));
             }
         }
-        let base = mul(&translate(p), &face(if moving { dir } else { rest }));
-        let hip = mul(&at(&base, [0.0, 0.45 - pose[4], 0.0]), &rot_x(pose[0]));
-        let head = mul(&at(&hip, [0.0, 0.98, 0.0]), &rot_x(pose[1]));
+        let e = t - ag.since as f64;
+        let ringing = state == S_WAITING_OWNER && ag.since != NEVER && !self.reduced && e >= 0.0 && e < WAVE_MS;
+        if ringing {
+            pose[3] += 0.25 * sin(TAU * phase(e, 1000.0)); //    it waves with the ring's three beats
+            f.anim = true;
+        }
+        let mut base = mul(&translate(p), &face(if moving { dir } else { rest }));
+        if moving {
+            base = mul(&base, &rot_z(roll));
+        }
+        let hip = mul(&at(&base, [0.0, 0.42 - seat, 0.0]), &rot_x(pose[0]));
+        let neck = mul(&at(&hip, [0.0, 0.55, 0.0]), &rot_x(pose[1]));
         let colour = P_C1 + a;
-        self.put(f, F_BODIES, &mul(&hip, &trs([0.0, 0.4, 0.0], [0.5, 0.9, 0.42])), colour);
-        self.put(f, F_HEADS, &mul(&head, &trs([0.0, 0.18, 0.0], [0.34, 0.34, 0.34])),
+        // the coat's hem stays on the floor: seated, it is shorter by the seat drop
+        self.put(f, F_BODIES, &mul(&hip, &trs([0.0, 0.05 + seat / 2.0, 0.0], [0.62, 0.95 - seat, 0.56])), colour);
+        self.put(f, F_HEADS, &mul(&neck, &trs([0.0, 0.23, 0.0], [0.48, 0.48, 0.48])),
                  if state == S_WAITING { P_INK_FAINT } else { P_INK_DIM });
-        self.put(f, F_VISORS, &mul(&head, &trs([0.0, 0.2, 0.15], [0.26 * breathe, 0.07, 0.05])),
+        self.put(f, F_VISORS, &mul(&neck, &trs([0.0, 0.26, 0.21], [0.34 * breathe, 0.15, 0.08])),
                  if state == S_WORKING || state == S_THINKING { P_ACCENT } else { P_INK_FAINT });
-        let left = mul(&at(&hip, [-0.3, 0.78, 0.0]), &rot_x(pose[2]));
-        let right = mul(&at(&hip, [0.3, 0.78, 0.0]), &rot_x(pose[3]));
-        let arm = trs([0.0, -0.25, 0.0], [0.11, 0.5, 0.11]);
+        let left = mul(&at(&hip, [-0.33, 0.45, 0.0]), &rot_x(pose[2]));
+        let right = mul(&at(&hip, [0.33, 0.45, 0.0]), &rot_x(pose[3]));
+        let arm = trs([0.0, -0.24, 0.0], [0.15, 0.5, 0.15]);
         self.put(f, F_ARMS, &mul(&left, &arm), colour);
         self.put(f, F_ARMS, &mul(&right, &arm), colour);
         let desk = NODE_POS[N_DESK + a];
         let (prop, palette) = match a {
-            0 => (mul(&head, &trs([0.0, 0.2, 0.0], [0.42, 0.42, 0.42])), P_INK),                // headset
-            1 => (mul(&right, &trs([0.0, -0.52, 0.06], [0.04, 0.3, 0.04])), P_INK),             // stylus
-            2 => (mul(&head, &trs([0.0, 0.22, 0.17], [0.3, 0.06, 0.04])), P_INK),               // glasses
-            3 => (mul(&head, &trs([0.0, 0.36, 0.0], [0.42, 0.14, 0.42])), P_INK),               // hard hat
-            4 => (trs(add(desk, [0.0, 1.05, 0.75]), [1.4, 0.45, 0.06]),                          // the monitor bank at its desk
+            0 => (mul(&neck, &trs([0.0, 0.26, 0.0], [0.56, 0.56, 0.56])), P_INK),             // headset over the head
+            1 => (mul(&mul(&at(&neck, [0.2, 0.45, 0.0]), &rot_z(-0.45)), &trs(ZERO3, [0.05, 0.42, 0.05])), P_INK), // pencil
+            2 => (mul(&neck, &trs([0.0, 0.26, 0.25], [0.44, 0.17, 0.04])), P_INK),            // glasses over the goggles
+            3 => (mul(&neck, &trs([0.0, 0.42, 0.0], [0.56, 0.2, 0.56])), P_INK),              // hard hat
+            4 => (trs(add(desk, [0.0, 1.0, 0.8]), [1.3, 0.42, 0.06]),                          // the monitor bank on its desk
                   if state == S_WORKING { P_SCREEN } else { P_INK_FAINT }),
-            5 => (mul(&left, &trs([0.0, -0.52, 0.12], [0.24, 0.06, 0.32])), P_INK),             // page stack
-            _ => (mul(&right, &trs([0.0, -0.55, 0.08], [0.16, 0.16, 0.03])), P_INK),            // magnifier
+            5 => (mul(&left, &trs([0.0, -0.5, 0.14], [0.26, 0.08, 0.34])), P_INK),            // page stack
+            _ => (mul(&right, &trs([0.0, -0.58, 0.1], [0.2, 0.2, 0.03])), P_INK),             // magnifier
         };
         self.put(f, F_PROPS + a, &prop, palette);
         if state != S_IDLE {
-            let mut s = 0.26;
-            let e = t - ag.since as f64;
+            let mut s = 0.22;
             if ag.since != NEVER && !self.reduced && e >= 0.0 {
-                if state == S_WAITING_OWNER && e < 3000.0 {
+                if ringing {
                     let q = sin(PI * phase(e, 1000.0)); //   a ring pulses three times at 1 Hz, then stays steady
                     s *= 1.0 + 0.35 * q * q;
-                    f.anim = true;
                 } else if state == S_DONE && e < 400.0 {
                     s *= smoothstep((e / 400.0) as f32);
                     f.anim = true;
@@ -992,7 +1095,7 @@ impl Engine {
                 _ if ag.flags & FLAG_DEGRADED != 0 => P_SERIOUS,
                 _ => P_INK_DIM,
             };
-            self.put(f, F_BADGES, &trs(add(p, [0.0, 1.95 - pose[4], 0.0]), [s, s, s]), badge);
+            self.put(f, F_BADGES, &trs(add(p, [0.0, 1.75 - seat, 0.0]), [s, s, s]), badge);
         }
         p
     }
@@ -1061,15 +1164,15 @@ impl Engine {
                 }
                 TK_GATE_DECIDED => {
                     let u = if cut { 0.0 } else { clamp01((e / tr.dur) as f32) };
-                    let s = 0.22 * (1.0 - u); //                 the slot lamp goes out
-                    let p = add(NODE_POS[N_STATION + ST_OWNER as usize], [0.0, 1.1, 0.6]);
+                    let s = 0.22 * (1.0 - u); //                 the slot lamp goes out, on the counter
+                    let p = add(STATION_PROP[ST_OWNER as usize], [0.0, 1.1, 0.0]);
                     self.put(f, F_MARKERS, &trs(p, [s, s, s]), colour);
                 }
                 _ => {
                     let Some(d) = dst.or(src) else { continue };
                     let (m, palette) = if tr.kind == TK_VERDICT {
                         let drop = if cut { 0.0 } else { 1.2 * (1.0 - smoothstep((e / BLEND_MS) as f32)) };
-                        (trs(add(d, [0.0, 1.0 + drop, 0.0]), [0.3, 0.08, 0.3]), P_GOOD) //   a stamp lands on the desk
+                        (trs(add(d, [0.0, 0.8 + drop, 0.7]), [0.3, 0.08, 0.3]), P_GOOD) //   a stamp lands on the desk top
                     } else {
                         (trs(add(d, [0.0, 2.2, 0.0]), [0.08, 0.5, 0.08]), P_SERIOUS) //       a flag over the desk
                     };
@@ -1084,7 +1187,7 @@ impl Engine {
         let looping = !self.reduced && self.tier < 3;
         let ks = self.stations[ST_KERNELS as usize];
         let n = if ks.set { ks.n[0].clamp(0, KERNEL_SLOTS as i32) as usize } else { 0 };
-        let rack = NODE_POS[N_STATION + ST_KERNELS as usize];
+        let rack = STATION_PROP[ST_KERNELS as usize]; //       the columns stand on the freestanding rack's two shelves
         let mut egress = false;
         for i in 0..n {
             let k = self.kernels[i];
@@ -1104,13 +1207,13 @@ impl Engine {
                 h *= 1.0 + 0.4 * sin(PI * ((t - k.since) / 500.0) as f32); //   an oom or a timeout pulses once
                 f.anim = true;
             }
-            let c = add(rack, [-1.05 + 0.3 * (i % 8) as f32, 0.25 + 0.6 * (i / 8) as f32 + h / 2.0, 0.0]);
+            let c = add(rack, [-1.05 + 0.3 * (i % 8) as f32, 0.25 + 0.6 * (i / 8) as f32 + h / 2.0, 0.14]);
             self.put(f, F_KERNELS, &trs(c, [0.18, h, 0.18]), palette);
         }
         if egress {
-            self.put(f, F_KERNELS, &trs(add(rack, [0.0, 1.75, 0.0]), [0.2, 0.2, 0.2]), P_WARNING);
+            self.put(f, F_KERNELS, &trs(add(rack, [0.0, 1.75, 0.14]), [0.2, 0.2, 0.2]), P_WARNING);
         }
-        let board = NODE_POS[N_STATION + ST_DAG_BOARD as usize];
+        let board = STATION_PROP[ST_DAG_BOARD as usize]; //    the pegs on the freestanding board's front face
         for k in 0..RUN_SLOTS {
             let run = self.runs[k];
             if !run.used {
@@ -1121,7 +1224,8 @@ impl Engine {
                 let state = run.steps[j];
                 let size = if state == B_PENDING { 0.07 } else { 0.13 };
                 let palette = [P_INK_FAINT, P_ACCENT, P_INK, P_CRITICAL, P_LINE][state as usize];
-                let peg = [board[0] - 2.8 + 0.18 * (j % 32) as f32, board[1] + 2.4 - 0.22 * (2 * k + j / 32) as f32, 0.15];
+                let peg = [board[0] - 2.8 + 0.18 * (j % 32) as f32, board[1] + 1.95 - 0.2 * (2 * k + j / 32) as f32,
+                    board[2] + 0.06];
                 self.put(f, F_PEGBOARD, &trs(peg, [size, size, 0.04]), palette);
             }
             for j in 0..m {
@@ -1134,7 +1238,7 @@ impl Engine {
         }
         for k in 0..3 {
             let who = (0..AGENTS).find(|&a| self.agents[a].node == N_COUNTER + k);
-            let lamp = add(NODE_POS[N_COUNTER + k], [0.0, 1.05, 0.7]);
+            let lamp = add(NODE_POS[N_COUNTER + k], [0.0, 1.02, 0.6]); //   on the counter top in front of the slot
             self.put(f, F_SLOT_LAMPS, &trs(lamp, [0.22, 0.12, 0.22]), who.map_or(P_INK_FAINT, |a| P_C1 + a));
         }
         for (x, w, lit) in [(LIFT_X, LIFT_W, f.shaft), (CHUTE_X, CHUTE_W, f.chute)] {
@@ -1145,26 +1249,30 @@ impl Engine {
         }
     }
 
-    /// The camera of the current stop (section 4.4): orthographic, azimuth 30 and elevation 18 degrees (the front elevation
-    /// at tier 3), fitted to the stage minus the sheet's occlusion; (view, projection).
+    /// The camera of the current stop (section 4.4): orthographic, a high three-quarter view per stop (the building 40/28
+    /// degrees; a floor 34 degrees up, at 40 degrees on a landscape stage and 58 on a portrait one, framing its plate and the
+    /// lift; an agent 40/22 degrees, in the upper third), the front elevation at tier 3, fitted to the stage minus the
+    /// sheet's occlusion; (view, projection).
     fn camera(&self, pos: &[V3; AGENTS]) -> (M4, M4) {
         let w = if self.view[0] == 0 { 1.0 } else { self.view[0] as f32 };
         let h = if self.view[1] == 0 { 1.0 } else { self.view[1] as f32 };
         let occl = min(self.view[2] as f32, h * 0.75);
         let vh = h - occl;
         let orbit = if self.stop[0] == 0 { 0.0 } else { self.orbit as f32 / 1000.0 };
-        let (az, el) = if self.tier >= 3 { (0.0, 0.0) } else { (deg(AZIMUTH_DEG) + orbit, deg(ELEVATION_DEG)) };
-        let (lo, hi, focus, third) = match self.stop {
+        let (az0, el0, lo, hi, focus, third) = match self.stop {
             [1, l] => {
                 let y = l as f32 * LEVEL_H;
-                ([MARK_X - 0.8, y - 0.75, 0.0], [RISER_X + 0.4, y + LEVEL_H + 0.75, DEPTH], None, false)
+                let az = if w < vh { FLOOR_AZIMUTH_PORTRAIT_DEG } else { AZIMUTH_DEG };
+                (az, FLOOR_ELEVATION_DEG, [-0.2, y - 0.3, 0.0], [LIFT_X + LIFT_W / 2.0, y + LEVEL_H + 0.4, DEPTH], None, false)
             }
             [2, a] => {
                 let c = add(pos[a as usize], [0.0, 0.9, 0.0]);
-                (sub(c, [3.2, 2.4, 1.5]), add(c, [3.2, 2.4, 1.5]), Some(c), true)
+                (AZIMUTH_DEG, AGENT_ELEVATION_DEG, sub(c, AGENT_BOX), add(c, AGENT_BOX), Some(c), true)
             }
-            _ => ([MARK_X - 0.8, 0.0, 0.0], [DIM_X + DIM_STEP * 2.0 + 0.4, PARAPET_Y, DEPTH], None, false),
+            _ => (AZIMUTH_DEG, ELEVATION_DEG, [MARK_X - 0.8, 0.0, 0.0], [DIM_X + DIM_STEP * 2.0 + 0.4, ROOF_Y + 0.6, DEPTH], None,
+                  false),
         };
+        let (az, el) = if self.tier >= 3 { (0.0, 0.0) } else { (deg(az0) + orbit, deg(el0)) };
         let centre = focus.unwrap_or(lerp(lo, hi, 0.5));
         let d = [sin(az) * cos(el), sin(el), cos(az) * cos(el)];
         let rl = sqrt(d[2] * d[2] + d[0] * d[0]);
@@ -1205,14 +1313,14 @@ impl Engine {
         let k = if self.view[3] == 0 { 1.0 } else { self.view[3] as f32 / 1000.0 };
         for i in 0..ANCHORS {
             let (p, present) = match i {
-                _ if i < ANCHOR_STATIONS => (add(pos[i], [0.0, 1.95, 0.0]), true),
+                _ if i < ANCHOR_STATIONS => (add(pos[i], [0.0, 2.05, 0.0]), true), //   above the badge: no tag on a face
                 _ if i < ANCHOR_LEVELS => (STATION_ANCHOR[i - ANCHOR_STATIONS], true),
                 _ if i < ANCHOR_RUNS => ([MARK_X, (i - ANCHOR_LEVELS) as f32 * LEVEL_H + 0.5, DEPTH], true),
                 _ if i < ANCHOR_CALLOUTS => {
                     let slot = i - ANCHOR_RUNS;
                     ([DIM_X + DIM_STEP * slot as f32, ROOF_Y + 0.6, DEPTH], self.runs[slot].used)
                 }
-                _ => (add(pos[i - ANCHOR_CALLOUTS], [0.7, 2.5, 0.0]), true),
+                _ => (add(pos[i - ANCHOR_CALLOUTS], [0.8, 2.6, 0.0]), true),
             };
             let cx = view[0] * p[0] + view[4] * p[1] + view[8] * p[2] + view[12];
             let cy = view[1] * p[0] + view[5] * p[1] + view[9] * p[2] + view[13];
@@ -1312,7 +1420,7 @@ fn capsule(kind: u8, src: V3, dst: V3, u: f32) -> V3 {
             3
         }
         _ => {
-            let press = NODE_POS[N_STATION + ST_OUTBOX as usize];
+            let press = STATION_PROP[ST_OUTBOX as usize]; //    into the hopper, across to the chute, down it
             pts[0] = src;
             pts[1] = press;
             pts[2] = [CHUTE_X, press[1], AISLE_Z];
