@@ -15,7 +15,7 @@ is added only with a new measurement under 160 KB gzip recorded here.
 Run from the repository root; `<esbuild>` is esbuild's executable and `<three>` three's npm package folder.
 
 ```text
-<esbuild> scripts/studio/three_entry.js --bundle --format=esm --minify --legal-comments=eof --log-level=warning --alias:three=<three>/build/three.module.js --outfile=src/ds_agents/api/static/studio/vendor/three@0.186.1/three.min.js
+<esbuild> scripts/studio/three_entry.js --bundle --format=esm --minify --legal-comments=eof --log-level=warning --alias:three=<three>/build/three.module.js --outfile=<out>/three.min.js
 ```
 
 ## Inputs (sha256)

@@ -44,7 +44,7 @@ pytestmark = pytest.mark.ui
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = json.loads((ROOT / "contracts" / "golden" / "studio_engine_frames.v1.json").read_text(encoding="utf-8"))
 MODULE = "**/static/studio/vendor/dsa-engine@*/engine.wasm"
-THREE = "**/static/studio/vendor/three@0.186.1/three.min.js"
+THREE = "**/static/studio/vendor/three@*/three.min.js"
 KEYWORD = " 'wasm-unsafe-eval'"
 AGENTS = ("intake", "planner", "researcher", "data_engineer", "analyst", "reporter", "critic")
 NAMES = ("Intake", "Planner", "Researcher", "Data engineer", "Analyst", "Reporter", "Critic")
@@ -552,6 +552,15 @@ def test_without_the_keyword_the_scene_is_the_2d_tier_naming_studio_engine_unava
                                 " banner: window.__stage.querySelector('[data-degraded]').textContent})")
     assert (scene["tier"], scene["degraded"], scene["n"]) == ("2d", "studio_engine_unavailable", 1)
     assert "studio_engine_unavailable" in scene["banner"]
+    # the notice sits at the stage's foot above what the page occludes, clear of the page's top controls (Home's zoom row)
+    box = ("() => { const s = window.__stage.getBoundingClientRect(),"
+           " b = window.__stage.querySelector('[data-degraded]').getBoundingClientRect();"
+           " return [s.bottom - b.bottom, s.right - b.right, b.top - s.top]; }")
+    foot, right, top = shell.page.evaluate(box)
+    assert 0 <= foot <= 8 and top > 52, (foot, right, top)
+    shell.page.evaluate("() => window.__studio.setOcclusion(120, 40)")
+    foot, right, top = shell.page.evaluate(box)
+    assert 120 <= foot <= 128 and right >= 40, (foot, right, top)
     assert scene["info"]["firstFrameMs"] is None
     targets = shell.page.evaluate(TARGETS)
     assert [t["name"] for t in targets] == list(NAMES) and all(t["shown"] and t["inside"] for t in targets)

@@ -26,7 +26,7 @@ from tests.api.test_static import REMOTE, SECRETS
 
 ROOT = Path(__file__).resolve().parents[2]
 STUDIO = server.STATIC_DIR / "studio"
-FOLDER = STUDIO / "vendor" / "three@0.186.1"
+(FOLDER,) = sorted((STUDIO / "vendor").glob("three@*"))                          # exactly one committed bundle
 BUNDLE = FOLDER / "three.min.js"
 README = FOLDER / "README.md"
 ENTRY = ROOT / "scripts" / "studio" / "three_entry.js"
@@ -41,7 +41,7 @@ BUDGET = 160_000                                                                
 ORIGINS = ["http://www.w3.org", "https://jcgt.org"]
 COMMAND = ("<esbuild> scripts/studio/three_entry.js --bundle --format=esm --minify --legal-comments=eof --log-level=warning "
            "--alias:three=<three>/build/three.module.js "
-           "--outfile=src/ds_agents/api/static/studio/vendor/three@0.186.1/three.min.js")
+           "--outfile=<out>/three.min.js")
 
 
 def _recipe():
@@ -78,6 +78,12 @@ def test_the_readmes_sums_equal_the_files_and_it_lists_every_file_of_the_folder(
     assert sums["<three>/LICENSE"] == sums["LICENSE"]                            # copied as it is
 
 
+def test_the_folder_is_named_by_the_bundles_sha256():
+    """/static/ serves a versioned vendor file as immutable (server.py `_VENDOR`): new bytes must get a new URL, or a browser
+    that cached the old bundle keeps it (the owner's phone, 2026-11-20: "does not provide an export named 'Plane'")."""
+    assert FOLDER.name == f"three@0.186.1-{_sha(BUNDLE)[:8]}"
+
+
 def test_the_readme_records_the_versions_the_command_and_no_local_path():
     text = README.read_text(encoding="utf-8")
     assert "three 0.186.1" in text and "esbuild 0.28.2" in text
@@ -102,7 +108,8 @@ def test_section_30_4s_names_are_the_entrys_the_readmes_the_bundles_and_the_scen
     assert listed.splitlines() == NAMES
     assert sorted(_exports(BUNDLE.read_text(encoding="utf-8"))) == sorted(NAMES)
     scene = SCENE_THREE.read_text(encoding="utf-8")
-    assert _exports(scene) == NAMES and re.search(r'\}\s*from\s*"\.\./vendor/three@0\.186\.1/three\.min\.js";', scene)
+    imported = r'\}\s*from\s*"\.\./vendor/' + re.escape(FOLDER.name) + r'/three\.min\.js";'
+    assert _exports(scene) == NAMES and re.search(imported, scene)
 
 
 def test_the_bundle_evaluates_no_text_and_keeps_threes_mit_notice():

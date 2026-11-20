@@ -4,4 +4,4 @@
 export { WebGLRenderer, Scene, OrthographicCamera, Group, Mesh, InstancedMesh, InstancedBufferAttribute, BufferGeometry,
   BufferAttribute, BoxGeometry, CylinderGeometry, IcosahedronGeometry, TorusGeometry, PlaneGeometry, EdgesGeometry,
   LineSegments, LineBasicMaterial, MeshLambertMaterial, MeshBasicMaterial, HemisphereLight, DirectionalLight, Color,
-  Matrix4, Plane, Vector3, Vector2, LatheGeometry, SphereGeometry, CircleGeometry } from "../vendor/three@0.186.1/three.min.js";
+  Matrix4, Plane, Vector3, Vector2, LatheGeometry, SphereGeometry, CircleGeometry } from "../vendor/three@0.186.1-971c20cf/three.min.js";

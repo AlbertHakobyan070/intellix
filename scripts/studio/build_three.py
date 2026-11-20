@@ -8,7 +8,9 @@ Contract:
   folder's `../package.json` is three at exactly THREE.
 - It runs COMMAND (scripts/studio/three_entry.js, whose "three" is aliased to `<three>/build/three.module.js`) from the
   repository root; esbuild printing anything (a warning) fails it.
-- It writes, into `static/studio/vendor/three@THREE/` (or `--out`): `three.min.js`, three's `LICENSE` copied as it is, and
+- It writes, into `static/studio/vendor/three@THREE-<the first 8 hex of the bundle's sha256>/` (or `--out`; the folder's
+  name changes with its bytes because /static/ serves a versioned vendor file as `immutable`, server.py `_VENDOR`):
+  `three.min.js`, three's `LICENSE` copied as it is, and
   `README.md` with both versions, the measured sizes, the command, the inputs' and the files' sha256 (sha256sum's
   `<sha256>  <name>` lines) and the export list. Local paths appear only as the placeholders `<esbuild>` and `<three>`:
   /static/ is served without sign-in (server.py:329).
@@ -30,11 +32,11 @@ ROOT = Path(__file__).resolve().parents[2]
 ENTRY = Path("scripts/studio/three_entry.js")
 ESBUILD = "0.28.2"
 THREE = "0.186.1"
-OUT = Path(f"src/ds_agents/api/static/studio/vendor/three@{THREE}")
+VENDOR = Path("src/ds_agents/api/static/studio/vendor")
 FLAGS = ("--bundle", "--format=esm", "--minify", "--legal-comments=eof", "--log-level=warning")
 INPUTS = ("build/three.module.js", "build/three.core.js", "package.json", "LICENSE")       # under <three>, the npm package
 COMMAND = " ".join(("<esbuild>", ENTRY.as_posix(), *FLAGS, "--alias:three=<three>/build/three.module.js",
-                    f"--outfile={(OUT / 'three.min.js').as_posix()}"))
+                    "--outfile=<out>/three.min.js"))
 
 
 class BuildError(RuntimeError):
@@ -131,9 +133,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--esbuild", required=True, help=f"esbuild {ESBUILD}'s executable")
     parser.add_argument("--three", required=True, help=f"three {THREE}'s build folder (holding three.module.js)")
-    parser.add_argument("--out", help=f"the output folder (default: {OUT.as_posix()})")
+    parser.add_argument("--out", help=f"the output folder (default: {VENDOR.as_posix()}/three@{THREE}-<sha256[:8]>)")
     args = parser.parse_args(argv)
-    target = build(Path(args.esbuild), Path(args.three), Path(args.out) if args.out else ROOT / OUT)
+    if args.out:
+        target = build(Path(args.esbuild), Path(args.three), Path(args.out))
+    else:                                                    # content-addressed: a new bundle never reuses a cached URL
+        stage = ROOT / VENDOR / f"three@{THREE}.new"
+        target = build(Path(args.esbuild), Path(args.three), stage)
+        final = stage.with_name(f"three@{THREE}-{hashlib.sha256(target.read_bytes()).hexdigest()[:8]}")
+        if final.exists():
+            shutil.rmtree(final)
+        stage.rename(final)
+        target = final / target.name
     sys.stdout.write(f"{target.name} {target.stat().st_size} bytes\n")
     return 0
 

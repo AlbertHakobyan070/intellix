@@ -216,7 +216,10 @@ class Studio {
     this.flat = createFlat();
     css(this.flat.el, { transition: `opacity ${reduced ? 0 : FADE_MS}ms, visibility 0s` });
     this.layer = make("div", { ...ABS, width: "100%", height: "100%", "pointer-events": "none", ...MONO, "font-size": "12px" });
-    this.banner = make("p", { ...ABS, margin: "6px", ...CHIP, "border-color": "var(--status-serious)" });
+    // the degraded notice sits at the stage's foot, above what the page occludes (setOcclusion), never under the page's
+    // controls at the top (Home's zoom row and strips; the owner's phone, 2026-11-20)
+    this.banner = make("p", { position: "absolute", left: "0", right: "0", bottom: "0", margin: "6px", ...CHIP,
+      "border-color": "var(--status-serious)" });
     this.banner.dataset.degraded = "";
     this.banner.setAttribute("role", "status");
     show(this.banner, false);
@@ -1353,6 +1356,7 @@ class Studio {
       setOcclusion: live((px, rightPx = 0) => {
         self.inset = Math.max(0, Math.round(Number(rightPx) || 0));
         self.occl = Math.max(0, Math.round(Number(px) || 0));
+        css(self.banner, { bottom: `${self.occl}px`, right: `${self.inset}px` });
         self.setFit(frontFit(self.w, self.h, self.occl));
         self.view();
       }),
