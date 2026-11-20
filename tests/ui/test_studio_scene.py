@@ -242,6 +242,7 @@ def _layout(name: str):
 
 
 NODES, NODE, BUILDING = _layout("NODES"), _layout("NODE"), _layout("BUILDING")
+LEVEL_H = float(re.search(r"export const LEVEL_H = ([0-9.]+);", LAYOUT_JS).group(1))
 DESK = {d["agent"]: d["pos"] for d in _layout("DESKS")}
 SPOT = {s["id"]: s["pos"] for s in _layout("STATIONS")}
 SIDE = _layout("SIDE_SLOT")
@@ -253,21 +254,9 @@ T2 = [cp["snapshot"] for cp in json.loads((ROOT / "contracts" / "golden" / "stud
 L3 = [cp["snapshot"] for cp in json.loads((ROOT / "contracts" / "golden" / "studio_scenario_l3_gate_outbox.v1.json")
                                           .read_text(encoding="utf-8"))["checkpoints"]]
 
-# CONSOLE_DESIGN.md section 3.2's lab-night and lab-day tokens: S1's lab.css is not on this branch, so the screenshots
-# serve this test-owned sheet at /static/lab.css through page.route (the kit's dark and light --c1..--c7 sets)
-LAB = {
-    "lab-night": "--ground:#0E1311;--panel:#151C19;--panel-2:#1C2420;--sunk:#0A0E0D;--line:#2C3833;--line-soft:#212B27;"
-                 "--ink:#E4EBE6;--ink-dim:#A3B0A9;--ink-faint:#7F8C86;--accent:#6FD6A8;--on-fill:#0E1311;"
-                 "--status-good:#0CA30C;--status-warning:#FAB219;--status-serious:#EC835A;--status-critical:#F2665E;"
-                 "--c1:#5A86D8;--c2:#C08026;--c3:#1FA08A;--c4:#D5675C;--c5:#9580CC;--c6:#7A9A44;--c7:#CC7495;"
-                 "--poche:#26302C;--lamp:#FFD59A;--screen:#8FE3FF;--sky-top:#0A1220;--sky-bottom:#13202B;",
-    "lab-day": "--ground:#ECEFE9;--panel:#F7F9F5;--panel-2:#E3E8E1;--sunk:#D9E0D8;--line:#C3CCC3;--line-soft:#D6DDD5;"
-               "--ink:#17201C;--ink-dim:#4E5B55;--ink-faint:#5C6962;--accent:#0A6E52;--on-fill:#FFFFFF;"
-               "--status-good:#1D7A1D;--status-warning:#8A5A00;--status-serious:#B4532A;--status-critical:#B3302C;"
-               "--c1:#2B63A8;--c2:#C07A12;--c3:#008C7E;--c4:#B8473C;--c5:#7B5AA6;--c6:#5F7F24;--c7:#C4628A;"
-               "--poche:#C9D2C9;--lamp:#FFE7C2;--screen:#2E8FB0;--sky-top:#DCE9EE;--sky-bottom:#EEF3F1;",
-}
-LAB_CSS = "".join(f':root[data-theme="{theme}"]{{{tokens}}}\n' for theme, tokens in LAB.items())
+# CONSOLE_DESIGN.md section 3.2's lab-night and lab-day themes with the art brief's scene tokens (section 6.5): the
+# screenshots serve the console's own lab.css at /static/lab.css (page.route, so a page that does not link it gets it)
+LAB_CSS = (server.STATIC_DIR / "lab.css").read_text(encoding="utf-8")
 
 # frame time: each animation-frame callback of the scene that drew a frame, as [vsync stamp, its own work in ms]
 WORK = """\
@@ -329,19 +318,52 @@ def _presence(snap: dict, agent: str, at: str, state: str, since: str, **activit
 
 def _near(p: list[float], q: list[float], tol: float = 0.45) -> bool:
     """`p` (an instance's point) over `q` on the same level: within `tol` in plan, x and z."""
-    return math.hypot(p[0] - q[0], p[2] - q[2]) <= tol and p[1] // 3 == q[1] // 3
+    return math.hypot(p[0] - q[0], p[2] - q[2]) <= tol and _level(p[1]) == _level(q[1])
+
+
+def _level(y: float) -> int:
+    """The level a body, capsule or node at height `y` is on (a body's centre and a carried capsule are under 1 u up)."""
+    return math.floor(y / LEVEL_H + 1e-4)
 
 
 def _reach(shell: Shell, want: dict[int, list[float]], timeout: int = 9000) -> list[list[float]]:
     """Waits until each agent's body (by catalogue index) stands at its point; the bodies then."""
-    shell.page.wait_for_function("""(want) => { const b = window.__read(["bodies"]).fam.bodies;
+    shell.page.wait_for_function("""([want, lh]) => { const b = window.__read(["bodies"]).fam.bodies;
       return Object.entries(want).every(([a, p]) => Math.hypot(b[a][0] - p[0], b[a][2] - p[2]) <= 0.45
-        && Math.floor(b[a][1] / 3) === Math.floor(p[1] / 3)); }""", arg={str(k): v for k, v in want.items()}, timeout=timeout)
+        && Math.floor(b[a][1] / lh + 1e-4) === Math.floor(p[1] / lh + 1e-4)); }""",
+                                 arg=[{str(k): v for k, v in want.items()}, LEVEL_H], timeout=timeout)
     return shell.page.evaluate("() => window.__read(['bodies']).fam.bodies")
 
 
 def _play(shell: Shell, deltas: list[list], ms: int, names: list[str]) -> list[dict]:
     return shell.page.evaluate("([d, ms, names]) => window.__play(d, ms, names)", [deltas, ms, names])
+
+
+STEPPED = """async ([deltas, base, ms, step, names]) => {
+  const s = window.__studio;
+  const out = [];
+  let k = 0;
+  for (let t = 0; t <= ms; t += step) {
+    while (k < deltas.length && deltas[k][0] <= t) s.applyDelta(deltas[k++][1]);
+    const n = s.info().frames;
+    s.setTime(base + t);
+    await new Promise((r) => {
+      const w = () => (s.info().frames > n ? r() : requestAnimationFrame(w));
+      requestAnimationFrame(w);
+    });
+    out.push({ t, ...window.__read(names) });
+  }
+  s.setTime(null);
+  return out;
+}"""
+
+
+def _stepped(shell: Shell, epoch: str, deltas: list[list], ms: int, names: list[str], step: int = 20) -> list[dict]:
+    """`_play` on a pinned clock: the scene's time set (setTime, ms after the epoch: the first snapshot's `at`) to every
+    `step` ms from the first delta's instant for `ms`, each delta applied when its delay is reached, and the frame drawn at
+    each step read; then the live clock again. The samples are the same whatever the frame rate of a loaded machine."""
+    base = _ms(deltas[0][1]["at"]) - _ms(epoch)
+    return shell.page.evaluate(STEPPED, [deltas, base, ms, step, names])
 
 
 def _still(shell: Shell, ms: int = 500, timeout: int = 9000) -> None:
@@ -556,6 +578,8 @@ def test_one_webgl_context_through_the_stops_the_roster_a_theme_change_and_ten_c
       document.documentElement.setAttribute("data-theme", theme === "dark" ? "ledger" : "dark");
       await frame();
       const themed = s.info().frames;
+      if (theme === null) document.documentElement.removeAttribute("data-theme");  // back (the outdoor pools draw only
+      else document.documentElement.setAttribute("data-theme", theme);           // at night)
       const other = document.createElement("div");
       window.__stage.after(other);
       s.detach();
@@ -721,7 +745,7 @@ def test_a_level_change_is_a_floor_move_event_and_moves_the_level_counts(shell, 
     was = {row["level"]: row["present"] for row in before}
     assert (after["bench"], after["stacks"]) == (was["bench"] - 1, was["stacks"] + 1)
     # section 4.5: an analyst with an open noetrix tool walks and rides down to the vault on STACKS (it starts on BENCH)
-    assert shell.page.evaluate("() => window.__read(['bodies']).fam.bodies[4][1]") // 3 == 3
+    assert _level(shell.page.evaluate("() => window.__read(['bodies']).fam.bodies[4][1]")) == 3
     assert _near(_reach(shell, {4: SPOT["vault"]})[4], SPOT["vault"])
     _clean(shell)
 
@@ -1047,14 +1071,579 @@ def test_the_edge_lines_hold_every_shell_boxs_12_edges_and_the_datum_line(shell,
       delete three.LineSegments.prototype.onBeforeRender;
       return [...seen];
     }""")
-    # gl.js SHELL: 7 slabs, 2 walls, the parapet, 4 posts = 14 boxes; 12 edges a box, two ends each; the datum line is a 15th
-    assert counts == [15 * 12 * 2], counts
+    # gl.js SHELL (the art brief's section 4.6): 6 slabs (no roof), the back wall, the left wall's 3 boxes round the lobby
+    # door, the plinth, the chute and the lift's shaft = 13 boxes; 12 edges a box, two ends each; the datum line a 14th
+    assert counts == [14 * 12 * 2], counts
+    _clean(shell)
+
+
+# --- the art pass (the art brief of 2026-11-19, section 10.2's renderer) ---------------------------------------------------
+
+# every mesh the next stage frame draws, in draw order (three calls each drawn mesh's onBeforeRender), read only
+DRAWN = """async () => {
+  const three = await window.__three();
+  const drawn = [];
+  let renderer = null;
+  three.Mesh.prototype.onBeforeRender = function (r) { renderer = r; drawn.push(this); };
+  window.__studio.setOcclusion(0);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  delete three.Mesh.prototype.onBeforeRender;
+  return { drawn, renderer };
+}"""
+
+
+def test_the_x_ray_pass_shares_the_bodies_and_heads_buffers_and_draws_after_the_poche_and_floors(shell, console, views,
+                                                                                               local_init_data):
+    """Section 3.5: two InstancedMeshes over the bodies' and heads' own geometry, instanceMatrix and instanceColor, blended at
+    35 % with GreaterDepth (6) and no depth write, drawn after the poche and the floors (the slabs that hide an agent) and
+    before the cast: an agent a slab hides shows as a tinted silhouette; nothing else is tinted."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate(f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      const by = (n) => drawn.find((m) => m.name === n);
+      const at = (n) => drawn.findIndex((m) => m.name === n);
+      return {{ xrays: [...new Set(drawn.filter((m) => m.material.depthFunc === 6).map((m) => m.name))].sort(),
+        pairs: [["xray-bodies", "bodies"], ["xray-heads", "heads"]].map(([x, f]) => {{
+          const [a, b] = [by(x), by(f)];
+          return [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.instanceColor === b.instanceColor,
+            a.count, b.count, a.material.opacity, a.material.depthWrite, a.material.blending, a.renderOrder,
+            at(x) > Math.max(at("poche"), at("floors"), at("prop_monitors")), at(x) < at(f)];
+        }}) }};
+    }}""")
+    assert seen["xrays"] == ["xray-bodies", "xray-heads"], seen
+    # the analyst's bank is drawn before the x-ray too (the judge's C7: a head the bank hides shows as a silhouette)
+    assert seen["pairs"] == [[True, True, True, 7, 7, 0.35, False, 5, -2, True, True]] * 2, seen
+    _clean(shell)
+
+
+def test_nothing_the_floor_and_agent_stops_cut_lies_on_their_clipping_plane(shell, console, views, local_init_data):
+    """The judge's round 1 (C20): a dotted line crossed the BENCH room at the cut, where the slab above's underside edges lay
+    on the plane y = (l + 1) LEVEL_H - 0.3 and were half clipped. No vertex of the static lab (meshes and edge lines) lies
+    within 4 mm of any level's cut."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    cuts = [(level + 1) * LEVEL_H - 0.3 for level in range(len(LEVELS) - 1)]
+    near = shell.page.evaluate(f"""async (cuts) => {{
+      const {{ drawn }} = await ({DRAWN})();
+      const out = [];
+      drawn[0].parent.traverse((o) => {{
+        if (!(o.isMesh || o.isLineSegments) || o.isInstancedMesh) return;
+        const p = o.geometry.attributes.position;
+        for (let i = 0; i < p.count; i += 1) {{
+          if (cuts.some((c) => Math.abs(p.getY(i) - c) < 0.004)) out.push([o.name, +p.getY(i).toFixed(3)]);
+        }}
+      }});
+      return out;
+    }}""", cuts)
+    assert near == [], near[:20]
+    _clean(shell)
+
+
+# each agent's figure under its anchor (the foot + 2.05 u: layout.rs), from the engine's frame in stage px: 0.6 u wide, from
+# 0.7 u to 1.9 u under the anchor (inside scene.js's own 0.76 u by 0.55 u to 2.05 u, so a label beside it is not counted)
+FIGURES = """async () => {
+  const abi = await import("/static/studio/engine/abi.js");
+  const x = window.__wasm.exports;
+  const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
+  const c = f.subarray(abi.OUT.camera, abi.OUT.camera + 32);
+  const s = window.__stage.getBoundingClientRect();
+  const [sx, sy] = [c[16] * s.width / 2, c[21] * c[5] * s.height / 2];
+  return abi.AGENT.map((agent, i) => {
+    const o = abi.OUT.anchors + 3 * (abi.ANCHOR.agents + i);
+    const shown = window.__stage.querySelector(`button[data-agent='${agent}']`).checkVisibility();
+    return { agent, on: f[o + 2] > 0 && shown, l: f[o] - 0.3 * sx, r: f[o] + 0.3 * sx, t: f[o + 1] + 0.7 * sy,
+             b: f[o + 1] + 1.9 * sy };
+  });
+}"""
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800), (648, 840)])
+def test_no_level_mark_station_chip_or_run_string_covers_an_agents_figure(shell, console, views, local_init_data, size):
+    """The judge's round 1 (C2, C19): the 'Noetrix' chip covered the data engineer at 1280 x 800, and the BENCH and LOBBY marks
+    the data engineer and the intake at 390 x 844. Each shown agent's figure is an obstacle the level marks, station chips and
+    run strings are placed around (a stage under 980 px wide shows its marks without the level's name)."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
+    if size[0] >= 980:
+        _wide(shell)
+    else:
+        shell.page.evaluate(PIN)
+    shell.page.wait_for_timeout(1800)                                    # the checkpoint's delivery is over
+    _settle(shell)
+    figures = [f for f in shell.page.evaluate(FIGURES) if f["on"]]
+    assert len(figures) == 7, figures
+    boxes = [b for b in shell.page.evaluate(LABELS)["boxes"] if b["kind"] in ("level", "station", "run")]
+    covered = [(b["kind"], b["id"], f["agent"]) for b in boxes for f in figures
+               if min(b["r"], f["r"]) - max(b["l"], f["l"]) > 1 and min(b["b"], f["b"]) - max(b["t"], f["t"]) > 1]
+    assert covered == [], covered
+    _clean(shell)
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800)])
+def test_the_floor_and_agent_stops_name_only_their_own_levels_agents_and_show_its_station_chips(shell, console, views,
+                                                                                               local_init_data, size):
+    """The judge's round 1 (C19, C20): the phone's BENCH floor stop showed 11 labels from four levels. At a floor stop only the
+    focused level's agents carry their name and word (round 3, fix 4: the others no tag), and only its stations' chips
+    and its agents' callouts show; at an agent stop only that agent is named."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
+    if size[0] >= 980:
+        _wide(shell)
+    else:
+        shell.page.evaluate(PIN)
+    shell.page.wait_for_timeout(1800)
+    seen = """() => ({
+      names: [...window.__stage.querySelectorAll("button[data-agent]")].filter((b) => b.querySelector("[data-name]")
+        .checkVisibility()).map((b) => b.dataset.agent),
+      chips: [...window.__stage.querySelectorAll("button[data-station]")].filter((b) => b.firstChild
+        .checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.station),
+      callouts: [...window.__stage.querySelectorAll("[data-callout]")].filter((c) => c.checkVisibility()).length })"""
+    bodies = shell.page.evaluate("() => window.__read(['bodies']).fam.bodies")
+    on_bench = {agent for agent, body in zip(AGENTS, bodies, strict=True) if round(body[1] / LEVEL_H) == 3}
+    assert on_bench, bodies
+    _stop(shell, "floor", "bench")
+    floor = shell.page.evaluate(seen)
+    assert floor["names"] and set(floor["names"]) <= on_bench, (floor, on_bench)
+    assert set(floor["chips"]) <= {"kernels"}, floor                       # BENCH's one station
+    _stop(shell, "agent", "analyst")
+    assert shell.page.evaluate(seen)["names"] == ["analyst"]
+    _stop(shell, "building", None)
+    assert shell.page.evaluate(seen)["names"] == []                       # the building stop names no one (section 7)
+    _clean(shell)
+
+
+def test_an_eta_whose_ends_round_alike_reads_as_one_number(shell, console, views, local_init_data):
+    """The judge's round 1 (C23): the run string read 'A · 4/4 · ~1–1 min'. When p50 and p80 round to the same minute the
+    band is '~1 min', on the run string and on the clock's dial."""
+    snap = copy.deepcopy(BUSIEST[2])
+    snap["runs"] = [{**snap["runs"][0], "eta_p50_s": 40.0, "eta_p80_s": 70.0}]
+    for station in snap["stations"]:
+        if station["station"] == "clock":
+            station.update(detail={"p50_s": 50.0, "p80_s": 80.0, "owner_wait": False})
+    _scene(shell, console, views, local_init_data, [snap])
+    _wide(shell)
+    seen = shell.page.evaluate("""() => [window.__stage.querySelector("[data-run='0']").textContent,
+      window.__stage.querySelector("button[data-station='clock'] [data-label]").textContent]""")
+    assert seen[0].endswith(" · ~1 min") and seen[1] == "~1 min", seen
+    _clean(shell)
+
+
+# each shown callout: its box and its leader's two ends (from the leader's translate, rotate and width), in stage px; the
+# shown agents' pips
+CALLOUTS = r"""() => {
+  const s = window.__stage.getBoundingClientRect();
+  const box = (e) => { const r = e.getBoundingClientRect(); return [r.left - s.left, r.top - s.top, r.right - s.left,
+    r.bottom - s.top]; };
+  const pips = [...window.__stage.querySelectorAll("button[data-agent] [data-dot]")].filter((d) => d.checkVisibility())
+    .map((d) => { const [l, t, r, b] = box(d); return [(l + r) / 2, (t + b) / 2]; });
+  const out = [...window.__stage.querySelectorAll("[data-callout]")].map((c, k) => [c,
+    window.__stage.querySelector(`[data-leader='${k}']`)]).filter(([c]) => c.checkVisibility()).map(([c, leader]) => {
+    const m = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) rotate\(([-\d.e]+)rad\)/.exec(leader.style.transform);
+    const [x0, y0, a, w] = [+m[1], +m[2], +m[3], parseFloat(leader.style.width)];
+    return { box: box(c), from: [x0, y0], to: [x0 + w * Math.cos(a), y0 + w * Math.sin(a)], shown: leader.checkVisibility() };
+  });
+  return { pips, out };
+}"""
+
+
+def test_a_callout_sits_over_its_agents_pip_and_its_leader_is_the_tail(shell, console, views, local_init_data):
+    """The judge's round 2 (fix 6): the 'Fit' bubbles floated 20 to 40 px beside the agents with no tail. A callout goes
+    over its agent's pip, its leader (the tail) from the pip's centre to the callout's nearer edge; one moved for room keeps
+    the leader back to the pip. The whole cast working at 1280 x 800: six callouts, at least four right over their pip."""
+    _scene(shell, console, views, local_init_data, [_working()])
+    _wide(shell)
+    shell.page.wait_for_timeout(1500)
+    _settle(shell)
+    seen = shell.page.evaluate(CALLOUTS)
+    assert len(seen["out"]) == 6, seen
+    over = 0
+    for c in seen["out"]:
+        (left, t, r, b), (x0, y0), (x1, y1) = c["box"], c["from"], c["to"]
+        assert c["shown"] and min(math.hypot(x0 - px, y0 - py) for px, py in seen["pips"]) <= 1.5, c   # from a pip
+        assert left - 0.5 <= x1 <= r + 0.5 and min(abs(y1 - t), abs(y1 - b)) <= 1.5, c                    # to its edge
+        over += left <= x0 <= r and b < y0 and abs(x1 - x0) < 0.5
+    assert over >= 4, seen
+    _clean(shell)
+
+
+def test_a_waiting_owner_agents_tag_shows_a_bang_beside_its_bell(shell, console, views, local_init_data):
+    """The judge's round 2 (C6): a waiting agent showed the bell alone. Its tag's state badge is the bell and a "!"."""
+    waiting = [a["agent"] for a in T2[0]["agents"] if a["state"] == "waiting_owner"]
+    assert waiting
+    _scene(shell, console, views, local_init_data, [T2[0]], size=(390, 844))
+    shell.page.evaluate(PIN)
+    _settle(shell)
+    seen = shell.page.evaluate("""(ids) => ids.map((id) => {
+      const b = window.__stage.querySelector(`button[data-agent='${id}'] [data-badge]`);
+      return [b.dataset.badge, b.textContent, b.checkVisibility()]; })""", waiting)
+    assert seen == [["bell", "!", True]] * len(waiting), seen
+    # section 7: the callout's "!" pulses three times at 1 Hz from the agent's since (a new since restarts it), and not at
+    # all under reduced motion
+    pulse = """async (reduced) => {
+      if (reduced) {
+        window.__studio.dispose();
+        const s = await window.__make(window.__stage, { reducedMotion: true });
+        await new Promise((r) => { const w = () => (s.info().firstFrameMs !== null ? r() : requestAnimationFrame(w)); w(); });
+      }
+      const snap = structuredClone(window.__snaps[0]);
+      snap.at = new Date(Date.parse(snap.at) + 1000).toISOString().replace(".000Z", "Z");
+      for (const p of snap.agents) if (p.state === "waiting_owner") p.since = snap.at;
+      window.__studio.setSnapshot(snap);
+      return [...window.__stage.querySelectorAll("[data-callout]")].map((c) => c.firstChild)
+        .filter((bang) => bang.dataset.ring && bang.style.display !== "none")
+        .map((bang) => [...new Set(bang.getAnimations().map((a) => `${a.effect.getTiming().iterations}`
+          + ` x ${a.effect.getTiming().duration} ms`))]);
+    }"""
+    assert shell.page.evaluate(pulse, False) == [["3 x 1000 ms"]] * len(waiting)
+    assert shell.page.evaluate(pulse, True) == [[]] * len(waiting)
+    _clean(shell)
+
+
+# each station chip's top, its row's top (centred on its anchor) and its level's ceiling over the anchor, in stage px (the
+# engine's camera and anchors through the zoom V)
+CEILINGS = """async () => {
+  const abi = await import("/static/studio/engine/abi.js");
+  const { STATIONS, LEVEL_H } = await import("/static/studio/engine/layout.js");
+  const x = window.__wasm.exports;
+  const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
+  const c = f.subarray(abi.OUT.camera, abi.OUT.camera + 32);
+  const s = window.__stage.getBoundingClientRect();
+  const z = window.__studio.zoom();
+  const sy = z.scale * c[21] * c[5] * s.height / 2;
+  return STATIONS.map((st, i) => {
+    const y = z.scale * f[abi.OUT.anchors + 3 * (abi.ANCHOR.stations + i) + 1] + z.y;
+    const chip = window.__stage.querySelector(`button[data-station='${st.id}']`).firstChild;
+    const r = chip.getBoundingClientRect();
+    return { id: st.id, shown: chip.checkVisibility({ visibilityProperty: true }), top: r.top - s.top, y,
+      row: y - r.height / 2, ceiling: y - ((st.level + 1) * LEVEL_H - st.anchor[1]) * sy };
+  });
+}"""
+# the zoom (1.5x) and pan that put the counter's ('You') anchor 4 px over the stage's bottom: its own row is cut
+EDGE = """async () => {
+  const abi = await import("/static/studio/engine/abi.js");
+  const x = window.__wasm.exports;
+  const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
+  const o = abi.OUT.anchors + 3 * (abi.ANCHOR.stations + abi.STATION.indexOf("owner"));
+  const [w, h] = [window.__stage.clientWidth, window.__stage.clientHeight];
+  window.__studio.setZoom(1.5, 0, 0);
+  window.__studio.panBy(w / 2 - 1.5 * f[o], h - 4 - 1.5 * f[o + 1]);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  return h;
+}"""
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800)])
+def test_a_station_chip_never_climbs_over_its_levels_ceiling(shell, console, views, local_init_data, size):
+    """The judge's round 2 (C6): at 390 x 844 the 'You' chip climbed one level, onto DRAFTING's rug over the counter. A
+    station chip moved up for room stays under its level's ceiling over its anchor: its top is on its own row or below the
+    ceiling (the ledger's anchor is above the building: no ceiling), or it hides (keeping its button). Checked as placed,
+    and with the zoom putting the counter's anchor 4 px over the stage's bottom, where its own row has no room."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
+    if size[0] >= 980:
+        _wide(shell)
+    else:
+        shell.page.evaluate(PIN)
+    shell.page.wait_for_timeout(1800)
+    _settle(shell)
+    chips = [c for c in shell.page.evaluate(CEILINGS) if c["shown"] and c["id"] != "ledger"]
+    assert chips, chips
+    assert [c for c in chips if c["top"] < min(c["row"], c["ceiling"]) - 1] == [], chips
+    height = shell.page.evaluate(EDGE)
+    (owner,) = [c for c in shell.page.evaluate(CEILINGS) if c["id"] == "owner"]
+    assert height - 8 < owner["y"] < height - 1, (height, owner)                  # the anchor in view, its row cut
+    assert not owner["shown"] or owner["top"] >= min(owner["row"], owner["ceiling"]) - 1, owner
+    _clean(shell)
+
+
+def test_a_phone_names_the_focused_levels_mark_at_the_floor_and_agent_stops(shell, console, views, local_init_data):
+    """The judge's round 2 (C18): on a phone no level's name showed anywhere. Under 980 px the marks drop the name but the
+    focused level's at the floor and agent stops (the agent stop's camera leaves the marks off the stage: none shows there);
+    the building stop names none."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(390, 844))
+    shell.page.evaluate(PIN)
+    _settle(shell)
+    named = ("() => [...window.__stage.querySelectorAll('button[data-level]')].filter((b) => b.checkVisibility()"
+             " && b.firstChild.children[2].checkVisibility()).map((b) => b.dataset.level)")
+    assert shell.page.evaluate(named) == []
+    body = shell.page.evaluate("() => window.__read(['bodies']).fam.bodies")[AGENTS.index("analyst")]
+    _stop(shell, "floor", "bench")
+    assert shell.page.evaluate(named) == ["bench"]
+    _stop(shell, "agent", "analyst")
+    assert set(shell.page.evaluate(named)) <= {LEVELS[round(body[1] / LEVEL_H)]}
+    _stop(shell, "building", None)
+    assert shell.page.evaluate(named) == []
+    _clean(shell)
+
+
+def test_the_cast_is_outlined_a_rooms_pools_keep_its_hues_and_a_floor_stop_drops_its_levels_glass(shell, console, views,
+                                                                                                   local_init_data):
+    """The judge's round 2: (fix 1) the coats and heads carry an outline, two meshes over their own geometry and matrices
+    drawing back faces with the cast; (fix 3, C12) an interior pool brightens what it falls on, dst (1 + src) with src
+    premultiplied, so a rug keeps its hue instead of washing out; (fix 4) the floor and agent stops draw no front glass or
+    mullion at or above the focused level's floor: the room is not caged. The building stop draws them all."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    probe = f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      const by = (n) => drawn.find((m) => m.name === n);
+      const front = (n) => {{  // the highest drawn vertex on the front face (z at or past the glass)
+        const g = by(n).geometry;
+        const p = g.attributes.position;
+        let hi = -Infinity;
+        for (let i = 0; i < Math.min(g.index.count, g.drawRange.count); i += 1) {{
+          const v = g.index.getX(i);
+          if (p.getZ(v) >= {BUILDING["depth"]} - 1e-3) hi = Math.max(hi, p.getY(v));
+        }}
+        return hi;
+      }};
+      return {{ hulls: ["bodies", "heads"].map((f) => {{
+          const [a, b] = [by("hull-" + f), by(f)];
+          return [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.material.side, a.count, a.renderOrder];
+        }}),
+        pools: ["blendSrc", "blendDst", "premultipliedAlpha"].map((k) => by("pools").material[k]),
+        front: [front("cage"), front("glass")] }};
+    }}"""
+    building = shell.page.evaluate(probe)
+    assert building["hulls"] == [[True, True, 1, 7, 0]] * 2, building
+    assert building["pools"] == [208, 201, True], building                    # DstColorFactor, OneFactor
+    assert min(building["front"]) > BUILDING["parapet_y"] - 0.01, building     # the deck's balustrade drawn
+    _stop(shell, "floor", "bench")
+    floor = shell.page.evaluate(probe)
+    assert max(floor["front"]) < 3 * LEVEL_H - 0.2, floor                      # nothing from BENCH's floor up
+    _clean(shell)
+
+
+def test_station_chips_are_icons_at_the_building_stop_and_a_floor_stop_tags_only_its_levels_agents(shell, console, views,
+                                                                                                    local_init_data):
+    """The judge's round 3: (fix 5) eight worded station chips crowded the wide building stop: there a station chip is its
+    icon at every width, its words show at the floor stop. (fix 4) A lower level's pip floated on the focused floor plate:
+    at the floor and agent stops only the focused level's agents carry a tag, as only its callouts show."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    _wide(shell)
+    shell.page.wait_for_timeout(1800)
+    seen = """() => ({
+      words: [...window.__stage.querySelectorAll("button[data-station]")].filter((b) => b.querySelector("[data-label]")
+        .checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.station),
+      tags: [...window.__stage.querySelectorAll("button[data-agent]")].filter((b) => b.querySelector("[data-dot]")
+        .checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.agent) })"""
+    bodies = shell.page.evaluate("() => window.__read(['bodies']).fam.bodies")
+    on_bench = {agent for agent, body in zip(AGENTS, bodies, strict=True) if round(body[1] / LEVEL_H) == 3}
+    building = shell.page.evaluate(seen)
+    assert building["words"] == [] and set(building["tags"]) - on_bench, building
+    _stop(shell, "floor", "bench")
+    floor = shell.page.evaluate(seen)
+    assert floor["tags"] and set(floor["tags"]) <= on_bench, (floor, on_bench)
+    assert floor["words"] == ["kernels"], floor                              # BENCH's one station, in words
+    _stop(shell, "agent", "analyst")
+    agent = shell.page.evaluate(seen)
+    assert "analyst" in agent["tags"] and set(agent["tags"]) <= on_bench, (agent, on_bench)
+    _clean(shell)
+
+
+# at a stop: each agent's and station's world height, engine anchor (unzoomed stage px, on) and whether it is in the stage;
+# an agent's button: accessible name, displayed, box and whether its pip shows
+CUT_TARGETS = """async () => {
+  const abi = await import("/static/studio/engine/abi.js");
+  const { STATIONS } = await import("/static/studio/engine/layout.js");
+  const x = window.__wasm.exports;
+  const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
+  const s = window.__stage.getBoundingClientRect();
+  const at = (i) => {
+    const o = abi.OUT.anchors + 3 * i;
+    return [f[o], f[o + 1], f[o + 2] > 0 && f[o] >= 0 && f[o] <= s.width && f[o + 1] >= 0 && f[o + 1] <= s.height];
+  };
+  const bodies = window.__read(["bodies"]).fam.bodies;
+  return { stage: [s.left, s.top],
+    agents: abi.AGENT.map((id, i) => {
+      const b = window.__stage.querySelector(`button[data-agent='${id}']`);
+      const r = b.getBoundingClientRect();
+      return { id, y: bodies[i][1], at: at(abi.ANCHOR.agents + i), label: b.getAttribute("aria-label"),
+               shown: b.checkVisibility(), w: r.width, h: r.height,
+               pip: b.querySelector("[data-dot]").checkVisibility({ visibilityProperty: true }) };
+    }),
+    stations: abi.STATION.map((id, i) => ({ id, y: STATIONS[i].anchor[1], at: at(abi.ANCHOR.stations + i) })) };
+}"""
+
+
+def test_a_floor_stop_keeps_other_levels_agents_as_untagged_targets_and_a_tap_never_picks_what_it_cut(
+        shell, console, views, local_init_data):
+    """The review of round 3: (F3) at BENCH's floor stop the lower levels' agents, drawn under the cut, lost their whole
+    button with their pip: each keeps its button (its accessible name, the tab order, a 44 px box) with no visible part.
+    (F2) A tap at the anchor of an agent or a station the cut removed picked it: an anchor above the cut is off for the
+    hit test as for the labels."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    _wide(shell)
+    shell.page.wait_for_timeout(1800)                                    # the checkpoint's delivery is over
+    _stop(shell, "floor", "bench")
+    seen = shell.page.evaluate(CUT_TARGETS)
+    cut = 4 * LEVEL_H - 0.3                                              # BENCH is level 3
+    level = {a["id"]: round(a["y"] / LEVEL_H) for a in seen["agents"]}
+    lower = [a for a in seen["agents"] if level[a["id"]] < 3 and a["at"][2]]
+    bench = [a for a in seen["agents"] if level[a["id"]] == 3 and a["at"][2]]
+    assert lower and bench, seen
+    names = dict(zip(AGENTS, NAMES, strict=True))
+    untargeted = [a for a in lower if not (a["shown"] and a["label"].startswith(names[a["id"]] + ", ") and a["w"] >= 44
+                                           and a["h"] >= 44 and not a["pip"])]
+    untagged = [a for a in bench if not a["pip"]]
+    gone = [("agent", a) for a in seen["agents"] if level[a["id"]] > 3 and a["at"][2]]
+    gone += [("station", s) for s in seen["stations"] if s["y"] > cut and s["at"][2]]
+    assert {a["id"] for kind, a in gone if kind == "agent"} >= {"reporter", "critic"}, gone
+    picked = []
+    for kind, item in gone:
+        shell.page.evaluate("() => { window.__picks.length = 0; }")
+        shell.page.mouse.click(seen["stage"][0] + item["at"][0], seen["stage"][1] + item["at"][1])
+        picked += [p for p in shell.page.evaluate("() => window.__picks") if p == {"kind": kind, "id": item["id"]}]
+    assert (untargeted, untagged, picked) == ([], [], []), (untargeted, untagged, picked)
+    _stop(shell, "building", None)                                       # back at the building stop every pip shows again
+    assert [a["id"] for a in shell.page.evaluate(CUT_TARGETS)["agents"] if a["at"][2] and not a["pip"]] == []
+    _clean(shell)
+
+
+def test_head_worn_props_are_dark_on_the_light_head_and_the_night_facade_spills_light_onto_the_plaza(shell, console, views,
+                                                                                                     local_init_data):
+    """The judge's round 3: (fix 3) the intake's headset and the researcher's glasses were cream on a cream head: a head-worn
+    prop takes --eye, the outline's dark, in both lab themes. (fix 7) No light left the glass at night: lab-night lays one
+    long --lamp spill on the plaza in front of the facade, besides the bollards' and the door's; lab-day none."""
+    shell.page.route("**/static/lab.css", lambda route: route.fulfill(status=200, content_type="text/css; charset=utf-8",
+                                                                     body=LAB_CSS))
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    shell.page.evaluate("() => new Promise((r) => { const l = document.createElement('link'); l.rel = 'stylesheet';"
+                        " l.href = '/static/lab.css'; l.addEventListener('load', r); document.head.append(l); })")
+    probe = f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      const by = (n) => drawn.find((m) => m.name === n);
+      const eye = by("hull-bodies").material.color;
+      const off = (m, i) => Math.max(...[[m.instanceColor.getX(i), eye.r], [m.instanceColor.getY(i), eye.g],
+        [m.instanceColor.getZ(i), eye.b]].map(([a, b]) => Math.abs(a - b)));
+      const s = by("spills");
+      return {{ worn: ["prop_headset", "prop_glasses"].map((n) => {{
+          const m = by(n);
+          return m ? Array.from({{ length: m.count }}, (_, i) => off(m, i)) : [];
+        }}),
+        spills: s ? Array.from({{ length: s.count }}, (_, i) => {{
+          const e = s.instanceMatrix.array.subarray(16 * i, 16 * i + 16);
+          return [e[14], Math.hypot(e[0], e[1], e[2])];
+        }}) : [] }};
+    }}"""
+    seen = {}
+    for theme in ("lab-day", "lab-night"):
+        before = _frames(shell)
+        shell.page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{theme}')")
+        shell.page.wait_for_function(f"() => window.__studio.info().frames > {before}")
+        seen[theme] = shell.page.evaluate(probe)
+        assert all(seen[theme]["worn"]) and max(max(w) for w in seen[theme]["worn"]) < 1e-6, (theme, seen[theme])
+    assert seen["lab-day"]["spills"] == [], seen
+    facade = [s for s in seen["lab-night"]["spills"] if s[0] > BUILDING["depth"] + 0.6 and s[1] >= BUILDING["floor_x"] / 2]
+    assert len(facade) == 1, seen
+    _clean(shell)
+
+
+def test_a_floor_stop_cuts_above_its_level_the_agent_stop_above_the_agent_and_the_building_stop_nothing(
+        shell, console, views, local_init_data):
+    """Sections 2.2 and 2.3: one global clipping plane y < (l + 1) LEVEL_H - 0.3 at the floor stop of level l, at the
+    agent's foot + LEVEL_H - 0.3 at its stop, none at the building stop; the level chips above the cut are hidden."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(390, 844))
+    shell.page.evaluate(PIN)
+    _settle(shell)
+    planes = f"""async () => {{ const {{ renderer }} = await ({DRAWN})();
+      return {{ planes: renderer.clippingPlanes.map((p) => [p.normal.x, p.normal.y, p.normal.z, p.constant]),
+        marks: [...window.__stage.querySelectorAll("button[data-level]")].filter((b) => b.checkVisibility())
+          .map((b) => b.dataset.level) }}; }}"""
+    seen = {"building": shell.page.evaluate(planes)}
+    for kind, ident in (("floor", "bench"), ("agent", "analyst"), ("building", None)):
+        _stop(shell, kind, ident)
+        seen[kind if kind != "building" else "back"] = shell.page.evaluate(planes)
+    cut = 4 * LEVEL_H - 0.3                                            # BENCH is level 3; the analyst works on BENCH
+    assert seen["building"]["planes"] == [] and seen["back"]["planes"] == [], seen
+    for stop in ("floor", "agent"):
+        (plane,) = seen[stop]["planes"]
+        assert plane[:3] == [0, -1, 0] and plane[3] == pytest.approx(cut, abs=1e-3), (stop, plane)
+    assert "bench" in seen["floor"]["marks"] and not {"press", "review"} & set(seen["floor"]["marks"]), seen["floor"]
+    assert sorted(seen["back"]["marks"]) == sorted(LEVELS)
+    _clean(shell)
+
+
+def test_each_tier_draws_what_section_8_gives_it_within_60_calls_40k_triangles_and_no_texture_below_high(
+        shell, console, views, local_init_data):
+    """Section 8 at the busiest checkpoint: low no additive pools, no glass panes, the site cut to its ground and paths (fewer
+    calls than medium); every tier the x-ray pass, no tone mapping and sRGB output, at most 60 calls and 40k triangles. No
+    tier has a shadow map nor any texture (the review of round 3, F1: high's 1024 map cast nothing, and one that casts the
+    furniture casts the levels the floor and agent stops cut through the floors under them): the blobs and the contact
+    shadow are every tier's shadows."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate(f"""async () => {{
+      const out = {{}};
+      for (const quality of ["high", "medium", "low"]) {{
+        window.__studio.dispose();
+        const s = await window.__make(window.__stage, {{ quality }});
+        await new Promise((r) => {{ const w = () => (s.info().firstFrameMs !== null ? r() : requestAnimationFrame(w)); w(); }});
+        const {{ drawn, renderer }} = await ({DRAWN})();
+        const site = drawn.find((m) => m.name === "site").geometry;
+        out[quality] = {{ info: s.info(), names: [...new Set(drawn.map((m) => m.name))],
+          site: [Math.min(site.drawRange.count, site.index.count), site.index.count], shadow: renderer.shadowMap.enabled,
+          textures: renderer.info.memory.textures,
+          tone: renderer.toneMapping, space: renderer.outputColorSpace }};
+      }}
+      return out;
+    }}""")
+    for quality, row in seen.items():
+        print(f"{quality}: {row['info']['drawCalls']} draw calls, {row['info']['triangles']} triangles, textures"
+              f" {row['textures']}, site {row['site'][0]}/{row['site'][1]} indices")
+        assert 0 < row["info"]["drawCalls"] <= 60 and 0 < row["info"]["triangles"] <= 40_000, (quality, row["info"])
+        assert {"xray-bodies", "xray-heads", "poche", "floors", "furniture", "site", "strips"} <= set(row["names"]), quality
+        assert (row["tone"], row["space"]) == (0, "srgb")
+    high, medium, low = seen["high"], seen["medium"], seen["low"]
+    assert [(row["shadow"], row["textures"]) for row in seen.values()] == [(False, 0)] * 3, seen
+    assert {"pools", "glass"} <= set(high["names"]) and {"pools", "glass"} <= set(medium["names"])
+    assert not {"pools", "glass"} & set(low["names"]) and low["site"][0] < low["site"][1] == medium["site"][0]
+    # high draws what medium draws (its pixel ratio and MSAA aside)
+    assert (high["info"]["drawCalls"], high["info"]["triangles"]) == (medium["info"]["drawCalls"], medium["info"]["triangles"])
+    assert low["info"]["drawCalls"] < medium["info"]["drawCalls"]
+    _clean(shell)
+
+
+@pytest.mark.parametrize("size", [(390, 328), (1280, 368)])
+def test_a_stage_under_400_px_tall_shows_only_the_level_marks_and_the_agents_pips(shell, console, views, local_init_data,
+                                                                                    size):
+    """E2E-6: the Run page's mini studio (200 px tall on a phone, 280 px wide) drew agent dots over the level and station
+    labels. Under 400 px of stage height only the level marks (▽ and the badge) and the agents' 10 px pips show; the station
+    chips, run strings, callouts and the datum go; a station keeps its button and accessible name."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
+    seen = shell.page.evaluate(LABELS)
+    assert seen["stage"][1] < 400, seen["stage"]
+    assert {b["kind"] for b in seen["boxes"]} == {"level", "agent"}, seen["boxes"]
+    assert _overlaps(seen["boxes"]) == []
+    agents = [b for b in seen["boxes"] if b["kind"] == "agent"]
+    assert agents and all(b["r"] - b["l"] <= 10.5 for b in agents), agents       # the pip alone
+    assert all(b["r"] - b["l"] <= 48 for b in seen["boxes"] if b["kind"] == "level"), seen["boxes"]
+    chips = shell.page.evaluate("() => [...window.__stage.querySelectorAll('button[data-station]')]"
+                                ".map((b) => b.getAttribute('aria-label'))")
+    assert len(chips) == 9 and all(chips)
+    assert shell.page.evaluate("() => window.__stage.querySelector('[data-datum]').checkVisibility()") is False
+    _clean(shell)
+
+
+@pytest.mark.parametrize("size", [(390, 664), (1280, 800)])
+def test_in_the_2d_tier_every_label_is_inside_the_stage_and_none_covers_another(shell, console, views, local_init_data, size):
+    """E2E-7: in the 2D tier (names shown at every stop) an agent's name label ran past the stage's right edge."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size, refuse_webgl=True, wait=READY_2D)
+    shell.page.wait_for_function("() => window.__studio.info().frames > 0")
+    if size[0] >= 980:
+        _wide(shell)
+    else:
+        shell.page.evaluate(PIN)
+        _settle(shell)
+    shell.page.evaluate("() => document.fonts.ready")
+    _settle(shell)
+    seen = shell.page.evaluate(LABELS)
+    width, height = seen["stage"]
+    assert _overlaps(seen["boxes"]) == []
+    for b in seen["boxes"]:
+        assert b["l"] >= -0.5 and b["t"] >= -0.5 and b["r"] <= width + 0.5 and b["b"] <= height + 0.5, b
+    assert len([b for b in seen["boxes"] if b["kind"] == "agent"]) == 7
     _clean(shell)
 
 
 def test_each_state_with_an_icon_shows_its_badge_at_the_building_stop(shell, console, views, local_init_data):
     """CONSOLE_DESIGN.md sections 3.4 and 4.5: the state shows as pose, badge icon and label, so a status colour is never
-    alone; a flag's icon stands in when the state has none, and a thinking agent shows a "…"."""
+    alone; a flag's icon stands in when the state has none, a thinking agent shows a "…" and
+    a waiting_owner one a "!" beside its bell (the judge's round 2, C6)."""
     snap = copy.deepcopy(BUSIEST[2])
     at = snap["at"]
     retry = [{"kind": "retrying", "label": "retry 2", "run_id": None, "step_id": None, "since": at}]
@@ -1067,9 +1656,20 @@ def test_each_state_with_an_icon_shows_its_badge_at_the_building_stop(shell, con
     _scene(shell, console, views, local_init_data, [snap, _quiet_lab(), *alert])
     badges = """() => [...window.__stage.querySelectorAll("button[data-agent] [data-badge]")].map((b) =>
       b.checkVisibility() ? [b.dataset.badge, Boolean(b.querySelector("svg")), b.textContent] : null)"""
-    assert shell.page.evaluate(badges) == [["bell", True, ""], ["circle-x", True, ""], ["pause", True, ""],
+    assert shell.page.evaluate(badges) == [["bell", True, "!"], ["circle-x", True, ""], ["pause", True, ""],
                                            ["brain", True, "…"], ["hourglass", True, ""], ["circle-check", True, ""],
                                            ["rotate-ccw", True, ""]]
+    # the judge's round 1 (C7): a blocked agent's icon is edged in --status-critical, a waiting one's in --status-warning
+    edges = shell.page.evaluate("""() => {
+      const probe = document.createElement("i");
+      document.body.append(probe);
+      const token = (t) => { probe.style.color = `var(${t})`; return getComputedStyle(probe).color; };
+      const edge = (a) => getComputedStyle(window.__stage.querySelector(`button[data-agent='${a}'] [data-badge]`)).borderTopColor;
+      const out = [edge("intake"), edge("planner"), edge("researcher"), token("--status-warning"), token("--status-critical"),
+                   token("--line")];
+      probe.remove();
+      return out; }""")
+    assert edges[:3] == [edges[3], edges[4], edges[5]] and len(set(edges[3:])) == 3, edges
     shell.page.evaluate("() => window.__studio.setSnapshot(window.__snaps[1])")
     assert shell.page.evaluate(badges) == [None] * 7                                # idle: no badge
     for n in (2, 3):
@@ -1185,11 +1785,11 @@ def test_a_cross_level_handoff_rides_the_shaft_and_the_critic_reviews_on_its_tar
     critic = next(p for p in b["agents"] if p["agent"] == "critic")
     assert critic["state"] == "reviewing" and critic["activities"][0]["targets"][0] == "analyst"
     _scene(shell, console, views, local_init_data, [a])
-    samples = _play(shell, deltas, handoff["duration_ms"] + 400, ["capsule_vial", "spine_segments"])
+    samples = _stepped(shell, a["at"], deltas, handoff["duration_ms"] + 400, ["capsule_vial", "spine_segments"])
     lift = BUILDING["lift"]["x"]
     vials = [p for s in samples for p in s["fam"].get("capsule_vial", [])]
     riding = [p[1] for p in vials if abs(p[0] - lift) < 0.01]
-    assert len(riding) >= 3 and riding == sorted(riding) and riding[0] < 12 < riding[-1], riding   # up the shaft
+    assert len(riding) >= 3 and riding == sorted(riding) and riding[0] < 4 * LEVEL_H < riding[-1], riding   # up the shaft
     assert any(abs(x - lift) < 0.01 and slot == ACCENT for s in samples for x, _, _, slot in s["fam"]["spine_segments"])
     dst = DESK["critic"]
     assert _near(vials[-1], [dst[0], dst[1] + CARRY, dst[2]], 0.3), vials[-1]     # it lands on the critic's desk
@@ -1207,7 +1807,7 @@ def test_a_delivery_drops_down_the_chute_to_the_counter(shell, console, views, l
     delivery = deltas[0][1]["transient"]
     assert (delivery["kind"], delivery["target"], delivery["artifact_kinds"]) == ("delivery", "owner", ["report.md"])
     _scene(shell, console, views, local_init_data, [a])
-    samples = _play(shell, deltas, delivery["duration_ms"] + 400, ["capsule_folio", "spine_segments"])
+    samples = _stepped(shell, a["at"], deltas, delivery["duration_ms"] + 400, ["capsule_folio", "spine_segments"])
     chute = BUILDING["chute"]["x"]
     folios = [p for s in samples for p in s["fam"].get("capsule_folio", [])]
     falling = [p[1] for p in folios if abs(p[0] - chute) < 0.01]
@@ -1513,6 +2113,7 @@ def test_the_right_inset_keeps_callouts_chips_and_labels_left_of_it(shell, conso
 def test_the_2d_fallback_zooms_too(shell, console, views, local_init_data):
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], refuse_webgl=True, wait=READY_2D)
     shell.page.wait_for_function("() => window.__studio.info().frames > 0")
+    _settle(shell)                                                       # the engine's front-elevation fit is drawn
     band = "() => window.__stage.querySelector('svg [data-band]').getBoundingClientRect().width"
     before = shell.page.evaluate(band)
     shell.page.evaluate("() => window.__studio.setZoom(2, 0, 0)")
@@ -1520,16 +2121,23 @@ def test_the_2d_fallback_zooms_too(shell, console, views, local_init_data):
     zoomed = shell.page.evaluate(band)
     shell.page.evaluate("() => window.__studio.setStop('floor', 'bench')")                     # the engine's camera moves
     assert shell.page.evaluate(ZOOM) == {"scale": 1, "x": 0, "y": 0}
-    assert shell.page.evaluate(band) < zoomed
+    _settle(shell)                                                       # and the next frame draws the floor stop's fit
+    # the floor stop's own camera is closer than the building's (A1's floor framing: about 2x), and the 2x zoom is gone,
+    # not compounded on it (that would be about 4x)
+    assert before < shell.page.evaluate(band) < 1.5 * zoomed
     _clean(shell)
 
 
 @pytest.mark.parametrize(("size", "stop"), [((390, 844), None), ((1280, 800), None), ((390, 844), ("floor", "bench")),
-                                           ((390, 844), ("agent", "analyst"))])
+                                           ((390, 844), ("agent", "analyst")), ((1280, 800), ("floor", "bench")),
+                                           ((1280, 800), ("agent", "analyst")), ((648, 840), ("floor", "bench")),
+                                           ((648, 840), None)])
 def test_no_label_covers_another_nor_is_cut_and_the_run_strings_stay(shell, console, views, local_init_data, size, stop):
     """Labels go in priority order (level marks, agents and callouts, run strings, station chips); a later one moves along its
     row or is hidden, so no two visible boxes intersect by more than 1 px and none is cut by the stage. A hidden station
-    chip keeps its button and accessible name."""
+    chip keeps its button and accessible name. Agents' tags too (E2E-5: at the BENCH floor stop two overlapped): a named
+    tag tries the rows above and below, then its pip alone. 648 x 752 is Home's stage at 1280 x 800. The floor stop's cut
+    hides the level marks above it (art brief section 2.2)."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
     if size[0] >= 980:
         _wide(shell)
@@ -1547,7 +2155,13 @@ def test_no_label_covers_another_nor_is_cut_and_the_run_strings_stay(shell, cons
     if stop is None:                                                   # the roof's run strings are in view at the building stop
         assert any(b["id"].startswith("A") for b in runs), runs
     levels = [b for b in seen["boxes"] if b["kind"] == "level"]
-    assert len(levels) == (0 if stop and stop[0] == "agent" else 6) and all(b["r"] - b["l"] > 40 for b in levels)
+    assert all(b["r"] - b["l"] > 40 for b in levels)
+    if stop is None:
+        assert len(levels) == 6
+    elif stop[0] == "floor":                                          # the cut: none above BENCH, BENCH's own in view
+        assert "bench" in [b["id"] for b in levels] and {b["id"] for b in levels} <= set(LEVELS[:4]), levels
+    else:
+        assert levels == []
     chips = shell.page.evaluate("() => [...window.__stage.querySelectorAll('button[data-station]')]"
                                 ".map((b) => b.getAttribute('aria-label'))")
     assert len(chips) == 9 and all(chips)
@@ -1639,19 +2253,20 @@ def test_a_station_chip_that_has_no_room_keeps_its_button_in_the_tab_order(shell
 
 
 def test_set_stop_while_zoomed_glides_from_what_the_owner_sees(shell, console, views, local_init_data):
-    """A stop change at 2x starts its glide from the drawn, zoomed view: the planner's dot does not jump inside setStop."""
+    """A stop change at 2x starts its glide from the drawn, zoomed view: an agent's dot does not jump inside setStop. The
+    data engineer's, a BENCH agent's (round 3, fix 4: BENCH's floor stop tags no other level's agent)."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
     _wide(shell)
     shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", shell.page.evaluate(DOT, "analyst"))
     _settle(shell)
-    before = shell.page.evaluate(DOT, "planner")
-    after = shell.page.evaluate(f"() => {{ window.__studio.setStop('floor', 'bench'); return ({DOT})('planner'); }}")
+    before = shell.page.evaluate(DOT, "data_engineer")
+    after = shell.page.evaluate(f"() => {{ window.__studio.setStop('floor', 'bench'); return ({DOT})('data_engineer'); }}")
     assert math.dist(before, after) <= 2, (before, after)
     _clean(shell)
 
 
 @pytest.mark.parametrize(("pick", "where"), [("agent:critic", "top"), ("station:vault", "top"), ("station:dag_board", "bottom"),
-                                            ("station:window", "bottom")])
+                                            ("station:owner", "bottom")])
 def test_no_label_crosses_the_top_nor_the_bottom_inset_when_zoomed(shell, console, views, local_init_data, pick, where):
     """2x about the element's column, panned until one element sits 4 px inside the top (or above the 300 px bottom inset):
     an agent's tag is clamped inside the stage, every other label is hidden rather than cut."""
@@ -1679,22 +2294,41 @@ def test_no_label_crosses_the_top_nor_the_bottom_inset_when_zoomed(shell, consol
 
 # --- screenshots for L10 (outside the repository: DSA_STUDIO_SHOTS, else pytest's tmp_path) ------------------------------
 
+def _working() -> dict:
+    """BUSIEST with every agent working at its desk since its instant (the interiors lit, the goggles and screens on)."""
+    snap = copy.deepcopy(BUSIEST[2])
+    for agent in snap["agents"]:
+        act = _activity(snap, "working", snap["at"], title="Fit")
+        agent.update(state="working", since=snap["at"], activities=[act], flags=[])
+    snap["transients"] = []
+    return snap
+
+
 def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console, views, local_init_data, tmp_path):
+    """The art brief's section 9 shots: the building at the phone and wide stages in lab-night, lab-day and the kit's
+    ledger; twice the size about the analyst; the BENCH floor stop and the analyst's agent stop at both sizes in both lab
+    themes; a waiting agent at the counter (t2_ab_test's first checkpoint) at the phone, a blocked one (retry_then_fail's)
+    and the whole cast working, wide, at night."""
     folder = Path(os.environ.get("DSA_STUDIO_SHOTS") or tmp_path)
     folder.mkdir(parents=True, exist_ok=True)
     shell.page.route("**/static/lab.css", lambda route: route.fulfill(status=200, content_type="text/css; charset=utf-8",
                                                                      body=LAB_CSS))
-    _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(390, 664))
+    retry = json.loads((ROOT / "contracts" / "golden" / "studio_scenario_retry_then_fail.v1.json").read_text(encoding="utf-8"))
+    _scene(shell, console, views, local_init_data, [BUSIEST[2], T2[0], retry["checkpoints"][1]["snapshot"], _working()],
+           size=(390, 844))
     shell.page.evaluate("() => new Promise((r) => { const l = document.createElement('link'); l.rel = 'stylesheet';"
                         " l.href = '/static/lab.css'; l.addEventListener('load', r); document.head.append(l); })")
     shots = []
 
-    def shot(name: str, theme: str) -> None:
+    def shot(name: str, theme: str, wait: int | None = None) -> None:
         before = _frames(shell)
         shell.page.evaluate(f"() => document.documentElement.setAttribute('data-theme', '{theme}')")
         shell.page.evaluate("() => window.__studio.setOcclusion(0)")       # a fresh frame in every case
         shell.page.wait_for_function(f"() => window.__studio.info().frames > {before}")
-        _still(shell, 300)
+        if wait is None:
+            _still(shell, 300, timeout=20000)
+        else:
+            shell.page.wait_for_timeout(wait)                             # looping motion: never still
         path = folder / f"{name}-{theme}.png"
         png = shell.page.locator("#view [data-stage]").screenshot(path=str(path))   # the stage alone
         box = shell.page.evaluate(BOX)
@@ -1704,24 +2338,44 @@ def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console
 
     # the stage where section 5.1 puts it: the full width under the 88 px of the top bar and the KPI strip (S1's), above
     # the base shell's own page, so no sticky bar of the base covers it
+    def stop(kind: str, ident: str | None) -> None:
+        shell.page.evaluate("([k, i]) => window.__studio.setStop(k, i)", [kind, ident])
+        shell.page.wait_for_timeout(700)
+
+    def snap(n: int) -> None:
+        shell.page.evaluate("(n) => window.__studio.setSnapshot(window.__snaps[n])", n)
+
     shell.page.evaluate(PIN)
-    for width, height in [(390, 664), (1280, 800)]:
+    sizes = [(390, 844), (1280, 800)]
+    for width, height in sizes:
         shell.page.set_viewport_size({"width": width, "height": height})
         for theme in ("lab-night", "lab-day", "ledger"):
             shot(f"building-{width}x{height}", theme)
-    for width, height in [(390, 844), (1280, 800)]:                      # twice the size about the analyst, at the phone and wide
+    for width, height in sizes:                                          # twice the size about the analyst
         shell.page.set_viewport_size({"width": width, "height": height})
         _settle(shell)
         shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", shell.page.evaluate(DOT, "analyst"))
         shot(f"zoom2-{width}x{height}", "lab-night")
         shell.page.evaluate("() => window.__studio.setZoom(1, 0, 0)")
-    shell.page.set_viewport_size({"width": 390, "height": 664})
-    shell.page.evaluate("() => window.__studio.setStop('floor', 'bench')")
-    shot("floor-bench-390x664", "lab-night")
-    shell.page.evaluate("() => window.__studio.setStop('agent', 'analyst')")
-    shot("agent-analyst-390x664", "lab-night")
+    for width, height in sizes:                                          # the floor and agent stops
+        shell.page.set_viewport_size({"width": width, "height": height})
+        for kind, ident in (("floor", "bench"), ("agent", "analyst")):
+            stop(kind, ident)
+            for theme in ("lab-night", "lab-day"):
+                shot(f"{kind}-{ident}-{width}x{height}", theme)
+        stop("building", None)
+    shell.page.set_viewport_size({"width": 390, "height": 844})        # C6: waiting for the owner, at the counter
+    snap(1)
+    shot("waiting-390x844", "lab-night")
+    shell.page.set_viewport_size({"width": 1280, "height": 800})       # C7: blocked; then every agent working
+    snap(2)
+    shot("blocked-1280x800", "lab-night")
+    snap(3)
+    shot("working-1280x800", "lab-night", wait=6000)
+    stop("floor", "bench")
+    shot("working-floor-bench-1280x800", "lab-night", wait=1500)
     print("screenshots:", *shots, sep="\n  ")
-    assert len(shots) == 10
+    assert len(shots) == 6 + 2 + 8 + 4
     assert shell.page.evaluate("() => [window.__studio.tier, window.__studio.degraded]")[1] is None
     _clean(shell)
 

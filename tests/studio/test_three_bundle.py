@@ -2,8 +2,9 @@
 supply-chain note; S3).
 
 - Always: README.md's sums equal the files (the bundle, three's LICENSE, the entry); neither README.md nor the bundle matches
-  `SECRETS` (no local path: /static/ is served without sign-in); the bundle is at most 160 KB gzip; section 30.4's 23 names
-  are the entry's, README's, the bundle's and `studio/scene/three.js`'s exports; no `eval(` and no `new Function`; three's MIT
+  `SECRETS` (no local path: /static/ is served without sign-in); the bundle is at most 160 KB gzip; section 30.4's 29 names
+  (the 23 of S3 and the art brief's six of 2026-11-19, section 6.3) are the entry's, README's, the bundle's and
+  `studio/scene/three.js`'s exports; no `eval(` and no `new Function`; three's MIT
   notice is kept; the bundle names exactly two other origins (`http://www.w3.org`, the XHTML namespace, and
   `https://jcgt.org`, a citation); no CR byte; only `studio/scene/three.js` imports the bundle; the recipe refuses an esbuild
   that is not 0.28.2 and a three that is not 0.186.1.
@@ -30,11 +31,12 @@ BUNDLE = FOLDER / "three.min.js"
 README = FOLDER / "README.md"
 ENTRY = ROOT / "scripts" / "studio" / "three_entry.js"
 SCENE_THREE = STUDIO / "scene" / "three.js"
-# section 30.4's export list, in its order
+# section 30.4's export list, in its order; the last six are the art brief's (the clip plane, the coat, head and pools)
 NAMES = ["WebGLRenderer", "Scene", "OrthographicCamera", "Group", "Mesh", "InstancedMesh", "InstancedBufferAttribute",
          "BufferGeometry", "BufferAttribute", "BoxGeometry", "CylinderGeometry", "IcosahedronGeometry", "TorusGeometry",
          "PlaneGeometry", "EdgesGeometry", "LineSegments", "LineBasicMaterial", "MeshLambertMaterial", "MeshBasicMaterial",
-         "HemisphereLight", "DirectionalLight", "Color", "Matrix4"]
+         "HemisphereLight", "DirectionalLight", "Color", "Matrix4", "Plane", "Vector3", "Vector2", "LatheGeometry",
+         "SphereGeometry", "CircleGeometry"]
 BUDGET = 160_000                                                                # section 30.3's 6.6: three's bundle, gzip
 ORIGINS = ["http://www.w3.org", "https://jcgt.org"]
 COMMAND = ("<esbuild> scripts/studio/three_entry.js --bundle --format=esm --minify --legal-comments=eof --log-level=warning "

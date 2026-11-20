@@ -3,22 +3,23 @@
 //
 // Contract:
 // - createFlat() builds the elevation once from layout.js with createElementNS: the six level bands ([data-band], lobby
-//   first) and their lamp strips, the cut slabs, walls and parapet in poche, the lift shaft, the outbox chute, the riser and
-//   its gauge, the desks, the You counter and the datum line at ground level. It is aria-hidden: the scene's DOM labels
-//   carry every word, so no text is drawn here.
+//   first) in their floor's tone at 40 % with a rug stripe, the lamp strip on each slab's front edge, the cut slabs (no
+//   roof: REVIEW is a roof deck behind a balustrade rail) and the cut wall in poche, the lift shaft, the outbox chute, the
+//   riser and its gauge, the desks, the You counter and the datum line at ground level; heights follow LEVEL_H. It is
+//   aria-hidden: the scene's DOM labels carry every word, so no text is drawn here.
 // - It draws in scene units under one transform, setFit([a, b, c, e]): x to a*x + b and y to c*y + e CSS px from the
 //   stage's top-left. frontFit() is the engine's building stop at tier 3 computed from the stage alone (engine.rs camera():
 //   the first paint, and the scene with no engine); fromCamera() reads the engine's tier-3 camera from the frame.
 // - Colours are CSS custom properties set through CSSOM, so a theme change needs nothing here; setLights() and setLedger()
 //   follow the engine's level lights and the ledger station.
 
-import { BUILDING as B, DESKS, LEVEL_H, LEVELS } from "../engine/layout.js";
+import { BUILDING as B, DESKS, LEVEL_H, LEVELS, RUGS } from "../engine/layout.js";
 import { OUT } from "../engine/abi.js";
 
 // The SVG namespace, derived from the page's own XHTML one: a namespace is a name and is never fetched, and the static
 // tests' other-origin scan refuses a URL literal in app JS (docs/contracts/M7.md section 30.6).
 const NS = document.documentElement.namespaceURI.replace("1999/xhtml", "2000/svg");
-const TOP = LEVELS.length * LEVEL_H;                                        // the roof
+const TOP = LEVELS.length * LEVEL_H;                                        // the walls' top (the deck is open)
 const RIGHT = B.chute.x + B.chute.w / 2;                                    // the chute's outer face
 const RISER = { x0: B.riser_x - 0.15, x1: B.riser_x + 0.15 };
 const POCHE = "var(--poche, var(--line))";
@@ -39,7 +40,7 @@ function box(parent, x0, y0, x1, y1, fill, stroke = null) {
 /** The engine's building stop at tier 3 (front elevation, no orbit) for a stage of w x h CSS px minus the sheet. */
 export function frontFit(w, h, occlusion) {
   const lo = [B.mark_x - 0.8, 0];
-  const hi = [B.dims.x + 2 * B.dims.step + 0.4, B.parapet_y];
+  const hi = [B.dims.x + 2 * B.dims.step + 0.4, B.roof_y + 0.6];                     // the engine's building box
   const vh = h - Math.min(occlusion, h * 0.75);
   const s = Math.max((hi[0] - lo[0]) / Math.max(w, 1), (hi[1] - lo[1]) / Math.max(vh, 1)) * 1.04;
   return [1 / s, w / 2 - (lo[0] + hi[0]) / 2 / s, -1 / s, vh / 2 + (lo[1] + hi[1]) / 2 / s];
@@ -59,16 +60,21 @@ export function createFlat() {
   const g = shape(svg, "g", {});
   const lamps = [];
   LEVELS.forEach((level, l) => {
-    box(g, 0, l * LEVEL_H, B.floor_x, (l + 1) * LEVEL_H, l % 2 ? "var(--panel)" : "var(--panel-2)").dataset.band = level.id;
-    lamps.push(box(g, 1, (l + 1) * LEVEL_H - 0.42, B.floor_x - 1, (l + 1) * LEVEL_H - 0.32, "var(--lamp, var(--status-warning))"));
+    const band = box(g, 0, l * LEVEL_H, B.floor_x, (l + 1) * LEVEL_H, `var(--floor-${l}, var(--panel-2))`);
+    band.style.setProperty("fill-opacity", "0.4");
+    band.dataset.band = level.id;
   });
+  for (const [l, x0, , x1] of RUGS) box(g, x0, l * LEVEL_H, x1, l * LEVEL_H + 0.14, `var(--rug-${l}, var(--sunk))`);
   box(g, B.lift.x - B.lift.w / 2, 0, B.lift.x + B.lift.w / 2, TOP, "var(--sunk)", "var(--line)");
   box(g, B.chute.x - B.chute.w / 2, 0, RIGHT, TOP, "var(--sunk)", "var(--line)");
   for (const d of DESKS) box(g, d.pos[0] - 0.7, d.pos[1], d.pos[0] + 0.7, d.pos[1] + 0.75, "var(--line)");
   box(g, 9.4, 0, 12.6, 0.95, "var(--line)");                                // the You counter
-  for (let l = 0; l <= LEVELS.length; l += 1) box(g, -0.2, l * LEVEL_H - 0.3, RIGHT, l * LEVEL_H, POCHE, "var(--ink-dim)");
+  for (let l = 0; l < LEVELS.length; l += 1) {
+    box(g, -0.2, l * LEVEL_H - 0.3, B.lift.x - B.lift.w / 2, l * LEVEL_H, POCHE, "var(--ink-dim)");
+    lamps.push(box(g, 0, l * LEVEL_H - 0.03, B.floor_x, l * LEVEL_H + 0.06, "var(--lamp, var(--status-warning))"));
+  }
   box(g, -0.2, -0.3, 0, TOP, POCHE, "var(--ink-dim)");                     // the cut wall
-  box(g, -0.2, TOP, RIGHT, B.parapet_y, POCHE, "var(--ink-dim)");          // the parapet
+  box(g, -0.2, B.parapet_y - 0.08, B.lift.x - B.lift.w / 2, B.parapet_y, POCHE, "var(--ink-dim)");   // the deck's rail
   box(g, RISER.x0 + 0.05, 0, RISER.x1 - 0.05, TOP, "var(--line)");
   const gauge = box(g, RISER.x0, 0, RISER.x1, 0, "var(--accent)");
   box(g, RISER.x0 - 0.1, 0.8 * TOP - 0.04, RISER.x1 + 0.1, 0.8 * TOP + 0.04, "var(--ink-dim)");

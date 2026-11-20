@@ -7,8 +7,8 @@ is added only with a new measurement under 160 KB gzip recorded here.
 
 - three 0.186.1
 - esbuild 0.28.2
-- 547,386 bytes minified
-- 136,638 bytes gzip -9 (budget 160,000)
+- 550,765 bytes minified
+- 137,568 bytes gzip -9 (budget 160,000)
 
 ## Command
 
@@ -25,13 +25,13 @@ Run from the repository root; `<esbuild>` is esbuild's executable and `<three>` 
 9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6  <three>/build/three.core.js
 f9c474a27c920b9435353a6235968f4453436bee0444fac7e5fd289c8fa463de  <three>/package.json
 8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc  <three>/LICENSE
-de9f285b3d5f477b27eb5859167e044c4cb764a86f76483f668f3361b88b7382  scripts/studio/three_entry.js
+21775dc345e2199121adbe2ca7f9c193dbe25a0be87e66b3a75fa507a57b2dd5  scripts/studio/three_entry.js
 ```
 
 ## Files (sha256)
 
 ```text
-a1de115c3bbb1a94f284257433cfcdeebfbbec337815fbaa55b37b3034f0d068  three.min.js
+971c20cfabc2ad168d04f8db021f14b37e97c6cf1224e1e4c5dc4b79e3513445  three.min.js
 8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc  LICENSE
 ```
 
@@ -61,4 +61,10 @@ HemisphereLight
 DirectionalLight
 Color
 Matrix4
+Plane
+Vector3
+Vector2
+LatheGeometry
+SphereGeometry
+CircleGeometry
 ```
