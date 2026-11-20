@@ -50,12 +50,12 @@ def test_the_floor_stops_by_tap_and_by_keys_and_the_way_back(stack: Stack, tab: 
     press(tab, "0")                                                           # the building
     goes_to(tab, "#/")
     tab.wait("() => document.querySelector('.lab')?.dataset.stop === 'building'")
-    # a tap on a floor: the LEVELS rail on the desktop; the phone has no floor rail, so its floor is reached by the route
+    # a tap on a floor: the LEVELS rail on the desktop; the phone has no floor rail, so the scene's own level mark
     if tab.size == "phone":
-        goes_to(tab, "#/studio/floor/bench")
+        tab.page.locator("[data-studio] button[data-level=bench]").tap()
     else:
         tab.page.locator(".rail-level[data-level=bench]").click()
-        goes_to(tab, "#/studio/floor/bench")
+    goes_to(tab, "#/studio/floor/bench")
     tab.shot("floor-bench")
     press(tab, "Escape")                                                      # back
     goes_to(tab, "#/")
