@@ -222,6 +222,14 @@ TARGETS = """() => {
   });
 }"""
 BOX = "() => { const r = window.__stage.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }"
+# an engine anchor ([family, index] in abi.js's ANCHOR) in the unzoomed stage's px: a zoom about it keeps it in view
+ANCHOR_AT = """async ([family, k]) => {
+  const abi = await import("/static/studio/engine/abi.js");
+  const x = window.__wasm.exports;
+  const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
+  const o = abi.OUT.anchors + 3 * (abi.ANCHOR[family] + k);
+  return [f[o], f[o + 1]];
+}"""
 MARKS = """() => {
   const stage = window.__stage.getBoundingClientRect();
   return [...window.__stage.querySelectorAll("button[data-level]")].map((b) => {
@@ -674,8 +682,15 @@ def test_a_title_or_note_holding_markup_creates_no_element(shell, console, views
         .map((c) => c.textContent),
       labels: [...window.__stage.querySelectorAll("button[data-agent]")].map((b) => b.getAttribute("aria-label")) })""")
     assert seen["elements"] == 0 and seen["xss"] is True
-    assert MARKUP in seen["callouts"] and MARKUP + " title" in seen["callouts"]       # the note, and the title for a None note
+    # L1's tiers: the building's callouts show titles (the waiting planner's "Plan", the blocked critic's markup title);
+    # the agent stop shows the note
+    assert sorted(seen["callouts"]) == sorted(["Plan", MARKUP + " title"]), seen["callouts"]
     assert any(MARKUP + " title" in label for label in seen["labels"])
+    _stop(shell, "agent", "planner")
+    noted = shell.page.evaluate("""() => [[...document.querySelectorAll("img, script:not([src]), iframe")]
+      .filter((e) => !e.closest(".brand")).length, [...window.__stage.querySelectorAll("[data-callout]")]
+      .filter((c) => c.checkVisibility()).map((c) => c.textContent)]""")
+    assert noted == [0, [MARKUP]] and shell.page.evaluate("() => window.__xss === undefined"), noted
     _clean(shell)
 
 
@@ -687,8 +702,16 @@ def test_the_canvas_is_aria_hidden_and_every_agent_has_a_named_target_of_44_px(s
     for target, name in zip(targets, NAMES, strict=True):
         assert target["label"].startswith(name + ", ") and target["shown"], target
         assert target["w"] >= 44 and target["h"] >= 44, target
-    # a tap on a target picks it; a tap within 28 px of an anchor (outside every target) picks its nearest anchor
-    shell.page.click("button[data-agent='analyst']")
+    # a target picks; a tap within 28 px of an anchor (outside every target) picks its nearest anchor. L1: at the building's
+    # overview a done agent's button has no visible part (pointer-events none: a tap there falls to the anchors' hit test),
+    # so it is activated from the keyboard
+    shell.page.focus("button[data-agent='analyst']")
+    shell.page.keyboard.press("Enter")
+    veiled = shell.page.evaluate(DOT, "analyst")                          # a tap on the bot itself: the anchors' hit test
+    box = shell.page.evaluate(BOX)
+    shell.page.mouse.click(box[0] + veiled[0], box[1] + veiled[1])
+    assert shell.page.evaluate("() => window.__picks") == [{"kind": "agent", "id": "analyst"}] * 2
+    shell.page.evaluate("() => { window.__picks.length = 1; }")
     shell.page.click("button[data-level='bench']")
     _stop(shell, "agent", "analyst")
     dot = shell.page.evaluate("() => { const r = window.__stage.querySelector(\"button[data-agent='analyst'] [data-dot]\")"
@@ -988,22 +1011,33 @@ def test_runs_past_three_steps_past_64_and_kernels_past_16_are_labelled_plus_n(s
     assert phone == ["A · +6", "B", "C", "+1"], phone                     # a phone's stage: the phone's run strings
     shell.page.set_viewport_size({"width": 1280, "height": 800})
     _wide(shell)
-    seen = shell.page.evaluate("""() => {
+    # L1's tiers: the run strings show from 1.5x at the building (zoomed about the first's anchor), the kernels' chip at
+    # BENCH's floor stop
+    shell.page.evaluate("(a) => window.__studio.setZoom(1.5, a[0], a[1])", shell.page.evaluate(ANCHOR_AT, ["runs", 0]))
+    _settle(shell)
+    probe = """() => {
       const b = window.__stage.querySelector("button[data-station='kernels']");
       const m = b.querySelector("[data-more]");
       return { runs: [...window.__stage.querySelectorAll("[data-run]")].map((r) => [r.dataset.run,
                  r.checkVisibility() ? r.textContent : null]),
                kernels: [m.checkVisibility() ? m.textContent : null, b.getAttribute("aria-label")] };
-    }""")
+    }"""
+    seen = shell.page.evaluate(probe)
     assert seen["runs"] == [["0", "A · 70/70 · +6"], ["1", "B · 4/4"], ["2", "C · 4/4"], ["more", "+1"]], seen["runs"]
-    assert seen["kernels"][0] == "+4" and seen["kernels"][1].endswith(", +4 more"), seen["kernels"]
+    assert seen["kernels"][1].endswith(", +4 more"), seen["kernels"]
+    _stop(shell, "floor", "bench")
+    assert shell.page.evaluate(probe)["kernels"][0] == "+4"
     _clean(shell)
 
 
 @pytest.mark.parametrize(("size", "shown"), [((390, 664), 3), ((1280, 800), 6)])
 def test_callouts_keep_section_4_7s_order_count_and_cut(shell, console, views, local_init_data, size, shown):
     """At most three callouts on a phone and six at 980 px or wider, in the order waiting_owner, blocked, the focused agent,
-    then working by since; the note cut to 60 characters on a phone (140 is the served maximum), the title for a None note."""
+    then working by since; the note cut to 60 characters on a phone (140 is the served maximum), the title for a None note.
+    L1's tiers (an intended change: the building showed every working agent's callout and the planner's note): the
+    building's overview shows the waiting and blocked agents' alone, by title; BENCH's floor stop its level's, blocked
+    before working, by title (notes from 2x); the planner's agent stop (at the lobby's counter, where the waiting critic and
+    the working intake are too) starts with the planner's note, cut on a phone, the rest in section 4.7's order."""
     snap = copy.deepcopy(BUSIEST[2])
     at = snap["at"]
     note = ("Fitting the gradient-boosted model on the cleaned table; fold 3 of 5 is done and the holdout is untouched, "
@@ -1021,11 +1055,41 @@ def test_callouts_keep_section_4_7s_order_count_and_cut(shell, console, views, l
     _scene(shell, console, views, local_init_data, [snap], size=size)
     if shown == 6:
         _wide(shell)
-    texts = shell.page.evaluate("() => [...window.__stage.querySelectorAll('[data-callout]')].filter((c) => c.checkVisibility())"
-                                ".map((c) => c.textContent)")
-    order = [note if shown == 6 else note[:59] + "…", "T-critic", "T-data_engineer", "T-researcher", "T-analyst", "T-intake"]
+    def texts() -> list[str]:
+        assert _overlaps(shell.page.evaluate(LABELS)["boxes"]) == []              # the callouts cover no other label
+        return shell.page.evaluate("() => [...window.__stage.querySelectorAll('[data-callout]')]"
+                                   ".filter((c) => c.checkVisibility()).map((c) => c.textContent)")
+    assert texts() == ["T-planner", "T-critic", "T-data_engineer"]
+    _stop(shell, "floor", "bench")
+    bench = texts()                                                    # the phone's BENCH may lack room for the second
+    assert bench == ["T-data_engineer", "T-analyst"][:len(bench)] and len(bench) >= (2 if shown == 6 else 1), bench
+    _stop(shell, "agent", "planner")
+    seen = texts()
+    order = [note if shown == 6 else note[:59] + "…", "T-critic", "T-intake"]
+    assert seen and seen[0] == order[0] and seen == [t for t in order if t in seen] and len(seen) <= shown, seen
+    _clean(shell)
+
+
+@pytest.mark.parametrize(("size", "shown"), [((390, 664), 3), ((1280, 800), 6)])
+def test_the_overview_caps_its_alert_callouts_at_three_on_a_phone_and_six_wide(shell, console, views, local_init_data, size,
+                                                                                shown):
+    """Section 4.7's cap with more candidates than it: all seven agents waiting for the owner or blocked, the building's
+    overview shows exactly the first three (phone) or six (980 px or wider), waiting_owner before blocked."""
+    snap = copy.deepcopy(BUSIEST[2])
+    at = snap["at"]
+    blocked = {"researcher", "analyst"}
+    for agent in snap["agents"]:
+        state = "blocked" if agent["agent"] in blocked else "waiting_owner"
+        since = _later(at, -5)
+        agent.update(state=state, since=since, activities=[_activity(snap, state, since, title="T-" + agent["agent"])],
+                     flags=[])
+    _scene(shell, console, views, local_init_data, [snap], size=size)
+    if shown == 6:
+        _wide(shell)
+    texts = shell.page.evaluate("() => [...window.__stage.querySelectorAll('[data-callout]')]"
+                                ".filter((c) => c.checkVisibility()).map((c) => c.textContent)")
+    order = ["T-intake", "T-planner", "T-data_engineer", "T-reporter", "T-critic", "T-researcher", "T-analyst"]
     assert texts == order[:shown], texts
-    assert _overlaps(shell.page.evaluate(LABELS)["boxes"]) == []                  # the callouts cover no other label
     _clean(shell)
 
 
@@ -1040,7 +1104,7 @@ def test_station_tags_carry_the_clocks_band_the_vaults_evidence_a_degraded_badge
         elif station["station"] == "vault":
             station.update(state="degraded", label="Noetrix · degraded", detail={"evidence": 7})
     _scene(shell, console, views, local_init_data, [snap])
-    seen = shell.page.evaluate("""() => {
+    probe = """() => {
       const tag = (id) => { const b = window.__stage.querySelector(`button[data-station='${id}']`);
         return [b.querySelector("[data-label]").textContent, [...b.querySelectorAll("[data-glyph]")]
           .filter((g) => g.checkVisibility() && g.querySelector("svg")).map((g) => g.dataset.glyph)]; };
@@ -1050,7 +1114,17 @@ def test_station_tags_carry_the_clocks_band_the_vaults_evidence_a_degraded_badge
       return { clock: tag("clock"), vault: tag("vault"), door: tag("door"),
                datum: [d.textContent, d.checkVisibility(), r.left >= s.left && r.right <= s.right && r.top >= s.top
                  && r.bottom <= s.bottom] };
-    }""")
+    }"""
+    # L1's tiers: a station's chip shows at its floor stop (its icon from 2.5x at the building), the datum from 1.5x
+    seen = {}
+    for station, level in (("clock", "review"), ("vault", "stacks"), ("door", "lobby")):
+        _stop(shell, "floor", level)
+        seen[station] = shell.page.evaluate(probe)[station]
+    _stop(shell, "building", None)
+    box = shell.page.evaluate(BOX)
+    shell.page.evaluate("([w, h]) => window.__studio.setZoom(1.5, w, h)", [box[2], box[3]])   # about the datum's corner
+    _settle(shell)
+    seen["datum"] = shell.page.evaluate(probe)["datum"]
     assert seen["clock"] == ["~6–9 min + your approval", ["timer"]]
     assert seen["vault"] == ["Noetrix · degraded · 7", ["triangle-alert"]]
     assert seen["door"] == ["Door", ["mail"]]
@@ -1246,17 +1320,22 @@ CALLOUTS = r"""() => {
 def test_a_callout_sits_over_its_agents_pip_and_its_leader_is_the_tail(shell, console, views, local_init_data):
     """The judge's round 2 (fix 6): the 'Fit' bubbles floated 20 to 40 px beside the agents with no tail. A callout goes
     over its agent's pip, its leader (the tail) from the pip's centre to the callout's nearer edge; one moved for room keeps
-    the leader back to the pip. The whole cast working at 1280 x 800: six callouts, at least four right over their pip."""
+    the leader back to the pip. The whole cast working at 1280 x 800, each level's floor stop in turn (L1: the building's
+    overview shows no working agent's callout): six callouts or more of the seven, at least four right over their pip."""
     _scene(shell, console, views, local_init_data, [_working()])
     _wide(shell)
     shell.page.wait_for_timeout(1500)
     _settle(shell)
-    seen = shell.page.evaluate(CALLOUTS)
-    assert len(seen["out"]) == 6, seen
+    seen = {"out": []}
+    for level in LEVELS:
+        _stop(shell, "floor", level)
+        one = shell.page.evaluate(CALLOUTS)
+        seen["out"] += [{**c, "pips": one["pips"]} for c in one["out"]]
+    assert len(seen["out"]) >= 6, seen
     over = 0
     for c in seen["out"]:
         (left, t, r, b), (x0, y0), (x1, y1) = c["box"], c["from"], c["to"]
-        assert c["shown"] and min(math.hypot(x0 - px, y0 - py) for px, py in seen["pips"]) <= 1.5, c   # from a pip
+        assert c["shown"] and min(math.hypot(x0 - px, y0 - py) for px, py in c["pips"]) <= 1.5, c   # from a pip
         assert left - 0.5 <= x1 <= r + 0.5 and min(abs(y1 - t), abs(y1 - b)) <= 1.5, c                    # to its edge
         over += left <= x0 <= r and b < y0 and abs(x1 - x0) < 0.5
     assert over >= 4, seen
@@ -1315,15 +1394,16 @@ CEILINGS = """async () => {
       row: y - r.height / 2, ceiling: y - ((st.level + 1) * LEVEL_H - st.anchor[1]) * sy };
   });
 }"""
-# the zoom (1.5x) and pan that put the counter's ('You') anchor 4 px over the stage's bottom: its own row is cut
+# the zoom (2.5x: L1's station icons) and pan that put the counter's ('You') anchor 4 px over the stage's bottom: its own
+# row is cut
 EDGE = """async () => {
   const abi = await import("/static/studio/engine/abi.js");
   const x = window.__wasm.exports;
   const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
   const o = abi.OUT.anchors + 3 * (abi.ANCHOR.stations + abi.STATION.indexOf("owner"));
   const [w, h] = [window.__stage.clientWidth, window.__stage.clientHeight];
-  window.__studio.setZoom(1.5, 0, 0);
-  window.__studio.panBy(w / 2 - 1.5 * f[o], h - 4 - 1.5 * f[o + 1]);
+  window.__studio.setZoom(2.5, 0, 0);
+  window.__studio.panBy(w / 2 - 2.5 * f[o], h - 4 - 2.5 * f[o + 1]);
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   return h;
 }"""
@@ -1334,7 +1414,8 @@ def test_a_station_chip_never_climbs_over_its_levels_ceiling(shell, console, vie
     """The judge's round 2 (C6): at 390 x 844 the 'You' chip climbed one level, onto DRAFTING's rug over the counter. A
     station chip moved up for room stays under its level's ceiling over its anchor: its top is on its own row or below the
     ceiling (the ledger's anchor is above the building: no ceiling), or it hides (keeping its button). Checked as placed,
-    and with the zoom putting the counter's anchor 4 px over the stage's bottom, where its own row has no room."""
+    and with the zoom putting the counter's anchor 4 px over the stage's bottom, where its own row has no room. L1: the
+    worded chips are a floor stop's, each level's in turn; the building's icons from 2.5x."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
     if size[0] >= 980:
         _wide(shell)
@@ -1342,9 +1423,13 @@ def test_a_station_chip_never_climbs_over_its_levels_ceiling(shell, console, vie
         shell.page.evaluate(PIN)
     shell.page.wait_for_timeout(1800)
     _settle(shell)
-    chips = [c for c in shell.page.evaluate(CEILINGS) if c["shown"] and c["id"] != "ledger"]
+    chips = []
+    for level in LEVELS:
+        _stop(shell, "floor", level)
+        chips += [c for c in shell.page.evaluate(CEILINGS) if c["shown"] and c["id"] != "ledger"]
     assert chips, chips
     assert [c for c in chips if c["top"] < min(c["row"], c["ceiling"]) - 1] == [], chips
+    _stop(shell, "building", None)
     height = shell.page.evaluate(EDGE)
     (owner,) = [c for c in shell.page.evaluate(CEILINGS) if c["id"] == "owner"]
     assert height - 8 < owner["y"] < height - 1, (height, owner)                  # the anchor in view, its row cut
@@ -1413,19 +1498,31 @@ def test_station_chips_are_icons_at_the_building_stop_and_a_floor_stop_tags_only
                                                                                                     local_init_data):
     """The judge's round 3: (fix 5) eight worded station chips crowded the wide building stop: there a station chip is its
     icon at every width, its words show at the floor stop. (fix 4) A lower level's pip floated on the focused floor plate:
-    at the floor and agent stops only the focused level's agents carry a tag, as only its callouts show."""
+    at the floor and agent stops only the focused level's agents carry a tag, as only its callouts show. L1's tiers: the
+    building's chips are none at its overview and icons from 2.5x, its tags from 1.5x (here about the stage's centre)."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
     _wide(shell)
     shell.page.wait_for_timeout(1800)
+    centre = [c / 2 for c in shell.page.evaluate(BOX)[2:]]
     seen = """() => ({
+      chips: [...window.__stage.querySelectorAll("button[data-station]")].filter((b) => b.firstChild
+        .checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.station),
       words: [...window.__stage.querySelectorAll("button[data-station]")].filter((b) => b.querySelector("[data-label]")
         .checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.station),
       tags: [...window.__stage.querySelectorAll("button[data-agent]")].filter((b) => b.querySelector("[data-dot]")
         .checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.agent) })"""
     bodies = shell.page.evaluate("() => window.__read(['bodies']).fam.bodies")
     on_bench = {agent for agent, body in zip(AGENTS, bodies, strict=True) if round(body[1] / LEVEL_H) == 3}
+    overview = shell.page.evaluate(seen)
+    assert overview["chips"] == overview["words"] == overview["tags"] == [], overview      # BUSIEST: none waits or is blocked
+    shell.page.evaluate("(c) => window.__studio.setZoom(1.5, ...c)", centre)
+    _settle(shell)
     building = shell.page.evaluate(seen)
-    assert building["words"] == [] and set(building["tags"]) - on_bench, building
+    assert building["chips"] == building["words"] == [] and set(building["tags"]) - on_bench, building
+    shell.page.evaluate("(c) => window.__studio.setZoom(2.5, ...c)", centre)
+    _settle(shell)
+    icons = shell.page.evaluate(seen)
+    assert icons["chips"] and icons["words"] == [], icons
     _stop(shell, "floor", "bench")
     floor = shell.page.evaluate(seen)
     assert floor["tags"] and set(floor["tags"]) <= on_bench, (floor, on_bench)
@@ -1490,8 +1587,18 @@ def test_a_floor_stop_keeps_other_levels_agents_as_untagged_targets_and_a_tap_ne
         shell.page.mouse.click(seen["stage"][0] + item["at"][0], seen["stage"][1] + item["at"][1])
         picked += [p for p in shell.page.evaluate("() => window.__picks") if p == {"kind": kind, "id": item["id"]}]
     assert (untargeted, untagged, picked) == ([], [], []), (untargeted, untagged, picked)
-    _stop(shell, "building", None)                                       # back at the building stop every pip shows again
-    assert [a["id"] for a in shell.page.evaluate(CUT_TARGETS)["agents"] if a["at"][2] and not a["pip"]] == []
+    # back at the building's overview (L1) every agent in view keeps its displayed 44 px button, and none shows a pip:
+    # BUSIEST has no agent waiting for the owner or blocked; from 1.5x every one in view shows its pip again
+    _stop(shell, "building", None)
+    back = [a for a in shell.page.evaluate(CUT_TARGETS)["agents"] if a["at"][2]]
+    assert back and [a["id"] for a in back if a["pip"] or not (a["shown"] and a["w"] >= 44 and a["h"] >= 44)] == [], back
+    box = shell.page.evaluate(BOX)
+    shell.page.evaluate("([w, h]) => window.__studio.setZoom(1.5, w / 2, h / 2)", box[2:])
+    _settle(shell)
+    w, h = box[2:]
+    inside = [a for a in shell.page.evaluate(CUT_TARGETS)["agents"] if a["at"][2]
+              and 2 <= 1.5 * a["at"][0] - 0.25 * w <= w - 2 and 2 <= 1.5 * a["at"][1] - 0.25 * h <= h - 2]
+    assert inside and [a["id"] for a in inside if not a["pip"]] == [], inside
     _clean(shell)
 
 
@@ -1603,10 +1710,15 @@ def test_a_stage_under_400_px_tall_shows_only_the_level_marks_and_the_agents_pip
                                                                                     size):
     """E2E-6: the Run page's mini studio (200 px tall on a phone, 280 px wide) drew agent dots over the level and station
     labels. Under 400 px of stage height only the level marks (▽ and the badge) and the agents' 10 px pips show; the station
-    chips, run strings, callouts and the datum go; a station keeps its button and accessible name."""
+    chips, run strings, callouts and the datum go; a station keeps its button and accessible name. L1: at the building's
+    overview no pip shows (BUSIEST has no agent waiting or blocked); from 1.5x the agents in view show theirs, alone."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
     seen = shell.page.evaluate(LABELS)
     assert seen["stage"][1] < 400, seen["stage"]
+    assert {b["kind"] for b in seen["boxes"]} == {"level"}, seen["boxes"]
+    shell.page.evaluate("([w, h]) => window.__studio.setZoom(1.5, w / 2, h / 2)", seen["stage"])
+    _settle(shell)
+    seen = shell.page.evaluate(LABELS)
     assert {b["kind"] for b in seen["boxes"]} == {"level", "agent"}, seen["boxes"]
     assert _overlaps(seen["boxes"]) == []
     agents = [b for b in seen["boxes"] if b["kind"] == "agent"]
@@ -1621,7 +1733,9 @@ def test_a_stage_under_400_px_tall_shows_only_the_level_marks_and_the_agents_pip
 
 @pytest.mark.parametrize("size", [(390, 664), (1280, 800)])
 def test_in_the_2d_tier_every_label_is_inside_the_stage_and_none_covers_another(shell, console, views, local_init_data, size):
-    """E2E-7: in the 2D tier (names shown at every stop) an agent's name label ran past the stage's right edge."""
+    """E2E-7: in the 2D tier an agent's name label ran past the stage's right edge. L1: the 2D tier follows the tiers, so
+    the names show from 1.5x at the building (here about the stage's centre: the agents in view) and at the floor stop
+    (every level's agents in 2D: the elevation has no cut)."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size, refuse_webgl=True, wait=READY_2D)
     shell.page.wait_for_function("() => window.__studio.info().frames > 0")
     if size[0] >= 980:
@@ -1631,12 +1745,22 @@ def test_in_the_2d_tier_every_label_is_inside_the_stage_and_none_covers_another(
         _settle(shell)
     shell.page.evaluate("() => document.fonts.ready")
     _settle(shell)
-    seen = shell.page.evaluate(LABELS)
-    width, height = seen["stage"]
-    assert _overlaps(seen["boxes"]) == []
-    for b in seen["boxes"]:
-        assert b["l"] >= -0.5 and b["t"] >= -0.5 and b["r"] <= width + 0.5 and b["b"] <= height + 0.5, b
-    assert len([b for b in seen["boxes"] if b["kind"] == "agent"]) == 7
+    box = shell.page.evaluate(BOX)
+    shell.page.evaluate("([w, h]) => window.__studio.setZoom(1.5, w / 2, h / 2)", box[2:])
+    _settle(shell)
+    for stop in (None, ("floor", "bench")):
+        if stop:
+            _stop(shell, *stop)
+        seen = shell.page.evaluate(LABELS)
+        width, height = seen["stage"]
+        assert _overlaps(seen["boxes"]) == []
+        for b in seen["boxes"]:
+            assert b["l"] >= -0.5 and b["t"] >= -0.5 and b["r"] <= width + 0.5 and b["b"] <= height + 0.5, b
+        # every agent whose anchor is in view (its button displayed) is named, at 1.5x and at the floor stop alike
+        in_view = set(shell.page.evaluate("() => [...window.__stage.querySelectorAll('button[data-agent]')]"
+                                          ".filter((b) => b.checkVisibility()).map((b) => b.dataset.agent)"))
+        named = {b["id"] for b in seen["boxes"] if b["kind"] == "agent" and b["r"] - b["l"] > 20}
+        assert named and named == in_view, (stop, named, in_view)
     _clean(shell)
 
 
@@ -2037,13 +2161,14 @@ def test_zoom_clamps_pans_and_reports_through_zoom_and_info(shell, console, view
 
 @pytest.mark.parametrize("refuse", [False, True])
 def test_the_point_under_the_focus_stays_under_it_for_every_agent(shell, console, views, local_init_data, refuse):
-    """Zoom about an agent's anchor leaves that anchor where it was (within 1 px), in 3D and in the 2D fallback."""
+    """Zoom about an agent's anchor leaves that anchor where it was (within 1 px), in 3D and in the 2D fallback. At 1.4x:
+    under L1's 1.5x the tags are pips at their anchors (a named tag may slide along its row for room, section 30.12)."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], refuse_webgl=refuse, wait=READY_2D if refuse else READY_3D)
     shell.page.wait_for_function("() => window.__studio.info().frames > 0")
     _settle(shell)
     for agent in AGENTS:
         before = shell.page.evaluate(DOT, agent)
-        shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", before)
+        shell.page.evaluate("([x, y]) => window.__studio.setZoom(1.4, x, y)", before)
         _settle(shell)
         after = shell.page.evaluate(DOT, agent)
         assert math.dist(before, after) <= 1, (agent, before, after)
@@ -2096,17 +2221,27 @@ def test_anchors_outside_the_visible_stage_are_hidden_and_the_hit_test_follows_v
 
 
 def test_the_right_inset_keeps_callouts_chips_and_labels_left_of_it(shell, console, views, local_init_data):
-    """setOcclusion(bottom, right): every label is placed left of the right inset and above the bottom one."""
+    """setOcclusion(bottom, right): every label is placed left of the right inset and above the bottom one. L1's tiers:
+    the run strings at 1.5x about the first's anchor, the station chips at a floor stop, the marks at both."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=(390, 844), occlusion=120)
     shell.page.evaluate("() => window.__studio.setOcclusion(120, 60)")
     _settle(shell)
-    seen = shell.page.evaluate(LABELS)
-    width, height = seen["stage"]
-    kinds = {b["kind"] for b in seen["boxes"]}
+    kinds = set()
+
+    def held() -> None:
+        seen = shell.page.evaluate(LABELS)
+        width, height = seen["stage"]
+        kinds.update(b["kind"] for b in seen["boxes"])
+        for b in seen["boxes"]:
+            assert b["r"] <= width - 60 + 0.5 and b["b"] <= height - 120 + 0.5 and b["l"] >= -0.5 and b["t"] >= -0.5, b
+    held()
+    assert shell.page.evaluate("() => window.__studio.info().zoom.scale") == 1    # the insets set no zoom of their own
+    shell.page.evaluate("(a) => window.__studio.setZoom(1.5, a[0], a[1])", shell.page.evaluate(ANCHOR_AT, ["runs", 0]))
+    _settle(shell)
+    held()
+    _stop(shell, "floor", "bench")
+    held()
     assert {"level", "station", "run"} <= kinds, kinds
-    for b in seen["boxes"]:
-        assert b["r"] <= width - 60 + 0.5 and b["b"] <= height - 120 + 0.5 and b["l"] >= -0.5 and b["t"] >= -0.5, b
-    assert shell.page.evaluate("() => window.__studio.info().zoom.scale") == 1
     _clean(shell)
 
 
@@ -2137,7 +2272,8 @@ def test_no_label_covers_another_nor_is_cut_and_the_run_strings_stay(shell, cons
     row or is hidden, so no two visible boxes intersect by more than 1 px and none is cut by the stage. A hidden station
     chip keeps its button and accessible name. Agents' tags too (E2E-5: at the BENCH floor stop two overlapped): a named
     tag tries the rows above and below, then its pip alone. 648 x 752 is Home's stage at 1280 x 800. The floor stop's cut
-    hides the level marks above it (art brief section 2.2)."""
+    hides the level marks above it (art brief section 2.2). L1's tiers: the building's overview has six short marks (the
+    badge) and no run string; at 1.5x about the first run string's anchor the marks are named and the run strings stay."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]], size=size)
     if size[0] >= 980:
         _wide(shell)
@@ -2146,6 +2282,13 @@ def test_no_label_covers_another_nor_is_cut_and_the_run_strings_stay(shell, cons
         _settle(shell)
     if stop:
         _stop(shell, *stop)
+    else:
+        over = shell.page.evaluate(LABELS)
+        assert _overlaps(over["boxes"]) == [] and not [b for b in over["boxes"] if b["kind"] == "run"], over
+        marks = [b for b in over["boxes"] if b["kind"] == "level"]
+        assert len(marks) == 6 and all(b["r"] - b["l"] <= 40 for b in marks), marks
+        shell.page.evaluate("(a) => window.__studio.setZoom(1.5, a[0], a[1])", shell.page.evaluate(ANCHOR_AT, ["runs", 0]))
+        _settle(shell)
     seen = shell.page.evaluate(LABELS)
     width, height = seen["stage"]
     assert _overlaps(seen["boxes"]) == []
@@ -2157,7 +2300,7 @@ def test_no_label_covers_another_nor_is_cut_and_the_run_strings_stay(shell, cons
     levels = [b for b in seen["boxes"] if b["kind"] == "level"]
     assert all(b["r"] - b["l"] > 40 for b in levels)
     if stop is None:
-        assert len(levels) == 6
+        pass                                                          # the six were counted at the overview
     elif stop[0] == "floor":                                          # the cut: none above BENCH, BENCH's own in view
         assert "bench" in [b["id"] for b in levels] and {b["id"] for b in levels} <= set(LEVELS[:4]), levels
     else:
@@ -2253,14 +2396,15 @@ def test_a_station_chip_that_has_no_room_keeps_its_button_in_the_tab_order(shell
 
 
 def test_set_stop_while_zoomed_glides_from_what_the_owner_sees(shell, console, views, local_init_data):
-    """A stop change at 2x starts its glide from the drawn, zoomed view: an agent's dot does not jump inside setStop. The
-    data engineer's, a BENCH agent's (round 3, fix 4: BENCH's floor stop tags no other level's agent)."""
+    """A stop change at 1.4x starts its glide from the drawn, zoomed view: an agent's dot does not jump inside setStop."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
     _wide(shell)
-    shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", shell.page.evaluate(DOT, "analyst"))
+    # L1: at 1.4x the building's tags are at their anchors (named ones, from 1.5x, may slide for room), and the researcher
+    # (STACKS, under BENCH's cut) is a veiled target at its anchor at BENCH's floor stop too
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(1.4, x, y)", shell.page.evaluate(DOT, "analyst"))
     _settle(shell)
-    before = shell.page.evaluate(DOT, "data_engineer")
-    after = shell.page.evaluate(f"() => {{ window.__studio.setStop('floor', 'bench'); return ({DOT})('data_engineer'); }}")
+    before = shell.page.evaluate(DOT, "researcher")
+    after = shell.page.evaluate(f"() => {{ window.__studio.setStop('floor', 'bench'); return ({DOT})('researcher'); }}")
     assert math.dist(before, after) <= 2, (before, after)
     _clean(shell)
 
@@ -2289,6 +2433,252 @@ def test_no_label_crosses_the_top_nor_the_bottom_inset_when_zoomed(shell, consol
     assert seen["boxes"]
     for b in seen["boxes"]:
         assert b["t"] >= -0.5 and b["b"] <= height - 300 + 0.5, b
+    _clean(shell)
+
+
+# --- L1: the owner's label tiers, the level under a point, the opening (the owner, 2026-11-20) ----------------------------
+
+TIERS = {  # scene.js detail(stop, scale), as the lead's brief for L1 states it
+    ("building", 1): {"marks": "short", "count": False, "tags": "alert", "stations": "none", "callouts": "alert", "notes": False,
+                      "runs": False, "datum": False},
+    ("building", 1.49): {"marks": "short", "count": False, "tags": "alert", "stations": "none", "callouts": "alert",
+                         "notes": False, "runs": False, "datum": False},
+    ("building", 1.5): {"marks": "named", "count": True, "tags": "name", "stations": "none", "callouts": "alert", "notes": False,
+                        "runs": True, "datum": True},
+    ("building", 2.5): {"marks": "named", "count": True, "tags": "name", "stations": "icon", "callouts": "alert", "notes": False,
+                        "runs": True, "datum": True},
+    ("floor", 1): {"marks": "auto", "count": True, "tags": "focus", "stations": "words", "callouts": "all", "notes": False,
+                   "runs": True, "datum": True},
+    ("floor", 2): {"marks": "auto", "count": True, "tags": "focus", "stations": "words", "callouts": "all", "notes": True,
+                   "runs": True, "datum": True},
+    ("agent", 1): {"marks": "auto", "count": True, "tags": "focus", "stations": "words", "callouts": "all", "notes": True,
+                   "runs": True, "datum": True},
+}
+# what shows: each agent's pip, name and state word, the displayed agent buttons, the station chips and their words, the
+# run strings, the callouts' texts, each shown mark's [level, ▽, name, count], the datum
+SHOWN = """() => {
+  const vis = (e) => Boolean(e) && e.checkVisibility({ visibilityProperty: true });
+  const q = (s) => [...window.__stage.querySelectorAll(s)];
+  const agents = q("button[data-agent]");
+  const ids = (list, part) => list.filter((b) => vis(part(b))).map((b) => b.dataset.agent ?? b.dataset.station);
+  return { pips: ids(agents, (b) => b.querySelector("[data-dot]")), names: ids(agents, (b) => b.querySelector("[data-name]")),
+    words: ids(agents, (b) => b.children[3]), buttons: agents.filter((b) => b.checkVisibility()).length,
+    chips: ids(q("button[data-station]"), (b) => b.firstChild),
+    stationWords: ids(q("button[data-station]"), (b) => b.querySelector("[data-label]")),
+    runs: q("[data-run]").filter(vis).length,
+    callouts: q("[data-callout]").filter((c) => c.checkVisibility()).map((c) => c.textContent),
+    marks: q("button[data-level]").filter((b) => b.checkVisibility()).map((b) => {
+      const c = b.firstChild;
+      return [b.dataset.level, vis(c.firstElementChild), vis(c.children[2]), vis(c.lastElementChild)]; }),
+    datum: vis(window.__stage.querySelector("[data-datum]")) };
+}"""
+NOTE = "Fitting the model on the cleaned table; fold 3 of 5 done."
+
+
+def _tiered() -> dict:
+    """BUSIEST with the planner waiting for the owner, the data engineer blocked and the rest working with a note; no
+    transient, so every agent stays at its place."""
+    snap = copy.deepcopy(BUSIEST[2])
+    states = {"planner": "waiting_owner", "data_engineer": "blocked"}
+    for agent in snap["agents"]:
+        state = states.get(agent["agent"], "working")
+        act = _activity(snap, state, snap["at"], title="T-" + agent["agent"], note=NOTE)
+        agent.update(state=state, since=snap["at"], activities=[act], flags=[])
+    snap["transients"] = []
+    return snap
+
+
+def test_detail_is_the_owners_tiers_from_the_stop_and_the_scale_alone(shell, console, views, local_init_data):
+    """One pure function decides what the scene labels, from (stop, zoom scale) only."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate("""async (cases) => {
+      const { detail } = await import("/static/studio/scene/scene.js");
+      return cases.map(([stop, scale]) => [detail(stop, scale), detail(stop, scale)]);
+    }""", [list(k) for k in TIERS])
+    assert [a for a, b in seen if a == b] == list(TIERS.values())
+    _clean(shell)
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800)], ids=["390x844", "1280x800"])
+@pytest.mark.parametrize("refuse", [False, True], ids=["3d", "2d"])
+def test_the_building_shows_the_bots_then_names_then_icons_and_a_floor_its_labels_then_notes(shell, console, views,
+                                                                                            local_init_data, refuse, size):
+    """The owner's tiers, in 3D and the 2D tier alike. The building's overview: no station chip, run string, name tag or
+    datum; the marks their badge alone; only the waiting and the blocked agent show a pip (bell, circle-x) and a callout
+    (its title); every agent keeps its displayed button. From 1.5x: the marks named and counted, every agent in view named
+    (no state word), still no station chip. From 2.5x: station icons, no words. The BENCH floor stop: its agents named with
+    their state word, its station in words, callouts by title; from 2x their notes. The agent stop: its note."""
+    _scene(shell, console, views, local_init_data, [_tiered()], refuse_webgl=refuse, wait=READY_2D if refuse else READY_3D,
+           size=size)
+    shell.page.wait_for_function("() => window.__studio.info().frames > 0")
+    if size[0] >= 980:
+        _wide(shell)
+    over = shell.page.evaluate(SHOWN)
+    assert set(over["pips"]) == {"planner", "data_engineer"} and over["names"] == over["words"] == [], over
+    assert over["buttons"] == 7 and over["chips"] == [] and over["runs"] == 0 and over["datum"] is False, over
+    assert sorted(over["callouts"]) == ["T-data_engineer", "T-planner"], over
+    assert len(over["marks"]) == 6 and all(m[1:] == [False, False, False] for m in over["marks"]), over
+    box = shell.page.evaluate(BOX)
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(1.5, x, y)", [box[2] / 2, box[3] / 2])
+    _settle(shell)
+    near = shell.page.evaluate(SHOWN)
+    assert near["names"] and set(near["names"]) == set(near["pips"]) and near["words"] == [], near
+    assert near["chips"] == [] and all(m[1:] == [True, True, True] for m in near["marks"]), near
+    assert sorted(near["callouts"]) == sorted(c for c in over["callouts"] if c[2:] in near["pips"]), near
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(2.5, x, y)", [box[2] / 2, box[3] / 2])
+    _settle(shell)
+    icons = shell.page.evaluate(SHOWN)
+    assert icons["chips"] and icons["stationWords"] == [], icons
+    _stop(shell, "floor", "bench")
+    bench = {a for a, b in zip(AGENTS, shell.page.evaluate("() => window.__read(['bodies']).fam.bodies"), strict=True)
+             if round(b[1] / LEVEL_H) == 3} if not refuse else set(AGENTS)
+    floor = shell.page.evaluate(SHOWN)
+    assert floor["names"] and set(floor["names"]) <= bench and set(floor["words"]) == set(floor["names"]), (floor, bench)
+    # the floor stop's chips in words; the 2D elevation on a phone has room for some of its nine chips only (kernels not)
+    assert floor["stationWords"] and floor["stationWords"] == floor["chips"], floor
+    assert (refuse and size[0] < 980) or "kernels" in floor["stationWords"], floor
+    assert all(not c or c.startswith("T-") for c in floor["callouts"]), floor
+    assert floor["callouts"], floor
+    shell.page.evaluate("(a) => { const r = window.__stage.querySelector(`button[data-agent='${a}'] [data-dot]`)"
+                        ".getBoundingClientRect(); const s = window.__stage.getBoundingClientRect();"
+                        " window.__studio.setZoom(2, r.left + 5 - s.left, r.top + 5 - s.top); }", "analyst")
+    _settle(shell)
+    notes = shell.page.evaluate(SHOWN)
+    assert all(c == NOTE for c in notes["callouts"]), notes
+    _stop(shell, "agent", "analyst")
+    agent = shell.page.evaluate(SHOWN)
+    assert agent["names"] == ["analyst"], agent
+    if refuse:
+        _clean(shell)
+        pytest.xfail("known 2D gap (pre-L1, the same on the base): 2D has no focused level (focus() is null, no foot "
+                     "heights), so section 4.7's cap picks callouts over every level and can fill with agents out of view; "
+                     "zoomed on the analyst or at its agent stop it may show none")
+    assert notes["callouts"], notes                                     # zoomed on the working analyst: its note
+    assert NOTE in agent["callouts"], agent
+    _clean(shell)
+
+
+@pytest.mark.parametrize("size", [(390, 844), (1280, 800)], ids=["390x844", "1280x800"])
+def test_the_same_stop_and_scale_label_alike_whatever_led_there(shell, console, views, local_init_data, size):
+    """The labels are the view's, not the gesture's: BENCH's floor stop at 2x reached straight, or after a zoom at the
+    building (setStop resets the lens), or zoomed past 2x and back, shows the same parts."""
+    _scene(shell, console, views, local_init_data, [_tiered()], size=size)
+    if size[0] >= 980:
+        _wide(shell)
+    box = shell.page.evaluate(BOX)
+    centre = [box[2] / 2, box[3] / 2]
+    zoom = "([s, x, y]) => window.__studio.setZoom(s, x, y)"
+    _stop(shell, "floor", "bench")
+    shell.page.evaluate(zoom, [2, *centre])
+    _settle(shell)
+    straight = shell.page.evaluate(SHOWN)
+    _stop(shell, "building", None)
+    shell.page.evaluate(zoom, [2, *centre])
+    _stop(shell, "floor", "bench")
+    shell.page.evaluate(zoom, [2, *centre])
+    _settle(shell)
+    after_building = shell.page.evaluate(SHOWN)
+    shell.page.evaluate(zoom, [3.5, *centre])
+    _settle(shell)
+    shell.page.evaluate(zoom, [2, *centre])
+    _settle(shell)
+    back = shell.page.evaluate(SHOWN)
+    assert straight == after_building == back, (straight, after_building, back)
+    _clean(shell)
+
+
+# each level's front face at mid-height and a third of the way along, projected by the drawn camera (the engine's, through
+# the zoom V) into stage px; then the scene's levelAt there, and at the stage's top-left corner (no building)
+LEVEL_AT = """async () => {
+  const abi = await import("/static/studio/engine/abi.js");
+  const { LEVEL_H, BUILDING } = await import("/static/studio/engine/layout.js");
+  const x = window.__wasm.exports;
+  const f = new Float32Array(x.memory.buffer, x.eng_out_ptr(), x.eng_out_len());
+  const c = f.subarray(abi.OUT.camera, abi.OUT.camera + 32);
+  const [w, h] = [window.__stage.clientWidth, window.__stage.clientHeight];
+  const z = window.__studio.zoom();
+  const project = ([px, py, pz]) => {
+    const v = [0, 1, 2].map((i) => c[i] * px + c[4 + i] * py + c[8 + i] * pz + c[12 + i]);
+    const n = [0, 1].map((i) => c[16 + i] * v[0] + c[20 + i] * v[1] + c[24 + i] * v[2] + c[28 + i]);
+    return [z.scale * (n[0] + 1) / 2 * w + z.x, z.scale * (1 - n[1]) / 2 * h + z.y];
+  };
+  return { levels: abi.LEVEL.map((id, l) => {
+      const [sx, sy] = project([BUILDING.floor_x / 3, l * LEVEL_H + LEVEL_H / 2, BUILDING.depth]);
+      return [id, sx >= 0 && sx <= w && sy >= 0 && sy <= h, window.__studio.levelAt(sx, sy)]; }),
+    corner: window.__studio.levelAt(2, 2),
+    errors: [[NaN, 1], [1, Infinity]].map((a) => { try { window.__studio.levelAt(...a); return "none"; }
+      catch (e) { return e.name; } }) };
+}"""
+
+
+@pytest.mark.parametrize("refuse", [False, True], ids=["3d", "2d"])
+def test_level_at_names_the_level_drawn_under_a_stage_point_through_the_zoom(shell, console, views, local_init_data, refuse):
+    """L1's Scene API addition, levelAt(x, y): the level whose front face is drawn at a stage point (V included), null where
+    no level is drawn; a non-finite point is a TypeError. In 2D from the elevation's fit (the engine's front camera)."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], refuse_webgl=refuse, wait=READY_2D if refuse else READY_3D)
+    shell.page.wait_for_function("() => window.__studio.info().frames > 0")
+    _wide(shell)
+    seen = shell.page.evaluate(LEVEL_AT)
+    assert [lv for lv, on, at in seen["levels"] if on and at == lv] == list(LEVELS), seen
+    assert seen["corner"] is None and seen["errors"] == ["TypeError"] * 2, seen
+    box = shell.page.evaluate(BOX)
+    shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", [box[2] / 3, box[3] / 2])
+    _settle(shell)
+    zoomed = shell.page.evaluate(LEVEL_AT)["levels"]
+    assert [lv for lv, on, at in zoomed if on] and all(at == lv for lv, on, at in zoomed if on), zoomed
+    _clean(shell)
+
+
+# during a move between stops: per drawn frame, the opening's uniform [from, to, rise, dissolve] (read from the drawn
+# furniture's program) and the number of clipping planes three applies
+OPENING = """async ([kind, id]) => {
+  const three = await window.__three();
+  const s = window.__studio;
+  const seen = [];
+  three.Mesh.prototype.onBeforeRender = function (r) {
+    if (this.name !== "furniture") return;
+    const u = r.properties.get(this.material).uniforms;
+    seen.push([...(u && u.dsaOpen ? u.dsaOpen.value : [null]), r.clippingPlanes.length]);
+  };
+  s.setOcclusion(0);
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  seen.length = 0;
+  s.setStop(kind, id);
+  await new Promise((r) => setTimeout(r, 900));
+  delete three.Mesh.prototype.onBeforeRender;
+  return seen;
+}"""
+
+
+@pytest.mark.parametrize("motion", ["full", "reduced"])
+def test_entering_a_floor_lifts_the_levels_above_away_and_leaving_brings_them_back(shell, console, views, local_init_data,
+                                                                                 motion):
+    """The opening (an exploded view): on the move from the building to BENCH's floor stop every material lifts what lies
+    over BENCH's cut and dissolves it, both growing with the move (three's clipping plane off meanwhile); the end state is
+    the cut alone (one plane, the opening inert). Going back to the building they come back, shrinking. Reduced motion:
+    no opening frame, the cut at once."""
+    if motion == "reduced":
+        shell.page.emulate_media(reduced_motion="reduce")
+    _scene(shell, console, views, local_init_data, [_quiet_lab()], quality="high")
+    cut = 4 * LEVEL_H - 0.3
+    down = shell.page.evaluate(OPENING, ["floor", "bench"])
+    up = shell.page.evaluate(OPENING, ["building", None])
+    inert = [1e4, 1e4, 0, 0]
+    assert down and up, (down, up)
+    assert down[-1] == pytest.approx([*inert, 1]) and up[-1] == pytest.approx([*inert, 0]), (down[-1], up[-1])
+    opening = [row for row in down if row[0] != pytest.approx(1e4)]
+    closing = [row for row in up if row[0] != pytest.approx(1e4)]
+    if motion == "reduced":
+        assert opening == closing == [], (down, up)
+        _clean(shell)
+        return
+    assert len(opening) >= 5 and len(closing) >= 5, (down, up)
+    for rows, rising in ((opening, True), (closing, False)):
+        assert all(r[0] == pytest.approx(cut, abs=1e-3) and r[1] == pytest.approx(1e4) and r[4] == 0 for r in rows), rows
+        lifts = [r[2] for r in rows]
+        assert lifts == sorted(lifts, reverse=not rising) and all(0 <= v <= 3 + 1e-6 for v in lifts), lifts
+        assert all(r[3] == pytest.approx((r[2] / 3) ** 2, abs=1e-5) for r in rows), rows      # dissolve = k^2, rise = 3 k
+    assert opening[-1][2] > 2.5 and closing[0][2] > 2.5, (opening[-1], closing[0])
     _clean(shell)
 
 

@@ -292,6 +292,18 @@ section.sec[hidden] + section.sec{border-top:0}
   color:var(--ink);cursor:pointer}
 .zoom-btn:hover{background:var(--panel-2)}
 .zoom-btn svg{width:18px;height:18px}
+/* the scene's level counts (studio/scene/scene.js): drawn from data-n, so a mark's visible label is "+3 BENCH" */
+[data-studio] [data-n]::after{content:attr(data-n)}
+/* a floor move (views/home.js, art brief section 7): a chip bottom-centre above the sheet; its motion is the script's */
+.move-toast{position:absolute;z-index:4;left:0;right:0;width:max-content;max-width:calc(100% - 16px);margin:0 auto;display:flex;
+  align-items:center;gap:6px;height:32px;box-sizing:border-box;padding:0 10px;background:var(--panel);border:1px solid var(--line);
+  border-radius:4px;box-shadow:var(--shadow);color:var(--ink);font:500 12px/1 var(--body);white-space:nowrap;pointer-events:none}
+.move-toast b{font:600 12px/1 var(--disp);letter-spacing:var(--track-kicker)}
+.move-arrow{display:inline-flex;color:var(--ink-dim)}
+.move-arrow svg{width:14px;height:14px}
+.move-pip{width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 1px var(--ink);flex:none}
+.move-lv{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:4px;color:var(--lv-ink, var(--panel));
+  font:600 11px/1 var(--mono)}
 /* a short phone in a plain browser: the floor rail rises to meet the zoom row, which then moves left of the rail's column */
 @media (max-width:979px) and (max-height:589px){.zoom-ctl{right:calc(max(4px,env(safe-area-inset-right)) + 48px)}.stage-top{right:196px}}
 .floor-rail{position:absolute;z-index:3;right:max(4px,env(safe-area-inset-right));bottom:calc(var(--peek) + 8px);display:flex;

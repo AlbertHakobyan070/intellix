@@ -59,35 +59,14 @@ VIEWS = {"building": ("/", ".lab[data-state=ready]", 1), "floor": ("/studio/floo
 STATES = {"problem": (f"/run/{OTHER}?tab=studio", ".run-body [data-panel=problem]"),       # the timeline refused (503)
           "missing": ("/nowhere", "#view > div > [data-panel=problem]"),                    # no screen: the panel is the page
           "expired": (f"/run/{OTHER}", "#view > [data-panel=expired]")}                     # the run's read answers 401
-# S3's markup (studio/scene/scene.js), for the art pass:
-# - label-content-name-mismatch, the six level marks: the name ("BENCH, level +3: 2 here, ...") does not hold the visible
-#   text ("▽ +3 BENCH") in order; it should start with it ("+3 BENCH: 2 here, 0 waiting for you, 0 blocked");
-# - label-content-name-mismatch, an agent's tag: its name and state chips are adjacent spans, so axe reads its visible text
-#   as "Analystworking"; a space between the chips (a text node) gives "Analyst working", which its name holds;
-# - target-size at the phone: the kernels and outbox chips at the floor stop, and the ledger chip in the replay, lie under
-#   other chips or buttons of the scene.
-MARKS = {("label-content-name-mismatch", f'button[data-level="{level}"]')
-         for level in ("lobby", "drafting", "stacks", "bench", "press", "review")}
-TAG = {("label-content-name-mismatch", 'button[data-agent="analyst"]')}
-
-
-def small(*buttons: str) -> set[tuple[str, str]]:
-    return {("target-size", f"button[{one}]") for one in buttons}
-
-
-SCENE_PENDING = {
-    ("building", "phone"): MARKS, ("building", "desktop"): MARKS,
-    ("floor", "phone"): MARKS | TAG | small('data-station="kernels"', 'data-station="outbox"'), ("floor", "desktop"): MARKS | TAG,
-    ("agent", "phone"): TAG, ("agent", "desktop"): TAG,
-    ("run", "phone"): MARKS, ("run", "desktop"): MARKS, ("replay", "phone"): MARKS | small('data-station="ledger"'),
-    ("replay", "desktop"): MARKS,
-    # Run's studio tab with no timeline: the scene's marks (at the phone the lobby's is display:none in that framing)
-    ("problem", "phone"): MARKS - {("label-content-name-mismatch", 'button[data-level="lobby"]')}, ("problem", "desktop"): MARKS}
-# Not the scene's to fix, for the lead's ruling: at the agent stop on the phone the intake tag lies under the local page's
-# #main-action (views/common.js, the console's markup; axe's related nodes are #main-action alone). Section 30.4 defines
-# setOcclusion as the sheet's height only, so the scene is not told of that button: either home.js counts #main-action in
-# the occlusion (a contract change) or the scene keeps its tags out of that band.
-OCCLUSION_PENDING = {("agent", "phone"): small('data-agent="intake"')}
+# Pinned scene nodes, for the lead's ruling (a new one fails, a fixed one must leave). None since L1 (2026-11-20): the
+# level marks' names start with their visible label ("+3 BENCH: 2 here, ..."; the counts are drawn from data-n), an
+# agent's tag reads "Analyst working" as its name does, the owner's label tiers took the crowded chips off the building's
+# overview, a button with no visible part (pointer-events none) stacks above the shown ones instead of under them, and Home
+# counts the local page's #main-action in the bottom occlusion. A pin, when one is needed again, names
+# its node by data-level, data-agent or data-station.
+SCENE_PENDING: dict[tuple[str, str], set[tuple[str, str]]] = {}
+OCCLUSION_PENDING: dict[tuple[str, str], set[tuple[str, str]]] = {}
 # For the lead's ruling: the kit's ledger and dark (tokens.css, hash-locked) and the Noetrix themes (themes-noetrix.css,
 # generated) keep --ink-faint for non-text (the kit's .meta, .tw th and caption, .label and .kpi-k set text in it); --accent
 # is the kit's link colour and --on-fill the text of its filled buttons (.btn-a, the pressed speed); --trap the kicker of
