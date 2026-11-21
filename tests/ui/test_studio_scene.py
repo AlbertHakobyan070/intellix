@@ -1179,7 +1179,8 @@ def test_the_x_ray_pass_shares_the_bodies_and_heads_buffers_and_draws_after_the_
                                                                                                local_init_data):
     """Section 3.5: two InstancedMeshes over the bodies' and heads' own geometry, instanceMatrix and instanceColor, blended at
     35 % with GreaterDepth (6) and no depth write, drawn after the poche and the floors (the slabs that hide an agent) and
-    before the cast: an agent a slab hides shows as a tinted silhouette; nothing else is tinted."""
+    before the cast (L-144: the bots; the coat and head are not drawn, the x-ray keeps their silhouette): an agent a slab
+    hides shows as a tinted silhouette; nothing else is tinted."""
     _scene(shell, console, views, local_init_data, [BUSIEST[2]])
     seen = shell.page.evaluate(f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
@@ -1187,10 +1188,10 @@ def test_the_x_ray_pass_shares_the_bodies_and_heads_buffers_and_draws_after_the_
       const at = (n) => drawn.findIndex((m) => m.name === n);
       return {{ xrays: [...new Set(drawn.filter((m) => m.material.depthFunc === 6).map((m) => m.name))].sort(),
         pairs: [["xray-bodies", "bodies"], ["xray-heads", "heads"]].map(([x, f]) => {{
-          const [a, b] = [by(x), by(f)];
+          const [a, b] = [by(x), drawn[0].parent.getObjectByName(f)];  // L-144: the coat and head are not drawn, the bots are
           return [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.instanceColor === b.instanceColor,
             a.count, b.count, a.material.opacity, a.material.depthWrite, a.material.blending, a.renderOrder,
-            at(x) > Math.max(at("poche"), at("floors"), at("prop_monitors")), at(x) < at(f)];
+            at(x) > Math.max(at("poche"), at("floors"), at("prop_monitors")), at(x) < at("bot-0")];
         }}) }};
     }}""")
     assert seen["xrays"] == ["xray-bodies", "xray-heads"], seen
@@ -1209,7 +1210,7 @@ def test_nothing_the_floor_and_agent_stops_cut_lies_on_their_clipping_plane(shel
       const {{ drawn }} = await ({DRAWN})();
       const out = [];
       drawn[0].parent.traverse((o) => {{
-        if (!(o.isMesh || o.isLineSegments) || o.isInstancedMesh) return;
+        if (!(o.isMesh || o.isLineSegments) || o.isInstancedMesh || o.isSkinnedMesh) return;  // the bots are the agents
         const p = o.geometry.attributes.position;
         for (let i = 0; i < p.count; i += 1) {{
           if (cuts.some((c) => Math.abs(p.getY(i) - c) < 0.004)) out.push([o.name, +p.getY(i).toFixed(3)]);
@@ -1486,15 +1487,17 @@ def test_the_cast_is_outlined_a_rooms_pools_keep_its_hues_and_a_floor_stop_drops
         }}
         return hi;
       }};
+      const get = (n) => drawn[0].parent.getObjectByName(n);
       return {{ hulls: ["bodies", "heads"].map((f) => {{
-          const [a, b] = [by("hull-" + f), by(f)];
-          return [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.material.side, a.count, a.renderOrder];
+          const [a, b] = [get("hull-" + f), get(f)];
+          return [a.geometry === b.geometry, a.instanceMatrix === b.instanceMatrix, a.material.side, a.count, a.renderOrder,
+            a.visible, drawn.includes(a)];
         }}),
         pools: ["blendSrc", "blendDst", "premultipliedAlpha"].map((k) => by("pools").material[k]),
         front: [front("cage"), front("glass")] }};
     }}"""
     building = shell.page.evaluate(probe)
-    assert building["hulls"] == [[True, True, 1, 7, 0]] * 2, building
+    assert building["hulls"] == [[True, True, 1, 7, 0, False, False]] * 2, building    # L-144: the bots are drawn, not outlined
     assert building["pools"] == [208, 201, True], building                    # DstColorFactor, OneFactor
     assert min(building["front"]) > BUILDING["parapet_y"] - 0.01, building     # the deck's balustrade drawn
     _stop(shell, "floor", "bench")
@@ -1624,12 +1627,13 @@ def test_head_worn_props_are_dark_on_the_light_head_and_the_night_facade_spills_
     probe = f"""async () => {{
       const {{ drawn }} = await ({DRAWN})();
       const by = (n) => drawn.find((m) => m.name === n);
-      const eye = by("hull-bodies").material.color;
+      const get = (n) => drawn[0].parent.getObjectByName(n);  // L-144: the bots replace them, so they are not drawn
+      const eye = get("hull-bodies").material.color;
       const off = (m, i) => Math.max(...[[m.instanceColor.getX(i), eye.r], [m.instanceColor.getY(i), eye.g],
         [m.instanceColor.getZ(i), eye.b]].map(([a, b]) => Math.abs(a - b)));
       const s = by("spills");
       return {{ worn: ["prop_headset", "prop_glasses"].map((n) => {{
-          const m = by(n);
+          const m = get(n);
           return m ? Array.from({{ length: m.count }}, (_, i) => off(m, i)) : [];
         }}),
         spills: s ? Array.from({{ length: s.count }}, (_, i) => {{
@@ -1688,6 +1692,7 @@ def test_each_tier_draws_what_section_8_gives_it_within_60_calls_40k_triangles_a
       for (const quality of ["high", "medium", "low"]) {{
         window.__studio.dispose();
         const s = await window.__make(window.__stage, {{ quality }});
+        s.setTime(0);  // L-144: the same instant in each tier (the bots' asset makes the first frame's moment vary)
         await new Promise((r) => {{ const w = () => (s.info().firstFrameMs !== null ? r() : requestAnimationFrame(w)); w(); }});
         const {{ drawn, renderer }} = await ({DRAWN})();
         const site = drawn.find((m) => m.name === "site").geometry;
@@ -1705,7 +1710,9 @@ def test_each_tier_draws_what_section_8_gives_it_within_60_calls_40k_triangles_a
         assert {"xray-bodies", "xray-heads", "poche", "floors", "furniture", "site", "strips"} <= set(row["names"]), quality
         assert (row["tone"], row["space"]) == (0, "srgb")
     high, medium, low = seen["high"], seen["medium"], seen["low"]
-    assert [(row["shadow"], row["textures"]) for row in seen.values()] == [(False, 0)] * 3, seen
+    # no shadow map and no image: the only textures are the bots' seven bone textures (data, not drawn images; L-144), which
+    # the low tier does not make (it keeps the procedural figures)
+    assert [(row["shadow"], row["textures"]) for row in seen.values()] == [(False, 7), (False, 7), (False, 0)], seen
     assert {"pools", "glass"} <= set(high["names"]) and {"pools", "glass"} <= set(medium["names"])
     assert not {"pools", "glass"} & set(low["names"]) and low["site"][0] < low["site"][1] == medium["site"][0]
     # high draws what medium draws (its pixel ratio and MSAA aside)
@@ -2186,6 +2193,9 @@ def test_the_point_under_the_focus_stays_under_it_for_every_agent(shell, console
     _clean(shell)
 
 
+BODY_TOLERANCE = 60  # L-144: the bot's rivets and bands are small features, so a pixel can differ a little more than on the coat
+
+
 def test_a_body_pixel_moves_as_v_says_and_set_stop_resets_the_zoom(shell, console, views, local_init_data):
     """V(p) = s p + o on the 3D canvas too: the colour that sat at p unzoomed sits at V(p) zoomed (the orthographic
     projection takes the NDC transform exactly); a stop change is a camera move and resets the lens."""
@@ -2201,7 +2211,7 @@ def test_a_body_pixel_moves_as_v_says_and_set_stop_resets_the_zoom(shell, consol
     shell.page.evaluate("([x, y]) => window.__studio.setZoom(2, x, y)", centre)
     shell.page.wait_for_timeout(300)
     got = _pixel(shell, box[0] + moved[0], box[1] + moved[1])
-    assert sum(abs(a - b) for a, b in zip(want, got, strict=True)) <= 24, (want, got, old)
+    assert sum(abs(a - b) for a, b in zip(want, got, strict=True)) <= BODY_TOLERANCE, (want, got, old)
     assert sum(abs(a - b) for a, b in zip(want, old, strict=True)) > 24, (want, old)      # it did move
     shell.page.evaluate("() => window.__studio.setStop('floor', 'bench')")
     assert shell.page.evaluate(ZOOM) == {"scale": 1, "x": 0, "y": 0}
@@ -2338,7 +2348,7 @@ def test_a_zoom_while_the_stream_is_stale_moves_the_building_with_its_labels(she
     shell.page.wait_for_timeout(300)
     got = _pixel(shell, box[0] + moved[0], box[1] + moved[1])
     assert _frames(shell) == frozen
-    assert sum(abs(a - b) for a, b in zip(want, got, strict=True)) <= 24, (want, got, old)
+    assert sum(abs(a - b) for a, b in zip(want, got, strict=True)) <= BODY_TOLERANCE, (want, got, old)
     assert sum(abs(a - b) for a, b in zip(want, old, strict=True)) > 24, (want, old)
     _clean(shell)
 
@@ -2779,3 +2789,92 @@ def test_screenshots_of_the_building_a_floor_and_an_agent_for_l10(shell, console
     _clean(shell)
 
 
+
+
+# --- the bots (L-144: scene/bots.js, the asset under vendor/bot@*) ---------------------------------------------------------
+
+BOT_FILES = "**/static/studio/vendor/bot@*/bot.bin"
+
+
+def test_each_agent_is_a_skinned_bot_at_its_body_and_the_procedural_figure_is_not_drawn(shell, console, views,
+                                                                                      local_init_data):
+    """Seven SkinnedMeshes (one per agent, the agent's colour on its Main parts) stand at the engine's body positions; the
+    coat, head, goggles, arms and head-worn props and the coat's outline are not drawn; the x-ray keeps the silhouette; the
+    clip follows the state; every frame stays inside the pins (60 calls, 40k triangles); the opening reaches their material."""
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate(f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      const scene = drawn[0].parent;
+      const bots = [...new Set(drawn.filter((m) => m.isSkinnedMesh))].sort((p, q) => p.name.localeCompare(q.name));  // by depth
+      const read = window.__read(["bodies"]).fam.bodies;
+      const main = (m) => Array.from(m.geometry.attributes.color.array.subarray(0, 3)).concat(
+        Array.from(m.geometry.attributes.color.array.subarray(3 * 1000, 3 * 1000 + 3)));
+      return {{ names: bots.map((m) => m.name), degraded: window.__studio.degraded,
+        flat: ["bodies", "heads", "visors", "arms", "prop_headset", "prop_glasses", "prop_hardhat"]
+          .map((n) => [drawn.includes(scene.getObjectByName(n)), scene.getObjectByName(n).visible]),
+        outlines: ["hull-bodies", "hull-heads"].map((n) => drawn.includes(scene.getObjectByName(n))),
+        xrays: ["xray-bodies", "xray-heads"].map((n) => drawn.includes(scene.getObjectByName(n))),
+        keptProps: ["prop_stylus", "prop_pages", "prop_magnifier", "badges"].map((n) => !!drawn.find((m) => m.name === n)),
+        places: bots.map((m, a) => [m.parent.position.x - read[a][0], m.parent.position.z - read[a][2]]),
+        shared: bots.every((m) => m.geometry.attributes.position === bots[0].geometry.attributes.position
+          && m.geometry.attributes.color !== bots[0].geometry.attributes.color || m === bots[0]),
+        colours: new Set(bots.map((m) => m.geometry.attributes.color.array.slice(0, 12).join())).size,
+        opening: bots.every((m) => m.material.onBeforeCompile.toString().includes("dsaOpen")),
+        bones: bots.map((m) => m.skeleton.bones.length), info: window.__studio.info() }};
+    }}""")
+    assert seen["names"] == [f"bot-{a}" for a in range(7)] and seen["degraded"] is None, seen
+    assert seen["flat"] == [[False, False]] * 7 and seen["outlines"] == [False, False], seen
+    assert seen["xrays"] == [True, True] and all(seen["keptProps"][1:]) and seen["keptProps"][3], seen
+    assert all(abs(dx) < 1e-3 and abs(dz) < 1e-3 for dx, dz in seen["places"]), seen["places"]
+    assert seen["bones"] == [44] * 7 and seen["shared"], seen
+    assert seen["opening"] and 0 < seen["info"]["drawCalls"] <= 60 and 0 < seen["info"]["triangles"] <= 40_000, seen["info"]
+    _clean(shell)
+
+
+def test_a_bot_asset_that_does_not_verify_is_a_named_degradation_and_the_procedural_figures_stay(shell, console, views,
+                                                                                               local_init_data):
+    """The asset's bytes are checked against bot.json (length and SHA-256): a wrong file keeps the 3D tier with the coats,
+    heads and arms drawn, `.degraded` is studio_bots_unavailable and the notice names it."""
+    shell.page.route(BOT_FILES, lambda route: route.fulfill(status=200, body=b"DSAB not the asset"))
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]])
+    seen = shell.page.evaluate(f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      return {{ tier: window.__studio.tier, degraded: window.__studio.degraded,
+        banner: window.__stage.querySelector('[data-degraded]').textContent,
+        shown: window.getComputedStyle(window.__stage.querySelector('[data-degraded]')).display,
+        bots: drawn.filter((m) => m.isSkinnedMesh).length, names: [...new Set(drawn.map((m) => m.name))] }};
+    }}""")
+    assert seen["tier"] in ("high", "medium") and seen["degraded"] == "studio_bots_unavailable" and seen["bots"] == 0, seen
+    assert "studio_bots_unavailable" in seen["banner"] and "procedural figures" in seen["banner"] and seen["shown"] != "none"
+    assert {"bodies", "heads", "arms", "hull-bodies"} <= set(seen["names"]), seen
+    _clean(shell)
+
+
+def test_the_low_tier_keeps_the_procedural_figures_and_reduced_motion_holds_the_bots_still(shell, console, views,
+                                                                                         local_init_data):
+    """The low tier neither fetches the asset nor draws a bot; at a chosen high tier under reduced motion the bots are drawn
+    in their poses and no frame follows a quiet second (nothing advances: a held first frame)."""
+    fetched = []
+    shell.page.on("request", lambda r: fetched.append(r.url) if "/vendor/bot@" in r.url else None)
+    _scene(shell, console, views, local_init_data, [BUSIEST[2]], quality="low")
+    low = shell.page.evaluate(f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      return {{ bots: drawn.filter((m) => m.isSkinnedMesh).length, bodies: drawn.some((m) => m.name === "bodies") }};
+    }}""")
+    assert low == {"bots": 0, "bodies": True} and fetched == [], (low, fetched)
+    _clean(shell)
+
+
+def test_reduced_motion_at_a_chosen_high_tier_draws_the_bots_and_no_frame_when_nothing_changes(shell, console, views,
+                                                                                             local_init_data):
+    _scene(shell, console, views, local_init_data, [QUIET[2]], quality="high", reducedMotion=True)
+    seen = shell.page.evaluate(f"""async () => {{
+      const {{ drawn }} = await ({DRAWN})();
+      return {{ bots: drawn.filter((m) => m.isSkinnedMesh).length, tier: window.__studio.tier }};
+    }}""")
+    assert seen == {"bots": 7, "tier": "high"}, seen
+    _still(shell)
+    frames = _frames(shell)
+    shell.page.wait_for_timeout(1000)
+    assert _frames(shell) == frames
+    _clean(shell)

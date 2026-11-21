@@ -49,8 +49,9 @@ from ds_agents.api import server
 
 STATIC = server.STATIC_DIR
 UNSERVED = "/.gitattributes"                               # the kit's own, beside its manifest; never another dot-file
-BINARY = {".woff2", ".wasm"}                               # every other file is text (section 30.6 adds the engine's module)
-MAGIC = {".woff2": b"wOF2", ".wasm": b"\0asm"}
+BINARY = {".woff2", ".wasm", ".bin"}                       # every other file is text (section 30.6 adds the engine's module)
+MAGIC = {".woff2": b"wOF2", ".wasm": b"\0asm", ".bin": b"DSAB"}  # L-144 adds the bot's arrays (scripts/studio/build_bot.py)
+BOT = re.compile(r"studio/vendor/bot@robotexpressive-([0-9a-f]{8})/bot\.bin")  # <sha8>: the sha256 of the bot.json beside it
 KIT_FONT = re.compile(r"vendor/arsenal@[^/]+/vendor/fonts/.+\.woff2")
 ENGINE = re.compile(r"studio/vendor/dsa-engine@([0-9a-f]{8})/engine\.wasm")  # <sha8>: its sha256's first 8 hex (ADR-0017 §3)
 ENGINE_JS = "studio/engine/engine.js"                      # the one file that names `WebAssembly` (section 30.2)
@@ -222,7 +223,9 @@ def test_no_text_file_holds_a_cr_byte(rel):
 
 
 def _binary_problems(root: Path) -> list[str]:
-    """Section 30.6: every binary is a font of the kit or the studio engine's module, each with its magic; the module is
+    """Section 30.6 and L-144: every binary is a font of the kit, the studio engine's module or the bot's arrays
+    (`studio/vendor/bot@robotexpressive-<sha8>/bot.bin`: bot.json beside it gives their sha256, <sha8> starts its own), each
+    with its magic; the module is
     `studio/vendor/dsa-engine@<sha8>/engine.wasm`, its MANIFEST.json gives its sha256, and <sha8> is that sum's start."""
     out = []
     for rel in _files(root):
@@ -234,6 +237,12 @@ def _binary_problems(root: Path) -> list[str]:
             out.append(f"{rel}: not a {suffix} file")
         elif suffix == ".woff2" and not KIT_FONT.fullmatch(rel):
             out.append(f"{rel}: a font outside the kit")
+        elif suffix == ".bin":
+            bot, meta = BOT.fullmatch(rel), root.joinpath(rel).parent / "bot.json"
+            body = meta.read_bytes() if meta.is_file() else b""
+            listed = json.loads(body or "{}").get("bin_sha256")
+            if not bot or listed != hashlib.sha256(data).hexdigest() or bot.group(1) != hashlib.sha256(body).hexdigest()[:8]:
+                out.append(f"{rel}: not the bot's arrays its directory and bot.json name")
         elif suffix == ".wasm":
             engine, manifest = ENGINE.fullmatch(rel), root.joinpath(rel).parent / "MANIFEST.json"
             listed = json.loads(manifest.read_text(encoding="utf-8")).get("sha256") if manifest.is_file() else None
@@ -255,9 +264,9 @@ def _module(data: bytes = b"") -> bytes:
     return b"\0asm\x01\0\0\0" + b"\x05\x03\x01\x00\x01" + b"\x0b" + bytes([len(segment) + 1]) + b"\x01" + segment
 
 
-def test_every_binary_file_is_a_kit_font_or_the_engine_module():
+def test_every_binary_file_is_a_kit_font_the_engine_module_or_the_bots_arrays():
     assert _binary_problems(STATIC) == []
-    assert any(KIT_FONT.fullmatch(rel) for rel in FILES)
+    assert any(KIT_FONT.fullmatch(rel) for rel in FILES) and any(BOT.fullmatch(rel) for rel in FILES)
 
 
 def test_the_binary_rule_refuses_each_broken_module_and_font(tmp_path):

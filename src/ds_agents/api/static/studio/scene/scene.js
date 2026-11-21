@@ -10,7 +10,9 @@
 // - setStop glides the drawn camera and the labels over 550 ms (a 140 ms dip instead under reduced motion and at low).
 // - The frame is the engine's, a pure function of the records, view, stop, orbit, motion and t; time comes only from
 //   setTime (null: the live clock, re-anchored at each frame's at_ms, never back). Frames run on a change and while the
-//   engine animates (30 fps for loops and at low), never hidden, inactive, stale (frozen, saturate(.4)) or detached.
+//   engine animates or a bot's walk, gesture, sit-down or crossfade runs (30 fps for loops, the bots and at low), never
+//   hidden, inactive, stale (frozen, saturate(.4)) or detached. The agents are bots.js's skinned bots at the medium and high tiers; if the asset does not load
+//   the procedural figures are drawn and .degraded is studio_bots_unavailable (a banner, the 3D tier kept).
 // - Words are textContent; a style is written only when it changes. Each agent, station and mark is a 44 px button
 //   (onPick); a tap elsewhere picks the nearest anchor within 28 px; a horizontal drag at the floor and agent stops orbits.
 // - Zoom: V(p) = s p + o, s in [1, 4], o inside the stage; setZoom keeps (cx, cy), panBy moves o above 1x, setStop resets
@@ -39,6 +41,7 @@ import { AGENT, ANCHOR, ARENA, EVENT, FAMILY, LEVEL, OUT, STATION, TIER } from "
 import { BUILDING as B, DESKS, LEVEL_H, STATIONS } from "../engine/layout.js";
 import { Encoder, timeMs } from "../engine/encode.js";
 import { createFlat, fromCamera, frontFit } from "./flat.js";
+import { loadBots } from "./bots.js";
 import { createGl, FALLBACK, TOKENS } from "./gl.js";
 
 const QUALITY = ["auto", ...TIER];
@@ -206,6 +209,7 @@ class Studio {
     this.levelCounts = new Float32Array(3 * LEVEL.length);
     this.feet = new Float32Array(AGENT.length);  // each agent's foot y, from the engine's body matrix
     this.clipNow = null;  // the cut gl.js draws (null: none)
+    this.botsLive = false;  // a bot's clip runs: frames continue at 30 fps (bots.js)
     this.off = [];
     this.tick = (stamp) => this.frame(stamp);
 
@@ -275,8 +279,9 @@ class Studio {
     if (page.engine && page.engine.degraded) page.engine = null;
     const gl2 = typeof WebGL2RenderingContext !== "undefined";
     const wants3d = this.tier !== "2d" && gl2;
-    const [three, loaded] = await Promise.all([
+    const [three, bots, loaded] = await Promise.all([
       wants3d ? import("./three.js").catch((err) => ({ failed: err })) : null,
+      wants3d && this.tier !== "low" ? loadBots() : null,  // the low tier keeps the procedural figures
       page.engine ? { engine: page.engine, degraded: null } : import("../engine/engine.js").then((m) => m.loadEngine(),
         (err) => ({ engine: null, degraded: { code: ERROR, message: "engine.js could not be loaded: " + why(err) } })),
     ]);
@@ -305,7 +310,12 @@ class Studio {
       Object.assign(page, { canvas, lost: false });
     }
     this.three = three;
-    this.gl = createGl(three, page.renderer, this.tier);
+    this.gl = createGl(three, page.renderer, this.tier, { bots: bots && bots.asset, reduced: this.reduced });
+    if (bots && bots.degraded) {  // a named degradation that keeps the 3D tier: the procedural figures are drawn
+      this.degraded = bots.degraded.code;
+      this.banner.textContent = `${bots.degraded.code}: ${bots.degraded.message}; the procedural figures are drawn`;
+      show(this.banner, true);
+    }
     this.gl.size(this.w, this.h);
     this.gl.stations(this.data.stations, this.data.agents);
     const canvas = css(page.canvas, { ...ABS, width: "100%", height: "100%", display: "block", opacity: "0",
@@ -434,7 +444,7 @@ class Studio {
   frame(stamp) {
     this.raf = 0;
     if (this.paused()) return;
-    const cap = this.tier === "low" || (this.looping && !this.glide) ? 1000 / 30 : 0;
+    const cap = this.tier === "low" || ((this.looping || this.botsLive) && !this.glide) ? 1000 / 30 : 0;
     if (stamp - this.last < cap - 2) {
       this.raf = requestAnimationFrame(this.tick);
       return;
@@ -459,6 +469,7 @@ class Studio {
       this.cutAt();
       this.gl.frame(out, dirty, this.zoomCam());
       ({ calls: this.drawCalls, triangles: this.triangles } = this.gl.render(this.roster));
+      this.botsLive = this.gl.animating() && !this.roster;
     }
     if (dirty & LIGHTS) {
       this.levelCounts.set(out.subarray(OUT.levels, OUT.levels + 3 * LEVEL.length));
@@ -475,7 +486,7 @@ class Studio {
       }
     }
     this.looping = (bits & LOOPING) !== 0;
-    if (bits >>> 31 || this.glide) this.raf = requestAnimationFrame(this.tick);
+    if (bits >>> 31 || this.glide || this.botsLive) this.raf = requestAnimationFrame(this.tick);
     if (this.onEvent) for (const move of moves) this.onEvent(move);
   }
 

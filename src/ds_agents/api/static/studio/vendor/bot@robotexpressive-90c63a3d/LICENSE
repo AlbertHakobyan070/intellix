@@ -1,0 +1,10 @@
+Creative Commons Zero v1.0 Universal (CC0 1.0), public domain dedication
+
+Source: RobotExpressive.glb, three.js r186, examples/models/gltf/RobotExpressive
+Author: Tomas Laulhe (Quaternius), https://quaternius.com
+Licence: https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent possible under law, the person who associated CC0 with this work has waived all copyright and related or
+neighbouring rights to it. You can copy, modify, distribute and perform the work, even for commercial purposes, all without
+asking permission. The files beside this one are derived from the work (the meshes merged into one skinned geometry over one
+skeleton, the clips Idle, Walking, Sitting, Wave, ThumbsUp, No and Yes kept) by scripts/studio/build_bot.py.

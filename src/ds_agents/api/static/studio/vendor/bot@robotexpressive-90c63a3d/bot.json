@@ -1,0 +1,1373 @@
+{
+ "arrays": {
+  "index": {
+   "count": 9711,
+   "offset": 324636,
+   "type": "uint16"
+  },
+  "inverseBind": {
+   "count": 704,
+   "offset": 345820,
+   "type": "float32"
+  },
+  "material": {
+   "count": 7214,
+   "offset": 317420,
+   "type": "uint8"
+  },
+  "normal": {
+   "count": 21642,
+   "offset": 86572,
+   "type": "float32"
+  },
+  "position": {
+   "count": 21642,
+   "offset": 4,
+   "type": "float32"
+  },
+  "rest": {
+   "count": 440,
+   "offset": 344060,
+   "type": "float32"
+  },
+  "skinIndex": {
+   "count": 28856,
+   "offset": 173140,
+   "type": "uint8"
+  },
+  "skinWeight": {
+   "count": 28856,
+   "offset": 201996,
+   "type": "float32"
+  }
+ },
+ "bin_sha256": "1b27ce05ec56f53c7c898328d137eed3b251d566aa2b828fa333cf5c43bd1f0a",
+ "bones": [
+  {
+   "name": "RobotArmature",
+   "parent": -1
+  },
+  {
+   "name": "Bone",
+   "parent": 0
+  },
+  {
+   "name": "Foot.L",
+   "parent": 1
+  },
+  {
+   "name": "Body",
+   "parent": 1
+  },
+  {
+   "name": "Hips",
+   "parent": 3
+  },
+  {
+   "name": "Abdomen",
+   "parent": 4
+  },
+  {
+   "name": "Torso",
+   "parent": 5
+  },
+  {
+   "name": "Neck",
+   "parent": 6
+  },
+  {
+   "name": "Head",
+   "parent": 7
+  },
+  {
+   "name": "Shoulder.L",
+   "parent": 6
+  },
+  {
+   "name": "UpperArm.L",
+   "parent": 9
+  },
+  {
+   "name": "LowerArm.L",
+   "parent": 10
+  },
+  {
+   "name": "Palm2.L",
+   "parent": 11
+  },
+  {
+   "name": "Middle1.L",
+   "parent": 12
+  },
+  {
+   "name": "Middle2.L",
+   "parent": 13
+  },
+  {
+   "name": "Thumb.L",
+   "parent": 11
+  },
+  {
+   "name": "Thumb2.L",
+   "parent": 15
+  },
+  {
+   "name": "Palm1.L",
+   "parent": 11
+  },
+  {
+   "name": "Index.L",
+   "parent": 17
+  },
+  {
+   "name": "Index2.L",
+   "parent": 18
+  },
+  {
+   "name": "Palm3.L",
+   "parent": 11
+  },
+  {
+   "name": "Ring1.L",
+   "parent": 20
+  },
+  {
+   "name": "Ring2.L",
+   "parent": 21
+  },
+  {
+   "name": "Shoulder.R",
+   "parent": 6
+  },
+  {
+   "name": "UpperArm.R",
+   "parent": 23
+  },
+  {
+   "name": "LowerArm.R",
+   "parent": 24
+  },
+  {
+   "name": "Palm2.R",
+   "parent": 25
+  },
+  {
+   "name": "Middle1.R",
+   "parent": 26
+  },
+  {
+   "name": "Middle2.R",
+   "parent": 27
+  },
+  {
+   "name": "Thumb.R",
+   "parent": 25
+  },
+  {
+   "name": "Thumb2.R",
+   "parent": 29
+  },
+  {
+   "name": "Palm1.R",
+   "parent": 25
+  },
+  {
+   "name": "Index.R",
+   "parent": 31
+  },
+  {
+   "name": "Index2.R",
+   "parent": 32
+  },
+  {
+   "name": "Palm3.R",
+   "parent": 25
+  },
+  {
+   "name": "Ring1.R",
+   "parent": 34
+  },
+  {
+   "name": "Ring2.R",
+   "parent": 35
+  },
+  {
+   "name": "UpperLeg.L",
+   "parent": 3
+  },
+  {
+   "name": "LowerLeg.L",
+   "parent": 37
+  },
+  {
+   "name": "UpperLeg.R",
+   "parent": 3
+  },
+  {
+   "name": "LowerLeg.R",
+   "parent": 39
+  },
+  {
+   "name": "PoleTarget.L",
+   "parent": 1
+  },
+  {
+   "name": "Foot.R",
+   "parent": 1
+  },
+  {
+   "name": "PoleTarget.R",
+   "parent": 1
+  }
+ ],
+ "bounds": {
+  "max": [
+   2.280403,
+   4.440918,
+   2.021868
+  ],
+  "min": [
+   -1.998517,
+   -0.020304,
+   -1.269148
+  ]
+ },
+ "clips": [
+  {
+   "duration": 3.3333332538604736,
+   "name": "Idle",
+   "tracks": [
+    {
+     "bone": 3,
+     "path": "translation",
+     "times": {
+      "count": 81,
+      "offset": 348636,
+      "type": "float32"
+     },
+     "values": {
+      "count": 243,
+      "offset": 348960,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 8,
+     "path": "rotation",
+     "times": {
+      "count": 81,
+      "offset": 349932,
+      "type": "float32"
+     },
+     "values": {
+      "count": 324,
+      "offset": 350256,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 37,
+     "path": "rotation",
+     "times": {
+      "count": 81,
+      "offset": 351552,
+      "type": "float32"
+     },
+     "values": {
+      "count": 324,
+      "offset": 351876,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 38,
+     "path": "rotation",
+     "times": {
+      "count": 81,
+      "offset": 353172,
+      "type": "float32"
+     },
+     "values": {
+      "count": 324,
+      "offset": 353496,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 39,
+     "path": "rotation",
+     "times": {
+      "count": 81,
+      "offset": 354792,
+      "type": "float32"
+     },
+     "values": {
+      "count": 324,
+      "offset": 355116,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 40,
+     "path": "rotation",
+     "times": {
+      "count": 81,
+      "offset": 356412,
+      "type": "float32"
+     },
+     "values": {
+      "count": 324,
+      "offset": 356736,
+      "type": "float32"
+     }
+    }
+   ]
+  },
+  {
+   "duration": 0.9583333134651184,
+   "name": "Walking",
+   "tracks": [
+    {
+     "bone": 2,
+     "path": "translation",
+     "times": {
+      "count": 24,
+      "offset": 358032,
+      "type": "float32"
+     },
+     "values": {
+      "count": 72,
+      "offset": 358128,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 2,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 358416,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 358512,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 3,
+     "path": "translation",
+     "times": {
+      "count": 24,
+      "offset": 358896,
+      "type": "float32"
+     },
+     "values": {
+      "count": 72,
+      "offset": 358992,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 3,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 359280,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 359376,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 7,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 359760,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 359856,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 8,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 360240,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 360336,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 10,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 360720,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 360816,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 11,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 361200,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 361296,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 23,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 361680,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 361776,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 24,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 362160,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 362256,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 25,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 362640,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 362736,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 37,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 363120,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 363216,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 38,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 363600,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 363696,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 39,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 364080,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 364176,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 40,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 364560,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 364656,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 41,
+     "path": "translation",
+     "times": {
+      "count": 24,
+      "offset": 365040,
+      "type": "float32"
+     },
+     "values": {
+      "count": 72,
+      "offset": 365136,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 42,
+     "path": "translation",
+     "times": {
+      "count": 24,
+      "offset": 365424,
+      "type": "float32"
+     },
+     "values": {
+      "count": 72,
+      "offset": 365520,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 42,
+     "path": "rotation",
+     "times": {
+      "count": 24,
+      "offset": 365808,
+      "type": "float32"
+     },
+     "values": {
+      "count": 96,
+      "offset": 365904,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 43,
+     "path": "translation",
+     "times": {
+      "count": 24,
+      "offset": 366288,
+      "type": "float32"
+     },
+     "values": {
+      "count": 72,
+      "offset": 366384,
+      "type": "float32"
+     }
+    }
+   ]
+  },
+  {
+   "duration": 0.4166666567325592,
+   "name": "Sitting",
+   "tracks": [
+    {
+     "bone": 3,
+     "path": "translation",
+     "times": {
+      "count": 11,
+      "offset": 366672,
+      "type": "float32"
+     },
+     "values": {
+      "count": 33,
+      "offset": 366716,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 3,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 366848,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 366892,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 8,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 367068,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 367112,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 11,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 367288,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 367332,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 25,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 367508,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 367552,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 37,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 367728,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 367772,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 38,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 367948,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 367992,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 39,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 368168,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 368212,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 40,
+     "path": "rotation",
+     "times": {
+      "count": 11,
+      "offset": 368388,
+      "type": "float32"
+     },
+     "values": {
+      "count": 44,
+      "offset": 368432,
+      "type": "float32"
+     }
+    }
+   ]
+  },
+  {
+   "duration": 1.8333333730697632,
+   "name": "Wave",
+   "tracks": [
+    {
+     "bone": 3,
+     "path": "translation",
+     "times": {
+      "count": 45,
+      "offset": 368608,
+      "type": "float32"
+     },
+     "values": {
+      "count": 135,
+      "offset": 368788,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 8,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 369328,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 369508,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 23,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 370228,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 370408,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 24,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 371128,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 371308,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 25,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 372028,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 372208,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 27,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 372928,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 373108,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 28,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 373828,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 374008,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 29,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 374728,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 374908,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 30,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 375628,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 375808,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 32,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 376528,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 376708,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 33,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 377428,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 377608,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 35,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 378328,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 378508,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 36,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 379228,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 379408,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 37,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 380128,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 380308,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 38,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 381028,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 381208,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 39,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 381928,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 382108,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 40,
+     "path": "rotation",
+     "times": {
+      "count": 45,
+      "offset": 382828,
+      "type": "float32"
+     },
+     "values": {
+      "count": 180,
+      "offset": 383008,
+      "type": "float32"
+     }
+    }
+   ]
+  },
+  {
+   "duration": 1.5833333730697632,
+   "name": "ThumbsUp",
+   "tracks": [
+    {
+     "bone": 3,
+     "path": "translation",
+     "times": {
+      "count": 39,
+      "offset": 383728,
+      "type": "float32"
+     },
+     "values": {
+      "count": 117,
+      "offset": 383884,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 8,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 384352,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 384508,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 11,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 385132,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 385288,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 24,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 385912,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 386068,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 25,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 386692,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 386848,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 27,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 387472,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 387628,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 29,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 388252,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 388408,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 30,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 389032,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 389188,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 32,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 389812,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 389968,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 35,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 390592,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 390748,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 37,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 391372,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 391528,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 38,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 392152,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 392308,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 39,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 392932,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 393088,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 40,
+     "path": "rotation",
+     "times": {
+      "count": 39,
+      "offset": 393712,
+      "type": "float32"
+     },
+     "values": {
+      "count": 156,
+      "offset": 393868,
+      "type": "float32"
+     }
+    }
+   ]
+  },
+  {
+   "duration": 1.6666666269302368,
+   "name": "No",
+   "tracks": [
+    {
+     "bone": 3,
+     "path": "translation",
+     "times": {
+      "count": 41,
+      "offset": 394492,
+      "type": "float32"
+     },
+     "values": {
+      "count": 123,
+      "offset": 394656,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 8,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 395148,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 395312,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 37,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 395968,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 396132,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 38,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 396788,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 396952,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 39,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 397608,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 397772,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 40,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 398428,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 398592,
+      "type": "float32"
+     }
+    }
+   ]
+  },
+  {
+   "duration": 1.6666666269302368,
+   "name": "Yes",
+   "tracks": [
+    {
+     "bone": 3,
+     "path": "translation",
+     "times": {
+      "count": 41,
+      "offset": 399248,
+      "type": "float32"
+     },
+     "values": {
+      "count": 123,
+      "offset": 399412,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 8,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 399904,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 400068,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 37,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 400724,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 400888,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 38,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 401544,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 401708,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 39,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 402364,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 402528,
+      "type": "float32"
+     }
+    },
+    {
+     "bone": 40,
+     "path": "rotation",
+     "times": {
+      "count": 41,
+      "offset": 403184,
+      "type": "float32"
+     },
+     "values": {
+      "count": 164,
+      "offset": 403348,
+      "type": "float32"
+     }
+    }
+   ]
+  }
+ ],
+ "colours": {
+  "black": [
+   0.046244,
+   0.046244,
+   0.046244
+  ],
+  "grey": [
+   0.373758,
+   0.3713,
+   0.334965
+  ]
+ },
+ "format": 1,
+ "source_sha256": "047f5e5fb3bb6d378bd1df16ca6137f2a596c99b3a1b5690b4020c05aaf6f319",
+ "triangles": 3237,
+ "vertices": 7214
+}

@@ -9,6 +9,11 @@
 //   what they fall on; outside: additive), washes and shadows, the state-driven props, the lift cabs, and one
 //   InstancedMesh per abi.js FAMILY over a unit part, palette slots remapped to the scene's tokens (section 3.2; the coats
 //   deeper at night). Static boxes have only the faces a stop sees; nothing static lies on a stop's cutting plane.
+// - The bots (bots.js, L-144): when createGl is given the loaded asset (not at the low tier) each agent is a skinned bot at its
+//   body's matrix, 7 more calls; the coat, head, goggles, arms and the head-worn props (headset, glasses, hat) and the coat's
+//   outline are not drawn, the x-ray keeps the coat's and head's silhouette, and the roster's tiles keep the procedural figure.
+//   animating() is true while a bot walks, gestures, sits down or crossfades (the scene keeps its loop at 30 fps for them);
+//   an idle bot holds a pose.
 // - Draw order: the poche, floors and the analyst's bank (-3); the x-ray (-2: the bodies and heads blended at 35 % with
 //   GreaterDepth, so an agent they hide shows as a silhouette); the rest (0) with the cast's outline (their back faces
 //   pushed 1.4 px out); glass, pools, washes and edges after. No depth clear.
@@ -20,9 +25,10 @@
 //   tier's drops (no pools, washes, trees, bollards or glass). render(tiles)
 //   draws the stage or the roster's scissored viewports. dispose() frees all but the renderer and its context.
 
-import { FAMILY, OUT, PALETTE } from "../engine/abi.js";
+import { AGENT, FAMILY, OUT, PALETTE } from "../engine/abi.js";
 import { CAMERA, BUILDING as B, BOLLARDS, DECOR, DESKS, LEVEL_H as LH, LEVELS, PATHS, PENDANTS, PLANTS, PLAZA, RUGS,
   STATIONS, TREES } from "../engine/layout.js";
+import { createBots } from "./bots.js";
 import { ledgerToken } from "./flat.js";
 
 /** The scene's own tokens (art brief section 6.5) and each one's fallback in a theme without them. */
@@ -66,7 +72,10 @@ const SHAPE = { bodies: "coat", heads: "head", visors: "goggles", arms: "arm", p
 // unlit: the lit things, the headset and the pencil (flat --prop reads at a few px)
 const GLOWS = new Set(["visors", "prop_monitors", "slot_lamps", "kernel_columns", "spine_segments", "markers", "prop_headset",
   "prop_stylus"]);
+// the procedural parts a bot replaces: coat, head, goggles, arms, and the head-worn props (headset, glasses, hard hat)
+const REPLACED = new Set(["bodies", "heads", "visors", "arms", "prop_headset", "prop_glasses", "prop_hardhat"]);
 const FIGURE = new Set(["bodies", "heads", "visors", "arms", "badges"]);
+const HIDDEN = FAMILY.map((f, k) => k).filter((k) => REPLACED.has(FAMILY[k].name));
 const PROPS = FAMILY.findIndex((f) => f.name === "prop_headset");  // agent a's prop is family PROPS + a
 const SLOTS = FAMILY.findIndex((f) => f.name === "slot_lamps");
 // section 3.2: a family's palette slot resolves through this remap before the token
@@ -191,7 +200,7 @@ function edges(T, list) {
   return g;
 }
 
-export function createGl(T, renderer, tier) {
+export function createGl(T, renderer, tier, { bots = null, reduced = false } = {}) {
   const scene = new T.Scene();
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 100);
   camera.matrixAutoUpdate = false;
@@ -631,6 +640,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   hemi.layers.enableAll();
   sun.layers.enableAll();
 
+  const figures = bots ? createBots(T, bots, { material: mat.lit, reduced, count: AGENT.length, scene, liftX: B.lift.x }) : null;
   const plane = new T.Plane(new T.Vector3(0, -1, 0), 0);
   const [NONE, ONE] = [[], [plane]];
   let colours = new Map();
@@ -642,6 +652,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   const COUNTER_TOP = at("owner")[1] + 1.012;
   const lit = new Float32Array(NL).fill(-1);  // the lights the floors were last drawn with
   let size = [1, 1];
+  let tierNow = tier;
   let stations = new Map();
   let agents = new Map();
   let clipY = null;
@@ -754,6 +765,14 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     PENDANTS.forEach(([l], i) => tint(pools, i, lamp, pendant(l)));
     for (const m of [floors, strips, pools, washes]) m.instanceColor.needsUpdate = true;
   }
+  /** Each agent's bot from its body's matrix and its presence state; `stepped`: the engine's matrices changed in this frame. */
+  function drawBots(stepped) {
+    if (!figures || tierNow === "low") return;
+    for (let a = 0; a < Math.min(AGENT.length, out[OUT.counts]); a += 1) {
+      figures.place(a, out, FAMILY[0].matrices + 16 * a, (agents.get(AGENT[a]) || {}).state, stepped);
+    }
+    figures.show(true, out[OUT.counts]);
+  }
   function drawFamilies() {
     FAMILY.forEach((f, k) => {
       const mesh = families[k];
@@ -772,9 +791,13 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       }
       mesh.instanceColor.needsUpdate = true;
     });
+    const botsOn = Boolean(figures) && tierNow !== "low";
+    if (botsOn) for (const k of HIDDEN) families[k].visible = false;
     for (const k of [0, 1]) {
-      for (const m of [xray[k], hulls[k]]) Object.assign(m, { count: families[k].count, visible: families[k].visible });
+      Object.assign(xray[k], { count: families[k].count, visible: families[k].count > 0 });
+      Object.assign(hulls[k], { count: families[k].count, visible: families[k].count > 0 && !botsOn });
     }
+    if (figures) figures.show(botsOn, out[OUT.counts]);
     // a blob shadow under each agent on its nearest floor; a cab round each rider, or an empty one at the lobby
     const body = FAMILY[0];
     const n = out[OUT.counts];
@@ -868,6 +891,10 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       return PALETTE.map((t) => (night && /^--c\d/.test(t) && /^(bod|arm)/.test(f.name) ? C(t).clone().offsetHSL(0, 0.14, -0.07)
         : C(map[t] || (prop && PROP[t]) || t)));
     });
+    if (figures) {  // Grey and Black as the asset has them (lightness only, a shade deeper at night); Main is the coat's colour
+      const deep = (c) => (night ? new T.Color(c[0], c[1], c[2]).offsetHSL(0, 0, -0.07) : new T.Color(c[0], c[1], c[2]));
+      figures.paint({ main: fam[0].slice(0, AGENT.length), grey: deep(bots.meta.colours.grey), black: deep(bots.meta.colours.black) });
+    }
     hemi.color.setHex(L.sky);
     hemi.groundColor.setHex(L.ground);
     hemi.intensity = L.hemi;
@@ -878,6 +905,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
 
   const gl = {
     setTier(next) {
+      tierNow = next;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, RATIO[next] || 1));
       renderer.setSize(size[0], size[1], false);
       pools.visible = spills.visible = washes.visible = glass.visible = next !== "low";
@@ -916,6 +944,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     frame(frame, bits, cam) {
       out = frame;
       if (bits & 1) drawFamilies();
+      drawBots(Boolean(bits & 1));
       if (bits & 4) {
         camera.matrixWorldInverse.fromArray(cam, 0);
         camera.matrixWorld.copy(camera.matrixWorldInverse).invert();
@@ -930,10 +959,15 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
         drawLights();
       }
     },
+    /** True while a bot's clip runs (never under reduced motion, nor at the low tier or without the asset). */
+    animating() {
+      return Boolean(figures) && tierNow !== "low" && out !== null && figures.live();
+    },
     /** Draws the stage, or one scissored viewport per roster tile ({agent index, rect} in stage px); {calls, triangles}. */
     render(tiles) {
       renderer.info.reset();
       if (!tiles) {
+        if (figures && tierNow !== "low") figures.tick();
         renderer.clippingPlanes = clipY === null ? NONE : ONE;
         renderer.render(scene, camera);
         const drawn = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
@@ -967,6 +1001,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     },
     dispose() {
+      if (figures) figures.dispose();
       for (const mesh of meshes) if (mesh.isInstancedMesh) mesh.dispose();
       for (const x of owned) x.dispose();
       sun.dispose();
