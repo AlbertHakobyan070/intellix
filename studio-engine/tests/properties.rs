@@ -528,9 +528,11 @@ fn angles(e: &Engine) -> (f32, f32) {
 
 #[test]
 fn the_camera_stops_take_the_briefs_angles_and_scales() {
-    // the art brief's section 2: (stage, building px/u, floor azimuth, floor px/u, agent px/u), computed with the fit
-    let cases = [((390, 664, 112), 17.3, 58.0, 25.8, 66.3), ((360, 640, 112), 16.0, 58.0, 23.8, 61.2),
-        ((648, 752, 0), 26.1, 58.0, 42.9, 110.2), ((1280, 800, 0), 27.8, 40.0, 62.2, 134.8)];
+    // the art brief's section 2: (stage, building px/u, floor azimuth, floor px/u, agent px/u), computed with the fit. The
+    // building and floor columns are the fit at DEPTH 9 (the brief's were 17.3, 16.0, 26.1, 27.8 and 25.8, 23.8, 42.9, 62.2
+    // at 6 deep); the agent's are unchanged, its box and angles are not the building's
+    let cases = [((390, 664, 112), 15.92, 58.0, 21.97, 66.3), ((360, 640, 112), 14.69, 58.0, 20.28, 61.2),
+        ((648, 752, 0), 25.12, 58.0, 36.51, 110.2), ((1280, 800, 0), 26.73, 40.0, 56.34, 134.8)];
     for ((w, h, occl), building, floor_az, floor, agent) in cases {
         let mut e = engine();
         e.view(w, h, occl, 1000);
@@ -763,16 +765,17 @@ fn places(a: usize, at: i32, since: i32) -> Vec<R> {
 
 #[test]
 fn no_walk_crosses_a_desk_top_or_a_freestanding_prop() {
-    // the art brief's footprints (section 4.2) as [level, x0, z0, x1, z1]: the desk tops at z 4.35..4.95 (the intake's 1.8
+    // the art brief's footprints (section 4.2) as [level, x0, z0, x1, z1], at depth 9 (the brief's were at 6; z times 1.5):
+    // the desk tops at z 6.525..7.425 (the intake's 1.8
     // wide, the others 1.4; the critic's dais is a low step), the pegboard, the kernel rack (0.4 deep: the brief gives no
     // depth) and the You counter
     let mut boxes: Vec<[f32; 5]> = (0..AGENTS - 1)
         .map(|a| {
             let w = if a == 0 { 0.9 } else { 0.7 };
-            [HOME_LEVEL[a] as f32, DESK[a][0] - w, 4.35, DESK[a][0] + w, 4.95]
+            [HOME_LEVEL[a] as f32, DESK[a][0] - w, 6.525, DESK[a][0] + w, 7.425]
         })
         .collect();
-    boxes.extend([[1.0, 0.0, 4.65, 6.0, 4.75], [3.0, 6.5, 4.3, 9.1, 4.7], [0.0, 9.4, 4.85, 12.6, 5.45]]);
+    boxes.extend([[1.0, 0.0, 6.975, 6.0, 7.125], [3.0, 6.5, 6.45, 9.1, 7.05], [0.0, 9.4, 7.275, 12.6, 8.175]]);
     // each agent alone, from each of its places to each other one
     for a in 0..AGENTS {
         let (from, to) = (places(a, 0, NEVER), places(a, 1000, 1000));
@@ -852,4 +855,27 @@ fn a_seat_blend_keeps_the_animating_bit_until_it_settles() {
     assert!(arrive > 1300.0, "the pose blend is over before it sits");
     assert_ne!(w.step(arrive + 150.0) & (1 << DIRTY_ANIMATING), 0, "sitting down");
     assert_eq!(w.step(arrive + 320.0) & (1 << DIRTY_ANIMATING), 0, "seated");
+}
+
+#[test]
+fn every_desk_station_spot_rug_and_plant_is_inside_the_floor_plate() {
+    // the floor plate runs x 0..FLOOR_X and z 0..DEPTH (the back wall to the glass); the shaft, the chute, the riser and the
+    // dimension strings sit outside it in x
+    let inside = |x: f32, z: f32| (0.0..=FLOOR_X).contains(&x) && (0.0..=DEPTH).contains(&z);
+    for a in 0..AGENTS {
+        assert!(inside(DESK[a][0], DESK[a][1]), "desk {a} at {:?}", DESK[a]);
+    }
+    for s in (0..STATIONS).filter(|&s| s != ST_LEDGER as usize) {
+        assert!(inside(STATION_POS[s][0], STATION_POS[s][1]) && inside(STATION_USE[s][0], STATION_USE[s][1]),
+                "{}", STATION_NAMES[s]);
+    }
+    for p in COUNTER.iter().chain(QUEUE.iter()).chain(WINDOW.iter()) {
+        assert!(inside(p[0], p[1]), "a counter, queue or window spot at {p:?}");
+    }
+    for r in RUGS {
+        assert!(inside(r[1], r[2]) && inside(r[3], r[4]), "a rug at {r:?}");
+    }
+    for p in PLANTS {
+        assert!(inside(p[1], p[2]), "a plant at {p:?}");
+    }
 }

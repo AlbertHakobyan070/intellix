@@ -48,7 +48,7 @@ const [NL, TOP, D, FX] = [LEVELS.length, B.roof_y, B.depth, B.floor_x];
 const [LX0, LX1, LZ0, LZ1] = [B.lift.x - B.lift.w / 2, B.lift.x + B.lift.w / 2, B.aisle_z - 0.7, B.aisle_z + 0.7];
 const [CX0, CX1] = [B.chute.x - B.chute.w / 2, B.chute.x + B.chute.w / 2];
 const SX = LX0;  // the slabs' right end, at the shaft
-const DOOR = [4.4, 5.6, 2.2];  // the lobby door: z0, z1, head
+const DOOR = [6.6, 8.4, 2.2];  // the lobby door: z0, z1, head
 const AXES = [[0, 1, 2], [1, 2, 0], [2, 0, 1]];
 const CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const PX = 1, PY = 2, PZ = 4, NX = 8;  // box faces: +x, +y, +z, -x
@@ -363,7 +363,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       site.box([x + 0.88, y, 0, x + 0.92, y + 1.5, 0.012], "--mullion", 1, PZ);
       site.box([x, y + 0.98, 0, x + 1.8, y + 1.02, 0.012], "--mullion", 1, PZ);
     }
-    for (const z of l === 0 ? [1.5] : [1.5, 3.5]) {
+    for (const z of l === 0 ? [2.25] : [2.25, 5.25]) {
       site.box([0, y - 0.06, z - 0.06, 0.004, y + 1.56, z + 1.56], "--mullion", 1, PX);
       site.box([0, y, z, 0.008, y + 1.5, z + 1.5], "--window", 1, PX);
       site.box([0, y, z + 0.73, 0.012, y + 1.5, z + 0.77], "--mullion", 1, PX);
@@ -408,7 +408,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   // the lit lab: walls' inner faces, rugs, frames, furniture, station props, plants
   furn.box(WALLS[0], "--wall", 1, PZ).box(WALLS[1], "--wall", 1, PX | PZ).box(WALLS[2], "--wall", 1, PX);
   furn.box(WALLS[3], "--wall", 1, PX);
-  for (const [l, x0, z0, x1, z1] of [...RUGS, [5, 3.8, 0.3, 6.2, 1.8]]) {  // and one under REVIEW's bench
+  for (const [l, x0, z0, x1, z1] of [...RUGS, [5, 3.8, 0.45, 6.2, 2.7]]) {  // and one under REVIEW's bench
     const y = floorY(l);
     furn.box([x0, y, z0, x1, y + 0.02, z1], `--rug-${l}`).box([x0 + 0.18, y, z0 + 0.18, x1 - 0.18, y + 0.026, z1 - 0.18],
       `--rug-${l}`, 1.15, PY);
@@ -422,7 +422,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   const starts = LEVELS.map((_, l) => {
     const [y0, y1, at] = [floorY(l), l === NL - 1 ? B.parapet_y : CEIL(l), [cage.n, glassB.n]];
     for (let x = 0; x <= FX; x += 2) cage.box([x - 0.03, y0, D, x + 0.03, y1, D + 0.08], "--mullion");
-    for (const z of [0, 2, 4, D]) cage.box([SX, y0, z - 0.03, SX + 0.08, y1, z + 0.03], "--mullion");
+    for (const z of [0, 3, 6, D]) cage.box([SX, y0, z - 0.03, SX + 0.08, y1, z + 0.03], "--mullion");
     glassB.box([0, y0, D, FX, y1, D + 0.03], "", 1, PZ).box([SX, y0, 0, SX + 0.03, y1, D], "", 1, PX);
     return at;
   });
@@ -489,8 +489,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     // the ARGUS sign's frame, and a second sign on legs in the front half (the building stop never sees the back wall)
     const [wx, wy] = at("window");
     furn.box([wx - 1.1, wy + 0.9, 0, wx + 1.1, wy + 2.5, 0.06], "--mullion")
-      .box([wx - 0.8, wy + 0.9, 5.28, wx + 0.8, wy + 1.9, 5.34], "--mullion");
-    for (const s of [-0.7, 0.7]) furn.box([wx + s - 0.04, wy, 5.27, wx + s + 0.04, wy + 0.9, 5.33], "--mullion");
+      .box([wx - 0.8, wy + 0.9, 7.92, wx + 0.8, wy + 1.9, 8.01], "--mullion");
+    for (const s of [-0.7, 0.7]) furn.box([wx + s - 0.04, wy, 7.905, wx + s + 0.04, wy + 0.9, 8.0], "--mullion");
     furn.box([0.02, 0, DOOR[0] - 0.06, 0.1, DOOR[2] + 0.06, DOOR[0] + 0.02], "--mullion")  // the door: frame, leaf
       .box([0.02, 0, DOOR[1] - 0.02, 0.1, DOOR[2] + 0.06, DOOR[1] + 0.06], "--mullion")
       .box([0.02, DOOR[2], DOOR[0], 0.1, DOOR[2] + 0.06, DOOR[1]], "--mullion")
@@ -513,8 +513,8 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   }
   // section 4.2's decor, and the renderer's: in the front halves two sofas, a plan chest, a page press; bookcases on
   // DRAFTING and PRESS; two lab cabinets on BENCH
-  for (const [kind, l, x, z] of [...DECOR, [0, 2, 2.1, 5.15], [0, 1, 7.3, 5.2], [1, 1, 11.8, 5.05], [5, 4, 11.0, 5.0],
-    [2, 4, 11, 0], [2, 1, 9, 0], [1, 3, 5.0, 1.8], [1, 3, 10.2, 1.8]]) {
+  for (const [kind, l, x, z] of [...DECOR, [0, 2, 2.1, 7.725], [0, 1, 7.3, 7.8], [1, 1, 11.8, 7.575], [5, 4, 11.0, 7.5],
+    [2, 4, 11, 0], [2, 1, 9, 0], [1, 3, 5.0, 2.7], [1, 3, 10.2, 2.7]]) {
     const y = floorY(l);
     if (kind === 0 || kind === 6) {  // a bench
       furn.box([x - 0.9, y + 0.4, z - 0.25, x + 0.9, y + 0.48, z + 0.25], `--rug-${l}`, 1.4)
@@ -550,14 +550,14 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
   for (const [l, x, z, s] of PLANTS) plant(l, x, z, s);
   // more in the front halves the building stop sees, clear of desks, idle spots, props and walks: plants (about one per
   // second bay), gas cylinders, a parasol
-  for (const [l, x, z, s] of [[0, 8.3, 5.5, 0.75], [0, 8.75, 5.15, 0.55], [0, 13.4, 5.5, 0.8], [1, 15.3, 5.4, 0.9],
-    [1, 5.4, 5.55, 0.7], [3, 10.0, 5.5, 0.85], [4, 5.0, 5.5, 0.85], [4, 13.0, 5.6, 0.7], [5, 3.2, 5.6, 0.7], [5, 7.8, 5.6, 0.7],
-    [5, 11.4, 5.6, 0.7]]) plant(l, x, z, s);  // the last three: REVIEW's planters
+  for (const [l, x, z, s] of [[0, 8.3, 8.25, 0.75], [0, 8.75, 7.725, 0.55], [0, 13.4, 8.25, 0.8], [1, 15.3, 8.1, 0.9],
+    [1, 5.4, 8.325, 0.7], [3, 10.0, 8.25, 0.85], [4, 5.0, 8.25, 0.85], [4, 13.0, 8.4, 0.7], [5, 3.2, 8.4, 0.7], [5, 7.8, 8.4, 0.7],
+    [5, 11.4, 8.4, 0.7]]) plant(l, x, z, s);  // the last three: REVIEW's planters
   for (const [x, tok] of [[5.3, "--screen"], [5.62, "--hardhat"]]) {
-    furn.put(G.cyl12, M(x, floorY(3) + 0.62, 5.45, 0.26, 1.24, 0.26), tok, 0.75)
-      .put(G.dome, M(x, floorY(3) + 1.24, 5.45, 0.26, 0.2, 0.26), tok, 0.75);
+    furn.put(G.cyl12, M(x, floorY(3) + 0.62, 8.175, 0.26, 1.24, 0.26), tok, 0.75)
+      .put(G.dome, M(x, floorY(3) + 1.24, 8.175, 0.26, 0.2, 0.26), tok, 0.75);
   }
-  for (const [x, z] of [[5.6, 5.2], [13.6, 1.4]]) {  // REVIEW's umbrella tables, clear of its walks
+  for (const [x, z] of [[5.6, 7.8], [13.6, 2.1]]) {  // REVIEW's umbrella tables, clear of its walks
     const y = floorY(5);
     furn.put(G.cyl12, M(x, y + 0.72, z, 0.9, 0.04, 0.9), "--paper", 0.86)
       .put(G.cyl6, M(x, y + 1.25, z, 0.05, 2.5, 0.05), "--mullion", 1.4)
@@ -619,7 +619,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     if (l < NL - 1) washes.setMatrixAt(l, M(0, floorY(l), 0, 1, CEIL(l) - floorY(l), 1));
     washes.setMatrixAt(NL - 1 + l, M(LX0, floorY(l), LZ0, (LX1 - LX0) / FX, LH, (LZ1 - LZ0) / D));
   });
-  shadows.setMatrixAt(0, M(9.3, -0.3, 3, 12.5, 5.5, 1, -Math.PI / 2));  // the contact shadow under the building
+  shadows.setMatrixAt(0, M(9.3, -0.3, 4.5, 12.5, 8.25, 1, -Math.PI / 2));  // the contact shadow under the building
   const hemi = new T.HemisphereLight(0xffffff, 0x8f8f8f, 2.2);
   const sun = new T.DirectionalLight(0xffffff, 1.6);
   sun.target.position.set(9, 10, 3);
@@ -697,7 +697,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
     const [wx, wy] = at("window");
     const sign = [C(down("window") ? "--ink-faint" : "--screen"), busy("window") ? 1 : 0.55];
     put([wx - 1, wy + 1, 0.06, wx + 1, wy + 2.4, 0.09], ...sign);
-    put([wx - 0.72, wy + 0.98, 5.34, wx + 0.72, wy + 1.82, 5.37], ...sign);
+    put([wx - 0.72, wy + 0.98, 8.01, wx + 0.72, wy + 1.82, 8.055], ...sign);
     const [, oy, oz] = at("owner");
     put([10.3, oy + 1.0, oz + 0.3, 11.7, oy + 1.32, oz + 0.36], C(state("owner") === "attention" ? "--lamp" : "--panel-2"));
     const [ox, ooy, ooz] = at("outbox");
@@ -721,7 +721,7 @@ if (vDsaY > dsaOpen.x && (vDsaY > dsaOpen.y
       const [x, y, z] = at(id);
       if (busy(id)) fan(n++, x, y + 0.035, z + dz, 1.5, 1.2, C(token), night ? 0.8 : 0.24);
     }
-    const outside = night ? [...BOLLARDS, [-0.9, 5.0], [8, 7.9, 8.5, 1.7, 0.4]] : [];  // and the facade's long, low spill
+    const outside = night ? [...BOLLARDS, [-0.9, 7.5], [8, D + 1.9, 8.5, 1.7, 0.4]] : [];  // and the facade's long, low spill
     outside.forEach(([x, z, rx = 1.5, rz = rx, k = 0.75], i) => fan(i, x, -0.29, z, rx, rz, lamp, k, spills));
     [poolsFixed, pools.count, spills.count, slotKey] = [n, n, outside.length, ""];
     if (out) slotPools();

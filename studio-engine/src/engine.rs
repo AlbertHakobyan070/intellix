@@ -47,7 +47,7 @@ const POSES: [[f32; 5]; 11] = [
 const WAVE_MS: f64 = 3000.0; //                       a waiting_owner agent waves while its ring pulses, then stands still
 const STEP_MS: f64 = 625.0; //                        a walking step: the bob, the roll and the arm swing
 const GAIT_S: f32 = 0.15; //                          the step eases in and out over it at each end of a walk on a floor
-const FRONT_Z: f32 = 4.45; //                         past every use spot and counter slot (z <= 4.4): a window, the door,
+const FRONT_Z: f32 = 6.675; //                       past every use spot and counter slot (z <= 6.6): a window, the door,
 //                                                    the street, the riser, in front of the desk tops and the props
 
 // --- vectors and matrices (three's column-major Matrix4) ------------------------------------------------------------------
