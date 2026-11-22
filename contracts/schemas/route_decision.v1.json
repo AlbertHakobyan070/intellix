@@ -1,0 +1,68 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "attempt_index": {
+      "minimum": 0,
+      "title": "Attempt Index",
+      "type": "integer"
+    },
+    "classified_by": {
+      "enum": [
+        "data_guard",
+        "declared",
+        "knowledge.route",
+        "rules_routing"
+      ],
+      "title": "Classified By",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "empirical",
+        "method",
+        "procedure",
+        "definition",
+        "current_fact",
+        "literature",
+        "owner_context",
+        "derivation",
+        "tooling"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 200,
+      "title": "Reason",
+      "type": "string"
+    },
+    "route": {
+      "enum": [
+        "compute",
+        "noetrix",
+        "light_web",
+        "argus",
+        "ask_owner",
+        "memory",
+        "model"
+      ],
+      "title": "Route",
+      "type": "string"
+    },
+    "sub_question": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Sub Question",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sub_question",
+    "kind",
+    "route",
+    "reason",
+    "classified_by",
+    "attempt_index"
+  ],
+  "title": "RouteDecision",
+  "type": "object"
+}

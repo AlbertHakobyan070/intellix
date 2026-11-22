@@ -1,0 +1,210 @@
+{
+  "$defs": {
+    "Credibility": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "minimum": 0,
+          "title": "Base",
+          "type": "number"
+        },
+        "cap": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cap"
+        },
+        "corroboration": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Corroboration",
+          "type": "number"
+        },
+        "freshness": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Freshness",
+          "type": "number"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "verdict": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Verdict",
+          "type": "number"
+        }
+      },
+      "required": [
+        "base",
+        "score"
+      ],
+      "title": "Credibility",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "authority": {
+      "anyOf": [
+        {
+          "enum": [
+            "owner",
+            "official",
+            "book_paper",
+            "blog",
+            "forum"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Authority"
+    },
+    "content_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "credibility": {
+      "$ref": "#/$defs/Credibility"
+    },
+    "flags": {
+      "default": [],
+      "items": {
+        "enum": [
+          "unjudged",
+          "stale",
+          "undated",
+          "conflict"
+        ],
+        "type": "string"
+      },
+      "title": "Flags",
+      "type": "array"
+    },
+    "id": {
+      "pattern": "^(nx|ar|wb|af|cp|ow|mk)[0-9]{3}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "locator": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "title": "Locator",
+      "type": "object"
+    },
+    "provenance": {
+      "enum": [
+        "authored",
+        "source",
+        "web",
+        "computed",
+        "owner",
+        "model"
+      ],
+      "title": "Provenance",
+      "type": "string"
+    },
+    "quote": {
+      "anyOf": [
+        {
+          "maxLength": 1200,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Quote"
+    },
+    "quote_verified": {
+      "title": "Quote Verified",
+      "type": "boolean"
+    },
+    "retrieved_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Retrieved At"
+    },
+    "source_kind": {
+      "enum": [
+        "noetrix_chunk",
+        "argus_finding",
+        "web_page",
+        "artifact",
+        "computation",
+        "owner",
+        "model"
+      ],
+      "title": "Source Kind",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "source_kind",
+    "locator",
+    "provenance",
+    "quote",
+    "quote_verified",
+    "credibility",
+    "retrieved_at",
+    "content_sha256"
+  ],
+  "title": "EvidenceItem",
+  "type": "object"
+}

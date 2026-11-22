@@ -1,0 +1,12 @@
+{
+  "table": "rules_routing.csv",
+  "cases": [
+    {"name": "no feature set: the default row", "given": {"q": {"names_data": false}},
+     "expect": {"rule_id": "default", "out.kind": "method"}},
+    {"name": "no data reference and no keyword feature: the default row (section 2.5's last row)",
+     "given": {"q": {"names_data": false, "derivation_words": false, "definition_words": false}},
+     "expect": {"rule_id": "default", "out.kind": "method"}},
+    {"name": "an input that is absent still reaches the default row", "given": {},
+     "expect": {"rule_id": "default", "out.kind": "method"}}
+  ]
+}

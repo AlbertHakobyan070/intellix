@@ -1,0 +1,15 @@
+{
+  "piece": "M6",
+  "migration": "0060_evidence_index.sql",
+  "kinds": {
+    "argus_usd": {
+      "unit": "usd",
+      "caps": {
+        "T0": 0,
+        "T1": 0,
+        "T2": 1.0,
+        "T3": 2.0
+      }
+    }
+  }
+}

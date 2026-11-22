@@ -289,14 +289,19 @@ def test_rebinding_an_alias_only_moves_forward(seeded):
 
 def test_the_account_budget_settings_are_seeded(pg_dsn):
     """'budget settings seeded'; 0012 seeds `projects.default` (M2a B-37), 0036 `questions.timeout_s` (M3b), 0046 the
-    M4b settings (M4b §10), 0050 the M5a settings (M5a §2); nothing else is."""
+    M4b settings (M4b §10), 0050 the M5a settings (M5a §2), 0060 the three knowledge settings (M6 §12.2); nothing else is."""
     with connect(pg_dsn) as conn:
         assert dict(conn.execute("SELECT key, value FROM core.settings").fetchall()) == {
             "budget.daily_usd": 10, "budget.monthly_usd": 100, "projects.default": "chat", "questions.timeout_s": 14400,
             "sandbox.queued_notice_s": 600, "sandbox.poll_s": 2, "profile.pii_sample_rows": 200, "publish.poll_s": 10,
             "t1.result_documents_max": 5, "t1.result_text_chars": 1500, "t1.none_timeout_s": 3600,
             "gates.auto_approve": {"max_usd": 3.0, "max_level": "L1", "confirmatory": False, "report_auto_window_s": 0},
-            "method_choice.timeout_s": 14400, "deviation.timeout_s": 86400, "check_gate.timeout_s": 86400}
+            "method_choice.timeout_s": 14400, "deviation.timeout_s": 86400, "check_gate.timeout_s": 86400,
+            "knowledge.noetrix": {"provider": "noetrix", "vault": "DS_AUA_Toolkit"},
+            "knowledge.argus": {"mode": "auto", "by_tier": {"T2": {"length": "medium", "depth": "standard"},
+                                                            "T3": {"length": "medium", "depth": "standard"}},
+                                "wait_busy_s": 900, "reserve_usd": 1.0},
+            "knowledge.web": {"providers": ["ddgs", "arxiv"]}}
 
 
 def test_every_multi_column_check_carries_its_own_name(pg_dsn):
@@ -304,7 +309,8 @@ def test_every_multi_column_check_carries_its_own_name(pg_dsn):
     want = {"journal_ok_has_response", "journal_issued_unfinished", "journal_failure_has_error", "ledger_qty_check",
             "gates_decided_by_set", "gates_decision_set", "gates_confirm_l4_default", "gates_confirm_l4_owner",
             "gates_confirm_l4_not_edited", "outbox_l3_needs_gate", "artifacts_alias_project", "artifacts_alias_run",
-            "artifacts_run_input_binding", "artifacts_step_binding"}
+            "artifacts_run_input_binding", "artifacts_step_binding", "evidence_index_conflict_pair",
+            "memory_episodes_summary_status"}
     with connect(pg_dsn) as conn:
         have = {r[0] for r in conn.execute("SELECT conname FROM pg_constraint WHERE contype = 'c' "
                                            "AND connamespace = 'core'::regnamespace")}

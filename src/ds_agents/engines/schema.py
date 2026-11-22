@@ -46,6 +46,8 @@ class ProviderSpec(BaseModel):
     name: str
     kind: ProviderKind = "openai_compatible"
     locality: Locality = "cloud"                                     # where prompts end up: "local" only for models on this machine/LAN
+    retrieval_locality: Locality | None = None                       # where a retrieval request (not a prompt) ends up; None: `locality`
+                                                                     # (M6 §10.2, fails closed); only the owner's engines file sets it
     base_url: str                                                    # may be overridden by base_url_env
     base_url_env: str | None = None
     api_key_env: str | None = None                                   # env var NAME; None for keyless local servers
