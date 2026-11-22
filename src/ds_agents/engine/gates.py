@@ -32,6 +32,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from psycopg.types.json import Jsonb
@@ -39,21 +40,22 @@ from pydantic import Field, ValidationError, model_validator
 
 from ds_agents import tag_key
 from ds_agents.artifacts import registry as artifacts
+from ds_agents.checks.models import CriticVerdict
 from ds_agents.engine import lifecycle, questions
 from ds_agents.engine.actions import AskOwner, OpenGate
 from ds_agents.engine.commands import Applied, CommandRow, PumpContext, register_handler
 from ds_agents.engine.lifecycle import event_actor
 from ds_agents.engine.program import GateRequest, QuestionBatch, QuestionItem, StepResult
 from ds_agents.engine.schedule import schedule
-from ds_agents.engine.state import Fact, RunState, _steps_refs, gate_id, lock_revision, question_id
+from ds_agents.engine.state import LOCK_REASON, Fact, RunState, _steps_refs, gate_id, lock_revision, question_id
 from ds_agents.engine.substrate import SubstrateError
 from ds_agents.events.append import append_event
-from ds_agents.events.models import AttemptError, OutputEntry
+from ds_agents.events.models import AttemptError, OutputEntry, PlanDeviationEvent
 from ds_agents.gateway import gate_cards
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import CommandResult, GateDecisionCommand, RunStatusData, cut_chars
 from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest
-from ds_agents.plan.compiler import Compiled, CompileResult
+from ds_agents.plan.compiler import Compiled, CompileResult, NeedsChoice
 from ds_agents.plan.ir import (
     DEFAULT_CAPACITY,
     Capacity,
@@ -65,6 +67,7 @@ from ds_agents.plan.ir import (
     NonNegInt,
     PlanRevision,
     PosInt,
+    Preregistration,
     RunIdStr,
     SideEffect,
     StepIdStr,
@@ -76,13 +79,15 @@ if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
 
 __all__ = [
-    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "apply_lock_revision", "auto_ok", "cancel_all",
+    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "REPLAN_AUTO_GROWTH", "apply_lock_revision",
+    "auto_ok", "cancel_all",
     "cancel_owned", "chat_key", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
     "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "run_gate_step", "scheduler_payload"]
 
 ORCHESTRATOR = "service:orchestrator"
 AUTO_APPROVER = "auto:gates.auto_approve"
 _LEVELS = {"L0": 0, "L1": 1, "L2": 2, "L3": 3, "L4": 4}
+REPLAN_AUTO_GROWTH = Decimal("1.5")      # M5a §10.5: a replan within this growth of its parent's budget may auto-approve
 
 # --- payloads (§8.2) ---------------------------------------------------------------------------------------------------------
 
@@ -241,7 +246,7 @@ class GateRow:
     inserted: bool = False
 
 
-_NEVER_AUTOMATIC = frozenset({"phase", "report"})
+_NEVER_AUTOMATIC = frozenset({"phase"})      # M5a §10.4: a report gate expires when it was opened with a deadline
 _COLUMNS = ("id, run_id, revision, step_id, kind, status, payload, payload_sha256, default_action, decision, decided_by, "
             "deadline_at, owner_attempt")
 _BY_ID = f"SELECT {_COLUMNS} FROM core.gates WHERE id = %s"
@@ -286,6 +291,10 @@ async def _settled_card(conn: AsyncConnection, row: GateRow, status: str, decide
     """Edit the gate's card to its outcome; none when the run has no chat (no card was sent)."""
     if await questions.chat_of(conn, row.run_id) is None:
         return
+    if row.kind == "report":                                        # §10.4: a timeout-0 report gate never had a card to edit
+        cur = await conn.execute("SELECT 1 FROM core.outbox WHERE gate_id = %s AND kind = 'tg.send' LIMIT 1", (row.gate_id,))
+        if await cur.fetchone() is None:
+            return
     edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, status, decided_by, note=note)
     await enqueue_tg(conn, edit, dedupe_key=f"{row.run_id}:notice:{seq}", run_id=row.run_id, gate_id=row.gate_id)
 
@@ -307,7 +316,7 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
                                                                   and default_action != "choose_default"):
         default_action = "reject"                                   # 8.3: `expire` rejects these; the card must say so
     if gate_kind in _NEVER_AUTOMATIC:
-        timeout_s = None                                            # §8.3: a phase or report gate waits for the owner
+        timeout_s = None                                            # §8.3: a phase gate waits for the owner
     sha = payload_sha256(payload)
     cur = await conn.execute(
         f"INSERT INTO core.gates (id, run_id, revision, step_id, kind, payload, payload_sha256, default_action, deadline_at, "
@@ -327,6 +336,8 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
         data={"gate_id": gate_id, "gate_kind": gate_kind, "revision": revision, "owner_attempt": owner_attempt,
               "payload_sha256": sha, "default_action": default_action,
               "deadline_at": None if row.deadline_at is None else row.deadline_at.isoformat()})
+    if gate_kind == "report" and timeout_s == 0:
+        return row                                                  # §10.4: it expires on the next tick; the result card says so
     chat = await questions.chat_of(conn, run_id)
     if chat is None:
         await append_event(conn, run_id, "service.degraded", actor=ORCHESTRATOR, level="warn",
@@ -353,7 +364,7 @@ async def expire(conn: AsyncConnection, gate_id: str) -> GateDecision | None:
     if row.kind in _NEVER_AUTOMATIC or row.kind == "plan":
         return None
     action, option = "reject", None
-    if row.kind == "review" and row.default_action == "approve":      # §8.3: only the spec's own default can approve
+    if row.kind in ("review", "report") and row.default_action == "approve":    # §8.3: only the spec's own default can approve
         action = "approve"
     elif row.kind == "method_choice" and row.default_action == "choose_default":
         option = getattr(row.payload.body, "default_option", None)
@@ -461,6 +472,41 @@ def auto_ok(plan: PlanRevision, tier: str) -> bool:
             and not any(s.kind == "free" for s in plan.steps))
 
 
+def _jcs_of(prereg: Preregistration | None) -> bytes:
+    return jcs(nfc(None if prereg is None else prereg.model_dump(mode="json")))
+
+
+def _reviewed(plan: PlanRevision, tier: str, review: CriticVerdict | None, baseline: PlanRevision | None) -> bool:
+    """M5a §10.2: whether the plan was reviewed enough to skip the owner. T1: always. T2, T3: a replan is reviewed exactly when
+    its pre-registration equals the baseline's (§10.5 runs no plan pass, the reconciler passes no review); otherwise a passing
+    review, and for a confirmatory plan the policy's `auto_approve_confirmatory`. `baseline` is the revision a replan's
+    pre-registration is compared with: the parent, or the pre-lock revision when the parent is the lock revision (M5a Revision 19
+    ruling 2)."""
+    if tier == "T1":
+        return True
+    if plan.reason.startswith("replan"):
+        return baseline is not None and _jcs_of(plan.preregistration) == _jcs_of(baseline.preregistration)
+    if review is None or review.status != "pass":
+        return False
+    confirmatory = plan.preregistration is not None and any(s.confirmatory for s in plan.steps)
+    return not confirmatory or plan.policy.auto_approve_confirmatory
+
+
+def _l3_tools(plan: PlanRevision) -> set[str]:
+    return {g.name for s in plan.steps for g in s.tools if _LEVELS[g.level] >= _LEVELS["L3"]}
+
+
+def _replan_within(plan: PlanRevision, parent: PlanRevision | None) -> bool:
+    """M5a §10.2, SPEC §5: a replan's budget is at most `REPLAN_AUTO_GROWTH` times its parent's and it adds no L3+ tool; true for
+    a plan that is no replan. A replan with no parent to compare with is not within."""
+    if not plan.reason.startswith("replan"):
+        return True
+    if parent is None:
+        return False
+    return (Decimal(str(plan.budgets.usd)) <= REPLAN_AUTO_GROWTH * Decimal(str(parent.budgets.usd))
+            and _l3_tools(plan) <= _l3_tools(parent))
+
+
 def plan_diff(parent: PlanRevision | None, plan: PlanRevision) -> tuple[str, ...]:
     """The changed step ids and params of `plan` against `parent`; () without a parent."""
     if parent is None:
@@ -479,7 +525,7 @@ def plan_diff(parent: PlanRevision | None, plan: PlanRevision) -> tuple[str, ...
     return tuple(lines)
 
 
-def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None) -> GatePayload:
+def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: CriticVerdict | None = None) -> GatePayload:
     lines = tuple(PlanStepLine(id=s.id, title=s.title, level=s.side_effect_max, usd=s.budget.usd,
                                eta_s=None if s.eta_prior is None else s.eta_prior.p50_s) for s in plan.steps)
     etas = [s.eta_prior.p50_s for s in plan.steps if s.eta_prior is not None]
@@ -489,7 +535,8 @@ def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None) -> GatePa
     body = PlanBody(steps=lines, side_effects=side_effects, budget_usd=plan.budgets.usd, eta_s=sum(etas) if etas else None,
                     eta_p80_s=sum(eta80s) if eta80s else None, eta_source="prior", diff=plan_diff(parent, plan),
                     preregistration=None if prereg is None else prereg.model_dump(mode="json"),
-                    cookbooks=tuple(sorted(plan.params)))
+                    cookbooks=tuple(sorted(plan.params)), critic_status=None if review is None else review.status,
+                    critic_notes=() if review is None else tuple(f.text for f in review.findings))
     return GatePayload(kind="plan", title=cut_chars(f"Plan: {plan.goal}", 200) if plan.goal else "Plan",
                        prompt=f"Revision {plan.revision} of the plan awaits your approval ({plan.reason}).",
                        run_id=plan.run_id, revision=plan.revision, step_id=None, body=body)
@@ -566,8 +613,10 @@ async def _reject_revision(conn: AsyncConnection, plan: PlanRevision, *, actor: 
 
 
 async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision, *, tier: str,
-                         parent: PlanRevision | None) -> Literal["opened", "auto"]:
-    """Gate a plan revision (status `gated`), or auto-approve it (`auto_ok`; the row and both events are still written, no card).
+                         parent: PlanRevision | None, review: CriticVerdict | None = None) -> Literal["opened", "auto"]:
+    """Gate a plan revision (status `gated`), or auto-approve it (`auto_ok(plan, tier)`, `_reviewed` and `_replan_within`; the
+    row and both events are still written, no card). `review` is the plan pass's verdict (M5a §10.2): its status and findings are
+    on the card. A replan of the lock revision is compared with the pre-lock revision (the lock's parent), not the lock itself.
     Before the first approval the run goes `awaiting_gate` (`run.planned`)."""
     if plan.run_id != run_id:
         raise ValueError(f"the plan is of {plan.run_id}, not {run_id}")
@@ -578,9 +627,14 @@ async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision,
     await conn.execute("UPDATE core.plan_revisions SET status = 'gated' WHERE run_id = %s AND revision = %s AND status = 'draft'",
                        (run_id, plan.revision))
     first = await _first_approval_pending(conn, run_id)
-    payload = plan_gate_payload(plan, parent)
+    payload = plan_gate_payload(plan, parent, review)
     slot_id = gate_id(run_id, f"{plan.revision}:_run:plan")
-    if auto_ok(plan, tier):
+    baseline = parent
+    if plan.reason.startswith("replan") and parent is not None and parent.reason == LOCK_REASON:
+        if parent.parent_revision is None:
+            raise ValueError("a 'preregistration locked' revision continues its parent, but its parent_revision is None")
+        baseline = await _plan_of(conn, run_id, parent.parent_revision)
+    if auto_ok(plan, tier) and _reviewed(plan, tier, review, baseline) and _replan_within(plan, parent):
         sha = payload_sha256(payload)
         decision = GateDecision(gate_id=slot_id, action="approve", decided_by=AUTO_APPROVER, payload_sha256=sha)
         cur = await conn.execute(
@@ -628,12 +682,32 @@ async def apply_lock_revision(conn: AsyncConnection, run_id: str, plan: PlanRevi
     return locked
 
 
+async def _append_deviation(conn: AsyncConnection, gate: GateRow, owner: str) -> None:
+    """M5a §10.3: the approval of a deviation gate is the owner's acknowledgement, recorded as one `plan.deviation`. A scheduler
+    gate (no owning attempt) is a whole-block change (`field` "*", `locked` the run's first locked pre-registration, `proposed`
+    null: the diff is in the reason); an in-step gate carries its own field and values (real values, whatever the card showed)."""
+    body = gate.payload.body
+    assert isinstance(body, DeviationBody)
+    if gate.owner_attempt is None:
+        rows = await (await conn.execute(_LOCKED_PREREGS, (gate.run_id,))).fetchall()
+        first = next((r[0] for r in rows if not _steps_refs(Preregistration.model_validate(r[0]))), None)
+        field, locked, proposed, reason = "*", first, None, gate.payload.prompt[:500]
+    else:
+        field, locked, proposed, reason = body.field, body.locked, body.proposed, body.reason[:500]
+    event = PlanDeviationEvent(gate_id=gate.gate_id, revision=gate.revision, field=field, locked=locked, proposed=proposed,
+                               reason=reason, acknowledged_by=owner)
+    await append_event(conn, gate.run_id, "plan.deviation", actor=owner, level="warn", step_id=gate.step_id,
+                       attempt=gate.owner_attempt, data=event.model_dump(mode="json"))
+
+
 # --- deciding (§8.4) ---------------------------------------------------------------------------------------------------------
 
 _ACTIONS: dict[str, frozenset[str]] = {
     "plan": frozenset({"approve", "reject", "edit"}), "method_choice": frozenset({"choose", "reject"}),
     **dict.fromkeys(("approve_l2", "approve_l3", "confirm_l4", "deviation", "review", "report", "phase", "argus_plan"),
                     frozenset({"approve", "reject"}))}
+_LOCKED_PREREGS = ("SELECT ir->'preregistration' FROM core.plan_revisions WHERE run_id = %s AND locked_at IS NOT NULL "
+                   "AND ir->'preregistration' <> 'null'::jsonb ORDER BY revision")
 _STATUS = {"approve": "approved", "choose": "approved", "reject": "rejected", "edit": "edited"}
 
 
@@ -664,6 +738,9 @@ async def _edit_plan(conn: AsyncConnection, row: GateRow,
         result = await _REVISER(conn, row.run_id, parent, changes)
     except PlanReviserError as exc:
         return _refuse("invalid_state", str(exc), row.run_id)
+    if isinstance(result, NeedsChoice):                             # M5-3 ruling 20: the reviser runs outside any attempt
+        ids = ", ".join(c.choice_id for c in result.choices)
+        return _refuse("invalid_payload", f"edit_needs_choice: the edit leaves a method choice open ({ids}).", row.run_id)
     if not isinstance(result, Compiled):
         found = result.violations if result.status == "invalid" else result.questions
         text = "; ".join(getattr(v, "message", None) or f"{v.cookbook}.{v.param}" for v in found)
@@ -731,6 +808,8 @@ async def handle_gate_decision(ctx: PumpContext, conn: AsyncConnection, row: Com
                        (status, _decision_json(decision), owner, gate.gate_id))
     seq = await append_event(conn, run_id, "gate.decided", actor=owner, step_id=gate.step_id, data=_decided_event(gate, decision))
     await _settled_card(conn, gate, status, owner, seq)
+    if gate.kind == "deviation" and cmd.action == "approve":
+        await _append_deviation(conn, gate, owner)
     if plan_gate and cmd.action == "approve":
         await _approve_revision(conn, plan, approved_by=owner, actor=owner, first=first)
     elif plan_gate and cmd.action == "reject":

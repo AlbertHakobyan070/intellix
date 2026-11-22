@@ -566,6 +566,29 @@ def test_v016_other_models_pass_a_fallback_counts_and_a_missing_role_is_ignored(
     assert len(of(w.eng(**{"util.title": binding("util.title", "lm", "qwen3-8b", fallback)}), "V016")) == 1
 
 
+_PLAN_ROLES = ("plan.draft", "plan.repair", "plan.review")
+
+
+@pytest.mark.parametrize("tier", ["T2", "T3"])
+@pytest.mark.parametrize("role", _PLAN_ROLES)
+def test_v016_the_planner_and_plan_judge_roles_are_checked_at_plan_level_at_t2_and_t3(role, tier):
+    w = world().plan_(tier=tier).ctx(no_retention=True)
+    fable = w.eng(**{role: binding(role, "lm", "claude-fable-5")})
+    message = f"role {role} binds claude-fable-5, which requires data retention"
+    assert [(v.step, v.message) for v in of(fable, "V016")] == [(None, message)]
+    assert of(w.eng(**{role: binding(role, "google", "gemini-3.8-flash")}), "V016") == []
+    fallback = EngineSpec(provider="lm", model="claude-fable-5")
+    (only,) = of(w.eng(**{role: binding(role, "lm", "qwen3-8b", fallback)}), "V016")
+    assert only.step is None
+
+
+@pytest.mark.parametrize("role", _PLAN_ROLES)
+def test_v016_the_planner_roles_are_not_checked_at_t1_or_without_no_retention(role):
+    fable = {role: binding(role, "lm", "claude-fable-5")}
+    assert of(world().plan_(tier="T1").ctx(no_retention=True).eng(**fable), "V016") == []
+    assert of(world().plan_(tier="T2").ctx(no_retention=False).eng(**fable), "V016") == []
+
+
 # --- V017 to V019 ------------------------------------------------------------------------------------------------------------
 
 
