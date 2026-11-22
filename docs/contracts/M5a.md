@@ -8212,3 +8212,204 @@ LLM call.
   checks, not re-run: their probes of wt_m52's matcher and of FILTER_V2 (rulings 41 and 43), the scan of test_numbers.py's
   literals under the amended rule (C-F1), the report-producer scan of cookbooks/, and the git grep for reply keys in
   cookbooks, skills and tables.
+
+## Revision 19 (2026-11-23): M5-6's open items, settled
+
+M5-6 (the T2 planner and its gates, 10.1 to 10.5) was built on `m5/planner` from c455610 (`int/sunday1`), uncommitted. Its Opus
+review raised nine findings (1 to 9), and one fix round closed 1, 2, 4 and 5 with tests (by name, not re-read here:
+test_cancelling_a_timeout_zero_report_gate_edits_no_card, test_a_forged_selector_record_is_refused_on_the_t2_path,
+test_an_llm_record_after_a_suspect_call_is_refused_on_the_t2_path, test_a_suspect_plan_repair_alone_makes_the_review_unreviewed
+and test_a_scheduler_deviation_names_the_first_locked_preregistration_not_a_later_one). Findings 3 and 6 to 9 and the builder's
+open items needed the lead, who ruled on each (2026-11-23). This revision freezes those rulings; they are cited as "M5-6 ruling
+<n>". Line numbers are of M5-6's worktree as read on 2026-11-23. It is uncommitted, so its lines may move; files it does not
+change are as at c455610. `M5a.md:<n>` is a line of this contract at c455610. This revision only appends.
+
+### M5-6
+
+1. **M3b's gate suite follows 10.2 and 10.4: the "unchanged" clause is amended** (finding 3). Binds M5-6. Amends 13's M5-6 row
+   (M5a.md:1242), its last acceptance item "M3b's and M4b's gate suites unchanged".
+   - 10.2 (M5a.md:996-1005) makes T2 auto-approval need `_reviewed`. Outside a replan, that is a passing review, and for a
+     confirmatory plan also `auto_approve_confirmatory` (engine/gates.py:479-497, :632). 10.4 (M5a.md:1053-1058) keeps a
+     report gate's timeout (gates.py:249). tests/engine/test_gates.py at c455610 opens every T2 plan with no review (`open_plan`,
+     :594-596) and pins a report gate as never automatic (:1157). So 11 of its 109 cases fail on M5-6's tree (this revision's
+     run). The frozen rules win over the clause.
+   - The file changes in exactly three places and nowhere else:
+     (a) a module constant `PASSED = CriticVerdict(stage="plan", rubric="agents/charters/critic.plan.md", status="pass",
+     score=0.9, judge=None, same_family=False)` (the rubric is `critic.PLAN_RUBRIC`, agents/critic.py:118). `open_plan` gains the
+     keyword `review=PASSED` and passes `review=review` to `open_plan_gate`;
+     (b) `free()` (:684-686) also sets `"policy": plan.policy.model_copy(update={"auto_approve_confirmatory": True})`. Four cases
+     auto-approve the confirmatory `lock_plan()` (tests/engine/test_schedule.py:554-560), which 10.2 keeps manual unless the
+     policy allows it. They are test_apply_lock_revision_applies_the_next_approved_revision_with_the_lock (:857),
+     test_stale_proposal_cannot_regress_a_lock_revision (:1200), test_a_lock_on_a_revision_taken_by_another_plan_raises (:1272)
+     (these two through `lock_scenario`, :1175-1179) and test_open_plan_gate_on_a_revision_taken_by_another_plan_raises (:1281).
+     With (a) and (c) but not (b), exactly these four fail (this revision's run). The handover patch's form,
+     `GatePolicy(auto_approve_max_usd=0, auto_approve_confirmatory=True)`, is not taken: it replaces the plan's whole policy
+     instead of setting one flag;
+     (c) `test_phase_is_never_automatic`'s parametrize (:1157) becomes `["phase"]`. The report gate's cases are in
+     tests/engine/test_gates_m5.py.
+   - Every other gate suite stays unchanged and passes: tests/engine/test_gates_withheld.py, tests/engine/test_plan_reviser.py
+     and tests/gateway/test_gate_cards.py (this revision's run on M5-6's tree).
+   - The new acceptance item: tests/engine/test_gates.py passes with (a) to (c), and its diff holds no other hunk; the
+     `CriticVerdict` import that (a) needs counts as part of (a) (lead, review of Revision 19).
+
+2. **A replan of the lock revision is compared with the pre-lock pre-registration** (finding 6). Binds M5-6 (engine/gates.py).
+   Amends 10.2's `_reviewed` bullet (M5a.md:999-1003).
+   - Facts. The reconciler opens a replan with `parent=snap.revision` (engine/substrate_reconciler.py:1409). After the lock,
+     that is the lock revision. `lock_revision` replaces every whole `$steps.` string of the pre-registration with its fact
+     value, sets `reason` to `LOCK_REASON` (`"preregistration locked"`) and sets `parent_revision` to the revision it locked
+     (engine/state.py:63, :346-385). `repair` recompiles the parent's recorded selection (agents/planner.py:458-493), so the
+     replan's pre-registration holds the `$steps.` strings again. The literal rule then never matches, and every replan after
+     the lock is manual (finding 6's probe).
+   - Rule. In `open_plan_gate`, take a plan whose `reason` starts with `replan` and whose `parent.reason == LOCK_REASON`.
+     `_reviewed` compares it with the lock revision's own parent, read by `_plan_of(conn, run_id, parent.parent_revision)`
+     (gates.py:584-589). For a lock revision with `parent_revision` None, `open_plan_gate` raises `ValueError` (as
+     engine/schedule.py:139-140 does for the same case). For a missing row, it raises `_plan_of`'s `LookupError`. Neither is
+     caught. In every other case `_reviewed` compares with `parent`, as before. `_reviewed` stays pure, and its fourth parameter
+     is the revision it compares with. `_replan_within` and the card's `plan_diff` still take `parent`: `lock_revision` changes
+     only the pre-registration, so the lock revision has its parent's budgets, grants and steps. The rest of 10.2's rule stands:
+     jcs of the NFC model dump, None equal only to None, T1 true, and a passing review needed outside a replan.
+   - This keeps the guarantee that the pre-registration is locked at the plan gate and that deviations are owner-acknowledged
+     events. The comparison decides only whether the replan's pre-registration as written (its template) changed. A replan
+     that holds `$steps.` references stays unlocked when approved (`_approve_revision` sets `locked_at` only when none is left,
+     gates.py:592-598). The lock step's turn then locks again, and `schedule()` compares the new values with `state.locked`,
+     the run's first locked pre-registration. Any difference opens 10.3's deviation gate, which a timeout or an automatic
+     decision never acknowledges (schedule.py:404-431, :593-621). So a family that is a `$steps.` reference and moves with the
+     method choice still reaches the owner at the deviation gate, and a changed template stays manual at the plan gate.
+     Nothing auto-approves a changed value.
+   - Tests (tests/engine/test_gates_m5.py):
+     - pure: a replan holding the pre-lock template is `_reviewed` against the pre-lock revision (True) and not against the lock
+       revision (False);
+     - `pg`: revision 1 with a `$steps.` pre-registration, approved; revision 2 made by `apply_lock_revision`; revision 3, a
+       replan (`reason` `replan:<step>:acceptance_failed`, `parent_revision` 2, the same template, a budget within 1.5x and a
+       policy whose thresholds allow it), opened as the reconciler opens it (T2, `parent` = revision 2, no `review`): "auto";
+     - the same replan whose pre-registration is the lock revision's resolved values, which is a changed template: "opened";
+     - a lock revision whose parent row is absent: `LookupError`.
+     The "Known limit" paragraph of `_reviewed`'s docstring (gates.py:483-485) is replaced by this rule.
+
+3. **A plain `llm.EngineError` on the planner path is `PlannerError("t2_engine_error:<role>")`** (finding 7). Binds M5-6
+   (agents/planner.py). Settles "M5-6 maps it on the planner path" in M5-3 ruling 9 (M5a.md:4551-4553), the same clause for the
+   plan path in M5-4 ruling 9 (:7331-7332) and Revision 16's residual (:4920).
+   - Which errors. An exception of exactly the class `llm.EngineError` (llm.py:111), raised inside `plan_t2` by any of its
+     calls:
+     - `plan.draft` and `plan.repair`, which are `MUST_RAISE_ROLES` (engines/roles.py:84-87): their exhaustion, and a reply
+       the hook refused after the nudge, are always this class;
+     - `method.select` through `deps.select`, and `plan.review` through `review_plan`, each when configured
+       `on_exhausted: raise`.
+     `AttemptCalls.llm` rebuilds a live or recorded failure with the called role (engine/runtime.py:2683-2702), so
+     `error.role` names the role, and a re-drive raises the same code.
+   - The code. `PlannerError(f"t2_engine_error:{error.role}")`, raised `from None`. Its message is exactly the code, with no
+     engine text (as M5-3 ruling 10 keeps `str(error)` out), for example `t2_engine_error:plan.draft`. The form takes the
+     `t2_` prefix of the planner's own codes (planner.py:329, :337) and the `:<name>` suffix of the role- or step-named
+     failures (`tier_unavailable:T3`, `replan_failed:<step>`).
+   - Not mapped. The subclasses propagate unchanged: `EngineDegraded` (caught inside `select_method` and `review_plan`,
+     engine/method_select.py:125 and agents/critic.py:580, and never rebuilt for `plan.draft` or `plan.repair`,
+     runtime.py:2697), `EngineSkipped` and `QuotaExhausted`. So do `AttemptEnded`, `BudgetExceeded`, `StepKindUnavailable`
+     and `RecordedCallError`.
+   - `PlannerError`'s codes are then: `method_select_invalid` (planner.py:176), `t2_params_unsettled: <text>` (:329),
+     `t2_choice_unsettled: <text>` (:337) and `t2_engine_error:<role>`. `StepKindUnavailable("planner_charter_missing")` stays
+     as built. The caller (M5-11) ends intake's attempt `error` with the message and keeps its finish. The lead's next M5b
+     revision states this for M5-11.
+   - Docstring. The "Raised, never caught here" item (planner.py:29-31) drops `llm.EngineError` and states this mapping.
+   - Tests (tests/agents/test_planner.py):
+     - the nudge test (:226-233) expects `PlannerError` whose `str` is `t2_engine_error:plan.draft`, still with one
+       `plan.draft` call;
+     - a repair whose replies the hook refuses twice gives `t2_engine_error:plan.repair`;
+     - a `deps.select` that raises `llm.EngineError("x", role="method.select", attempts=[])` gives
+       `t2_engine_error:method.select`;
+     - a `plan.review` bound `on_exhausted: raise` whose fake raises gives `t2_engine_error:plan.review`;
+     - a `deps.select` that raises `llm.EngineDegraded` propagates as itself.
+
+4. **B-80's platform half and the reconciler-loop test move to M5-6b** (findings 8 and 9). Binds the lead and M5-6b. Amends
+   M5-3 ruling 21's binding (M5a.md:4700-4712), Revision 16's note on 13's cells (:4859-4862) and 13's M5-6 row (its clause
+   "a replan that changes a confirmatory family is gated by M5-10's deviation gate (fake reconciler loop)"). M5-6 implements
+   neither. It keeps its pure `schedule()` test (tests/engine/test_gates_m5.py:142), which covers M5-10's half only. The row is
+   below.
+
+5. **V016 checks the planner's and the plan judge's roles at plan level, and the hunk is M5-6's** (a build open item; M5-4
+   ruling 39, M5a.md:7843-7848). Binds M5-6. The lead hands M5-6 the V015/V016 hunk of `validate_plan` (plan/validator.py:
+   336-353, which already holds M5-3 ruling 17's `method.select` change), one hunk.
+   - The rule applies at T2 and T3 when `context.no_retention` is set, to each of `plan.draft`, `plan.repair` and
+     `plan.review`, in that order, that `engines.roles` binds. Each spec of the binding's primary and fallbacks is checked as
+     the step loop checks it: the model with its provider prefix and `anthropic.` removed, tested against
+     `_RETENTION_PREFIXES`. A match gives `V016` with step None and the step loop's message,
+     `role <role> binds <model>, which requires data retention`.
+   - No V016 arises for a role the snapshot does not bind (the step loop's rule) or at T1, which never calls these roles.
+   - `step_roles` is unchanged and never adds them. V015 is unchanged for these roles: ruling 39 names V016 only, and under
+     `local_only` `complete` refuses a non-local engine at call time (llm.py:370-377).
+   - The module docstring's V015/V016 item gains this sentence.
+   - The planner (lead, review of Revision 19): a plan-level V016 (step None) cannot be repaired by any selection, so
+     `plan_t2` ends `PlannerOutcome('none', ..., ('_plan:V016',))` at once, with no `plan.repair` call and no cookbook
+     blamed. The first `plan.draft` call may already have gone out; a pre-draft retention check is not required.
+   - Tests (tests/plan/test_validator.py), for each of the three roles at T2 and at T3, with `no_retention`:
+     - the role bound to `claude-fable-5` gives exactly one V016, with step None and that message;
+     - bound to a gemini model, it gives none;
+     - a `claude-fable-5` fallback gives one;
+     - at T1 it gives none, and with `no_retention` false it gives none.
+
+6. **`PlannerDeps` and the builder's other choices are frozen as built** (build open items). Binds M5-6, and M5-11, which
+   builds `PlannerDeps`. None of them contradicts a frozen text.
+   - `PlannerDeps` (planner.py:104-112) is a frozen dataclass: `charters_dir: Path`, `gate_policy: GatePolicy`,
+     `select: MethodSelector` (runtime.py:406), `images: Callable[[], Mapping[str, str]]` (the pin file's image ids, read when a
+     compile starts) and `params_timeout_s: int = 14400`. This fits 10.2's signature (M5a.md:967-968), M5b 4's
+     `deps.gate_policy` (M5b.md:113-117) and T1's default (agents/intake.py:230). M5-11 sets `params_timeout_s` from
+     `questions.timeout_s`, as it does for T1, and `select` to the `method_select` it binds (M5b.md:121-130).
+   - `load_parent` has the signature `(run: RunSnapshot, request: RequestReplan) -> Awaitable[ReplanParent]`. When no replan
+     can be made, it raises `ReplanUnavailable(reason, pin=None)` (planner.py:403-415): `parent_revision_not_current`,
+     `no_recorded_selection`, or the subclass `PinnedContentChanged(pin)`, whose reason is `pinned_content_changed` and whose
+     `pin` is the first key that differs, `cookbook:<id>`, `skill:<name>` or `table:<name>`. `PlanReplanner.__call__` catches
+     only `ReplanUnavailable`, logs one warning with `reason` and `pin` (never content) and returns None (planner.py:496-513),
+     as 10.5 requires (M5a.md:1083-1087). Every other error propagates.
+   - A `not_sure` answer (chosen, or the sentinel taken by default), or an answer with neither option nor value, ends `plan_t2`
+     with `PlannerOutcome("cancelled", None, <selection>, None, ("<cookbook>.<param>:not_sure",))` (planner.py:255-259, :333).
+     That is a kind 10.2 lists, and M5b 4 handles it "as T1's" (M5b.md:113).
+   - `RunRequest.attachments` (names without a media type or ref, payloads.py:358) is not sent to the planner and gives no
+     `RunInput`; only `files` are used. 10.2 step 1 sends each file's name and kind, and a legacy name has no kind; a
+     `RunInput` needs a sha256. This sends less than the contract allows, never more.
+
+### What M5-6 owns, amended
+
+13's M5-6 row (M5a.md:1242), as Revision 16 amended it:
+- It gains `tests/engine/test_gates.py` (ruling 1's three changes only), `plan/validator.py` (ruling 5's plan-level V016 only)
+  and that rule's cases in `tests/plan/test_validator.py`.
+- It loses the fake reconciler-loop clause and B-80's platform half, which go to M5-6b (ruling 4).
+- Its last acceptance item becomes ruling 1's.
+- It adds rulings 2, 3 and 5's tests.
+Every other cell stands. Hand-off: `engine/gates.py` M5-6 → M5-6b (for `run_gate_step` only) → M5-12.
+
+### M5-6b (new row of 13)
+
+| WP | Kind | Owns | Depends on | Acceptance tests |
+|---|---|---|---|---|
+| **M5-6b** late-bound gate options and the replan loop | backend | By hand-over, for these items only: `plan/ir.py` and `plan/cookbooks.py` (the late-bound options field of a gate step's ask), `plan/compiler.py` (the compile-time refusal of an options source that is not a `tables.evaluate` output) and `engine/gates.py` (`run_gate_step`'s fill, from M5-6 once it merges). Also any schema under `contracts/schemas/` and any golden the field moves, regenerated and listed in the commit, and the new tests `tests/plan/test_gate_options_m5.py`, `tests/engine/test_gate_options_m5.py` and `tests/engine/test_replan_loop_m5.py` | M5-6 merged; M5-3 closed | M5-3 ruling 21's two tests: an options source that is an agent step's `method_choice.json`, or any output that is not a `tables.evaluate` output, is refused at compile time; an option outside the record's options is refused, and the gate step writes no `succeeded` output. `run_gate_step` reads late-bound options only from a platform-built record (`input_source`, engine/runtime.py:696), and the chosen option's record is built by `tables.resolved` (M5-3 ruling 4). A gate step with static options behaves as before, and M3b's `run_gate_step` cases pass unchanged. The reconciler-loop test (finding 9) uses a confirmatory fixture plan with a lock step, past its lock, and a `PlanReplanner` whose `load_parent` returns that fixture. `open_plan_gate` is called as the reconciler calls it (substrate_reconciler.py:1409: the run's tier, `parent` = the run's current revision, no `review`), the gate is approved when it is manual, and `schedule()` then runs on the approved replan. When the replan changes the family as written, its plan gate is manual. When the family is a `$steps.` reference that the changed choice moves, the plan gate follows M5-6 ruling 2, and `schedule()` derives a `deviation` `OpenGate` (`default_action` "reject", `timeout_s` None) and no `LockPreregistration` until that gate is approved. The loop is test code: `substrate_reconciler.py` is not edited. Every golden digest is unchanged unless the commit lists it; `ruff` passes |
+
+- **Deadline:** before M5b's C1 runs `db.select_engine` live (M5b.md:564; M5-3 ruling 21).
+- **Before it branches:** the field's name and shape, and the refusal's violation code, are frozen in a later revision of this
+  contract, at M5-6b's design check. This revision freezes the row, not the field.
+- **Unchanged:** B-80's content half (`resolve_tie`'s `when`, and its T2 test) stays M5-7's.
+
+### Verified for this revision
+
+Only this contract was written. No network, no Docker, no `uv`, no git write.
+- **Read:** the review's nine findings, the fix round's and the builder's open items, and the handover patch
+  (scratchpad tmp/m56/m3b_gates_test.patch), all whole. M5a.md:948-1101, :1225-1257, :4425-4460, :4545-4576, :4639-4651,
+  :4690-4713, :4773-4985, :7029-7130, :7318-7335, :7835-7848 and :8037-8214. M5b.md:108-134 and :564.
+- **Code read, in M5-6's tree:** agents/planner.py whole; the engine/gates.py diff against c455610 and :560-700; engine/state.py
+  :63 and :346-385; schedule.py (grep, and :139-141, :404-431, :593-621); plan/validator.py:1-60, :100-130 and :320-370;
+  llm.py:105-140, :240-313 (grep) and :370-377; engines/roles.py:70-90; runtime.py:2630-2710 and the grep of `EngineError`;
+  payloads.py:356-359; agents/intake.py:225-231; substrate_reconciler.py:1409 (read only); tests/engine/test_gates.py (helpers
+  and the failing cases); tests/engine/test_schedule.py:130-136 and :554-560; tests/plan/test_validator.py:60-160 and :487-568;
+  tests/agents/test_planner.py:1-236.
+- **Ran** (the shared venv's python, the hermetic marker set, TMP and TEMP in the scratchpad):
+  - tests/engine/test_gates.py on M5-6's tree: 11 failed and 98 passed, with the eleven 10.2 and 10.4 cases listed by finding 3;
+  - in a scratch copy of `tests/` with the patch and `free()` unchanged: the four cases named in ruling 1 (b) fail;
+  - in that copy with ruling 1's form of `free()`: 107 passed. One failed, the payload-schema file test, which reads
+    `contracts/` relative to the copy; it passes in M5-6's tree;
+  - in M5-6's tree, tests/engine/test_gates_withheld.py, test_plan_reviser.py, test_plan_reviser_m5.py, test_gates_m5.py,
+    tests/gateway/test_gate_cards.py and tests/agents/test_planner.py: 210 passed.
+- **Not verified:** rulings 2, 3 and 5 as they will be built; whether any golden of tests/plan moves under ruling 5 (none is
+  expected, since none binds a `claude-fable-` model to a plan role under `no_retention`); M5-6b's field (not designed here).
+- **Known limit** (lead, review of Revision 19): the orchestrator compiles with `no_retention=True` fail-closed
+  (orchestrator.py:330, B-65), and the shipped `claude-fable` engine profile binds `plan.draft` and `plan.review` to a
+  `claude-fable-` model, so under that profile every T2/T3 plan the gate-edit reviser compiles gets V016 until B-65 lands
+  (the reviser then reads the project's own flag). The default profile is unaffected; the `claude-fable` profile is not in
+  use (owner, 11-18).

@@ -6,6 +6,12 @@ Contract:
   for each cookbook `c` of the parent, so the owner's earlier answers survive an edit. The engines snapshot, the images and the
   inputs are the parent's own pins; the reason is `edit`. It is pure besides the two reads (the artifact row, the CAS), so
   compiling twice gives one digest.
+- M5 (M5a §13 M5-6): the edit keeps the parent's `Pins.prompts` (M5-D3), compiles under `PolicyContext.gate_policy =
+  parent.policy` (a run's policy never changes mid-run; `policy`'s own `gate_policy` is not read), and passes every parent
+  choice whose `decided_by` is not `table` (a resolved tie, an owner's rule override, a replan record: each has `chosen` None
+  or its own provenance and must not be dropped). A `NeedsChoice` the recompile still gives is returned as it is: the reviser
+  runs outside any attempt and cannot call `select_method`, so the gate refuses the edit (`edit_needs_choice`,
+  `gates._edit_plan`).
 - The catalogue must hold the cookbooks, skill packs and decision tables at the digests the parent pinned: when one differs,
   `CataloguePinChanged` is raised and nothing is compiled (a recompile from other bytes would not be an edit of that plan).
 - `reviser(catalogue=..., policy=..., blobs=...)` is the `gates.PlanReviser` that `serve()` registers with
@@ -69,8 +75,9 @@ async def revise(conn: AsyncConnection, run_id: str, parent: PlanRevision, chang
     request = CompileRequest(
         run_id=parent.run_id, project=parent.project, revision=parent.revision + 1, parent_revision=parent.revision,
         reason="edit", goal=parent.goal, success_criteria=parent.success_criteria, data_policy=parent.data_policy,
-        selection=selection, answers=answers, inputs=parent.inputs, images=dict(parent.pins.images), engines=engines)
-    return compile_plan(request, catalogue, policy)
+        selection=selection, answers=answers, inputs=parent.inputs, images=dict(parent.pins.images), engines=engines,
+        choices=tuple(c for c in parent.choices if c.decided_by != "table"), prompts=dict(parent.pins.prompts))
+    return compile_plan(request, catalogue, policy.model_copy(update={"gate_policy": parent.policy}))
 
 
 def reviser(*, catalogue: Catalogue, policy: PolicyContext, blobs: BlobStore) -> PlanReviser:

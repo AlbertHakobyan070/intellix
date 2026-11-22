@@ -15,6 +15,7 @@ import pytest
 from psycopg import errors
 from psycopg.types.json import Jsonb
 
+from ds_agents.checks.models import CriticVerdict
 from ds_agents.db.pool import connect
 from ds_agents.engine import commands, gates, questions
 from ds_agents.engine.actions import AskOwner, OpenGate, StartStep
@@ -591,9 +592,13 @@ def _no_reviser():
     gates.register_plan_reviser(None)
 
 
-async def open_plan(env, plan, *, tier="T2", parent=None):
+PASSED = CriticVerdict(stage="plan", rubric="agents/charters/critic.plan.md", status="pass", score=0.9, judge=None,
+                       same_family=False)  # M5a §10.2: a T2 plan auto-approves only after a passing review
+
+
+async def open_plan(env, plan, *, tier="T2", parent=None, review=PASSED):
     async with env.tx() as conn:
-        return await gates.open_plan_gate(conn, RUN, plan, tier=tier, parent=parent)
+        return await gates.open_plan_gate(conn, RUN, plan, tier=tier, parent=parent, review=review)
 
 
 def plan_gate_of(env, revision):
@@ -683,7 +688,9 @@ async def test_a_run_that_cannot_start_refuses_the_approval_and_stays_gated(env)
 
 def free(plan: PlanRevision) -> PlanRevision:
     """The plan with a zero budget, so that it is auto-approved under a zero ceiling."""
-    return plan.model_copy(update={"budgets": Budget(usd=0, tokens=0, wall_s=0)})
+    # M5a §10.2: a confirmatory plan auto-approves only when the policy allows it
+    return plan.model_copy(update={"budgets": Budget(usd=0, tokens=0, wall_s=0),
+                                   "policy": plan.policy.model_copy(update={"auto_approve_confirmatory": True})})
 
 
 async def approved_first(env, *, revision_1=None):
@@ -1154,7 +1161,8 @@ async def test_timeout_default_table(env, kind):
     assert (decision.action, decision.decided_by) == ("reject", "timeout")
 
 
-@pytest.mark.parametrize("kind", ["phase", "report"])
+# M5a §10.4: a report gate keeps its timeout (tests/engine/test_gates_m5.py)
+@pytest.mark.parametrize("kind", ["phase"])
 async def test_phase_is_never_automatic(env, kind):
     row = await open_sample(env, kind, timeout_s=60)
     assert row.deadline_at is None and env.gate(row.gate_id)[3] is True
