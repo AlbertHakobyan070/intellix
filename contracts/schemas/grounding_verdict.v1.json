@@ -1,0 +1,193 @@
+{
+  "$defs": {
+    "GroundingReport": {
+      "additionalProperties": false,
+      "properties": {
+        "citations_unresolved": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Citations Unresolved",
+          "type": "array"
+        },
+        "false_claims": {
+          "items": {
+            "type": "string"
+          },
+          "title": "False Claims",
+          "type": "array"
+        },
+        "partial": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Partial",
+          "type": "array"
+        },
+        "report": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Report",
+          "type": "string"
+        },
+        "request_literals": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Request Literals",
+          "type": "array"
+        },
+        "unjudged": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unjudged",
+          "type": "array"
+        },
+        "unknown_anchors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unknown Anchors",
+          "type": "array"
+        },
+        "unsupported": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unsupported",
+          "type": "array"
+        },
+        "untraced": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Untraced",
+          "type": "array"
+        }
+      },
+      "required": [
+        "report",
+        "untraced",
+        "unknown_anchors",
+        "false_claims",
+        "citations_unresolved",
+        "unsupported",
+        "partial",
+        "unjudged"
+      ],
+      "title": "GroundingReport",
+      "type": "object"
+    },
+    "JudgeIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Family",
+          "type": "string"
+        },
+        "model": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "provider",
+        "model",
+        "family"
+      ],
+      "title": "JudgeIdentity",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "judge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JudgeIdentity"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "not_reviewed": {
+      "default": [],
+      "items": {
+        "maxLength": 128,
+        "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+        "type": "string"
+      },
+      "title": "Not Reviewed",
+      "type": "array"
+    },
+    "overridden": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Overridden",
+      "type": "array"
+    },
+    "reports": {
+      "items": {
+        "$ref": "#/$defs/GroundingReport"
+      },
+      "title": "Reports",
+      "type": "array"
+    },
+    "same_family": {
+      "title": "Same Family",
+      "type": "boolean"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "pass",
+        "attention",
+        "unreviewed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "warned": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Warned",
+      "type": "array"
+    }
+  },
+  "required": [
+    "status",
+    "reports",
+    "judge",
+    "same_family"
+  ],
+  "title": "GroundingVerdict",
+  "type": "object"
+}
