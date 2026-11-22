@@ -1,0 +1,29 @@
+{
+  "authority": "book_paper",
+  "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "credibility": {
+    "base": 0.85,
+    "cap": null,
+    "corroboration": 1.0,
+    "freshness": 1.0,
+    "score": 0.85,
+    "verdict": 1.0
+  },
+  "flags": [],
+  "id": "nx001",
+  "locator": {
+    "heading": "ANOVA",
+    "id": "c1",
+    "origin_id": "o1",
+    "pages": [
+      3
+    ],
+    "source_file": "stats/anova.md",
+    "vault": "DS_AUA_Toolkit"
+  },
+  "provenance": "source",
+  "quote": "the F test compares between and within group variance",
+  "quote_verified": true,
+  "retrieved_at": "2026-11-22T12:00:00Z",
+  "source_kind": "noetrix_chunk"
+}

@@ -1,0 +1,2 @@
+rule_id,q.names_data,out.kind,why_not,source
+default,*,method,"no keyword rule matched: a method question is the safe reading, answered from the vault and never from a model without a label","docs/contracts/M6.md section 2.5; TRD.md Knowledge routing"

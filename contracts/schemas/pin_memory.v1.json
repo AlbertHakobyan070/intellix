@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "default": "",
+      "maxLength": 400,
+      "title": "Note",
+      "type": "string"
+    },
+    "project": {
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+      "title": "Project",
+      "type": "string"
+    },
+    "ref": {
+      "maxLength": 512,
+      "title": "Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "project",
+    "ref"
+  ],
+  "title": "PinMemory",
+  "type": "object"
+}

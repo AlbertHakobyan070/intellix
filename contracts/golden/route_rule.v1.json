@@ -1,0 +1,12 @@
+{
+  "kind": "current_fact",
+  "never": [
+    "model"
+  ],
+  "preset": null,
+  "primary": "light_web",
+  "then": [
+    "argus"
+  ],
+  "then_when": "decision_critical"
+}

@@ -1,0 +1,2 @@
+rule_id,source.registrable_domain,out.authority,out.base,why_not,source
+default,*,forum,0.35,"a domain no row names is treated as the weakest class: an unclassified site must not outrank a named one","docs/contracts/M6.md section 3.3"

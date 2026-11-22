@@ -35,7 +35,7 @@ def spec(unit: str = "count", **caps) -> dict:
 
 def test_the_m1_file_holds_exactly_the_trd_table():
     loaded = load_ledger_kinds()
-    assert set(loaded) == set(TRD_TABLE)
+    assert {k for k, v in loaded.items() if v.piece == "M1"} == set(TRD_TABLE)
     for kind, (unit, caps) in TRD_TABLE.items():
         assert loaded[kind].unit == unit, kind
         assert [loaded[kind].caps[t] for t in TIERS] == [D(str(c)) for c in caps], kind
@@ -63,7 +63,7 @@ def test_a_later_piece_adds_kinds_with_a_file_of_its_own_and_edits_no_m1_file(mo
     real = kinds._files()
     monkeypatch.setattr(kinds, "_files", lambda: [*real, kinds_file("M7", gpu_seconds=spec("cpu_s", T3=99))])
     loaded = load_ledger_kinds()
-    assert set(loaded) == set(TRD_TABLE) | {"gpu_seconds"}
+    assert set(loaded) == set(TRD_TABLE) | {"argus_usd", "gpu_seconds"}
     assert loaded["gpu_seconds"].piece == "M7"
     assert loaded["gpu_seconds"].caps["T3"] == D(99)
 

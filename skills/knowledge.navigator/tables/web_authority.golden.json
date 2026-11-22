@@ -1,0 +1,11 @@
+{
+  "table": "web_authority.csv",
+  "cases": [
+    {"name": "an unknown domain is a forum", "given": {"source": {"registrable_domain": "example.org"}},
+     "expect": {"rule_id": "default", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "a reserved example domain no row may name", "given": {"source": {"registrable_domain": "example.com"}},
+     "expect": {"rule_id": "default", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "no domain at all", "given": {},
+     "expect": {"rule_id": "default", "out.authority": "forum", "out.base": "0.35"}}
+  ]
+}

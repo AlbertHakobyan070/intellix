@@ -34,7 +34,8 @@ harness talks to Noetrix (the management API ``:8052`` stays out of reach).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
 
@@ -128,16 +129,21 @@ class NoetrixClient:
 
     @classmethod
     def from_provider(cls, prov: ProviderSpec, *, data_policy: DataPolicy,
-                      transport: httpx.BaseTransport | None = None) -> NoetrixClient:
-        """``data_policy`` has no default (L-34): under ``local_only`` a provider that is not ``locality: local`` is
-        refused, under ``redacted`` one that ``trains_on_prompts`` is (L-50)."""
-        if data_policy == "local_only" and prov.locality != "local":
-            raise NoetrixError(f"refused by data policy local_only: provider {prov.name} is {prov.locality}", kind="config")
+                      transport: httpx.BaseTransport | None = None,
+                      purpose: Literal["generation", "retrieval"] = "generation",
+                      timeout_s: float | None = None) -> NoetrixClient:
+        """``data_policy`` has no default (L-34): under ``local_only`` a provider that is not local is refused, under
+        ``redacted`` one that ``trains_on_prompts`` is (L-50). "Local" is ``locality`` for ``purpose="generation"`` (today's
+        behaviour) and ``retrieval_locality or locality`` for ``purpose="retrieval"`` (M6 §10.2). ``timeout_s`` null keeps the
+        provider's."""
+        locality = (prov.retrieval_locality or prov.locality) if purpose == "retrieval" else prov.locality
+        if data_policy == "local_only" and locality != "local":
+            raise NoetrixError(f"refused by data policy local_only: provider {prov.name} is {locality}", kind="config")
         if data_policy == "redacted" and prov.trains_on_prompts:
             raise NoetrixError(f"refused by data policy redacted: provider {prov.name} trains on prompts", kind="config")
         from . import registry  # lazy: registry imports schema, not this module
         return cls(registry.base_url(prov), token=registry.api_key(prov) if prov.api_key_env else "",
-                   timeout_s=prov.timeout_s, transport=transport)
+                   timeout_s=prov.timeout_s if timeout_s is None else timeout_s, transport=transport)
 
     # -- transport ----------------------------------------------------------------------------
     def _headers(self) -> dict:
@@ -179,7 +185,9 @@ class NoetrixClient:
 
     def chunk(self, chunk_id: str) -> dict:
         """The full text behind an evidence id (``lookup_available`` ids only)."""
-        return self._call("GET", f"/chunks/{chunk_id}")
+        if chunk_id in ("", ".", ".."):                  # dot segments survive quote() and httpx removes them
+            raise NoetrixError(f"bad chunk id {chunk_id!r}", kind="config")
+        return self._call("GET", f"/chunks/{quote(chunk_id, safe='')}")      # quoted: "../stats" must not leave /chunks (M6 §5.5)
 
     def search(self, q: str, *, preset: str | None = None, top_k: int | None = None,
                include_text: int | None = 700, max_sources: int | None = None, **knobs: Any) -> SearchResult:
