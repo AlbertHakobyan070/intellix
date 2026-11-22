@@ -125,6 +125,9 @@ hex values (the script the design round used, re-run for this document).
 
 Rules:
 
+- **Scene tokens and fallbacks.** The scene's own tokens (the row above and the rest of the scene's list) fall back to a
+  kit token in a theme that does not define them. `gl.js`'s `FALLBACK` is the list, with each token's fallback
+  (M7 §30.13).
 - **Identity colours** (`--c1`…`--c7`, catalogue order) colour agent bodies, desk strips, dots and capsules, never
   text. In `lab-day` they sit only on `--ground`, where the weakest, `--c2`, is 3.00:1, the WCAG floor for graphics; a
   dot on a panel gets a 1 px `--ink` ring.
@@ -159,8 +162,25 @@ The kit's Lucide set (`kits/web-ui/icons/icons.js`), 1.5 px stroke, every name b
 
 ### 3.5 The cast
 
-Faceless lab technicians, procedural, about 200 triangles each, no textures (the glTF question stays open,
-`AGENT_STUDIO.md` §15):
+Faceless lab technicians. In 3D at the medium and high tiers each agent is a ready skinned bot, RobotExpressive (CC0,
+L-144), built offline by `scripts/studio/build_bot.py` and drawn by `scene/bots.js` with the clips below. The roster
+tiles, the low tier and the 2D tier keep the procedural figure, which is the rest of this section (M7 §30.13):
+
+| State | Bot clip |
+|---|---|
+| moving | `Walking` |
+| `working`, seated at its desk | `Sitting` |
+| `waiting_owner` | `Wave` (three times) |
+| `done` | `ThumbsUp` |
+| `blocked` | `No` (twice) |
+| `reviewing` | `Yes` |
+| anything else | `Idle` (held) |
+
+If the asset does not load, the procedural figures are drawn and a named banner shows `studio_bots_unavailable`; the 3D
+tier stays. This departs from the "procedural geometry with no glTF" of §10 at the owner's request (L-144); the ADR that
+AGENT_STUDIO §15 asks for is open.
+
+The procedural figure (about 200 triangles each, no textures):
 
 - a tapered six-sided coat prism in the identity colour;
 - an icosahedron head (detail 0) in a neutral ink tint;
@@ -169,8 +189,9 @@ Faceless lab technicians, procedural, about 200 triangles each, no textures (the
 - one role prop each (`AGENT_STUDIO.md` §3): intake a headset torus, planner a stylus, researcher glasses, data_engineer a
   hard hat, analyst a monitor bank at its desk, reporter a page stack, critic a magnifier.
 
-Silhouette first: the headwear and props tell the seven apart at building zoom without colour (the "never colour alone"
-principle, `AGENT_STUDIO.md` §2.4).
+Silhouette first (procedural figures): the headwear and props tell the seven apart at building zoom without colour (the
+"never colour alone" principle, `AGENT_STUDIO.md` §2.4). A bot draws no headwear or props; its Main parts carry the
+agent's identity colour.
 
 ## 4. The scene
 
@@ -179,8 +200,10 @@ principle, `AGENT_STUDIO.md` §2.4).
 The building is built once from `layout.js`, which the engine crate generates (§9): levels, stations, desks, the
 navigation graph, the lift, the chute and the counter slots, in scene units (1 u ≈ an agent's height / 1.6). Static
 geometry is instanced or merged: slabs and walls (one merged mesh), poche (one), ink edges (one `LineSegments`), glass
-(one), furniture families (instanced). Estimated about 40 draw calls and 20k triangles with seven agents, three runs and
-in-flight capsules; the caps are 60 and 40k (`AGENT_STUDIO.md:483`), measured by S3's Playwright test.
+(one), furniture families (instanced). The building's depth, the short sides (`DEPTH`, `studio-engine/src/layout.rs`), is
+9 u: deepened from 6 at the owner's request (L-144). The caps (draw calls and triangles, `AGENT_STUDIO.md:483`) are pinned
+in `tests/ui/test_studio_scene.py`, which prints the measured figures per tier; the earlier estimate of this section
+predates the bots (§3.5), so the test's figures, not this text, are the reference.
 
 ### 4.2 Station props
 
@@ -200,11 +223,14 @@ Each prop is driven by its `StationState` (`studio/projector.py:951-991`) and no
 
 ### 4.3 Light and night
 
-- One hemisphere light and one directional light; a 1024 shadow map on the `high` tier only, blob shadows otherwise.
+- One hemisphere light and one directional light. No shadow map at any tier (a map cast the cut levels' furniture through
+  the floors, L-140): a contact shadow under the building and a blob shadow under each agent.
 - Each level has an emissive ceiling strip in `--lamp`: 100 % while an agent on that level is not `idle`, 30 %
   otherwise, blended over 300 ms. Monitors glow `--screen` while their agent is `working`.
 - **The lab is quiet.** With no run in scope and every agent `idle`, the levels go dark from the roof down, 300 ms
-  apart; the lobby stays lit, a caption reads "The lab is quiet", and no frame is drawn after the fade.
+  apart; the lobby stays lit, a caption reads "The lab is quiet", and no frame is drawn after the fade. Over a scene the
+  caption is visually hidden and read by screen readers only; it is drawn only when there is no scene (`views/home.js`,
+  M7 §30.13).
 
 ### 4.4 Camera
 
@@ -220,6 +246,11 @@ Each prop is driven by its `StationState` (`studio/projector.py:951-991`) and no
 Moves between stops take 550 ms (`--t-slow`, `--ease-io`, `tokens.css:37-40`); under reduced motion the camera cuts and
 the canvas dips in opacity for 140 ms. This replaces `AGENT_STUDIO.md:364`'s 35° perspective room view and its free
 orbit; the 2D tier uses a front elevation (azimuth 0°, elevation 0°).
+
+**Zoom into a floor (L-140).** At the building a pinch, wheel or zoom control that goes past 2.5x enters the floor under
+the zoom's centre, the level the scene draws there (`Scene.levelAt`); where no level is drawn, the building zooms on. The
+move opens: the levels above the floor's cut lift and dissolve during the 550 ms glide and come back on the way up, so
+the floor reads as exploded. Reduced motion and the low tier get a cut instead (M7 §30.13).
 
 ### 4.5 Where each state puts an agent
 
@@ -238,6 +269,9 @@ colour; the state shows as pose, badge icon and label.
 | `queued` / `waiting` | standing at the desk with `hourglass` / seated and dimmed |
 | `done` | a stamp flourish for 4 s (`DONE_MS`, `projector.py:105`) |
 | `idle` | leaning at its level's window spot, still |
+
+At the medium and high tiers the pose is the bot's clip (§3.5, L-144); the words above describe the procedural figure that
+the roster tiles, the low tier and the 2D tier keep.
 
 When several agents share one station or slot, each takes the next spot around it by agent index. A place change
 re-routes from wherever the agent is at that instant (§9's closed form); there is no ambient wandering.
@@ -274,7 +308,19 @@ unmapped kind at run time.
 
 DOM only, text by `textContent`, positioned each frame through CSSOM at anchors the engine projects:
 
-- elevation marks (always); agent dots (24 px visible, 44 px hit area); name tags at the floor and agent stops;
+- elevation marks (always); agent dots (24 px visible, 44 px hit area); name tags at the floor and agent stops and, from
+  1.5x, at the building;
+- what is labelled depends on the stop and the zoom, in 3D and 2D alike (`detail(stop, scale)` in `scene.js`, the tiers
+  of 2026-11-20; M7 §30.13):
+
+  | Stop and zoom | Level marks | Agents | Stations | Callouts and notes |
+  |---|---|---|---|---|
+  | building, below 1.5x | the level code and the waiting and blocked badges; no name, no count | a pip and callout for each agent waiting for the owner or blocked; the others keep their button, no visible part | none; icons from 2.5x | waiting and blocked callouts; no notes |
+  | building, from 1.5x | names and counts | every agent in view named | icons from 2.5x | waiting and blocked callouts; no notes |
+  | floor | that level's names and counts (named when the stage is 980 px or more, or the level is focused) | the focused level's agents, named, with their state word | words | all callouts; notes from 2x |
+  | agent | as the floor | as the floor | words | all callouts; notes always |
+
+  The run strings and the datum show at the building from 1.5x, and at every floor and agent stop.
 - at most three callouts on a phone and six at 980 px or wider, chosen in this order: `waiting_owner`, `blocked`, the
   focused agent, then `working` by `since`;
 - a callout shows `Activity.note` (cut to 60 characters on a phone, 140 is the served maximum). When `note` is None, as
@@ -290,6 +336,11 @@ canvas gets `filter: saturate(.4)`, walks and rides freeze at their current inst
 paused, reconnecting · last update 14:02:31" (`AGENT_STUDIO.md:41-42`). `snapshot.banners` always render as named strips
 (`studio_stale`, `studio_events_unreadable`, every degradation name).
 
+The owner's chat is a separate channel. A host-snapshot problem reaches the owner's chat only after it has lasted a delay,
+and "fresh again" only after such a notice; shorter flaps are logged and show in the Health list on Home. The delay is
+`HOST_NOTICE_AFTER_S` in `engine/orchestrator.py` (L-142). The stale strip above is the console's own stream and does not
+depend on that rule.
+
 ## 5. Screens
 
 Below 980 px wide the phone layout applies; at 980 px or more, rails sit beside the scene. MB is Telegram's
@@ -304,8 +355,9 @@ CSS. So the stage's height is `Telegram.WebApp.viewportStableHeight` (re-read on
 `innerHeight` without the SDK) minus the top bar (48 px) and the KPI strip (40 px), and the building stop fits all six
 levels into it above the sheet's peek (112 px) by the engine's fit (§4.4), whatever height that leaves per level. Below
 980 px the elevation marks sit over each slab's left end instead of in a column beside the building, and the three
-dimension strings take one 12 px column each beside the 44 px floor rail, so the building keeps at least 60 % of a
-360 px stage's width. The Playwright cases use the WebView sizes 390x664 and 360x640 (assumed; L16 records the real
+dimension strings take one 12 px column each beside the stage's right edge, so the building keeps at least 60 % of a
+360 px stage's width. (That 60 % was set with a floor rail at the edge; L-143 removed the rail and the figure is not
+re-measured here.) The Playwright cases use the WebView sizes 390x664 and 360x640 (assumed; L16 records the real
 ones).
 
 ```text
@@ -326,14 +378,18 @@ ones).
  [MB: Review plan gate · A]               [MB: as Home]                       [MB: Review gate, when waiting]
 ```
 
+The drawing predates L-143: the phone has no floor rail (the `┃R┃` column is not drawn; a floor opens from the scene's own
+level mark), and the KPI strip is one line of figures. The text below is the reference.
+
 - **Top bar** (48 px): the section-cut marker and "DS AGENTS"; the live dot (green live, amber stale, grey polling) and
   the server clock from `snapshot.at`; the view switch (Section · Roster · List, `?view=`); ≡ opens the **Library**
   sheet: New, Runs, Projects, Cookbooks, Recipes, Engines, Ops, Settings (the eight secondary screens of
   `contracts/M7.md` §6.3, unchanged).
-- **KPI strip** (40 px, two lines): the agent counts and the day's spend (§6 gives each formula).
-- **Scene**: the rest of the height minus the sheet's peek. The **floor rail** sits on the right edge, under the thumb:
-  six 44 px ticks (R, 4, 3, 2, 1, 0) with waiting and blocked badges; tap or scrub to go to a level.
-- **Sheet**: three detents (peek 112 px, half, full); three tabs:
+- **KPI strip** (a 40 px row, one line of figures; below 980 px the figures are smaller and "today" is hidden): the agent
+  counts and the day's spend (§6 gives each formula). The owner checked it on an S25 Ultra (L-143).
+- **Scene**: the rest of the height minus the sheet's peek. There is no floor rail on the phone (L-143): a floor opens
+  from the scene's own level mark (the `▽` chip, tapped). The level rail with its six ticks is at 980 px or more only (§5.2).
+- **Sheet**: three detents (peek 112 px, half, full; an empty tab's peek is shorter, the tab bar and one line); three tabs:
   - **Waiting**: `HomeView.waiting`, oldest first; each card names the agent, the gate kind or "Questions", the run tag,
     the title and the age, and deep-links to `#/run/:id/gate/:gid`;
   - **Activity**: this session's transients as "22:41 planner → analyst · dataset", headed "since you opened" (it is
@@ -367,7 +423,8 @@ ones).
 └─────────────────────┴─────────────────────────────────────────────────────────┴─────────────────────────┘
 ```
 
-The left rail replaces the phone's floor rail and Waiting tab; the right panel replaces the sheet. The page never
+The left rail (the levels with their counts, and WAITING ON YOU) replaces the phone's Waiting tab; the right panel replaces
+the sheet. The page never
 scrolls horizontally at 360 px (`contracts/M7.md` §6.6).
 
 ### 5.3 MainButton per screen
@@ -396,7 +453,7 @@ Nothing on these screens is computed by guessing; a value with no served source 
 | | YOU | `HomeView.waiting` length (`api/models.py:104-112`, `:130-136`): one item per open gate or per question batch, so it can differ from the agents at the counter (one per `waiting_owner` agent) and from the counter's sign (gates plus single questions); each of the three is labelled for what it counts |
 | | $ today | `SpendView.today_usd` / `cap_usd`, amber when `warn` (`api/models.py:115-119`) |
 | Live dot, clock | state and time | `openStream`'s `onState`; `snapshot.at` / `delta.at` (database clock) |
-| Floor rail, level list, floor header ("2 here") | present, waiting, blocked per level | the engine's per-level counts (`Scene.levels()`, Revision 12 §30.4's Output), from presence |
+| Level rail (980 px or more), level list, floor header ("2 here") | present, waiting, blocked per level | the engine's per-level counts (`Scene.levels()`, Revision 12 §30.4's Output), from presence |
 | You counter | sign; slots | the `owner` station's `label` and `attention`; the `waiting_owner` agents in slot order (§4.2, §4.5) |
 | Riser | spend of the runs in view | `ledger` station `detail.used` / `detail.cap` (`projector.py:963-965`), labelled "runs in view", never "today" |
 | Pegboard, dimension strings | steps per run | `dag_board` station `detail.runs[{tag, locked, steps[{id, state}]}]`; a board `id` is the step id (`projector.py:363`) |
@@ -410,8 +467,10 @@ Nothing on these screens is computed by guessing; a value with no served source 
 
 ## 7. Interaction and motion
 
-**Gestures.** Tap an elevation mark, a level or a rail tick: floor stop. Tap an agent dot or tag: agent stop (hit test:
-the nearest engine anchor within 28 px, no raycast). Pinch out: up one stop; double-tap: building. At a floor stop a
+**Gestures.** Tap an elevation mark, a level or (at 980 px or more) a rail tick: floor stop. Tap an agent dot or tag: agent
+stop (hit test: the nearest engine anchor within 28 px, no raycast). Pinch zooms continuously about the fingers' midpoint;
+past 2.5x at the building it enters the floor under the centre (§4.4). Above 1x one finger pans. Double tap resets a
+zoomed view, else goes to the building (M7 §30.12). At a floor stop a
 vertical flick of 48 px snaps to the next level. While the scene is mounted, `disableVerticalSwipes()` (Bot API 7.7) so
 a drag does not close the Mini App; re-enabled when it is left.
 
@@ -426,6 +485,7 @@ the lobby up, arrows move between agents, Enter opens the agent stop, Esc goes b
 | Badges, chips | 140 ms (`--t-fast`) |
 | Pose blends, the sheet, level lights | 300 ms smoothstep (`--t-med`) |
 | Camera between stops | 550 ms (`--t-slow`, `--ease-io`) |
+| Floor opening (into a floor, or cut to cut) | the levels above the lower cut lift and dissolve during the 550 ms glide, and come back on the way up (§4.4) |
 | Walk | 1.2 u/s; turns ≤ 0.35 s; a whole path longer than 4 s is time-scaled to 4 s, rides included |
 | Lift | 0.6 s per level |
 | Waiting pulse | 1 Hz, three pulses, then steady |
@@ -481,7 +541,7 @@ The rules of `AGENT_STUDIO.md` §14a hold: ideas, never assets or a recognisable
 |---|---|---|
 | "GrokBot Tower" (x.com/0xRafy/status/2117722379514200479), the owner's favourite | the scene as the product; a cut-away building with every agent visible; the camera stops building, floor, agent; level chips with counts; WAITING ON ME; KPI chips; spend; an activity list; floor-move toasts; an agent close-up with a step checklist | the glass tower at night, trees, street lamps, sofas, round blob characters, the navy and saturated team palette, the left and right rail layout as drawn, per-floor star ratings, search and "Ask <bot>", Approve/Reply/Skip on cards |
 | "Night Shift" (x.com/0xRafy/status/2117294167135010985) | a calm night state ("The lab is quiet"); a session activity log | the big clock and "Deep night", token counters, "decided without you", the 24 h scrubber and the morning digest (nothing serves them, §11) |
-| Hermes3D (MIT) | motion derived from events by a pure reducer, the scene only reads it; procedural geometry with no glTF; a separate 2D renderer over the same state | React Three Fiber, drei, post-processing, large shadow maps, per-item meshes |
+| Hermes3D (MIT) | motion derived from events by a pure reducer, the scene only reads it; procedural geometry, with one exception: since L-144 the 3D agents are a ready CC0 skinned bot (RobotExpressive, §3.5). That departs from this row's "no glTF" at the owner's request, and the ADR it needs is open (M7 §30.13); a separate 2D renderer over the same state | React Three Fiber, drei, post-processing, large shadow maps, per-item meshes |
 | hermes-desktop-plugin-office-3d (MIT) | stopping the loop while hidden; a server-derived busy or idle state per desk | its canvas-2D fake isometric renderer, per-frame gradient allocation |
 | The Agent Studio artifact (`mockups/agent-studio.html`) | the Studio · Roster · List switch; the theme bridge (`css(token)` cache, rematerialise on theme change); DOM labels projected from 3D anchors; on-demand rendering; exact replay scrubbing with next gate and next failure; the folded event log, now the Activity tab | three and fonts from a CDN through an inline import map (the CSP refuses both); the single seven-desk room |
 | The ARGUS console | the shell's machinery (router, auth, api, stream, the kit's components) | its look: the ledger paper default, Fraunces, the nine-entry rail, the page-head layout |
@@ -504,13 +564,13 @@ Each needs a projector or ledger field and a contract amendment before it can ap
 
 | Item | Budget | Status |
 |---|---|---|
-| three, tree-shaken (23 exports, Revision 12 §30.4) | ≤ 160 KB gzip | **measured 136,638 B** at gzip -9 (547,386 B minified), esbuild 0.28.2 over three 0.186.1, 2026-11-19 |
-| Studio JS (engine glue, encoder, scene, ui) | ≤ 60 KB gzip (`AGENT_STUDIO.md:479`), target 40 | enforced by a new test |
+| three, tree-shaken (the names in `scripts/studio/three_entry.js`; M7 §30.4 as amended by §30.13) | ≤ 160 KB gzip, the bundle README's budget | the bundle README records the measured gzip size and the sums; the folder is `vendor/three@0.186.1-<sha8>`, named by the bundle's sha256 (L-141) |
+| Studio JS (engine glue, encoder, scene, ui) | the pinned `STUDIO_BUDGET` in `tests/api/test_static.py` (the history is in M7 §30.13) | enforced by that test |
 | Shell JS (index.html's scripts and their static imports) | ≤ 150 KB gzip, unchanged (`tests/api/test_static.py:160`) | |
 | `engine.wasm` | ≤ 64 KB raw, target 32; stack 64 KiB (`-zstack-size=65536`) | rustc's wasm32 default is a 1 MiB stack: verified, a probe module had 17 pages by default and 2 with the flag |
 | Engine time | `eng_step` ≤ 0.5 ms p95; ingesting a 24 KB snapshot ≤ 1 ms | measured by S3 |
 | Frame | p95 ≤ 16 ms on high and medium, ≤ 33 ms on low, at 4x CPU throttle | `AGENT_STUDIO.md:482` |
-| Scene | ≤ 60 draw calls, ≤ 40k triangles, no textures | estimate about 40 and 20k |
+| Scene | the draw-call and triangle pins, no textures | pinned in `tests/ui/test_studio_scene.py`, which prints the measured figures per tier (§4.1) |
 | First view | DOM shell, KPIs, sheet and the 2D section ≤ 1.5 s; the 3D cross-fade ≤ 2.5 s cold | through the tunnel, the owner's phone: live check L16 (the footer's `3d <ms>`); the 2D-first order tested by S3 |
 | Stream | a delta ≤ 2 KB, a snapshot ≤ 24 KB for three runs | unchanged |
 
