@@ -1,0 +1,13 @@
+{
+  "cases": [
+    {
+      "jcs": "{\"dimensions\":[{\"evidence\":\"quote 1\",\"id\":\"d1\",\"note\":\"\",\"score\":1},{\"evidence\":\"quote 2\",\"id\":\"d2\",\"note\":\"\",\"score\":1},{\"evidence\":\"quote 3\",\"id\":\"d3\",\"note\":\"\",\"score\":1},{\"evidence\":\"quote 4\",\"id\":\"d4\",\"note\":\"\",\"score\":1}],\"findings\":[],\"judge\":{\"family\":\"google\",\"model\":\"gemini-3.8-flash\",\"provider\":\"google\",\"role\":\"review.critique\"},\"rubric\":\"skills/stats.demo/rubrics/demo.v1.md\",\"same_family\":false,\"schema_v\":1,\"score\":1,\"stage\":\"results\",\"status\":\"pass\"}",
+      "name": "pass_results"
+    },
+    {
+      "jcs": "{\"dimensions\":[],\"findings\":[],\"judge\":null,\"rubric\":\"agents/charters/critic.plan.md\",\"same_family\":false,\"schema_v\":1,\"score\":null,\"stage\":\"plan\",\"status\":\"unreviewed\"}",
+      "name": "unreviewed_plan"
+    }
+  ],
+  "source": "ds_agents.checks.models.CriticVerdict"
+}

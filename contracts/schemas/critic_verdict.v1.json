@@ -1,0 +1,205 @@
+{
+  "$defs": {
+    "CriticFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dimension"
+        },
+        "id": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "minor",
+            "major",
+            "blocking"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 500,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "dimension",
+        "severity",
+        "text"
+      ],
+      "title": "CriticFinding",
+      "type": "object"
+    },
+    "JudgeDimension": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "maxLength": 300,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^d[1-9][0-9]?$",
+          "title": "Id",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Note",
+          "type": "string"
+        },
+        "score": {
+          "enum": [
+            0,
+            0.5,
+            1
+          ],
+          "title": "Score"
+        }
+      },
+      "required": [
+        "id",
+        "score",
+        "evidence"
+      ],
+      "title": "JudgeDimension",
+      "type": "object"
+    },
+    "JudgeIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Family",
+          "type": "string"
+        },
+        "model": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "provider": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Provider",
+          "type": "string"
+        },
+        "role": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "provider",
+        "model",
+        "family"
+      ],
+      "title": "JudgeIdentity",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "dimensions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/JudgeDimension"
+      },
+      "title": "Dimensions",
+      "type": "array"
+    },
+    "findings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CriticFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "judge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JudgeIdentity"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "rubric": {
+      "title": "Rubric",
+      "type": "string"
+    },
+    "same_family": {
+      "title": "Same Family",
+      "type": "boolean"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "score": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Score"
+    },
+    "stage": {
+      "enum": [
+        "plan",
+        "results"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "pass",
+        "revise",
+        "fail",
+        "unreviewed"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "stage",
+    "rubric",
+    "status",
+    "score",
+    "judge",
+    "same_family"
+  ],
+  "title": "CriticVerdict",
+  "type": "object"
+}
