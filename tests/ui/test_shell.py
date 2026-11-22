@@ -1070,16 +1070,16 @@ def test_a_value_of_the_url_never_navigates_the_page_or_picks_a_module(shell, co
 def test_a_head_check_that_never_answers_ends_in_the_network_panel(shell, console, views, local_init_data):
     """The 15 s limit of the existence check: a HEAD the server never answers is status 0, not a spinner for good."""
     page = shell.page
-    views["ops"] = "const settings = null;\nsettings.theme;\nexport async function mount() {}\n"
+    views["recipes"] = "const settings = null;\nsettings.theme;\nexport async function mount() {}\n"
     open_local(shell, console, local_init_data, "")
     shows(page, "home")
     page.clock.install()
     heads: list[str] = []
-    page.route("**/static/views/ops.js", lambda route: heads.append(route.request.url) if route.request.method == "HEAD"
+    page.route("**/static/views/recipes.js", lambda route: heads.append(route.request.url) if route.request.method == "HEAD"
                else route.continue_())                                      # a HEAD is held, never answered
-    go(page, "/ops")
+    go(page, "/recipes")
     until(page, lambda: heads)                                              # the check has started: its timer is set
     page.clock.fast_forward(16000)
     page.wait_for_selector('#view [data-panel="problem"][data-code="network"]')
-    assert "GET /static/views/ops.js did not reach the console's server" in page.inner_text("#view")
+    assert "GET /static/views/recipes.js did not reach the console's server" in page.inner_text("#view")
     assert page.evaluate(NOT_BUSY)
