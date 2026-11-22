@@ -756,9 +756,9 @@ def _navigation_problems(code: str) -> list[str]:
             if v not in ('null, "", "/#" + route', 'null, "", "/#" + path + search')]
     for found in re.finditer(r"""setAttribute\(\s*["'`](href|src|action|formaction|srcdoc|style)["'`]\s*,\s*""", code, re.I):
         value = _rest_of_call(code, found.end())
-        if found.group(1).lower() != "href" or not _route_value(value):
+        if found.group(1).lower() != "href" or not (_route_value(value) or _one_call(value, "signedUrl")):
             out.append(f"setAttribute({found.group(1)}, {value})")
-    out += [f".src = {v}" for v in re.findall(r"\.src\s*=\s*([^;]+);", code) if v != "SDK"]
+    out += [f".src = {v}" for v in re.findall(r"\.src\s*=\s*([^;]+);", code) if v != "SDK" and not _one_call(v, "signedUrl")]
     return out
 
 
@@ -772,7 +772,8 @@ def test_the_page_never_navigates_by_a_value(rel):
 def test_the_navigation_rule_opens_one_door():
     good = ['a.setAttribute("href", routeHref(["run", card.run_id], { tab: "steps" }));',
             'location.hash = routeHref(["run", id]);', 'location.hash = "#/new";', 'a.setAttribute("href", "#/runs");',
-            'history.replaceState(null, "", "/#" + route);', 'const x = on ? href : "#/";', 'return ok ? href : null;']
+            'history.replaceState(null, "", "/#" + route);', 'const x = on ? href : "#/";', 'return ok ? href : null;',
+            'img.src = signedUrl(view.content_url);', 'dl.setAttribute("href", signedUrl(view.download_url));']
     bad = ['a.setAttribute("href", "#/run/" + id);', 'location.hash = "#/run/" + id;', 'a.href = routeHref(["run", id]);',
            'location.hash = routeHref(["run", id]) + extra;', 'a.setAttribute("href", routeHref(x) + y);',
            'a.setAttribute("href", routeHref(x), y);', 'img.setAttribute("src", routeHref(["run", id]));',
@@ -783,9 +784,20 @@ def test_the_navigation_rule_opens_one_door():
            'Object.assign(a, { "href": "#/run/" + id });', "Object.assign(a, { 'src': x });", 'f(a, { x: 1, href: y });',
            'a.setAttribute("HREF", "#/run/" + id);', "a.setAttribute(`href`, '#/run/' + id);", 'a.setAttribute("Style", x);',
            'location.search = "?r=" + id;', 'location.pathname = "/x";', 'location.host = h;', 'location.hostname = h;',
-           'location.protocol = "http:";', 'location.port = "80";', 'location.hash += id;']
+           'location.protocol = "http:";', 'location.port = "80";', 'location.hash += id;',
+           'img.src = signedUrl(x) + y;', 'img.setAttribute("src", signedUrl(x));', 'a.href = signedUrl(x);']
     assert [_navigation_problems(line) for line in good] == [[]] * len(good)
     assert all(_navigation_problems(line) for line in bad), [line for line in bad if not _navigation_problems(line)]
+
+
+def test_the_signed_door_is_defined_once_and_checks_the_origin():
+    """`signedUrl` (the scan's second door) lives in views/artifact.js only and throws unless the URL is /api/artifacts/."""
+    users = [rel for rel in APP_JS if "signedUrl" in _code(rel)]
+    assert users == ["views/artifact.js"], users
+    text = _text("views/artifact.js")
+    assert 'const signed = (url) => typeof url === "string" && url.startsWith("/api/artifacts/");' in text
+    assert ('function signedUrl(url) {\n  if (!signed(url)) throw new Error("not a signed artifact url");\n'
+            '  return url;\n}\n') in text
 
 
 @pytest.mark.parametrize("rel", APP_JS)
