@@ -3,6 +3,8 @@ confidence, the report
 checks and the evidence_index writer. Hermetic; the one pg test runs only where a throwaway server is configured."""
 from __future__ import annotations
 
+import random
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -509,3 +511,295 @@ def test_a_bare_leading_point_is_the_same_number_as_its_leading_zero():
     assert verified("r = .05", "r = .5") is False
     assert verified("r = -.30", "r = .30") is False
     assert verified("r = .30", "r = 30") is False
+
+
+# --- ARGUS 44f7076 tests/test_quote_verify.py, ported (M6 Erratum 2 items 4 and 8) ---------------------------------------------
+# Each case names its ARGUS test. Where ARGUS is stricter, its rule is adopted (QuoteIndex docstring); where this verifier is
+# stricter, the case asserts our verdict with a comment naming the deviation. Not ported: ARGUS's
+# test_the_digest_cuts_a_long_quote_at_a_word_boundary (it tests _digest_reply, not the verifier).
+
+
+def _doc(n: int = 60_000, seed: int = 7) -> str:
+    rnd = random.Random(seed)
+    words = ["".join(rnd.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(rnd.randint(2, 9))) for _ in range(4000)]
+    text, sentence = [], []
+    while sum(len(w) + 1 for w in text) < n:
+        sentence.append(rnd.choice(words))
+        if len(sentence) >= rnd.randint(8, 20):
+            text.append(" ".join(sentence).capitalize() + ".")
+            sentence = []
+    return " ".join(text)[:n]
+
+
+DOC = _doc()
+
+
+def _quote_at(start: int, length: int = 250) -> str:
+    """About ``length`` chars of whole words from ``DOC``."""
+    s = DOC.index(" ", start) + 1
+    return DOC[s:s + length + 12].rsplit(" ", 1)[0]
+
+
+def _miss() -> str:
+    return _doc(400, seed=99)[:250]
+
+
+def test_argus_exact_miss_and_no_quote():
+    """ARGUS test_exact_miss_and_no_quote."""
+    idx = QuoteIndex(DOC)
+    exact = _quote_at(31_000)
+    assert quote_verified(exact, idx) is True
+    assert quote_verified(exact.upper(), idx) is True, "case is normalised"
+    words = exact.split()
+    assert quote_verified(" ".join(words[:5] + ["zzz"] + words[5:]), idx) is False, "an added word"
+    assert quote_verified(" ".join(words[:5] + words[6:]), idx) is False, "a dropped word"
+    assert quote_verified(_miss(), idx) is False
+    for none in ("", "   ", "…", "— ..."):
+        # ARGUS returns None ("not checked"); here a quote with no tokens is False (None is kept for no quote at all). Both
+        # are "not verified" to every caller (``is True``): no verdict differs. Not a recorded deviation: an open item.
+        assert quote_verified(none, idx) is False, (none, "no words → not verified")
+
+
+PROSE = (
+    "Performance bound (test): ≤ 50 ms per 250-char quote on a 60 000-char document. "
+    "Engines retry: a timeout is retried **at most `timeout_retry_max`** times before the attempt fails. "
+    "In the baseline the v3 medium research node ran 82 s, deeper presets fetch 1.5–2.4× more sources. "
+    "**Drives are plain `asyncio.create_task`** tracked by `runs.py` (never `application.create_task`, "
+    "whose tasks PTB awaits in `stop()` before `post_stop`). "
+    "ExaConfig(BaseModel): max_searches: int (≤ 60); max_contents_pages: int (≤ 200). "
+    "The [interrupt function](https://langchain-ai.github.io/langgraph/concepts/human_in_the_loop/) pauses "
+    "**the graph** at a node and surfaces a value to the caller, and the run is checkpointed. "
+    "It’s checkpointed — nothing is lost while the graph waits for a human to answer the question. "
+    "Presets are the shipped defaults; the bench tunes them, and every knob outside a preset keeps "
+    "the value the model declares, so an override is recorded in overrides_applied and survives a rebuild. "
+    "State is _plain_ data: the checkpointer stores every superstep[12] so a crash loses nothing.\n"
+    "To deploy:\n"
+    "1. Install the package.\n"
+    "2) Start the server with the token.\n"
+    "In this release the scheduler does not retry failed jobs automatically after a timeout. "
+    "The model does support streaming responses for every request, but it does not support batching. "
+    "Revenue rose from 5% of sales in 2023 to 12% of sales in 2024 across the whole group. "
+    "In the benchmark the OpenAI model outperformed the Google model on every reasoning task we ran. "
+    "A request is retried at most three times, and at least one attempt is always logged for audit. "
+    "The latency bound is <= 20 ms on every route, and p < 0.05 for every arm of the trial. "
+    "Profit fell to -5% in 2024, while growth of 0.5% of users came from referrals. "
+    "We served 1,000 users and 1,000 requests per second in 2024. "
+    "COVID-19 cases rose between 2019–2020 in the region; the ratio was 3.14 at its peak. "
+    "The drug is not effective in children. The update ships without breaking changes. "
+    "Users don't need an account to read the docs. "
+    "Version 2 does not support webhooks; version 3 does support webhooks. "
+    "Throughput must stay >= 300 requests per second at peak. The first arm passes when x > 5 holds for every sample.\n"
+    "> **Note**: Python 3.11 or newer is required for the Functional API, for interrupt(), and for streaming\n"
+    "> from a node running in the Workflow. On older versions the plugin loads but emits a warning,\n"
+    "> and those features will not work.\n"
+    ">> A nested reply: the checkpointer stores every superstep\n"
+    "> > so that a restart loses nothing at all.\n"
+    "> 1. Clone the repository.\n"
+    "> 2. Run the installer.\n"
+    "The startup raised $50M in 2024. The model has 70B parameters and is 10x faster on a CPU at 2.5GHz; its "
+    "latency is 100ms, training used 8k GPUs, and it was the 2nd place finisher in the benchmark. "
+)
+PROSE_IDX = QuoteIndex(_doc(30_000, seed=3) + " " + PROSE + _doc(30_000, seed=5))
+PRESETS = ("Presets are the shipped defaults; the bench tunes them, and every knob outside a preset keeps "
+           "the value the model declares, so an override is recorded in overrides_applied and survives a rebuild.")
+
+
+@pytest.mark.parametrize("label,quote", [
+    ("one number changed", "Performance bound (test): ≤ 90 ms per 250-char quote on a 60 000-char document."),
+    ("two numbers changed", "Performance bound (test): ≤ 90 ms per 250-char quote on a 80 000-char document."),
+    ("at most → at least", "a timeout is retried at least timeout_retry_max times before the attempt fails"),
+    ("short, numbers changed", "the v3 medium research node ran 28 s, deeper presets fetch 3.5–4.4× more sources"),
+    ("entities swapped", "Drives are plain trio.create_task tracked by jobs.py (never application.create_task, "
+                         "whose tasks PTB awaits in stop() before post_stop)"),
+    ("one entity swapped", "Drives are plain asyncio.create_task tracked by runs.py (never "
+                           "application.create_task, whose tasks aiogram awaits in stop() before post_stop)"),
+    ("config numbers changed", "ExaConfig(BaseModel): max_searches: int (≤ 90); max_contents_pages: int (≤ 500)."),
+    ("verbatim head + fabricated tail", PRESETS[:150] + " which cut costs by 40% in 2025"),
+    ("several 'the' → 'Google'", PRESETS.replace(" the ", " Google ")),
+    ("one word swapped in a long quote", PRESETS.replace("recorded", "ignored")),
+    ("a reordered paraphrase", "an override survives a rebuild and is recorded in overrides_applied"),
+    ("a fabricated claim sharing four words", "the run is checkpointed so the vendor guarantees zero data loss"),
+    ("a dropped 'not'", "In this release the scheduler does retry failed jobs automatically after a timeout."),
+    ("an inserted 'not' that occurs nearby", "The model does not support streaming responses for every request"),
+    ("numbers swapped within the sentence",
+     "Revenue rose from 12% of sales in 2023 to 5% of sales in 2024 across the whole group."),
+    ("entities swapped within the sentence",
+     "In the benchmark the Google model outperformed the OpenAI model on every reasoning task we ran."),
+    ("'at most' → 'at least', 'least' nearby",
+     "A request is retried at least three times, and at least one attempt is always logged for audit."),
+    ("a new number", "Revenue rose from 7% of sales in 2023 to 12% of sales in 2024 across the whole group."),
+    ("a dropped word", "nothing is lost while the graph waits for a human to answer question"),
+    ("an added word", "nothing is ever lost while the graph waits for a human to answer the question"),
+    ("≤ → ≥", "Performance bound (test): ≥ 50 ms per 250-char quote on a 60 000-char document."),
+    ("<= in the source, >= in the quote", "The latency bound is >= 20 ms on every route"),
+    ("< → >", "p > 0.05 for every arm of the trial"),
+    ("-5% → 5%", "Profit fell to 5% in 2024"),
+    ("0.5% quoted as 5%", "5% of users came from referrals"),
+    ("1,000 → 1.000", "1.000 requests per second in 2024"),
+    ("starts right after 'not'", "effective in children"),
+    ("starts right after 'without'", "breaking changes"),
+    ("starts right after 'don't'", "need an account to read the docs"),
+    ("an ellipsis first, then right after 'not'", "… effective in children"),
+    ("a mid-line > → <", "passes when x < 5 holds for every sample"),
+    (">= → <= at the start of a quote", "<= 300 requests per second at peak"),
+    ("a blockquoted figure changed", "Python 3.12 or newer is required for the Functional API"),
+    ("$50M quoted as $50", "raised $50"),
+    ("70B quoted as 70", "has 70"),
+    ("10x quoted as 10", "is 10"),
+    ("2.5GHz quoted as 2.5", "at 2.5"),
+    ("100ms quoted as 100", "is 100"),
+    ("8k quoted as 8", "used 8"),
+    ("2nd quoted as nd", "nd place finisher"),
+    ("2.5GHz quoted as 2", "faster on a CPU at 2"),
+    ("2.5GHz quoted from its fraction", "5GHz; its latency is 100ms"),
+])
+def test_argus_an_altered_quote_never_verifies(label, quote):
+    """ARGUS test_an_altered_quote_never_verifies."""
+    assert quote_verified(quote, PROSE_IDX) is False, label
+
+
+@pytest.mark.parametrize("label,quote", [
+    ("exact", PRESETS),
+    ("markup in the source: bold and code",
+     "a timeout is retried at most timeout_retry_max times before the attempt fails"),
+    ("markup in the source: italics", "State is plain data"),
+    ("quote marks, dashes, punctuation and whitespace",
+     "“It's checkpointed - nothing is lost,  while the graph waits for a human to answer the question”"),
+    ("ellipsis segments in order", "Presets are the shipped defaults … an override is recorded in overrides_applied"),
+    ("a word elided with an ellipsis", "nothing is lost while the graph ... for a human to answer the question"),
+    ("a year before a full stop", "1,000 requests per second in 2024"),
+    ("decimals", "p < 0.05 for every arm of the trial"),
+    ("a decimal and a percentage", "growth of 0.5% of users came from referrals"),
+    ("a signed percentage", "Profit fell to -5% in 2024"),
+    ("a thousands separator", "We served 1,000 users"),
+    ("COVID-19", "COVID-19 cases rose"),
+    ("a year range, en dash in the source", "between 2019-2020 in the region; the ratio was 3.14 at its peak"),
+    ("<= in the source, ≤ in the quote", "The latency bound is ≤ 20 ms on every route"),
+    ("a quote that starts with the negator", "not effective in children"),
+    ("another occurrence not after a negator", "support webhooks"),
+    ("a quote that keeps the blockquote marker", "> **Note**: Python 3.11 or newer is required for the Functional API"),
+    ("a mid-line > in the source", "passes when x > 5 holds for every sample"),
+    (">= at the start of a quote", ">= 300 requests per second at peak"),
+    ("an amount with its magnitude suffix", "raised $50M"),
+    ("an ordinal", "2nd place finisher"),
+    ("a count with its unit", "70B parameters"),
+    ("a decimal glued to its unit", "10x faster on a CPU at 2.5GHz; its latency is 100ms"),
+])
+def test_argus_a_legitimate_quote_verifies(label, quote):
+    """ARGUS test_a_legitimate_quote_verifies."""
+    assert quote_verified(quote, PROSE_IDX) is True, label
+
+
+
+# ARGUS test_a_legitimate_quote_verifies, its markdown cases: ARGUS verifies them, this verifier refuses them (fail
+# closed). ARGUS reads a link as its text and drops footnote markers and line-start list and blockquote markers; here the
+# URL, the footnote's and the list marker's numbers and a line-start ">" stay tokens. Not one of the recorded deviations
+# (a)-(e) nor the fold: an open erratum item (QuoteIndex docstring, "Not yet recorded").
+@pytest.mark.parametrize("label,quote", [
+    ("markup in the source: a link and bold",
+     "The interrupt function pauses the graph at a node and surfaces a value to the caller"),
+    ("a footnote marker in the source", "the checkpointer stores every superstep so a crash loses nothing"),
+    ("ordered-list markers in the source", "Install the package. Start the server with the token."),
+    ("a sentence the source wraps across two blockquoted lines",
+     "Python 3.11 or newer is required for the Functional API, for interrupt(), and for streaming from a node "
+     "running in the Workflow."),
+    ("... across three blockquoted lines", "streaming from a node running in the Workflow. On older versions the "
+                                           "plugin loads but emits a warning, and those features will not work."),
+    ("nested blockquote markers (>> and > >)",
+     "A nested reply: the checkpointer stores every superstep so that a restart loses nothing at all."),
+    ("a blockquoted ordered list", "Clone the repository. Run the installer."),
+])
+def test_argus_a_markdown_quote_argus_verifies_is_refused_here(label, quote):
+    """ARGUS test_a_legitimate_quote_verifies (its markdown cases); stricter here, see the comment above."""
+    assert quote_verified(quote, PROSE_IDX) is False, label
+
+NEGATORS = ["not", "never", "cannot", "can't", "don't", "doesn't", "isn't", "aren't", "wasn't", "weren't", "won't",
+            "wouldn't", "shouldn't", "couldn't", "without",
+            "didn't", "hasn't", "haven't", "hadn't", "ain't", "mustn't", "needn't", "mightn't", "shan't", "oughtn't"]
+
+
+@pytest.mark.parametrize("negator", NEGATORS)
+def test_argus_an_excerpt_never_cuts_a_negation_off(negator):
+    """ARGUS test_an_excerpt_never_cuts_a_negation_off."""
+    quote = "retry failed jobs after a timeout."
+    negated = f"In this release the scheduler {negator} retry failed jobs after a timeout."
+    assert quote_verified(quote, QuoteIndex(negated)) is False
+    later = f"{negated} The next release will retry failed jobs after a timeout."
+    assert quote_verified(quote, QuoteIndex(later)) is True, "a later occurrence no negator precedes still matches"
+
+
+def test_argus_ellipsis_segments_must_be_in_order_and_near():
+    """ARGUS test_ellipsis_segments_must_be_in_order_and_near."""
+    assert quote_verified("an override is recorded in overrides_applied … Presets are the shipped defaults",
+                          PROSE_IDX) is False, "segments out of order"
+    head, tail = "the dispatcher accepts a job", "and the worker acknowledges it"
+    near = QuoteIndex(f"{head} {_doc(2_000, seed=21)} {tail}")
+    far = QuoteIndex(f"{head} {_doc(4_000, seed=21)} {tail}")
+    assert quote_verified(f"{head} … {tail}", near) is True, "the next segment starts within 3 000 chars"
+    assert quote_verified(f"{head} … {tail}", far) is False, "more than 3 000 chars apart"
+
+
+def test_argus_the_ellipsis_gap_boundary_is_exactly_3000_chars():
+    """ARGUS test_the_ellipsis_gap_boundary_is_exactly_3000_chars. The gap is counted on the token text, one space before each
+    token and after the last: ARGUS's ``idx.words``, rebuilt here from ``idx.tokens``."""
+    head, tail = "alpha beta gamma", "omega sigma tau"
+    for last, gap, want in (("abc", 3000, True), ("abcd", 3001, False)):
+        idx = QuoteIndex(f"{head} {' '.join(['wxyz'] * 599)} {last} {tail}")
+        words = " " + "".join(t + " " for t in idx.tokens)
+        end, start = words.index(" gamma ") + len(" gamma"), words.index(" omega ") + 1
+        assert start - end == gap
+        assert quote_verified(f"{head} … {tail}", idx) is want, gap
+
+
+def test_argus_a_quote_of_more_than_8_segments_never_verifies():
+    """ARGUS test_a_quote_of_more_than_8_segments_never_verifies."""
+    idx = QuoteIndex(" ".join(f"w{i}" for i in range(20)))
+    assert quote_verified(" … ".join(f"w{i}" for i in range(8)), idx) is True
+    assert quote_verified(" … ".join(f"w{i}" for i in range(9)), idx) is False
+    rep = QuoteIndex("a " * 30_000)
+    t0 = time.perf_counter()
+    assert quote_verified("…".join(["a"] * 125), rep) is False
+    assert time.perf_counter() - t0 <= 0.050
+
+
+ADVERSARIAL = {
+    "20 000 unclosed [": ("[" * 20_000 + " word" * 8_000)[:60_000],
+    "30 000 unclosed ![": "![" * 30_000,
+    "15 000 links without a closing paren": "[a](" * 15_000,
+    "15 000 footnotes without a closing paren": "[1](" * 15_000,
+}
+
+
+@pytest.mark.parametrize("label", list(ADVERSARIAL))
+def test_argus_indexing_stays_linear(label):
+    """ARGUS test_indexing_stays_linear."""
+    doc = ADVERSARIAL[label]
+    assert len(doc) == 60_000
+    best = float("inf")
+    for _ in range(3):                       # best of three, as for the verification bound
+        t0 = time.perf_counter()
+        QuoteIndex(doc)
+        best = min(best, time.perf_counter() - t0)
+    assert best <= 0.050, f"{label}: {best * 1000:.1f} ms to index"
+
+
+@pytest.mark.parametrize("case", ["exact", "altered", "miss"])
+def test_argus_verification_bound(case):
+    """ARGUS test_verification_bound."""
+    exact = _quote_at(31_000)
+    quote = {"exact": exact, "altered": exact.replace(" ", " zzz ", 1), "miss": _miss()}[case]
+    assert len(DOC) == 60_000 and len(quote) >= 240
+    best = float("inf")
+    for _ in range(3):                       # best of three: the bound is on the work, not on a noisy timer
+        t0 = time.perf_counter()
+        result = quote_verified(quote, QuoteIndex(DOC))
+        best = min(best, time.perf_counter() - t0)
+    assert result is (case == "exact")
+    assert best <= 0.050, f"{case}: {best * 1000:.1f} ms for one 250-char quote incl. indexing the document"
+
+
+def test_a_later_occurrence_of_a_segment_may_be_the_near_one():
+    """The gap rule keeps every occurrence of a segment, as ARGUS does: the first "alpha beta" is too far, a later one is not."""
+    idx = QuoteIndex(f"alpha beta {_doc(4_000, seed=21)} alpha beta gamma omega")
+    assert quote_verified("alpha beta … omega", idx) is True
+    assert quote_verified("alpha beta … omega", QuoteIndex(f"alpha beta {_doc(4_000, seed=21)} omega")) is False

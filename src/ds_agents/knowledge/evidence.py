@@ -14,6 +14,7 @@ and ``register``
 """
 from __future__ import annotations
 
+import bisect
 import datetime
 import re
 import unicodedata
@@ -253,6 +254,8 @@ _DIGRAPHS = (("<=", "≤"), (">=", "≥"), ("!=", "≠"))
 _SPACED_PCT = re.compile(r"(?<=\d)\s+(?:%|per\s+cent\b)")   # "50 %" is "50%"; "50 per cent" is "50 percent"
 _BARE_POINT = re.compile(r"^(-?[$€£]?)\.")                  # ".30" is "0.30"; "-.30" is "-0.30"
 _ELLIPSIS = re.compile(r"\.\.\.|…")
+_SEGMENT_GAP = 3000          # ARGUS: chars of the token text from one segment's end to the next one's first character
+_MAX_SEGMENTS = 8            # ARGUS: a quote with more ellipsis segments never verifies (bounds the occurrence scan)
 
 
 def _words(text: str) -> list[str]:
@@ -283,41 +286,56 @@ class QuoteIndex:
     spelled magnitude or a times sign ("$50" is not "$50 million"; "2.3" is not "2.3 × 10^-5", "×" reading as "x").
     Known limits: a negator three or more tokens back ("None of the models converged" still yields "models converged"); a
     zero-width space (U+200B) inside a signed number. Known fail-closed costs: "A but B" in "not only A but B", a quote cut
-    before " x 3" in "3 x 3 table", and "jobs were retried" in "the failed jobs were retried" are refused."""
+    before " x 3" in "3 x 3 table", and "jobs were retried" in "the failed jobs were retried" are refused.
+    Adopted from ARGUS, where it was the stricter (Erratum 2 item 4's diff, its tests ported): a quote of more than eight
+    ellipsis segments never verifies, and each segment's first character lies at most 3 000 chars of the token text (one space
+    before each token and after the last) after the end of an occurrence of the previous segment.
+    Not yet recorded in the contract (an open erratum item): markdown is not normalised. ARGUS reads a link or image as its text
+    and drops footnote markers ("[12]") and ordered-list and blockquote markers at line starts; here a link's URL, a footnote's
+    number, a list marker's number and a line-start ">" stay tokens, so a quote running across one is refused (fail closed).
+    A quote with no tokens returns False where ARGUS returns None; both are "not verified" to every caller (``is True``)."""
 
     def __init__(self, text: str) -> None:
         self.tokens = _words(text)
         self.starts: dict[str, list[int]] = {}
+        self.offsets = [0]          # offsets[k]: the chars of " t0 t1 … t(k-1)", token k's leading space (ARGUS's idx.words)
         for i, token in enumerate(self.tokens):
             self.starts.setdefault(token, []).append(i)
+            self.offsets.append(self.offsets[-1] + len(token) + 1)
 
-    def find(self, segment: list[str], after: int) -> int | None:
-        """The end of the earliest occurrence of ``segment`` starting at or after ``after`` with no negator among the two
-        tokens before it and, when it ends in a number, no spelled magnitude or times sign after it; None when there is none."""
+    def occurrences(self, segment: list[str]) -> list[int]:
+        """The start of every occurrence of ``segment``, ascending, with no negator among the two tokens before it and, when it
+        ends in a number, no spelled magnitude or times sign after it."""
         n = len(segment)
         cut_number = segment[-1][-1:].isdigit()
+        out = []
         for p in self.starts.get(segment[0], ()):
             nxt = self.tokens[p + n] if p + n < len(self.tokens) else ""
-            if (p >= after and self.tokens[p:p + n] == segment and not any(_negator(t) for t in self.tokens[max(0, p - 2):p])
+            if (self.tokens[p:p + n] == segment and not any(_negator(t) for t in self.tokens[max(0, p - 2):p])
                     and not (cut_number and nxt in _SCALES)):
-                return p + n
-        return None
+                out.append(p)
+        return out
 
 
 def quote_verified(quote: str | None, idx: QuoteIndex) -> bool | None:
-    """True when every segment of the quote (split at an ellipsis) occurs contiguously in ``idx``, in order and without overlap,
-    no negator among the two tokens before a segment; None for no quote; False for a quote with no tokens."""
+    """True when every segment of the quote (split at an ellipsis, at most ``_MAX_SEGMENTS``) occurs contiguously in ``idx``, in
+    order and without overlap, no negator among the two tokens before a segment, each segment's first character at most
+    ``_SEGMENT_GAP`` chars of the token text after the end of an occurrence of the previous one; None for no quote; False for a
+    quote with no tokens."""
     if quote is None:
         return None
     segments = [s for s in (_words(part) for part in _ELLIPSIS.split(unicodedata.normalize("NFKC", quote))) if s]
-    if not segments:
+    if not segments or len(segments) > _MAX_SEGMENTS:
         return False
-    cursor = 0
+    ends: list[int] | None = None
     for segment in segments:
-        end = idx.find(segment, cursor)
-        if end is None:
+        starts = idx.occurrences(segment)
+        if ends is not None:                 # after the latest previous end at or before it, within the gap
+            starts = [p for p in starts if (i := bisect.bisect_right(ends, p))
+                      and idx.offsets[p] + 1 - idx.offsets[ends[i - 1]] <= _SEGMENT_GAP]
+        if not starts:
             return False
-        cursor = end
+        ends = [p + len(segment) for p in starts]
     return True
 
 
