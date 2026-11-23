@@ -1,0 +1,112 @@
+{
+ "source": "docs/contracts/M5b.md section 5. The t2_none card and the T2 result card (every banner; local_only without text). Written by DSA_WRITE_SCHEMAS=1 from gateway/cards.py",
+ "cases": [
+  {
+   "name": "t2_none_four_rejections",
+   "card": "t2_none_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "cancelled"
+   },
+   "args": {
+    "request": "compare arms A and B",
+    "rejections": [
+     "stats.ab_test:C012",
+     "ml.tabular_classification:V003",
+     "stats.hypothesis_test.alpha:not_sure",
+     "viz.chart:C001"
+    ]
+   },
+   "text": "#QX7Q2K\n\ud83d\udeab Is the mean of A different from B \u00b7 T2 \u00b7 cancelled\nNo workflow fits this request yet\n \u2022 stats.ab_test: C012\n \u2022 ml.tabular_classification: V003\n \u2022 stats.hypothesis_test.alpha: not_sure\nTry a quick task: /task compare arms A and B\nOr rephrase the request and send it again.",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "t2_none_no_rejections",
+   "card": "t2_none_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "cancelled"
+   },
+   "args": {
+    "request": "compare arms A and B",
+    "rejections": []
+   },
+   "text": "#QX7Q2K\n\ud83d\udeab Is the mean of A different from B \u00b7 T2 \u00b7 cancelled\nNo workflow fits this request yet\nTry a quick task: /task compare arms A and B\nOr rephrase the request and send it again.",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "t2_result_every_banner",
+   "card": "result_t1_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "completed"
+   },
+   "args": {
+    "text": "Result: B is higher by 1.64 (p = 0.027).",
+    "folder": "workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\",
+    "degradations": [
+     "check_overridden",
+     "deviations:2",
+     "figure_invalid:fit.roc",
+     "figure_unavailable",
+     "injection_suspect:1",
+     "method_replanned:model_family",
+     "not_reviewed",
+     "pdf_unavailable",
+     "report_unclean",
+     "same_family",
+     "secret_suspect:report.report",
+     "timeout_default:cv_choice",
+     "ungrounded_report",
+     "unreviewed_plan",
+     "verify_invalid",
+     "checks_not_run:repro.seeded"
+    ]
+   },
+   "text": "#QX7Q2K\n\u2705 Is the mean of A different from B \u00b7 T2 \u00b7 done\nT2 workflow\n\nResult: B is higher by 1.64 (p = 0.027).\n\nFiles: workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\\n\u26a0\ufe0f A failed check was overridden by your decision\n\u26a0\ufe0f Deviations from the pre-registration: 2 (listed in the report)\n\u26a0\ufe0f Figure fit.roc was not a valid image and was not published\n\u26a0\ufe0f A figure could not be shown in the report\n\u26a0\ufe0f Suspected prompt injection in this run's inputs or tool output: 1 (treat its text with care)\n\u26a0\ufe0f Method for model_family was switched by a replan after a failed check\n\u26a0\ufe0f Results not reviewed: the results critic could not run\n\u26a0\ufe0f No PDF: the report could not be rendered as PDF\n\u26a0\ufe0f Part of the report text could not be made safe and was left out\n\u26a0\ufe0f The critic is from the analyst's model family, so its review is weaker\n\u26a0\ufe0f Report report.report looked like it held a secret and was not published\n\u26a0\ufe0f No answer in time for cv_choice: its default was used\n\u26a0\ufe0f Report not grounded: the basic checked report was published instead\n\u26a0\ufe0f Plan not reviewed: the plan critic could not run, so the plan waited for your approval\n\u26a0\ufe0f The report's number verification could not be read\n\u26a0\ufe0f checks_not_run:repro.seeded",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "t2_result_local_only_no_text",
+   "card": "result_t1_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "completed"
+   },
+   "args": {
+    "text": null,
+    "folder": "workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\",
+    "degradations": [
+     "not_reviewed",
+     "deviations:2"
+    ]
+   },
+   "text": "#QX7Q2K\n\u2705 Is the mean of A different from B \u00b7 T2 \u00b7 done\nT2 workflow\n\nFiles: workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\\n\u26a0\ufe0f Results not reviewed: the results critic could not run\n\u26a0\ufe0f Deviations from the pre-registration: 2 (listed in the report)",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  }
+ ]
+}

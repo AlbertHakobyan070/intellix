@@ -13,6 +13,9 @@ Contract:
   (M4b-D17); ``cut_text`` cuts a report at a paragraph or sentence boundary, else at whitespace, never inside a token, and
   the banners of ``result_t1_card`` come after the text and are never cut. Its ``Files:`` line names the files kept on the PC
   under ``redacted`` (``kept``; the lead's security fix of 2026-11-17).
+- ``t2_none_card`` (M5b §5, M5a §10.2) and ``T2_BANNERS`` (the fixed text of each T2 degradation code): at ``run.tier == "T2"``
+  ``result_t1_card`` adds the line ``T2 workflow`` and renders a banner by its text. A code the table does not know, or a
+  parametric code without its argument, renders as its code (M4b's T1 form): shown, never dropped.
 """
 from __future__ import annotations
 
@@ -44,7 +47,7 @@ from ds_agents.redact import scrub_text
 
 __all__ = ["CUT_NOTE", "MAX_STEPS", "STEP_GLYPH", "T1_REVISION", "Card", "CardEvent", "CardState", "Chip", "RunView", "card_sha",
            "console_link", "cut_text", "fold", "notice", "problem_card", "render_progress", "result_t0_card", "result_t1_card",
-           "t1_accepted_card"]
+           "t1_accepted_card", "T2_BANNERS", "t2_none_card"]
 
 MAX_STEPS = 20
 STEP_GLYPH = {"ready": "⏳", "queued": "⏳", "running": "🔄", "waiting_gate": "⏸", "waiting_question": "❓", "succeeded": "✅",
@@ -290,6 +293,35 @@ def t1_accepted_card(chat_id: int, run: RunView, *, cookbook: str, budget_usd: f
                   track=Track(kind="notice", run_id=run.id), reply_to_message_id=reply_to_message_id)
 
 
+T2_BANNERS: dict[str, str] = {
+    "unreviewed_plan": "Plan not reviewed: the plan critic could not run, so the plan waited for your approval",
+    "not_reviewed": "Results not reviewed: the results critic could not run",
+    "same_family": "The critic is from the analyst's model family, so its review is weaker",
+    "check_overridden": "A failed check was overridden by your decision",
+    "ungrounded_report": "Report not grounded: the basic checked report was published instead",
+    "pdf_unavailable": "No PDF: the report could not be rendered as PDF",
+    "figure_unavailable": "A figure could not be shown in the report",
+    "verify_invalid": "The report's number verification could not be read",
+    "report_unclean": "Part of the report text could not be made safe and was left out",
+    "timeout_default": "No answer in time for {arg}: its default was used",
+    "method_replanned": "Method for {arg} was switched by a replan after a failed check",
+    "deviations": "Deviations from the pre-registration: {arg} (listed in the report)",
+    "injection_suspect": "Suspected prompt injection in this run's inputs or tool output: {arg} (treat its text with care)",
+    "figure_invalid": "Figure {arg} was not a valid image and was not published",
+    "secret_suspect": "Report {arg} looked like it held a secret and was not published",
+}
+
+
+def _banner(code: str) -> str:
+    """The T2 text of a degradation `code` (`<name>` or `<name>:<arg>`); the code itself when the table has no such entry or the
+    code's shape (with or without an argument) does not match the template's: M4b's T1 rendering, never dropped."""
+    name, sep, arg = code.partition(":")
+    template = T2_BANNERS.get(name)
+    if template is None or ("{arg}" in template) != bool(sep):
+        return code
+    return template.format(arg=arg)
+
+
 def result_t1_card(chat_id: int, run: RunView, *, text: str | None, folder: str | None, degradations: Sequence[str],
                    reply_to_message_id: int | None = None, kept: int = 0) -> TgSend:
     """The result of a T1 run (M4b §8): header and status, the report's text (already through `cut_text`; None under
@@ -297,12 +329,14 @@ def result_t1_card(chat_id: int, run: RunView, *, text: str | None, folder: str 
     are never cut: only the text gives way when the card would pass Telegram's limit. `kept` (the lead's security fix of
     2026-11-17) counts the published files kept on the PC under `redacted` (every file in the manifest: round 4's ruling 2 sends
     none there); when it is above 0 the `Files:` line says so."""
-    top = "\n".join([run_header(run.id, T1_REVISION), f"{RUN_GLYPH[run.status]} {cut_chars(run.title, 80)} · {run.tier} · "
-                     f"{RUN_LABEL[run.status]}"])
+    t2 = run.tier == "T2"
+    rev = None if t2 else T1_REVISION
+    head = f"{RUN_GLYPH[run.status]} {cut_chars(run.title, 80)} · {run.tier} · {RUN_LABEL[run.status]}"
+    top = "\n".join([run_header(run.id, rev), head, *(["T2 workflow"] if t2 else [])])
     files = f"Files: {folder}" if folder else "Files: not published yet"
     if folder and kept > 0:
         files += f" (kept on the PC under redacted: {kept} file{'' if kept == 1 else 's'})"
-    tail = "\n".join([files, *(f"⚠️ {reason}" for reason in dict.fromkeys(degradations))])
+    tail = "\n".join([files, *(f"⚠️ {_banner(reason) if t2 else reason}" for reason in dict.fromkeys(degradations))])
     tail = scrub_text(tail, secrets={})
     if not text:
         return TgSend(chat_id=chat_id, text=tg_cut(scrub_text(top, secrets={}) + "\n\n" + tail),
@@ -321,6 +355,25 @@ def result_t1_card(chat_id: int, run: RunView, *, text: str | None, folder: str 
                 hi = mid - 1
         body = cut_text(raw, lo) if lo > 0 else ""
     return TgSend(chat_id=chat_id, text=tg_cut(f"{top}\n\n{body}\n\n{tail}") if body else tg_cut(f"{top}\n\n{tail}"),
+                  track=Track(kind="result", run_id=run.id), reply_to_message_id=reply_to_message_id)
+
+
+def t2_none_card(chat_id: int, run: RunView, *, request: str, rejections: Sequence[str],
+                 reply_to_message_id: int | None = None) -> TgSend:
+    """The notice of a T2 request no cookbook fits (M5b §5; M5a §10.2). `rejections` are `PlannerOutcome.rejections`
+    (`<cookbook id>:<first code>`, or `<cookbook>.<param>:not_sure`); the first three show as `<cookbook>: <reason>`, split at
+    the first `:`. No plan revision was proposed, so the header has no revision; no buttons."""
+    lines = [run_header(run.id, None),
+             f"{RUN_GLYPH[run.status]} {cut_chars(run.title, 80)} · {run.tier} · {RUN_LABEL[run.status]}",
+             "No workflow fits this request yet"]
+    for i, entry in enumerate(rejections):
+        cookbook, sep, reason = entry.partition(":")
+        if not sep:
+            raise ValueError(f"rejection {i} is not <cookbook>:<reason>")
+        if i < 3:
+            lines.append(f" • {cookbook}: {reason}")
+    lines += [f"Try a quick task: /task {cut_chars(request.strip(), 300)}", "Or rephrase the request and send it again."]
+    return TgSend(chat_id=chat_id, text=tg_cut(scrub_text("\n".join(lines), secrets={})),
                   track=Track(kind="result", run_id=run.id), reply_to_message_id=reply_to_message_id)
 
 
