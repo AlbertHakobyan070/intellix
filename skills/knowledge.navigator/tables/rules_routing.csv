@@ -1,2 +1,10 @@
-rule_id,q.names_data,out.kind,why_not,source
-default,*,method,"no keyword rule matched: a method question is the safe reading, answered from the vault and never from a model without a label","docs/contracts/M6.md section 2.5; TRD.md Knowledge routing"
+rule_id,q.names_data,q.derivation_words,q.owner_words,q.current_words,q.literature_words,q.procedure_words,q.tooling_words,q.definition_words,out.kind,why_not,source
+empirical,true,*,*,*,*,*,*,*,empirical,"a question that names the project's data is answered by computing on it, whatever other words it holds","docs/contracts/M6.md section 2.5"
+derivation,*,true,*,*,*,*,*,*,derivation,"derive, prove, show that: a derivation is computed or looked up, never recalled","docs/contracts/M6.md section 2.5"
+owner_context,*,*,true,*,*,*,*,*,owner_context,"business or stakeholder wording asks the owner; it precedes definition so a business definition is the owner's","docs/contracts/M6.md section 2.5"
+current_fact,*,*,*,true,*,*,*,*,current_fact,"latest, version, price: a fact that changes needs a dated source","docs/contracts/M6.md section 2.5"
+literature,*,*,*,*,true,*,*,*,literature,"state of the art, papers, survey: a literature question goes to ARGUS first","docs/contracts/M6.md section 2.5"
+procedure,*,*,*,*,*,true,*,*,procedure,"how to: a procedure comes from the vault's code material","docs/contracts/M6.md section 2.5"
+tooling,*,*,*,*,*,*,true,*,tooling,"api, signature, parameter, install: a tool's behaviour comes from its documentation","docs/contracts/M6.md section 2.5"
+definition,*,*,*,*,*,*,*,true,definition,"what is, define: a definition comes from the vault, after every row whose kind refuses model","docs/contracts/M6.md section 2.5"
+default,*,*,*,*,*,*,*,*,method,"no keyword rule matched: a method question is the safe reading, answered from the vault and never from a model without a label","docs/contracts/M6.md section 2.5; TRD.md Knowledge routing"

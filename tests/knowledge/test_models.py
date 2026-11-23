@@ -24,7 +24,7 @@ from ds_agents import knowledge
 from ds_agents.agents import researcher
 from ds_agents.engines.noetrix_client import NoetrixClient, NoetrixError
 from ds_agents.engines.schema import ProviderSpec
-from ds_agents.knowledge import argus_client, commands, credibility, evidence, noetrix, router
+from ds_agents.knowledge import argus_client, commands, evidence, noetrix, router
 from ds_agents.knowledge.commands import ResolveConflict
 from ds_agents.knowledge.evidence import BANNERS, EvidenceBundle, EvidenceItem, WarningCode, bundle_id, citable
 from ds_agents.knowledge.router import ROUTE_TABLE, RouteDecision, RouteRule, SubQuestion
@@ -528,14 +528,6 @@ def test_the_stub_modules_register_no_tool_so_setup_changes_no_registry_entry(mo
 
 
 def test_the_stubs_raise_a_typed_not_implemented_error_naming_their_package():
-    calls = [(router.data_guard, ("x",), {"input_names": (), "column_names": ()}),
-             (router.next_routes, ("method", ()), {"decision_critical": False}),
-             (credibility.credibility, ({}, "method"), {}), (evidence.quote_verified, ("q", None), {}),
-             (evidence.resolve, (None, ()), {}), (evidence.QuoteIndex, ("t",), {})]
-    for fn, args, kwargs in calls:
-        with pytest.raises(knowledge.NotBuilt) as error:
-            fn(*args, **kwargs)
-        assert isinstance(error.value, NotImplementedError) and error.value.package.startswith("M6-")
     import asyncio
     for coro in (librarian.sweep_loop(None),                                          # _extract: M6-4 built it
                  researcher.Researcher().run(ctx=None, calls=None)):
@@ -656,7 +648,7 @@ def test_each_table_stub_is_a_header_and_its_default_row(table, expect):
 
     path = ROOT / "skills" / "knowledge.navigator" / "tables" / f"{table}.csv"
     loaded = load_table(path, root=ROOT, pack="knowledge.navigator")
-    assert len(loaded.rows) == 1 and loaded.rows[0]["rule_id"] == "default"
+    assert loaded.rows[-1]["rule_id"] == "default"          # the default row is last (rows were added by M6-1 and M6-2)
     record = evaluate_table(loaded, {})
     assert record["rule_id"] == "default" and all(record["selected"][k] == v for k, v in expect.items())
 

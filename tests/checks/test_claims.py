@@ -842,3 +842,39 @@ def test_anchor_sentences_an_anchor_after_the_full_stop_takes_the_previous_sente
     assert anchor_sentences("Text.\n\n   [^c1]: see [^c2] here.\n", figures=()) == {}          # the definition line: none
     # BR1, no change: a paragraph line directly followed by a table is cut at the table's first pipe (rule 3 as written)
     assert anchor_sentences("Lead[^x]\n| A | B |\n|---|---|\n| a | b |\n", figures=()) == {"x": ("Lead\n|",)}
+
+
+# --- M6 Erratum 2 item 2: anchor_entries ----------------------------------------------------------------------------------------
+
+ANCHOR_REPORTS = (
+    "Intro.\n\nTreatment caused a 0.5 pp lift[^c1] for every user. Nothing else[^c2] moved!  Later, 0.5 again[^c1].\n",
+    "No anchor at all: 0.5.\n",
+    "The lift[^a] was 0.5[^b] twice[^a]. Then `[^a]` in code only.\n",
+    "Hedges g was 0.6912 `[^g]`.", "Kept `[^x]` code[^g].", "```\n0.5[^g]\n```\n",
+    "- The lift was 0.5 pp[^c1]\n- The p was 0.03[^c2]\n\nA paragraph[^c3]\n\nanother one\n",
+    f"See [the site](//evil.invalid/q) for 0.5[^c1].\n\n![c]({FIG}) shows it[^c2].\n",
+    TABLE, "| Metric[^h] | Value |\n|:--|--:|\n| Relative lift | 0.5 pp |\n",
+    "| Metric | Value | CI |\n|---|---|---|\n| Lift[^c1] | 0.5 pp[^c1] | 0.1 to 0.9[^c2] |\n| p | 0.03[^c1] | |\n",
+    "| Metric | Value |\n|---|---|\n| `[^x]` a\\|b | 0.5[^c1] |\n\nAfter the table[^c1].\n",
+    "| a | b |\n|---|---|\n| `[^g]` | 1 |\n",
+    "| A | B |\n|---|---|\n| a1[^y] | b1 |\n\nBetween.\n\n| C[^h] | D |\n|---|---|\n| c1 [^x] | d1 |\n",
+    "The lift was 0.5 pp. [^c1]\n", "Intro. The lift was 0.5 pp.\n[^c1] [^c2]\n", "- The lift was 0.5 pp. [^c1]\n",
+    "The lift was 0.5 pp[^c1]. [^c1]\n", "[^c1]\n", "The lift was 0.5 pp.\n\n[^c1]\n\nMore[^c2].\n", "Results\n\n[^c1]\n",
+    "Same words[^a]. Same words[^b].\n",
+)
+
+
+@pytest.mark.parametrize("text", ANCHOR_REPORTS)
+def test_anchor_sentences_is_the_fold_of_anchor_entries(text):
+    figures = {FIG}
+    folded: dict[str, list[str]] = {}
+    for e in claims_module.anchor_entries(text, figures=figures):
+        folded.setdefault(e.aid, []).append(e.sentence)
+    assert anchor_sentences(text, figures=figures) == {aid: tuple(v) for aid, v in folded.items()}
+
+
+def test_anchor_entries_tells_two_same_word_sentences_apart():
+    entries = claims_module.anchor_entries("Same words[^a]. Same words[^b].\n", figures=())
+    assert [(e.aid, e.is_row, e.sentence) for e in entries] == [("a", False, "Same words."), ("b", False, "Same words.")]
+    assert entries[0].index != entries[1].index
+    assert {"AnchorEntry", "anchor_entries"} <= set(claims_module.__all__)

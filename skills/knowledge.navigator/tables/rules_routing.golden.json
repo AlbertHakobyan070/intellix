@@ -1,12 +1,17 @@
 {
   "table": "rules_routing.csv",
   "cases": [
-    {"name": "no feature set: the default row", "given": {"q": {"names_data": false}},
-     "expect": {"rule_id": "default", "out.kind": "method"}},
-    {"name": "no data reference and no keyword feature: the default row (section 2.5's last row)",
-     "given": {"q": {"names_data": false, "derivation_words": false, "definition_words": false}},
-     "expect": {"rule_id": "default", "out.kind": "method"}},
-    {"name": "an input that is absent still reaches the default row", "given": {},
-     "expect": {"rule_id": "default", "out.kind": "method"}}
+    {"name": "names_data alone: empirical", "given": {"q": {"names_data": true}}, "expect": {"rule_id": "empirical", "out.kind": "empirical"}},
+    {"name": "derivation_words alone: derivation", "given": {"q": {"derivation_words": true}}, "expect": {"rule_id": "derivation", "out.kind": "derivation"}},
+    {"name": "owner_words alone: owner_context", "given": {"q": {"owner_words": true}}, "expect": {"rule_id": "owner_context", "out.kind": "owner_context"}},
+    {"name": "current_words alone: current_fact", "given": {"q": {"current_words": true}}, "expect": {"rule_id": "current_fact", "out.kind": "current_fact"}},
+    {"name": "literature_words alone: literature", "given": {"q": {"literature_words": true}}, "expect": {"rule_id": "literature", "out.kind": "literature"}},
+    {"name": "procedure_words alone: procedure", "given": {"q": {"procedure_words": true}}, "expect": {"rule_id": "procedure", "out.kind": "procedure"}},
+    {"name": "tooling_words alone: tooling", "given": {"q": {"tooling_words": true}}, "expect": {"rule_id": "tooling", "out.kind": "tooling"}},
+    {"name": "definition_words alone: definition", "given": {"q": {"definition_words": true}}, "expect": {"rule_id": "definition", "out.kind": "definition"}},
+    {"name": "names_data wins over every keyword (Erratum 1 item 2)", "given": {"q": {"names_data": true, "definition_words": true, "current_words": true}}, "expect": {"rule_id": "empirical", "out.kind": "empirical"}},
+    {"name": "owner words come before definition words (M-12)", "given": {"q": {"owner_words": true, "definition_words": true}}, "expect": {"rule_id": "owner_context", "out.kind": "owner_context"}},
+    {"name": "no feature set: the default row", "given": {"q": {"names_data": false}}, "expect": {"rule_id": "default", "out.kind": "method"}},
+    {"name": "an input that is absent still reaches the default row", "given": {}, "expect": {"rule_id": "default", "out.kind": "method"}}
   ]
 }
