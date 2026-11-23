@@ -2,9 +2,8 @@
 
 Hermetic. Part 1: the nine JSON Schemas and goldens (`contracts/schemas/eta_<name>.v1.json`, `contracts/golden/...`, serialised
 as M1.md section 2.7 has it; `DSA_WRITE_SCHEMAS=1` rewrites them). Part 2: every validator has a refusing case. Part 3: the
-stubs of `eta.model`, `tdist`, `montecarlo`, `calibration` and `service` keep section 2's signatures and raise
-`NotImplementedError`; `run_service` ends only by cancellation."""
-import asyncio
+functions of `eta.model`, `tdist`, `montecarlo`, `calibration` and `service` keep section 2's signatures (M8-1 filled the
+bodies; `run_service`'s behaviour is tests/eta/test_service.py's)."""
 import inspect
 import json
 import os
@@ -170,7 +169,7 @@ def test_a_work_time_refuses_an_exclusion_that_is_not_listed_and_every_model_ref
         refused(model_class, instance | {"surprise": 1}, "surprise")
 
 
-# --- 3. the stubs ---------------------------------------------------------------------------------------------------------
+# --- 3. the frozen signatures ---------------------------------------------------------------------
 
 
 SIGNATURES = {
@@ -192,21 +191,13 @@ KEYWORD_ONLY = {(model, "size_bucket"): {"acquisition"}, (model, "eta_key"): {"p
 
 
 @pytest.mark.parametrize("key", SIGNATURES, ids=lambda k: f"{k[0].__name__.split('.')[-1]}.{k[1]}")
-def test_each_stub_has_the_frozen_parameters_and_raises_not_implemented(key):
+def test_each_function_keeps_the_frozen_parameters(key):
     module, name = key
     function = getattr(module, name)
     parameters = inspect.signature(function).parameters
     assert list(parameters) == SIGNATURES[key]
     keyword_only = {p for p, v in parameters.items() if v.kind is inspect.Parameter.KEYWORD_ONLY}
     assert keyword_only == KEYWORD_ONLY.get(key, set())
-    if name == "run_service":
-        return
-    args = [None] * sum(1 for p, v in parameters.items() if v.kind is not inspect.Parameter.KEYWORD_ONLY)
-    kwargs = {p: None for p in keyword_only}
-    with pytest.raises(NotImplementedError, match="M8-1"):
-        result = function(*args, **kwargs)
-        if inspect.iscoroutine(result):
-            asyncio.run(result)
 
 
 def test_the_constants_of_sections_2_1_and_2_2_and_the_counters():
@@ -215,18 +206,9 @@ def test_the_constants_of_sections_2_1_and_2_2_and_the_counters():
     assert {k: (v.p50_s, v.p80_s) for k, v in model.DEFAULT_PRIORS.items()} == {
         "agent_task": (120, 300), "tool": (10, 30), "knowledge": (60, 180), "map": (300, 900), "reduce": (60, 180),
         "free": (120, 300)}
-    assert issubclass(model.EtaKeyError, ValueError) and service.COUNTERS == {}
+    assert issubclass(model.EtaKeyError, ValueError) and service.COUNTERS == {
+        "eta_tick_failures": 0, "eta_run_failures": 0, "eta_beyond_support": 0}
     assert (service.TickReport(1, 2, 3, 4).predicted, service.TickReport(1, 2, 3, 4).emitted) == (1, 4)
-
-
-async def test_run_service_never_returns_by_itself_and_ends_cancelled():
-    task = asyncio.ensure_future(service.run_service(None))
-    await asyncio.sleep(0.05)
-    assert not task.done()
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert task.cancelled()
 
 
 def test_eta_updated_refuses_an_unsafe_seed_and_p80_below_p50():
