@@ -1,0 +1,27 @@
+{
+  "depends_on": [
+    "data_engineer.load"
+  ],
+  "elapsed_s": 0.0,
+  "gate": false,
+  "kernel": "k1",
+  "kernel_share": 0.5,
+  "pred": {
+    "basis": "prior",
+    "c": 1.0,
+    "df": 4.0,
+    "family": "stats.hypothesis_test",
+    "key": "stats.hypothesis_test.test|analyst|free-proxy/T2|?",
+    "llm_floor_s": null,
+    "mu": 4.787,
+    "n": 0,
+    "p50_s": 120.0,
+    "p80_s": 291.4,
+    "prior_source": "cookbook",
+    "scale": 0.55
+  },
+  "priority_ms": 120000,
+  "resource": "batch",
+  "state": "pending",
+  "step_id": "analyst.test"
+}

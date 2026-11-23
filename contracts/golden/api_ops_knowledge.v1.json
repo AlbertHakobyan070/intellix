@@ -1,0 +1,7 @@
+{
+  "calls": 10,
+  "errors": 1,
+  "p50_ms": 700.0,
+  "p95_ms": 2100.0,
+  "tool": "knowledge.noetrix"
+}

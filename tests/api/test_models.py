@@ -78,21 +78,35 @@ def declarations(source: str) -> tuple[dict[str, str], dict[str, tuple]]:
     return aliases, classes
 
 
-def contract_block() -> str:
-    text = (ROOT / "docs" / "contracts" / "M7.md").read_text(encoding="utf-8")
-    section = text[text.index("### 3.3 Models"):text.index("### 3.4 ")]
+def contract_block(file: str = "M7.md", start: str = "### 3.3 Models", end: str = "### 3.4 ") -> str:
+    text = (ROOT / "docs" / "contracts" / file).read_text(encoding="utf-8")
+    section = text[text.index(start):text.index(end)]
     (block,) = re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)
     return block
 
 
+def contract_declarations() -> tuple[dict[str, str], dict[str, tuple]]:
+    """M7 section 3.3's block, then M8 section 4.2's, whose trailing `# <Class> gains (additive): ...` comments add a field."""
+    aliases, classes = declarations(contract_block())
+    m8_block = contract_block("M8.md", "### 4.2 `OpsView` additions", "### 4.3 ")
+    m8_aliases, m8_classes = declarations(m8_block)
+    aliases, classes = aliases | m8_aliases, classes | m8_classes
+    gains = re.findall(r"^# (\w+) gains \(additive\): (\w+): (.+?) = (.+)$", m8_block, flags=re.MULTILINE)
+    assert len(gains) == 2
+    for name, field, annotation, default in gains:
+        classes[name][1].append((field, annotation, default))
+    return aliases, classes
+
+
 def test_the_module_declares_exactly_the_contracts_block():
-    want_aliases, want_classes = declarations(contract_block())
+    want_aliases, want_classes = contract_declarations()
     aliases, classes = declarations(Path(m.__file__).read_text(encoding="utf-8"))
     assert list(aliases) == list(want_aliases) and list(classes) == list(want_classes)
     assert aliases == want_aliases
     for name, want in want_classes.items():
         assert classes[name] == want, name
-    assert set(models()) == set(want_classes) and set(ANSWERS) <= set(want_classes)
+    assert set(models()) == set(want_classes) and set(ANSWERS) | set(OPS_EXAMPLES) <= set(want_classes)
+    assert list(aliases)[-1] == "OpsBanner"
     assert set(m.__all__) == set(want_aliases) | set(want_classes)
 
 
@@ -162,6 +176,38 @@ COOKBOOK = {"cookbook_id": "stats.hypothesis_test", "title": "Hypothesis test", 
 RECIPE = {"area": "stats", "recipe": {"id": "welch_t", "title": "Welch's t-test", "fit": ["two groups", "unequal variance"]}}
 ALIAS = f"sales-2026/{RUN}/analyst.test/result"
 
+# one OpsMetrics body (M8 section 4.2) holding one instance of every nested model
+OPS_METRICS = {
+    "days": 7, "since": T0, "window_usd": 1.25, "month_usd": 4.5,
+    "cost": [{"group": "provider", "name": "anthropic", "usd": 1.0, "estimated": True}],
+    "latency": [{"role": "analyst", "model": "claude-sonnet", "agent": "analyst", "calls": 40, "ok_calls": 39,
+                 "p50_ms": 1800.0, "p95_ms": 6200.0}],
+    "cache": [{"provider": "anthropic", "model": "claude-sonnet", "prompt_tokens": 9000, "cache_read_tokens": 6000,
+               "cache_write_tokens": 1000, "ratio": 0.67}],
+    "errors": [{"name": "provider_timeout", "n": 2}],
+    "degradations": [{"name": "noetrix_unavailable", "n": 1}],
+    "checks": [{"check_id": "stat.assumptions", "passed": 12, "warned": 1, "failed": 0}],
+    "gates": [{"gate_kind": "plan", "opened": 5, "by_owner": 3, "automatic": 1, "timed_out": 0, "rejected": 1, "open_now": 0,
+               "p50_wait_s": 120.0, "p90_wait_s": 900.0}],
+    "eta": [{"family": "stats.hypothesis_test", "n": 30, "coverage_50": 0.52, "coverage_80": 0.8, "log_error": 0.3,
+             "sharpness": 0.9, "prior_share": 0.1}],
+    "eta_gate": {"n": 200, "coverage_80": 0.79, "in_band": True},
+    "sandbox": [{"profile": "batch", "executions": 50, "oom_kills": 0, "timeouts": 1, "p50_ms": 900.0, "p95_ms": 4000.0,
+                 "p50_queued_ms": 20.0}],
+    "knowledge": [{"tool": "knowledge.noetrix", "calls": 10, "errors": 1, "p50_ms": 700.0, "p95_ms": 2100.0}],
+    "coverage": [{"route": "noetrix", "covered": 8, "partial": 1, "gap": 1}],
+    "signals": [{"name": "leakage_suspect", "n": 1}],
+    "banners": ["eta_out_of_band"],
+    "links": [{"name": "phoenix", "url": "http://127.0.0.1:6006"}],
+}
+# each M8 section 4.2 model's example: its part of OPS_METRICS
+OPS_EXAMPLES: dict[str, dict] = {
+    "OpsCost": OPS_METRICS["cost"][0], "OpsLatency": OPS_METRICS["latency"][0], "OpsCache": OPS_METRICS["cache"][0],
+    "OpsCount": OPS_METRICS["errors"][0], "OpsCheck": OPS_METRICS["checks"][0], "OpsGate": OPS_METRICS["gates"][0],
+    "OpsEta": OPS_METRICS["eta"][0], "OpsEtaGate": OPS_METRICS["eta_gate"], "OpsSandbox": OPS_METRICS["sandbox"][0],
+    "OpsKnowledge": OPS_METRICS["knowledge"][0], "OpsCoverage": OPS_METRICS["coverage"][0], "OpsLink": OPS_METRICS["links"][0],
+    "OpsMetrics": OPS_METRICS}
+
 # one example body per answer model, as the route would send it
 EXAMPLES: dict[str, dict] = {
     "ApiError": {"error": {"code": "conflict", "message": "this page is out of date: reload"}},
@@ -213,7 +259,7 @@ EXAMPLES: dict[str, dict] = {
     "EnginesView": {"profile": "default", "profiles": ["default", "local"], "tiers": {"cheap": ["haiku"], "strong": ["sonnet"]},
                     "roles": {"analyst": "strong"}, "warnings": ["the judge shares a provider with the analyst"]},
     "OpsView": {"at": T1, "health": list(HEALTH), "commands_new": 1, "commands_oldest_s": 0.4, "outbox_pending": 0,
-                "outbox_failed": 0, "outbox_oldest_s": None, "runs_active": 1, "steps_running": 2},
+                "outbox_failed": 0, "outbox_oldest_s": None, "runs_active": 1, "steps_running": 2, "metrics": OPS_METRICS},
     "SettingsView": {"values": {"budget.daily_usd": 5, "projects.default": "sales-2026"},
                      "applies_at_restart": ["gates.auto_approve", "questions.timeout_s"]},
     "ArtifactView": {"card": {"ref": ALIAS, "identity": f"sales-2026/sha256/{SHA}", "kind": "figure.png",
@@ -237,13 +283,18 @@ EXAMPLES: dict[str, dict] = {
 def test_every_answer_model_has_an_example_and_no_other_file_is_there():
     assert tuple(EXAMPLES) == ANSWERS
     assert {p.name for p in SCHEMAS.glob("api_*.v1.json")} == {f"api_{snake(name)}.v1.json" for name in models()}
-    assert {p.name for p in GOLDEN.glob("api_*.v1.json")} == {f"api_{snake(name)}.v1.json" for name in ANSWERS}
+    assert {p.name for p in GOLDEN.glob("api_*.v1.json")} == {f"api_{snake(name)}.v1.json"
+                                                              for name in ANSWERS + tuple(OPS_EXAMPLES)}
 
 
-@pytest.mark.parametrize("name", ANSWERS)
+def example_of(name: str) -> dict:
+    return EXAMPLES[name] if name in EXAMPLES else OPS_EXAMPLES[name]
+
+
+@pytest.mark.parametrize("name", ANSWERS + tuple(OPS_EXAMPLES))
 def test_golden_file_is_the_generated_one_reads_back_and_fits_its_schema(name):
     model = models()[name]
-    example = model.model_validate(EXAMPLES[name])
+    example = model.model_validate(example_of(name))
     path = GOLDEN / f"api_{snake(name)}.v1.json"
     expected = serialise(example.model_dump(mode="json"))
     if os.environ.get("DSA_WRITE_SCHEMAS") == "1":
@@ -584,3 +635,28 @@ def test_home_view_has_the_frozen_signature():
     assert inspect.iscoroutinefunction(core.home_view)
     assert list(inspect.signature(core.home_view).parameters) == ["conn", "deps"]
     assert typing.get_type_hints(core.home_view) == {"conn": AsyncConnection, "deps": api.ApiDeps, "return": m.HomeView}
+
+
+# --- M8 additions: the M7 bodies still validate, the ops_metrics stub ---------------------------------------------------------
+
+
+def test_m7_bodies_still_validate():
+    ops_body = {k: v for k, v in EXAMPLES["OpsView"].items() if k != "metrics"}
+    view, card = m.OpsView.model_validate(ops_body), m.RunCard.model_validate(run_card())
+    assert view.metrics is None and card.eta_owner_wait is False
+    for model, body, name in ((m.OpsView, ops_body, "ops_view"), (m.RunCard, run_card(), "run_card")):
+        schema = json.loads((SCHEMAS / f"api_{name}.v1.json").read_text(encoding="ascii"))
+        Draft202012Validator(schema).validate(json.loads(model.model_validate(body).model_dump_json()))
+        Draft202012Validator(schema).validate(body)
+
+
+def test_ops_metrics_is_a_stub_with_the_frozen_signature_and_is_no_route_module():
+    import asyncio
+
+    from ds_agents.api.routes import ops_data
+    assert inspect.iscoroutinefunction(ops_data.ops_metrics) and ops_data not in routes.MODULES
+    params = inspect.signature(ops_data.ops_metrics).parameters
+    assert list(params) == ["conn", "days", "health"]
+    assert params["days"].kind is params["health"].kind is inspect.Parameter.KEYWORD_ONLY
+    with pytest.raises(NotImplementedError):
+        asyncio.run(ops_data.ops_metrics(None, days=7, health=()))

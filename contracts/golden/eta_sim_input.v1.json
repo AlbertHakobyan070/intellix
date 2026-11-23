@@ -1,0 +1,81 @@
+{
+  "capacity": {
+    "max_parallel_steps": 3,
+    "per_class": {
+      "argus": 1,
+      "batch": 2,
+      "gpu": 1,
+      "interactive": 3
+    }
+  },
+  "draws": 1000,
+  "global_slots": {
+    "argus": 1,
+    "batch": 2,
+    "gpu": 1,
+    "interactive": 4
+  },
+  "held": [
+    {
+      "elapsed_s": 30.0,
+      "pred": {
+        "basis": "prior",
+        "c": 1.0,
+        "df": 4.0,
+        "family": "stats.hypothesis_test",
+        "key": "stats.hypothesis_test.test|analyst|free-proxy/T2|?",
+        "llm_floor_s": null,
+        "mu": 4.787,
+        "n": 0,
+        "p50_s": 120.0,
+        "p80_s": 291.4,
+        "prior_source": "cookbook",
+        "scale": 0.55
+      },
+      "resource": "gpu"
+    }
+  ],
+  "revision": 1,
+  "run_id": "run_01JC000000000000000000000A",
+  "steps": [
+    {
+      "depends_on": [
+        "data_engineer.load"
+      ],
+      "elapsed_s": 0.0,
+      "gate": false,
+      "kernel": "k1",
+      "kernel_share": 0.5,
+      "pred": {
+        "basis": "prior",
+        "c": 1.0,
+        "df": 4.0,
+        "family": "stats.hypothesis_test",
+        "key": "stats.hypothesis_test.test|analyst|free-proxy/T2|?",
+        "llm_floor_s": null,
+        "mu": 4.787,
+        "n": 0,
+        "p50_s": 120.0,
+        "p80_s": 291.4,
+        "prior_source": "cookbook",
+        "scale": 0.55
+      },
+      "priority_ms": 120000,
+      "resource": "batch",
+      "state": "pending",
+      "step_id": "analyst.test"
+    },
+    {
+      "depends_on": [],
+      "elapsed_s": 0.0,
+      "gate": true,
+      "kernel": "k1",
+      "kernel_share": 0.5,
+      "pred": null,
+      "priority_ms": 120000,
+      "resource": "batch",
+      "state": "done",
+      "step_id": "gate.plan"
+    }
+  ]
+}

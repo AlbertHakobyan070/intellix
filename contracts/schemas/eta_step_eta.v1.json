@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "p50_s": {
+      "minimum": 0,
+      "title": "P50 S",
+      "type": "number"
+    },
+    "p80_s": {
+      "minimum": 0,
+      "title": "P80 S",
+      "type": "number"
+    },
+    "step_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+      "title": "Step Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "step_id",
+    "p50_s",
+    "p80_s"
+  ],
+  "title": "StepEta",
+  "type": "object"
+}

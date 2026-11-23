@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "covered": {
+      "title": "Covered",
+      "type": "integer"
+    },
+    "gap": {
+      "title": "Gap",
+      "type": "integer"
+    },
+    "partial": {
+      "title": "Partial",
+      "type": "integer"
+    },
+    "route": {
+      "title": "Route",
+      "type": "string"
+    }
+  },
+  "required": [
+    "route",
+    "covered",
+    "partial",
+    "gap"
+  ],
+  "title": "OpsCoverage",
+  "type": "object"
+}

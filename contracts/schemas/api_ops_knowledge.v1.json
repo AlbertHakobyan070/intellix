@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "calls": {
+      "title": "Calls",
+      "type": "integer"
+    },
+    "errors": {
+      "title": "Errors",
+      "type": "integer"
+    },
+    "p50_ms": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "P50 Ms"
+    },
+    "p95_ms": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "P95 Ms"
+    },
+    "tool": {
+      "title": "Tool",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tool",
+    "calls",
+    "errors",
+    "p50_ms",
+    "p95_ms"
+  ],
+  "title": "OpsKnowledge",
+  "type": "object"
+}

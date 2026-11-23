@@ -1,0 +1,14 @@
+{
+  "basis": "history",
+  "c": 1.0,
+  "df": 4.0,
+  "family": "stats.hypothesis_test",
+  "key": "stats.hypothesis_test.test|analyst|free-proxy/T2|?",
+  "llm_floor_s": 95.0,
+  "mu": 4.787,
+  "n": 5,
+  "p50_s": 120.0,
+  "p80_s": 291.4,
+  "prior_source": "cookbook",
+  "scale": 0.55
+}

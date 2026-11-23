@@ -1,0 +1,51 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "excluded": {
+      "anyOf": [
+        {
+          "enum": [
+            "not_succeeded",
+            "redriven",
+            "quota_wait",
+            "zero_work"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Excluded"
+    },
+    "kernel_queue_s": {
+      "minimum": 0,
+      "title": "Kernel Queue S",
+      "type": "number"
+    },
+    "span_s": {
+      "minimum": 0,
+      "title": "Span S",
+      "type": "number"
+    },
+    "waits_s": {
+      "minimum": 0,
+      "title": "Waits S",
+      "type": "number"
+    },
+    "work_s": {
+      "minimum": 0,
+      "title": "Work S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "span_s",
+    "waits_s",
+    "kernel_queue_s",
+    "work_s",
+    "excluded"
+  ],
+  "title": "WorkTime",
+  "type": "object"
+}

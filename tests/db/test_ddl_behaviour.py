@@ -289,7 +289,8 @@ def test_rebinding_an_alias_only_moves_forward(seeded):
 
 def test_the_account_budget_settings_are_seeded(pg_dsn):
     """'budget settings seeded'; 0012 seeds `projects.default` (M2a B-37), 0036 `questions.timeout_s` (M3b), 0046 the
-    M4b settings (M4b §10), 0050 the M5a settings (M5a §2), 0060 the three knowledge settings (M6 §12.2); nothing else is."""
+    M4b settings (M4b §10), 0050 the M5a settings (M5a §2), 0060 the three knowledge settings (M6 §12.2),
+    0080 the three M8 settings (M8 §9.4); nothing else is."""
     with connect(pg_dsn) as conn:
         assert dict(conn.execute("SELECT key, value FROM core.settings").fetchall()) == {
             "budget.daily_usd": 10, "budget.monthly_usd": 100, "projects.default": "chat", "questions.timeout_s": 14400,
@@ -301,7 +302,8 @@ def test_the_account_budget_settings_are_seeded(pg_dsn):
             "knowledge.argus": {"mode": "auto", "by_tier": {"T2": {"length": "medium", "depth": "standard"},
                                                             "T3": {"length": "medium", "depth": "standard"}},
                                 "wait_busy_s": 900, "reserve_usd": 1.0},
-            "knowledge.web": {"providers": ["ddgs", "arxiv"]}}
+            "knowledge.web": {"providers": ["ddgs", "arxiv"]},
+            "eta.method": "monte_carlo", "bench.nightly_usd": 3.0, "bench.judge_usd": 1.0}
 
 
 def test_every_multi_column_check_carries_its_own_name(pg_dsn):

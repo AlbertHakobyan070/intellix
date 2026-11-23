@@ -1,0 +1,11 @@
+{
+  "automatic": 1,
+  "by_owner": 3,
+  "gate_kind": "plan",
+  "open_now": 0,
+  "opened": 5,
+  "p50_wait_s": 120.0,
+  "p90_wait_s": 900.0,
+  "rejected": 1,
+  "timed_out": 0
+}

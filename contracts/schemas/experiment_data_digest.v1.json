@@ -1,0 +1,59 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cols": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cols"
+    },
+    "name": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Name",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "train",
+        "validation",
+        "test",
+        "holdout",
+        "input"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "rows": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Rows"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Sha256",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "role",
+    "sha256"
+  ],
+  "title": "DataDigest",
+  "type": "object"
+}

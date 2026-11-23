@@ -1,0 +1,9 @@
+{
+  "coverage_50": 0.52,
+  "coverage_80": 0.8,
+  "family": "stats.hypothesis_test",
+  "log_error": 0.3,
+  "n": 30,
+  "prior_share": 0.1,
+  "sharpness": 0.9
+}

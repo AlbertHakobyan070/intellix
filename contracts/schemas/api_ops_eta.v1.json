@@ -1,0 +1,79 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "coverage_50": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Coverage 50"
+    },
+    "coverage_80": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Coverage 80"
+    },
+    "family": {
+      "title": "Family",
+      "type": "string"
+    },
+    "log_error": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Log Error"
+    },
+    "n": {
+      "title": "N",
+      "type": "integer"
+    },
+    "prior_share": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Prior Share"
+    },
+    "sharpness": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Sharpness"
+    }
+  },
+  "required": [
+    "family",
+    "n",
+    "coverage_50",
+    "coverage_80",
+    "log_error",
+    "sharpness",
+    "prior_share"
+  ],
+  "title": "OpsEta",
+  "type": "object"
+}

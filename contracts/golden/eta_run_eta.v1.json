@@ -1,0 +1,20 @@
+{
+  "basis": "prior",
+  "cp_p50_s": 190.0,
+  "cp_p80_s": 400.0,
+  "draws": 1000,
+  "mc_p50_s": 200.0,
+  "mc_p80_s": 420.0,
+  "method": "monte_carlo",
+  "n": 0,
+  "owner_wait": false,
+  "p50_s": 200.0,
+  "p80_s": 420.0,
+  "queue_s": 0.0,
+  "seed": 123456789,
+  "step": {
+    "p50_s": 120.0,
+    "p80_s": 290.0,
+    "step_id": "analyst.test"
+  }
+}

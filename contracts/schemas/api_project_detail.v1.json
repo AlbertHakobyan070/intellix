@@ -85,6 +85,11 @@
           "title": "Data Policy",
           "type": "string"
         },
+        "eta_owner_wait": {
+          "default": false,
+          "title": "Eta Owner Wait",
+          "type": "boolean"
+        },
         "eta_p50_s": {
           "anyOf": [
             {

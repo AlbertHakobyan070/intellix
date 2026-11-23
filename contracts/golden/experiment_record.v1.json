@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "cols": 12,
+      "name": "train_table",
+      "role": "train",
+      "rows": 800,
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "fold_metrics": {
+    "auc": [
+      0.9,
+      0.92,
+      0.91
+    ]
+  },
+  "metrics": {
+    "auc": 0.91,
+    "logloss": 0.31
+  },
+  "model": "art://demo/run_01JC000000000000000000000A/ml.train/model",
+  "params": {
+    "bag": true,
+    "lr": 0.1,
+    "max_depth": 6,
+    "objective": "binary"
+  },
+  "schema_v": 1,
+  "seed": 7,
+  "split_spec": null,
+  "task": "classification"
+}

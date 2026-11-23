@@ -536,20 +536,21 @@ async def test_pg_the_project_list_reads_core_projects_and_marks_exactly_the_def
     pg.project("demo", "local_only", age_s=60)
     pg.project("other", age_s=30)
     pg.x("UPDATE core.projects SET created_at = now() WHERE id = 'chat'")        # 0012's seed, dated by the template
+    pg.x("UPDATE core.projects SET created_at = now() - interval '1 day' WHERE id = 'bench'")   # M8's 0080 seed, oldest
     pg.run(1, "demo", age_s=50)
     pg.run(2, "demo", age_s=40)
     async with pg_deps(pg_dsn) as deps, client_for(deps) as client:
         status, body = await get(client, "/api/projects")
         cards = ProjectList.model_validate(body).projects
-        assert status == 200 and [c.project_id for c in cards] == ["chat", "other", "demo"]              # newest first
-        assert [c.default for c in cards] == [True, False, False]                                         # 0012's seed
+        assert status == 200 and [c.project_id for c in cards] == ["chat", "other", "demo", "bench"]     # newest first
+        assert [c.default for c in cards] == [True, False, False, False]                                  # 0012's seed
         demo = cards[2]
         assert (demo.title, demo.goal, demo.data_policy, demo.runs) == ("Project demo", "A goal", "local_only", 2)
         assert demo.last_run_at == pg.x("SELECT created_at FROM core.runs WHERE id = %s", (run_id(2),))[0][0]
         assert (cards[1].runs, cards[1].last_run_at) == (0, None)
         pg.x("UPDATE core.settings SET value = '\"demo\"' WHERE key = 'projects.default'")                # R3-2
         cards = ProjectList.model_validate((await get(client, "/api/projects"))[1]).projects
-        assert {c.project_id: c.default for c in cards} == {"chat": False, "other": False, "demo": True}
+        assert {c.project_id: c.default for c in cards} == {"chat": False, "other": False, "demo": True, "bench": False}
         pg.x("DELETE FROM core.settings WHERE key = 'projects.default'")
         cards = ProjectList.model_validate((await get(client, "/api/projects"))[1]).projects
         assert not any(c.default for c in cards)
