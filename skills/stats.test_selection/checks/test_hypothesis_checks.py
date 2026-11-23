@@ -824,3 +824,78 @@ def test_m5_7_separation_with_an_interval_fails_and_without_one_passes():
     got = effect_ci_present(sep, choice, A)
     assert got["status"] == "fail" and "separation_needs_ci_not_estimable" in got["details"]["problems"]
     assert effect_ci_present({**sep, "ci": None}, choice, A)["status"] == "pass"
+
+
+# --- verify.m57b (wave 12): a one-sided analysis; p is one-sided, ci stays the two-sided 1 - alpha interval -------------------
+
+BIN2 = {"rule_id": "bin2", "tie": False, "selected": {"test": "two_proportion_z", "effect_size": "risk_difference",
+                                                     "ci_method": "score_interval_uncorrected", "fallback": "none"}}
+BIN2_RUN = {"method_used": "two_proportion_z", "effect_size": "risk_difference", "ci_method": "score_interval_uncorrected",
+            "ci_level": 0.95}
+
+
+def one_sided(result, sided):
+    return effect_ci_present(result, BIN2, A, None, sided=sided)
+
+
+def test_m57b_a_correct_one_greater_analysis_passes():
+    # one-sided p 0.0301 is in [alpha/2, alpha): the two-sided 95 % interval still covers 0, and that is consistent
+    ok = {**BIN2_RUN, "estimate": 0.0188, "ci": [-0.0008, 0.0384], "p": 0.0301}
+    assert one_sided(ok, "one_greater")["status"] == "pass"
+    assert one_sided({**ok, "p": 0.0151, "ci": [0.0004, 0.0372]}, "one_greater")["status"] == "pass"
+    mirror = {**ok, "estimate": -0.0188, "ci": [-0.0384, 0.0008]}
+    assert one_sided(mirror, "one_less")["status"] == "pass"
+    assert effect_ci_present(ok, BIN2, A)["details"]["problems"] == ["ci_disagrees_with_p"]     # read as two-sided it disagrees
+
+
+def test_m57b_a_one_sided_p_in_the_wrong_orientation_fails():
+    wrong = {**BIN2_RUN, "estimate": -0.03, "ci": [-0.0496, -0.0104], "p": 0.0013}
+    res = one_sided(wrong, "one_greater")
+    assert res["status"] == "fail" and res["details"]["problems"] == ["one_sided_p_points_the_other_way"]
+    assert one_sided(wrong, "one_less")["status"] == "pass"
+    assert one_sided({**wrong, "p": 0.9987}, "one_greater")["status"] == "pass"   # the honest one_greater p of that estimate
+    # a one-sided p below alpha / 2 means the two-sided interval excludes 0 on the hypothesised side
+    assert one_sided({**wrong, "estimate": 0.03, "ci": [-0.001, 0.0604], "p": 0.0013}, "one_greater")["details"][
+        "problems"] == ["ci_disagrees_with_p"]
+
+
+def test_m57b_sided_defaults_to_two_and_an_unknown_value_is_an_error():
+    assert effect_ci_present(GOOD, CHOICE, A)["status"] == effect_ci_present(GOOD, CHOICE, A, sided="two")["status"] == "pass"
+    res = effect_ci_present(GOOD, CHOICE, A, sided="greater")
+    assert res["status"] == "error" and res["details"] == {"error": "spec_invalid"}
+
+
+# --- review round 2: the one-sided direction rule holds for every test, not only for interval-inverting ones -----------------
+def _row(rule, test, es, ci_method):
+    sel = {"test": test, "effect_size": es, "ci_method": ci_method, "fallback": "none"}
+    return {"rule_id": rule, "tie": False, "selected": sel}
+
+
+NON_INVERTING = (  # (choice, estimate, ci, p from the opposite alternative, the honest one_greater p)
+    (_row("cont2_small_skew", "brunner_munzel", "cliffs_delta", "brunner_munzel_ci_for_delta"),
+     -0.1101, [-0.2038, -0.0105], 0.0095, 0.9905),
+    (_row("bin2_sparse", "boschloo_exact", "risk_difference", "newcombe_hybrid_score"), -0.08, [-0.15, -0.02], 0.004, 0.997),
+    (_row("count", "quasi_poisson_glm", "rate_ratio", "quasi_poisson_wald_ci"), 0.8, [0.7, 0.9], 0.001, 0.999),
+)
+
+
+def test_rv13_a_wrong_way_one_sided_p_fails_for_non_inverting_intervals_too():
+    for ch, est, ci_, wrong_p, honest_p in NON_INVERTING:
+        s = ch["selected"]
+        res = {"method_used": s["test"], "effect_size": s["effect_size"], "ci_method": s["ci_method"], "ci_level": 0.95,
+               "estimate": est, "ci": ci_}
+        bad = effect_ci_present({**res, "p": wrong_p}, ch, A, None, sided="one_greater")
+        assert bad["status"] == "fail" and bad["details"]["problems"] == ["one_sided_p_points_the_other_way"], s["test"]
+        assert effect_ci_present({**res, "p": honest_p}, ch, A, None, sided="one_greater")["status"] == "pass", s["test"]
+        assert effect_ci_present({**res, "p": wrong_p}, ch, A, None, sided="one_less")["status"] == "pass", s["test"]
+        assert effect_ci_present({**res, "p": wrong_p}, ch, A, None)["status"] == "pass", s["test"]
+
+
+def test_rv13_a_discrete_test_at_the_null_is_not_false_failed():
+    # an estimate exactly at the effect's null (0, or 1 for a ratio) may carry any one-sided p: only the strictly wrong side fails
+    for ch, est in ((NON_INVERTING[1][0], 0.0), (NON_INVERTING[2][0], 1.0)):
+        s = ch["selected"]
+        res = {"method_used": s["test"], "effect_size": s["effect_size"], "ci_method": s["ci_method"], "ci_level": 0.95,
+               "estimate": est, "ci": [est - 0.1, est + 0.1], "p": 0.3}
+        for sided in ("one_greater", "one_less"):
+            assert effect_ci_present(res, ch, A, None, sided=sided)["status"] == "pass", (s["test"], sided)

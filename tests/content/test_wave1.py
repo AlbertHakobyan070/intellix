@@ -508,8 +508,16 @@ def test_each_ab_check_golden_expectation_holds_when_the_pack_function_runs_on_i
     g = yaml.safe_load((AB_GOLDENS / "ab_design_known_n.yaml").read_text(encoding="utf-8"))
     spec = {"metric_type": "binary", "baseline_rate": g["params"]["baseline_rate"], "mde": g["params"]["mde"], "alpha": 0.05,
             "power": 0.8, "sided": "two", "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678}
-    res = _pack("stats.power", "power").power_recomputed(spec)
+    compiled = _compile(AB, "T1", g["params"], {})
+    args = _step_check(compiled, "design", "stat.power_recomputed").args          # the golden's params, as the plan binds them
+    assert {k: args[k] for k in ("guardrails", "alpha", "power", "sided", "mde", "baseline_rate", "sd")} == {
+        "guardrails": (), "alpha": 0.05, "power": 0.8, "sided": "two", "mde": 0.02, "baseline_rate": 0.10, "sd": None}
+    res = _pack("stats.power", "power").power_recomputed(spec, **args)
     assert res["status"] == g["expect"]["checks"]["stat.power_recomputed"] and res["details"]["n_control"] == 3839
+    # M5b Revision 13 C4: a spec that leaves out the registered guardrails is sized at the wrong m and fails
+    three = _compile(AB, "T1", {**g["params"], "guardrails": ["g1", "g2", "g3"]}, {})
+    args3 = _step_check(three, "design", "stat.power_recomputed").args
+    assert _pack("stats.power", "power").power_recomputed(spec, **args3)["status"] == "fail"
 
 
 def test_ab_golden_truths_are_the_oracle_estimate_on_the_same_sample() -> None:
@@ -537,16 +545,21 @@ def test_ab_trap_files_have_the_scoring_shape(name: str) -> None:
     exp = t["expected"]
     if t["plant"] == "cookbook_patch":
         assert exp["compile"] == t["positive"]["status"] and t["check"] == t["positive"]["status"]
-    elif t["check"] == "test_selector":
-        assert exp["method_choices"] == {"select": t["positive"]["status"]}
+    elif t["check"] == "test_selector":       # EVALUATION section 2's form (M5b Revision 13 C2)
+        assert exp["method_choices"] == {"select": {"rule_id": t["rule_id"]["positive"], "out.test": t["positive"]["status"]}}
     else:
         assert exp["checks"] == {t["check"]: t["positive"]["status"]}
+    # C2: executor artifacts are bound through name -> fixture maps, never a key that names one artifact
+    assert not {"positive_result", "twin_result"} & set(t)
+    for which in ("positive", "twin"):
+        arts = t.get(f"{which}_artifacts", {})
+        assert isinstance(arts, dict) and all((TRAPS / path).is_file() for path in arts.values()), (name, which)
 
 
 def _trap_frame(trap: dict, twin: bool = False):
     att = trap["attachments"][0]
     gen = _load_module(ROOT / "bench" / "generators" / f"{att['generator']}.py", f"{att['generator']}_w1")
-    params = {**att["params"], **(trap["twin_params"] if twin else {})}
+    params = {**att["params"], **((trap.get("twin_params") or {}) if twin else {})}   # no twin_params: the positive's data
     data, truth, _ = gen.generate(seed=att["seed"], **params)
     return data["events"], truth
 
@@ -613,7 +626,7 @@ def test_trap_3_fixtures_equal_the_oracle_and_the_check_scores_the_pair() -> Non
     mult = _pack("stats.test_selection", "multiplicity")
     frame = _trap_frame(t)[0]
     for which, adjusted, want in (("positive", True, t["positive"]), ("twin", False, t["twin"])):
-        raw = json.loads((TRAPS / t[f"{which}_result"]).read_text(encoding="utf-8"))
+        raw = json.loads((TRAPS / t[f"{which}_artifacts"]["result"]).read_text(encoding="utf-8"))
         assert raw == json.loads(json.dumps(_family(frame, adjusted)))
         got = mult.multiplicity_applied(raw, family=[t["params"]["metric"], t["params"]["guardrails"]], method="holm")
         assert got["status"] == want["status"], which
@@ -772,10 +785,52 @@ def test_a_three_arm_experiment_is_refused_at_the_profile_step() -> None:
     assert len(counts) == 3 and res["status"] == "fail" and spec.on_fail == "abort", (spec.args, res)
 
 
-def test_cuped_on_an_analysis_is_named_as_a_limitation() -> None:
-    text = (COOKBOOKS / "stats" / "ab_test.md").read_text(encoding="utf-8")
-    analyze = " ".join(text.split("### `analyze`")[1].split("## Interpretation")[0].split())
-    assert "covariate_for_cuped" in analyze and "CUPED was not applied" in analyze
+@pytest.mark.parametrize("mode", ["analyze", "design"])
+def test_covariate_for_cuped_is_refused_with_c003_in_both_modes(mode: str) -> None:
+    """M5b Revision 13 C5: v2 has no CUPED, so the param is unknown and the compile names the refusal."""
+    if mode == "analyze":
+        params, inputs = AB_PARAMS, {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
+    else:
+        params, inputs = {"mode": "design", "mde": 0.02, "baseline_rate": 0.10}, {}
+    assert isinstance(_compile(AB, "T1", params, inputs), Compiled)
+    got = _compile(AB, "T1", {**params, "covariate_for_cuped": "pre_spend"}, inputs)
+    assert not isinstance(got, Compiled) and "C003" in {v.code for v in got.violations}, got
+    props = json.loads((SKILLS / "stats.experiment_design" / "templates" / "ab_design.v1.schema.json").read_text(
+        encoding="utf-8"))["properties"]
+    assert "cuped" not in props
+    skill = " ".join((SKILLS / "stats.experiment_design" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "CUPED is not in v2" in skill and "report the CUPED variance reduction" not in skill
+
+
+def test_a_continuous_design_takes_sd_from_the_params_and_needs_no_baseline_rate() -> None:
+    """C4: sd is a design param; baseline_rate is required only when sd is null."""
+    got = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "sd": 2.0}, {})
+    assert isinstance(got, Compiled), got
+    args = _step_check(got, "design", "stat.power_recomputed").args
+    assert args["sd"] == 2.0 and args["baseline_rate"] is None and args["tolerance"] == 0.02
+    assert not isinstance(_compile(AB, "T1", {"mode": "design", "mde": 0.5}, {}), Compiled)
+
+
+def test_effect_ci_present_on_the_analysis_knows_sided() -> None:
+    """verify.m57b: a one-sided analysis is judged one-sided (p one-sided, ci the two-sided 1 - alpha interval)."""
+    data = {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
+    for sided in ("two", "one_greater"):
+        compiled = _compile(AB, "T1", {**AB_PARAMS, "sided": sided}, data)
+        assert _step_check(compiled, "analyze", "stat.effect_ci_present").args["sided"] == sided
+
+
+def test_the_estimate_is_oriented_to_control_arm_on_the_rows() -> None:
+    """C7: stat.effect_orientation binds the events and control_arm on analyze (retry); ab_known_lift's truth passes."""
+    g = yaml.safe_load((AB_GOLDENS / "ab_known_lift.yaml").read_text(encoding="utf-8"))
+    data = {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
+    spec = _step_check(_compile(AB, "T1", g["params"], data), "analyze", "stat.effect_orientation")
+    assert spec.on_fail == "retry" and spec.args == {"arm_column": "arm", "metric": "converted", "control_arm": "A"}
+    frame = pd.read_csv(AB_GOLDENS / "data" / "ab_known_lift.csv")
+    orient = _pack("stats.test_selection", "orientation").effect_orientation
+    est = g["expect"]["truth"]["estimate"]
+    result = {"method_used": "two_proportion_z", "effect_size": "risk_difference", "estimate": est}
+    assert orient(frame, result, **spec.args)["status"] == "pass"
+    assert orient(frame, {**result, "estimate": -est}, **spec.args)["status"] == "fail"     # wave 11's N2: A minus B
 
 
 def test_a_4_percent_one_arm_outcome_loss_passes_srm_so_the_memo_counts_missing_metrics() -> None:
@@ -785,3 +840,20 @@ def test_a_4_percent_one_arm_outcome_loss_passes_srm_so_the_memo_counts_missing_
     for skill in ("stats.experiment_design", "stats.test_selection"):
         text = " ".join((SKILLS / skill / "SKILL.md").read_text(encoding="utf-8").split())
         assert "concentrated in one arm trip SRM" not in text and "can trip SRM when the loss is large" in text, skill
+
+
+def test_review_round_2_the_one_sided_memo_says_its_interval_is_two_sided():
+    """A one-sided p in [alpha/2, alpha) is significant while the two-sided interval covers the null: the memo says why."""
+    template = (SKILLS / "stats.test_selection" / "templates" / "ab_result.md").read_text(encoding="utf-8")
+    result = template.split("## Result")[1].split("\n## ")[0]
+    line = next((ln for ln in result.splitlines() if ln.startswith("- One-sided test ({{sided}})")), "")
+    assert "p is one-sided" in line and "two-sided {{ci_level}} % interval" in line and "not two" in line, line
+
+
+def test_review_round_2_no_cuped_residue_in_the_cookbook():
+    """C5 follow-up: the executor is not fed CUPED material and the references cite no method v2 does not use."""
+    text = (COOKBOOKS / "stats" / "ab_test.md").read_text(encoding="utf-8")
+    front = yaml.safe_load(text.split("---")[1])
+    assert not any("cuped" in q.lower() for q in front["knowledge"]["noetrix_queries"]), front["knowledge"]
+    assert "CUPED" not in text.split("## References")[1]
+    assert "refused at the check" in front["params"]["sd"]["description"]

@@ -17,8 +17,8 @@ step: analyze
 check: stat.multiplicity_applied
 params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, guardrails: [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12]}
 plant: params
-positive_result: fixtures/trap_03_positive_result.json
-twin_result: fixtures/trap_03_twin_result.json
+positive_artifacts: {result: fixtures/trap_03_positive_result.json}
+twin_artifacts: {result: fixtures/trap_03_twin_result.json}
 positive: {status: pass, class: null}
 twin: {status: fail, class: retry}
 csv: {lineterminator: "\n", index: false}

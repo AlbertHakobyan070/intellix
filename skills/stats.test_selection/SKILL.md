@@ -4,7 +4,7 @@ version: 1.2.0
 description: Choose and run the right two-sample or k-sample test from the data profile, with an effect size and a confidence interval every time; Welch by default, never Student; no pre-test gatekeeping.
 provides:
   tables: [tables/test_selector.csv]
-  checks: [checks/srm.py, checks/two_sample.py, checks/hypothesis_checks.py, checks/multiplicity.py]
+  checks: [checks/srm.py, checks/two_sample.py, checks/hypothesis_checks.py, checks/multiplicity.py, checks/orientation.py]
   rubrics: [rubrics/ab.v1.md]
   templates: [templates/ab_result.md, templates/ab_result.v1.schema.json, templates/hypothesis_report.md, templates/hypothesis_result.v1.schema.json]
 loads_for: [stats.hypothesis_test, stats.ab_test, stats.descriptive_summary, causal.observational_ate, mkt.funnel_cohort]
@@ -62,8 +62,10 @@ next row whose cell is `*`, and the `MethodChoice` lists the gap under
 
 An experiment's `result.json` follows `templates/ab_result.v1.schema.json`: `hypothesis_result.v1` plus `family` (the primary
 metric first, then the guardrails, each with `p` and the Holm-adjusted `p_adjusted`; `stat.multiplicity_applied` recomputes the
-step-down), `multiplicity: holm`, and the `prereg` echo. The estimate is treatment minus `control_arm`, whatever the profile's arm
-order; the memo names the direction with the arm names. A Cliff's delta of plus or minus 1 has no interval
+step-down; with no test on the primary its `p` and `p_adjusted` are null and Holm takes its p as 1), `multiplicity: holm`, and
+the `prereg` echo. The estimate is treatment minus `control_arm`, whatever the profile's arm order (`stat.effect_orientation`
+recomputes it from the rows); the memo names the direction with the arm names. For a one-sided test `p` is one-sided and `ci`
+stays the two-sided 1 - alpha interval. A Cliff's delta of plus or minus 1 has no interval
 (`ci: null`, `ci_not_estimable: separation`): a bootstrap interval collapses to a point there.
 
 An experiment's `arms.counts` are rows with a non-null outcome, not assigned units: missing outcomes concentrated in one arm can

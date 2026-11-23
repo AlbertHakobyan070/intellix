@@ -137,7 +137,7 @@
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 1,
-      "description": "the primary test's p; absent when no test ran. Diagnostics write <diagnostic>_p, never p"
+      "description": "the primary test's p; absent when no test ran; for sided one_greater or one_less it is the one-sided p, and ci stays the two-sided 1 - alpha interval (stat.effect_ci_present). Diagnostics write <diagnostic>_p, never p"
     },
     "mean_difference": {
       "type": "number",
@@ -230,15 +230,22 @@
             "maxItems": 2
           },
           "p": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "p_adjusted": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0,
             "maximum": 1,
-            "description": "the Holm step-down over every p of the family"
+            "description": "null only on family[0] when method_used is none"
+          },
+          "p_adjusted": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "the Holm step-down over every p of the family (the primary's p taken as 1 when no test ran on it); null only on family[0] when method_used is none"
           }
         }
       },

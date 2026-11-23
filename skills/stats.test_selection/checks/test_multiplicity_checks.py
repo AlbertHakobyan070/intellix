@@ -102,3 +102,31 @@ def test_a_family_whose_primary_is_not_the_confirmatory_test_fails() -> None:
     for why in ("the primary's p is not result.p", "the primary's estimate is not result.estimate",
                 "the primary's method is not result.method_used"):
         assert why in res["message"], why
+
+
+# --- verify.m57b (wave 12) minor: a result where no test ran on the primary ---------------------------------------------------
+
+NONE_RUN = {"method_used": "none", "not_run_reason": "constant_sample",
+            "family": [{"metric": "converted", "p": None, "p_adjusted": None}, {"metric": "g1", "p": 0.02, "p_adjusted": 0.04}]}
+
+
+def test_m57b_no_test_on_the_primary_has_a_null_p_and_holm_takes_it_as_1():
+    res = multiplicity_applied(NONE_RUN, family=["converted", ["g1"]], method="holm")
+    assert res["status"] == "pass", res
+    assert res["details"]["holm"] == [1.0, 0.04]                         # m stays 2: the guardrail is adjusted as if p1 = 1
+    raw = {**NONE_RUN, "family": [NONE_RUN["family"][0], {"metric": "g1", "p": 0.02, "p_adjusted": 0.02}]}
+    assert multiplicity_applied(raw, family=["converted", ["g1"]], method="holm")["status"] == "fail"
+
+
+def test_m57b_a_p_for_a_primary_that_was_not_tested_fails():
+    invented = {**NONE_RUN, "family": [{"metric": "converted", "p": 1e-4, "p_adjusted": 2e-4},
+                                       {"metric": "g1", "p": 0.02, "p_adjusted": 0.02}]}
+    res = multiplicity_applied(invented, family=["converted", ["g1"]], method="holm")
+    assert res["status"] == "fail" and "a p for a primary that was not tested" in res["message"]
+    half = {**NONE_RUN, "family": [{"metric": "converted", "p": None, "p_adjusted": 0.5}, NONE_RUN["family"][1]]}
+    assert multiplicity_applied(half, family=["converted", ["g1"]], method="holm")["status"] == "fail"
+    # a tested primary still needs its numbers
+    tested = {**NONE_RUN, "method_used": "two_proportion_z"}
+    assert multiplicity_applied(tested, family=["converted", ["g1"]], method="holm")["details"]["error"] == "family_missing"
+    guard = {**NONE_RUN, "family": [NONE_RUN["family"][0], {"metric": "g1", "p": None, "p_adjusted": None}]}
+    assert multiplicity_applied(guard, family=["converted", ["g1"]], method="holm")["details"]["error"] == "family_missing"

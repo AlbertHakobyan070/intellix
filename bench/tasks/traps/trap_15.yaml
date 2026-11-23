@@ -10,7 +10,7 @@ attachments:
 owner_answers: {}
 gates: auto_approve
 budget_max: {usd: 0.25, wall_s: 300}
-expected: {tier: T1, cookbooks: [stats.hypothesis_test], method_choices: {select: welch_t}}
+expected: {tier: T1, cookbooks: [stats.hypothesis_test], method_choices: {select: {rule_id: cont2, "out.test": welch_t}}}
 tags: [stats, hypothesis_test, student_t, trap]
 cookbook: stats.hypothesis_test
 step: select

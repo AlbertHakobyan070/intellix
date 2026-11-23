@@ -21,10 +21,10 @@ params:
   sided: {type: enum, values: [two, one_greater, one_less], default: two}
   power: {type: float, default: 0.8, min: 0.5, max: 0.99}
   mde: {type: float, min: 0, required_if: "params.mode == 'design'", description: "absolute minimum detectable effect on the metric scale"}
-  baseline_rate: {type: float, min: 0, required_if: "params.mode == 'design'"}
+  baseline_rate: {type: float, min: 0, required_if: "params.mode == 'design' and params.sd is null"}
+  sd: {type: float, default: null, min: 0, description: "design mode, continuous metric: the per-unit standard deviation the design assumes; it must be above 0 (sd 0 is refused at the check)"}
   planned_ratios: {type: "list[float]", default: null, description: "planned allocation per arm; null = equal"}
   guardrails: {type: column_list, default: []}
-  covariate_for_cuped: {type: column_ref, default: null, description: "design mode: a pre-experiment covariate; reports the CUPED variance reduction it would bring. Analysis with CUPED is not in v2"}
   stop_rule: {type: enum, values: [fixed_horizon], default: fixed_horizon}
   time_column: {type: column_ref, default: null, description: "the column that holds the day (an integer day index or a date) of each row; stat.stop_rule_respected reads it"}
   planned_days: {type: int, default: null, min: 1, max: 365, description: "the planned length of a fixed-horizon test in days; null leaves the horizon unverified (a warning)"}
@@ -88,7 +88,7 @@ steps:
     tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
-      - {check: stat.power_recomputed, args: {tolerance: 0.02}, on_fail: retry}
+      - {check: stat.power_recomputed, args: {tolerance: 0.02, guardrails: $params.guardrails, alpha: $params.alpha, power: $params.power, sided: $params.sided, mde: $params.mde, baseline_rate: $params.baseline_rate, sd: $params.sd}, on_fail: retry}
       - {check: repro.seeded, on_fail: warn}
       - {check: report.numbers_traced, on_fail: retry}
       - {check: report.citations_resolve, on_fail: retry}
@@ -114,7 +114,8 @@ steps:
     side_effect_max: L1
     acceptance:
       - {check: stat.method_matches_choice, args: {choice: $steps.select.method}, on_fail: retry}
-      - {check: stat.effect_ci_present, args: {choice: $steps.select.method, alpha: $params.alpha, null_value: null}, on_fail: retry}
+      - {check: stat.effect_ci_present, args: {choice: $steps.select.method, alpha: $params.alpha, null_value: null, sided: $params.sided}, on_fail: retry}
+      - {check: stat.effect_orientation, args: {arm_column: $params.arm_column, metric: $params.metric, control_arm: $params.control_arm}, on_fail: retry}
       - {check: stat.multiplicity_applied, args: {family: [$params.metric, $params.guardrails], method: holm}, on_fail: retry}
       - {check: stat.power_reported, args: {alpha: $params.alpha}, on_fail: warn}
       - {check: repro.seeded, on_fail: warn}
@@ -135,13 +136,13 @@ eta_priors:
   design: {p50_s: 80, p90_s: 180}
   analyze: {p50_s: 90, p90_s: 140}
 knowledge:
-  noetrix_queries: ["sample ratio mismatch diagnosis", "two proportion confidence interval score method", "CUPED variance reduction", "minimum detectable effect power analysis proportions"]
+  noetrix_queries: ["sample ratio mismatch diagnosis", "two proportion confidence interval score method", "Holm step-down guardrail metrics", "minimum detectable effect power analysis proportions"]
   argus: never
 goldens: [goldens/ab_known_lift.yaml, goldens/ab_no_effect.yaml, goldens/ab_srm_trap.yaml, goldens/ab_peeking_trap.yaml, goldens/ab_unit_mismatch.yaml, goldens/ab_design_known_n.yaml]
 changelog:
   - {version: 1.2.0, date: 2026-11-01, note: "pre-registration block, outcome-blind profiling, table-driven method choice, CUPED and sequential options"}
   - {version: 1.2.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
-  - {version: 2.0.0, date: 2026-11-23, note: "M5-7 part 2: the hypothesis_test shape, one executor per mode (T1 allows exactly one: the srm and memo agent steps are gone; srm, the unit key, the arms and the stop rule are acceptance entries of the profile step, and the memo is an output of the executor); unit_column is required only to analyse and guards the randomisation unit (dq.unique_key); time_column and planned_days feed stat.stop_rule_respected; bayesian is dropped (its pack stats.bayesian_ab does not exist) and so is the effect_plot output; the family's p-values are Holm-adjusted in result.family; the pre-registered family is the selected test; every step has a sandbox_cpu_s budget; six goldens; sequential_msprt is dropped (no always-valid estimator row in test_selector.csv, so the option silenced the peeking guard while the analysis stayed fixed-horizon); CUPED is design-only (analysis with CUPED needs a test_selector row for the adjusted metric and a rule that estimate, ci and p are the adjusted ones); the effect is treatment minus control_arm; the primary decision rests on its Holm-adjusted p; power: p2 = baseline - mde for one_less; the design sizes the primary at its Holm threshold alpha / (1 + guardrails) and the MDE is stated there; family[0] must repeat result.p, estimate and method_used; dq.arms_present caps the arms at 2 (k-arm experiments are outside v2); covariate_for_cuped on an analysis is a stated limitation"}
+  - {version: 2.0.0, date: 2026-11-23, note: "M5-7 part 2: the hypothesis_test shape, one executor per mode (T1 allows exactly one: the srm and memo agent steps are gone; srm, the unit key, the arms and the stop rule are acceptance entries of the profile step, and the memo is an output of the executor); unit_column is required only to analyse and guards the randomisation unit (dq.unique_key); time_column and planned_days feed stat.stop_rule_respected; bayesian is dropped (its pack stats.bayesian_ab does not exist) and so is the effect_plot output; the family's p-values are Holm-adjusted in result.family; the pre-registered family is the selected test; every step has a sandbox_cpu_s budget; six goldens; sequential_msprt is dropped (no always-valid estimator row in test_selector.csv, so the option silenced the peeking guard while the analysis stayed fixed-horizon); covariate_for_cuped is dropped: a design has no data to estimate rho, and the analysis has no adjusted estimator (M5b Revision 13 C5); the effect is treatment minus control_arm; the primary decision rests on its Holm-adjusted p; power: p2 = baseline - mde for one_less; the design sizes the primary at its Holm threshold alpha / (1 + guardrails) and the MDE is stated there; family[0] must repeat result.p, estimate and method_used; dq.arms_present caps the arms at 2 (k-arm experiments are outside v2); stat.power_recomputed reads the registered design from the params (guardrails, alpha, power, sided, mde, baseline_rate and the new sd) and fails a spec that disagrees (C4); stat.effect_orientation recomputes the estimate as treatment minus control_arm from the rows (C7); stat.effect_ci_present knows sided: a one-sided p with the two-sided 1 - alpha interval; with no test on the primary, family[0] carries p and p_adjusted null"}
 ---
 
 # A/B test
@@ -163,15 +164,14 @@ designs, outside v1), or for more than one primary metric (pick one; the others 
 
 ### `design` (mode = design)
 
-1. Fix the primary metric and its baseline (`baseline_rate`), the absolute MDE, alpha, sidedness and power. The control arm's n is
+1. Fix the primary metric and its baseline (`baseline_rate`, or `sd` for a continuous metric), the absolute MDE, alpha, sidedness and
+   power: the spec repeats these params and the guardrails, and `stat.power_recomputed` fails a spec that disagrees. The control arm's n is
    `(z(1 - alpha/(s m)) + z(power))^2 * V / mde^2` with s = 2 for a two-sided test and m = 1 + the number of guardrails: alpha / m
    is the primary's Holm threshold (Holm 1979), so the spec lists its `guardrails`; for a binary metric
    `V = p1 (1 - p1) + p2 (1 - p2) / ratio` with `p2 = baseline - mde` for `one_less` and `baseline + mde` otherwise, for a continuous metric `V = sd^2 (1 + 1/ratio)`
    (Kohavi, Tang & Xu 2020, ch. 17). `stat.power_recomputed` recomputes it and fails a spec more than 2 % away.
 2. Convert n into a duration from the expected traffic, rounded **up to whole weekly cycles** so weekday effects are balanced.
-3. If `covariate_for_cuped` is available, report the variance reduction CUPED would bring (1 - rho^2) and the shorter duration
-   (Deng, Xu, Kohavi & Walker 2013).
-4. Write `design_spec` (`ab_design.v1`) and the memo; the spec becomes the pre-registration when the analysis run starts.
+3. Write `design_spec` (`ab_design.v1`) and the memo; the spec becomes the pre-registration when the analysis run starts.
 
 ### `profile` (mode = analyze, outcome-blind)
 
@@ -194,10 +194,12 @@ the plan gate with its `why_not`; the owner may pick an alternative on a tie, wh
 
 1. Compute the primary effect as treatment minus `control_arm` (the arm that is not the control), whatever the profile's arm
    order, and give the test the alternative that matches `sided` in that orientation (`one_greater` means treatment greater than
-   control). Name the direction in the memo with the arm names.
+   control). Name the direction in the memo with the arm names. For a one-sided test `p` is the one-sided p and `ci` stays the
+   two-sided 1 - alpha interval (`stat.effect_ci_present`); `stat.effect_orientation` recomputes the estimate from the rows.
 2. Guardrails: the same estimator per guardrail; Holm across the family {primary, guardrails} (Holm 1979). `result.family`
    lists every member with its `p` and `p_adjusted`, the primary first, each metric once. The decision rests on the primary's
-   Holm-adjusted p, not its raw p.
+   Holm-adjusted p, not its raw p. When no test ran on the primary (`method_used: none`), its row carries `p` and `p_adjusted`
+   null and the guardrails are Holm-adjusted with the primary's p taken as 1.
 3. Report the MDE the achieved sample had at the primary's Holm threshold alpha / m (m = 1 + the number of guardrails, the
    length of `result.family`) and the pre-registered power, so a null result is read against it.
 4. Exploratory cuts (segments, secondary metrics) go in a separate, labelled block without corrections and without decisions
@@ -205,8 +207,7 @@ the plan gate with its `why_not`; the owner may pick an alternative on a tie, wh
 5. Seed every resampling step. Write `result` with every number, the `MethodChoice`, the `prereg` echo and the artifact
    references, then the memo from `skills/stats.test_selection/templates/ab_result.md`: the first sentence is the decision, the
    second the effect with its interval on the business scale. The memo states what the design could detect, what was not tested
-   and the limitations (novelty or primacy effects, seasonality in the window, segment heterogeneity). When `covariate_for_cuped`
-   is set, the limitations say that CUPED was not applied (v2 is design-only).
+   and the limitations (novelty or primacy effects, seasonality in the window, segment heterogeneity).
 
 ## Interpretation language
 
@@ -223,6 +224,5 @@ significance; Deng, Lu & Litz 2017); reading a non-significant interval as "no e
 
 ## References
 
-Kohavi, Tang & Xu 2020 *Trustworthy Online Controlled Experiments* (ch. 17, 19, 21) · Fabijan et al. 2019 (SRM) · Deng, Xu, Kohavi
-& Walker 2013 (CUPED) · Johari, Koomen, Pekelis & Walsh 2022 (always-valid inference) · Holm 1979 · Delacre, Lakens & Leys 2017 ·
+Kohavi, Tang & Xu 2020 *Trustworthy Online Controlled Experiments* (ch. 17, 19, 21) · Fabijan et al. 2019 (SRM) · Johari, Koomen, Pekelis & Walsh 2022 (always-valid inference) · Holm 1979 · Delacre, Lakens & Leys 2017 ·
 Deng, Lu & Litz 2017 · Wasserstein & Lazar 2016.

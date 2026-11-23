@@ -11,6 +11,9 @@ Contract: `multiplicity_applied(result, *, family, method)` is pure (no I/O; num
   differs by more than 1e-9 from `result.p` / `result.estimate`, or its `method_used` (when given) is not `result.method_used`
   (p and estimate are compared only when the result carries a finite one; `stat.effect_ci_present` requires them of a run that
   ran a test).
+- A result where no test ran on the primary (`result.method_used == "none"`): `family[0].p` and `p_adjusted` are null (a number
+  there is `fail`, "a p for a primary that was not tested"), Holm runs with the primary's p taken as 1 (m unchanged, conservative)
+  and only rows 1 onwards are compared; every other row still needs its numbers (else `family_missing`).
 """
 
 from __future__ import annotations
@@ -68,24 +71,28 @@ def multiplicity_applied(result: Any, *, family: Any, method: str) -> dict[str, 
     if len(set(names)) != len(names):
         return _result("error", "family_invalid", {"error": "family_invalid"})
     rows = result.get("family") if isinstance(result, Mapping) else None
+    untested = isinstance(result, Mapping) and result.get("method_used") == "none"
+    numbered = lambda r: _num(r.get("p")) and _num(r.get("p_adjusted"))  # noqa: E731
     if not isinstance(rows, list) or not rows or not all(
-        isinstance(r, Mapping) and isinstance(r.get("metric"), str) and _num(r.get("p")) and _num(r.get("p_adjusted"))
-        for r in rows
+        isinstance(r, Mapping) and isinstance(r.get("metric"), str) and (numbered(r) or (untested and i == 0))
+        for i, r in enumerate(rows)
     ):
         return _result("error", "family_missing", {"error": "family_missing"})
     reported = [r["metric"] for r in rows]
     missing = [n for n in names if n not in reported]
     extra = [n for n in reported if n not in names]
-    ps = [float(r["p"]) for r in rows]
+    ps = [1.0 if untested and i == 0 else float(r["p"]) for i, r in enumerate(rows)]
     holm = holm_adjust(ps) if all(0.0 <= p <= 1.0 for p in ps) else []
     mismatches = [
         {"metric": r["metric"], "p_adjusted": r["p_adjusted"], "holm": h}
-        for r, h in zip(rows, holm, strict=False)
-        if abs(float(r["p_adjusted"]) - h) > TOLERANCE
+        for i, (r, h) in enumerate(zip(rows, holm, strict=False))
+        if not (untested and i == 0) and abs(float(r["p_adjusted"]) - h) > TOLERANCE
     ]
     details = {"family": reported, "method": method, "holm": holm, "mismatches": mismatches}
     problems = []
     prim = rows[0]
+    if untested and (prim.get("p") is not None or prim.get("p_adjusted") is not None):
+        problems.append("a p for a primary that was not tested")
     if _num(result.get("p")) and abs(float(prim["p"]) - float(result["p"])) > TOLERANCE:
         problems.append("the primary's p is not result.p")
     if _num(result.get("estimate")) and not (

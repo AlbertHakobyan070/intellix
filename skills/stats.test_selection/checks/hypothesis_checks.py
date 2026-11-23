@@ -15,6 +15,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+SIDED = ("two", "one_greater", "one_less")
 HEADINGS = ("## Result", "## Diagnostics", "## Assumptions and limitations")
 UNIT_LINE = "Unit of analysis:"
 NOT_RUN = {"tie", "constant_sample", "non_finite_no_fallback"}
@@ -60,6 +61,7 @@ NULL_VALUE_TESTS = {"one_sample_t", "wilcoxon_signed_rank", "binomial_test", "si
 COMPANION = {"welch_t": "hedges_g_star_s", "paired_t": "hedges_g_av"}  # Delacre et al. 2021; Lakens 2013
 # intervals that invert their test: they exclude the null exactly when p < alpha (Fagerland, Lydersen & Laake 2015; Newcombe 1998)
 INVERTING_CI = {"welch_t_interval", "t_interval_on_mean_difference", "score_interval_uncorrected"}
+RATIO_EFFECTS = {"rate_ratio", "hazard_ratio"}  # their null is 1
 # tie options that estimate and test nothing: they produce no p
 ESTIMATE_ONLY = {"wilson_interval_only", "median_order_statistic_ci_only", "garwood_interval_only"}
 # the skew rule reads within-arm skewness: a scale or spread difference can still move it (ADR-0013); 3+ arms equal sizes too
@@ -94,7 +96,7 @@ def _finite(v: Any) -> bool:
 
 
 def effect_ci_present(
-    result: Mapping[str, Any], choice: Mapping[str, Any], alpha: float, null_value: float | None = None
+    result: Mapping[str, Any], choice: Mapping[str, Any], alpha: float, null_value: float | None = None, sided: str = "two"
 ) -> dict[str, Any]:
     """Bind the result to the plan: pass when a test ran, ``effect_size`` is the choice's, ``p`` is in (0, 1], the estimate is in
     its finite ordered ``ci`` (bootstrap intervals excepted) and ``ci_level`` is ``1 - alpha`` (discrete intervals excepted: the
@@ -102,12 +104,20 @@ def effect_ci_present(
     ``ci_not_estimable`` is ``separation`` (a Cliff's delta of plus or minus 1) or
     ``zero_arm_total`` (a ``rate_ratio`` with a zero total) and a limitation names it. A Welch or paired t owes
     ``companion_effect`` (``hedges_g_star_s`` with its interval, or ``hedges_g_av``); an interval of ``INVERTING_CI`` must
-    agree with ``p`` about the null (the plan's ``null_value`` for a resolved tie, else 0). A resolved tie to an
+    agree with ``p`` about the null (the plan's ``null_value`` for a resolved tie, else 0). With ``sided`` ``one_greater`` or
+    ``one_less`` (stats.ab_test's H1; ``two`` by default) ``p`` is one-sided and ``ci`` stays the two-sided 1 - alpha interval: a
+    one-sided p below 0.5 needs the estimate on the hypothesised side of the null (else ``one_sided_p_points_the_other_way``), and
+    for an ``INVERTING_CI`` interval p < alpha / 2 exactly when it excludes the null on that side (Casella & Berger 2002
+    sec. 9.2). Every other test meets the direction rule against its effect's null (1 for ``RATIO_EFFECTS``, else 0), failing only
+    an estimate strictly on the wrong side, so a discrete test at the null is not failed. An unknown ``sided``
+    is ``error`` (``spec_invalid``). A resolved tie to an
     ``ESTIMATE_ONLY`` option carries no ``p``. A run that ran no test passes when it says so and carries no ``p``."""
     cid = "stat.effect_ci_present"
     cite = "Wasserstein & Lazar 2016 (ASA statement); Cumming 2014 Psychol Sci 25:7; Phipson & Smyth 2010"
     if not isinstance(result, Mapping):
         return _result(cid, "error", "result.json is not an object", {}, cite)
+    if sided not in SIDED:
+        return _result(cid, "error", "spec_invalid", {"error": "spec_invalid"}, cite)
     if result.get("method_used") == "none":
         stray = "p" in result
         return _result(
@@ -203,16 +213,24 @@ def effect_ci_present(
     inverts = ci_method in INVERTING_CI or (bool(choice.get("tie")) and result.get("method_used") == "one_sample_t")
     if not choice.get("tie") and not fallback_ran and ci_method not in ("", "none") and result.get("ci_method") != ci_method:
         problems.append("ci_method_not_the_choices")
-    if (
-        inverts
-        and _finite(p)
-        and isinstance(ci, Sequence)
-        and len(ci) == 2
-        and all(_finite(v) for v in ci)
-        and abs(p - alpha) > 1e-6
-        and (not ci[0] <= null <= ci[1]) != (p < alpha)
-    ):
-        problems.append("ci_disagrees_with_p")
+    if inverts and _finite(p) and isinstance(ci, Sequence) and len(ci) == 2 and all(_finite(v) for v in ci):
+        if sided == "two":
+            if abs(p - alpha) > 1e-6 and (not ci[0] <= null <= ci[1]) != (p < alpha):
+                problems.append("ci_disagrees_with_p")
+        else:   # a one-sided level-alpha test pairs with the two-sided 1 - 2 alpha bound on its side; here the 1 - alpha one
+            up = sided == "one_greater"
+            toward = _finite(est) and (est > null if up else est < null)
+            excludes = ci[0] > null if up else ci[1] < null
+            if (p < 0.5) != toward:
+                problems.append("one_sided_p_points_the_other_way")
+            elif abs(p - alpha / 2) > 1e-6 and excludes != (p < alpha / 2):
+                problems.append("ci_disagrees_with_p")
+    if sided != "two" and not inverts and _finite(p) and _finite(est):
+        # any one-sided test: p below 0.5 needs the estimate strictly on the hypothesised side of the effect's null; at the null
+        # itself a discrete test may give any p (Casella & Berger 2002 sec. 8.3.1)
+        ref = 1.0 if result.get("effect_size") in RATIO_EFFECTS else 0.0
+        if p < 0.5 and (est < ref if sided == "one_greater" else est > ref):
+            problems.append("one_sided_p_points_the_other_way")
     # the primary effect is the estimand the test inverts, so a standardized estimate cannot sit under a raw-unit interval
     # (the standardized effect is a companion, result["companion_effect"])
     if result.get("effect_size") == "mean_difference":

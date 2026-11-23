@@ -20,6 +20,10 @@ from scipy import optimize, stats
 RANK_ARE = 3 / math.pi  # Pitman efficiency of the Wilcoxon / Mann-Whitney family against t under normality (Lehmann 1975)
 
 
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def _check(alpha: float, power: float) -> None:
     if not 0 < alpha < 1:
         raise ValueError(f"alpha {alpha} is not in (0, 1)")
@@ -159,14 +163,27 @@ def power_reported(result: Mapping[str, Any], alpha: float) -> dict[str, Any]:
 _SIDED = ("two", "one_greater", "one_less")
 
 
-def power_recomputed(spec: Any, *, tolerance: float = 0.02) -> dict[str, Any]:
-    """``stat.power_recomputed``: recompute the control arm's n from the design spec's own inputs and pass when the spec's
-    ``n_per_arm`` is within ``tolerance`` (relative) of it. n = (z_{1-alpha/(s m)} + z_power)^2 * V / mde^2 with s = 2 for ``two``
-    and 1 otherwise, and m = 1 + the number of distinct ``guardrails`` (a list of names, default empty): alpha / m is the
-    primary's Holm threshold when it carries the effect and the guardrails are null (Holm 1979);
-    V = p1(1-p1) + p2(1-p2)/ratio
-    with p2 = baseline_rate - mde for ``one_less`` and + mde otherwise (binary), or sd^2 (1 + 1/ratio) (continuous);
-    ``ratio`` is treatment n over control n. A missing or invalid field is ``error`` (``spec_invalid``)."""
+def power_recomputed(
+    spec: Any, *, guardrails: Any, alpha: Any, power: Any, sided: Any, mde: Any, baseline_rate: Any, sd: Any,
+    tolerance: float = 0.02,
+) -> dict[str, Any]:
+    """``stat.power_recomputed`` (M5b Revision 13 C4): the registered design is the compiled params (the keyword args); the
+    spec is the executor's copy. In order:
+    1. ``guardrails`` not a list (or tuple) of distinct names is ``error`` (``family_invalid``); a spec that is not an object,
+       or a spec ``guardrails`` that is not a list of names, is ``error`` (``spec_invalid``).
+    2. ``fail`` (``spec_disagrees_with_params``, the fields in ``details.fields``) when the spec's ``alpha``, ``power``, ``sided``
+       or ``mde`` differs from its arg (numbers by more than 1e-12), ``set(spec.guardrails or [])`` is not ``set(guardrails)``,
+       ``metric_type`` is not ``continuous`` exactly when ``sd`` is not null, or (continuous) ``spec.sd`` differs from ``sd`` /
+       (binary) ``spec.baseline_rate`` differs from ``baseline_rate``.
+    3. Recompute the control arm's n and pass when the spec's ``n_per_arm`` is within ``tolerance`` (relative) of it.
+       n = (z_{1-alpha/(s m)} + z_power)^2 * V / mde^2 with s = 2 for ``two`` and 1 otherwise, and m = 1 + len(guardrails):
+       alpha / m is the primary's Holm threshold when it carries the effect and the guardrails are null (Holm 1979);
+       V = p1(1-p1) + p2(1-p2)/ratio with p2 = baseline_rate - mde for ``one_less`` and + mde otherwise (binary), or
+       sd^2 (1 + 1/ratio) (continuous); ``ratio`` is treatment n over control n. A missing or invalid field is ``error``
+       (``spec_invalid``), and ``n_total`` must be n_per_arm x (1 + ratio); ``sd`` 0 compiles (ParamSpec has no exclusive
+       minimum) and is refused here (``spec_invalid``, reason ``sd``).
+    Residual (named): the allocation ratio is the spec's ``ratio``, not compared with ``params.planned_ratios`` (C4 binds no
+    ratio arg), so a spec may size an allocation the owner did not register; binding it needs a ruling."""
     cid = "stat.power_recomputed"
     cite = "Kohavi, Tang & Xu 2020 ch. 17; Chow, Shao & Wang 2008 Sample Size Calculations in Clinical Research sec. 4.2"
 
@@ -177,15 +194,37 @@ def power_recomputed(spec: Any, *, tolerance: float = 0.02) -> dict[str, Any]:
         v = spec.get(key) if isinstance(spec, Mapping) else None
         return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
+    def differs(key: str, want: Any) -> bool:
+        got = spec.get(key)
+        if _number(got) and _number(want):
+            return abs(float(got) - float(want)) > 1e-12
+        return got != want
+
     bad = lambda why: out("error", "spec_invalid", {"error": "spec_invalid", "reason": why})  # noqa: E731
-    kind = spec.get("metric_type") if isinstance(spec, Mapping) else None
-    mde, alpha, power, ratio, n_spec = (num(k) for k in ("mde", "alpha", "power", "ratio", "n_per_arm"))
-    if kind not in ("binary", "continuous") or spec.get("sided") not in _SIDED:
-        return bad("metric_type or sided")
+    named = isinstance(guardrails, (list, tuple)) and all(isinstance(g, str) for g in guardrails)
+    if not named or len(set(guardrails)) != len(guardrails):
+        return out("error", "family_invalid", {"error": "family_invalid"})
+    if not isinstance(spec, Mapping):
+        return bad("spec")
     guards = spec.get("guardrails") or []
     if not isinstance(guards, list) or not all(isinstance(g, str) for g in guards):
         return bad("guardrails")
-    m = 1 + len(set(guards))
+    fields = [k for k, want in (("alpha", alpha), ("power", power), ("sided", sided), ("mde", mde)) if differs(k, want)]
+    if set(guards) != set(guardrails):
+        fields.append("guardrails")
+    if (spec.get("metric_type") == "continuous") != (sd is not None):
+        fields.append("metric_type")
+    elif sd is not None and differs("sd", sd):
+        fields.append("sd")
+    elif sd is None and differs("baseline_rate", baseline_rate):
+        fields.append("baseline_rate")
+    if fields:
+        return out("fail", f"spec_disagrees_with_params: {', '.join(fields)}", {"fields": fields})
+    kind = spec.get("metric_type")
+    mde, alpha, power, ratio, n_spec = (num(k) for k in ("mde", "alpha", "power", "ratio", "n_per_arm"))
+    if kind not in ("binary", "continuous") or spec.get("sided") not in _SIDED:
+        return bad("metric_type or sided")
+    m = 1 + len(guardrails)
     if None in (mde, alpha, power, ratio, n_spec) or mde <= 0 or ratio <= 0 or n_spec <= 0 or not 0 < alpha < power < 1:
         return bad("mde, alpha, power, ratio or n_per_arm")
     if kind == "binary":

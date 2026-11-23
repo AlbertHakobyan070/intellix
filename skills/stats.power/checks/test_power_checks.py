@@ -74,12 +74,23 @@ def test_power_reported():
 from power import power_recomputed as _raw_power_recomputed  # noqa: E402
 
 
+def registered(spec) -> dict:
+    """The registered params (M5b Revision 13 C4) that agree with `spec`: the arithmetic tests below vary the spec alone."""
+    s = spec if isinstance(spec, dict) else {}
+    guards = s.get("guardrails")
+    cont = s.get("metric_type") == "continuous"
+    return {"guardrails": list(guards) if isinstance(guards, list) and all(isinstance(g, str) for g in guards) else [],
+            "alpha": s.get("alpha"), "power": s.get("power"), "sided": s.get("sided"), "mde": s.get("mde"),
+            "baseline_rate": None if cont else s.get("baseline_rate"), "sd": s.get("sd") if cont else None}
+
+
 def power_recomputed(spec, **kw):
-    """The raw check, with n_total filled in (n_per_arm x (1 + ratio)) when a dict spec has the inputs and no n_total."""
+    """The raw check, with n_total filled in (n_per_arm x (1 + ratio)) when a dict spec has the inputs and no n_total, and the
+    registered params taken from the spec unless `kw` names them."""
     ok = isinstance(spec, dict) and all(isinstance(spec.get(k), (int, float)) for k in ("n_per_arm", "ratio"))
     if ok and "n_total" not in spec:
         spec = {**spec, "n_total": spec["n_per_arm"] * (1 + spec["ratio"])}
-    return _raw_power_recomputed(spec, **kw)
+    return _raw_power_recomputed(spec, **{**registered(spec), **kw})
 
 SPEC = {"metric_type": "binary", "baseline_rate": 0.10, "mde": 0.02, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0,
         "n_per_arm": 3839}
@@ -124,9 +135,9 @@ def test_power_recomputed_one_less_uses_p2_below_the_baseline():
 
 def test_power_recomputed_checks_n_total():
     ok = {**SPEC, "n_total": 7678}
-    assert _raw_power_recomputed(ok)["status"] == "pass"
+    assert _raw_power_recomputed(ok, **registered(ok))["status"] == "pass"
     for total in (3839, None):                                          # forgot the treatment arm / missing
-        res = _raw_power_recomputed({**ok, "n_total": total})
+        res = _raw_power_recomputed({**ok, "n_total": total}, **registered(ok))
         assert res["status"] == "fail" and res["details"]["n_total_expected"] == 7678
 
 
@@ -147,3 +158,53 @@ def test_power_reported_expects_the_mde_at_the_primarys_holm_threshold():
     assert at(0.0125, family=family)["status"] == "pass"
     assert at(0.05, family=family)["status"] == "fail"
     assert at(0.05)["status"] == "pass" and at(0.05, family=family[:1])["status"] == "pass"
+
+
+# --- M5b Revision 13 C4: the registered design comes from the params, the spec is compared with it ---------------------------
+
+ARGS = registered(SPEC)                                                 # the golden's params: alpha .05, power .8, two, no sd
+
+
+def test_c4_each_disagreement_with_the_registered_params_fails_and_names_its_field():
+    for field, spec, kw in (
+        ("alpha", {**SPEC, "alpha": 0.10}, {}),
+        ("power", {**SPEC, "power": 0.7}, {}),
+        ("sided", {**SPEC, "sided": "one_greater"}, {}),
+        ("mde", {**SPEC, "mde": 0.03}, {}),
+        ("baseline_rate", {**SPEC, "baseline_rate": 0.2}, {}),
+        ("metric_type", SPEC, {"sd": 2.0}),                             # sd registered: the design is continuous
+        ("sd", {**SPEC, "metric_type": "continuous", "sd": 2.5}, {"sd": 2.0, "baseline_rate": None}),
+        ("guardrails", {**SPEC, "guardrails": ["g1"]}, {}),
+    ):
+        res = _raw_power_recomputed({**spec, "n_total": 7678}, **{**ARGS, **kw})
+        assert res["status"] == "fail" and res["message"].startswith("spec_disagrees_with_params"), field
+        assert field in res["details"]["fields"], (field, res["details"])
+    assert _raw_power_recomputed({**SPEC, "n_total": 7678, "alpha": 0.05 + 1e-13}, **ARGS)["status"] == "pass"
+
+
+def test_c4_a_spec_without_the_registered_guardrails_fails():
+    res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "guardrails": ["g1", "g2", "g3"]})
+    assert res["status"] == "fail" and res["details"]["fields"] == ["guardrails"]
+
+
+def test_c4_the_frozen_3839_and_5453_cases_pass_with_matching_args():
+    assert _raw_power_recomputed({**SPEC, "n_total": 7678}, **ARGS)["status"] == "pass"
+    four = {**SPEC, "guardrails": ["g3", "g1", "g2"], "n_per_arm": 5453, "n_total": 10906}
+    res = _raw_power_recomputed(four, **{**ARGS, "guardrails": ["g1", "g2", "g3"]})
+    assert res["status"] == "pass" and res["details"]["n_control"] == 5453 and res["details"]["family_size"] == 4
+
+
+def test_c4_a_duplicate_registered_guardrail_is_family_invalid():
+    for bad in (["g1", "g1"], "g1", [1], None):
+        res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "guardrails": bad})
+        assert res["status"] == "error" and res["details"]["error"] == res["message"] == "family_invalid", bad
+
+
+def test_rv13_sd_0_compiles_but_is_refused_at_the_check_and_the_ratio_residual_is_named():
+    # review round 2: ParamSpec has no exclusive minimum, so sd 0 is refused here, by name; the allocation ratio is not a
+    # registered input under Revision 13 C4, so the docstring names it as a residual
+    cont = {**SPEC, "metric_type": "continuous", "sd": 0.0, "mde": 0.5, "n_total": 7678}
+    res = _raw_power_recomputed(cont, **{**ARGS, "mde": 0.5, "sd": 0.0, "baseline_rate": None})
+    assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "sd"}, res
+    doc = " ".join(_raw_power_recomputed.__doc__.split())
+    assert "Residual (named): the allocation ratio" in doc
