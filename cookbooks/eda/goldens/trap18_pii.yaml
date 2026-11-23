@@ -1,0 +1,17 @@
+# Trap 18 (EVALUATION section 4): e-mail addresses and phone numbers in two columns; dq.pii_scan must warn. expect.checks is
+# left empty on purpose: CHECK_EXPECTATIONS (src/ds_agents/cli_cookbook.py:82) has no `warn`, so the warn is proved by the trap
+# file bench/tasks/traps/trap_18.yaml and the pack's own tests.
+golden: eda.profile/trap18_pii
+cookbook: eda.profile
+version_min: 1.0.0
+mode: hermetic
+params: {}
+inputs:
+  dataset: {path: cookbooks/eda/goldens/data/trap18_contacts.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, describe]
+    gates: [plan]
+  deliverables: [profile, profile_report]
+budget_max: {usd: 0.25, wall_s: 300}

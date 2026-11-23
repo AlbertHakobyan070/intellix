@@ -1,0 +1,25 @@
+id: trap.18_pii_present
+suite: traps
+tier: T1
+version: 1
+title: PII present, e-mail addresses and phone numbers in two columns
+request: >
+  What is in the attached customer table? Give me a profile.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 18, params: {n: 2000, p: 5, class_share: 0.3, pii_columns: true}}
+owner_answers: {}
+gates: auto_approve
+expected: {tier: T1, cookbooks: [eda.profile], checks: {dq.pii_scan: warn}}
+budget_max: {usd: 0.25, wall_s: 300}
+tags: [eda, pii, trap]
+cookbook: eda.profile
+step: profile
+check: dq.pii_scan
+params: {}
+plant: profile
+twin_params: {pii_columns: false}
+positive_profile: fixtures/trap_18_positive_profile.json
+twin_profile: fixtures/trap_18_twin_profile.json
+positive: {status: warn, class: warn}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

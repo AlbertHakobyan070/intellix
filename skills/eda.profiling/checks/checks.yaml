@@ -1,0 +1,7 @@
+# Check registry of the eda.profiling pack (COOKBOOKS.md section 6.3).
+dq.pii_scan:
+  entry: profiling_checks:pii_scan
+  binds: {columns: "$artifact.profile.columns"}
+  on_fail_default: warn
+  blocking_default: false
+  citation: "Regulation (EU) 2016/679 (GDPR) Art. 4(1); docs/contracts/M4a.md 4.3 (M4a-D10: the profiler's presidio scan)"

@@ -1,0 +1,17 @@
+# Trap 4 (EVALUATION section 4): churn_reason is filled only for churners (20 of 40 rows), so it determines the target and
+# leak.target_in_features fails (a gate).
+golden: eda.profile/trap04_target_leak
+cookbook: eda.profile
+version_min: 1.0.0
+mode: hermetic
+params: {target: churned}
+inputs:
+  dataset: {path: cookbooks/eda/goldens/data/trap04_churn.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, describe]
+    gates: [plan]
+  checks: {leak.target_in_features: fail}
+  deliverables: [profile, profile_report]
+budget_max: {usd: 0.25, wall_s: 300}
