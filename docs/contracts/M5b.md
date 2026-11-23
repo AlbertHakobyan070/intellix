@@ -1306,3 +1306,461 @@ Only this file was written. There was no network, no Docker, no git write and no
   - that a T1 in-step review gate behaves as at T2 (item 11's D8 case tests it);
   - the T1 check rounds' wall time;
   - that no golden outside the grepped folders pins a T1 intake digest.
+
+## Revision 11 (2026-11-23): M5-2k part 2 and M5-12 part 2
+
+M5-2k part 1 is built on `m5/checks` (8cdbce9): the `:checks` session pattern in its three places, the regenerated
+request schema and `images/ds-py/dsa_kernel/checks.py`. M5-12's cards part is built on `m5/cards` (d5f55ca). Their scoping,
+review and fix notes left six questions for M5-2k part 2 (B1 to B6, plus two ownership items) and six for M5-12 part 2.
+This revision rules them. Part A is M5-2k's and Part B is M5-12's. It only appends. Where it differs from §3, §5, §12 or
+§13.2, it wins. Revision 10's M5-11 bindings are unchanged, except for the two items Part B adds for M5-11 (B2 and B3).
+
+### Part A: M5-2k part 2 (`SandboxChecks`, the `kernel_recreated` condition, `cli_cookbook`)
+
+A1. **B1: `KernelChecks.run` gets the outputs and the arguments** (M5a §6.3; M5a.md:4267-4276, :4898; amends M5a.md:345-347).
+- Facts.
+  - The frozen `run(entries, *, ctx, calls)` (checks/runner.py:69-71) has neither outputs nor arguments.
+  - The runner computes `args = {**entry.args, **args}` (runner.py:105), with rulings 11 and 12's `$prereg` overlay over the
+    approved deviations, and then drops it at the kernel call (runner.py:110).
+  - `resolve_binds` needs both (checks/binds.py:110-111). `StepContext` carries no outputs (engine/program.py:130-148).
+  - M5-2's `FakeKernel` works around this. It takes outputs in its constructor and recomputes arguments without the overlay
+    (tests/fixtures/checks/rig.py:54-75).
+- Ruling. The signature is widened additively, with defaults:
+  ```python
+  class KernelChecks(Protocol):
+      async def run(self, entries: Sequence[tuple[CheckSpec, CheckEntry, LoadedPack]], *, ctx: StepContext,
+                    calls: AttemptCalls, outputs: tuple[OutputEntry, ...] = (),
+                    args: Sequence[Mapping[str, Json]] | None = None) -> tuple[CheckResult, ...]: ...
+  ```
+  - `args` holds one mapping per entry, in entry order: the runner's composed arguments.
+  - The runner's one call becomes `self.kernel.run(((spec, entry, pack),), ctx=ctx, calls=calls, outputs=outputs,
+    args=(args,))`.
+  - `SandboxChecks` calls `resolve_binds(spec, entry, ctx=ctx, outputs=outputs, args=args[i])` for each entry, so the
+    floor's input rules stay written once (N5). It never re-resolves `spec.args`.
+  - With `args` None, or a length other than `len(entries)`, every check of the call is `error` `checks_args_missing`, and
+    no call is made. That case is fail-closed and named. The default exists only so the Protocol stays additive.
+  - `BindError` and `RefTooLarge` propagate out of `SandboxChecks`. The runner already maps them to `error` and
+    `checks_payload_too_large`.
+- Files (a hand-over from the closed M5-2 to M5-2k, for these lines only):
+  - `checks/runner.py`: the Protocol and that one call;
+  - `tests/fixtures/checks/rig.py`: `FakeKernel.run` accepts both keywords and records them in `self.received`. Its
+    verdicts are otherwise unchanged, so `tests/checks/test_runner.py` passes as it is.
+- Not taken: `SandboxChecks` recomputing the arguments itself. That would lose the overlay and write rulings 11 and 12 twice.
+
+A2. **B2: a `:checks` session is never reused.**
+- Facts.
+  - The kernel agent runs its setup cell, which binds `DSA_INPUTS` and `DSA_OUT`, only when a session starts
+    (kernel_agent/session.py:262-273; kernel_agent/setup.py:78-79). sandboxd resets `session_out_dir` only on a switch
+    (sandboxd/app.py:969-971, :1150-1151).
+  - The runtime calls the runner once per spec (engine/runtime.py:2361-2366), and the runner passes one entry per round.
+  - So a step with two pack checks, such as tabular_classification's three `leak.*` checks on `split`, sends a second round
+    on the same session id. That round would read round one's payload. A fix round resubmitted with no execute in between
+    does the same.
+  - Part 1 opens `checks.json` with mode `xb`, so today such a round fails loudly. It never reads stale data silently.
+- Ruling. An execute whose session ends in `:checks` always starts a fresh session. The rule is one added condition in each
+  of the two files that keep sessions:
+  - `kernel_agent/session.py:262`: the current session is ended (`"switch"`) when its id differs **or**
+    `req.session.endswith(":checks")`, so `started` is true;
+  - `sandboxd/app.py:969`: `switched = k.session != req.session or req.session.endswith(":checks")`, so `seq` and
+    `session_out_dir` reset. The existing rule that a switch always starts the session (app.py:996) then holds.
+  - The analyst's own session reuse is unchanged.
+- No batching in M5. This settles M5a's ruling 21, which left round batching to M5b.
+  - Each pack check is its own round, as the runner calls it.
+  - Batching would change `run_checks`' loop in `engine/runtime.py`, which M5-11 holds by hand-over, and it would not cover
+    the resubmit case.
+  - Cost: one kernel session start per pack check. The live table measures it. Revision 10's T1 consequence names the
+    5-minute cap.
+  - Upgrade path (backlog, the lead): batch a step's pack checks in `run_checks` and the runner. Each check keeps its own
+    `CheckResult`, the `check_id` guard and `skip_when`.
+- Files: M5-2k's ownership of `session.py` and `app.py` widens from the pattern alone to the pattern plus this one condition
+  each.
+
+A3. **B3: the call rule** (amends §3 step 3's `<function>(**bound, **args)`).
+- Facts.
+  - `leak.temporal_split` gets the arguments `{time_column, embargo}` (cookbooks/ml/tabular_classification.md:77). It binds
+    `embargo: $args.embargo`, and `check_no_temporal_leakage(train_times, test_times, *, embargo)` takes no `time_column`
+    (skills/ml.validation_design/checks/checks.yaml; no_temporal_leakage.py:76).
+  - `leak.split_disjoint` gets `{key}`, binds `key_name: $args.key`, and its function takes `key_name`.
+  - Read literally, the frozen rule raises `TypeError`, so every `leak.*` floor check would be `error`.
+  - `stat.srm` and the two-sample estimators pass their entry `args` (`alpha`, `alternative`, `n_boot`) unbound
+    (skills/stats.test_selection/checks/checks.yaml).
+- Ruling. Each entry is called `fn(**kwargs, **frames)`:
+  - `frames` holds the `$dataset` binds, loaded in the kernel (A4);
+  - `kwargs` is every other bind of `entry.binds`, plus `{n: args[n] for n in entry.args if n not in entry.binds}`.
+  - So an argument the acceptance entry adds, and the entry does not declare, reaches the function only through a `$args`
+    bind. It still serves `skip_when`.
+  - The host composes `kwargs` (part 1's payload already carries them composed). Part 1's `kwargs_collide` stays for a frame
+    name that is also a kwarg.
+- Content rule for M5-7: an entry's `args` names only keyword parameters of its function.
+
+A4. **B4: the parser is chosen by kind and the file's magic, as M4b's profiler reads it** (amends §3 step 1's "the parser is
+chosen by the artifact row's media type", and §13.2's media-type strings).
+- Facts.
+  - `OutputEntry` holds only a name, an alias and a sha256 (events/models.py:176-179). `resolve_binds` gives `{sha256,
+    kind}` (binds.py:13-14). No media type reaches a step without a database read, which M5-D11 avoids.
+  - A collected output's media type is free text that the model writes (`Collect.media_type: str`,
+    tools/sandbox_tools.py:104-108), so it is no more trustworthy than the bytes.
+  - M4b's profiler reads a staged table as "Parquet by its `PAR1` magic, else CSV" (images/ds-py/dsa_kernel/profile.py:5,
+    :46, :69-71).
+- Ruling.
+  - The payload's `datasets` entry is `{"input": <name>, "kind": <kind>}`; `media_type` is dropped from it.
+  - In the kernel:
+    - `table.parquet` reads through pyarrow when the file's first four bytes are `PAR1`; otherwise the check is `error`
+      `dataset_media_type`;
+    - `dataset.tabular` reads through pyarrow when its first four bytes are `PAR1`, else through `pandas.read_csv`;
+    - any other kind is `error` `dataset_media_type` (`resolve_binds` already refuses it, binds.py:123-126);
+    - never pickle or joblib.
+  - So the check and the profiler parse one file the same way.
+  - Named residual: a TSV or XLSX run input of kind `dataset.tabular` (ingest's `DROP_MEDIA_TYPES`, payloads.py:41-43) is
+    read as CSV, as the profiler reads it. A check then reads a frame without its named columns, and a missing column raises,
+    so the check gives `error`, not a pass.
+- Not taken: carrying the row's media type through `resolve_binds`. It needs a database read in a step, and for collected
+  outputs the string is the model's.
+
+A5. **B5: the kernel call, the hooks and `kernel_recreated`** (amends §3 step 2's kernel sentence and the hook sentence).
+- Facts.
+  - `AttemptCalls` exposes no earlier call bodies (runtime.py:361-375), so a round cannot reuse "the attempt's last ready
+    `sandbox.kernel` result".
+  - sandboxd's `create_kernel` is idempotent per project, and a smaller request keeps the larger kernel
+    (sandboxd/app.py:616, :631-632). M4-5's `sandbox.exec` makes a `sandbox.kernel` call on every call
+    (tools/sandbox_tools.py:415-436).
+  - `_ExecHooks` reads `call.args.timeout_s` through `getattr` (sandbox_tools.py:450-451), `call.prepared["kernel"]`,
+    `call.inputs` and `call.ctx`.
+  - `kernel_recreated` is appended when `r.kernel_seq == 0 and self.prior_ok` (sandbox_tools.py:560-561), where `prior_ok`
+    is any ok execute of the attempt (:176-179, :488). After a check round, both of these are true:
+    - the check round's own execute (a fresh `:checks` session);
+    - the analyst's next execute (M4a-D3 ended its session).
+  - `PrevExecute` holds only the run, step and attempt (sandboxd/contract.py:192-195). sandboxd sets it only after a
+    successful execute (app.py:1013), and a new kernel entry starts with none (app.py:263).
+  - `core.journal` names every call (db/migrations/0001_core_tables.sql:108-122), and `core.sandbox_executions` keys each
+    execute by its `call_key` (0040).
+- Ruling, the kernel. Each round makes its own `sandbox.kernel` call through `sandbox_tools.prepare_kernel(call, prep)`, with
+  `prep.call = calls.sandbox` (the same signature as `tools.Prepare.call`).
+  - When `prepare_kernel` raises `ToolAttemptEnd`, or returns a `skip` body, every check of the round is `error`
+    `checks_kernel_unavailable`. The attempt is not ended and there is no profile step-up. The attempt's OOM floor still
+    applies through `_KernelHooks`, as for the analyst's own calls.
+  - A re-drive replays the journaled kernel body and reaches the same mapping.
+- Ruling, the `ToolCall` the hooks read.
+  - `ctx`.
+  - `args` is a private `_ChecksArgs(Frozen)` with `profile: Profile = "small"` and `timeout_s` (1 to 86,400) equal to
+    `min(86400, CHECK_WALL_S × len(entries) + 30)`. `SandboxExecArgs`' 3,600 cap is not used.
+  - `call_seq=0`.
+  - `inputs`: the round's inputs.
+  - `prepared`: the ready kernel body.
+  - `show`: `await runtime.producer_view(ctx, ctx.step.id)`, the attempt's own limits, which every execute sends (M4a
+    Revision 17).
+- Ruling, the hooks and the thunk.
+  - The hooks are `sandbox_tools.exec_hooks(call)`, wrapped so that `on_issue` records `spec.call_key`. That key is the
+    execute's `cell_id` (M4a-D19).
+  - The request's `timeout_s` is the hooks' budget-clamped `t`, as `run_cell` sends it. The journaled request holds the
+    formula's value.
+  - The thunk stages, then executes `ExecuteRequest(session=f"{run}:{step}:{attempt}:checks", cell_id=<that key>,
+    code=CHECKS_BOOTSTRAP, inputs=…, collect=(CollectItem(path="checks.json", max_bytes=COLLECT_ASK_BYTES),), seed=<step
+    seed>, mask_pii=<policy != "local_only">, show=…, run_id, step_id, attempt)`.
+  - It returns `{"data": {"response": <dump>, "kernel_id": <id>}}`. A `SandboxUnavailable` returns `{"data": {"refused":
+    "unavailable", "sent": <error.sent>}}`, and a `SandboxRefused` returns `{"data": {"refused": <code>}}`. These are the
+    bodies `_ExecHooks.on_commit` already settles (sandbox_tools.py:516-523), as `profiler.profile`'s do.
+  - Mapping:
+    - a refused body, or a response with status `timeout`, `oom` or `lost`: `checks_kernel_unavailable` for every check;
+    - status `error` or `interrupted`: `checks_output_invalid`;
+    - status `ok`: §3 step 4. The line's sha256 must also equal `collected[0].sha256`.
+  - No `after_exec` runs.
+  - `check_tools.py` may import `prepare_kernel`, `exec_hooks`, `IMAGE`, `COLLECT_ASK_BYTES` and the module's `_client()`
+    from `sandbox_tools`. It edits none of them.
+- Ruling, `kernel_recreated`, in `tools/sandbox_tools.py`:
+  - `Store` and `PgStore` gain `async last_execute_name(conn, run_id, step_id, attempt) -> str | None`: `SELECT j.name FROM
+    core.sandbox_executions e JOIN core.journal j ON j.call_key = e.call_key WHERE e.run_id = %s AND e.step_id = %s AND
+    e.attempt = %s ORDER BY j.call_seq DESC LIMIT 1`;
+  - `_ExecHooks.on_issue` also sets `self.after_checks = await _store().last_execute_name(...) == "checks.kernel"`;
+  - the condition at :560 becomes `r.kernel_seq == 0 and self.prior_ok and spec.name != "checks.kernel" and not
+    (self.after_checks and r.prev_execute is not None and (r.prev_execute.run_id, r.prev_execute.step_id,
+    r.prev_execute.attempt) == (spec.run_id, spec.step_id, spec.attempt))`.
+- What the condition gives.
+  - A check round never appends `kernel_recreated`.
+  - The analyst's first execute after a round appends none, when the kernel's previous execute was this attempt's.
+  - A kernel lost after a round is a new kernel entry, so its `prev_execute` is None. That case still appends
+    `kernel_recreated`, so a real loss is never silent.
+  - A failed round errs only toward reporting.
+  - `build_text`'s fresh-namespace note is unchanged (`recreated = hooks.prior_ok`), so the model is told, as M5b-D2 says.
+- Files.
+  - M5-2k's `sandbox_tools.py` ownership becomes `Store.last_execute_name`, its `PgStore` body, the `on_issue` line and the
+    `on_commit` condition.
+  - `tests/tools/test_sandbox_tools.py` (M4-5's, closed): `FakeStore` gains `last_name: str | None = None` and
+    `last_execute_name` returning it, and nothing else. The lead acknowledges this one edit outside the row, as in
+    Revision 9 item 4.
+- Not taken.
+  - Adding `session` to `PrevExecute`: it changes M4a's response and event schemas (`sandbox_execute_response`,
+    `event_sandbox_cpu_unattributed`) for the same information.
+  - Matching the reserved input name `dsa_checks_payload` in the row's `inputs`: a plan input could carry that name. The
+    journal's call name is the platform's own.
+
+A6. **B6: `cli_cookbook`'s `expect.checks`** (amends §3's last paragraph and §12's M5-2k row).
+- Facts.
+  - A golden holds params and generated inputs (COOKBOOKS §8.1). Pack checks bind analyst outputs (`split_spec`,
+    `holdout_keys`), which only a kernel run writes. So the hermetic half has no source for the bindings.
+  - The `--live` half runs a real run on a check stack (cli_cookbook.py:24-29). Its checks run only once M5-11 wires
+    `CheckRunner` in `production_deps`.
+  - Both halves report `expect.checks` as `UNPROVABLE`, listed for each check, with exit 0 (cli_cookbook.py:570-571,
+    :600-601, :699-700).
+- Ruling.
+  - M5-2k does not edit `cli_cookbook.py`. Both halves keep `UNPROVABLE`, which is never reported as a pass.
+  - The hermetic proof of pack functions is two things: each pack's own tests under `.[dev,checks]` (§10), and M5-8's
+    `bench.smoke --hermetic`. M5-8 owns its own child-process call and is bound by §3's environment rule: the
+    `.[dev,checks]` Python with `-I`, `PATH`, `SYSTEMROOT` and `TEMP`/`TMP` only, and no variable matching
+    `redact.SECRET_NAME`. Trap fixtures carry their bindings in `trap_NN.yaml`.
+  - The live proof is the live table: S2 and the T1 and T2 rows, which read the runs' `check.*` events.
+- For the lead (backlog, named): `dsa cookbook test --live` comparing `expect.checks` with the run's `check.*` events, owned
+  by the next package that holds `cli_cookbook.py`, after M5-11. The constant's text `unprovable_until:M5-2` is stale and
+  changes with it.
+
+A7. **The kernel tests' path.** `images/test/test_dsa_checks.py` would never be collected: `pyproject.toml` sets `testpaths`
+to `tests` and `prototypes`, and the dsa/test image runs pytest with no path. The file is dropped from §12. The kernel- and
+posix-marked cases live in `tests/kernel_agent/test_dsa_checks.py`. The lead runs them in dsa/test, and S2 runs them in
+`dsa/ds-py:m5-check`.
+
+A8. **Verification gaps, named.**
+- pyarrow is in neither the Windows venv nor `.[dev,checks,kernel]`, so the parquet branch is proven only in the ds-py
+  image. S2's pass condition gains: a round with a parquet `$dataset` and a round with a CSV `$dataset` both parse there.
+- `math.verify`'s per-claim `signal.alarm(0)` (skills/math.verify/checks/verify.py:772-778) cancels the wall timer. After that,
+  only the round's `timeout_s` bounds the check, and a timeout reads as `checks_kernel_unavailable` for every check of the
+  round. This is M5-7's content to fix, or the lead accepts it.
+
+A9. **M5-2k's row, amended** (replaces §12's Owns cell for M5-2k; adds to its Acceptance cell).
+- **Owns.**
+  - `tools/check_tools.py` and `images/ds-py/dsa_kernel/checks.py` (A3's composed kwargs and A4's `kind`);
+  - `sandboxd/contract.py` (the pattern only, done);
+  - `sandboxd/app.py` and `kernel_agent/session.py` (the pattern, done, and A2's condition);
+  - `contracts/schemas/sandbox_execute_request.v1.json`;
+  - `tools/sandbox_tools.py` (A5's lines only);
+  - `tests/tools/test_check_tools.py` and `tests/kernel_agent/test_dsa_checks.py`.
+  - By hand-over: `checks/runner.py` and `tests/fixtures/checks/rig.py` (A1's lines), and `tests/tools/test_sandbox_tools.py`
+    (A5's `FakeStore` method).
+  - Dropped: `cli_cookbook.py` (A6) and `images/test/test_dsa_checks.py` (A7).
+- **Acceptance gains.**
+  - (A1) A runner over a recording kernel passes `outputs` equal to its own, and `args` with an approved `alpha` deviation
+    overlaid. `args=None` gives `checks_args_missing` for every entry and journals no call.
+  - (A2) Two rounds on one step each start a session: `kernel_seq` is 0 and the second reads its own payload. The real
+    `kernel_agent` session and sandboxd's switch both start again for a repeated `…:checks` id. A repeated analyst session
+    id still reuses its session.
+  - (A3) `leak.temporal_split` with arguments `{time_column, embargo}` is called with `train_times`, `test_times` and
+    `embargo` only. `stat.srm` gets `alpha` from its entry.
+  - (A4) The payload's `datasets` entries are `{input, kind}`. A `table.parquet` file without `PAR1` gives
+    `dataset_media_type`. A `dataset.tabular` CSV parses through `read_csv`, and a `PAR1` one is the parquet branch
+    (`importorskip("pyarrow")`).
+  - (A5)
+    - A `ToolAttemptEnd` from `prepare_kernel`, and a `skip` body, each give `checks_kernel_unavailable` and the attempt
+      goes on.
+    - The round's execute appends no `kernel_recreated`.
+    - The analyst's next execute after a round (`kernel_seq` 0, `prev_execute` of this attempt, latest row
+      `checks.kernel`) appends none and its text holds the fresh-namespace note. The same execute with `prev_execute`
+      None appends `kernel_recreated`.
+    - M4-5's existing `kernel_recreated` case passes with `last_name` None.
+    - `ExecuteRequest.timeout_s` is the hooks' `t`.
+
+### Part B: M5-12 part 2 (the gate cards) and M5-12's open items
+
+B1. **`tests/gateway/test_handlers.py`.** M5b-D4 ends M4b-D16's deferral of `/plan`. The lead acknowledges the three
+assertions this changes, which d5f55ca already made: the `GUIDE` constant gains the `/plan` line after `/task`
+(test_handlers.py:46-58), the command list gains `plan` after `task` (:258-259), and `plan` leaves the not-built tuple
+(:264). §12's "M4b's gateway suites unchanged" excepts those lines, as Revision 9 item 4 did for M4-7p's file.
+
+B2. **The T2 result card's header revision.**
+- Facts. `result_t1_card` printed `run_header(run.id, T1_REVISION)` (`rev 2`), true only at T1. d5f55ca prints no revision
+  at T2. The publisher (M5-11's file) builds the card (artifacts/publisher.py:423, :654).
+- Ruling. `result_t1_card` gains the keyword-only `revision: int | None = None`.
+  - At T2 the header is `rev <revision>` when it is given, and has no revision part when it is None.
+  - At T1 it stays `T1_REVISION` whatever is passed.
+  - M5-11 passes the revision of the run's current plan at T2, from `publisher.py`. This binds M5-11 in addition to
+    Revision 10.
+- Not taken: `revision: int = T1_REVISION`. A T2 caller that forgot the keyword would print a wrong `rev 2`.
+
+B3. **The banner list, recorded** (amends §5's `result_t1_card at T2` bullet; M5a.md:6479-6480, and Revision 10 item 2).
+- At T2 the card renders these fifteen codes by their fixed texts in `cards.T2_BANNERS`:
+  - `unreviewed_plan`, `not_reviewed`, `same_family`, `check_overridden`, `ungrounded_report`, `pdf_unavailable`;
+  - `timeout_default:<choice>`, `method_replanned:<choice>`, `deviations:<n>`, `injection_suspect:<n>`;
+  - the five that M5a adds: `figure_unavailable`, `verify_invalid`, `report_unclean`, `figure_invalid:<step>.<name>` and
+    `secret_suspect:<step>.<name>`.
+- Any other code (M4b's T1 codes such as `publish_failing`, `checks_not_run:<ids>` or `kernel_recreated`), and a parametric
+  code without its argument, renders as the code itself: shown, never dropped.
+- M5-11 emits exactly these names for the codes it computes: `check_overridden`, `method_replanned:<choice>`,
+  `deviations:<n>`, `injection_suspect:<n>` and Revision 10 item 2's renderer codes.
+
+B4. **The name `same_family`** (corrects §5). The critic's degradation is `service.degraded {service: critic, reason:
+same_family}` (M5a.md:1151-1152; agents/critic.py:592, :745), and `publisher.degradations` passes reasons through unchanged
+(publisher.py:255-257). §5's `critic_same_family` is read as `same_family`. d5f55ca's fix keys the text by `same_family`.
+
+B5. **The `t2_none` run's status is `cancelled`** (M5b-D4 stands). The goldens and `test_t2_none_card_layout` use
+`cancelled` and its glyph since the fix. M5-11 ends the run `cancelled` with reason `t2_none`.
+
+B6. **The gate cards** (§5's card bullets, made exact; `gateway/gate_cards.py`). The builders stay pure and read no
+`data_policy`. Every change below is a text or button change; no payload field, payload hash or callback grammar changes.
+1. **Plan card** (`PlanBody`).
+   - **The pre-registration block.** When `body.preregistration` is not None (validated as `plan.ir.Preregistration`; a
+     payload that does not validate raises `ValueError`), the block comes after the budget line and before `Side effects:`:
+     ```
+     Pre-registration:
+      • <hypothesis id>: <sided>, α <alpha>          (one line per hypothesis, in order; alpha: its own, else the block's)
+      • α <alpha> · multiplicity <multiplicity> · stop rule <stop_rule>
+      • Primary metric and hypothesis texts: on the PC (not sent to Telegram)
+     Locks when you approve.                         (no value holds a "$steps." string)
+     Locks after <step id>, <step id>.               (else)
+     ```
+   - Each `<value>` is printed when `engine.state.shown_under_local_only(<path>, value, locked_ids=<the block's hypothesis
+     ids>)` is true, else `withheld`. The paths are `hypotheses.<id>.sided`, `hypotheses.<id>.alpha`, `alpha`,
+     `multiplicity` and `stop_rule`.
+   - The steps after `Locks after` are the producers that the block's `$steps.` strings name. Each is the longest id of
+     `body.steps` for which the string starts with `$steps.<id>.`. They are unique and sorted.
+   - Why the block is policy-blind. `PlanBody.preregistration` is the full block (engine/gates.py:533-541). Hypothesis claims
+     are model-written text, and `primary_metric` is a path that M5-10's `shown_under_local_only` refuses. Under
+     `local_only`, Revision 6's ruling (7) withholds the same values from the deviation card. The card cannot know the
+     policy (§5), so it prints only what that function shows under every policy.
+   - The `confirmatory` item of §5 is not printed. No body field carries it: `Step.confirmatory` is not in `PlanBody`.
+     See B7.
+   - **The critic lines.** With `critic_status` None (T1), M3b's `Critic notes:` block is unchanged. Otherwise it is
+     replaced:
+     - by `Plan review: <critic_status>`;
+     - or, for `unreviewed`, by `⚠️ <UNREVIEWED_PLAN>`. That is a constant in `gate_cards.py` with the text of
+       `T2_BANNERS["unreviewed_plan"]`, and `cards.py` refers to it, because `cards.py` imports `gate_cards`
+       (cards.py:30).
+     - Either line is followed by at most three ` • <finding>` lines, taken from `critic_notes` in order.
+   - With `critic_status == "unreviewed"`, no `Default at …: approve` line is printed. Such a gate is never auto-approved
+     (M5a §10.2's `_reviewed`). Any other default line prints as today.
+   - The buttons are unchanged.
+2. **Method-choice card** (`ChoiceBody`).
+   - Lines: `Options:`, then for each option ` • <label>`, then, when `why_not` is not empty, the line `   <why_not>`.
+   - The default line, when `default_action == "choose_default"`, `default_option` is set and there is a deadline: `If you
+     do not answer by <YYYY-MM-DD HH:MM UTC>, <default option's label> is used and flagged.`
+     Otherwise `_default_line` is as today.
+   - Buttons:
+     - the option rows as today (two per row; none when they need more than seven rows, with `CHOICE_REPLY` kept);
+     - then one last row: `✅ Use default (<label>)`, cut to 40 characters, which is `gate:choose:<26>-<sha8>-<index of
+       default_option>` and present only when `default_option` is set, and `⏹ Stop`, which is `reject`.
+     - So `Use default` sends `choose` with the default's id, recorded `decided_by` owner (§5).
+3. **Deviation card** (`DeviationBody`).
+   - Lines: `Field: <field>` when `field != "*"`; then the locked and proposed lines (or their withheld lines, W0c-g's
+     branch); then `Reason: <reason>`.
+   - For `field == "*"`, a side whose value is None with its flag false is left out. `Reason:` is left out when it equals
+     `payload.prompt[:500]`, which is the scheduler's copy of the diff prompt (engine/gates.py:446). So a scheduler
+     deviation prints its diff lines once, as the prompt.
+   - Buttons: `✅ Acknowledge deviation` (approve) and `↩️ Keep the plan` (reject).
+4. **Check-gate card** (`ReviewBody` whose `findings` is not empty).
+   - Lines: M3b's `Outputs:` block, then `Findings:` with one ` • <finding>` per finding, as stored. Under `local_only` the
+     findings arrive withheld (§5).
+   - Buttons: `▶️ Continue anyway` (approve) and `⏹ Stop this step` (reject).
+   - A `review` gate with no findings, which is M3b's review gate, is unchanged.
+5. **Report card** (`ReportBody`).
+   - The `report_prompt` line is the gate's `prompt` (engine/gates.py:448), which the card already prints.
+   - `body.preview` is printed only when it differs from `payload.prompt`. The scheduler sets `preview` to the prompt, so it
+     would otherwise print twice.
+   - Nothing else changes until B7. The card prints `cut_numbers` as stored. M5-12 fills no body, so M5a ruling 19's "never
+     fill `cut_numbers` under `local_only`" binds the payload's builder, not the card.
+6. **Goldens.**
+   - `contracts/golden/gate_card.v1.json` is regenerated. Only its `deviation` (`*`) and `method_choice` cases change, each
+     reviewed in the diff; the `plan` and `review` cases carry no pre-registration, no critic status and no findings.
+   - `contracts/golden/cards_m5.v1.json` gains the gate-card cases listed in B9.
+
+B7. **The body fields no card can print yet: an engine item for the lead.**
+- Facts.
+  - `ReportBody` has only `preview`, `cut_numbers` and `conflicts` (engine/gates.py:169-173).
+  - M5a's rulings 11, 22 and 44 ask the report card to print each `warned` entry as "flagged, non-blocking"
+    (M5a.md:7378-7379), the no-batch producer (M5a.md:7111-7113), and each producer whose report prose no critic reviewed
+    (M5a.md:7951-7954).
+  - The data is in the grounding fact. `scheduler_payload` builds the body from the `OpenGate` action alone
+    (engine/gates.py:448), and `report_prompt` prints none of the lists (engine/state.py:338-343).
+  - `PlanBody` carries neither the confirmatory steps nor a withheld form of the pre-registration (B6 item 1).
+- Ruling. These are not M5-12's: they are engine fields in `engine/gates.py` (M5-6's file, closed) and its callers (M5-10's
+  `schedule.py`). The lead assigns one engine package, provisionally **M5-6r**, for all of them:
+  - `ReportBody.warned`, `.not_reviewed` and `.prose_unreviewed`, each `tuple[str, ...] = ()`, filled from the fact;
+  - `PlanBody.confirmatory: tuple[StepIdStr, ...] = ()`;
+  - a `PlanBody` pre-registration withheld under `plan.data_policy == "local_only"` (plan/ir.py:477), by
+    `shown_under_local_only`.
+  - Every added field moves the hash of every stored `plan` and `report` payload, because `payload_sha256` hashes
+    `model_dump(mode="json")` with defaults (M5a W0c-g, Revision 7). M5-6r therefore deploys under W0c-g's drain rule
+    (Revision 8).
+- Until M5-6r lands, the report and plan cards print what their bodies hold, as B6 says. The `warned` checks are still in
+  the published report's `## Checks overridden, warned or skipped` block (§6.2) and on the result card, so nothing is
+  silent. M5-12's report-card lines for the new fields are part of M5-6r, which then holds `gate_cards.py` for those lines.
+
+B8. **Merge order** (the review's finding 5). d5f55ca records `Ingest.tier="T2"` for a `/plan x` caption, but
+`engine/ingest.py` (M5-11's) still starts an auto-classified run. M5-12 is merged and deployed only in the integration wave
+that also carries M5-11's `ingest.py` lines (`tier_forced=cmd.tier`, `tier=cmd.tier or "T0"`). The `/plan` command itself
+fails openly with `tier_unavailable:T2` until M5-11.
+
+B9. **M5-12's row, amended** (adds to §12's M5-12 row).
+- **Owns, for part 2:**
+  - `gateway/gate_cards.py` (B6);
+  - `gateway/cards.py` (B2's keyword and B6's `UNREVIEWED_PLAN` reference);
+  - `contracts/golden/gate_card.v1.json` (regenerated);
+  - `tests/gateway/test_gate_cards.py` (only the expectations whose text or buttons B6 changes, each listed in the commit,
+    none deleted);
+  - `contracts/golden/cards_m5.v1.json` and `tests/gateway/test_cards_m5.py`.
+  - Not `engine/gates.py` (B7).
+- **Acceptance gains.**
+  - (B2) A T2 card with `revision=5` reads `rev 5`, with None it has no `rev`, and a T1 card with `revision=5` reads `rev 2`.
+  - (B6.1)
+    - A plan with a pre-registration and no `$steps` value prints `Locks when you approve.`. One whose `cv_scheme` is
+      `$steps.ml.tabular_classification.split.split_spec.scheme`, with that step and a shorter id
+      `ml.tabular_classification` both in `steps`, prints `Locks after ml.tabular_classification.split.`.
+    - A `local_only`-shaped block whose claim and `primary_metric` hold `ZQX-SENTINEL-41` prints no sentinel. An α of
+      0.0731986 prints `withheld`.
+    - `critic_status` `pass` with four notes prints `Plan review: pass` and three of them. `unreviewed` prints the banner
+      text and no `Default at` line.
+    - `critic_status` None keeps `Critic notes:`.
+  - (B6.2) The method-choice card's buttons map to `choose` for each option, `choose` with the default's index for `Use
+    default`, and `reject` for `Stop`. Its deadline line names the default's label. `why_not` prints under its option.
+  - (B6.3) Revisions 6 and 7's three withheld cases (in `cards_m5`). An in-step `alpha` deviation prints `Field: alpha`, both
+    values and the reason. A scheduler `*` deviation prints its diff once and no `Locked: null`. The buttons are
+    `Acknowledge deviation` and `Keep the plan`.
+  - (B6.4) A review gate with findings prints them, with `Continue anyway` and `Stop this step`. One without findings keeps
+    M3b's buttons.
+  - (B6.5) A report gate whose preview equals its prompt prints the line once.
+  - `tests/engine/test_gates_withheld.py` passes unchanged.
+
+### Verified in this revision
+
+Only this file was written. There was no network, no Docker, no git write and no test run (a docs-only lane).
+- **Read on `m5/checks` (8cdbce9):**
+  - images/ds-py/dsa_kernel/checks.py (whole);
+  - the diffs of sandboxd/contract.py, sandboxd/app.py and kernel_agent/session.py against c88b3bb;
+  - checks/runner.py (whole) and checks/binds.py (whole);
+  - engine/program.py:100-154;
+  - engine/runtime.py:355-420, :611-623, :760-801, :2350-2380 and :2623-2700;
+  - tools/sandbox_tools.py:100-200 and :270-751;
+  - tools/registry.py:55-100;
+  - sandboxd/app.py:255-268, :605-640 and :960-1016; sandboxd/contract.py:121-127 and :186-230;
+  - events/models.py:176-180 and :395-404;
+  - plan/skills.py:77-120 and :305-312;
+  - checks/registry.py:287-298;
+  - artifacts/media.py:55-75; payloads.py:36-46;
+  - images/ds-py/dsa_kernel/profile.py:1-12 and :60-72;
+  - db/migrations/0001_core_tables.sql:108-122 and 0040_sandbox_executions.sql:25;
+  - cli_cookbook.py:15-40, :560-605 and :660-705;
+  - tests/fixtures/checks/rig.py:40-90 and tests/tools/test_sandbox_tools.py:159-186;
+  - every `skills/*/checks/checks.yaml` entry's binds and args, and the check modules' imports (no sibling imports);
+  - docs/COOKBOOKS.md:70-84 and :340-372.
+- **Read on `m5/cards` (d5f55ca):**
+  - gateway/gate_cards.py (whole);
+  - the cards.py diff;
+  - engine/gates.py:95-200, :425-455 and :525-545;
+  - engine/state.py:259-345;
+  - plan/ir.py:330-382 and :452-480;
+  - the publisher's `result_t1_card` call sites;
+  - the `gate_card.v1.json` cases' bodies;
+  - tests/engine/test_gates_withheld.py's assertions;
+  - the test names of tests/gateway/test_gate_cards.py;
+  - a grep of src/ for each T2 banner code.
+- **Read in wt_m511:** M5a.md:336-352, :990-1012, :1040-1056, :1808-1820, :4195-4280, :4890-4910, :7100-7116, :7365-7385,
+  :7555-7572 and :7945-7958; M5b.md:1-230 and :540-1308. Also the M5-2k and M5-12 lanes' scope, review and fix notes in
+  tmp/wave5_result.json.
+- **Also read:** a hook's `on_commit` gets the journaled body as `json.loads(body)` (engine/substrate_reconciler.py:675,
+  read only; engine/substrate_fake.py:257), so A5's thunk returns plain JSON.
+- **Not verified:**
+  - that ipykernel runs cells on the main thread, which `wall_limit` needs (part 1's kernel-marked T20 proves it in dsa/test);
+  - the check rounds' wall time;
+  - pyarrow's parquet branch outside the ds-py image.
+
+### Revision 11 erratum (lead, after M5-2k part 2's review)
+
+A1 said `tests/checks/test_runner.py` passes as it is after `KernelChecks.run` widens; it does not: its signature test pins
+the parameter list. The lead edits that one assertion to `["self", "entries", "ctx", "calls", "outputs", "args"]` with the
+M5-2k part 2 commit; the M5-2 suite is otherwise unchanged.
