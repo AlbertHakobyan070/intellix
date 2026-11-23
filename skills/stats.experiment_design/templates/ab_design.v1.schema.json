@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:ab_design.v1",
+  "title": "ab_design.v1 - the design_spec.json of a stats.ab_test design step",
+  "type": "object",
+  "required": ["metric_type", "mde", "alpha", "power", "sided", "ratio", "n_per_arm", "n_total", "duration_days", "stop_rule"],
+  "properties": {
+    "metric_type": {"enum": ["binary", "continuous"]},
+    "baseline_rate": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "binary metrics: the control rate p1"},
+    "sd": {"type": "number", "exclusiveMinimum": 0, "description": "continuous metrics: the per-unit standard deviation (the sd param; stat.power_recomputed compares them)"},
+    "mde": {"type": "number", "exclusiveMinimum": 0, "description": "the absolute minimum detectable effect on the metric scale"},
+    "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+    "power": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
+    "sided": {"enum": ["two", "one_greater", "one_less"]},
+    "ratio": {"type": "number", "exclusiveMinimum": 0, "description": "treatment n over control n"},
+    "n_per_arm": {"type": "number", "exclusiveMinimum": 0, "description": "the control arm's n; stat.power_recomputed recomputes it"},
+    "n_total": {"type": "number", "exclusiveMinimum": 0},
+    "duration_days": {"type": "integer", "minimum": 1, "description": "whole weekly cycles"},
+    "stop_rule": {"enum": ["fixed_horizon"]},
+    "guardrails": {"type": "array", "items": {"type": "string"}, "description": "the guardrail metrics; the primary is sized at its Holm threshold alpha / (1 + the number of distinct guardrails), as stat.power_recomputed recomputes"}
+  },
+  "allOf": [
+    {"if": {"properties": {"metric_type": {"const": "binary"}}}, "then": {"required": ["baseline_rate"]}},
+    {"if": {"properties": {"metric_type": {"const": "continuous"}}}, "then": {"required": ["sd"]}}
+  ],
+  "additionalProperties": true
+}

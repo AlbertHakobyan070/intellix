@@ -242,3 +242,34 @@ def test_mann_whitney_cliffs_shift():
 def test_mann_whitney_small_and_errors():
     assert mann_whitney_cliffs([1, 2, 3], [2, 3, 4], n_boot=50)["status"] == "warn"
     assert mann_whitney_cliffs([], [1, 2])["status"] == "error"
+
+
+# --- M5-7: SRM allocation by arm name, the two-proportions citation, Cliff's delta separation ---
+
+def test_srm_mapping_with_unequal_list_ratios_is_an_error_never_a_fail():
+    r = srm_check({"treatment": 3000, "control": 7000}, [0.3, 0.7])
+    assert r["status"] == "error" and r["message"] == "ratios_need_arm_names"
+    assert srm_check({"a": 5000, "b": 5000}, None)["status"] == "pass"
+    assert srm_check({"a": 5000, "b": 5000}, [0.5, 0.5])["status"] == "pass"
+    assert srm_check([5000, 5000], [0.3, 0.7])["status"] == "fail"          # a positional list keeps its meaning
+
+
+def test_two_proportions_cites_the_registry_entry():
+    import yaml
+
+    reg = yaml.safe_load((Path(__file__).resolve().parent / "checks.yaml").read_text(encoding="utf-8"))
+    r = two_proportions(30, 100, 45, 100)
+    assert r["citation"] == reg["stat.two_sample_two_proportions"]["citation"] and "Agresti" not in r["citation"]
+
+
+def test_cliffs_delta_of_plus_or_minus_one_has_no_interval():
+    x, y = np.arange(11.0, 21.0), np.arange(1.0, 11.0)
+    for a, b, d in ((x, y, 1.0), (y, x, -1.0)):
+        r = mann_whitney_cliffs(a, b, n_boot=50)
+        assert r["status"] == "pass" and r["details"]["cliffs_delta"] == d
+        assert r["details"]["ci_cliffs_delta"] is None
+        assert any("separation" in w for w in r["details"]["warnings"])
+    small = mann_whitney_cliffs(np.arange(6.0, 11.0), np.arange(1.0, 6.0), n_boot=50)
+    assert small["status"] == "warn" and small["details"]["ci_cliffs_delta"] is None
+    text = " ".join(small["details"]["warnings"])
+    assert "fewer than 8" in text and "separation" in text

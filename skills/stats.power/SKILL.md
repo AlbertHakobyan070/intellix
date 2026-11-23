@@ -1,6 +1,6 @@
 ---
 name: stats.power
-version: 1.0.0
+version: 1.1.0
 description: State a finished analysis's power as the minimum detectable effect at the achieved n and alpha, never as observed or post-hoc power; size a planned test from the MDE the owner cares about.
 provides:
   tables: [tables/mde_method.csv]
@@ -14,7 +14,7 @@ desk: analyst.statistics
 # stats.power
 
 Built with the first cookbook that needs it (`stats.hypothesis_test`), which needs only the first procedure. The sample-size
-procedure is `stats.ab_test`'s `design` step, which names this pack, and its formulas are written there.
+procedure is `stats.ab_test`'s `design` step; its formulas are in `stats.experiment_design`, and `stat.power_recomputed` recomputes the spec's n from them.
 
 ## 1. The MDE at the achieved n (a finished analysis)
 
@@ -43,7 +43,8 @@ not excluded."
 
 - **Observed, achieved or post-hoc power.** It is a monotone function of the p-value, so a non-significant result always has
   low "observed power" and the number adds no information (Hoenig & Heisey 2001; Goodman & Berlin 1994). `stat.power_reported`
-  also requires `mde.alpha` to equal the plan's alpha, and fails a result carrying `observed_power`, `post_hoc_power`, `posthoc_power` or `achieved_power`.
+  also requires `mde.alpha` to equal the plan's alpha (divided by m, the length of `result.family`, when the result carries a
+  family under Holm: the primary's threshold), and fails a result carrying `observed_power`, `post_hoc_power`, `posthoc_power` or `achieved_power`.
 - **"Adequately powered" without the effect it was powered for.** Power belongs to an effect size; state both.
 - **An MDE computed from the estimate.** Use the pre-registered or the owner's smallest effect of interest where one exists,
   else the MDE at 0.8; never the observed effect.

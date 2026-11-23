@@ -70,7 +70,9 @@ CHECK_ERROR_CODES: frozenset[str] = frozenset({
     "checks_kernel_unavailable", "checks_payload_too_large", "checks_output_invalid", "no_time_column", "unparseable_time",
     "embargo_unit_mismatch", "ratios_need_arm_names",
     "target_missing", "target_empty", "target_constant", "columns_not_unique",    # fe.leakage (M5-7, M5b Revision 12)
-    "columns_invalid"})                                                            # dq.pii_scan (M5-7)
+    "columns_invalid",                                                             # dq.pii_scan (M5-7)
+    "key_missing", "arms_missing", "family_missing", "family_invalid", "method_unsupported", "spec_invalid",  # M5b Rev 13 C10
+    "rule_unknown", "column_missing", "metric_not_numeric"})
 
 PREREG_PLAN_ONLY = ("exploratory_allowed", "outcome_blind_profile")   # plan-level facts no cell echoes
 

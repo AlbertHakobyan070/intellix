@@ -41,10 +41,6 @@ KNOWN_GAPS: dict[str, dict[str, str]] = {
         "exec_cpu": "split, features, evaluate, explain author no sandbox_cpu_s (the step ends budget)",
         "profiler_cpu": "its profiler.profile step authors no sandbox_cpu_s",
     },
-    "stats/ab_test": {
-        "exec_cpu": "design, srm, analyze author no sandbox_cpu_s",
-        "profile_first": "the design executor does not depend on the profile step",
-    },
     "ts/forecast_univariate": {
         "exec_cpu": "diagnostics, forecast author no sandbox_cpu_s",
         "profile_first": "a T1 cookbook that requires dataset.tabular has no profiler.profile step",

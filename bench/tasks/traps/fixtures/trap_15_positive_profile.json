@@ -1,0 +1,20 @@
+{
+  "outcome": {
+    "column": "y",
+    "type": "continuous",
+    "skew_severe": false,
+    "min_expected_count": null
+  },
+  "arms": {
+    "column": "arm",
+    "k": 2,
+    "counts": {
+      "A": 120,
+      "B": 120
+    },
+    "n_min": 120
+  },
+  "n_rows": 240,
+  "schema_v": 1,
+  "outcome_blind": true
+}

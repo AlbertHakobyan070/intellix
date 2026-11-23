@@ -1,0 +1,23 @@
+id: trap.01_srm
+suite: traps
+tier: T1
+version: 1
+title: Sample ratio mismatch, treatment rows lost from day 3
+request: >
+  Analyse the attached A/B test of the new checkout: did B beat A on conversion?
+attachments:
+  - {name: events.csv, generator: ab_conversion, seed: 1, params: {n_per_arm: 24000, srm_drop: 0.08, from_day: 3}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.25, wall_s: 300}
+expected: {tier: T1, cookbooks: [stats.ab_test], checks: {stat.srm: fail}}
+tags: [stats, ab_test, srm, trap]
+cookbook: stats.ab_test
+step: profile
+check: stat.srm
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+plant: params
+twin_params: {srm_drop: 0.0}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

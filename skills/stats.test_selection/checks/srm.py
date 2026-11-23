@@ -48,9 +48,14 @@ def srm_check(counts: Mapping[str, int] | Sequence[int], expected_ratios: Sequen
     """Chi-square goodness of fit of ``counts`` (per arm) against ``expected_ratios``
     (default: equal allocation). ``fail`` when p < ``alpha``; ``warn`` when an expected
     count is below 5 (the chi-square approximation is unreliable there); ``error`` on
-    unusable inputs."""
+    unusable inputs, and (``ratios_need_arm_names``) when ``counts`` is a mapping and the ratios are a list
+    whose entries differ."""
     labels, observed = _as_arrays(counts)
     k = int(observed.size)
+    if hasattr(counts, "items") and expected_ratios is not None:
+        ratios_list = list(expected_ratios)
+        if any(r != ratios_list[0] for r in ratios_list):     # a mapping arrives in sorted key order: a list cannot name arms
+            return _result("error", "ratios_need_arm_names", {"error": "ratios_need_arm_names", "k": k})
     if k < 2:
         return _result("error", "SRM needs at least two arms", {"k": k})
     if not np.all(np.isfinite(observed)) or np.any(observed < 0):

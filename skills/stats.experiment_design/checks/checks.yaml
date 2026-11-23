@@ -1,0 +1,7 @@
+# Check registry of the stats.experiment_design pack (COOKBOOKS.md section 6.3).
+stat.stop_rule_respected:
+  entry: stop_rule:stop_rule_respected
+  binds: {rows: "$dataset.events", rule: "$args.rule", time_column: "$args.time_column", planned_days: "$args.planned_days"}   # rule: $params.stop_rule; time_column, planned_days: params
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Johari, Koomen, Pekelis & Walsh 2022, Operations Research 70:1806; Kohavi, Tang & Xu 2020 ch. 17"

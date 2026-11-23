@@ -67,3 +67,144 @@ def test_power_reported():
     assert power_reported({}, 0.05)["status"] == "fail"
     assert power_reported({**ok, "observed_power": 0.6}, 0.05)["status"] == "fail"  # the Hoenig & Heisey fallacy
     assert power_reported({"method_used": "none"}, 0.05)["status"] == "pass"
+
+
+# --- stat.power_recomputed (M5-7): the design spec's n per arm, recomputed from its own inputs ------------------------------
+
+from power import power_recomputed as _raw_power_recomputed  # noqa: E402
+
+
+def registered(spec) -> dict:
+    """The registered params (M5b Revision 13 C4) that agree with `spec`: the arithmetic tests below vary the spec alone."""
+    s = spec if isinstance(spec, dict) else {}
+    guards = s.get("guardrails")
+    cont = s.get("metric_type") == "continuous"
+    return {"guardrails": list(guards) if isinstance(guards, list) and all(isinstance(g, str) for g in guards) else [],
+            "alpha": s.get("alpha"), "power": s.get("power"), "sided": s.get("sided"), "mde": s.get("mde"),
+            "baseline_rate": None if cont else s.get("baseline_rate"), "sd": s.get("sd") if cont else None}
+
+
+def power_recomputed(spec, **kw):
+    """The raw check, with n_total filled in (n_per_arm x (1 + ratio)) when a dict spec has the inputs and no n_total, and the
+    registered params taken from the spec unless `kw` names them."""
+    ok = isinstance(spec, dict) and all(isinstance(spec.get(k), (int, float)) for k in ("n_per_arm", "ratio"))
+    if ok and "n_total" not in spec:
+        spec = {**spec, "n_total": spec["n_per_arm"] * (1 + spec["ratio"])}
+    return _raw_power_recomputed(spec, **{**registered(spec), **kw})
+
+SPEC = {"metric_type": "binary", "baseline_rate": 0.10, "mde": 0.02, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0,
+        "n_per_arm": 3839}
+
+
+def test_power_recomputed_matches_the_closed_form_and_rejects_a_3_percent_error():
+    res = power_recomputed(SPEC)
+    assert res["status"] == "pass" and res["check_id"] == "stat.power_recomputed" and res["details"]["n_control"] == 3839
+    bad = power_recomputed({**SPEC, "n_per_arm": math.floor(3839 * 1.03)})
+    assert bad["status"] == "fail" and bad["details"]["n_per_arm"] == 3954
+    assert power_recomputed({**SPEC, "n_per_arm": 3839 * 1.015})["status"] == "pass"
+
+
+def test_power_recomputed_one_sided_ratio_and_continuous():
+    one = power_recomputed({**SPEC, "sided": "one_greater", "n_per_arm": 3024})
+    assert one["status"] == "pass" and one["details"]["n_control"] == 3024            # z_{0.95} = 1.6449
+    cont = {"metric_type": "continuous", "sd": 2.0, "mde": 0.5, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0}
+    n = math.ceil((stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2 * 2 * 4.0 / 0.25)
+    assert power_recomputed({**cont, "n_per_arm": n})["status"] == "pass" and n == 252
+    assert power_recomputed({**cont, "n_per_arm": 200})["status"] == "fail"
+    half = power_recomputed({**SPEC, "ratio": 0.5, "n_per_arm": 5000})
+    z2 = (stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2
+    assert half["details"]["n_control"] == math.ceil(z2 * (0.09 + 0.1056 / 0.5) / 0.0004)
+
+
+def test_power_recomputed_invalid_specs_are_errors():
+    for bad in (None, {}, {**SPEC, "baseline_rate": 0.99}, {**SPEC, "mde": 0}, {**SPEC, "sided": "three"},
+                {**SPEC, "n_per_arm": 0},
+                {**SPEC, "alpha": 1.2}, {**SPEC, "metric_type": "ordinal"}, {k: v for k, v in SPEC.items() if k != "mde"}):
+        res = power_recomputed(bad)
+        assert res["status"] == "error" and res["details"]["error"] == "spec_invalid", bad
+
+
+def test_power_recomputed_one_less_uses_p2_below_the_baseline():
+    one_less = {**SPEC, "sided": "one_less", "n_per_arm": 2529}       # (z.95 + z.8)^2 (.09 + .0736) / .0004
+    res = power_recomputed(one_less)
+    assert res["status"] == "pass" and res["details"]["n_control"] == 2529
+    twin = power_recomputed({**one_less, "n_per_arm": 3024})            # the +mde size is wrong for a decrease
+    assert twin["status"] == "fail" and twin["details"]["n_control"] == 2529
+    assert power_recomputed({**one_less, "baseline_rate": 0.01})["details"]["error"] == "spec_invalid"      # p2 = -0.01
+
+
+def test_power_recomputed_checks_n_total():
+    ok = {**SPEC, "n_total": 7678}
+    assert _raw_power_recomputed(ok, **registered(ok))["status"] == "pass"
+    for total in (3839, None):                                          # forgot the treatment arm / missing
+        res = _raw_power_recomputed({**ok, "n_total": total}, **registered(ok))
+        assert res["status"] == "fail" and res["details"]["n_total_expected"] == 7678
+
+
+def test_power_recomputed_sizes_the_primary_at_its_holm_threshold():
+    spec = {**SPEC, "guardrails": ["g1", "g2", "g3"]}                  # Holm's first step tests the primary at alpha / 4
+    res = power_recomputed(spec)
+    assert res["status"] == "fail" and res["details"]["n_control"] == 5453 and res["details"]["family_size"] == 4
+    assert power_recomputed({**spec, "n_per_arm": 5453})["status"] == "pass"
+    assert power_recomputed({**SPEC, "guardrails": []})["details"]["n_control"] == 3839
+    for bad in ("g1", [1], [None], {"g1": 1}):
+        assert power_recomputed({**SPEC, "guardrails": bad})["details"]["error"] == "spec_invalid", bad
+
+
+def test_power_reported_expects_the_mde_at_the_primarys_holm_threshold():
+    family = [{"metric": m, "p": 0.5, "p_adjusted": 0.5} for m in ("converted", "g1", "g2", "g3")]
+    mde = {"value": 0.02, "scale": "risk_difference", "power": 0.8, "n": {"n1": 3839, "n2": 3839}}
+    at = lambda a, **kw: power_reported({"method_used": "two_proportion_z", "mde": {**mde, "alpha": a}, **kw}, 0.05)  # noqa: E731
+    assert at(0.0125, family=family)["status"] == "pass"
+    assert at(0.05, family=family)["status"] == "fail"
+    assert at(0.05)["status"] == "pass" and at(0.05, family=family[:1])["status"] == "pass"
+
+
+# --- M5b Revision 13 C4: the registered design comes from the params, the spec is compared with it ---------------------------
+
+ARGS = registered(SPEC)                                                 # the golden's params: alpha .05, power .8, two, no sd
+
+
+def test_c4_each_disagreement_with_the_registered_params_fails_and_names_its_field():
+    for field, spec, kw in (
+        ("alpha", {**SPEC, "alpha": 0.10}, {}),
+        ("power", {**SPEC, "power": 0.7}, {}),
+        ("sided", {**SPEC, "sided": "one_greater"}, {}),
+        ("mde", {**SPEC, "mde": 0.03}, {}),
+        ("baseline_rate", {**SPEC, "baseline_rate": 0.2}, {}),
+        ("metric_type", SPEC, {"sd": 2.0}),                             # sd registered: the design is continuous
+        ("sd", {**SPEC, "metric_type": "continuous", "sd": 2.5}, {"sd": 2.0, "baseline_rate": None}),
+        ("guardrails", {**SPEC, "guardrails": ["g1"]}, {}),
+    ):
+        res = _raw_power_recomputed({**spec, "n_total": 7678}, **{**ARGS, **kw})
+        assert res["status"] == "fail" and res["message"].startswith("spec_disagrees_with_params"), field
+        assert field in res["details"]["fields"], (field, res["details"])
+    assert _raw_power_recomputed({**SPEC, "n_total": 7678, "alpha": 0.05 + 1e-13}, **ARGS)["status"] == "pass"
+
+
+def test_c4_a_spec_without_the_registered_guardrails_fails():
+    res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "guardrails": ["g1", "g2", "g3"]})
+    assert res["status"] == "fail" and res["details"]["fields"] == ["guardrails"]
+
+
+def test_c4_the_frozen_3839_and_5453_cases_pass_with_matching_args():
+    assert _raw_power_recomputed({**SPEC, "n_total": 7678}, **ARGS)["status"] == "pass"
+    four = {**SPEC, "guardrails": ["g3", "g1", "g2"], "n_per_arm": 5453, "n_total": 10906}
+    res = _raw_power_recomputed(four, **{**ARGS, "guardrails": ["g1", "g2", "g3"]})
+    assert res["status"] == "pass" and res["details"]["n_control"] == 5453 and res["details"]["family_size"] == 4
+
+
+def test_c4_a_duplicate_registered_guardrail_is_family_invalid():
+    for bad in (["g1", "g1"], "g1", [1], None):
+        res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "guardrails": bad})
+        assert res["status"] == "error" and res["details"]["error"] == res["message"] == "family_invalid", bad
+
+
+def test_rv13_sd_0_compiles_but_is_refused_at_the_check_and_the_ratio_residual_is_named():
+    # review round 2: ParamSpec has no exclusive minimum, so sd 0 is refused here, by name; the allocation ratio is not a
+    # registered input under Revision 13 C4, so the docstring names it as a residual
+    cont = {**SPEC, "metric_type": "continuous", "sd": 0.0, "mde": 0.5, "n_total": 7678}
+    res = _raw_power_recomputed(cont, **{**ARGS, "mde": 0.5, "sd": 0.0, "baseline_rate": None})
+    assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "sd"}, res
+    doc = " ".join(_raw_power_recomputed.__doc__.split())
+    assert "Residual (named): the allocation ratio" in doc

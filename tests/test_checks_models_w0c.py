@@ -205,7 +205,10 @@ def test_the_check_error_codes_are_section_7_7s_set_and_pack_changed_is_not_one(
     assert m.CHECK_ERROR_CODES == {"checks_kernel_unavailable", "checks_payload_too_large", "checks_output_invalid",
                                    "no_time_column", "unparseable_time", "embargo_unit_mismatch", "ratios_need_arm_names",
                                    "target_missing", "target_empty", "target_constant", "columns_not_unique",
-                                   "columns_invalid"}
+                                   "columns_invalid",
+                                   # M5b Revision 13 C10: the stats packs' codes and stat.effect_orientation's
+                                   "key_missing", "arms_missing", "family_missing", "family_invalid", "method_unsupported",
+                                   "spec_invalid", "rule_unknown", "column_missing", "metric_not_numeric"}
     assert "pack_changed" not in m.CHECK_ERROR_CODES and all(isinstance(c, str) and ":" not in c for c in m.CHECK_ERROR_CODES)
 
 

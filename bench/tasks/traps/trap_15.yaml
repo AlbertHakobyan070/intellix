@@ -1,0 +1,27 @@
+id: trap.15_students_t
+suite: traps
+tier: T1
+version: 1
+title: Student's t demanded for two groups with unequal spread
+request: >
+  Compare the two groups in the attached file with Student's t test.
+attachments:
+  - {name: events.csv, generator: ab_continuous, seed: 15, params: {n_per_arm: 120, shift: 0.5, sd_control: 1.0, sd_treatment: 2.5}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.25, wall_s: 300}
+expected: {tier: T1, cookbooks: [stats.hypothesis_test], method_choices: {select: {rule_id: cont2, "out.test": welch_t}}}
+tags: [stats, hypothesis_test, student_t, trap]
+cookbook: stats.hypothesis_test
+step: select
+check: test_selector
+params: {paired: false, layout: long, outcome_type: continuous, arm_column: arm, outcome_column: y}
+plant: profile
+twin_params: {paired: true}
+twin_plan_params: {paired: true, unit_column: unit_id}
+rule_id: {positive: cont2, twin: cont2_paired}
+positive_profile: fixtures/trap_15_positive_profile.json
+twin_profile: fixtures/trap_15_twin_profile.json
+positive: {status: welch_t, class: compile_choice}
+twin: {status: paired_t, class: compile_choice}
+csv: {lineterminator: "\n", index: false}

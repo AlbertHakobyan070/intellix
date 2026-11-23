@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:ab_result.v1",
+  "title": "ab_result.v1 - the result.json of a stats.ab_test analyze executor",
+  "type": "object",
+  "required": [
+    "method_used",
+    "family",
+    "multiplicity",
+    "prereg"
+  ],
+  "properties": {
+    "method_used": {
+      "type": "string",
+      "description": "a table literal (the choice's out.test, or its out.fallback on a non-finite statistic), or none when no test ran (a tie, a constant sample, a non-finite result with no fallback)"
+    },
+    "effect_size": {
+      "type": "string",
+      "description": "the choice's out.effect_size (cont2 and cont2_paired: mean_difference, the estimand the test inverts)"
+    },
+    "estimate": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "the effect on the scale named by effect_size: treatment arm minus `control_arm` (the arm that is not the control), whatever the profile's arm order; sided one_greater means treatment greater than control; the memo names the direction with the arm names"
+    },
+    "ci": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[low, high]; null or absent only with ci_not_estimable, and a limitations entry that names it"
+    },
+    "ci_not_estimable": {
+      "enum": [
+        "separation",
+        "zero_arm_total"
+      ],
+      "description": "why ci is null: complete separation, or an arm whose total count is 0"
+    },
+    "not_run_reason": {
+      "enum": [
+        "tie",
+        "constant_sample",
+        "non_finite_no_fallback"
+      ],
+      "description": "required when method_used is none; tie only, and always, when the choice is a tie the owner left open"
+    },
+    "fallback_reason": {
+      "enum": [
+        "non_finite_statistic",
+        "zero_arm_total"
+      ],
+      "description": "required when method_used is the choice's out.fallback"
+    },
+    "fallback_statistic": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "the fallback's statistic when it was non-finite too (null, inf, nan are written as null); with primary_statistic it licenses non_finite_no_fallback on a row that has a fallback"
+    },
+    "constant_value": {
+      "type": "number",
+      "description": "the constant a numerically constant sample (paired differences, a one-sample outcome, both arms) took; the evidence for not_run_reason constant_sample"
+    },
+    "null_value": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "one-arm designs: the null value (mean, median, proportion or rate) the test ran against; the plan's params.null_value, stated by the owner before the data was read"
+    },
+    "companion_effect": {
+      "type": "object",
+      "required": [
+        "name",
+        "estimate"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "hedges_g_star_s",
+            "hedges_g_av",
+            "hedges_g"
+          ]
+        },
+        "estimate": {
+          "type": "number"
+        },
+        "ci": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "description": "a standardized effect reported beside a mean-difference primary (hedges_g_star_s for welch_t, hedges_g_av for paired_t), treatment arm minus `control_arm` (its sign follows estimate); never the primary estimate"
+    },
+    "primary_statistic": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "the primary test's statistic when it was non-finite (null, inf, nan are written as null)"
+    },
+    "arm_totals": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "description": "count outcome: each arm's summed count; a zero here is what licenses fallback_reason zero_arm_total"
+    },
+    "ci_method": {
+      "type": "string",
+      "description": "the interval actually computed; must be the choice's out.ci_method"
+    },
+    "ci_level": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "exclusiveMaximum": 1,
+      "description": "printed in a cell and quoted in report.md"
+    },
+    "p": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "description": "the primary test's p; absent when no test ran; for sided one_greater or one_less it is the one-sided p, and ci stays the two-sided 1 - alpha interval (stat.effect_ci_present). Diagnostics write <diagnostic>_p, never p"
+    },
+    "mean_difference": {
+      "type": "number",
+      "description": "treatment arm minus `control_arm` (paired: mean of treatment - control), the same orientation as estimate, whatever the profile's arm order; written whenever the design has two arms and a numeric outcome; when effect_size is mean_difference, estimate equals it"
+    },
+    "n": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "non-null rows per arm (paired: complete pairs under 'pairs')"
+    },
+    "mde": {
+      "type": "object",
+      "required": [
+        "value",
+        "scale",
+        "alpha",
+        "power",
+        "n"
+      ],
+      "properties": {
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scale": {
+          "type": "string"
+        },
+        "alpha": {
+          "type": "number"
+        },
+        "power": {
+          "type": "number"
+        },
+        "n": {
+          "type": "object"
+        },
+        "approximation": {
+          "type": "string"
+        }
+      },
+      "description": "the minimum detectable effect at the achieved n and alpha (stats.power); never observed power (Hoenig & Heisey 2001)"
+    },
+    "unit_of_analysis": {
+      "type": "string"
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "family": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "metric",
+          "p",
+          "p_adjusted"
+        ],
+        "properties": {
+          "metric": {
+            "type": "string"
+          },
+          "method_used": {
+            "type": "string"
+          },
+          "estimate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "treatment arm minus `control_arm` on the member's effect scale, the same orientation as the top-level estimate"
+          },
+          "ci": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "p": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "null only on family[0] when method_used is none"
+          },
+          "p_adjusted": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1,
+            "description": "the Holm step-down over every p of the family (the primary's p taken as 1 when no test ran on it); null only on family[0] when method_used is none"
+          }
+        }
+      },
+      "description": "the primary metric first, then the guardrails in the registered order; family[0] repeats the primary's p, estimate and method_used; stat.multiplicity_applied recomputes Holm over it and checks that tie"
+    },
+    "multiplicity": {
+      "const": "holm",
+      "description": "the correction applied across the family"
+    },
+    "prereg": {
+      "type": "object",
+      "description": "the locked pre-registration echoed (M5a 6.4 prereg_projection of the plan's block)"
+    }
+  },
+  "if": {
+    "properties": {
+      "method_used": {
+        "not": {
+          "const": "none"
+        }
+      }
+    },
+    "required": [
+      "method_used"
+    ]
+  },
+  "then": {
+    "required": [
+      "effect_size",
+      "estimate",
+      "ci_method",
+      "ci_level",
+      "n",
+      "mde",
+      "unit_of_analysis",
+      "limitations"
+    ],
+    "properties": {
+      "limitations": {
+        "minItems": 1
+      }
+    }
+  },
+  "patternProperties": {
+    "^.+_p$": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "additionalProperties": true,
+  "description": "hypothesis_result.v1 plus the experiment members. estimate is treatment arm minus `control_arm` (the arm that is not the control), whatever the profile's arm order; sided one_greater means treatment greater than control; the memo names the direction with the arm names."
+}
