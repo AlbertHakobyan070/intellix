@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "RunFile": {
+      "additionalProperties": false,
+      "properties": {
+        "file_name": {
+          "maxLength": 255,
+          "title": "File Name",
+          "type": "string"
+        },
+        "media_type": {
+          "maxLength": 127,
+          "title": "Media Type",
+          "type": "string"
+        },
+        "ref": {
+          "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/sha256/[0-9a-f]{64}$",
+          "title": "Ref",
+          "type": "string"
+        },
+        "size_bytes": {
+          "minimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ref",
+        "file_name",
+        "media_type",
+        "size_bytes"
+      ],
+      "title": "RunFile",
+      "type": "object"
+    },
     "TgRef": {
       "additionalProperties": false,
       "properties": {
@@ -28,6 +61,14 @@
         "type": "string"
       },
       "title": "Attachments",
+      "type": "array"
+    },
+    "files": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/RunFile"
+      },
+      "title": "Files",
       "type": "array"
     },
     "project_id": {

@@ -248,8 +248,9 @@ def test_the_buttons_of_each_kind():
         return [b.callback_data.split(":")[1] for row in card.buttons for b in row]
 
     assert actions("plan") == ["approve", "edit", "reject"]                  # only a plan can be edited
-    assert actions("method_choice") == ["choose", "choose", "reject"]
-    for kind in ("approve_l2", "approve_l3", "confirm_l4", "review", "deviation", "report", "phase"):
+    assert actions("method_choice") == ["choose", "choose", "choose", "reject"]      # B6.2: options, Use default, Stop
+    assert actions("deviation") == ["approve", "reject"]   # B6.3
+    for kind in ("approve_l2", "approve_l3", "confirm_l4", "review", "report", "phase"):
         assert actions(kind) == ["approve", "reject"]
     plan, _ = samples()["method_choice"]
     sha = payload_sha256(plan)
@@ -257,7 +258,7 @@ def test_the_buttons_of_each_kind():
                      default_action="choose_default", deadline_at=DEADLINE)
     arg = _gid("method_choice").removeprefix("gate_") + "-" + chat_tag(K_CHAT, sha)       # the keyed tag (M7 §16.31)
     assert [b.callback_data for row in card.buttons for b in row] == [f"gate:choose:{arg}-0", f"gate:choose:{arg}-1",
-                                                                     f"gate:reject:{arg}"]
+                                                                     f"gate:choose:{arg}-0", f"gate:reject:{arg}"]
 
 
 # --- the keyed tag (docs/contracts/M7.md §16 item 31) -------------------------------------------------------------------------
@@ -303,7 +304,7 @@ def test_a_card_states_the_consequence_of_a_timeout():
     text = {k: gate_case(k)["text"] for k in samples()}
     assert "Default at 2026-11-08 12:00 UTC: reject." in text["approve_l2"]
     assert "Default at 2026-11-08 12:00 UTC: approve." in text["review"]
-    assert "choose welch" in text["method_choice"]
+    assert "If you do not answer by 2026-11-08 12:00 UTC, Welch t-test is used and flagged." in text["method_choice"]
     assert "No deadline" in text["plan"] and "No deadline" in text["phase"]
 
 
@@ -390,10 +391,12 @@ def test_five_questions_of_four_options_open_a_card_without_option_buttons():
 def test_a_method_choice_with_too_many_options_still_has_a_card_with_reject():
     payload, _ = samples()["method_choice"]
     body = payload.body.model_copy(update={"options": tuple(ChoiceOption(id=f"m{i}", label=f"Method {i}") for i in range(40))})
+    body = body.model_copy(update={"default_option": "m3"})
     big = payload.model_copy(update={"body": body})
     card = gate_card(CHAT, _gid("method_choice"), big, payload_sha256(big), chat_key=K_CHAT,
                      default_action="choose_default", deadline_at=DEADLINE)
-    assert _actions(card.buttons) == ["reject"] and "Method 39" in card.text
+    assert _actions(card.buttons) == ["choose", "reject"] and "Method 39" in card.text        # Use default / Stop only
+    assert card.buttons[-1][0].text == "✅ Use default (Method 3)" and card.buttons[-1][1].text == "⏹ Stop"
 
 
 def test_l4_card_lists_every_object_or_offers_no_confirm():
