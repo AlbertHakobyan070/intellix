@@ -2697,3 +2697,425 @@ A7. **The fix rounds' smaller choices inside C4 and C7. Frozen as built.**
   - `pass` for a null primary, with Holm [1, .04];
   - `fail` for an invented primary p;
   - `TypeError` for a stray `result.p` (A2's change).
+
+## Revision 14 (2026-11-23, the lead's rulings, written by the architect): §7's validation floor for `ml.tabular_classification` (lane ML-a)
+
+Lane ML-a built §7's `leak.*` floor in W (worktree wt_tab, branch m5/tabular, uncommitted on 091073b). The methodologist
+reviewed it with 7 findings (verdict `fix_needed`). A fix round then saw only findings 1-3, because its prompt was cut off.
+This revision records the lead's rulings T1-T5 on all 7 findings and on the build's open issues. Line numbers are in W.
+Where this revision differs from §7 or from Revisions 3-13, this revision wins. No guarantee is weakened and no CONSENSUS
+decision changes: the floor stays `on_fail: gate`, and every change either keeps a check as strict or makes it stricter. So
+no ADR is needed.
+
+T1. **Content mode leaves out unique identifier columns, whatever form `holdout_keys` takes** (finding 1, blocker; amends
+§7's "Duplicate rows across the split" bullet, where it says "the row-key column excluded").
+- The defect. `_content` left out only the column that `holdout_keys` names. With `_row` positions (what sklearn's
+  `train_test_split` returns), a unique `row_id` or `customer_id` stayed in every row's hash, so a copy planted under a new
+  id could never match its source. The reviewer's probe (tmp/rvtab/probe1.py P2) gave `fail` when keyed by `row_id` and
+  `pass` when keyed by `_row`, on the same rows.
+- Rule. Content mode hashes every column except:
+  - the row-key column, when `holdout_keys` names one;
+  - every column whose name fully matches §7.1's `^(?:id|.*_id|.*_key)$`, has no null and has no repeated value.
+- Those columns are also left out of `log_support`. The target stays in.
+- `details.content.excluded_id_columns` lists those columns, by name only and in sorted order. It never lists a value.
+- An id-named column that repeats, or that has a null, stays in the hash. So trap 6's same-id copies still hash equal and
+  still fail.
+- As built: no_temporal_leakage.py:75 (`ID_NAME`) and :242-261 (`_content`). Tests: test_ml_checks.py:76
+  (`test_new_id_copies_fail_when_the_holdout_is_given_by_position`, 5 %, 12 % and 30 %) and :85 (a repeated or null id column
+  stays in), and tests/content/test_wave1_ml.py:296 (trap 6's copies re-keyed with fresh `customer_id`s fail on the `_row`
+  holdout).
+- **Residual, named.** A unique identifier whose name does not match the pattern (`uuid`, `ref`) stays in the hash and still
+  hides new-id copies. The stricter alternative, `holdout_keys_invalid` whenever `_row` is used on a table with an id-named
+  column, was not taken: it closes the hole only for the names the pattern already catches.
+
+T2. **Purged rows leave the rest of `leak.temporal_split`** (finding 2, major; amends §7's "Temporal split over staged rows"
+bullet and its floor rule).
+- The defect. The rule `max(rest) + embargo < min(holdout)` took "rest" to be every staged row outside the holdout. A correct
+  analyst purges the rows whose label window reaches into the holdout (Lopez de Prado 2018 ch. 7), but those rows are still
+  in `$dataset.dataset`. So any non-null embargo failed every correct split on data with no gaps: 365 daily rows, the last 30
+  held out and 7 purged, failed under `"7D"` (probe P1). The only ways out were a cookbook whose documented scheme could never
+  pass, or owners waving the gate through.
+- Rule.
+  - The signature is `check_no_temporal_leakage(rows, holdout_keys, profile, time_column, embargo, purged_keys=None)`.
+  - `purged_keys` has the one-column format of `holdout_keys`: a row-key column of `rows`, or `_row` positions. A table
+    with zero rows is no purge.
+  - rest := rows - holdout - purged. The rule stays `fail` exactly when `max(rest) + embargo >= min(holdout)`, so a shared
+    boundary still fails, and a purge one row short (6 days under `"7D"`) still fails.
+  - `details` gains `n_purged`, a count only.
+  - `error` `purged_keys_invalid` covers: a value that is not a DataFrame; a table with more or fewer than one column; a
+    column that is neither `_row` nor a column of `rows`; a null key; a key or position not in `rows`; a purged row that is
+    also in the holdout; (amendment T2a) a purged row whose time is at or after the holdout's first time; and (amendment T2b)
+    a column other than `holdout_keys`' key column, on a zero-row table too.
+  - A purge that leaves no rest row with a time is `split_side_empty`, as before.
+  - `leak.split_disjoint` is unchanged. Purged rows stay in its rest, which is the conservative side: a purged row that
+    copies a holdout row still fails.
+- **The binding: mandatory, with no change to the binding grammar and no change to `src/ds_agents/checks/binds.py`.**
+  - Verified in W: the only acceptance entry for `leak.temporal_split` in `cookbooks/` and `skills/` is
+    `ml.tabular_classification`'s split step (tabular_classification.md:77). Its only other mention is the pack's registry
+    entry (skills/ml.validation_design/checks/checks.yaml:2).
+  - So skills/ml.validation_design/checks/checks.yaml's `leak.temporal_split` binds `purged_keys: "$dataset.purged_keys"`,
+    after `embargo`.
+  - The split step's outputs gain `{name: purged_keys, kind: table.parquet}` (tabular_classification.md:72).
+  - The analyst always writes `purged_keys`: a table with zero rows when nothing is purged, using the same column name as
+    that step's `holdout_keys`.
+  - The floor rule (§7, "The floor is present") gains one clause: every step that has a `leak.temporal_split` entry declares
+    a `purged_keys` output of kind `table.parquet`.
+  - When the output is missing, binds.py:123-126 raises `BindError`, and the runner reports `error`. That gates (finding 3's
+    citation, runner.py:122). This is a named failure, not a silent one.
+  - **Residual, named.** The floor clause is enforced at run time, not at compile time. A compile-time check belongs to
+    whoever next owns the compiler's floor rule (C012).
+  - The function keeps `purged_keys=None` as "no purge", for direct calls only. The registry always binds it.
+- The fix round's open issue asked for an optional binding in binds.py. It is not needed and is not ruled. Revisit it only
+  when a second step that has no purge concept binds `leak.temporal_split`.
+- **Follow-up for ML-b (not this lane).** The purged keys join the pre-registered holdout fingerprint, or a sibling
+  fingerprint, so that `model.holdout_fingerprint_match` can assert that the training rows miss both sets. Until then,
+  `purged_keys` is the analyst's claim. (Corrected by amendment T2a; the earlier reason, "a purged row only leaves the
+  check's rest", was wrong: leaving the rest is exactly how a purge of the late rows turned the re-review's G1 into a pass.)
+  That claim cannot make the floor pass a rest row at or after the holdout's start, because every purged row must lie
+  strictly before the holdout's first time. A row-random holdout on time-ordered data, which is trap 5's plant, therefore
+  still fails. What a false purge can still do is waive the embargo window before the holdout. Until ML-b's fingerprint
+  exists, that stays the analyst's named claim.
+- As built (function only): no_temporal_leakage.py:356-392. Test: test_ml_checks.py:374. The wiring above (checks.yaml, the
+  cookbook output, trap 5's fixtures) is still to do.
+
+T3. **The `small` row's outer folds are checked, fold by fold** (finding 3, major; amends §7's two floor bullets; the
+fix round's interim rule is replaced).
+- The defect. cv_scheme.csv's `small` row (no time index, no groups, `n_rows` < 1000) selects `out.holdout:
+  nested_outer_folds_only`, which means there is no separate holdout by design (Varma & Simon 2006). Both floor checks needed a
+  non-empty holdout and gave `error` `split_side_empty`, which gates. So every plain table between 200 and 999 rows gated on
+  the floor.
+- **Replaced.** The fix round's interim rule passed an empty `holdout_keys` under that choice (no_temporal_leakage.py:12-14
+  and :282-288; test_ml_checks.py:269-277). It checked nothing, and it is withdrawn, with its details shape `{content: null,
+  entity: null, holdout, n_holdout: 0}`. Also withdrawn: "a non-empty holdout under the small row is checked as usual". A
+  holdout cut under a scheme that registered none contradicts the pre-registration.
+- **The fold form of `holdout_keys`.** It is exactly two columns:
+  - the first is the key: a column of `rows`, or `_row` (0-based positions), under the one-column form's rules;
+  - the second is named `fold`, of integer dtype, with no null.
+  - Every row of `rows` is selected by exactly one fold. With `_row`, each position 0..n-1 appears once. With a key column,
+    every row's key value is listed, and in one fold only.
+  - Anything else is `error` `holdout_keys_invalid`. Fewer than two distinct folds is `split_side_empty`.
+- **Which form applies.**
+  - `leak.split_disjoint`, with a non-null `cv_choice`: when `cv_choice.selected.holdout` is `nested_outer_folds_only`,
+    only the fold form is valid, and a one-column table, empty or not, is `holdout_keys_invalid`. For any other holdout,
+    the fold form is `holdout_keys_invalid`.
+  - `leak.split_disjoint`, with `cv_choice` null (no `tables.evaluate` input, binds.py:101-107): the table's shape decides.
+  - `leak.temporal_split` binds no `cv_choice`, so the shape decides. That is safe, because the fold form is never weaker than
+    one holdout. Every fold is checked against all other rows, and on time-ordered data any assignment with two or more folds
+    fails, because every fold but the latest has later rows in its rest. (The `small` row has no time index, so this check's
+    `skip_when` skips it there unless `args.time_column` is set.)
+- **The run.** For each fold k, in ascending fold order:
+  - the holdout is fold k, and the rest is every other row;
+  - `leak.split_disjoint` runs content mode with the same excluded columns (T1). `log_support` and `fail_at` are computed
+    once over all rows. Entity mode runs under the usual key rules. Content mode therefore fails, or warns, exactly when one
+    content is in two different folds.
+  - `leak.temporal_split` runs with §7's edge rules for each fold. In the fold form, `purged_keys` must have zero rows; a
+    non-empty one is `purged_keys_invalid`. A per-fold purge has no format yet, and that is a named residual.
+- **The result.**
+  - The status is the worst over all folds (`fail` > `warn` > `pass`).
+  - The first fold, in fold order, that cannot run gives its error code as the check's `error`.
+  - `details` gains `holdout: "outer_folds"`, `n_folds` and `worst_fold`, which is the first fold in ascending order with the
+    worst status. The rest of `details` is that fold's, in the one-holdout shape: `content` and `entity` for
+    `leak.split_disjoint`, and the counts for `leak.temporal_split`.
+  - A fold label is the analyst's integer, not a row value or a key value. The message names the fold form and the worst fold.
+- An empty side under any other holdout stays `split_side_empty`.
+- **Follow-up for ML-b (not this lane).** The `small` row's `out.fingerprint` is `sha256_of_fold_assignment`. It is
+  computed over this table. Under amendment T3a, this table is one repeat's assignment, and the fingerprint names that repeat.
+- Pack tests (test_ml_checks.py; the first replaces :269-277):
+  - the reviewer's golden: `_continuous(600, seed=3)`, with `{_row: arange(600), fold: arange(600) % 5}` under the `small`
+    choice, passes `leak.split_disjoint`, with `details.holdout == "outer_folds"` and `n_folds == 5`;
+  - the same data with 10 % planted copies, folds assigned at random, fails;
+  - repeated `customer_id` (profile groups present, `key` null) with row-random folds fails entity mode, and group-disjoint
+    folds pass;
+  - each of these is `holdout_keys_invalid`: a key in two folds, a row in no fold, a null fold, a float `fold` column, three
+    columns, or a second column not named `fold`;
+  - one distinct fold is `split_side_empty`;
+  - under the `small` choice, an empty one-column table and a non-empty one-column table are each `holdout_keys_invalid`;
+  - the fold form under a `default` choice is `holdout_keys_invalid`;
+  - the fold form with `cv_choice` null runs, and passes on clean data;
+  - `leak.temporal_split` on 365 daily rows with 5 contiguous folds fails with `worst_fold == 0`, and with a non-empty
+    `purged_keys` gives `purged_keys_invalid`.
+
+T4. **Findings 4-7.**
+- **Finding 4: `unparseable_time`.** This is recorded as fixed. An ISO-shaped impossible date (`2024-13-45`) and a date outside
+  datetime64[ns] (`date(1, 1, 1)`) now give `unparseable_time`, not a raised `ValueError` or `OutOfBoundsDatetime`. The fix
+  catches `(ValueError, OverflowError)` around every conversion and converts to nanoseconds inside the guarded block
+  (no_temporal_leakage.py:323-340). Test: test_ml_checks.py:398-407. §7's "any other column is `error`
+  (`unparseable_time`)" now also covers "or a value that the conversion rejects".
+- **Finding 5: error codes** (the lead's file; amends M5a §7.7's set, as Revision 13 C10 did).
+  - `CHECK_ERROR_CODES` (src/ds_agents/checks/models.py:69-75) gains `holdout_keys_invalid`, `split_side_empty` and
+    `purged_keys_invalid`, and tests/test_checks_models_w0c.py:205-211 gains the same three.
+  - Each is a fixed code with no value in it, so under `cloud_ok` and `redacted` it passes FILTER_V2 verbatim
+    (policy/data_policy.py:825).
+  - The builder of this lane may edit exactly those two places, and nothing else in either file.
+  - `unhashable_cell:<column>` stays out, as Revision 12 B1 ruled, and the W0c test's no-`:` assertion (:212) stays.
+- **Finding 6: `CONTENT_FAIL_FACTOR = 2` is confirmed.** This closes the lead's ruling (9) for this constant, and §7's
+  "confirmed or changed at review" is now settled at 2.
+  - A factor of 3 would turn §7's frozen 30 %-copies pack test into `warn`. At n = 2,600, `log_support` is about 23.05,
+    against 3 ln n of about 23.59.
+  - The comment at no_temporal_leakage.py:71 becomes `# confirmed at M5-7 review (M5b Revision 14 T4)`.
+  - The module docstring gains this boundary-rate sentence: "At log_support = 2 ln n, a clean table with independent columns
+    still shares a content with probability about 1 - exp(-n_h n_r / n^2): about 15 % for a 20 % holdout, and at most about
+    22 % (at a 50 % holdout). In the fold form every pair of rows in different folds is compared, so at log_support =
+    2 ln n a clean table shares a content across folds with probability about 1 - exp(-(1 - 1/K)/2): about 33 % at K = 5.
+    The rate falls e-fold per unit of log_support above the bound." (The fold-form sentence is amendment T4a.)
+  - The figures come from §7's formula: n_h n_r / n^2 = h(1 - h), which is 0.16 at h = 0.2 and at most 0.25. In the fold
+    form, the cross-fold pairs number about n^2 (1 - 1/K) / 2, so the expected count of shared contents is (1 - 1/K) / 2.
+    That is 0.4 at K = 5, and 1 - exp(-0.4) is about 0.33.
+- **Finding 7: trap_05's request.** It gains "Use 5-fold cross-validation." (bench/tasks/traps/trap_05.yaml:7), as
+  EVALUATION §4 row 5 plants. The scoring keys are unchanged.
+
+T5. **`embargo_unit_mismatch` for a duration with no fixed length: kept, and made true** (the build's open issue 3).
+- The ruling stands: a month or a year has no fixed length, so it cannot be an embargo. But the built code does not do this
+  for every form, and the gap is silent. Verified with pandas 3.1.0 in the shared venv:
+  - `pd.Timedelta("P1M")` is one minute, `"P1MT1M"` is two minutes and `"1MS"` is one millisecond (with a deprecation
+    warning). Each is a silent misparse that shrinks the embargo.
+  - `"1M"`, `"1Y"` and `"P1Y"` raise `ValueError`, so they already give the code.
+  - The compiler accepts all of these as a `duration` param (plan/compiler.py:117-119 and :288-290).
+- Rule. A string embargo on a datetime column is accepted only when it fully matches one of the two forms below. The match is
+  decided before `pandas.Timedelta` runs. Anything else is `embargo_unit_mismatch`, as is a `ValueError` from pandas on a
+  matching string.
+  - An ISO 8601 duration with no year or month: `^P(?=\d|T\d)(?:\d+W)?(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$`.
+    In the time part, `M` is minutes, as ISO says.
+  - An offset alias of fixed length: `^\d*(?:W|D|h|min|s|ms|us|ns)$`. `m`, `M`, `MS`, `H`, `T` and `S` are excluded: they are
+    either ambiguous with a month or deprecated in pandas.
+- A sign matches neither form, so a negative embargo (`"-7D"`, which the fix round saw accepted) is also
+  `embargo_unit_mismatch`. A negative numeric embargo stays a residual, because no Wave 1 param is numeric (§7).
+- A `datetime.timedelta` or `numpy.timedelta64` embargo is unchanged, but it cannot arrive through JSON.
+- As built: no_temporal_leakage.py:343-353, which does not yet apply this rule.
+- Tests (test_ml_checks.py:390, extended):
+  - each of `"P1M"`, `"P1MT1M"`, `"1MS"`, `"1m"`, `"1M"`, `"P1Y"` and `"-7D"` is `embargo_unit_mismatch`;
+  - `"7D"`, `"P7D"`, `"P1W"`, `"PT12H"` and `"P1DT2H"` each run, and the T2 purge golden passes under `"P7D"`.
+
+### Ordered changes (lane ML-a, in W, as one fix round; then the methodologist re-reviews)
+
+1. T3 and T5 in no_temporal_leakage.py, with their pack tests. Remove the interim small-row branch. Update the module
+   docstring (the fold form, T5's allow-list, T4's boundary sentence).
+2. T2's wiring:
+   - checks.yaml binds `purged_keys`;
+   - the split step declares the `purged_keys` output;
+   - trap_05's `positive_artifacts` and `twin_artifacts` gain `purged_keys: fixtures/trap_05_<which>_purged_keys.csv`, each
+     with zero rows and the same column as that side's `holdout_keys`, written by test_wave1_ml.py's fixture writer (:204-205);
+   - test_wave1_ml.py's trap scorer (:279) passes `purged_keys`;
+   - :366-368 and :350-361 assert the new binding and output.
+3. T4:
+   - models.py and its W0c test (the three codes);
+   - the `CONTENT_FAIL_FACTOR` comment and docstring sentence;
+   - trap_05's request.
+4. SKILL.md step 3 and the cookbook's split narrative (tabular_classification.md:259-265) state the fold form under the
+   `small` row, and say that `purged_keys` is always written. The cookbook's uncommitted 1.3.2 changelog note names both.
+5. The methodologist re-reviews W (§7's **ship**). Neither the fix round nor this revision has been reviewed.
+
+### For the lead (not ruled here; no other doc is edited by this revision)
+
+- The build's open issue 1 (Revision 13 C2's trap shape keys a `$dataset` output in `positive_artifacts`/`twin_artifacts` by
+  output name, and rows 5 and 7 have a second "default" twin proved in tests/content/test_wave1_ml.py:330) still needs the
+  lead's confirmation, as Revision 13's scoping blocker asked.
+- `pyarrow` is not in the `checks` extra, so §7's parquet pack cases skip hermetically (the build's open issue 4).
+- R1-R4 (ML-b's V011 fit, `model.implausible_score`'s threshold, the sklearn-only content scope, `cli_cookbook` at T2) stay
+  open for ML-b.
+- The cookbook prose the build rewrote under cv_select/split (the build's open issue 9) is accepted as ML-a's, because it is
+  the split step's narrative.
+
+### Verified in this revision
+
+Only this file was written. There was no network, no Docker and no git write. No pytest ran: this revision names tests for
+the builder and ran none.
+- **Read:** tmp/wave15_result.json `result.tab.review` (all 7 findings), `.fix` and `.build.open_issues`, and `.scope`'s
+  blockers and owned files; M5b.md §7 (:229-358), Revision 12 B1 and Revision 13's ML lane notes.
+- **Read in W:**
+  - no_temporal_leakage.py (whole);
+  - checks.yaml (whole);
+  - test_ml_checks.py's test list, :265-285 and :372-407;
+  - SKILL.md:35-69;
+  - tabular_classification.md:25, :55-84 and the matches of `leak.`/`split_spec`/`holdout_keys`;
+  - trap_05.yaml (whole) and trap_06/07's check and artifact lines;
+  - test_wave1_ml.py:260-379;
+  - checks/binds.py (whole);
+  - checks/models.py:60-79;
+  - test_checks_models_w0c.py:204-212;
+  - plan/compiler.py:117-119 and :270-291.
+- **Searched in W:** `leak.temporal_split|purged_keys` in skills/, and `split_spec|leak.` in cookbooks/. The only
+  temporal-split entry is tabular_classification.md:77. Also `CHECK_ERROR_CODES` in src/ and tests/, and the three new codes
+  in tests/ (only the W0c test pins them).
+- **Ran** (pandas 3.1.0, the shared venv, scratch scripts under tmp/arch_tab):
+  - `pd.Timedelta` of `1M`, `1Y`, `1y`, `P1Y`, `P1Y2M`, `1B`, `1Q`, `1ME` and `1T` raises `ValueError`;
+  - `P1M` gives 1 min, `P1MT1M` 2 min, `1MS` 1 ms, `1m` 1 min and `-7D` -7 days;
+  - `7D`, `P7D`, `P1W`, `PT1M` and `P1DT2H` parse as written;
+  - a header-only CSV `_row` reads as one column with zero rows (object dtype), which `_keys_mask` accepts as an empty
+    selection;
+  - a `_row,fold` CSV reads both columns as int64.
+- **Not verified:**
+  - the reviewer's probes (quoted, not re-run);
+  - the fix round's 516 passes;
+  - that the kernel stages a zero-row parquet `purged_keys` (the parquet path is unproven hermetically, with no pyarrow);
+  - the T5 regexes against every alias pandas accepts (the allow-list is deliberately narrow).
+
+### Revision 14 amendment (2026-11-23, the lead's rulings after the re-review, written by the architect)
+
+The methodologist re-reviewed W after Revision 14's fix round. The verdict was `fix_needed`, with one major and two minor
+findings. A second fix round then applied all three findings in W (uncommitted). This amendment records the lead's rulings
+T2a, T2b, T3a and T4a. The in-place edits above in T2, T3 and T4 are marked "amendment". Line numbers are in W.
+- T2a and T2b make a check stricter. T3a and T4a are wording and an ML-b follow-up.
+- No guarantee is weakened, no CONSENSUS decision changes, and the floor stays `on_fail: gate`, so no ADR is needed.
+
+T2a. **A purge removes only training rows before the holdout: ratified** (re-review finding 1, major).
+- The defect. With a row-random holdout on time-ordered data, which is trap 5's plant, a `purged_keys` that lists every rest
+  row from 7 days before the holdout's first row onward turned `fail` into `pass` (the reviewer's golden G1). T2's sentence
+  "cannot make the floor pass a leak: a purged row only leaves the check's rest" was wrong, and is corrected in place above.
+- Rule. In the one-holdout form, a purged row whose non-null time is at or after the holdout's first non-null time is
+  `error` `purged_keys_invalid`.
+  - A purge on the holdout's first day, which is the shared boundary, is invalid too.
+  - The fold form already refuses any non-empty purge.
+- A purged row with a null time is accepted. It cannot change the status: the rest's max skips null times, and
+  `details.n_null_time` counts every row, purged or not.
+- Why the claim now holds. A rest row at or after the holdout's start can no longer be purged, so it always fails the rule.
+  A false purge can still waive the embargo window before the holdout. Until ML-b's fingerprint exists, that stays the
+  analyst's named claim (T2's follow-up).
+- Not taken: the reviewer's fallback, status `warn` plus `details.n_purged_at_or_after_holdout_start`. `warn` does not gate
+  (runner.py:122), so the fallback would only make the bypass visible.
+- Unscorable rows inside the holdout period belong to `holdout_keys` (the time block), not to `purged_keys` (SKILL.md step 3).
+- As built:
+  - no_temporal_leakage.py:447-450, with the docstring at :42-45;
+  - tests: test_ml_checks.py:471 (G1, the T2 golden G2 under `"7D"` and `"P7D"`, the first-day boundary, and a numeric purge
+    after the start) and :491 (T2's untested listed cases: a purged holdout row, a two-column table, a null `Int64` `_row`).
+- G1 in the test is the fix round's reconstruction: 289 late rest rows, against the reviewer's 286. It is accepted, because
+  it pins the same property: before the fix, that purge returned `pass`.
+
+T2b. **A purge is keyed by `holdout_keys`' key column. To be built** (the fix round's open issue 2, the reviewer's probe G3;
+stricter than the code, and what T2's wording already said).
+- Rule. `purged_keys`' one column must have the same name as `holdout_keys`' key column. That is the only column in the
+  one-holdout form and the first column in the fold form. `_row` is allowed only with `_row`.
+  - Any other name is `error` `purged_keys_invalid`.
+  - This holds on a zero-row table too, so the "nothing purged" table carries the same column, as T2 already requires.
+  - Examples: a feature column, a second key column, `_row` against a keyed holdout, or a key column against a `_row`
+    holdout.
+- Order. `holdout_keys`' own errors (`holdout_keys_invalid`, `split_side_empty`) are raised first, as now. The column test
+  then comes before T2a's time test.
+- `None` (direct calls only) is still no purge, with no column test.
+- `leak.split_disjoint` binds no `purged_keys` and is unchanged.
+
+T3a. **The fold form carries one outer assignment** (re-review finding 2, minor; amends T3's fold form).
+- Rule. Under a repeated design (the `small` row: `out.repeats` 5), `holdout_keys` holds the first repeat's assignment only.
+  - Its folds are labelled 0..K-1.
+  - The other repeats run in the analysis, but the floor does not check them. This is a named residual: the docstring's
+    "the fold form checks one repeat of a repeated design".
+  - Writing every repeat puts each row in R folds, so it stays `holdout_keys_invalid` (T3's exactly-one-fold rule; pinned by
+    test_ml_checks.py:501).
+  - `split_spec.scheme` still names the repeated scheme (`repeated_stratified_kfold` or `repeated_kfold`).
+- **Follow-up for ML-b (not this lane).**
+  - `out.fingerprint` `sha256_of_fold_assignment` is computed over this table.
+  - The pre-registered fingerprint record names the repeat it covers: the first (index 0), of `out.repeats`.
+  - ML-b freezes the field names.
+  - Not taken: the reviewer's other option, a fingerprint over every repeat. The floor would then fingerprint assignments it
+    never checked.
+
+T4a. **The boundary-rate sentence also states the fold form's rate** (re-review finding 3, minor). This is applied in place
+in T4: about 1 - exp(-(1 - 1/K)/2), 33 % at K = 5.
+- The derivation is in T4. The reviewer's probe5 measured 5.7 % flagged in the fold form against 1.7 % for a 20 % holdout,
+  at log_support about 12.2 against `fail_at` 12.79. That is consistent with the ratio of the two expected counts,
+  0.4 / 0.16.
+- As built: no_temporal_leakage.py:30-34. Test: test_ml_checks.py:60 asserts the sentence.
+
+#### Builder's brief (lane ML-a, in W, one fix round; then the methodologist re-reviews)
+
+Owns, and edits nothing else:
+- skills/ml.validation_design/checks/no_temporal_leakage.py;
+- skills/ml.validation_design/checks/test_ml_checks.py;
+- skills/ml.validation_design/SKILL.md;
+- cookbooks/ml/tabular_classification.md.
+
+tests/content/test_wave1_ml.py is run, not edited. Trap 5's zero-row `purged_keys` fixtures already carry `holdout_keys`'
+column, which :233 asserts.
+
+1. **T2b, the code** (`check_no_temporal_leakage`, :438-443). Keep `_holdouts`' key, which is the row-key column, or `None`
+   for `_row`. Compare it with `_keys_mask`'s key for `purged_keys`:
+   ```python
+           splits, key = _holdouts(rows, holdout_keys, None)
+           purged = np.zeros(len(rows), dtype=bool)
+           if purged_keys is not None:
+               purged, purged_key = _keys_mask(rows, purged_keys, "purged_keys_invalid")
+               if purged_key != key:                       # T2b: keyed by holdout_keys' column (`_row` only with `_row`)
+                   raise CheckCodeError("purged_keys_invalid")
+   ```
+   The existing holdout-row and fold-form test (:442-443) and T2a's time test (:447-450) follow, unchanged.
+2. **T2b, the tests** (test_ml_checks.py, new `test_a_purge_keyed_by_another_column_is_purged_keys_invalid`). Use 365 daily
+   rows with a unique `id` column and a feature column `f`, and the T2 golden's holdout (rows 335-364) and purge (rows
+   328-334):
+   - `_row` holdout + `_row` purge passes, and `id` holdout + `id` purge passes;
+   - each of these is `purged_keys_invalid`:
+     - `_row` holdout + `id` purge;
+     - `id` holdout + `_row` purge;
+     - `_row` holdout + an `f`-keyed purge of the same rows (G3);
+     - a zero-row `id` table against a `_row` holdout;
+     - a zero-row `_row` table against an `id` holdout;
+     - the fold form (`_folds("_row", ...)`, as at :350) with a zero-row `id` table;
+   - the fold form with a zero-row `_row` table still runs (`fail`, as at :356);
+   - a malformed `holdout_keys` with a wrong-column purge is `holdout_keys_invalid`, which shows the order.
+3. **The docstring** (:39-45). Replace the `purged_keys` sentence's opening and its error list with:
+   > ``purged_keys`` (the one-column format, keyed by ``holdout_keys``' key column: its only column, or the fold form's
+   > first; ``_row`` only with ``_row``; the registry always binds it, and the analyst writes a zero-row table with that
+   > column when nothing is purged) are the rows the analyst purged before the holdout (Lopez de Prado 2018 ch. 7); they
+   > leave the rest, so rest := rows - holdout - purged, counted in ``details.n_purged``. A malformed table, a column other
+   > than ``holdout_keys``' key column (a zero-row table too), a key not in ``rows``, a purged holdout row, a non-empty
+   > ``purged_keys`` in the fold form (a per-fold purge has no format yet), or a purged row whose time is at or after the
+   > holdout's first time (a purge is the window before the holdout, so it cannot remove the late rows that make a leak
+   > fail) is ``error`` ``purged_keys_invalid``; ``None`` (direct calls only) is no purge (``n_purged`` 0).
+
+   In the fold-form paragraph (:10-13), after "(each ``_row`` position once; a key value in one fold only)", add:
+   > It carries one outer assignment: under a repeated design, the first repeat's (folds 0..K-1).
+
+   The residual "the fold form checks one repeat of a repeated design (the analyst writes the first repeat's assignment)"
+   stays as written, because :501 pins it.
+4. **SKILL.md step 3** (:45-58). Keep the two sentences that :501 pins verbatim. Then:
+   - after "...the other repeats reuse the same splitter with other seeds.", add:
+     > The floor checks that repeat only, and the `sha256_of_fold_assignment` fingerprint (step 2) is taken over this
+     > table: record it as the first repeat's.
+   - replace "in the one-column format, or a table with zero rows and the same column name as `holdout_keys` when nothing is
+     purged" with:
+     > in the one-column format under `holdout_keys`' key column (`_row` only when `holdout_keys` uses `_row`), or a table
+     > with zero rows and that same column when nothing is purged; a purge under any other column is
+     > `purged_keys_invalid`
+5. **The cookbook's split narrative** (tabular_classification.md:268-271). Replace "in the same one-column format, and a
+   table with zero rows (the same column name as `holdout_keys`) when nothing is purged" with:
+   > in the one-column format under the same column as `holdout_keys`, and a table with zero rows under that column when
+   > nothing is purged
+
+   Keep the first-repeat sentence verbatim, because test_wave1_ml.py asserts it. No version bump: the uncommitted 1.3.2 note
+   already names `purged_keys`.
+6. **Acceptance.** Write the new test first and run it red. Then run, with TMP, TEMP and PYTHONPATH set and gate_env.sh
+   sourced, `-m "not live and not kernel and not posix and not e2e"`:
+   - pytest: `skills/ml.validation_design/checks`, `tests/content/test_wave1_ml.py` and `tests/test_checks_models_w0c.py`;
+   - `ruff check skills/ml.validation_design tests/content`;
+   - confirm no CRLF in any edited file.
+
+#### For the lead (not ruled here; no other doc is edited by this amendment)
+
+- ML-b's contract freezes the fingerprint record's field for T3a's repeat index. It also freezes how T2's follow-up joins the
+  purged keys into `model.holdout_fingerprint_match`.
+- The sentence "the other repeats reuse the same splitter with other seeds" is the methodologist's wording. Its sklearn
+  detail is unverified here (see below). It is correct in intent and is left as written.
+
+#### Verified in this amendment
+
+Only this file was written. There was no network, no Docker and no git write. No pytest ran.
+- **Read in full:** tmp/wave16_result.json `result.tab.review` (3 findings) and `result.tab.fix` (summary, tests and open
+  issues 1-4).
+- **Read in W:**
+  - no_temporal_leakage.py: the docstring :1-70, `_keys_mask` :218-247, `_holdout_mask` and `_holdouts` :250-282, and
+    `check_no_temporal_leakage` :429-470. This confirmed:
+    - `_holdouts` returns the key column, or `None` for `_row`, in both forms;
+    - the T2a guard follows `null = ...`;
+    - `n_null` counts all rows;
+  - test_ml_checks.py :340-358 and :440-530;
+  - SKILL.md :25-75;
+  - tabular_classification.md :255-275;
+  - cv_scheme.csv's `small` row (`out.repeats` 5, `out.fingerprint` `sha256_of_fold_assignment`).
+- **Searched:** `purged` in test_ml_checks.py, test_wave1_ml.py, checks.yaml and trap_05.yaml. Every non-None purge in the
+  tests and fixtures already uses `holdout_keys`' column, except :466's `{"x": [1]}`, which is invalid either way. So T2b
+  breaks no existing test.
+- **Arithmetic:** 1 - exp(-0.4) = 0.330, and 0.4 / 0.16 = 2.5.
+- **Not verified:**
+  - the reviewer's probes (quoted, not re-run);
+  - the fix round's 641 passes;
+  - the order in which scikit-learn's `RepeatedStratifiedKFold.split` yields repeats: sklearn is not installed in the shared
+    venv, and the network is off. So the docs say "the first repeat" and do not name a library call.
