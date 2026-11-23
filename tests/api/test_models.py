@@ -650,7 +650,7 @@ def test_m7_bodies_still_validate():
         Draft202012Validator(schema).validate(body)
 
 
-def test_ops_metrics_is_a_stub_with_the_frozen_signature_and_is_no_route_module():
+def test_ops_metrics_keeps_the_frozen_signature_refuses_a_bad_window_and_is_no_route_module():
     import asyncio
 
     from ds_agents.api.routes import ops_data
@@ -658,5 +658,5 @@ def test_ops_metrics_is_a_stub_with_the_frozen_signature_and_is_no_route_module(
     params = inspect.signature(ops_data.ops_metrics).parameters
     assert list(params) == ["conn", "days", "health"]
     assert params["days"].kind is params["health"].kind is inspect.Parameter.KEYWORD_ONLY
-    with pytest.raises(NotImplementedError):
-        asyncio.run(ops_data.ops_metrics(None, days=7, health=()))
+    with pytest.raises(ValueError):                       # M8-2: days is checked before conn is used
+        asyncio.run(ops_data.ops_metrics(None, days=0, health=()))

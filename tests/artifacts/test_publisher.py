@@ -112,6 +112,12 @@ def degrade(choices, *, events=(), reports=(), profiled=False, defaulted=(), unt
                         untraced=untraced)
 
 
+def test_the_eta_services_degradation_is_not_a_limitation_of_the_deliverable():
+    events = [("service.degraded", {"service": "eta", "reason": "eta_beyond_support"}),
+              ("service.degraded", {"service": "sandbox", "reason": "kernel_recreated"})]
+    assert degradations(events=events, choices=(), tables={}, reports=(), profiled=False) == ("kernel_recreated",)
+
+
 NULL_SKEW = {"profile": {"skew_severe": None}, "design": {"paired": False}}
 PLAIN = {"profile": {"skew_severe": False}, "design": {"paired": False}}
 

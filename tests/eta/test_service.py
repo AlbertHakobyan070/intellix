@@ -528,6 +528,77 @@ async def test_the_monthly_calibration_adjusts_c_once_and_ignores_bench_rows(db)
     assert (await db.one("SELECT c, window_n FROM core.eta_calibration WHERE family = 'stats.ttest'")) == (1.1, 20)
 
 
+
+async def test_two_services_never_double_a_monthly_calibration_step(db):
+    run = await db.run(1, status="completed")
+    await add_observed(db, run, 0, 20, 11)                                       # 11 of 20: c steps up from 1.0 to 1.1
+    await db.x("INSERT INTO core.eta_calibration (family, c, window_n, coverage_80, adjusted_for, updated_at) "
+               "VALUES ('stats.ttest', 1.0, 20, 0.5, date_trunc('month', now() AT TIME ZONE 'UTC')::date - 5, now())")
+    holder = await db.conn()
+    await holder.execute("SELECT pg_advisory_xact_lock(hashtext('dsa:eta:calibrate'))")      # the other service is mid-step
+    task = asyncio.create_task(service._calibrate(await db.conn()))
+    await asyncio.sleep(0.5)
+    assert not task.done()
+    await holder.execute("UPDATE core.eta_calibration SET c = 1.1, "
+                         "adjusted_for = date_trunc('month', now() AT TIME ZONE 'UTC')::date WHERE family = 'stats.ttest'")
+    await holder.commit()
+    await asyncio.wait_for(task, 10)
+    assert (await db.one("SELECT c FROM core.eta_calibration WHERE family = 'stats.ttest'"))[0] == 1.1
+
+
+# --- a step past its estimate is a named degradation (R6-1) ----------------------------------------------------------
+
+
+def beyond_below(limit: float):
+    """A `truncate` that is beyond support (None) for a step that has run for less than `limit` seconds."""
+    return lambda pred, elapsed: None if elapsed < limit else object()
+
+
+async def degradations_of(db, run: str):
+    return await db.all("SELECT actor, level, step_id, attempt, data FROM core.events "
+                        "WHERE run_id = %s AND kind = 'service.degraded' ORDER BY seq", (run,))
+
+
+async def test_a_step_beyond_support_appends_one_named_degradation_on_its_run(db, monkeypatch):
+    monkeypatch.setattr(montecarlo, "truncate", beyond_below(100))
+    monkeypatch.setattr(montecarlo, "simulate", lambda sim, *, method: eta_of(600))
+    run, twin = await db.run(1), await db.run(2)
+    await db.attempt(run, "d.a", 1, "running", ago=5)
+    await db.attempt(twin, "d.a", 1, "running", ago=500)                         # truncate is not None for the twin
+    await db.tick()
+    assert await degradations_of(db, twin) == []
+    assert await degradations_of(db, run) == [("service:eta", "warn", "d.a", 1, {
+        "service": "eta", "reason": "eta_beyond_support", "detail": None})]
+    report = await db.tick()
+    assert report.computed == 0
+    assert len(await degradations_of(db, run)) == 1
+    assert (await db.one("SELECT seen_seq = (SELECT last_seq FROM core.runs WHERE id = %s) FROM core.eta_runs WHERE run_id = %s",
+                         (run, run)))[0]
+    await db.x("UPDATE core.step_attempts SET status = 'failed', finished_at = now() WHERE run_id = %s", (run,))
+    await db.attempt(run, "d.a", 2, "running", ago=5)
+    await db.tick()
+    assert [(r[2], r[3]) for r in await degradations_of(db, run)] == [("d.a", 1), ("d.a", 2)]
+
+
+async def test_a_degradation_lost_with_a_failed_recompute_is_appended_at_the_next_tick(db, monkeypatch, counters):
+    monkeypatch.setattr(montecarlo, "truncate", beyond_below(100))
+    calls = []
+
+    def simulate(sim, *, method):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return eta_of(600)
+
+    monkeypatch.setattr(montecarlo, "simulate", simulate)
+    run = await db.run(1)
+    await db.attempt(run, "d.a", 1, "running", ago=5)
+    await db.tick()
+    assert counters["eta_run_failures"] == 1 and await degradations_of(db, run) == []
+    await db.tick()
+    assert len(await degradations_of(db, run)) == 1
+
+
 # --- the LLM floor --------------------------------------------------------------------------------
 
 

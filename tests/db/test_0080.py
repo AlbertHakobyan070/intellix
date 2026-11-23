@@ -55,23 +55,23 @@ def versions_but(*skip: int):
 
 @pytest.mark.pg
 def test_it_applies_on_a_database_that_holds_0070_but_not_0060_to_0062_and_the_lower_ones_follow_out_of_order(pg_empty_dsn):
-    migrate(pg_empty_dsn, versions_but(60, 61, 80))
+    migrate(pg_empty_dsn, versions_but(60, 61, 80, 81))
     report = migrate(pg_empty_dsn, versions_but(60, 61))
-    assert report.applied == (80,) and report.out_of_order == ()
+    assert report.applied == (80, 81) and report.out_of_order == ()
     report = migrate(pg_empty_dsn)
     assert report.applied == (60, 61) and report.out_of_order == (60, 61)
 
 
 @pytest.mark.pg
 def test_it_applies_on_a_database_that_holds_every_other_migration(pg_empty_dsn):
-    migrate(pg_empty_dsn, versions_but(80))
+    migrate(pg_empty_dsn, versions_but(80, 81))
     report = migrate(pg_empty_dsn)
-    assert report.applied == (80,) and report.out_of_order == ()
+    assert report.applied == (80, 81) and report.out_of_order == ()
 
 
 @pytest.mark.pg
 def test_an_event_from_before_0080_keeps_null_ids_and_a_later_one_has_both(pg_empty_dsn):
-    migrate(pg_empty_dsn, versions_but(80))
+    migrate(pg_empty_dsn, versions_but(80, 81))
     with psycopg.connect(pg_empty_dsn, autocommit=True) as c:
         seed_run(c)
         old = c.execute("SELECT core.append_event(%s, 'run.started', 'system', '{}'::jsonb)", (RUN,)).fetchone()[0]
@@ -204,7 +204,7 @@ def test_the_ledger_kind_the_bench_project_and_the_settings_are_seeded(pg_dsn):
 
 @pytest.mark.pg
 def test_the_seeds_never_overwrite_an_owners_value(pg_empty_dsn):
-    migrate(pg_empty_dsn, versions_but(80))
+    migrate(pg_empty_dsn, versions_but(80, 81))
     with psycopg.connect(pg_empty_dsn, autocommit=True) as c:
         c.execute("INSERT INTO core.settings (key, value, updated_by) VALUES ('eta.method', %s, 'owner:1')",
                   (Jsonb("critical_path"),))

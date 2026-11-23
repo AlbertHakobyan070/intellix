@@ -13,7 +13,10 @@ Contract:
   waits and less its kernel queue time; a terminal attempt may be excluded (`not_succeeded`, `redriven`, `quota_wait`,
   `zero_work`).
 - Settling is once-only: the update of the prediction row guarded by `outcome IS NULL` decides; no row, no `step_stats` change.
-- External writes: none. The only event written is `eta.updated`, in the caller's transaction (events/append.py).
+- External writes: none. The events written are `eta.updated` and `service.degraded {eta, eta_beyond_support}` (once per running
+  attempt past its estimate, deduped by the events table itself), in the caller's transaction (events/append.py).
+- Two services never double the monthly calibration step: `_calibrate` takes `pg_advisory_xact_lock(hashtext(CALIBRATE_LOCK))`
+  (a key distinct from the session lock `dsa:eta`) before its month check.
 - Logs carry exception type names only, never messages or values."""
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ from ds_agents.engine.substrate_reconciler import SLOT_CAPACITY
 from ds_agents.eta import calibration, model, montecarlo
 from ds_agents.eta.models import EtaUpdated, HeldSlot, Nig, Prediction, RunEta, SimInput, SimStep, WorkTime
 from ds_agents.events.append import append_event
+from ds_agents.events.models import ServiceDegraded
 from ds_agents.payloads import fmt_duration
 from ds_agents.plan.canonical import round_computed
 from ds_agents.plan.ir import DEFAULT_CAPACITY, PlanRevision, Step
@@ -57,6 +61,9 @@ TPS_WINDOW = 200
 TPS_MIN = 20
 BATCH = 500
 LOCK_RETRY_S = 30
+CALIBRATE_LOCK = "dsa:eta:calibrate"
+DEGRADED_SERVICE = "eta"
+BEYOND_REASON = "eta_beyond_support"
 
 COUNTERS = {"eta_tick_failures": 0, "eta_run_failures": 0, "eta_beyond_support": 0}
 
@@ -400,14 +407,19 @@ async def _predict_and_settle(conn: AsyncConnection, tick: _Tick, limit: int, re
 _BEYOND: dict[str, set[tuple]] = {}      # run -> the running steps and held slots already counted as beyond support
 
 
+def _beyond_steps(sim: SimInput) -> list[str]:
+    """The run's own running non-gate steps whose elapsed time is beyond the predictive's support."""
+    return [s.step_id for s in sim.steps
+            if s.state == "running" and not s.gate and montecarlo.truncate(s.pred, s.elapsed_s) is None]
+
+
 def _count_beyond(sim: SimInput) -> None:
     """Count (eta_beyond_support) once each running step and held slot whose elapsed time is beyond the predictive's support:
     a recompute counts only those that were not beyond at the run's previous recompute (a stuck step is one degradation)."""
     now: set[tuple] = set()
     held_seen: dict[tuple, int] = {}
-    for s in sim.steps:
-        if s.state == "running" and not s.gate and montecarlo.truncate(s.pred, s.elapsed_s) is None:
-            now.add(("step", s.step_id))
+    for step_id in _beyond_steps(sim):
+        now.add(("step", step_id))
     for h in sim.held:
         if montecarlo.truncate(h.pred, h.elapsed_s) is None:
             kind = ("held", h.resource, h.pred.key)
@@ -545,6 +557,20 @@ async def _recompute_one(conn: AsyncConnection, tick: _Tick, run_id: str, revisi
         "WHERE a.run_id = %s AND a.started_at IS NOT NULL) f WHERE core.eta_runs.run_id = %s AND core.eta_runs.first_at IS NULL "
         "AND f.t IS NOT NULL",
         (revision, eta.mc_p50_s, eta.mc_p80_s, eta.cp_p50_s, eta.cp_p80_s, eta.basis, run_id, run_id))
+    beyond = _beyond_steps(sim)
+    if beyond:                                            # once per attempt, deduped in the database (R6-1)
+        cur = await conn.execute(
+            "SELECT a.step_id, a.attempt FROM core.step_attempts a WHERE a.run_id = %s AND a.step_id = ANY(%s) "
+            "AND a.status IN ('running','waiting_gate') AND NOT EXISTS (SELECT 1 FROM core.events e WHERE e.run_id = a.run_id "
+            "AND e.kind = 'service.degraded' AND e.step_id = a.step_id AND e.attempt = a.attempt "
+            "AND e.data ->> 'service' = %s AND e.data ->> 'reason' = %s) ORDER BY a.step_id, a.attempt",
+            (run_id, beyond, DEGRADED_SERVICE, BEYOND_REASON))
+        for step_id, attempt in await cur.fetchall():
+            seq = await append_event(
+                conn, run_id, "service.degraded", actor="service:eta", level="warn", step_id=step_id, attempt=attempt,
+                data=ServiceDegraded(service=DEGRADED_SERVICE, reason=BEYOND_REASON).model_dump(mode="json"),
+                summary="A step is running past its estimate: the time estimate is optimistic")
+            await conn.execute("UPDATE core.eta_runs SET seen_seq = %s WHERE run_id = %s", (seq, run_id))
     cur = await conn.execute("SELECT emitted_seq FROM core.eta_runs WHERE run_id = %s", (run_id,))
     emitted_seq = (await cur.fetchone())[0]
     previous = None
@@ -608,6 +634,8 @@ async def _settle_runs(conn: AsyncConnection) -> None:
 
 async def _calibrate(conn: AsyncConnection) -> None:
     async with conn.transaction():
+        # READ COMMITTED: the month check below runs after the wait, on a fresh snapshot
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (CALIBRATE_LOCK,))
         cur = await conn.execute(
             "SELECT NOT EXISTS (SELECT 1 FROM core.eta_calibration "
             "WHERE adjusted_for = date_trunc('month', now() AT TIME ZONE 'UTC')::date), "

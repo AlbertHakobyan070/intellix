@@ -47,8 +47,10 @@ Contract:
   `manifest.json` itself is not counted, nor a file skipped by `PublishConflict`, which is not written). The policy is the
   run's `core.runs.data_policy`: the project's, copied when the run is created, which no code changes afterwards and which
   the engine, the filter and the compiled plan read too.
-- `degradations(...)` is pure and sorted (section 6.4). The publisher's own reasons (`publish_failing`, `publish_conflict`,
-  `figure_invalid`, `csv_too_large`) go to the card only, so a retry writes the same bytes.
+- `degradations(...)` is pure and sorted (section 6.4). The ETA service's `service.degraded` (`eta_beyond_support`) is left out:
+  a time estimate is not a limitation of the deliverable (M8 Revision 6, R6-1).
+  The publisher's own reasons (`publish_failing`, `publish_conflict`, `figure_invalid`, `csv_too_large`) go to the card only,
+  so a retry writes the same bytes.
 - Paths come from `config.paths()`; database rows store workspace-relative `/`-separated paths. No secret is read or logged.
 """
 from __future__ import annotations
@@ -253,7 +255,8 @@ def degradations(*, events: Sequence[tuple[str, Mapping[str, Any]]], choices: Se
     out: set[str] = set()
     unavailable: set[str] = set()
     for kind, data in events:
-        if kind == "service.degraded" and data.get("service") != SERVICE and isinstance(data.get("reason"), str):
+        # a time estimate is not a limitation of the deliverable: the ETA service's degradation stays on the run page
+        if kind == "service.degraded" and data.get("service") not in (SERVICE, "eta") and isinstance(data.get("reason"), str):
             out.add(data["reason"])
         elif kind == "check.warn" and data.get("detail") == NOT_AVAILABLE and isinstance(data.get("check_id"), str):
             if data["check_id"] == "critic":
