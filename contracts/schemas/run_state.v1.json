@@ -649,6 +649,25 @@
       "title": "Now",
       "type": "string"
     },
+    "owner_resolved": {
+      "default": [],
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "type": "array"
+      },
+      "title": "Owner Resolved",
+      "type": "array"
+    },
     "questions": {
       "default": [],
       "items": {

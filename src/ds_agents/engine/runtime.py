@@ -2,8 +2,9 @@
 
 Contract:
 - `run_step(ctx, deps)` branches on `ctx.step.kind`: `agent_task`, `free` and `reduce` run the turn loop; `tool` runs
-  `step.tool` once with its resolved args and no LLM; `gate` calls `gates.run_gate_step`; `map` and `knowledge` raise
-  `StepKindUnavailable`. Everything it needs is on `ctx` and `deps`; it never queries the database, and reads no clock,
+  `step.tool` once with its resolved args and no LLM; `gate` calls `gates.run_gate_step`; `map` raises
+  `StepKindUnavailable`, and so does `knowledge` while `deps.knowledge` is unset (M6 §2.3).
+  Everything it needs is on `ctx` and `deps`; it never queries the database, and reads no clock,
   no randomness and no environment that reaches a request (M3b-D34), so a re-driven attempt,
   or a replay, issues the same requests in the same order and
   every completed call is served from the journal.
@@ -49,6 +50,15 @@ Contract:
   them; an engine failure is raised as its `llm` class rebuilt from the journal's `{type, message}`, alike live and on a
   re-drive. `last` is its latest call's (call_seq, call_key).
   `attempt_calls` builds one for a step the runtime does not drive; `AttemptEnded` ends an attempt from inside a consumer.
+- The knowledge seam (M6 §2.3, §3.7): a `knowledge` step runs `deps.knowledge.run(ctx=, calls=)` after the set-up of a tool step
+  (engines, limits; `model_reads` off, so no history and no `util.digest_output`: the program digests on its own). Its outputs are
+  checked as the grounding runner's are (each once, declared, at this step's alias, blob readable, else
+  `StepKindUnavailable("knowledge_output_invalid")`) and registered; the runtime's finish runs, then the runner's own. No producer
+  is stamped here. `AttemptCalls.tool(name, args)` is one tool call at the next call_seq through `run_call`: a refusal is
+  journaled and returned as `{"status": "refused", "code", "message"}`, never raised; an ok body comes back filtered and scrubbed
+  as `{"status": "ok", "text", "data"}`, an injection in it marks its seq in `suspect`. `ToolCall.results` (M6 §3.7) is a
+  read-only snapshot of the attempt's earlier ok durable tool bodies by call_seq (not refusals, errors, `ask_owner`,
+  `prereg.deviate` or external writes); replay gives the same map because recorded bodies are served.
 - Input previews (M5-F rulings 11, 16, 17 and 23; Revision 13 rulings 14, 15, 21 and S5): `input_source` names an input's filter
   source. A `result.json`, `spec.json` or `method_choice.json` input, and a model-written `report.md`, reaches the filter whole up
   to `PROFILE_MAX_BYTES` (else `[withheld: input_too_large]`) and is cut as a profile is; a result-rule input gets the limits of
@@ -90,6 +100,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fnmatch import fnmatchcase
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, get_args
 
 from pydantic import Field, field_validator
@@ -187,7 +198,8 @@ if TYPE_CHECKING:
 
 __all__ = ["BLIND_TEXT", "CONTEXT_BUDGET_TOKENS", "DIGEST_ABOVE_TOKENS", "HEAD_CHARS", "INJECTION_PATTERNS", "MAX_FIX_ROUNDS",
            "QUOTA_WAIT_S", "TAIL_CHARS", "TURN_MAX_TOKENS", "AttemptCalls", "AttemptEnded", "CheckReport", "CriticRunner",
-           "DataPart", "DeviateArgs", "EgressFilter", "GroundingRunner", "History", "HistoryMutated", "MethodSelector",
+           "DataPart", "DeviateArgs", "EgressFilter", "GroundingRunner", "History", "HistoryMutated", "KnowledgeRunner",
+           "MethodSelector",
            "MissingRef", "RefTooLarge", "RuntimeDeps", "StepChecks", "StepKindUnavailable", "attempt_calls", "build_contract",
            "build_system", "est_tokens", "estimate_usd", "input_source", "pinned_text", "producer_view", "progress_digest",
            "resolve_refs", "run_step"]
@@ -355,6 +367,7 @@ class AttemptCalls(Protocol):           # M5a 7.1 with Revision 13 ruling 3 (`la
     def suspect(self) -> tuple[int, ...]: ...
     @property
     def last(self) -> tuple[int, str] | None: ...
+    async def tool(self, name: str, args: Mapping[str, Json]) -> Json: ...      # M6 §2.3: one tool call, refusals returned
     def later(self, kind: str, data: Json, level: str = "info", *, actor: str | None = None) -> None: ...
     async def gate(self, request: GateRequest) -> GateDecision: ...
     def filter_text(self, text: str, *, source: str, show: ShowLimits | None = None,
@@ -403,6 +416,10 @@ class GroundingRunner(Protocol):        # M5a 7.2: only for the step id "critic.
     async def run(self, *, ctx: StepContext, calls: AttemptCalls) -> StepResult: ...
 
 
+class KnowledgeRunner(Protocol):        # M6 §2.3: agents/researcher.py implements it
+    async def run(self, *, ctx: StepContext, calls: AttemptCalls) -> StepResult: ...
+
+
 class MethodSelector(Protocol):         # M5a 7.2: engine.method_select.select_method bound to its settings (M5-3)
     async def __call__(self, record: MethodChoice, *, ctx: StepContext, calls: AttemptCalls) -> MethodChoice: ...
 
@@ -416,6 +433,7 @@ class RuntimeDeps:
     critic: CriticRunner | None = None          # M5
     grounding: GroundingRunner | None = None    # M5a 7.2: runs critic.grounding; None fails grounding_runner_missing
     method_select: MethodSelector | None = None   # M5a 7.2: resolves a T2/T3 tie; None writes the tie record
+    knowledge: KnowledgeRunner | None = None    # M6 §2.3: runs a `knowledge` step; None raises StepKindUnavailable
     ground: Callable[..., Awaitable[Json]] | None = None   # defaults to the engines' grounding
     content_root: Path | None = None            # where SKILL.md of a pack is read; None: the content root of DS_AGENTS_HOME
     charters_dir: Path | None = None            # <agent>.md and <agent>.<desk>.md; None: ds_agents/agents/charters
@@ -1104,6 +1122,7 @@ class _Result:
     ref: str | None = None
     sha: str | None = None
     digested: bool = False
+    code: str = ""                      # a refusal's code (M6 §2.3), for `AttemptCalls.tool`
 
 
 @dataclass
@@ -1159,6 +1178,7 @@ class _Attempt:
         self.warned: set[str] = set()
         self.model_reads = True
         self.last_body: Mapping[str, Any] | None = None
+        self.last_seq = 0                                   # the call_seq `last_body` was journaled at
         self.checked_step = self.step
         self.show: ShowLimits | None = None   # the attempt's limits, once (`step_limits`, M4a Revision 17)
         self.flagged: frozenset[str] = frozenset()          # M5-F ruling 2: once, beside `show` (`step_limits`)
@@ -1172,6 +1192,7 @@ class _Attempt:
         self.step_claims: tuple[StepClaim, ...] = ()         # rulings 5 and 17: the latest submit's claims, resolved once
         self.dropped: set[str] = set()                       # ruling 5: the claim ids already warned as unanchored
         self.tool_texts: dict[str, int] = {}                 # 6.6: sha256 of a tool result's full text -> its call_seq
+        self.ok_bodies: dict[int, Json] = {}                 # M6 §3.7: ok durable tool bodies by call_seq
         self.tool_results: list[tuple[str, str]] = []        # M5-2 ruling 15: (tool, sha256 of that text) per call, in order
         self.tool_suspects = 0                               # ruling 8 (b): matches in ok tool calls, fresh or replayed
         self.deviations: list[DeviationRef] = []             # 7.5: this attempt's prereg.deviate decisions, in order
@@ -1343,6 +1364,8 @@ class _Attempt:
         if kind == "gate":
             gates = importlib.import_module("ds_agents.engine.gates")
             return await gates.run_gate_step(self.ctx)
+        if kind == "knowledge":
+            return await self.knowledge()
         raise StepKindUnavailable(f"step kind {kind!r} is not run before its milestone (M3b-D17)")
 
     # --- prompt sources -----------------------------------------------------------------------------------------------------
@@ -1749,7 +1772,7 @@ class _Attempt:
                 return {"refused": {"code": code, "message": message}}
             return thunk, _Hooks(self, at_issue=[event])
         await self.durable(spec, make)
-        return _Result("refused", f"{code}: {message}")
+        return _Result("refused", f"{code}: {message}", code=code)
 
     async def run_call(self, call: Call, seq: int) -> _Result:
         ctx, step = self.ctx, self.step
@@ -1786,7 +1809,7 @@ class _Attempt:
         if impl.prepare is not None:
             try:
                 prepared, seq = await self.prepare(impl, tools.ToolCall(ctx, args, seq, self.deps.catalogue, inputs=inputs,
-                                                                        show=self.show), seq)
+                                                                        show=self.show, results=self.results_view()), seq)
             except _TOOL_ERRORS as error:
                 return self.error_result(decl, call, seq, _tool_failure_text(error))
             if isinstance(prepared, dict) and "skip" in prepared:       # no tool call: the skip is the result
@@ -1801,7 +1824,7 @@ class _Attempt:
 
         def make() -> tuple[Callable[[], Awaitable[Json]], CallHooks]:
             own_call = tools.ToolCall(ctx, args, seq, self.deps.catalogue, inputs=inputs, prepared=prepared,
-                                      call_key=spec.call_key, show=self.show)
+                                      call_key=spec.call_key, show=self.show, results=self.results_view())
             own = impl.hooks(own_call) if impl.hooks is not None else None
             if own is not None:
                 own_call = replace(own_call, hooks=own)
@@ -1827,6 +1850,7 @@ class _Attempt:
             body = await self.durable(spec, make)
         except _TOOL_ERRORS as error:
             return self.error_result(decl, call, seq, _tool_failure_text(error))     # the journal's own text: same on a re-drive
+        self.ok_bodies[seq] = body                          # M6 §3.7: before `after`, so a later call's `results` holds it
         shown = self.peek_filtered(decl, str(body["text"]), call.tool)     # ruling 8 (b): tool_events' text, fresh or replayed
         self.tool_suspects += len(_hits(shown))
         if impl.after is not None:                          # pure, on the body, recorded or fresh alike (M4b section 4)
@@ -1834,7 +1858,7 @@ class _Attempt:
                 impl.after(body)
             except tools.ToolAttemptEnd as end:
                 raise _End(self.failed(end.failure, end.message)) from None
-        self.last_body = body
+        self.last_body, self.last_seq = body, seq           # `seq` may have moved past a `prepare`'s calls
         for check_id, detail in body.get("warnings") or ():
             self.check_event("check.warn", check_id, detail)
         lineage = (body.get("data") or {}).get("lineage") if isinstance(body.get("data"), dict) else None
@@ -1849,6 +1873,10 @@ class _Attempt:
         if not self.model_reads:
             return _Result("ok", str(body["text"]))
         return await self.digest_for_history(call, seq, decl, str(body["text"]))
+
+    def results_view(self) -> Mapping[int, Json]:
+        """`ToolCall.results`: a read-only snapshot of the earlier ok bodies."""
+        return MappingProxyType(dict(self.ok_bodies))
 
     def error_result(self, decl: tools.ToolDecl, call: Call, seq: int, text: str) -> _Result:
         """A repairable tool error as the model reads it: filtered when the tool's result can carry rows, scanned, neutralised."""
@@ -2004,14 +2032,14 @@ class _Attempt:
             gid = gate_id(run.run_id, f"{step.id}:{ctx.attempt}:{seq}:confirm_l4")
             decision = await ctx.gate(GateRequest(gid, "confirm_l4", payload, "reject", L4_TIMEOUT_S))
             if decision.action != "approve":
-                return _Result("refused", f"confirm_l4: the owner did not approve ({decision.action})")
+                return _Result("refused", f"confirm_l4: the owner did not approve ({decision.action})", code="confirm_l4")
         else:
             gid = gate_id(run.run_id, f"{step.id}:{ctx.step_key}:before:approve_l3")
         key = make_call_key(run_id=run.run_id, step_key=ctx.step_key, attempt=ctx.attempt, call_seq=seq)
         payload: Json = {"tool": call.tool, "args": norm}
         done = await ctx.external_write(ExternalWrite(key, call.tool, decl.level, gid, payload))  # type: ignore[arg-type]
         text = scrub_text(json.dumps(done, sort_keys=True))
-        self.last_body = {"text": text, "data": done, "written": []}
+        self.last_body, self.last_seq = {"text": text, "data": done, "written": []}, seq
         if not self.model_reads:                            # a tool step, as on the tool path: none of 6.5 runs
             return _Result("ok", text)
         return await self.digest_for_history(call, seq, decl, text)
@@ -2035,7 +2063,7 @@ class _Attempt:
         if status == "ok" and est_tokens(shown) > DIGEST_ABOVE_TOKENS:
             shown, digested = await self.digest_output(call, shown, ref), True
         body = f'<data source="tool:{_attr(call.tool)}" provenance="{call.id}" sha256="{sha}">\n{_neutral(shown)}\n</data>'
-        return _Result(status, body, ref, sha, digested)
+        return _Result(status, body, ref, sha, digested, code="egress_filter_missing" if status == "refused" else "")
 
     async def digest_output(self, call: Call, text: str, ref: str) -> str:
         role, engines, run = "util.digest_output", self.engines, self.snap
@@ -2553,6 +2581,44 @@ class _Attempt:
         error = None if result.error is None else result.error.model_copy(update={"message": _msg(result.error.message)})
         return replace(result, outputs=outputs, error=error, finish=self.finisher(outputs))
 
+    # --- the knowledge seam (M6 §2.3) ---------------------------------------------------------------------------------------
+
+    async def knowledge(self) -> StepResult:
+        """`deps.knowledge.run` for a `knowledge` step, after the set-up of a tool step (engines, then the limits; no history, no
+        `util.digest_output`: the program digests on its own). Each output of the result is checked before anything is bound:
+        once, declared, at this step's alias, its blob readable, else `knowledge_output_invalid`. The finish registers the outputs
+        (media type from the kind, size from the CAS) and the attempt's events, then runs the runner's own (§2.3 step 8: the
+        index rows ride it). The runner's error message passes through `_msg`. The producer is not stamped here."""
+        runner = self.deps.knowledge
+        if runner is None:
+            raise StepKindUnavailable("knowledge step kind needs deps.knowledge, the researcher's runner (M6 §2.3)")
+        await self.load_engines()
+        await self.step_limits()
+        self.model_reads = False
+        result = await runner.run(ctx=self.ctx, calls=self.calls)
+        kinds = {c.name: c.kind for c in self.step.outputs}
+        names = [o.name for o in result.outputs]
+        if len(set(names)) != len(names):
+            raise StepKindUnavailable("knowledge_output_invalid")
+        for entry in result.outputs:
+            if entry.name not in kinds or entry.alias != self.alias(entry.name):
+                raise StepKindUnavailable("knowledge_output_invalid")
+            try:
+                data = await self.ctx.blobs.get_bytes(entry.sha256)
+            except (LookupError, BlobCorrupt, OSError, ValueError):
+                raise StepKindUnavailable("knowledge_output_invalid") from None
+            self.written[entry.alias] = _Written(entry, _media(kinds[entry.name]), len(data))
+        outputs = result.outputs if result.status == "succeeded" else ()
+        self.outputs = outputs
+        error = None if result.error is None else result.error.model_copy(update={"message": _msg(result.error.message)})
+        runtime_finish, own = self.finisher(outputs), result.finish
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            await runtime_finish(conn, seq)
+            if own is not None:
+                await own(conn, seq)
+        return replace(result, outputs=outputs, error=error, finish=finish)
+
 
 class _PrepareCalls:
     """`tools.Prepare` for one call: each `call` is one durable call of kind `sandbox`, L1, at the step's next call_seq, after the
@@ -2612,6 +2678,31 @@ class _Calls:
 
     async def sandbox(self, name: str, request: Json, thunk: Callable[[], Awaitable[Json]], hooks: CallHooks | None) -> Json:
         return await self.ended(_PrepareCalls(self.a).call(name, request, thunk, hooks))
+
+    async def tool(self, name: str, args: Mapping[str, Json]) -> Json:
+        """M6 §2.3: one tool call at the next call_seq through `run_call`, so every rule of a loop's call applies. A refusal is
+        journaled by `run_call` and returned, never raised; an ok body is filtered and scrubbed as a turn would see it."""
+        a = self.a
+        if a.engines is None:
+            await a.load_engines()
+        a.last_body = None
+        seq = a.next_seq()
+        result = await self.ended(a.run_call(Call(id=f"k{seq}", tool=name, args=dict(args)), seq))
+        if result.status == "refused":
+            return {"status": "refused", "code": result.code, "message": result.text.removeprefix(f"{result.code}: ")}
+        if result.status == "error":
+            return {"status": "error", "text": result.text, "data": None}
+        body = a.last_body
+        if body is None:                                # ask_owner and the like: no journaled body
+            return {"status": "ok", "text": result.text, "data": None}
+        decl = tools.declaration(name)
+        assert decl is not None                         # run_call refused an undeclared tool, so an ok result has one
+        shown = a.peek_filtered(decl, str(body["text"]), name)
+        if shown == WITHHELD:
+            a.degrade("egress_filter_missing")
+        if _hits(shown) and a.last_seq not in self._suspect:
+            self._suspect.append(a.last_seq)
+        return {"status": "ok", "text": shown, "data": body.get("data")}
 
     async def llm(self, role: str, system: str, instructions: str, data: Sequence[DataPart], *,
                   validate: Callable[[str], Json] | None, max_tokens: int, estimate: Mapping[str, float] = {}) -> Json:

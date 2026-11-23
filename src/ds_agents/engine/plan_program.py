@@ -10,6 +10,8 @@ Contract:
   highest-numbered revision above the intake one has that status, else `none`.
 - `state.replan_pending` is the applier's record: a revision proposed on this one (`parent_revision`) that is still `draft` or
   `gated`.
+- `state.owner_resolved` is the (bundle_sha256, conflict_id) pairs of the run's `knowledge.conflict` events with status `resolved`
+  by an `owner:` actor (M6 §3.4), read by `_OWNER_RESOLVED` beside the gates and questions.
 - A revision with the reason `intake` (M2b section 8.1) belongs to `intake`, the T0 program, when one is given: bootstrap,
   schedule and step all go to it. A run with no approved revision and no `intake` has no source of plans, and bootstrap raises
   `NoPlanSource`.
@@ -58,6 +60,8 @@ _ATTEMPTS = ("SELECT step_id, revision, attempt, status, step_key, resource, out
 _GATES = "SELECT id, kind, step_id, status, deadline_at, decision FROM core.gates WHERE run_id = %s"
 _QUESTIONS = ("SELECT id, status, answer->>'option' FROM core.questions WHERE run_id = %s AND owner_attempt IS NULL "
               "AND step_id IS NOT NULL")
+_OWNER_RESOLVED = ("SELECT DISTINCT data->>'bundle_sha256', data->>'conflict_id' FROM core.events WHERE run_id = %s "
+                   "AND kind = 'knowledge.conflict' AND data->>'status' = 'resolved' AND actor LIKE %s")    # %s: 'owner:%'
 _LOCKED = ("SELECT ir->'preregistration' FROM core.plan_revisions WHERE run_id = %s AND locked_at IS NOT NULL "
            "AND ir->'preregistration' <> 'null'::jsonb ORDER BY revision")
 _REPLAN_PENDING = ("SELECT EXISTS (SELECT 1 FROM core.plan_revisions WHERE run_id = %s AND parent_revision = %s "
@@ -217,6 +221,7 @@ class PlanProgram:
                 degradation=degradation if status == "degraded" else None))
         gate_rows = await (await conn.execute(_GATES, (run.run_id,))).fetchall()
         question_rows = await (await conn.execute(_QUESTIONS, (run.run_id,))).fetchall()
+        owner_rows = await (await conn.execute(_OWNER_RESOLVED, (run.run_id, "owner:%"))).fetchall()
         locked_rows = await (await conn.execute(_LOCKED, (run.run_id,))).fetchall()
         locked = next((p for p in (Preregistration.model_validate(r[0]) for r in locked_rows) if not _steps_refs(p)), None)
         remaining = await ledger.remaining(conn, run.run_id)
@@ -234,6 +239,6 @@ class PlanProgram:
             memo=await _memo(conn, run.run_id, plan),
             facts=await _facts(plan, steps, blobs),
             attached=tuple(sorted(run.attached)),
-            locked=locked)
+            locked=locked, owner_resolved=tuple(sorted((b, c) for b, c in owner_rows)))
         due = (await (await conn.execute(_QUESTIONS_DUE, (run.run_id,))).fetchone())[0]
         return PlanSnapshot(**base, state=state, questions_due=due)
