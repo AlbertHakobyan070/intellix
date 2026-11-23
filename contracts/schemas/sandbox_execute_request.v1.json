@@ -126,7 +126,7 @@
       "type": "integer"
     },
     "session": {
-      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*$",
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*(?::checks)?$",
       "title": "Session",
       "type": "string"
     },

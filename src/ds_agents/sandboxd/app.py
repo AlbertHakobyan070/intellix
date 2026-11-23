@@ -1337,8 +1337,9 @@ class Sandboxd:
     async def _h_interrupt(self, request: web.Request) -> web.Response:
         body = await request.json()
         session = body.get("session") if isinstance(body, dict) else None
-        if not isinstance(session, str) or not re.fullmatch(r"^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*$",
-        session):
+        if not isinstance(session, str) or not re.fullmatch(
+                r"^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*(?::checks)?$",  # M5b §13.1, Revision 6
+                session):
             raise ApiError(422, "bad_request", "session is required")
         return web.json_response({"interrupted": await self.interrupt(request.match_info["kernel_id"], session)})
 
