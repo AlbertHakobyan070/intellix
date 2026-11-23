@@ -11,6 +11,8 @@ Contract:
   route and never the snapshot file: ``host_state=<state> host_age_s=<int or null>`` in its detail, ok while the state is
   ``fresh``; when sandboxd does not answer it is not ok, with state ``unknown`` (this probe's member only) and age ``null``.
   ``host_state_of`` reads that state back from a stored ``ProbeResult`` (the orchestrator's host-state notice).
+- ``probe_tunnel`` (the public URL), ``probe_phoenix`` (the origin of the OTLP traces URL) and ``probe_mlflow`` (its base URL):
+  ``GET /`` without following redirects; up while the status is below 500 (any answer proves the service is reachable).
 - ``detail`` never holds a key, a token, a URL or a response body: it is built from a status code, an exception type or a
   variable name, then passed through ``redact.scrub_text`` and cut to 200 characters.
 - ``at`` is the host clock (UTC): the contract's one exception to database time, as a probe result is telemetry and the doctor
@@ -23,6 +25,7 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -34,7 +37,8 @@ from ds_agents.redact import scrub_text
 from ds_agents.sandboxd.contract import Health
 
 __all__ = ["ARGUS_DEFAULT_URL", "SANDBOXD_DEFAULT_URL", "TIMEOUT_S", "argus_base_url", "host_state_of", "probe_argus",
-           "probe_host_snapshot", "probe_noetrix", "probe_provider", "probe_sandboxd", "probe_sandboxd_and_host", "sandboxd_url"]
+           "probe_host_snapshot", "probe_mlflow", "probe_noetrix", "probe_phoenix", "probe_provider", "probe_sandboxd",
+           "probe_sandboxd_and_host", "probe_tunnel", "sandboxd_url"]
 
 TIMEOUT_S = 5.0
 ARGUS_DEFAULT_URL = "http://127.0.0.1:8787"
@@ -65,6 +69,32 @@ def _get(url: str, headers: dict[str, str], transport: httpx.BaseTransport | Non
     if r.is_success:
         return _result(True, started)
     return _result(False, started, status_detail(r.status_code))
+
+
+def _reachable(url: str | Callable[[], str], transport: httpx.BaseTransport | None) -> ProbeResult:
+    started = time.monotonic()
+    try:
+        with httpx.Client(timeout=TIMEOUT_S, transport=transport, follow_redirects=False) as client:
+            r = client.get(url() if callable(url) else url)
+    except httpx.TimeoutException:
+        return _result(False, started, f"timed out after {TIMEOUT_S:g} s")
+    except (httpx.InvalidURL, ValueError):
+        return _result(False, started, "invalid URL")
+    except httpx.HTTPError as e:
+        return _result(False, started, f"cannot connect ({type(e).__name__})")
+    return _result(r.status_code < 500, started, "" if r.status_code < 500 else f"HTTP {r.status_code}")
+
+
+def probe_tunnel(url: str, *, transport: httpx.BaseTransport | None = None) -> ProbeResult:
+    return _reachable(url.rstrip("/") + "/", transport)
+
+
+def probe_phoenix(traces_url: str, *, transport: httpx.BaseTransport | None = None) -> ProbeResult:
+    return _reachable(lambda: urlsplit(traces_url)._replace(path="/", query="", fragment="").geturl(), transport)
+
+
+def probe_mlflow(base_url: str, *, transport: httpx.BaseTransport | None = None) -> ProbeResult:
+    return _reachable(base_url.rstrip("/") + "/", transport)
 
 
 def _http(code: int) -> str:

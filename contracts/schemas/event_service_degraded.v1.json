@@ -14,6 +14,19 @@
       "default": null,
       "title": "Detail"
     },
+    "path": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Path"
+    },
     "reason": {
       "maxLength": 300,
       "title": "Reason",
