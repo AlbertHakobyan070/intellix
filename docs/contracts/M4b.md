@@ -2325,3 +2325,13 @@ manifest's `conflicts`, the card's `⚠️ publish_conflict` (reason only, `test
 (2) `contracts/schemas/event_service_degraded.v1.json` regenerated (`tests/events/test_models.py` compares the bytes);
 (3) `tests/artifacts/test_publisher.py`: the two conflict tests validate every `service.degraded` data with `EVENT_MODELS`, as
 `test_publisher_t2.py:344` does. `publisher.py` does not change. No migration; the live stack takes it at its next image build.
+
+**Revision 28, emitters line (2026-11-23, the architect, after wave 13's review of m8/otel f1a9ccd).** Three emitters
+dump the model, so they now write `path: null` on their own `service.degraded` events: `eta/service.py:571`
+(`eta_beyond_support`), `agents/critic.py:493` (`not_reviewed`, `unreviewed_plan`) and `agents/planner.py:376-377`
+(`unreviewed_plan`, `injection_suspect`). No consumer reads `path` (the list above). An event without the key and one
+with `path: null` both validate, because the field is optional. Frozen as built: an emitter does not dump with
+`exclude_none`, which would also drop `detail: null`, and `tests/agents/test_critic.py:490` reads that key. The one
+exact-dict test, `tests/eta/test_service.py:571`, now expects `"path": None` (f1a9ccd). `test_critic.py` and
+`test_planner.py` (:421, :435) read single keys, so they do not change. `events/models.py`'s docstring names this
+revision (:23).

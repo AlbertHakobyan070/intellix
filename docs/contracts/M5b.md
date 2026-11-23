@@ -2530,3 +2530,170 @@ path.
   - whether the profile step's check sessions count against its 90 s;
   - the ML compile inventory;
   - that an acceptance entry may pass seven flat `$params` args (one nested list arg compiles, per the scoping brief).
+
+### Revision 13 addendum (2026-11-23, the architect, after wave 13): what the fix rounds built beyond C1-C10
+
+Wave 13 applied Revision 13 in W, then had a methodologist review and a second fix round. The lead committed the result
+as 15f006e (branch m5/cookbooks2, clean tree). This addendum freezes what those rounds built that C1-C10 do not cover, and
+rules on their open items. Line numbers are in W at 15f006e. It only appends, and where it differs from Revision 13, it
+wins. No guarantee is weakened and no CONSENSUS decision changes, so no ADR is needed.
+
+A1. **`stat.effect_ci_present`'s `sided` arg. Frozen as built.**
+- The signature is `effect_ci_present(result, choice, alpha, null_value=None, sided="two")` (hypothesis_checks.py:98-99),
+  with `SIDED = ("two", "one_greater", "one_less")` (:18).
+- The registry entry binds `sided: "$args.sided"`, and its default is `args: {sided: two}` (stats.test_selection
+  checks.yaml:35-38). ab_test's analyze entry passes `sided: $params.sided` (ab_test.md:117). `stats.hypothesis_test` passes
+  none, so it runs two-sided and is unchanged.
+- An unknown `sided` returns `error` `spec_invalid` (:119-120). This reuse of a C10 code is accepted. `sided` is a field of
+  the pre-registration block (ab_test.md:41), and the code is fixed, so it passes FILTER_V2 verbatim. ab_test's `sided` is
+  a compiled enum (:21), so only a mis-bound entry can reach this branch. No new code is added.
+- When `sided` is not `two`, `p` is the one-sided p, and `ci` stays the two-sided 1 - alpha interval (ab_result.v1's `p`
+  description, ab_result.v1.schema.json:140). Two rules apply:
+  - **An interval in `INVERTING_CI`** (:63; Welch, t on the mean difference, the uncorrected score interval). "Toward"
+    means the estimate lies strictly on the hypothesised side of the null. When `(p < 0.5)` is not "toward", the check
+    fails with `one_sided_p_points_the_other_way`. Otherwise, when |p - alpha/2| > 1e-6 and `(p < alpha/2)` differs from
+    "`ci` excludes the null on that side", it fails with `ci_disagrees_with_p` (:216-226; Casella & Berger 2002 sec. 9.2).
+  - **Every other test** (Brunner-Munzel with Cliff's delta, Boschloo with Newcombe, quasi-Poisson with the rate ratio,
+    and the rest). The reference is 1 for `RATIO_EFFECTS` (`rate_ratio` and `hazard_ratio`, :64) and 0 otherwise. A p
+    below 0.5 with the estimate strictly on the wrong side of the reference fails with
+    `one_sided_p_points_the_other_way` (:228-233). An estimate exactly at the reference is not failed, because a discrete
+    test may give any p there (Casella & Berger 2002 sec. 8.3.1).
+- This supersedes the first fix round's choice to check the direction for inverting intervals only. The wave 13 review's
+  major finding showed that a wrong-alternative p passed on the Brunner-Munzel, Boschloo and quasi-Poisson rows.
+- Tests (test_hypothesis_checks.py): :841, :851, :862, :882 (the reviewer's three rows, each failing with exactly that
+  code, with the honest p passing under `one_greater`, `one_less` and `two`) and :894 (an estimate at the null).
+- **Residual, named.** For a non-inverting interval, only the direction is checked. Nothing ties p < alpha/2 to the
+  interval, because a bootstrap or Newcombe interval does not invert its test. `stat.effect_orientation` (C7) still
+  recomputes such an estimate from the rows.
+
+A2. **The no-test layout. Frozen as built.** It applies when `result.method_used == "none"`, meaning no test ran on the
+primary.
+- `stat.effect_ci_present` passes only when the result has no `p` key. If it has one, it fails with "a p is reported
+  although no test ran" (hypothesis_checks.py:121-129). `stat.effect_orientation` passes (C7).
+- `stat.multiplicity_applied` (multiplicity.py:14-16 in the docstring, :74-95):
+  - `family[0].p` and `family[0].p_adjusted` are null. A number there fails with "a p for a primary that was not tested"
+    (:94-95).
+  - Holm runs with the primary's p taken as 1 (:84). So m stays 1 + the guardrails, and `family[0]` is not compared (:89).
+  - Every other row still needs both numbers. Otherwise the check gives `error` `family_missing` (:75-80).
+- ab_result.v1: `family[].p` and `family[].p_adjusted` are typed `["number", "null"]`, in [0, 1]. The descriptions say
+  null is allowed only on `family[0]` when `method_used` is `none` (ab_result.v1.schema.json:232-249). This widens the
+  type within v1. That is acceptable because the schema has not shipped (`stats.ab_test` is held by Revision 13), and its
+  only reader is `multiplicity_applied`.
+- **Ruling on the conservative choice.** The primary stays in the family with p taken as 1. Dropping it would shrink m
+  after the run had learned that the test could not run, so the family would be decided after the data. Taking p as 1
+  holds the family-wise error at alpha over the registered family. `power_reported`'s m is `len(result.family)`
+  (power.py:152-153), so the null row still counts, as C3 requires.
+- Tests: test_multiplicity_checks.py:113 and :121.
+- **Change ordered (a defect found by the architect's probe).** Take a result with `method_used: none`, a stray finite
+  `p` and `family[0].p` null. `multiplicity_applied` raises `TypeError` at multiplicity.py:96 (`float(prim["p"])` on
+  None), where it should return a status. The run is not silent today, because `effect_ci_present` fails the stray p. But
+  a check must return a status, so :96 takes the form of the estimate line (:98-100):
+  `if _num(result.get("p")) and not (_num(prim.get("p")) and abs(float(prim["p"]) - float(result["p"])) <= TOLERANCE):`.
+  Test: that result fails with "the primary's p is not result.p" and does not raise.
+
+A3. **`planned_ratios` and the spec's allocation ratio in `stat.power_recomputed`. The residual is overruled: the check
+binds it.**
+- Facts.
+  - n is recomputed from the spec's `ratio` (power.py:224, :235 and :240). power.py:185-186 names this as a residual,
+    because C4 binds no ratio arg.
+  - So a design spec may size an allocation the owner never registered, and still pass. That is the hole C4 closed for
+    the other inputs.
+  - `planned_ratios` is a list with no arm names (ab_test.md:26). In analyze mode, `stat.srm` already returns `error`
+    `ratios_need_arm_names` for an unequal list, because a mapping of counts arrives in sorted key order and a list cannot
+    name arms (srm.py `srm_check`; M5b.md:339; the code is in `CHECK_ERROR_CODES`, M5a.md:766). So v2 can only analyse an
+    equal allocation through its SRM gate.
+  - A design with an unequal allocation would therefore lock a pre-registration that its own analysis cannot pass.
+- Ruling. A v2 design is an equal allocation.
+  - C4's signature becomes `power_recomputed(spec, *, guardrails, alpha, power, sided, mde, baseline_rate, sd,
+    planned_ratios, tolerance=0.02)`. Its args stay `{tolerance: 0.02}`.
+  - In step 1, a `planned_ratios` that is not null and is not a list of two positive finite numbers gives `error`
+    `spec_invalid` (reason `planned_ratios`), because v2 has two arms (`dq.arms_present`). A list whose two entries differ
+    gives `error` `ratios_need_arm_names`, as `stat.srm` does.
+  - In step 2, a spec `ratio` that differs from 1 by more than 1e-12 adds `ratio` to `details.fields` under
+    `spec_disagrees_with_params`.
+  - Unequal allocation returns only through a revision. That revision would make `planned_ratios` a map keyed by arm name,
+    read the same way in `stat.srm` and here.
+- **Change ordered** (M5-7's files).
+  - skills/stats.power/checks/checks.yaml: `stat.power_recomputed` also binds `planned_ratios: "$args.planned_ratios"`.
+  - ab_test.md:91: the design entry also passes `planned_ratios: $params.planned_ratios`.
+  - power.py: the rule above. It replaces the docstring's residual line (:185-186).
+  - test_power_checks.py:
+    - `ratio: 2` with `planned_ratios` null fails and names `ratio`;
+    - `[1, 1]` with `ratio: 1` passes;
+    - `[1, 2]` gives `ratios_need_arm_names`;
+    - `[1, 1, 1]` gives `spec_invalid`;
+    - the frozen 3839 and 5453 cases still pass.
+  - test_wave1.py: the design-golden call (C4's :511 line) passes `planned_ratios`.
+
+A4. **`sd` > 0 without an exclusive minimum. Frozen as built.**
+- `ParamSpec` has `required`, `required_if`, `default`, `values`, `min` and `max`, and no exclusive minimum (C5's fact,
+  plan/cookbooks.py:105-131). With `sd: {min: 0}`, `sd: 0` therefore compiles.
+- `power_recomputed` refuses it: `sd is None or sd <= 0` gives `error` `spec_invalid`, reason `sd` (power.py:237-239;
+  test_power_checks.py:203). The refusal is named, not silent.
+- The `sd` description at ab_test.md:25 adds "it must be above 0 (sd 0 is refused at the check)". This is accepted, and it
+  replaces C4's frozen description text. It changes no behaviour.
+- Not taken:
+  - an exclusive minimum on `ParamSpec`, which changes M3a's loader and M5a's compiler for one param;
+  - a small positive `min`, because any fixed floor depends on the metric's unit.
+
+A5. **The one-sided caveat line in the memo. Frozen as built, with no `one_sided_bound` field.**
+- ab_result.md:21 prints "One-sided test ({{sided}}): p is one-sided; the interval above is the two-sided {{ci_level}} %
+  interval, so it can cover the null while p < alpha". Its HTML comment asks for the line only when `sided` is not `two`.
+- No `one_sided_bound` field is added to ab_result.v1.
+  - The printed interval is `result.ci`, which traces to a cell.
+  - A one-sided bound would be a new number in the deliverable. It would need a schema field, a cell and a check.
+  - The decision does not need it.
+- **Residual, named.** Whether the line is printed depends on the model, and no check reads it. The sidedness itself is
+  never missing, because the template's header line always prints `alpha {{alpha}} ({{sided}})` (ab_result.md:11).
+- Test: test_wave1.py:845 checks the template's text.
+
+A6. **The CUPED residue. Frozen as built.**
+- `knowledge.noetrix_queries` no longer asks for "CUPED variance reduction". The query became "Holm step-down guardrail
+  metrics" (ab_test.md:139).
+- The References no longer cite Deng, Xu, Kohavi & Walker 2013 (ab_test.md:225-228).
+- C5's lines say CUPED is not in v2: experiment_design SKILL.md:4 and :28, and the 2.0.0 changelog note (ab_test.md:145).
+- The 1.2.0 changelog line ("CUPED and sequential options", :143) stays. A changelog records what each version did, and
+  rewriting it would falsify that history.
+- Test: test_wave1.py:853.
+- COOKBOOKS §10's "CUPED" stays the lead's doc debt (Revision 13, "For the lead").
+
+A7. **The fix rounds' smaller choices inside C4 and C7. Frozen as built.**
+- C4:
+  - A spec `guardrails` that is not a list of names gives `error` `spec_invalid` (reason `guardrails`), before the
+    comparison (power.py:209-211).
+  - The `guardrails` arg may be a list or a tuple (:204). The plan IR freezes compiled args as tuples, while the kernel
+    receives JSON lists.
+- C7:
+  - Rows whose arm or metric is null are dropped before the arms are counted (orientation.py:63), so an unassigned row is
+    not a third arm.
+  - Arm labels follow the profile's `_text` rule (:54-57 and :64; dsa_kernel/design.py `_text`). So an integer arm column
+    that pandas reads as float64 keeps the label "0".
+  - A non-finite estimate gives `warn` `orientation_unverified`, not `fail` (:88-89; docstring :17).
+    `stat.effect_ci_present` already decides when a null estimate is allowed (`zero_arm_total`).
+  - A result that is not an object gives `error` "result.json is not an object" (:72), as hypothesis_checks.py does. This
+    is not a C10 code. The status still shows. Under `cloud_ok` and `redacted`, the message becomes the fixed text.
+
+**Ordered changes** (after Revision 13's steps 1-4, which 15f006e holds):
+1. A2's fix at multiplicity.py:96, with its test (M5-7).
+2. A3's `planned_ratios` binding: checks.yaml, ab_test.md:91, power.py and the tests (M5-7).
+3. Revision 13 step 5: the methodologist re-reviews W at the commit of steps 1 and 2. Neither the second fix round nor
+   this addendum has been reviewed.
+4. Then Revision 13 step 6.
+
+**Verified in this addendum.** Only docs were written. There was no network, no Docker, no git write and no pytest run.
+- **Read in W (15f006e):**
+  - hypothesis_checks.py:18, :55-70, :98-135 and :205-240;
+  - multiplicity.py:1-20 and :65-125;
+  - power.py:160-245;
+  - orientation.py:50-90;
+  - srm.py:30-90;
+  - both checks.yaml entries;
+  - ab_test.md:12-32, :88-145 and :220-228;
+  - ab_result.md;
+  - ab_result.v1.schema.json:228-250.
+- **Read elsewhere:** tmp/wave13_result.json lane 1 (the fix, review and fix 2 open issues and findings).
+- **Not re-read:** plan/cookbooks.py (C5's citation stands).
+- **Ran** (the venv python, the pack folder on `sys.path`). `multiplicity_applied` gives:
+  - `pass` for a null primary, with Holm [1, .04];
+  - `fail` for an invented primary p;
+  - `TypeError` for a stray `result.p` (A2's change).
