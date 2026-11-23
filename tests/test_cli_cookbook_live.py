@@ -30,10 +30,10 @@ from tests.engine.test_t1_flow import (  # noqa: F401  (stack and engines_file a
     PLANTED_CSV,
     REAL_PARAMS,
     REPORT,
-    RESULT_JSON,
     Llm,
     classification,
     dsa_pii_mask,
+    echoed,
     engines_file,
     exec_turn,
     serve_kernel,
@@ -48,12 +48,17 @@ SELECT = {"select": {"rule_id": "cont2", "out.test": "welch_t"}}
 
 
 def analyst_script() -> list:
-    """test_t1_flow's analyst turns, with the refs of this run's project (`cookbook-test`, not `chat`)."""
-    both = {"type": "act", "calls": [
-        {"id": "w1", "tool": "artifact.write", "args": {"name": "result", "media_type": "application/json", "text": RESULT_JSON}},
-        {"id": "w2", "tool": "artifact.write", "args": {"name": "report", "media_type": "text/markdown", "text": REPORT}}]}
-    done = {"type": "submit", "outputs": [{"name": n, "ref": f"art://cookbook-test/sha256/{sha_of(t)}"}
-                                          for n, t in (("result", RESULT_JSON), ("report", REPORT))]}
+    """test_t1_flow's analyst turns, with the refs of this run's project (`cookbook-test`, not `chat`). `result.json` echoes the
+    contract's method and `# prereg` line (test_t1_flow.echoed: the T1 checks run, M5b Revision 10 item 7)."""
+    def both(messages) -> dict:
+        return {"type": "act", "calls": [
+            {"id": "w1", "tool": "artifact.write", "args": {"name": "result", "media_type": "application/json",
+                                                             "text": echoed(messages)}},
+            {"id": "w2", "tool": "artifact.write", "args": {"name": "report", "media_type": "text/markdown", "text": REPORT}}]}
+
+    def done(messages) -> dict:
+        return {"type": "submit", "outputs": [{"name": n, "ref": f"art://cookbook-test/sha256/{sha_of(t)}"}
+                                              for n, t in (("result", echoed(messages)), ("report", REPORT))]}
     return [exec_turn("print(df.head(1).to_string())"), both, done]
 
 
@@ -123,7 +128,7 @@ async def test_a_golden_runs_end_to_end_through_the_command_path_and_leaves_noth
     live = await run_with(g, runner)
     assert (live.status, live.plan_mismatch, live.failure_code) == ("completed", None, None), live
     assert live.run_id is not None and runner.run_ids == [live.run_id] and live.wall_s is not None and live.usd > 0
-    assert live.result == {"p": 0.5, "method_used": "welch_t"} and live.report.startswith("# Report")
+    assert {k: live.result[k] for k in ("p", "method_used")} == {"p": 0.5, "method_used": "welch_t"} and "prereg" in live.result and live.report.startswith("# Report")
     assert live.deliverables == ("report",)
     report = cli_cookbook._live_check(HYP, g, live)
     assert report.status == "pass", report.assertions
