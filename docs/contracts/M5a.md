@@ -8413,3 +8413,174 @@ Only this contract was written. No network, no Docker, no `uv`, no git write.
   `claude-fable-` model, so under that profile every T2/T3 plan the gate-edit reviser compiles gets V016 until B-65 lands
   (the reviser then reads the project's own flag). The default profile is unaffected; the `claude-fable` profile is not in
   use (owner, 11-18).
+
+## Revision 20 (2026-11-23): M5-6b's design freeze, as built
+
+Revision 19 made M5-6b a row of 13 and left its field and its violation code to "a later revision of this contract, at M5-6b's
+design check" (M5a.md:8386-8387). The scoping architect froze them as F1 to F7 in M5-6b's build brief (2026-11-23), and the
+builder implemented them on `m5/m56b` as commit aff579a (base `int/sunday3` b88ffc3). This revision records that freeze; it is
+cited as "M5-6b F<n>". Each item is frozen as built, with the code that carries it. Line numbers are of aff579a. `M5a.md:<n>` is
+a line of this contract before this revision. This revision only appends.
+
+### M5-6b
+
+1. **F1, the field: `options_from: NameStr | None = None`, with one name in both layers.** It is on `AskSpec`
+   (plan/cookbooks.py:248) and `OwnerAsk` (plan/ir.py:287-288). The compiler copies it as written (plan/compiler.py:899). Its
+   value is the NAME of one of the gate step's own inputs: the cookbook's `inputs[].name`, the IR's `InputBinding.name`. YAML:
+   - `inputs: [{name: db_choice, from: select.db_choice}]`
+   - `outputs: [{name: db_choice, kind: method_choice.json, schema: method_choice.v1}]`
+   - `gate: {kind: choose, prompt: "...", options_from: db_choice, timeout_s: 86400}`
+   The module docstrings say so (ir.py:12; compiler.py:26-27).
+
+2. **F2, the ask rules, in both validators** (`AskSpec._the_default_fits_the_kind`, cookbooks.py:255-257;
+   `OwnerAsk._default_fits_the_kind`, ir.py:292-294):
+   - `options_from` is set only when `kind == "choose"`;
+   - when it is set, `options` is `()` and `default` is None (both come from the record);
+   - when it is unset, the existing choose rule is unchanged (at least two options; the default one of them or None).
+   A violation is a `ValueError`, so a `ValidationError` for the model and L004 at load.
+
+3. **F3, the step rule.** A gate step whose ask has `options_from` declares exactly one output, of kind `method_choice.json`.
+   - At load: `StepSpec._the_kind_rules`' `kind == "gate"` block appends it to `problems` (cookbooks.py:364-366), so it is L004.
+   - In the IR: built by extending the existing `_a_gate_step_has_an_ask` (ir.py:357-363), not as a new validator. F3 allowed
+     either. Every `PlanRevision`, a replan's included, is held to it.
+   No other step layer changes.
+
+4. **F4, the compile-time refusal: C014, at every tier.** `_stage5` runs it after the `requires` sources are resolved
+   (compiler.py:1173-1176), through `_options_source` (:1180-1193). For each draft whose ask has `options_from`, all of the
+   following must hold, otherwise there is exactly one C014 for that gate step, and the violation's `step` is the gate's plan id:
+   - an input of the draft has that name;
+   - its source names a plan step (a `run.` source finds no producer);
+   - that step's kind is `tool` and its tool is `tables.evaluate`;
+   - that step's output of that name has kind `method_choice.json`.
+   These are `input_source`'s own conditions (engine/runtime.py:714-727; Revision 19's row cites it at :696, before it moved).
+   The plan layer does not import the engine. The messages:
+   - `"<plan id>: options_from <name> names no input of the step"`;
+   - `"<plan id>: options_from <name> is not bound to a tables.evaluate step's method_choice.json output"`.
+   So an agent-written `method_choice.json` (an `agent_task` producer), a profiler output, a run input and a `tables.evaluate`
+   output of any other kind are all C014. This is M5-3 ruling 21's compile-time half (M5a.md:4690-4712). The code table row:
+   `C014 | a late-bound gate's options_from that names no input of the step, or an input not bound to a tables.evaluate
+   step's method_choice.json output (M5-6b)`.
+
+5. **F5, the run-time fill, in `run_gate_step`, and only when `ask.kind == "choose" and ask.options_from is not None`**
+   (engine/gates.py:881). Every refusal is `StepKindUnavailable("gate_options_invalid")` raised `from None` (`_OPTIONS_INVALID`,
+   gates.py:839). The gate dispatch runs inside `drive()` (runtime.py:1262, :1365-1366), whose catch (:1282) ends the attempt
+   with failure "error" and `finisher(())`, so no outputs.
+   - (a) to (c) are `_late_record` (gates.py:843-864), and all of them run BEFORE any gate is opened:
+     - (a) the binding is found by name (none is a refusal, :850-852); `input_source(ctx.plan, binding, _input_kind(ctx.plan,
+       binding))` must equal `f"input:method_choice.platform:{binding.name}"` (:853-854). `input_source`, `_input_kind` and
+       `resolve_inputs` are imported function-locally from `engine.runtime` (:848), because the runtime imports `gates` lazily;
+       `_input_kind` is private and the comment says so (:849). A `MissingRef` from `_input_kind` or from `resolve_inputs` (a
+       source absent from the plan; a required input not yet produced) propagates unchanged, since it is a named error already.
+       **As built, beyond the brief:** an OPTIONAL bound input that `resolve_inputs` leaves out is a refusal (`.get`,
+       :855-857). Frozen so: it is explicit, and a gate never opens with no record;
+     - (b) the bound blob is parsed with `MethodChoice.model_validate(json.loads(...))`; any `ValueError` is a refusal
+       (:858-861). That covers `UnicodeDecodeError`, `JSONDecodeError` and pydantic's `ValidationError` (a `ValueError`
+       subclass in pydantic 2.14.2, checked for this revision). A blob-store error is no `ValueError` and propagates;
+     - (c) `record.tie is True`, `record.chosen is None` and `len(record.options) >= 2`, otherwise a refusal (:862-863).
+   - (d) The request (gates.py:887-891): `GateRequest(gate_id(run_id, f"{step.id}:{attempt}:ask"), "method_choice",
+     GatePayload(kind="method_choice", body=ChoiceBody(options=tuple(ChoiceOption(id=o, label=o, why_not=record.why_not) for o
+     in record.options), default_option=None), **base), "reject", ask.timeout_s)`. The slot and `base` are as for a static ask.
+     The text is platform text only: the authored prompt, plus the record's option ids and `why_not` (method_select's
+     `_payload`; M5-3 ruling 22). A re-drive builds the same gate id and payload.
+   - (e) The decision (gates.py:900-906):
+     - `action == "reject"`, from the owner or from expiry (the default action is reject), takes the static path's
+       cancelled/rejected end (:919-920);
+     - `action == "choose"` by an owner, with the option in `record.options`, gives `chosen = tables.resolved(record,
+       chosen=option, decided_by="owner", rationale=f"owner:{gate_id}")`. A `ValueError` from `resolved` is a refusal;
+     - anything else is a refusal. That covers a `choose` by `timeout` or `auto:*`, an `approve`, and an option outside the
+       record. The gate handler already refuses an option outside the payload (gates.py:785-786), so for the owner path this
+       is a second line.
+     **As built, stricter than the brief:** "by an owner" is `_OWNER.fullmatch(decided_by)` with
+     `_OWNER = re.compile(r"owner:[0-9]+")` (gates.py:840). It copies method_select's own pattern (engine/method_select.py:59,
+     :150), whereas the brief said "starts with `owner:`". Frozen as built: the owner checks of 9.3 and of M5-6b stay one rule.
+   - (f) The output: `jcs(chosen.model_dump(mode="json"))` (gates.py:922), written once and registered to the step's single
+     output by the existing finish (:925-933). In this branch the `{action, option, values}` body is not written.
+   - The static choose path, approve and question are unchanged byte for byte (`late` is None, :881). M3b's `run_gate_step`
+     cases in tests/engine/test_gates.py pass with no edit. No stored gate payload changes, so this needs no deploy drain rule
+     (unlike W0c-g's, M6.md:1233).
+
+6. **F6, the timeout policy, deliberate: a late-bound gate's expiry rejects.** It has no default (F2) and its default action
+   is "reject" (F5 (d)). So no method is ever picked automatically through this gate, and there is no degradation to name.
+   - **Consequence (binds M5-7):** a T1 `db` tie that the owner never answers ends that gate step `cancelled` with failure
+     `rejected` when `ask.timeout_s` expires (86 400 s unless authored). Nothing that binds its output can then run. M5-7 must
+     shape `resolve_tie` (B-80's content half, still M5-7's, M5a.md:8388) knowing this.
+   - If M5-7's content half needs a table default on timeout, that takes a later revision of this contract, as 9.3 does it:
+     `choose_default` with `options[0]`, the `timeout_default:<gate id>` rationale and a `service.degraded` event. `resolved`
+     already accepts `decided_by="timeout_default"` with that rationale form (plan/tables.py:54-58, :360), so that revision
+     would change `run_gate_step` and its tests only. Until then, an expiry rejects.
+
+7. **F7, goldens: none moves.** The field defaults to None, and `plan_payload` and `step_key` dump with
+   `exclude_defaults=True` (plan/canonical.py:176, :207), so no plan digest, step key or compile golden moves. Cookbook
+   digests are front-matter based and are unchanged as well. The five JSON Schemas that embed `AskSpec` or `OwnerAsk` were
+   regenerated (`DSA_WRITE_SCHEMAS=1`), not hand-edited: `contracts/schemas/{cookbook,planner_selection,plan_revision,
+   compile_request,compile_result}.v1.json` (13 lines each). `contracts/golden/` is untouched (both from aff579a's stat). A
+   static ask's dump has no `options_from` key (test_a_static_ask_dumps_as_before).
+
+### The tests, against Revision 19's acceptance (M5a.md:8383)
+
+- **Compile time, M5-3 ruling 21's first test** (tests/plan/test_gate_options_m5.py):
+  - test_a_late_bound_choose_ask_compiles_with_its_binding_at_t1_and_t2 (:32-38);
+  - test_an_agent_written_method_choice_as_options_source_is_c014, at T1 and T2 (:53-56);
+  - test_any_other_source_that_is_not_a_tables_evaluate_output_is_c014, for no such input, and for a second `tables.evaluate`
+    step whose output is `report.md` (:69-72). That case is reached through the `variant` helper, which skips the loader's
+    checks; C014 holds whether or not the loader would also refuse it;
+  - test_a_profiler_output_or_a_run_input_as_options_source_is_c014 (:75-79);
+  - test_the_ask_rules_hold_at_load_and_in_the_ir (:82-97), which covers F2 and F3 in both layers;
+  - test_a_static_ask_dumps_as_before (:100-102).
+- **Run time, the ruling's second test** (tests/engine/test_gate_options_m5.py, FakeStepContext, no pg):
+  - test_the_options_come_from_the_platform_record_and_the_choice_is_tables_resolved (:86-98);
+  - test_an_option_outside_the_records_options_or_a_timeout_choice_is_refused_and_writes_no_output (:101-108), which also
+    covers a `choose` decided by `timeout`;
+  - test_a_source_that_is_not_a_tables_evaluate_output_is_refused_before_any_gate, for `agent_task`, `profiler.profile`,
+    `run.choice` and no such input (:112-124);
+  - test_a_record_that_is_no_open_tie_is_refused_before_any_gate, for no tie, already resolved, one option, not JSON, and not
+    a record (:127-142);
+  - test_a_reject_and_an_expiry_end_the_attempt_cancelled_rejected (:145-153), which is F6;
+  - test_a_re_drive_asks_the_same_gate_with_the_same_payload (:156-166).
+- **The reconciler loop, M5-6 finding 9** (tests/engine/test_replan_loop_m5.py, pg). Revision 19's row requires that the
+  replan be opened as the reconciler opens it, with no `review`; `replanned` (:67-83) does so (:83).
+  - test_a_replan_whose_family_moves_with_the_choice_follows_ruling_2_then_reaches_the_deviation_gate (:107-117): "auto";
+    revision 3 is approved with `locked_at` false; there is one `deviation` `OpenGate` (default "reject", timeout None) and no
+    `LockPreregistration`, and the lock follows an owner approval of that gate.
+  - test_a_replan_that_changes_the_family_as_written_is_manual_and_is_approved_by_the_owner (:120-131): "opened"; the owner's
+    approval is "applied"; then the same deviation gate, and no lock. Its comment states that the real `catalogue_loader`
+    would refuse the changed pin (`PinnedContentChanged`), and that the fake exercises the gate rule only.
+  - `substrate_reconciler.py` is not edited or import-patched.
+- Every acceptance item of the row is met by these tests, and none needed a fixture adjustment.
+
+### Docs edits for the lead (not made here)
+
+- **docs/contracts/M3a.md:1080-1090**, the compiler's code table: add the C014 row of item 4.
+- **docs/TRD.md, "Compiler and validator" (:702-738)**: add C014 to the compiler's codes. The section holds the stage table and
+  the V-code table, but no list of C codes. So the edit is a clause in stage 5's Notes (:713), "a late-bound gate's
+  `options_from` not bound to a `tables.evaluate` step's `method_choice.json` output is C014 (M5-6b)", or a new C-code table
+  that points to M3a's.
+- **docs/COOKBOOKS.md**: the `options_from` authoring line (item 1's YAML), when M5-7 first uses it.
+
+### Hand-offs
+
+- `engine/gates.py` M5-6 → M5-6b (`run_gate_step` and `_late_record` only) → M5-12, as Revision 19 set it (M5a.md:8377).
+- M6's later W0k-b part adds `ArgusPlanBody` to `gates.py`'s `Body` union (M6.md:1378). That is a different hunk of the same
+  file, so it runs after M5-6b.
+- `plan/ir.py`, `plan/cookbooks.py` and `plan/compiler.py` return to their owners as Revision 16's note on 13's cells hands
+  them out (M5a.md:4855-4864). M5-6b held them for items 1 to 4 only.
+
+### Verified for this revision
+
+Only this contract was written. No network, no Docker, no `uv`, no git write.
+- **Read:** M5-6b's build brief (F1 to F7 and its notes for the lead) and the builder's report and open items, all whole;
+  M5a.md:8216-8415; M3a.md:1080-1090; TRD.md:702-743; M6.md:1376-1380.
+- **Code read at aff579a:** `git show aff579a` (the src diff, whole, and the stat); engine/runtime.py:714-742 (`input_source`,
+  `_input_kind`), :1252-1283 (`drive` and its catch) and :1355-1366 (the gate dispatch); plan/tables.py:54-58 and :360-377
+  (`resolved`); plan/ir.py:407-423 (`MethodChoice`); engine/method_select.py:59 and :150; engine/gates.py:776-789 (the
+  handler's option check); plan/canonical.py (grep of `exclude_defaults`); the three new test files (tests/plan whole; the
+  engine file :60-166; the replan loop :60-131).
+- **Ran** (the shared venv's python, the hermetic marker set, TMP and TEMP in the scratchpad, PYTHONPATH the worktree's
+  `src`): the three new files, 25 passed and none skipped, so the two pg cases ran. pydantic 2.14.2:
+  `issubclass(ValidationError, ValueError)` is True.
+- **Taken from the builder's report, not re-run here:** tests/plan whole (2801 passed); batch 3, the gate, schedule, reviser,
+  gate-card and planner suites (484 passed); tests/engine/test_runtime_m5.py (227 passed); the schema regeneration and its
+  rerun (31 and 31 passed); ruff on the four source files and the three tests (clean).
+- **Not verified:** whether the real loader refuses a `tables.evaluate` output of a kind other than `method_choice.json` (the
+  test reaches C014 through `variant`); `resolve_tie`'s shape (M5-7's); a live run of a late-bound gate (no cookbook uses
+  `options_from` yet, so M5b C1's `db.select_engine` live check stays the deadline, M5a.md:8385).
