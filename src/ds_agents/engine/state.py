@@ -4,7 +4,9 @@ Contract:
 - `RunState` is everything `schedule()` reads about a run besides its plan: every revision's attempts per step, the run's gates
   (`schedule()` reads only the ids it derives) and `AskOwner` questions, the run-scope budget left, a memo limited to the run
   and its fork ancestors, the facts that late conditions and the lock read, the substrate refs this driver runs a task for,
-  and the first locked pre-registration. The model validators check formats, sort orders, uniqueness and at most one live
+  the first locked pre-registration, and the owner-resolved knowledge conflicts (`owner_resolved`, M6 §3.4: sorted unique
+  (bundle_sha256, conflict_id) pairs, left out of the serialised form when empty so every earlier golden is byte-equal).
+  The model validators check formats, sort orders, uniqueness and at most one live
   (`running` or `waiting_gate`) attempt per step across revisions (the `step_one_live` index). There is no
   `running_by_resource`: it derives from the live attempts.
 - Attempt numbers are unique per `(run, step)` across revisions (ADR-0011). `failure` is set exactly for failed and cancelled
@@ -158,6 +160,8 @@ class RunState(Frozen):
     facts: tuple[Fact, ...] = ()       # sorted by (step_id, output), unique
     attached: tuple[str, ...] = ()     # substrate refs this driver runs a task for; sorted, unique
     locked: Preregistration | None = None   # the run's first locked block with no $steps. string (section 6.5)
+    owner_resolved: Annotated[tuple[tuple[_Sha256, str], ...], Field(exclude_if=lambda v: not v)] = ()
+        # (bundle_sha256, conflict_id) of the owner-resolved conflicts (M6 §3.4); sorted, unique; not serialised when empty
 
     @model_validator(mode="after")
     def _orders_and_kinds(self) -> RunState:
@@ -167,6 +171,7 @@ class RunState(Frozen):
         _sorted_unique([m.step_key for m in self.memo], "memo (by step_key)")
         _sorted_unique([(f.step_id, f.output) for f in self.facts], "facts (by step_id and output)")
         _sorted_unique(list(self.attached), "attached")
+        _sorted_unique(list(self.owner_resolved), "owner_resolved")
         missing = [kind for kind in BUDGET_KINDS if kind not in self.budget_left]
         if missing:
             raise ValueError(f"budget_left lacks {missing}")
