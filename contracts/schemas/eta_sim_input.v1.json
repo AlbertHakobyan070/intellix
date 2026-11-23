@@ -1,0 +1,316 @@
+{
+  "$defs": {
+    "Capacity": {
+      "additionalProperties": false,
+      "properties": {
+        "max_parallel_steps": {
+          "default": 3,
+          "minimum": 1,
+          "title": "Max Parallel Steps",
+          "type": "integer"
+        },
+        "per_class": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "propertyNames": {
+            "enum": [
+              "interactive",
+              "batch",
+              "gpu",
+              "argus"
+            ]
+          },
+          "title": "Per Class",
+          "type": "object"
+        }
+      },
+      "required": [
+        "per_class"
+      ],
+      "title": "Capacity",
+      "type": "object"
+    },
+    "HeldSlot": {
+      "additionalProperties": false,
+      "properties": {
+        "elapsed_s": {
+          "minimum": 0,
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "pred": {
+          "$ref": "#/$defs/Prediction"
+        },
+        "resource": {
+          "enum": [
+            "interactive",
+            "batch",
+            "gpu",
+            "argus"
+          ],
+          "title": "Resource",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource",
+        "pred",
+        "elapsed_s"
+      ],
+      "title": "HeldSlot",
+      "type": "object"
+    },
+    "Prediction": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "enum": [
+            "history",
+            "prior"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "c": {
+          "exclusiveMinimum": 0,
+          "title": "C",
+          "type": "number"
+        },
+        "df": {
+          "exclusiveMinimum": 0,
+          "title": "Df",
+          "type": "number"
+        },
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "key": {
+          "maxLength": 300,
+          "title": "Key",
+          "type": "string"
+        },
+        "llm_floor_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Llm Floor S"
+        },
+        "mu": {
+          "title": "Mu",
+          "type": "number"
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "p50_s": {
+          "minimum": 0,
+          "title": "P50 S",
+          "type": "number"
+        },
+        "p80_s": {
+          "minimum": 0,
+          "title": "P80 S",
+          "type": "number"
+        },
+        "prior_source": {
+          "enum": [
+            "cookbook",
+            "noetrix_stats",
+            "argus",
+            "default"
+          ],
+          "title": "Prior Source",
+          "type": "string"
+        },
+        "scale": {
+          "exclusiveMinimum": 0,
+          "title": "Scale",
+          "type": "number"
+        }
+      },
+      "required": [
+        "key",
+        "family",
+        "basis",
+        "n",
+        "mu",
+        "scale",
+        "df",
+        "c",
+        "p50_s",
+        "p80_s",
+        "prior_source"
+      ],
+      "title": "Prediction",
+      "type": "object"
+    },
+    "SimStep": {
+      "additionalProperties": false,
+      "properties": {
+        "depends_on": {
+          "items": {
+            "maxLength": 128,
+            "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "elapsed_s": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "gate": {
+          "title": "Gate",
+          "type": "boolean"
+        },
+        "kernel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kernel"
+        },
+        "kernel_share": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Kernel Share",
+          "type": "number"
+        },
+        "pred": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Prediction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "priority_ms": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Priority Ms",
+          "type": "integer"
+        },
+        "resource": {
+          "enum": [
+            "interactive",
+            "batch",
+            "gpu",
+            "argus"
+          ],
+          "title": "Resource",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "running",
+            "done"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "depends_on",
+        "resource",
+        "gate",
+        "state",
+        "pred"
+      ],
+      "title": "SimStep",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "capacity": {
+      "$ref": "#/$defs/Capacity"
+    },
+    "draws": {
+      "default": 1000,
+      "minimum": 1,
+      "title": "Draws",
+      "type": "integer"
+    },
+    "global_slots": {
+      "additionalProperties": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "propertyNames": {
+        "enum": [
+          "interactive",
+          "batch",
+          "gpu",
+          "argus"
+        ]
+      },
+      "title": "Global Slots",
+      "type": "object"
+    },
+    "held": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/HeldSlot"
+      },
+      "title": "Held",
+      "type": "array"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/SimStep"
+      },
+      "title": "Steps",
+      "type": "array"
+    }
+  },
+  "required": [
+    "run_id",
+    "revision",
+    "steps",
+    "capacity",
+    "global_slots"
+  ],
+  "title": "SimInput",
+  "type": "object"
+}

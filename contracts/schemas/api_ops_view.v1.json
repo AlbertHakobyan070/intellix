@@ -40,6 +40,715 @@
       ],
       "title": "HealthItem",
       "type": "object"
+    },
+    "OpsCache": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_read_tokens": {
+          "title": "Cache Read Tokens",
+          "type": "integer"
+        },
+        "cache_write_tokens": {
+          "title": "Cache Write Tokens",
+          "type": "integer"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "prompt_tokens": {
+          "title": "Prompt Tokens",
+          "type": "integer"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ratio"
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "prompt_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "ratio"
+      ],
+      "title": "OpsCache",
+      "type": "object"
+    },
+    "OpsCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "check_id": {
+          "title": "Check Id",
+          "type": "string"
+        },
+        "failed": {
+          "title": "Failed",
+          "type": "integer"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "integer"
+        },
+        "warned": {
+          "title": "Warned",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "check_id",
+        "passed",
+        "warned",
+        "failed"
+      ],
+      "title": "OpsCheck",
+      "type": "object"
+    },
+    "OpsCost": {
+      "additionalProperties": false,
+      "properties": {
+        "estimated": {
+          "title": "Estimated",
+          "type": "boolean"
+        },
+        "group": {
+          "enum": [
+            "provider",
+            "model",
+            "role",
+            "agent",
+            "kind",
+            "population"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "usd": {
+          "title": "Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "group",
+        "name",
+        "usd",
+        "estimated"
+      ],
+      "title": "OpsCost",
+      "type": "object"
+    },
+    "OpsCount": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "n"
+      ],
+      "title": "OpsCount",
+      "type": "object"
+    },
+    "OpsCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "covered": {
+          "title": "Covered",
+          "type": "integer"
+        },
+        "gap": {
+          "title": "Gap",
+          "type": "integer"
+        },
+        "partial": {
+          "title": "Partial",
+          "type": "integer"
+        },
+        "route": {
+          "title": "Route",
+          "type": "string"
+        }
+      },
+      "required": [
+        "route",
+        "covered",
+        "partial",
+        "gap"
+      ],
+      "title": "OpsCoverage",
+      "type": "object"
+    },
+    "OpsEta": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage_50": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Coverage 50"
+        },
+        "coverage_80": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Coverage 80"
+        },
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "log_error": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Log Error"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "prior_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prior Share"
+        },
+        "sharpness": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sharpness"
+        }
+      },
+      "required": [
+        "family",
+        "n",
+        "coverage_50",
+        "coverage_80",
+        "log_error",
+        "sharpness",
+        "prior_share"
+      ],
+      "title": "OpsEta",
+      "type": "object"
+    },
+    "OpsEtaGate": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage_80": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Coverage 80"
+        },
+        "in_band": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "In Band"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n",
+        "coverage_80",
+        "in_band"
+      ],
+      "title": "OpsEtaGate",
+      "type": "object"
+    },
+    "OpsGate": {
+      "additionalProperties": false,
+      "properties": {
+        "automatic": {
+          "title": "Automatic",
+          "type": "integer"
+        },
+        "by_owner": {
+          "title": "By Owner",
+          "type": "integer"
+        },
+        "gate_kind": {
+          "enum": [
+            "plan",
+            "report",
+            "phase",
+            "approve_l2",
+            "approve_l3",
+            "confirm_l4",
+            "review",
+            "deviation",
+            "method_choice",
+            "argus_plan"
+          ],
+          "title": "Gate Kind",
+          "type": "string"
+        },
+        "open_now": {
+          "title": "Open Now",
+          "type": "integer"
+        },
+        "opened": {
+          "title": "Opened",
+          "type": "integer"
+        },
+        "p50_wait_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Wait S"
+        },
+        "p90_wait_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P90 Wait S"
+        },
+        "rejected": {
+          "title": "Rejected",
+          "type": "integer"
+        },
+        "timed_out": {
+          "title": "Timed Out",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "gate_kind",
+        "opened",
+        "by_owner",
+        "automatic",
+        "timed_out",
+        "rejected",
+        "open_now",
+        "p50_wait_s",
+        "p90_wait_s"
+      ],
+      "title": "OpsGate",
+      "type": "object"
+    },
+    "OpsKnowledge": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "title": "Calls",
+          "type": "integer"
+        },
+        "errors": {
+          "title": "Errors",
+          "type": "integer"
+        },
+        "p50_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Ms"
+        },
+        "p95_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P95 Ms"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "calls",
+        "errors",
+        "p50_ms",
+        "p95_ms"
+      ],
+      "title": "OpsKnowledge",
+      "type": "object"
+    },
+    "OpsLatency": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "title": "Agent",
+          "type": "string"
+        },
+        "calls": {
+          "title": "Calls",
+          "type": "integer"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "ok_calls": {
+          "title": "Ok Calls",
+          "type": "integer"
+        },
+        "p50_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Ms"
+        },
+        "p95_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P95 Ms"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "model",
+        "agent",
+        "calls",
+        "ok_calls",
+        "p50_ms",
+        "p95_ms"
+      ],
+      "title": "OpsLatency",
+      "type": "object"
+    },
+    "OpsLink": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "enum": [
+            "phoenix",
+            "mlflow"
+          ],
+          "title": "Name",
+          "type": "string"
+        },
+        "url": {
+          "enum": [
+            "http://127.0.0.1:6006",
+            "http://127.0.0.1:5000"
+          ],
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "title": "OpsLink",
+      "type": "object"
+    },
+    "OpsMetrics": {
+      "additionalProperties": false,
+      "properties": {
+        "banners": {
+          "items": {
+            "enum": [
+              "judge_same_family",
+              "tracing_export_failing",
+              "tracing_skipped_policy",
+              "eta_out_of_band",
+              "mlflow_backlog",
+              "eta_service_down"
+            ],
+            "type": "string"
+          },
+          "title": "Banners",
+          "type": "array"
+        },
+        "cache": {
+          "items": {
+            "$ref": "#/$defs/OpsCache"
+          },
+          "title": "Cache",
+          "type": "array"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/OpsCheck"
+          },
+          "title": "Checks",
+          "type": "array"
+        },
+        "cost": {
+          "items": {
+            "$ref": "#/$defs/OpsCost"
+          },
+          "title": "Cost",
+          "type": "array"
+        },
+        "coverage": {
+          "items": {
+            "$ref": "#/$defs/OpsCoverage"
+          },
+          "title": "Coverage",
+          "type": "array"
+        },
+        "days": {
+          "title": "Days",
+          "type": "integer"
+        },
+        "degradations": {
+          "items": {
+            "$ref": "#/$defs/OpsCount"
+          },
+          "title": "Degradations",
+          "type": "array"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/OpsCount"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "eta": {
+          "items": {
+            "$ref": "#/$defs/OpsEta"
+          },
+          "title": "Eta",
+          "type": "array"
+        },
+        "eta_gate": {
+          "$ref": "#/$defs/OpsEtaGate"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/OpsGate"
+          },
+          "title": "Gates",
+          "type": "array"
+        },
+        "knowledge": {
+          "items": {
+            "$ref": "#/$defs/OpsKnowledge"
+          },
+          "title": "Knowledge",
+          "type": "array"
+        },
+        "latency": {
+          "items": {
+            "$ref": "#/$defs/OpsLatency"
+          },
+          "title": "Latency",
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/OpsLink"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "month_usd": {
+          "title": "Month Usd",
+          "type": "number"
+        },
+        "sandbox": {
+          "items": {
+            "$ref": "#/$defs/OpsSandbox"
+          },
+          "title": "Sandbox",
+          "type": "array"
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/$defs/OpsCount"
+          },
+          "title": "Signals",
+          "type": "array"
+        },
+        "since": {
+          "format": "date-time",
+          "title": "Since",
+          "type": "string"
+        },
+        "window_usd": {
+          "title": "Window Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "days",
+        "since",
+        "window_usd",
+        "month_usd",
+        "cost",
+        "latency",
+        "cache",
+        "errors",
+        "degradations",
+        "checks",
+        "gates",
+        "eta",
+        "eta_gate",
+        "sandbox",
+        "knowledge",
+        "coverage",
+        "signals",
+        "banners",
+        "links"
+      ],
+      "title": "OpsMetrics",
+      "type": "object"
+    },
+    "OpsSandbox": {
+      "additionalProperties": false,
+      "properties": {
+        "executions": {
+          "title": "Executions",
+          "type": "integer"
+        },
+        "oom_kills": {
+          "title": "Oom Kills",
+          "type": "integer"
+        },
+        "p50_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Ms"
+        },
+        "p50_queued_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P50 Queued Ms"
+        },
+        "p95_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P95 Ms"
+        },
+        "profile": {
+          "title": "Profile",
+          "type": "string"
+        },
+        "timeouts": {
+          "title": "Timeouts",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "profile",
+        "executions",
+        "oom_kills",
+        "timeouts",
+        "p50_ms",
+        "p95_ms",
+        "p50_queued_ms"
+      ],
+      "title": "OpsSandbox",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -70,6 +779,17 @@
       },
       "title": "Health",
       "type": "array"
+    },
+    "metrics": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OpsMetrics"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "outbox_failed": {
       "title": "Outbox Failed",

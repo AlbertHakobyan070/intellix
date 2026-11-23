@@ -1,9 +1,11 @@
-"""The api's request and answer models (docs/contracts/M7.md section 3.3; W0g).
+"""The api's request and answer models (docs/contracts/M7.md section 3.3, W0g; docs/contracts/M8.md section 4.2, W0m-a).
 
 Contract:
-- The aliases and classes below are section 3.3's code block: the same names, in its order, with the same fields, annotations
+- The aliases and classes below are M7 section 3.3's code block, then M8 section 4.2's block (the Ops models; `OpsBanner` is
+  the module's last alias), each with the same names, in its order, with the same fields, annotations
   and defaults (`tests/api/test_models.py` compares this module with the block). Every model is a `plan.ir.Frozen` (frozen,
-  `extra="forbid"`, NFC), so an unknown field is refused naming its path (section 3.1).
+  `extra="forbid"`, NFC), so an unknown field is refused naming its path (section 3.1). M8 adds two defaulted fields, each
+  last in its class (`RunCard.eta_owner_wait`, `OpsView.metrics`), so every M7 body still validates.
 - Each model has `contracts/schemas/api_<snake name>.v1.json`; each answer model has a golden
   `contracts/golden/api_<snake name>.v1.json`. Both are written and compared by `tests/api/test_models.py` (ADR-0007).
 - The validators are the block's rules and nothing more: `StartRunIn.text` (StartRun's rule), `GateActionIn` (its validator
@@ -28,7 +30,9 @@ __all__ = [
     "CompilePreviewOut", "CookbookCard", "CookbookDetail", "CookbookList", "DataPolicy", "DryRunIn", "DryRunOut",
     "EnginesView", "ErrorCode", "Estimate", "EventPage", "EventView", "EvidenceView", "ForkIn", "GateActionIn", "GateKind",
     "GateView", "HealthItem", "HomeView", "MeOut", "OpsView", "OutputRef", "PlanView", "ProjectCard", "ProjectDetail",
-    "ProjectIn", "ProjectList", "QuestionBatchView", "QuestionOption", "QuestionView", "RecipeEntry", "RecipeList",
+    "OpsBanner", "OpsCache", "OpsCheck", "OpsCost", "OpsCount", "OpsCoverage", "OpsEta", "OpsEtaGate", "OpsGate",
+    "OpsKnowledge", "OpsLatency", "OpsLink", "OpsMetrics", "OpsSandbox", "ProjectIn", "ProjectList", "QuestionBatchView",
+    "QuestionOption", "QuestionView", "RecipeEntry", "RecipeList",
     "RecipeView", "RunCard", "RunDetail", "RunPage", "RunStatus", "SessionOut", "SettableKey", "SettingIn", "SettingsView",
     "SideEffect", "SpendView", "StartRunIn", "StepDetail", "StepRow", "StepState", "TablePreview", "TablePreviewDoc",
     "ThemeId", "UploadFile", "UploadIdStr", "UploadIn", "UploadOut", "WaitingItem"]
@@ -99,6 +103,7 @@ class RunCard(Frozen):
     eta_p50_s: float | None = None           # null until M8, except a cookbook prior
     eta_p80_s: float | None = None
     eta_source: Literal["prior", "history"] | None = None
+    eta_owner_wait: bool = False             # M8 4.2 (additive): the estimate excludes an owner wait
 
 
 class WaitingItem(Frozen):                   # an open gate, or a batch with an open question; hidden rows never (M3b §8.8)
@@ -518,6 +523,7 @@ class OpsView(Frozen):
     outbox_oldest_s: float | None
     runs_active: int
     steps_running: int
+    metrics: OpsMetrics | None = None        # M8 4.2 (additive): set by GET /api/ops
 
 
 SettableKey = Literal["console.appearance", "budget.daily_usd", "budget.monthly_usd", "gates.auto_approve",
@@ -645,3 +651,99 @@ class RecipeView(Frozen):
     area: str
     recipe: dict[str, Json]
     body_html: str                           # the five sections through render.py
+
+
+OpsBanner = Literal["judge_same_family", "tracing_export_failing", "tracing_skipped_policy", "eta_out_of_band",
+                    "mlflow_backlog", "eta_service_down"]
+class OpsCost(Frozen):
+    group: Literal["provider", "model", "role", "agent", "kind", "population"]
+    name: str
+    usd: float
+    estimated: bool                          # a committed row of the group was a price estimate (core.ledger.estimated)
+class OpsLatency(Frozen):
+    role: str
+    model: str
+    agent: str
+    calls: int
+    ok_calls: int
+    p50_ms: float | None
+    p95_ms: float | None
+class OpsCache(Frozen):
+    provider: str
+    model: str
+    prompt_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    ratio: float | None                      # None: no cache token reported in the window
+class OpsCount(Frozen):
+    name: str                                # a v_errors class, a v_degradations name or a v_ds_signals signal
+    n: int
+class OpsCheck(Frozen):
+    check_id: str
+    passed: int
+    warned: int
+    failed: int
+class OpsGate(Frozen):
+    gate_kind: GateKind
+    opened: int
+    by_owner: int
+    automatic: int
+    timed_out: int
+    rejected: int
+    open_now: int
+    p50_wait_s: float | None                 # owner-decided gates only
+    p90_wait_s: float | None
+class OpsEta(Frozen):                        # production population (v_eta_coverage)
+    family: str
+    n: int
+    coverage_50: float | None
+    coverage_80: float | None
+    log_error: float | None
+    sharpness: float | None
+    prior_share: float | None                # share of the family's predictions on a prior basis
+class OpsEtaGate(Frozen):                    # v_eta_recent
+    n: int
+    coverage_80: float | None
+    in_band: bool | None                     # None while n < 200 (diag)
+class OpsSandbox(Frozen):
+    profile: str
+    executions: int
+    oom_kills: int
+    timeouts: int
+    p50_ms: float | None
+    p95_ms: float | None
+    p50_queued_ms: float | None
+class OpsKnowledge(Frozen):
+    tool: str
+    calls: int
+    errors: int
+    p50_ms: float | None
+    p95_ms: float | None
+class OpsCoverage(Frozen):
+    route: str
+    covered: int
+    partial: int
+    gap: int
+class OpsLink(Frozen):                       # "open Phoenix/MLflow (desktop)", MINIAPP_APP_FLOW.md:203
+    name: Literal["phoenix", "mlflow"]
+    url: Literal["http://127.0.0.1:6006", "http://127.0.0.1:5000"]   # loopback only: useful on the PC's desktop
+class OpsMetrics(Frozen):
+    days: int                                # 1..90
+    since: AwareDatetime                     # now() - days, database clock
+    window_usd: float                        # every usd kind, committed, in the window
+    month_usd: float                         # the same since the UTC month began
+    cost: tuple[OpsCost, ...]                # every group with usd > 0, largest first, at most 20 per group
+    latency: tuple[OpsLatency, ...]          # the 20 (role, model, agent) with the most calls; window percentiles
+    cache: tuple[OpsCache, ...]
+    errors: tuple[OpsCount, ...]
+    degradations: tuple[OpsCount, ...]
+    checks: tuple[OpsCheck, ...]             # the 30 check ids with the most events, then the rest summed as "other"
+    gates: tuple[OpsGate, ...]
+    eta: tuple[OpsEta, ...]
+    eta_gate: OpsEtaGate
+    sandbox: tuple[OpsSandbox, ...]
+    knowledge: tuple[OpsKnowledge, ...]
+    coverage: tuple[OpsCoverage, ...]
+    signals: tuple[OpsCount, ...]
+    banners: tuple[OpsBanner, ...]           # §9.3's rules
+    links: tuple[OpsLink, ...]               # each present while its probe is up

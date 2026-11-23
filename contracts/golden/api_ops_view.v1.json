@@ -22,6 +22,133 @@
       "state": "absent"
     }
   ],
+  "metrics": {
+    "banners": [
+      "eta_out_of_band"
+    ],
+    "cache": [
+      {
+        "cache_read_tokens": 6000,
+        "cache_write_tokens": 1000,
+        "model": "claude-sonnet",
+        "prompt_tokens": 9000,
+        "provider": "anthropic",
+        "ratio": 0.67
+      }
+    ],
+    "checks": [
+      {
+        "check_id": "stat.assumptions",
+        "failed": 0,
+        "passed": 12,
+        "warned": 1
+      }
+    ],
+    "cost": [
+      {
+        "estimated": true,
+        "group": "provider",
+        "name": "anthropic",
+        "usd": 1.0
+      }
+    ],
+    "coverage": [
+      {
+        "covered": 8,
+        "gap": 1,
+        "partial": 1,
+        "route": "noetrix"
+      }
+    ],
+    "days": 7,
+    "degradations": [
+      {
+        "n": 1,
+        "name": "noetrix_unavailable"
+      }
+    ],
+    "errors": [
+      {
+        "n": 2,
+        "name": "provider_timeout"
+      }
+    ],
+    "eta": [
+      {
+        "coverage_50": 0.52,
+        "coverage_80": 0.8,
+        "family": "stats.hypothesis_test",
+        "log_error": 0.3,
+        "n": 30,
+        "prior_share": 0.1,
+        "sharpness": 0.9
+      }
+    ],
+    "eta_gate": {
+      "coverage_80": 0.79,
+      "in_band": true,
+      "n": 200
+    },
+    "gates": [
+      {
+        "automatic": 1,
+        "by_owner": 3,
+        "gate_kind": "plan",
+        "open_now": 0,
+        "opened": 5,
+        "p50_wait_s": 120.0,
+        "p90_wait_s": 900.0,
+        "rejected": 1,
+        "timed_out": 0
+      }
+    ],
+    "knowledge": [
+      {
+        "calls": 10,
+        "errors": 1,
+        "p50_ms": 700.0,
+        "p95_ms": 2100.0,
+        "tool": "knowledge.noetrix"
+      }
+    ],
+    "latency": [
+      {
+        "agent": "analyst",
+        "calls": 40,
+        "model": "claude-sonnet",
+        "ok_calls": 39,
+        "p50_ms": 1800.0,
+        "p95_ms": 6200.0,
+        "role": "analyst"
+      }
+    ],
+    "links": [
+      {
+        "name": "phoenix",
+        "url": "http://127.0.0.1:6006"
+      }
+    ],
+    "month_usd": 4.5,
+    "sandbox": [
+      {
+        "executions": 50,
+        "oom_kills": 0,
+        "p50_ms": 900.0,
+        "p50_queued_ms": 20.0,
+        "p95_ms": 4000.0,
+        "profile": "batch",
+        "timeouts": 1
+      }
+    ],
+    "signals": [
+      {
+        "n": 1,
+        "name": "leakage_suspect"
+      }
+    ],
+    "since": "2026-11-18T09:00:00Z",
+    "window_usd": 1.25
+  },
   "outbox_failed": 0,
   "outbox_oldest_s": null,
   "outbox_pending": 0,

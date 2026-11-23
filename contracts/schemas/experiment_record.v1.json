@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "DataDigest": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cols"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "train",
+            "validation",
+            "test",
+            "holdout",
+            "input"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "rows": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rows"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "role",
+        "sha256"
+      ],
+      "title": "DataDigest",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "data": {
+      "items": {
+        "$ref": "#/$defs/DataDigest"
+      },
+      "minItems": 1,
+      "title": "Data",
+      "type": "array"
+    },
+    "fold_metrics": {
+      "default": {},
+      "maxProperties": 20,
+      "patternProperties": {
+        "^[a-z][a-z0-9_.]{0,63}$": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 50,
+          "type": "array"
+        }
+      },
+      "title": "Fold Metrics",
+      "type": "object"
+    },
+    "metrics": {
+      "maxProperties": 100,
+      "patternProperties": {
+        "^[a-z][a-z0-9_.]{0,63}$": {
+          "type": "number"
+        }
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
+    "model": {
+      "anyOf": [
+        {
+          "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model"
+    },
+    "params": {
+      "maxProperties": 100,
+      "patternProperties": {
+        "^[a-z][a-z0-9_.]{0,63}$": {
+          "anyOf": [
+            {
+              "maxLength": 250,
+              "type": "string"
+            },
+            {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "title": "Params",
+      "type": "object"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Seed"
+    },
+    "split_spec": {
+      "anyOf": [
+        {
+          "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/(?:_run|[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+)/[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Split Spec"
+    },
+    "task": {
+      "enum": [
+        "classification",
+        "regression",
+        "forecast",
+        "other"
+      ],
+      "title": "Task",
+      "type": "string"
+    }
+  },
+  "required": [
+    "task",
+    "params",
+    "metrics",
+    "data"
+  ],
+  "title": "ExperimentRecord",
+  "type": "object"
+}

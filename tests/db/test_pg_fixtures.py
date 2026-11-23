@@ -298,7 +298,8 @@ def test_a_new_empty_database_is_empty_and_a_clone_has_the_migrated_schema(pg_em
         assert clone.execute("SELECT count(*) FROM core.runs").fetchone()[0] == 0
 
 
-SEEDED_PROJECTS = [("chat", "Chat", "redacted")]      # M2a's 0012: the project chat runs belong to (M2a B-37)
+SEEDED_PROJECTS = [("bench", "Benchmark", "cloud_ok"),   # M8's 0080: the bench project (M8.md section 3)
+                   ("chat", "Chat", "redacted")]      # M2a's 0012: the project chat runs belong to (M2a B-37)
 
 
 def _projects(conn) -> list[tuple]:

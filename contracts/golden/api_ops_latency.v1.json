@@ -1,0 +1,9 @@
+{
+  "agent": "analyst",
+  "calls": 40,
+  "model": "claude-sonnet",
+  "ok_calls": 39,
+  "p50_ms": 1800.0,
+  "p95_ms": 6200.0,
+  "role": "analyst"
+}

@@ -10,6 +10,7 @@ Contract:
   ruling 10).
 - `home_view(conn, deps)` is the one builder of `HomeView`: `GET /api/home` calls it and M7-3's home stream imports it
   (section 5.3; F2-5). Its signature is frozen.
+- `GET /api/projects` lists no `bench*` project (`^bench(-|$)`, M8-D40, R6-3): the benchmark's projects are not the owner's.
 - Section 3.1: an id in a path is checked against its pattern before any query, and a malformed one is 404 `not_found`.
   Each handler validates its own query and body: an unknown, repeated or invalid field is 400 `bad_request` naming the
   field path and never a value (`_fields`; a part of a path that is not a plain name, such as a key the client chose, is
@@ -477,6 +478,7 @@ async def dry_run(request: web.Request) -> web.Response:
 _PROJECTS = """
 SELECT p.id, p.title, p.goal, p.data_policy, p.created_at, count(r.id), max(r.created_at)
   FROM core.projects p LEFT JOIN core.runs r ON r.project_id = p.id
+ WHERE p.id !~ '^bench(-|$)'
  GROUP BY p.id ORDER BY p.created_at DESC, p.id DESC"""
 
 

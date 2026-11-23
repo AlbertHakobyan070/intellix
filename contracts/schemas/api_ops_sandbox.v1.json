@@ -1,0 +1,65 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "executions": {
+      "title": "Executions",
+      "type": "integer"
+    },
+    "oom_kills": {
+      "title": "Oom Kills",
+      "type": "integer"
+    },
+    "p50_ms": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "P50 Ms"
+    },
+    "p50_queued_ms": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "P50 Queued Ms"
+    },
+    "p95_ms": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "P95 Ms"
+    },
+    "profile": {
+      "title": "Profile",
+      "type": "string"
+    },
+    "timeouts": {
+      "title": "Timeouts",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "profile",
+    "executions",
+    "oom_kills",
+    "timeouts",
+    "p50_ms",
+    "p95_ms",
+    "p50_queued_ms"
+  ],
+  "title": "OpsSandbox",
+  "type": "object"
+}

@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "coverage_80": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Coverage 80"
+    },
+    "in_band": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "In Band"
+    },
+    "n": {
+      "title": "N",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "n",
+    "coverage_80",
+    "in_band"
+  ],
+  "title": "OpsEtaGate",
+  "type": "object"
+}
