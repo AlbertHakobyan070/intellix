@@ -417,3 +417,95 @@ def test_two_identical_table_rows_each_citing_one_side_do_not_clear_it():
 def test_one_table_row_citing_both_sides_clears_it():
     report = "## Where sources disagree\n\n| Source | Says |\n|---|---|\n| one | it differs[^a][^b] |\n"
     assert conflicts_hidden(report, CLAIMS, OPEN) == ()
+
+
+# --- review round 3 (wave 12) and M6 Erratum 2 ---------------------------------------------------------------------------------
+
+
+def test_a_number_without_a_leading_zero_keeps_its_sign_and_its_point():
+    """APA drops the leading zero (r = .30): the point and the sign stay part of the number."""
+    assert verified("The correlation was r = -.30 in the sample.", "correlation was r = .30") is False
+    assert verified("The correlation was r = \u2212.30.", "correlation was r = .30") is False
+    assert verified("r = .30", "r = 30") is False
+    assert verified("The correlation was r = -.30 in the sample.", "r = -.30") is True
+    assert verified("-.30", "-.30") is True
+
+
+def test_an_exponent_keeps_its_sign_and_a_plus_is_not_a_different_number():
+    assert verified("p = 2.3e-5", "p = 2.3e+5") is False
+    assert verified("p = 2.3e-5", "p = 2.3e-5") is True
+    assert verified("p = 2.3e+5", "p = 2.3e5") is True
+
+
+def test_the_controls_of_round_3_stay_true():
+    assert verified("From 2020-2021 it held.", "2020-2021 it held") is True
+    assert verified("GPT4", "GPT4") is True and verified("Trained on GPT4 outputs", "GPT4") is True
+    assert verified("See Fig.3 for the curve.", "Fig. 3") is True        # a point after a letter is no decimal point
+
+
+def test_neither_negates():
+    assert verified("The effect was neither significant nor large.", "significant") is False
+
+
+def test_a_plus_sign_is_not_a_different_number_and_a_minus_is():
+    assert verified("The lift was +3% overall", "The lift was 3%") is True
+    assert verified("The lift was -3% overall", "The lift was 3%") is False
+
+
+def test_resolve_method_default_is_the_best_citable_item():
+    """Erratum 2 item 1: an unverified item never becomes the default; with no citable member the default is null."""
+    a = item("wb001", score=0.85, verified=False)
+    b = item("wb002", score=0.5, authority="blog")
+    out = resolve(conflict(("wb001", "wb002")), [a, b])
+    assert (out.status, out.default) == ("open", "wb002")
+    c = item("wb003", score=0.5, verified=False)
+    assert resolve(conflict(("wb001", "wb003")), [a, c]).default is None
+
+
+def test_one_sentence_citing_both_sides_repeated_verbatim_clears_it():
+    """Erratum 2 item 2: grouped on the sentence's index, so a repeated sentence that cites both sides is shown."""
+    line = "The docs say yes[^a] and the blog says no[^b]."
+    report = f"## Where sources disagree\n\n{line} {line}\n"
+    assert conflicts_hidden(report, CLAIMS, OPEN) == ()
+
+
+# --- review round 13 ------------------------------------------------------------------------------------------------------------
+
+
+def test_a_quote_does_not_stop_before_the_times_ten_of_scientific_notation():
+    assert verified("p = 2.3 \u00d7 10^-5 overall", "p = 2.3") is False
+    assert verified("The rate was 4.1 \u00d7 10^6 per year", "The rate was 4.1") is False
+    assert verified("p = 2.3 x 10-5 overall", "p = 2.3") is False
+    assert verified("p = 2.3 \u00d7 10^-5 overall", "p = 2.3 \u00d7 10^-5") is True
+
+
+def test_a_negator_two_tokens_back_and_the_verb_negators_refuse_the_quote():
+    assert verified("The effect was not statistically significant (p = 0.31).", "significant (p = 0.31)") is False
+    assert verified("There was no statistically significant difference.", "significant difference") is False
+    assert verified("The drug failed to reduce mortality.", "reduce mortality") is False
+    assert verified("There is little evidence that it helps.", "little evidence that it helps") is True
+
+
+def test_comparator_digraphs_are_their_symbols():
+    assert verified("x != 0 holds", "x = 0 holds") is False
+    assert verified("p<=0.05 was reached", "p \u2264 0.05 was reached") is True
+    assert verified("p \u2a7d 0.05", "p \u2264 0.05") is True
+    assert verified("p >= 0.05", "p <= 0.05") is False
+
+
+def test_a_spaced_percent_or_per_cent_is_part_of_the_number():
+    assert verified("The share grew 50 % last year", "The share grew 50") is False
+    assert verified("rate was 5\u200a% higher", "rate was 5") is False
+    assert verified("Growth of 50 per cent in a year", "Growth of 50") is False
+    assert verified("Growth of 50 per cent in a year", "Growth of 50 percent") is True
+    assert verified("The share grew 50 % last year", "The share grew 50%") is True
+    assert verified("raised $5 hundred", "raised $5") is False
+
+
+def test_a_bare_leading_point_is_the_same_number_as_its_leading_zero():
+    assert verified("r = 0.30 in the sample", "r = .30") is True
+    assert verified("p < .001", "p < 0.001") is True
+    assert verified("r = -0.30 in the sample", "r = -.30") is True
+    assert verified("r = .05", "r = .5") is False
+    assert verified("r = -.30", "r = .30") is False
+    assert verified("r = .30", "r = 30") is False

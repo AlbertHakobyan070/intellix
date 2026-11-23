@@ -129,3 +129,11 @@ def test_extra_or_missing_facts_raise_validation_error():
         assess({"provenance": "owner"}, "method")
     with pytest.raises(ValidationError):
         assess(argus(argus_score=1.5), "method")
+
+
+def test_the_book_paper_row_does_not_call_a_preprint_reviewed():
+    """M6 Erratum 2 item 5: the why_not wording (no behaviour change)."""
+    text = (ROOT / "skills/knowledge.navigator/tables/web_authority.csv").read_text(encoding="utf-8")
+    line = next(ln for ln in text.splitlines() if ln.startswith("book_paper,"))
+    assert "a paper (a preprint or a reviewed article) or a publisher's book is weighted like official documentation" in line
+    assert "reviewed or authored reference" not in line

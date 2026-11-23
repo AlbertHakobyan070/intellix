@@ -67,6 +67,9 @@ Contract:
   and the anchor's row, each written as its cells, stripped, joined by ` | `, the two joined by one line break, every
   anchor removed; never the delimiter row; an anchor in the header row gives the header row alone; one row gives one entry
   however many of its cells hold the anchor. An id with no such anchor has no key.
+- `anchor_entries(markdown, *, figures)` (M6 Erratum 2 item 2) gives the same entries in document order as `AnchorEntry`s,
+  each with its key: `is_row` and `index` (the table row's line, or the sentence's index, in the parsed text), so two entries
+  with the same words stay apart. `anchor_sentences` is its fold by `aid`.
 - `citations_resolve(claims)` lists every (claim id, source) that M5-R did not resolve (6.6; Revision 13 ruling 17): it
   resolves nothing itself. A source resolves when it has a sha256 and no problem or `not_cell_derived` (a body the model
   wrote resolves for citation); any other problem code fails closed.
@@ -79,7 +82,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import mdurl
 from markdown_it import MarkdownIt
@@ -91,9 +94,9 @@ from ds_agents.artifacts.numbers import _INEQUALITY_MAX, _P_KEY, REMOVED, Number
 from ds_agents.checks.models import ResolvedSource, StepClaim
 from ds_agents.plan.ir import Claim, Json
 
-__all__ = ["GROUNDING_LOCATOR_MAX", "REPORT_PARSER", "SENTENCE_BLANK", "SENTENCE_ITEM", "SENTENCE_STOP", "NumberBinding",
-           "NumberMatch", "SourceValues", "anchor_sentences", "citations_resolve", "locate", "match_numbers", "report_parser",
-           "source_values", "strip_urls", "strip_urls_with_lines"]
+__all__ = ["GROUNDING_LOCATOR_MAX", "REPORT_PARSER", "SENTENCE_BLANK", "SENTENCE_ITEM", "SENTENCE_STOP", "AnchorEntry",
+           "NumberBinding", "NumberMatch", "SourceValues", "anchor_entries", "anchor_sentences", "citations_resolve", "locate",
+           "match_numbers", "report_parser", "source_values", "strip_urls", "strip_urls_with_lines"]
 
 # Ruling 21 (F3): mdurl fills its two caches lazily and publishes each list before it is filled, and every parser instance
 # shares them, so a parse in a second thread could read a half-filled list. Both keys markdown-it-py uses are filled here,
@@ -705,13 +708,20 @@ def _table_rows(text: str) -> dict[int, str]:
     return rows
 
 
-def anchor_sentences(markdown: str, *, figures: Collection[str]) -> Mapping[str, tuple[str, ...]]:
-    """The published sentences of each anchor id (M5a Revision 18's ruling 34; see the module docstring). It parses the
+class AnchorEntry(NamedTuple):
+    aid: str
+    is_row: bool
+    index: int          # the table row's line, or the sentence's index, in the parsed text
+    sentence: str       # anchors removed, stripped (as anchor_sentences gives it)
+
+
+def anchor_entries(markdown: str, *, figures: Collection[str]) -> tuple[AnchorEntry, ...]:
+    """Every anchor's entry with its key, in document order (M6 Erratum 2 item 2; see the module docstring). It parses the
     report, so a caller on an event loop runs it in a thread, as `match_numbers` (M5a Revision 17's ruling 21)."""
     text, _, code, _ = _strip(markdown, frozenset(figures))
     anchors = [(m.start(), m.end(), m.group(1)) for m in _ANCHOR.finditer(text) if not _inside(code, m.start())]
     if not anchors:
-        return {}
+        return ()
     cuts, rows, line_starts = _cuts(text), _table_rows(text), _Lines(text).starts
     starts = [a for a, _, _ in anchors]
 
@@ -723,7 +733,7 @@ def anchor_sentences(markdown: str, *, figures: Collection[str]) -> Mapping[str,
             cursor = b
         return "".join([*pieces, text[cursor:last]]).strip()
 
-    out: dict[str, list[str]] = {}
+    out: list[AnchorEntry] = []
     seen: set[tuple[str, bool, int]] = set()
     for start, _, aid in anchors:
         line = bisect_right(line_starts, start) - 1
@@ -745,7 +755,16 @@ def anchor_sentences(markdown: str, *, figures: Collection[str]) -> Mapping[str,
         if key in seen:                                          # one entry per sentence, and per table row
             continue
         seen.add(key)
-        out.setdefault(aid, []).append(sentence)
+        out.append(AnchorEntry(*key, sentence))
+    return tuple(out)
+
+
+def anchor_sentences(markdown: str, *, figures: Collection[str]) -> Mapping[str, tuple[str, ...]]:
+    """The published sentences of each anchor id (M5a Revision 18's ruling 34; see the module docstring): the fold of
+    `anchor_entries` by `aid`. It parses the report, so a caller on an event loop runs it in a thread."""
+    out: dict[str, list[str]] = {}
+    for entry in anchor_entries(markdown, figures=figures):
+        out.setdefault(entry.aid, []).append(entry.sentence)
     return {aid: tuple(entries) for aid, entries in out.items()}
 
 

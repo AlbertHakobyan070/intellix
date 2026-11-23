@@ -242,17 +242,26 @@ def published_date(value: Json) -> datetime.date | None:
 
 
 _QUOTE_FOLD = {**{ord(c): "'" for c in "‘’‚‛ʼ`´′"}, **{ord(c): '"' for c in "“”„‟"},
-               **{ord(c): "-" for c in "‐‑‒–—−"}}
-_TOKEN = re.compile(                         # a comparator is a token; a number is ONE token with its sign: "-0.5%", "$50m"
-    r"[<>≤≥=≠]|(?:(?<![\w.])[-+])?[$€£]?\d+(?:[.,]\d+)*%?[^\W\d_]*|[^\W\d_]+(?:'[^\W\d_]+)*")
-_NEGATORS = frozenset({"not", "no", "never", "nor", "without", "cannot", "non"})
-_SCALES = frozenset({"thousand", "million", "billion", "trillion", "percent", "bn", "mn"})
+               **{ord(c): "-" for c in "‐‑‒–—−"}, ord("×"): " x ", ord("⩽"): "≤", ord("⩾"): "≥"}
+_TOKEN = re.compile(                         # a comparator is a token; a number is ONE token with its sign: "-0.5%", "-.30"
+    r"[<>≤≥=≠]|(?:(?<![\w.])-)?[$€£]?(?:\d+(?:[.,]\d+)*|(?<![\w.])\.\d+)(?:e-?\d+)?%?[^\W\d_]*|[^\W\d_]+(?:'[^\W\d_]+)*")
+_EXP_PLUS = re.compile(r"(?<=\de)\+(?=\d)")    # "2.3e+5" is "2.3e5"
+_NEGATORS = frozenset({"not", "no", "never", "neither", "nor", "without", "cannot", "non", "none",
+                       "fail", "fails", "failed", "lack", "lacks", "lacked"})
+_SCALES = frozenset({"thousand", "million", "billion", "trillion", "percent", "bn", "mn", "x", "hundred", "mln"})
+_DIGRAPHS = (("<=", "≤"), (">=", "≥"), ("!=", "≠"))
+_SPACED_PCT = re.compile(r"(?<=\d)\s+(?:%|per\s+cent\b)")   # "50 %" is "50%"; "50 per cent" is "50 percent"
+_BARE_POINT = re.compile(r"^(-?[$€£]?)\.")                  # ".30" is "0.30"; "-.30" is "-0.30"
 _ELLIPSIS = re.compile(r"\.\.\.|…")
 
 
 def _words(text: str) -> list[str]:
     """Folded before NFKC too: NFKC splits U+00B4 into a space and a combining accent, which would cut "doesn´t" in two."""
-    return _TOKEN.findall(unicodedata.normalize("NFKC", text.translate(_QUOTE_FOLD)).casefold().translate(_QUOTE_FOLD))
+    for digraph, symbol in _DIGRAPHS:
+        text = text.replace(digraph, symbol)
+    folded = unicodedata.normalize("NFKC", text.translate(_QUOTE_FOLD)).casefold().translate(_QUOTE_FOLD)
+    folded = _SPACED_PCT.sub(lambda m: "%" if m.group().endswith("%") else " percent", folded)
+    return [_BARE_POINT.sub(r"\g<1>0.", t) for t in _TOKEN.findall(_EXP_PLUS.sub("", folded))]
 
 
 def _negator(token: str) -> bool:
@@ -263,9 +272,18 @@ class QuoteIndex:
     """The folded token stream of a text (§3.9). A port of ARGUS graph/research.py:436-497, written from section 3.9.
 
     Stricter than ARGUS 44f7076, keeping each of its intents (the deviation to diff against it): a comparator (< > ≤ ≥ = ≠) is a
-    token; a number keeps a leading sign unless a word character or a period precedes it ("-0.3" is not "0.3"; "2020-2021"
-    stays two numbers); "non" is a negator ("non-significant"); and a segment ending in a number does not match before a spelled
-    magnitude ("$50" is not "$50 million")."""
+    token, and "<=", ">=", "!=", "⩽", "⩾" are "≤", "≥", "≠", "≤", "≥" ("x = 0" is not "x != 0"); a number keeps a leading minus
+    unless a word character or a period precedes it ("-0.3" is not "0.3"; "2020-2021" stays two numbers), while a leading "+" is
+    not part of it ("+3%" is "3%"); a number takes a leading decimal point when no word character or period precedes it, read
+    with a leading zero, and a signed exponent (".30" is "0.30"; "-.30" is not ".30" nor "30"; "2.3e-5" is not "2.3e+5", which
+    is "2.3e5"; "Fig.3" stays a word and a number); a percent set off by spaces, or "per cent", belongs to its number ("50 %" is
+    "50%", "50 per cent" is "50 percent"); (e) a segment does not match when a negator is one of the two tokens before it, the
+    negators taking "neither", "non", "none" and the verbs "fail" and "lack" ("significant" is refused in "not statistically
+    significant", "reduce mortality" in "failed to reduce mortality"); and a segment ending in a number does not match before a
+    spelled magnitude or a times sign ("$50" is not "$50 million"; "2.3" is not "2.3 × 10^-5", "×" reading as "x").
+    Known limits: a negator three or more tokens back ("None of the models converged" still yields "models converged"); a
+    zero-width space (U+200B) inside a signed number. Known fail-closed costs: "A but B" in "not only A but B", a quote cut
+    before " x 3" in "3 x 3 table", and "jobs were retried" in "the failed jobs were retried" are refused."""
 
     def __init__(self, text: str) -> None:
         self.tokens = _words(text)
@@ -274,13 +292,13 @@ class QuoteIndex:
             self.starts.setdefault(token, []).append(i)
 
     def find(self, segment: list[str], after: int) -> int | None:
-        """The end of the earliest occurrence of ``segment`` starting at or after ``after`` whose first token does not directly
-        follow a negator and, when it ends in a number, is not followed by a spelled magnitude; None when there is none."""
+        """The end of the earliest occurrence of ``segment`` starting at or after ``after`` with no negator among the two
+        tokens before it and, when it ends in a number, no spelled magnitude or times sign after it; None when there is none."""
         n = len(segment)
         cut_number = segment[-1][-1:].isdigit()
         for p in self.starts.get(segment[0], ()):
             nxt = self.tokens[p + n] if p + n < len(self.tokens) else ""
-            if (p >= after and self.tokens[p:p + n] == segment and not (p > 0 and _negator(self.tokens[p - 1]))
+            if (p >= after and self.tokens[p:p + n] == segment and not any(_negator(t) for t in self.tokens[max(0, p - 2):p])
                     and not (cut_number and nxt in _SCALES)):
                 return p + n
         return None
@@ -288,7 +306,7 @@ class QuoteIndex:
 
 def quote_verified(quote: str | None, idx: QuoteIndex) -> bool | None:
     """True when every segment of the quote (split at an ellipsis) occurs contiguously in ``idx``, in order and without overlap,
-    its first token not right after a negator; None for no quote; False for a quote with no tokens."""
+    no negator among the two tokens before a segment; None for no quote; False for a quote with no tokens."""
     if quote is None:
         return None
     segments = [s for s in (_words(part) for part in _ELLIPSIS.split(unicodedata.normalize("NFKC", quote))) if s]
@@ -321,7 +339,8 @@ def conflict_between(conflict_id: str, a: EvidenceItem, b: EvidenceItem, kind: Q
 
 def resolve(conflict: Conflict, items: Sequence[EvidenceItem]) -> Conflict:
     """§3.4's table. ``data`` is always open (M6-D48); ``time_sensitive`` and ``notation`` resolve by rule; ``method`` stays open
-    with ``default`` the best-scored item (ties: the lowest id). Every result is built through M1's validator."""
+    with ``default`` the best-scored citable item (ties: the lowest id), null when no member is citable (Erratum 2 item 1).
+    Every result is built through M1's validator."""
     if conflict.status != "open":
         return conflict
     by_id = {i.id: i for i in items}
@@ -341,8 +360,9 @@ def resolve(conflict: Conflict, items: Sequence[EvidenceItem]) -> Conflict:
         authored = [m for m in members if m.provenance == "authored"]
         won = authored[0] if len(authored) == 1 else None
     elif conflict.rule == "method":
-        best = min(members, key=lambda m: (-m.credibility.score, m.id))
-        return Conflict.model_validate({**conflict.model_dump(), "default": best.id})
+        cands = [m for m in members if citable(m)]
+        best = min(cands, key=lambda m: (-m.credibility.score, m.id)) if cands else None
+        return Conflict.model_validate({**conflict.model_dump(), "default": best and best.id})
     if won is None:
         return conflict
     return Conflict.model_validate({**conflict.model_dump(), "status": "resolved", "winner": won.id,
@@ -378,7 +398,6 @@ def open_conflicts(bundles: Mapping[str, EvidenceBundle],
 _DISAGREE = re.compile(r"^## Where sources disagree\s*$")
 _LIMITS = re.compile(r"^## Assumptions and limitations\s*$")
 _ANY_H1_H2 = re.compile(r"^#{1,2} ")
-_ANCHOR_MARK = re.compile(r"\[\^[a-z][a-z0-9_]*\]")
 _EVIDENCE_REF = re.compile(r"^evidence:([0-9a-f]{64}):(.+)$")
 
 
@@ -400,21 +419,12 @@ def _section(markdown: str, heading: re.Pattern[str]) -> str:
 def conflicts_hidden(report_md: str, claims: Sequence[Claim], open_conflicts: Sequence[tuple[str, Conflict]]) -> tuple[str, ...]:
     """The ids of the open conflicts no sentence under "## Where sources disagree" shows: a conflict is shown when one sentence
     carries anchors whose claims together cite every item of it (in its bundle)."""
-    from ds_agents.checks.claims import anchor_sentences
+    from ds_agents.checks.claims import anchor_entries
 
     by_claim = {c.id: c for c in claims}
-    section = _section(report_md, _DISAGREE)
-    bare = _ANCHOR_MARK.sub("", section)
-    rows = [" | ".join(c.strip() for c in ln.strip().strip("|").split("|"))
-            for ln in bare.splitlines() if ln.lstrip().startswith("|")]
-    sentences: dict[str, set[str]] = {}
-    for anchor, texts in anchor_sentences(section, figures=()).items():
-        for text in texts:          # ponytail: anchor_sentences gives no sentence or row index; the same words in two sentences
-            # (or two table rows: a row's text is "header | ...\nrow | ...") cannot be told apart, so neither clears a conflict.
-            # Upgrade: group on anchor_sentences' (aid, is_row, index) key once checks/claims.py exposes it.
-            if bare.count(text) > 1 or rows.count(text.rsplit("\n", 1)[-1]) > 1:
-                continue
-            sentences.setdefault(text, set()).add(anchor)
+    sentences: dict[tuple[bool, int], set[str]] = {}       # one group per sentence or table row (Erratum 2 item 2)
+    for e in anchor_entries(_section(report_md, _DISAGREE), figures=()):
+        sentences.setdefault((e.is_row, e.index), set()).add(e.aid)
     cited: list[set[tuple[str, str]]] = []
     for anchors in sentences.values():
         refs = (_EVIDENCE_REF.match(s) for a in anchors if a in by_claim for s in by_claim[a].sources)
