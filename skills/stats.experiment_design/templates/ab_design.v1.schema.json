@@ -12,7 +12,7 @@
     "alpha": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
     "power": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1},
     "sided": {"enum": ["two", "one_greater", "one_less"]},
-    "ratio": {"type": "number", "exclusiveMinimum": 0, "description": "treatment n over control n"},
+    "ratio": {"type": "number", "exclusiveMinimum": 0, "description": "treatment n over control n; 1 in v2 (equal allocation: stat.power_recomputed fails any other ratio)"},
     "n_per_arm": {"type": "number", "exclusiveMinimum": 0, "description": "the control arm's n; stat.power_recomputed recomputes it"},
     "n_total": {"type": "number", "exclusiveMinimum": 0},
     "duration_days": {"type": "integer", "minimum": 1, "description": "whole weekly cycles"},

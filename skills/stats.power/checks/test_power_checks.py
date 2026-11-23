@@ -81,7 +81,8 @@ def registered(spec) -> dict:
     cont = s.get("metric_type") == "continuous"
     return {"guardrails": list(guards) if isinstance(guards, list) and all(isinstance(g, str) for g in guards) else [],
             "alpha": s.get("alpha"), "power": s.get("power"), "sided": s.get("sided"), "mde": s.get("mde"),
-            "baseline_rate": None if cont else s.get("baseline_rate"), "sd": s.get("sd") if cont else None}
+            "baseline_rate": None if cont else s.get("baseline_rate"), "sd": s.get("sd") if cont else None,
+            "planned_ratios": None}
 
 
 def power_recomputed(spec, **kw):
@@ -111,14 +112,13 @@ def test_power_recomputed_one_sided_ratio_and_continuous():
     n = math.ceil((stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2 * 2 * 4.0 / 0.25)
     assert power_recomputed({**cont, "n_per_arm": n})["status"] == "pass" and n == 252
     assert power_recomputed({**cont, "n_per_arm": 200})["status"] == "fail"
-    half = power_recomputed({**SPEC, "ratio": 0.5, "n_per_arm": 5000})
-    z2 = (stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2
-    assert half["details"]["n_control"] == math.ceil(z2 * (0.09 + 0.1056 / 0.5) / 0.0004)
+    half = power_recomputed({**SPEC, "ratio": 0.5, "n_per_arm": 5000})  # Revision 13 addendum A3: a v2 design is 1:1
+    assert half["status"] == "fail" and half["details"]["fields"] == ["ratio"]
 
 
 def test_power_recomputed_invalid_specs_are_errors():
     for bad in (None, {}, {**SPEC, "baseline_rate": 0.99}, {**SPEC, "mde": 0}, {**SPEC, "sided": "three"},
-                {**SPEC, "n_per_arm": 0},
+                {**SPEC, "n_per_arm": 0}, {**SPEC, "baseline_rate": None},
                 {**SPEC, "alpha": 1.2}, {**SPEC, "metric_type": "ordinal"}, {k: v for k, v in SPEC.items() if k != "mde"}):
         res = power_recomputed(bad)
         assert res["status"] == "error" and res["details"]["error"] == "spec_invalid", bad
@@ -200,11 +200,51 @@ def test_c4_a_duplicate_registered_guardrail_is_family_invalid():
         assert res["status"] == "error" and res["details"]["error"] == res["message"] == "family_invalid", bad
 
 
-def test_rv13_sd_0_compiles_but_is_refused_at_the_check_and_the_ratio_residual_is_named():
-    # review round 2: ParamSpec has no exclusive minimum, so sd 0 is refused here, by name; the allocation ratio is not a
-    # registered input under Revision 13 C4, so the docstring names it as a residual
+def test_rv13_sd_0_compiles_but_is_refused_at_the_check():
+    # review round 2: ParamSpec has no exclusive minimum, so sd 0 is refused here, by name
     cont = {**SPEC, "metric_type": "continuous", "sd": 0.0, "mde": 0.5, "n_total": 7678}
     res = _raw_power_recomputed(cont, **{**ARGS, "mde": 0.5, "sd": 0.0, "baseline_rate": None})
     assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "sd"}, res
-    doc = " ".join(_raw_power_recomputed.__doc__.split())
-    assert "Residual (named): the allocation ratio" in doc
+    assert "Residual (named)" not in " ".join(_raw_power_recomputed.__doc__.split())    # addendum A3 binds the ratio
+
+
+# --- M5b Revision 13 addendum A3: planned_ratios is bound, and a v2 design is an equal allocation ---------------------------
+
+
+def test_a3_a_spec_ratio_other_than_1_fails_and_names_ratio():
+    two = {**SPEC, "ratio": 2.0, "n_total": 3839 * 3}                   # a 2:1 design the owner never registered
+    for planned in (None, [1, 1], (0.5, 0.5)):
+        res = _raw_power_recomputed(two, **{**ARGS, "planned_ratios": planned})
+        assert res["status"] == "fail" and res["details"]["fields"] == ["ratio"], (planned, res)
+    assert _raw_power_recomputed({**SPEC, "n_total": 7678, "ratio": 1 + 1e-13}, **ARGS)["status"] == "pass"
+
+
+def test_a3_an_equal_planned_allocation_passes_unchanged():
+    for planned in (None, [1, 1], (1.0, 1.0), [0.5, 0.5]):
+        res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "planned_ratios": planned})
+        assert res["status"] == "pass" and res["details"]["n_control"] == 3839, (planned, res)
+
+
+def test_a3_an_unequal_planned_allocation_needs_arm_names():
+    for planned in ([1, 2], (2, 1), [0.3, 0.7]):
+        res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "planned_ratios": planned})
+        assert res["status"] == "error" and res["details"] == {"error": "ratios_need_arm_names"}, (planned, res)
+
+
+def test_a3_planned_ratios_that_are_not_two_positive_finite_numbers_are_spec_invalid():
+    for planned in ([1, 1, 1], [1], [], [0, 0], [-1, -1], [math.inf, math.inf], [math.nan, math.nan], [True, True],
+                    ["1", "1"], "11", {"a": 1, "b": 1}, 1):
+        res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "planned_ratios": planned})
+        assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "planned_ratios"}, planned
+
+
+def test_n_control_keeps_the_unequal_allocation_arithmetic_for_m5b_13_item_9():
+    """Unreachable through the check in v2 (A3: ratio 1), so pinned here: the methodologist's independent reference values."""
+    from power import _n_control
+
+    binary = {"two": {0.5: 5911, 1.0: 3839, 2.0: 2803, 3.0: 2457}, "one_greater": {2.0: 2208}, "one_less": {2.0: 1960}}
+    for sided, by_ratio in binary.items():
+        for ratio, want in by_ratio.items():
+            assert _n_control("binary", 0.10, None, 0.02, 0.05, 0.8, sided, ratio, 1) == want, (sided, ratio)
+    for ratio, want in {0.5: 377, 1.0: 252, 2.0: 189}.items():
+        assert _n_control("continuous", None, 2.0, 0.5, 0.05, 0.8, "two", ratio, 1) == want, ratio

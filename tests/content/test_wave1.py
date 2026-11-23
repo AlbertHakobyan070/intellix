@@ -510,14 +510,20 @@ def test_each_ab_check_golden_expectation_holds_when_the_pack_function_runs_on_i
             "power": 0.8, "sided": "two", "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678}
     compiled = _compile(AB, "T1", g["params"], {})
     args = _step_check(compiled, "design", "stat.power_recomputed").args          # the golden's params, as the plan binds them
-    assert {k: args[k] for k in ("guardrails", "alpha", "power", "sided", "mde", "baseline_rate", "sd")} == {
-        "guardrails": (), "alpha": 0.05, "power": 0.8, "sided": "two", "mde": 0.02, "baseline_rate": 0.10, "sd": None}
+    assert {k: args[k] for k in ("guardrails", "alpha", "power", "sided", "mde", "baseline_rate", "sd", "planned_ratios")} == {
+        "guardrails": (), "alpha": 0.05, "power": 0.8, "sided": "two", "mde": 0.02, "baseline_rate": 0.10, "sd": None,
+        "planned_ratios": None}
     res = _pack("stats.power", "power").power_recomputed(spec, **args)
     assert res["status"] == g["expect"]["checks"]["stat.power_recomputed"] and res["details"]["n_control"] == 3839
     # M5b Revision 13 C4: a spec that leaves out the registered guardrails is sized at the wrong m and fails
     three = _compile(AB, "T1", {**g["params"], "guardrails": ["g1", "g2", "g3"]}, {})
     args3 = _step_check(three, "design", "stat.power_recomputed").args
     assert _pack("stats.power", "power").power_recomputed(spec, **args3)["status"] == "fail"
+    # Revision 13 addendum A3: the plan binds planned_ratios; a 2:1 allocation needs arm names (a v2 design is 1:1)
+    two = _compile(AB, "T1", {**g["params"], "planned_ratios": [2, 1]}, {})
+    args2 = _step_check(two, "design", "stat.power_recomputed").args
+    res2 = _pack("stats.power", "power").power_recomputed(spec, **args2)
+    assert res2["status"] == "error" and res2["details"] == {"error": "ratios_need_arm_names"}, res2
 
 
 def test_ab_golden_truths_are_the_oracle_estimate_on_the_same_sample() -> None:
