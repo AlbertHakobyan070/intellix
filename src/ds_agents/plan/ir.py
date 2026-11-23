@@ -9,6 +9,7 @@ Contract:
   of lone surrogates. Floats are finite everywhere in the IR.
 - Model validators check field formats, ranges and the sort/uniqueness rules the contract marks, nothing more. Plan-level rules
   (acyclic, ids unique, every input bound, ...) are the validator codes V001-V016 of M3.
+- A choose `OwnerAsk` may be late-bound (`options_from`, M5-6b): its options are read at run time from an input.
 - The condition AST (`Cond`, section 2.6) lives here because `Step.when` needs it; `ds_agents.plan.conditions` re-exports it
   and adds the parser, the renderer and the evaluator.
 
@@ -283,10 +284,15 @@ class OwnerAsk(Frozen):
     default: Json = None                                # approve: "approve" | "reject"; question: {field: value} within fields;
                                                         # choose: one of options or None
     timeout_s: PosInt = 86_400
+    options_from: NameStr | None = None                 # choose: the NAME of an input bound to a tables.evaluate
+                                                        # output (late-bound, M5-6b); then options is () and default None
 
     @model_validator(mode="after")
     def _default_fits_the_kind(self) -> OwnerAsk:
-        if self.kind == "approve":
+        if self.options_from is not None:
+            if self.kind != "choose" or self.options or self.default is not None:
+                raise ValueError("options_from belongs to a choose ask with no options and no default")
+        elif self.kind == "approve":
             if self.default not in ("approve", "reject"):
                 raise ValueError("an approve ask needs the default 'approve' or 'reject'")
         elif self.kind == "question":
@@ -351,6 +357,9 @@ class Step(Frozen):
     def _a_gate_step_has_an_ask(self) -> Step:
         if (self.kind == "gate") != (self.ask is not None):
             raise ValueError("a step of kind 'gate' has an ask, and no other step has one")
+        late = self.ask is not None and self.ask.options_from is not None
+        if late and [o.kind for o in self.outputs] != ["method_choice.json"]:
+            raise ValueError("a late-bound gate declares exactly one output, of kind method_choice.json")
         return self
 
 

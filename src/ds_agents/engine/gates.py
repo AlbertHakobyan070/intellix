@@ -29,6 +29,7 @@ Contract:
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -46,6 +47,7 @@ from ds_agents.engine.actions import AskOwner, OpenGate
 from ds_agents.engine.commands import Applied, CommandRow, PumpContext, register_handler
 from ds_agents.engine.lifecycle import event_actor
 from ds_agents.engine.program import GateRequest, QuestionBatch, QuestionItem, StepResult
+from ds_agents.engine.protocol import StepKindUnavailable
 from ds_agents.engine.schedule import schedule
 from ds_agents.engine.state import LOCK_REASON, Fact, RunState, _steps_refs, gate_id, lock_revision, question_id
 from ds_agents.engine.substrate import SubstrateError
@@ -63,6 +65,7 @@ from ds_agents.plan.ir import (
     GateDecision,
     GateKind,
     Json,
+    MethodChoice,
     NonNegFloat,
     NonNegInt,
     PlanRevision,
@@ -72,6 +75,7 @@ from ds_agents.plan.ir import (
     SideEffect,
     StepIdStr,
 )
+from ds_agents.plan.tables import resolved
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -832,10 +836,40 @@ async def handle_gate_decision(ctx: PumpContext, conn: AsyncConnection, row: Com
 
 # --- gate-kind steps (§8.7) --------------------------------------------------------------------------------------------------
 
+_OPTIONS_INVALID = "gate_options_invalid"
+_OWNER = re.compile(r"owner:[0-9]+")                      # an owner's decision, never `auto:*` or `timeout`
+
+
+async def _late_record(ctx: StepContext) -> MethodChoice:
+    """The open tie a late-bound choose gate offers (M5-6b, Revision 20 F5): the platform's `method_choice.json` bound to the
+    ask's `options_from` input, from a `tables.evaluate` step only (`input_source`'s own test). `StepKindUnavailable(
+    "gate_options_invalid")`, from None, for anything else, before any gate is opened; a `MissingRef` (an unavailable input) is
+    the runtime's own named error and propagates."""
+    from ds_agents.engine.runtime import _input_kind, input_source, resolve_inputs  # lazy: the runtime imports this module;
+    # `_input_kind` is private, used here as checks/report.py uses `_resolve`
+    binding = next((b for b in ctx.step.inputs if b.name == ctx.step.ask.options_from), None)
+    if binding is None:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    if input_source(ctx.plan, binding, _input_kind(ctx.plan, binding)) != f"input:method_choice.platform:{binding.name}":
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    bound = resolve_inputs(ctx).get(binding.source)
+    if bound is None:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    try:
+        record = MethodChoice.model_validate(json.loads(await ctx.blobs.get_bytes(bound.sha256)))
+    except ValueError:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    if record.tie is not True or record.chosen is not None or len(record.options) < 2:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    return record
+
 
 async def run_gate_step(ctx: StepContext) -> StepResult:
     """Run a gate-kind step: ask the owner (`ctx.gate` or `ctx.questions`) and end the attempt `succeeded`, or `cancelled` with
-    failure `rejected` when the owner (or a timeout) rejected."""
+    failure `rejected` when the owner (or a timeout) rejected. A `choose` ask with `options_from` is late-bound (M5-6b): the
+    options are those of the platform's open-tie `method_choice.json` bound to that input, the owner's pick is written as
+    `tables.resolved` of it (the `{action, option, values}` body is not), an expiry rejects, and any other state is
+    `gate_options_invalid`."""
     step, run, attempt = ctx.step, ctx.run, ctx.attempt
     ask = step.ask
     slot = f"{step.id}:{attempt}:ask"
@@ -844,10 +878,17 @@ async def run_gate_step(ctx: StepContext) -> StepResult:
     action: str
     option: str | None = None
     values: dict[str, Json] = {}
+    late = await _late_record(ctx) if ask.kind == "choose" and ask.options_from is not None else None
+    chosen: MethodChoice | None = None
     if ask.kind in ("approve", "choose"):
         if ask.kind == "approve":
             request = GateRequest(gate_id(run.run_id, slot), "review", GatePayload(kind="review", body=ReviewBody(), **base),
                                   ask.default, ask.timeout_s)
+        elif late is not None:           # platform text only: the authored prompt and the record's option ids and why_not
+            body = ChoiceBody(options=tuple(ChoiceOption(id=o, label=o, why_not=late.why_not) for o in late.options),
+                              default_option=None)
+            request = GateRequest(gate_id(run.run_id, slot), "method_choice",
+                                  GatePayload(kind="method_choice", body=body, **base), "reject", ask.timeout_s)
         else:
             body = ChoiceBody(options=tuple(ChoiceOption(id=o, label=o) for o in ask.options), default_option=ask.default)
             request = GateRequest(gate_id(run.run_id, slot), "method_choice",
@@ -856,6 +897,13 @@ async def run_gate_step(ctx: StepContext) -> StepResult:
         decision = await ctx.gate(request)
         action, option = decision.action, decision.option
         ok = action in ("approve", "choose")
+        if late is not None and action != "reject":      # F6: no default, so an expiry rejects; only an owner's pick counts
+            if action != "choose" or not _OWNER.fullmatch(decision.decided_by) or option not in late.options:
+                raise StepKindUnavailable(_OPTIONS_INVALID) from None
+            try:
+                chosen = resolved(late, chosen=option, decided_by="owner", rationale=f"owner:{request.gate_id}")
+            except ValueError:
+                raise StepKindUnavailable(_OPTIONS_INVALID) from None
         reason = f"{'expired with' if decision.decided_by == 'timeout' else 'the owner chose to'} {action}"
     else:
         items = tuple(QuestionItem(
@@ -871,7 +919,7 @@ async def run_gate_step(ctx: StepContext) -> StepResult:
     if not ok:
         return StepResult("cancelled", error=AttemptError(failure="rejected", message=f"The ask was rejected ({reason})."))
     body_json = {"action": action, "option": option, "values": values}
-    data = jcs(nfc(body_json))
+    data = jcs(chosen.model_dump(mode="json")) if chosen is not None else jcs(nfc(body_json))
     sha = await ctx.blobs.put_bytes(data)
     prefix = f"art://{run.project_id}/{run.run_id}/{step.id}"
     outputs = tuple(OutputEntry(name=c.name, alias=f"{prefix}/{c.name}", sha256=sha) for c in step.outputs)

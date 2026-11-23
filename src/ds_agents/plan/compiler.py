@@ -23,6 +23,8 @@ Contract:
   ruling 11) and wires `critic.grounding`'s `claims_<k>` and `checks_<k>` inputs, numbered in plan
   order, and its `<name>_grounded` and `<name>_verify` outputs. `Pins.prompts` holds the request's digests of the prompt names
   the built steps use (`agents.prompts.step_prompts`); with no `prompts` it is `()`.
+- M5-6b: a late-bound gate's `options_from` that is not bound to a `tables.evaluate` step's `method_choice.json` output is C014
+  (every tier; stage 5, after the requires sources are resolved).
 - Stages (section 4.3): 1 selection, 2 params (and parameter questions), 3 expand, 4 choose, 5 link, 6 policy, 7 budget and
   ETA, 8 assemble, 9 `validate_plan`. Stage 1 returns at its first violation, stage 2 at its first C003 or C004 and otherwise
   with the questions it found; stages 3 to 7 each collect every violation they find and the compile stops after the first of
@@ -894,7 +896,7 @@ def _build_cookbook_step(run: _Run, cb: _Cb, spec: StepSpec, kept_last: dict[str
     if spec.kind == "gate":
         gate = spec.gate
         d.ask = OwnerAsk(kind=gate.kind, prompt=interpolate(gate.prompt, cb.params), fields=gate.fields, options=gate.options,
-                         default=_plain(gate.default), timeout_s=gate.timeout_s)
+                         default=_plain(gate.default), timeout_s=gate.timeout_s, options_from=gate.options_from)
     d.requires_lock = spec.requires_lock
     return d, found
 
@@ -1168,7 +1170,27 @@ def _stage5(run: _Run) -> list[PlanViolation]:
                 head = item[1].rpartition(".")[0]
                 if head != "run":
                     d.deps.add(head)
+    by_id = run.by_id
+    for d in run.drafts:
+        if d.ask is not None and d.ask.options_from is not None:
+            found += _options_source(d, by_id)
     return found
+
+
+def _options_source(d: _Draft, by_id: dict[str, _Draft]) -> list[PlanViolation]:
+    """C014 (M5-6b): the gate's `options_from` input must be bound to a `tables.evaluate` step's `method_choice.json` output (the
+    conditions of the runtime's `input_source`), so the options are never an agent's text."""
+    name = d.ask.options_from
+    item = next((i for i in d.inputs if i[0] == name), None)
+    if item is None:
+        return [_v("C014", d.id, f"{d.id}: options_from {name} names no input of the step")]
+    head, _, out = item[1].rpartition(".")
+    producer = by_id.get(head)
+    if (producer is None or producer.spec.kind != "tool" or producer.tool != "tables.evaluate"
+            or not any(o.name == out and o.kind == "method_choice.json" for o in producer.outputs)):
+        return [_v("C014", d.id,
+                   f"{d.id}: options_from {name} is not bound to a tables.evaluate step's method_choice.json output")]
+    return []
 
 
 # --- stage 6: policy -------------------------------------------------------------------------------------------------------
