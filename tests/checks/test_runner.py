@@ -98,7 +98,7 @@ def test_the_runner_has_step_checks_signature_and_kernel_checks_is_6_3s_protocol
     assert shape(CheckRunner.known) == shape(StepChecks.known)
     assert shape(CheckRunner.__init__)[1:] == [("catalogue", inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.empty),
                                                ("kernel", inspect.Parameter.KEYWORD_ONLY, None)]
-    assert [p[0] for p in shape(KernelChecks.run)] == ["self", "entries", "ctx", "calls"]
+    assert [p[0] for p in shape(KernelChecks.run)] == ["self", "entries", "ctx", "calls", "outputs", "args"]  # M5b Revision 11 A1
 
 
 def test_known_holds_platform_ids_catalogue_ids_and_every_floor_id(tmp_path):

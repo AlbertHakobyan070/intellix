@@ -139,6 +139,7 @@ class Store(Protocol):
     async def oom_rows(self, conn: Any, run_id: str, step_id: str, attempt: int) -> Sequence[tuple[str, str | None]]: ...
     async def latest_admission(self, conn: Any, run_id: str, step_id: str, attempt: int) -> str | None: ...
     async def had_ok_execute(self, conn: Any, run_id: str, step_id: str, attempt: int) -> bool: ...
+    async def last_execute_name(self, conn: Any, run_id: str, step_id: str, attempt: int) -> str | None: ...
     async def insert_execution(self, conn: Any, row: Mapping[str, Any]) -> None: ...
     async def notice(self, conn: Any, run_id: str, text: str, dedupe_key: str) -> None: ...
 
@@ -177,6 +178,14 @@ class PgStore:
         cur = await conn.execute("SELECT 1 FROM core.sandbox_executions WHERE run_id = %s AND step_id = %s AND attempt = %s "
                                  "AND status = 'ok' LIMIT 1", (run_id, step_id, attempt))
         return await cur.fetchone() is not None
+
+    async def last_execute_name(self, conn: Any, run_id: str, step_id: str, attempt: int) -> str | None:
+        cur = await conn.execute(
+            "SELECT j.name FROM core.sandbox_executions e JOIN core.journal j ON j.call_key = e.call_key "
+            "WHERE e.run_id = %s AND e.step_id = %s AND e.attempt = %s ORDER BY j.call_seq DESC LIMIT 1",
+            (run_id, step_id, attempt))
+        row = await cur.fetchone()
+        return None if row is None else row[0]
 
     async def insert_execution(self, conn: Any, row: Mapping[str, Any]) -> None:
         names = list(row)
@@ -458,6 +467,7 @@ class _ExecHooks:
         self.reserved = Decimal(0)
         self.wall_left = 0.0
         self.prior_ok = False
+        self.after_checks = False                         # the attempt's latest execute was a `checks.kernel` round (M5b A5)
         self.input_bytes = 0
         self.execute_sent = False                         # set just before `client.execute`: only then can a cell have run
 
@@ -486,6 +496,8 @@ class _ExecHooks:
                              estimate={_LEDGER: self.reserved}, step_caps={_LEDGER: cap})
         self.wall_left = await _wall_left(ctx, spec.call_seq)
         self.prior_ok = await _store().had_ok_execute(conn, spec.run_id, spec.step_id, spec.attempt)
+        self.after_checks = await _store().last_execute_name(
+            conn, spec.run_id, spec.step_id, spec.attempt) == "checks.kernel"
 
     async def on_reissue(self, conn: Any, spec: Any, prior_issue: int, uncommitted: bool) -> None:
         if uncommitted:                                   # the lost issue's CPU goes uncharged (ADR-0008 section 1.4)
@@ -557,7 +569,10 @@ class _ExecHooks:
             await _emit(conn, ctx, spec, "sandbox.cpu_unattributed",
                         {"kernel_id": kernel_id, "cpu_s_between": between,
                          "prev_execute": r.prev_execute.model_dump(mode="json")})
-        if r.kernel_seq == 0 and self.prior_ok:
+        if (r.kernel_seq == 0 and self.prior_ok and spec.name != "checks.kernel"
+                and not (self.after_checks and r.prev_execute is not None
+                         and (r.prev_execute.run_id, r.prev_execute.step_id, r.prev_execute.attempt)
+                         == (spec.run_id, spec.step_id, spec.attempt))):
             await _emit(conn, ctx, spec, "service.degraded", {"service": "sandbox", "reason": "kernel_recreated"}, "warn")
         if r.status == "interrupted" and (r.error or {}).get("ename") in _DISK_ENAMES:
             await _emit(conn, ctx, spec, "service.degraded", {"service": "sandbox", "reason": "disk_low"}, "warn")

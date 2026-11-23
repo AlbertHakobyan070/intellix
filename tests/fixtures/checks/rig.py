@@ -61,8 +61,11 @@ class FakeKernel:
         self.outputs, self.returns = tuple(outputs), dict(returns or {})
         self.calls: list[tuple[str, ...]] = []
         self.binds: dict[str, dict] = {}
+        self.received: list[tuple[Any, Any]] = []
 
-    async def run(self, entries: Any, *, ctx: Any, calls: Any) -> tuple[CheckResult, ...]:
+    async def run(self, entries: Any, *, ctx: Any, calls: Any, outputs: tuple = (),
+                  args: Any = None) -> tuple[CheckResult, ...]:
+        self.received.append((outputs, args))
         self.calls.append(tuple(spec.id for spec, _, _ in entries))
         results: list[CheckResult] = []
         for spec, entry, _pack in entries:
