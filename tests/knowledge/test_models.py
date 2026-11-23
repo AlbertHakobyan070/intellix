@@ -13,6 +13,7 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import get_args
 
 import httpx
@@ -518,10 +519,12 @@ def test_a_replay_has_no_pool_so_it_registers_no_command_handler_and_a_thunk_tha
     assert issubclass(knowledge.SetupError, RuntimeError)
 
 
-def test_the_stubs_register_no_tool_so_setup_changes_no_registry_entry():
-    before = {n: tool_registry.implementation(n) for n in M6_TOOLS}
+def test_the_stub_modules_register_no_tool_so_setup_changes_no_registry_entry(monkeypatch):
+    monkeypatch.setattr(tool_registry, "_IMPLS", dict(tool_registry._IMPLS))     # M6-3 registers the noetrix tools: private table
+    stubs = M6_TOOLS - set(noetrix.TOOLS)
+    before = {n: tool_registry.implementation(n) for n in stubs}
     knowledge.setup(FakeDeps(), pool=None)
-    assert {n: tool_registry.implementation(n) for n in M6_TOOLS} == before
+    assert {n: tool_registry.implementation(n) for n in stubs} == before
 
 
 def test_the_stubs_raise_a_typed_not_implemented_error_naming_their_package():
@@ -540,7 +543,7 @@ def test_the_stubs_raise_a_typed_not_implemented_error_naming_their_package():
             asyncio.run(coro)
 
 
-def test_the_gates_ground_is_the_engines_grounding_until_m6_3(monkeypatch):
+def test_the_gates_ground_runs_the_engines_grounding_unchanged(monkeypatch):
     import asyncio
 
     from ds_agents.engines import grounding
@@ -552,9 +555,10 @@ def test_the_gates_ground_is_the_engines_grounding_until_m6_3(monkeypatch):
         return [{"role": "system", "content": "block"}, *messages], {"status": "ok", "labels": ["x"], "n": 2}
 
     monkeypatch.setattr(grounding, "ground", fake)
-    out = asyncio.run(noetrix.NoetrixGate().ground(spec="S", query="goal", data_policy="cloud_ok"))
+    spec = SimpleNamespace(provider="noetrix")
+    out = asyncio.run(noetrix.NoetrixGate().ground(spec=spec, query="goal", data_policy="cloud_ok"))
     assert out == {"status": "ok", "text": "block", "info": {"status": "ok", "n": 2}}
-    assert seen == {"spec": "S", "data_policy": "cloud_ok", "query": "goal"}
+    assert seen == {"spec": spec, "data_policy": "cloud_ok", "query": "goal"}
 
 
 # --- 6. the engines edits (§5.5, §10.2) -----------------------------------------------------------------------------
