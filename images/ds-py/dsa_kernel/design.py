@@ -44,9 +44,16 @@ def _h(value: Any) -> str:
 
 
 def check_layout(args: Any) -> str:
-    """"wide" or "long" for exactly one layout, else ``ValueError("profile_args: ...")``."""
+    """"wide", "long" or "none", else ``ValueError("profile_args: ...")``. "none" (M5b section 7.1, Revision 7): no value_columns,
+    arm_column, outcome_column, unit_column or declared_outcome_type (each absent or null) and no ``paired: true``; it is the only
+    layout that may carry ``target``, ``time_column`` or ``group_column``."""
     values = tuple(_get(args, "value_columns") or ())
     arm, outcome, unit, paired = (_get(args, n) for n in ("arm_column", "outcome_column", "unit_column", "paired"))
+    given = ("value_columns", "arm_column", "outcome_column", "unit_column", "declared_outcome_type")
+    if all(_get(args, n) is None for n in given) and not paired:
+        return "none"
+    if any(_get(args, n) is not None for n in ("target", "time_column", "group_column")):
+        raise ValueError("profile_args: target, time_column and group_column need the none layout")
     if values:
         if len(values) < 2 or arm is not None or outcome is not None:
             raise ValueError(
@@ -269,6 +276,10 @@ def _long(frame: pd.DataFrame, args: Any) -> tuple[dict[str, Any], dict[str, Any
     return outcome, {"column": acol, "k": len(levels), "counts": counts, "n_min": int(n_min)}
 
 
-def outcome_and_arms(frame: pd.DataFrame, args: Any) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """``(outcome, arms)`` of M4b section 7 for ``frame`` under ``args`` (a ``ProfileArgs`` or a mapping)."""
-    return _wide(frame, args) if check_layout(args) == "wide" else _long(frame, args)
+def outcome_and_arms(frame: pd.DataFrame, args: Any) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """``(outcome, arms)`` of M4b section 7 for ``frame`` under ``args`` (a ``ProfileArgs`` or a mapping); ``(None, None)`` for
+    the ``none`` layout."""
+    layout = check_layout(args)
+    if layout == "none":
+        return None, None
+    return _wide(frame, args) if layout == "wide" else _long(frame, args)

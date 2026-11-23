@@ -21,6 +21,9 @@ Contract:
   writes from ``error {ename, evalue, traceback_tail}``).
 - ``profiler.profile`` text is a ``DataProfile`` JSON (M4b §7). M4b's model is not in the tree yet; ``validate_profile`` holds a
   field-for-field copy of §7 until it is, and the two must be reconciled then.
+  M5-7p adds M5b §7.1's six ML fields: under ``redacted`` the ``target``, ``time_index`` and ``groups`` column names get
+  ``columns``' alias when ``pii``-flagged, ``target.class_min_share`` is null below ``small_cell_n`` units, and a null new
+  field is dropped from the output so an M4 profile filters to M4's bytes.
 
 FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings; ``DataPolicyFilter()`` uses it, ``DataPolicyFilter(FILTER_V1)`` gives V1's
 outputs and ``filtered_json`` None). Every V1 rule is unchanged. The new rules dispatch only when ``rules.version >= 2``; under
@@ -474,6 +477,17 @@ class _ArmsProfile(Frozen):
     n_min: NonNegInt
 
 
+class _TargetProfile(Frozen):
+    column: _Col
+    type: Literal["binary", "multiclass", "continuous"]
+    class_min_share: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] | None
+
+
+class _PresenceProfile(Frozen):
+    present: bool
+    column: _Col | None
+
+
 class _DataProfile(Frozen):                   # M4b §7's DataProfile, until its own module exists
     schema_v: Literal[1] = 1
     input: NameStr
@@ -486,6 +500,12 @@ class _DataProfile(Frozen):                   # M4b §7's DataProfile, until its
     arms: _ArmsProfile | None = None
     profiler: Annotated[str, Field(pattern=r"^dsa_kernel\.profile \d+\.\d+\.\d+$")]
     image_digest: ImageDigestStr
+    n_features: NonNegInt | None = None                     # M5b section 7.1 (M5-7p): the ML fields of the none layout
+    target: _TargetProfile | None = None
+    time_index: _PresenceProfile | None = None
+    groups: _PresenceProfile | None = None
+    categoricals: dict[Literal["high_cardinality"], bool] | None = None
+    text: dict[Literal["count"], NonNegInt] | None = None
 
 
 def validate_profile(profile: Any) -> None:
@@ -583,9 +603,16 @@ def _profile_json(text: str, policy: DataPolicy, rules: FilterSettings) -> str:
                 c["numeric"] = None if c["n_non_null"] < rules.small_cell_n else {**c["numeric"], "min": None, "max": None}
             if c["name"] in flagged:
                 c["name"] = f"col_{_hash8(c['name'])}"
-        for part in (d["outcome"], arms):
+        for part in (d["outcome"], arms, d["target"], d["time_index"], d["groups"]):
             if part is not None and part["column"] in flagged:
                 part["column"] = f"col_{_hash8(part['column'])}"
+        t_units = min((min(prof.n_rows, c.n_non_null) for c in prof.columns if prof.target and c.name == prof.target.column),
+                      default=0)                                             # the target's own units (fail closed)
+        if d["target"] is not None and min(small_units, t_units) < rules.small_cell_n:   # a pooled class share over few units
+            d["target"]["class_min_share"] = None
+    for key in ("n_features", "target", "time_index", "groups", "categoricals", "text"):
+        if d[key] is None:
+            del d[key]                                                       # an M4 profile filters to M4's bytes
     try:
         return jcs(d).decode("utf-8")
     except CanonicalizationError:
