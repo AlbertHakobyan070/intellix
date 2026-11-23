@@ -24,8 +24,8 @@ the split leaks.
 |---|---|---|
 | `profile.time_index` | the rows carry a meaningful time order relevant to the prediction | a datetime column declared as the observation time, or the goal says "forecast", "next month", "future" |
 | `profile.groups_present` | several rows per entity (customer, device, patient, store) | an id column whose values repeat; or a declared entity key |
-| `task.target_type` | `binary`, `multiclass`, `regression` | from the target's dtype and cardinality |
-| `profile.class_min_share` | the share of the rarest class | counts; `null` for regression |
+| `task.target_type` | `binary`, `multiclass`, `continuous` | from the target's dtype and cardinality |
+| `profile.class_min_share` | the share of the rarest class | counts; `null` for a continuous target |
 | `profile.n_rows` | rows after cleaning | count |
 
 `forecast_horizon` (used by the embargo) comes from the goal; when it is not
@@ -42,13 +42,39 @@ stated the planner asks before the lock.
    keys (row ids, entity ids or the time block boundaries) and write it into the
    pre-registration. Training never touches those keys; the grounding pass verifies
    the fingerprint of the rows the final metric was computed on.
-3. **Run the leakage checks** (`checks/no_temporal_leakage.py`) on the proposed
-   split and fail the step on any `fail`:
-   - `check_no_temporal_leakage(train_times, test_times, embargo=horizon)`;
-   - `check_split_disjoint(train_keys, test_keys, key_name=...)` for row keys and
-     for entity keys;
+3. **Write the holdout keys** as a one-column table (`holdout_keys`): the row-key
+   column, or `_row` with 0-based row positions when the data has no key. Under the
+   `small` row (`nested_outer_folds_only`) there is no separate holdout: write the
+   fold form instead, two columns, the key (or `_row`) then an integer `fold`, with
+   every row in exactly one outer fold; the checks then run once per fold, that
+   fold against all other rows. Under repeated folds, write the first repeat's
+   assignment (fold 0..K-1); the other repeats reuse the same splitter with other
+   seeds. The floor checks that repeat only, and the `sha256_of_fold_assignment`
+   fingerprint (step 2) is taken over this table: record it as the first repeat's.
+   Always write `purged_keys` too: the rows you purged before the holdout (the
+   embargo window), in the one-column format under `holdout_keys`' key column
+   (`_row` only when `holdout_keys` uses `_row`), or a table with zero rows and that
+   same column when nothing is purged; a purge under any other column is
+   `purged_keys_invalid` (in the fold form it must have zero rows). A purged row at or after the
+   holdout's first time is `purged_keys_invalid`: unscorable rows inside the
+   holdout period belong to `holdout_keys` (the time block), not to `purged_keys`.
+   The platform's leakage checks
+   (`checks/no_temporal_leakage.py`) read the staged rows and these keys, never the
+   split's own claims, and a `fail` gates the run:
+   - `check_no_temporal_leakage(rows, holdout_keys, profile, time_column, embargo,
+     purged_keys)`: the rest must end before the holdout starts, embargo included;
+     the purged rows leave the rest. The embargo is a fixed-length duration
+     (`7D`, `P7D`, `PT12H`); a month or a year is refused;
+   - `check_split_disjoint(rows, holdout_keys, profile, cv_choice, key)`: no row
+     content (duplicate rows) and no entity on both sides. Unique identifier
+     columns (`id`, `*_id`, `*_key`) are left out of the row content whichever way
+     the keys are written, so a copy under a new id is still a copy;
    - `check_features_not_after_label(feature_times, label_times)` for every
-     time-stamped feature.
+     time-stamped feature (on the feature step).
+   Write the scheme you ran into `split_spec.scheme` (a concrete name:
+   `stratified_kfold` or `kfold` for the default row, `repeated_stratified_kfold` or
+   `repeated_kfold` for the small row); `schema.scheme_matches_choice` gates on drift
+   from the table's choice.
 4. **Nest the tuning.** Hyper-parameters are chosen inside the training folds
    (`tuning: nested`); the outer folds report. Reporting the score of the fold that
    picked the hyper-parameters is the commonest optimistic bias (Varma & Simon

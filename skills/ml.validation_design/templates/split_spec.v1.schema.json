@@ -7,7 +7,7 @@
   "properties": {
     "schema_version": {"const": 1},
     "method_choice": {"type": "object", "description": "the MethodChoice record from cv_scheme.csv (rule_id, selected, alternatives, rule_or_rationale, why_not, source)"},
-    "scheme": {"type": "string", "enum": ["grouped_forward_chaining", "expanding_window_forward_chaining", "stratified_group_kfold", "group_kfold", "repeated_stratified_or_plain_kfold", "stratified_kfold", "stratified_holdout_80_10_10", "stratified_kfold_if_classification_else_kfold", "kfold"]},
+    "scheme": {"type": "string", "enum": ["grouped_forward_chaining", "expanding_window_forward_chaining", "stratified_group_kfold", "group_kfold", "repeated_stratified_kfold", "repeated_kfold", "stratified_kfold", "stratified_holdout_80_10_10", "kfold"]},
     "n_splits": {"type": "integer", "minimum": 1},
     "repeats": {"type": "integer", "minimum": 1},
     "embargo": {"type": ["string", "number", "null"], "description": "purge gap between training and test periods; a Timedelta string for datetimes"},

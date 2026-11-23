@@ -45,22 +45,11 @@ LOADER_GAPS = [
     ("cookbooks/ts/forecast_univariate.md", "L008"),
 ]
 KNOWN_GAPS: dict[str, dict[str, list[str]]] = {
-    "c012": {
-        "ml.tabular_classification": [
-            "split:leak.temporal_split", "split:leak.split_disjoint", "features:leak.preprocessing_in_pipeline",
-        ],
-    },
     "floor": {
-        "ml.tabular_classification": ["split: no schema.scheme_matches_choice"],
         "stats.hypothesis_test": ["no stat.srm"],
     },
-    "args": {      # a $args.<n> bind that neither the acceptance entry nor the pack entry supplies ends the check `error`
-        "ml.tabular_classification": [
-            "split:leak.feature_after_label ['tolerance']", "features:leak.feature_after_label ['tolerance']",
-        ],
-    },
     "default_option": {      # decision-table goldens of packs this lane does not own (M5a 9.3 wants it on every case)
-        t: ["every case"] for t in ("chart_choice", "cv_scheme", "db_selection", "rules_routing", "web_authority")
+        t: ["every case"] for t in ("chart_choice", "db_selection", "rules_routing", "web_authority")
     },
     "tools": {
         "ts.forecast_univariate": ["backtest_design:ts.backtest_spec", "select:ts.select_by_backtest"],

@@ -208,7 +208,9 @@ def test_the_check_error_codes_are_section_7_7s_set_and_pack_changed_is_not_one(
                                    "columns_invalid",
                                    # M5b Revision 13 C10: the stats packs' codes and stat.effect_orientation's
                                    "key_missing", "arms_missing", "family_missing", "family_invalid", "method_unsupported",
-                                   "spec_invalid", "rule_unknown", "column_missing", "metric_not_numeric"}
+                                   "spec_invalid", "rule_unknown", "column_missing", "metric_not_numeric",
+                                   # M5b Revision 14 T4: the ml.validation_design floor's codes
+                                   "holdout_keys_invalid", "split_side_empty", "purged_keys_invalid"}
     assert "pack_changed" not in m.CHECK_ERROR_CODES and all(isinstance(c, str) and ":" not in c for c in m.CHECK_ERROR_CODES)
 
 
