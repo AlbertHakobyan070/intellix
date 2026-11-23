@@ -208,6 +208,16 @@ def test_a_model_is_frozen():
         model.attempt = 2
 
 
+def test_the_publishers_publish_conflict_event_validates_and_a_path_is_bounded():      # M4b Revision 28
+    model = EVENT_MODELS["service.degraded"]
+    data = {"service": "publisher", "reason": "publish_conflict", "path": "stats.analyse/report.md"}
+    assert model.model_validate(data).path == "stats.analyse/report.md"
+    assert model.model_validate({"service": "publisher", "reason": "publish_conflict", "path": "manifest.json"}).path
+    assert model.model_validate(VALID["service.degraded"]).path is None
+    with pytest.raises(ValidationError):
+        model.model_validate({**data, "path": "x" * 301})
+
+
 # --- the JSON Schemas -----------------------------------------------------------------------------------------------------------
 
 

@@ -30,6 +30,7 @@ from ds_agents.config import Paths
 from ds_agents.engine.state import question_id
 from ds_agents.engine.substrate_reconciler import _OVERDUE
 from ds_agents.events.append import append_event
+from ds_agents.events.models import EVENT_MODELS
 from ds_agents.plan.canonical import jcs
 from ds_agents.plan.ir import (
     ArtifactContract,
@@ -457,6 +458,8 @@ async def test_other_bytes_at_a_target_are_a_named_conflict_that_skips_only_that
     assert (run_dir(world) / "stats.analyse" / "figure.png").read_bytes() == FIGURE
     degraded = await rows(pg_conn, "SELECT level, data FROM core.events WHERE kind = 'service.degraded'")
     assert {"level": "warn", "data": {"service": "publisher", "reason": "publish_conflict", "path": "stats.analyse/report.md"}} in degraded
+    for row in degraded:
+        EVENT_MODELS["service.degraded"].model_validate(row["data"])               # M4b Revision 28
     assert len(await events(pg_conn, "artifact.published")) == 3
     manifest = json.loads((run_dir(world) / "manifest.json").read_bytes())
     assert len(manifest["files"]) == 3 and "publish_conflict" not in json.dumps(manifest["degradations"])
@@ -496,6 +499,8 @@ async def test_other_bytes_at_the_manifest_are_a_named_conflict_and_the_row_is_d
     assert (run_dir(world) / "manifest.json").read_bytes() == b"someone else's manifest"
     degraded = await rows(pg_conn, "SELECT level, data FROM core.events WHERE kind = 'service.degraded'")
     assert {"level": "warn", "data": {"service": "publisher", "reason": "publish_conflict", "path": "manifest.json"}} in degraded
+    for row in degraded:
+        EVENT_MODELS["service.degraded"].model_validate(row["data"])               # M4b Revision 28
     assert "⚠️ publish_conflict" in (await tg(pg_conn, "tg.send"))[0]["payload"]["text"]
     assert (await publish_row(pg_conn))["status"] == "done"
 

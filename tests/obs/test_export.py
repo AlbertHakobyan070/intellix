@@ -225,6 +225,60 @@ async def test_serve_exporter_holds_the_lock_never_returns_and_ends_cancelled(db
     assert await lock_is_free(db.dsn)
 
 
+async def test_a_pass_that_raises_counts_in_both_counters_and_a_clean_pass_resets_only_the_second(db, monkeypatch, counters):
+    monkeypatch.setattr(export, "OTEL_POLL_S", 0.01)
+    real, calls = export.export_once, []
+
+    async def flaky(pool, sink, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("bad row")
+        return await real(pool, sink, **kw)
+
+    monkeypatch.setattr(export, "export_once", flaky)
+    task = asyncio.create_task(export.serve_exporter(db.pool, Sink()))
+    await until(lambda: len(calls) >= 2)
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert (counters["otel_failures_since_ok"], counters["otel_pass_failures"]) == (0, 1)
+
+
+async def test_a_raising_pass_leaves_otel_failures_since_ok_up(db, monkeypatch, counters):
+    monkeypatch.setattr(export, "OTEL_POLL_S", 0.01)
+
+    async def boom(pool, sink, **kw):
+        raise RuntimeError("bad row")
+
+    monkeypatch.setattr(export, "export_once", boom)
+    task = asyncio.create_task(export.serve_exporter(db.pool, Sink()))
+    await until(lambda: counters["otel_pass_failures"] >= 1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert counters["otel_failures_since_ok"] >= 1 and counters["otel_failures_since_ok"] == counters["otel_pass_failures"]
+
+
+async def test_the_spans_do_not_depend_on_how_the_events_were_cut_into_batches(db):
+    run = await db.run(1)
+    await db.add(run, "step.started", step_id=STEP, attempt=1)
+    await db.add(run, "tool.call", step_id=STEP, attempt=1, call_seq=1, data={"tool": "python.run", "level": "L1"})
+    await db.add(run, "step.completed", step_id=STEP, attempt=1, data={"revision": 1, "resource": "batch"})
+    await db.add(run, "tool.result", step_id=STEP, attempt=1, call_seq=1, data={"tool": "python.run", "status": "ok"})
+    await db.add(run, "run.cancelled", data={"resumable": True})
+    await db.add(run, "run.completed")
+    runs = {}
+    for size in (1, 500):
+        await db.conn.execute("DELETE FROM core.export_cursors WHERE run_id = %s", (run,))
+        sink = Sink()
+        for _ in range(8):
+            await db.once(sink, batch=size)
+        runs[size] = [s for call in sink.calls for s in call]
+    assert runs[1] == runs[500]
+    assert len({s.span_id for s in runs[1]}) == len(runs[1]) == 3
+
+
 def test_m8_counters_carries_the_names_ops_reads():
     from ds_agents.api.routes import ops_data
     counters = tasks.m8_counters()

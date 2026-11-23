@@ -48,6 +48,7 @@ ATTRIBUTES = frozenset({
     "dsa.role", "dsa.profile", "dsa.call_key", "dsa.issue", "dsa.fallback_rank", "dsa.usd", "dsa.cache_read_tokens",
     "dsa.cache_write_tokens", "dsa.reasoning_tokens", "dsa.retry_reason",
     "dsa.tool", "dsa.level", "dsa.call_seq", "dsa.digested", "dsa.tool.unfinished",
+    "dsa.data_offloaded",
     "error.type",
 })
 COUNTERS: dict[str, int] = {"otel_export_failures": 0, "otel_failures_since_ok": 0, "otel_skipped_policy": 0,
@@ -157,14 +158,22 @@ def _data(e: EventRow) -> Mapping[str, Any]:
     return e.data if isinstance(e.data, Mapping) else {}
 
 
+def _offloaded(*rows: EventRow) -> bool:
+    """True when a row's data was moved to the CAS (events/append.py: the `$blob` stub); R7-1."""
+    return any(isinstance(e.data, Mapping) and "$blob" in e.data for e in rows)
+
+
 def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRow],
                 facts: Mapping[tuple[str, int], StepFacts]) -> list[SpanRecord]:
+    """The spans `batch` closes. A span id is exported once, by the first row in `seq` order that closes it (R7-4), so the
+    result does not depend on how a run's events were cut into batches; `opened` supplies the earlier rows."""
     trace = ids.trace_id(run.id)
-    rows = {e.seq: e for e in (*opened, *batch)}.values()
+    rows = sorted({e.seq: e for e in (*opened, *batch)}.values(), key=lambda e: e.seq)
     started = {(e.step_id, e.attempt): e for e in rows if e.kind == "step.started"}
     calls = {(e.step_id, e.attempt, e.call_seq): e for e in rows if e.kind == "tool.call"}
-    closed = {(e.step_id, e.attempt, e.call_seq) for e in rows if e.kind == "tool.result"}
-    closed |= {(e.step_id, e.attempt, e.call_seq) for e in batch if e.kind == "tool.refused"}
+    in_batch = {e.seq for e in batch}
+    finished: set[tuple[str | None, int | None, int | None]] = set()
+    done: set[str] = set()
     run_sid = ids.span_id(run.id, kind="run.completed", seq=0, step_id=None, attempt=None, call_seq=None)
 
     def step_sid(step_id: str, attempt: int) -> str:
@@ -181,7 +190,14 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
         return attrs
 
     out: list[SpanRecord] = []
-    for e in batch:
+
+    def emit(span: SpanRecord, seq: int) -> None:
+        if span.span_id not in done:
+            done.add(span.span_id)
+            if seq in in_batch:
+                out.append(span)
+
+    for e in rows:
         d = _data(e)
         if e.kind == "llm.call":
             end = _ns(e.ts)
@@ -198,11 +214,14 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
             failed = d.get("ok") is False
             if failed:
                 attrs["error.type"] = "llm_error"
-            out.append(SpanRecord("llm.call", trace, ids.span_id(run.id, kind=e.kind, seq=e.seq, step_id=e.step_id,
-                                  attempt=e.attempt, call_seq=e.call_seq), parent,
-                                  end - int(latency) * 1_000_000 if latency is not None else end, end,
-                                  "error" if failed else "unset", attrs))
+            if _offloaded(e):
+                attrs["dsa.data_offloaded"] = True
+            emit(SpanRecord("llm.call", trace, ids.span_id(run.id, kind=e.kind, seq=e.seq, step_id=e.step_id,
+                            attempt=e.attempt, call_seq=e.call_seq), parent,
+                            end - int(latency) * 1_000_000 if latency is not None else end, end,
+                            "error" if failed else "unset", attrs), e.seq)
         elif e.kind == "tool.result":
+            finished.add((e.step_id, e.attempt, e.call_seq))
             call = calls.get((e.step_id, e.attempt, e.call_seq))
             if call is None or e.step_id is None or e.attempt is None:
                 continue
@@ -214,28 +233,36 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
             failed = status == "error"
             if failed:
                 attrs["error.type"] = "tool_error"
-            out.append(SpanRecord("tool.call", trace, tool_sid(e), step_sid(e.step_id, e.attempt), _ns(call.ts), _ns(e.ts),
-                                  "error" if failed else "unset", attrs))
+            if _offloaded(call, e):
+                attrs["dsa.data_offloaded"] = True
+            emit(SpanRecord("tool.call", trace, tool_sid(e), step_sid(e.step_id, e.attempt), _ns(call.ts), _ns(e.ts),
+                            "error" if failed else "unset", attrs), e.seq)
         elif e.kind == "tool.refused":
             if e.step_id is None or e.attempt is None or e.call_seq is None:
                 continue
+            finished.add((e.step_id, e.attempt, e.call_seq))
             attrs = tool_attrs(d, e)
             _put(attrs, "dsa.status", "refused")
             _put(attrs, "error.type", d.get("code"))
-            out.append(SpanRecord("tool.call", trace, tool_sid(e), step_sid(e.step_id, e.attempt), _ns(e.ts), _ns(e.ts),
-                                  "error", attrs))
+            if _offloaded(e):
+                attrs["dsa.data_offloaded"] = True
+            emit(SpanRecord("tool.call", trace, tool_sid(e), step_sid(e.step_id, e.attempt), _ns(e.ts), _ns(e.ts),
+                            "error", attrs), e.seq)
         elif e.kind in _STEP_CLOSERS:
             if e.step_id is None or e.attempt is None:
                 continue
             opener = started.get((e.step_id, e.attempt))
             if opener is None:
                 continue
-            for key in sorted((k for k in calls if k[:2] == (e.step_id, e.attempt) and k not in closed), key=lambda k: k[2] or 0):
+            pending = (k for k in calls if k[:2] == (e.step_id, e.attempt) and k not in finished)
+            for key in sorted(pending, key=lambda k: k[2] or 0):
                 call = calls[key]
                 attrs = tool_attrs(_data(call), call)
                 attrs["dsa.tool.unfinished"] = True
-                out.append(SpanRecord("tool.call", trace, tool_sid(call), step_sid(e.step_id, e.attempt), _ns(call.ts),
-                                      _ns(e.ts), "unset", attrs))
+                if _offloaded(call):
+                    attrs["dsa.data_offloaded"] = True
+                emit(SpanRecord("tool.call", trace, tool_sid(call), step_sid(e.step_id, e.attempt), _ns(call.ts),
+                                _ns(e.ts), "unset", attrs), e.seq)
             attrs = {}
             _put(attrs, "dsa.run_id", run.id)
             _put(attrs, "dsa.step_id", e.step_id)
@@ -254,8 +281,10 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
                 _put(attrs, "dsa.eta.p80_s", f.p80_s)
                 _put(attrs, "dsa.eta.basis", f.basis)
                 _put(attrs, "dsa.work_s", f.work_s)
-            out.append(SpanRecord("step", trace, step_sid(e.step_id, e.attempt), run_sid, _ns(opener.ts), _ns(e.ts),
-                                  "error" if e.kind == "step.failed" else "unset", attrs))
+            if _offloaded(e):
+                attrs["dsa.data_offloaded"] = True
+            emit(SpanRecord("step", trace, step_sid(e.step_id, e.attempt), run_sid, _ns(opener.ts), _ns(e.ts),
+                            "error" if e.kind == "step.failed" else "unset", attrs), e.seq)
         elif e.kind in _RUN_CLOSERS:
             attrs = {}
             _put(attrs, "dsa.run_id", run.id)
@@ -265,8 +294,8 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
             _put(attrs, "dsa.engines_profile", run.engines_profile)
             _put(attrs, "dsa.data_policy", run.data_policy)
             _put(attrs, "dsa.revision", run.revision)
-            out.append(SpanRecord("run", trace, run_sid, None, _ns(run.created_at), _ns(e.ts),
-                                  "error" if e.kind == "run.failed" else "unset", attrs))
+            emit(SpanRecord("run", trace, run_sid, None, _ns(run.created_at), _ns(e.ts),
+                            "error" if e.kind == "run.failed" else "unset", attrs), e.seq)
     return out
 
 
@@ -279,7 +308,10 @@ _RUNS = ("SELECT r.id, r.tier, r.origin, r.engines_profile, r.data_policy, p.dat
 _COLS = "seq, ts, kind, step_id, attempt, call_seq, data"
 _EVENTS = f"SELECT {_COLS} FROM core.events WHERE run_id = %s AND seq > %s ORDER BY seq LIMIT %s"
 _OPENED = (f"SELECT {_COLS} FROM core.events WHERE run_id = %s AND seq <= %s AND kind IN ('step.started', 'tool.call', "
-           "'tool.result') AND (step_id, attempt) IN (SELECT * FROM unnest(%s::text[], %s::int[])) ORDER BY seq")
+           "'tool.result', 'tool.refused', 'step.completed', 'step.failed', 'step.cancelled', 'step.degraded') "
+           "AND (step_id, attempt) IN (SELECT * FROM unnest(%s::text[], %s::int[])) ORDER BY seq")
+_RUN_CLOSED = (f"SELECT {_COLS} FROM core.events WHERE run_id = %s AND seq <= %s AND kind IN ('run.completed', "
+               "'run.failed', 'run.cancelled') ORDER BY seq")
 _KINDS = ("SELECT pr.revision, s->>'id', s->>'kind', s->>'agent' FROM core.plan_revisions pr, jsonb_array_elements("
           "CASE WHEN jsonb_typeof(pr.ir->'steps') = 'array' THEN pr.ir->'steps' ELSE '[]'::jsonb END) s "
           "WHERE pr.run_id = %s AND pr.revision = ANY(%s)")
@@ -307,6 +339,8 @@ async def _read_run(pool: AsyncConnectionPool, run: RunRow, cursor: int, batch: 
             ordered = sorted(pairs)
             opened = _rows(await (await cur.execute(
                 _OPENED, (run.id, events[-1].seq, [p[0] for p in ordered], [p[1] for p in ordered]))).fetchall())
+        if any(e.kind in _RUN_CLOSERS for e in events):          # an earlier run closer closes the run span first (R7-4)
+            opened += _rows(await (await cur.execute(_RUN_CLOSED, (run.id, events[-1].seq))).fetchall())
         if closers:
             revisions = sorted({r for r in (_num(e.data.get("revision")) for e in closers) if r is not None})
             kinds = {(rev, sid): (kind, agent) for rev, sid, kind, agent in await (await cur.execute(
@@ -346,9 +380,9 @@ async def export_once(pool: AsyncConnectionPool, exporter: SpanSink, *, batch: i
                 COUNTERS["otel_failures_since_ok"] += 1
                 return ExportReport(runs, events, exported, skipped, 1)
             exported += len(spans)
-            COUNTERS["otel_failures_since_ok"] = 0
         async with pool.connection() as conn:
             await conn.execute(_CURSOR, (run.id, read[-1].seq))
+    COUNTERS["otel_failures_since_ok"] = 0                   # a pass that fails nothing leaves nothing unsent (R7-8a)
     return ExportReport(runs, events, exported, skipped, 0)
 
 
@@ -377,12 +411,14 @@ async def serve_exporter(pool: AsyncConnectionPool, sink: SpanSink) -> None:
                         failed = bool((await export_once(pool, sink)).failed)
                     except Exception as error:
                         COUNTERS["otel_pass_failures"] += 1
+                        COUNTERS["otel_failures_since_ok"] += 1
                         log.error("otel: the export pass failed: %s", type(error).__name__)
                     delay = next_delay(delay, failed)
                     await asyncio.sleep(delay)
                 continue
         except Exception as error:
             COUNTERS["otel_pass_failures"] += 1
+            COUNTERS["otel_failures_since_ok"] += 1
             log.error("otel: the lock session failed: %s", type(error).__name__)
         finally:
             if lock is not None:

@@ -568,7 +568,7 @@ async def test_a_step_beyond_support_appends_one_named_degradation_on_its_run(db
     await db.tick()
     assert await degradations_of(db, twin) == []
     assert await degradations_of(db, run) == [("service:eta", "warn", "d.a", 1, {
-        "service": "eta", "reason": "eta_beyond_support", "detail": None})]
+        "service": "eta", "reason": "eta_beyond_support", "detail": None, "path": None})]  # M4b Rev 28: path dumped
     report = await db.tick()
     assert report.computed == 0
     assert len(await degradations_of(db, run)) == 1

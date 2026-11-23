@@ -162,13 +162,53 @@ def test_the_allow_list_is_section_5_3s():
         "dsa.eta.p50_s", "dsa.eta.p80_s", "dsa.eta.basis", "dsa.work_s",
         "dsa.role", "dsa.profile", "dsa.call_key", "dsa.issue", "dsa.fallback_rank", "dsa.usd", "dsa.cache_read_tokens",
         "dsa.cache_write_tokens", "dsa.reasoning_tokens", "dsa.retry_reason",
-        "dsa.tool", "dsa.level", "dsa.call_seq", "dsa.digested", "dsa.tool.unfinished", "error.type"}
+        "dsa.tool", "dsa.level", "dsa.call_seq", "dsa.digested", "dsa.tool.unfinished", "dsa.data_offloaded",
+        "error.type"}
+
+
+STUB = {"$blob": "sha256:" + "a" * 64, "bytes": 9000, "keys": ["error"]}      # events/append.py:102's shape
 
 
 def test_offloaded_data_gives_a_span_from_columns_only():
-    stub = EventRow(2, at(3), "llm.call", STEP, 1, None, {"$blob": {"sha256": "a" * 64}})
+    stub = EventRow(2, at(3), "llm.call", STEP, 1, None, STUB)
     [span] = build_spans(RUNROW, [stub], [], {})
-    assert span.start_ns == span.end_ns == ns(3) and span.attributes == {} and span.status == "unset"
+    assert span.start_ns == span.end_ns == ns(3) and span.attributes == {"dsa.data_offloaded": True} and span.status == "unset"
+
+
+def test_the_offloaded_flag_is_set_from_any_row_a_span_reads_and_never_otherwise():
+    plain = log()
+    assert all("dsa.data_offloaded" not in s.attributes for s in build_spans(RUNROW, plain, plain, {}))
+    for i, kind in ((2, "llm.call"), (3, "tool.call"), (4, "tool.result"), (5, "step.completed")):
+        events = log()
+        o = events[i - 1]
+        events[i - 1] = EventRow(i, o.ts, kind, o.step_id, o.attempt, o.call_seq, STUB)
+        flagged = {s.name for s in build_spans(RUNROW, events, events, {}) if s.attributes.get("dsa.data_offloaded") is True}
+        assert flagged == {"llm.call": {"llm.call"}, "tool.call": {"tool.call"}, "tool.result": {"tool.call"},
+                           "step.completed": {"step"}}[kind], kind
+    refused = EventRow(3, at(3), "tool.refused", STEP, 1, 1, STUB)
+    [span] = build_spans(RUNROW, [refused], [], {})
+    assert span.attributes["dsa.data_offloaded"] is True
+
+
+def test_a_resumed_runs_second_closer_exports_no_second_run_span():
+    cancelled, completed = ev(1, "run.cancelled", 2, resumable=True), ev(2, "run.completed", 5)
+    [first] = build_spans(RUNROW, [cancelled, completed], [], {})
+    assert first.end_ns == ns(2) and first.attributes["dsa.status"] == "cancelled"
+    assert build_spans(RUNROW, [completed], [cancelled], {}) == []
+    assert [s.end_ns for s in build_spans(RUNROW, [cancelled], [], {})] == [ns(2)]
+
+
+def test_a_tool_result_after_its_steps_closer_exports_no_second_tool_span():
+    events = [ev(1, "step.started", 1), ev(2, "tool.call", 2, call_seq=1, tool="python.run"),
+              ev(3, "step.completed", 3, revision=1), ev(4, "tool.result", 4, call_seq=1, tool="python.run", status="ok")]
+    whole = build_spans(RUNROW, events, events, {})
+    tools = by_name(whole, "tool.call")
+    assert len(tools) == 1 and tools[0].attributes["dsa.tool.unfinished"] is True
+    assert build_spans(RUNROW, events[3:], events, {}) == []
+    early = [events[0], events[1], ev(3, "tool.result", 3, call_seq=1, tool="python.run", status="ok"),
+             ev(4, "step.completed", 4, revision=1)]
+    [tool] = by_name(build_spans(RUNROW, early, early, {}), "tool.call")
+    assert "dsa.tool.unfinished" not in tool.attributes and tool.end_ns == ns(3)
 
 
 def test_is_local_endpoint():

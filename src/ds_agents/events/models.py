@@ -20,6 +20,8 @@ Contract:
 - M4b (docs/contracts/M4b.md §2) adds ``sandbox.queued``, ``.kernel_started``, ``.oom``, ``.timeout``, ``.measurement_invalid``
   and ``.cpu_unattributed``, ``step.progress`` and ``artifact.published``. ``Profile``, ``PrevExecute`` and the ``invalid``
   entries are sandboxd's (``sandboxd.contract``; its ``InvalidEntry`` is the contract's ``InvalidValue``).
+- M4b Revision 28: ``service.degraded`` gains optional ``path`` (at most 300 chars, relative to the published folder), set by
+  the publisher with ``publish_conflict`` only; emitters that dump the model now write ``path: null``.
 """
 from __future__ import annotations
 
@@ -199,6 +201,8 @@ class ServiceDegraded(Frozen):       # service.degraded (a run event)
     service: NameStr                 # "noetrix" in M2b
     reason: Annotated[str, Field(max_length=300)]
     detail: NameStr | None = None    # why, for a reason that has several causes (M4a Revision 17: redacted_small_data)
+    # the skipped file's path under the run's published folder, never absolute; with publish_conflict only (M4b Revision 28)
+    path: Annotated[str, Field(max_length=300)] | None = None
 
 
 class ServiceRecovered(Frozen):      # service.recovered (a run event; M4a §2: a model for M1's kind, no M4 package emits it)
