@@ -47,6 +47,7 @@ GUIDE = """/start — Introduction and the command guide
 /help — The command guide
 /ask — Ask a quick question (an answer with its source)
 /task — Run a quick data task and get its result with its files
+/plan — Run a multi-step workflow: you approve its plan first
 /inbox — Files you dropped into workspace\\inbox\\drop on the PC
 /upload — Send a large file through the console
 /status — Health of every component
@@ -255,13 +256,13 @@ async def test_a_failing_leave_is_logged_and_does_not_stop_the_update_pipeline(h
 
 def test_the_command_list_is_ready_for_setmycommands():
     assert all(isinstance(c, BotCommand) for c in COMMANDS)
-    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "task", "inbox", "upload", "status", "runs", "team",
+    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "task", "plan", "inbox", "upload", "status", "runs", "team",
                                              "cancel", "continue", "whoami", "logout"]
     assert all(1 <= len(c.description) <= 256 for c in COMMANDS)
     inbox = [c.description for c in COMMANDS if c.command == "inbox"]
     assert inbox == ["Files you dropped into workspace\\inbox\\drop on the PC"]
     assert all(f"/{c.command} — {c.description}" in GUIDE for c in COMMANDS)          # /task and /inbox are in the guide
-    for not_built in ("plan", "project", "budget"):                                    # M4b-D16: no command without a handler
+    for not_built in ("project", "budget"):                                    # M4b-D16: no command without a handler
         assert not_built not in [c.command for c in COMMANDS]
 
 

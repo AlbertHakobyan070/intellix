@@ -1,0 +1,981 @@
+{
+ "source": "docs/contracts/M5b.md section 5. The t2_none card and the T2 result card (every banner; local_only without text). Written by DSA_WRITE_SCHEMAS=1 from gateway/cards.py",
+ "cases": [
+  {
+   "name": "t2_none_four_rejections",
+   "card": "t2_none_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "cancelled"
+   },
+   "args": {
+    "request": "compare arms A and B",
+    "rejections": [
+     "stats.ab_test:C012",
+     "ml.tabular_classification:V003",
+     "stats.hypothesis_test.alpha:not_sure",
+     "viz.chart:C001"
+    ]
+   },
+   "text": "#QX7Q2K\n\ud83d\udeab Is the mean of A different from B \u00b7 T2 \u00b7 cancelled\nNo workflow fits this request yet\n \u2022 stats.ab_test: C012\n \u2022 ml.tabular_classification: V003\n \u2022 stats.hypothesis_test.alpha: not_sure\nTry a quick task: /task compare arms A and B\nOr rephrase the request and send it again.",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "t2_none_no_rejections",
+   "card": "t2_none_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "cancelled"
+   },
+   "args": {
+    "request": "compare arms A and B",
+    "rejections": []
+   },
+   "text": "#QX7Q2K\n\ud83d\udeab Is the mean of A different from B \u00b7 T2 \u00b7 cancelled\nNo workflow fits this request yet\nTry a quick task: /task compare arms A and B\nOr rephrase the request and send it again.",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "t2_result_every_banner",
+   "card": "result_t1_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "completed"
+   },
+   "args": {
+    "text": "Result: B is higher by 1.64 (p = 0.027).",
+    "folder": "workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\",
+    "degradations": [
+     "check_overridden",
+     "deviations:2",
+     "figure_invalid:fit.roc",
+     "figure_unavailable",
+     "injection_suspect:1",
+     "method_replanned:model_family",
+     "not_reviewed",
+     "pdf_unavailable",
+     "report_unclean",
+     "same_family",
+     "secret_suspect:report.report",
+     "timeout_default:cv_choice",
+     "ungrounded_report",
+     "unreviewed_plan",
+     "verify_invalid",
+     "checks_not_run:repro.seeded"
+    ]
+   },
+   "text": "#QX7Q2K\n\u2705 Is the mean of A different from B \u00b7 T2 \u00b7 done\nT2 workflow\n\nResult: B is higher by 1.64 (p = 0.027).\n\nFiles: workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\\n\u26a0\ufe0f A failed check was overridden by your decision\n\u26a0\ufe0f Deviations from the pre-registration: 2 (listed in the report)\n\u26a0\ufe0f Figure fit.roc was not a valid image and was not published\n\u26a0\ufe0f A figure could not be shown in the report\n\u26a0\ufe0f Suspected prompt injection in this run's inputs or tool output: 1 (treat its text with care)\n\u26a0\ufe0f Method for model_family was switched by a replan after a failed check\n\u26a0\ufe0f Results not reviewed: the results critic could not run\n\u26a0\ufe0f No PDF: the report could not be rendered as PDF\n\u26a0\ufe0f Part of the report text could not be made safe and was left out\n\u26a0\ufe0f The critic is from the analyst's model family, so its review is weaker\n\u26a0\ufe0f Report report.report looked like it held a secret and was not published\n\u26a0\ufe0f No answer in time for cv_choice: its default was used\n\u26a0\ufe0f Report not grounded: the basic checked report was published instead\n\u26a0\ufe0f Plan not reviewed: the plan critic could not run, so the plan waited for your approval\n\u26a0\ufe0f The report's number verification could not be read\n\u26a0\ufe0f checks_not_run:repro.seeded",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "t2_result_local_only_no_text",
+   "card": "result_t1_card",
+   "run": {
+    "id": "run_01JD0000000000000000QX7Q2K",
+    "title": "Is the mean of A different from B",
+    "tier": "T2",
+    "status": "completed"
+   },
+   "args": {
+    "text": null,
+    "folder": "workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\",
+    "degradations": [
+     "not_reviewed",
+     "deviations:2"
+    ]
+   },
+   "text": "#QX7Q2K\n\u2705 Is the mean of A different from B \u00b7 T2 \u00b7 done\nT2 workflow\n\nFiles: workspace\\projects\\chat\\runs\\run_01JD0000000000000000QX7Q2K\\\n\u26a0\ufe0f Results not reviewed: the results critic could not run\n\u26a0\ufe0f Deviations from the pre-registration: 2 (listed in the report)",
+   "buttons": [],
+   "track": {
+    "kind": "result",
+    "run_id": "run_01JD0000000000000000QX7Q2K"
+   }
+  },
+  {
+   "name": "plan_prereg_no_steps_value",
+   "card": "gate_card",
+   "payload": {
+    "kind": "plan",
+    "title": "T plan_prereg_no_steps_value",
+    "prompt": "Prompt of plan_prereg_no_steps_value",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "plan",
+     "steps": [
+      {
+       "id": "ml.tabular_classification",
+       "title": "Model",
+       "level": "L1",
+       "usd": 0.5,
+       "eta_s": null
+      },
+      {
+       "id": "ml.tabular_classification.split",
+       "title": "Split",
+       "level": "L1",
+       "usd": 0.1,
+       "eta_s": null
+      }
+     ],
+     "side_effects": [],
+     "budget_usd": 1.0,
+     "eta_s": null,
+     "eta_p80_s": null,
+     "eta_source": "prior",
+     "critic_notes": [],
+     "diff": [],
+     "preregistration": {
+      "primary_metric": "auc",
+      "hypotheses": [
+       {
+        "id": "H1",
+        "claim": "B beats A",
+        "family": "f1",
+        "sided": "two",
+        "alpha": null
+       },
+       {
+        "id": "H2",
+        "claim": "C beats A",
+        "family": "f1",
+        "sided": "one_greater",
+        "alpha": 0.01
+       }
+      ],
+      "alpha": 0.05,
+      "multiplicity": "holm",
+      "stop_rule": "fixed_horizon",
+      "cv_scheme": null,
+      "baselines": [],
+      "guardrails": [],
+      "holdout_fingerprint": null,
+      "exploratory_allowed": true,
+      "outcome_blind_profile": true,
+      "locked": {}
+     },
+     "cookbooks": [],
+     "critic_status": null
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udccb T plan_prereg_no_steps_value\nPrompt of plan_prereg_no_steps_value\nSteps:\n \u2022 ml.tabular_classification: Model (L1, $0.50)\n \u2022 ml.tabular_classification.split: Split (L1, $0.10)\nBudget $1.00\nPre-registration:\n \u2022 H1: two, \u03b1 0.05\n \u2022 H2: one_greater, \u03b1 0.01\n \u2022 \u03b1 0.05 \u00b7 multiplicity holm \u00b7 stop rule fixed_horizon\n \u2022 Primary metric and hypothesis texts: on the PC (not sent to Telegram)\nLocks when you approve.\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:6K124C6VBWBTNH7SBTGG4DNTYQ-e348d512"
+     },
+     {
+      "text": "\u270f\ufe0f Edit",
+      "callback_data": "gate:edit:6K124C6VBWBTNH7SBTGG4DNTYQ-e348d512"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:6K124C6VBWBTNH7SBTGG4DNTYQ-e348d512"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_6K124C6VBWBTNH7SBTGG4DNTYQ",
+    "revision": 3
+   }
+  },
+  {
+   "name": "plan_prereg_locks_after",
+   "card": "gate_card",
+   "payload": {
+    "kind": "plan",
+    "title": "T plan_prereg_locks_after",
+    "prompt": "Prompt of plan_prereg_locks_after",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "plan",
+     "steps": [
+      {
+       "id": "ml.tabular_classification",
+       "title": "Model",
+       "level": "L1",
+       "usd": 0.5,
+       "eta_s": null
+      },
+      {
+       "id": "ml.tabular_classification.split",
+       "title": "Split",
+       "level": "L1",
+       "usd": 0.1,
+       "eta_s": null
+      }
+     ],
+     "side_effects": [],
+     "budget_usd": 1.0,
+     "eta_s": null,
+     "eta_p80_s": null,
+     "eta_source": "prior",
+     "critic_notes": [],
+     "diff": [],
+     "preregistration": {
+      "primary_metric": "auc",
+      "hypotheses": [
+       {
+        "id": "H1",
+        "claim": "B beats A",
+        "family": "f1",
+        "sided": "two",
+        "alpha": null
+       },
+       {
+        "id": "H2",
+        "claim": "C beats A",
+        "family": "f1",
+        "sided": "one_greater",
+        "alpha": 0.01
+       }
+      ],
+      "alpha": 0.05,
+      "multiplicity": "holm",
+      "stop_rule": "fixed_horizon",
+      "cv_scheme": "$steps.ml.tabular_classification.split.split_spec.scheme",
+      "baselines": [],
+      "guardrails": [],
+      "holdout_fingerprint": null,
+      "exploratory_allowed": true,
+      "outcome_blind_profile": true,
+      "locked": {}
+     },
+     "cookbooks": [],
+     "critic_status": null
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udccb T plan_prereg_locks_after\nPrompt of plan_prereg_locks_after\nSteps:\n \u2022 ml.tabular_classification: Model (L1, $0.50)\n \u2022 ml.tabular_classification.split: Split (L1, $0.10)\nBudget $1.00\nPre-registration:\n \u2022 H1: two, \u03b1 0.05\n \u2022 H2: one_greater, \u03b1 0.01\n \u2022 \u03b1 0.05 \u00b7 multiplicity holm \u00b7 stop rule fixed_horizon\n \u2022 Primary metric and hypothesis texts: on the PC (not sent to Telegram)\nLocks after ml.tabular_classification.split.\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:6PZYCKMBM2N55WKQH1NBRSENWN-d26de860"
+     },
+     {
+      "text": "\u270f\ufe0f Edit",
+      "callback_data": "gate:edit:6PZYCKMBM2N55WKQH1NBRSENWN-d26de860"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:6PZYCKMBM2N55WKQH1NBRSENWN-d26de860"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_6PZYCKMBM2N55WKQH1NBRSENWN",
+    "revision": 3
+   }
+  },
+  {
+   "name": "plan_prereg_local_only_shaped",
+   "card": "gate_card",
+   "payload": {
+    "kind": "plan",
+    "title": "T plan_prereg_local_only_shaped",
+    "prompt": "Prompt of plan_prereg_local_only_shaped",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "plan",
+     "steps": [
+      {
+       "id": "ml.tabular_classification",
+       "title": "Model",
+       "level": "L1",
+       "usd": 0.5,
+       "eta_s": null
+      },
+      {
+       "id": "ml.tabular_classification.split",
+       "title": "Split",
+       "level": "L1",
+       "usd": 0.1,
+       "eta_s": null
+      }
+     ],
+     "side_effects": [],
+     "budget_usd": 1.0,
+     "eta_s": null,
+     "eta_p80_s": null,
+     "eta_source": "prior",
+     "critic_notes": [],
+     "diff": [],
+     "preregistration": {
+      "primary_metric": "ZQX-SENTINEL-41",
+      "hypotheses": [
+       {
+        "id": "H1",
+        "claim": "ZQX-SENTINEL-41",
+        "family": "f1",
+        "sided": "two",
+        "alpha": null
+       }
+      ],
+      "alpha": 0.0731986,
+      "multiplicity": "holm",
+      "stop_rule": "fixed_horizon",
+      "cv_scheme": null,
+      "baselines": [],
+      "guardrails": [],
+      "holdout_fingerprint": null,
+      "exploratory_allowed": true,
+      "outcome_blind_profile": true,
+      "locked": {}
+     },
+     "cookbooks": [],
+     "critic_status": null
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udccb T plan_prereg_local_only_shaped\nPrompt of plan_prereg_local_only_shaped\nSteps:\n \u2022 ml.tabular_classification: Model (L1, $0.50)\n \u2022 ml.tabular_classification.split: Split (L1, $0.10)\nBudget $1.00\nPre-registration:\n \u2022 H1: two, \u03b1 withheld\n \u2022 \u03b1 withheld \u00b7 multiplicity holm \u00b7 stop rule fixed_horizon\n \u2022 Primary metric and hypothesis texts: on the PC (not sent to Telegram)\nLocks when you approve.\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:3TN69V1V59YBKY38M581HM7XFS-7934c188"
+     },
+     {
+      "text": "\u270f\ufe0f Edit",
+      "callback_data": "gate:edit:3TN69V1V59YBKY38M581HM7XFS-7934c188"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:3TN69V1V59YBKY38M581HM7XFS-7934c188"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_3TN69V1V59YBKY38M581HM7XFS",
+    "revision": 3
+   }
+  },
+  {
+   "name": "plan_critic_pass_four_notes",
+   "card": "gate_card",
+   "payload": {
+    "kind": "plan",
+    "title": "T plan_critic_pass_four_notes",
+    "prompt": "Prompt of plan_critic_pass_four_notes",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "plan",
+     "steps": [
+      {
+       "id": "ml.tabular_classification",
+       "title": "Model",
+       "level": "L1",
+       "usd": 0.5,
+       "eta_s": null
+      },
+      {
+       "id": "ml.tabular_classification.split",
+       "title": "Split",
+       "level": "L1",
+       "usd": 0.1,
+       "eta_s": null
+      }
+     ],
+     "side_effects": [],
+     "budget_usd": 1.0,
+     "eta_s": null,
+     "eta_p80_s": null,
+     "eta_source": "prior",
+     "critic_notes": [
+      "n1",
+      "n2",
+      "n3",
+      "n4"
+     ],
+     "diff": [],
+     "preregistration": null,
+     "cookbooks": [],
+     "critic_status": "pass"
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udccb T plan_critic_pass_four_notes\nPrompt of plan_critic_pass_four_notes\nSteps:\n \u2022 ml.tabular_classification: Model (L1, $0.50)\n \u2022 ml.tabular_classification.split: Split (L1, $0.10)\nBudget $1.00\nPlan review: pass\n \u2022 n1\n \u2022 n2\n \u2022 n3\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:2FEYY70SDBVEY8Q03KHVSFE5XH-4a856d65"
+     },
+     {
+      "text": "\u270f\ufe0f Edit",
+      "callback_data": "gate:edit:2FEYY70SDBVEY8Q03KHVSFE5XH-4a856d65"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:2FEYY70SDBVEY8Q03KHVSFE5XH-4a856d65"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_2FEYY70SDBVEY8Q03KHVSFE5XH",
+    "revision": 3
+   }
+  },
+  {
+   "name": "plan_critic_unreviewed",
+   "card": "gate_card",
+   "payload": {
+    "kind": "plan",
+    "title": "T plan_critic_unreviewed",
+    "prompt": "Prompt of plan_critic_unreviewed",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "plan",
+     "steps": [
+      {
+       "id": "ml.tabular_classification",
+       "title": "Model",
+       "level": "L1",
+       "usd": 0.5,
+       "eta_s": null
+      },
+      {
+       "id": "ml.tabular_classification.split",
+       "title": "Split",
+       "level": "L1",
+       "usd": 0.1,
+       "eta_s": null
+      }
+     ],
+     "side_effects": [],
+     "budget_usd": 1.0,
+     "eta_s": null,
+     "eta_p80_s": null,
+     "eta_source": "prior",
+     "critic_notes": [],
+     "diff": [],
+     "preregistration": null,
+     "cookbooks": [],
+     "critic_status": "unreviewed"
+    }
+   },
+   "args": {
+    "default_action": "approve",
+    "deadline_at": "2026-11-08T12:00:00+00:00",
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udccb T plan_critic_unreviewed\nPrompt of plan_critic_unreviewed\nSteps:\n \u2022 ml.tabular_classification: Model (L1, $0.50)\n \u2022 ml.tabular_classification.split: Split (L1, $0.10)\nBudget $1.00\n\u26a0\ufe0f Plan not reviewed: the plan critic could not run, so the plan waited for your approval",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:35HR3Y9BS8YBYTMA0R8ACWB5ZQ-70076108"
+     },
+     {
+      "text": "\u270f\ufe0f Edit",
+      "callback_data": "gate:edit:35HR3Y9BS8YBYTMA0R8ACWB5ZQ-70076108"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:35HR3Y9BS8YBYTMA0R8ACWB5ZQ-70076108"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_35HR3Y9BS8YBYTMA0R8ACWB5ZQ",
+    "revision": 3
+   }
+  },
+  {
+   "name": "plan_critic_none",
+   "card": "gate_card",
+   "payload": {
+    "kind": "plan",
+    "title": "T plan_critic_none",
+    "prompt": "Prompt of plan_critic_none",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "plan",
+     "steps": [
+      {
+       "id": "ml.tabular_classification",
+       "title": "Model",
+       "level": "L1",
+       "usd": 0.5,
+       "eta_s": null
+      },
+      {
+       "id": "ml.tabular_classification.split",
+       "title": "Split",
+       "level": "L1",
+       "usd": 0.1,
+       "eta_s": null
+      }
+     ],
+     "side_effects": [],
+     "budget_usd": 1.0,
+     "eta_s": null,
+     "eta_p80_s": null,
+     "eta_source": "prior",
+     "critic_notes": [
+      "alpha is loose"
+     ],
+     "diff": [],
+     "preregistration": null,
+     "cookbooks": [],
+     "critic_status": null
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udccb T plan_critic_none\nPrompt of plan_critic_none\nSteps:\n \u2022 ml.tabular_classification: Model (L1, $0.50)\n \u2022 ml.tabular_classification.split: Split (L1, $0.10)\nBudget $1.00\nCritic notes:\n \u2022 alpha is loose\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:06QBGVS95B54HF6YGMXDVT0A0Q-0ae400b3"
+     },
+     {
+      "text": "\u270f\ufe0f Edit",
+      "callback_data": "gate:edit:06QBGVS95B54HF6YGMXDVT0A0Q-0ae400b3"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:06QBGVS95B54HF6YGMXDVT0A0Q-0ae400b3"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_06QBGVS95B54HF6YGMXDVT0A0Q",
+    "revision": 3
+   }
+  },
+  {
+   "name": "method_choice_default",
+   "card": "gate_card",
+   "payload": {
+    "kind": "method_choice",
+    "title": "T method_choice_default",
+    "prompt": "Prompt of method_choice_default",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "method_choice",
+     "options": [
+      {
+       "id": "welch",
+       "label": "Welch t-test",
+       "why_not": ""
+      },
+      {
+       "id": "mw",
+       "label": "Mann-Whitney U",
+       "why_not": "ties are frequent"
+      }
+     ],
+     "default_option": "mw"
+    }
+   },
+   "args": {
+    "default_action": "choose_default",
+    "deadline_at": "2026-11-08T12:00:00+00:00",
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udd00 T method_choice_default\nPrompt of method_choice_default\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U\n   ties are frequent\nIf you do not answer by 2026-11-08 12:00 UTC, Mann-Whitney U is used and flagged.",
+   "buttons": [
+    [
+     {
+      "text": "Welch t-test",
+      "callback_data": "gate:choose:79BMMC54KTVAQ67XKC2MZF1R6N-50e564f7-0"
+     },
+     {
+      "text": "Mann-Whitney U",
+      "callback_data": "gate:choose:79BMMC54KTVAQ67XKC2MZF1R6N-50e564f7-1"
+     }
+    ],
+    [
+     {
+      "text": "\u2705 Use default (Mann-Whitney U)",
+      "callback_data": "gate:choose:79BMMC54KTVAQ67XKC2MZF1R6N-50e564f7-1"
+     },
+     {
+      "text": "\u23f9 Stop",
+      "callback_data": "gate:reject:79BMMC54KTVAQ67XKC2MZF1R6N-50e564f7"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_79BMMC54KTVAQ67XKC2MZF1R6N",
+    "revision": 3
+   }
+  },
+  {
+   "name": "deviation_proposed_withheld",
+   "card": "gate_card",
+   "payload": {
+    "kind": "deviation",
+    "title": "T deviation_proposed_withheld",
+    "prompt": "Prompt of deviation_proposed_withheld",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "deviation",
+     "locked": {
+      "alpha": 0.05
+     },
+     "proposed": "ZQX-SENTINEL-41 alice@example.com",
+     "reason": "r",
+     "field": "stop_rule",
+     "proposed_withheld": true,
+     "locked_withheld": false
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\u26a0\ufe0f T deviation_proposed_withheld\nPrompt of deviation_proposed_withheld\nField: stop_rule\nLocked: {\"alpha\": 0.05}\nproposed withheld: data_policy local_only\nReason: r\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Acknowledge deviation",
+      "callback_data": "gate:approve:2CQ9MPV3ASSZ54QEDBVWNYAFZN-b67d30a6"
+     },
+     {
+      "text": "\u21a9\ufe0f Keep the plan",
+      "callback_data": "gate:reject:2CQ9MPV3ASSZ54QEDBVWNYAFZN-b67d30a6"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_2CQ9MPV3ASSZ54QEDBVWNYAFZN",
+    "revision": 3
+   }
+  },
+  {
+   "name": "deviation_alpha",
+   "card": "gate_card",
+   "payload": {
+    "kind": "deviation",
+    "title": "T deviation_alpha",
+    "prompt": "Prompt of deviation_alpha",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "deviation",
+     "locked": 0.05,
+     "proposed": 0.1,
+     "reason": "power too low",
+     "field": "alpha",
+     "proposed_withheld": false,
+     "locked_withheld": false
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\u26a0\ufe0f T deviation_alpha\nPrompt of deviation_alpha\nField: alpha\nLocked: 0.05\nProposed: 0.1\nReason: power too low\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Acknowledge deviation",
+      "callback_data": "gate:approve:28RY7GTEDGBFR30F3D3ARA3VEV-920ad7e6"
+     },
+     {
+      "text": "\u21a9\ufe0f Keep the plan",
+      "callback_data": "gate:reject:28RY7GTEDGBFR30F3D3ARA3VEV-920ad7e6"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_28RY7GTEDGBFR30F3D3ARA3VEV",
+    "revision": 3
+   }
+  },
+  {
+   "name": "deviation_locked_withheld",
+   "card": "gate_card",
+   "payload": {
+    "kind": "deviation",
+    "title": "T deviation_locked_withheld",
+    "prompt": "Prompt of deviation_locked_withheld",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "deviation",
+     "locked": "ZQX-SENTINEL-41",
+     "proposed": null,
+     "reason": "r",
+     "field": "primary_metric",
+     "proposed_withheld": false,
+     "locked_withheld": true
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\u26a0\ufe0f T deviation_locked_withheld\nPrompt of deviation_locked_withheld\nField: primary_metric\nlocked withheld: data_policy local_only\nProposed: null\nReason: r\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Acknowledge deviation",
+      "callback_data": "gate:approve:0T31FADKHTR0HVS8D5AGRM29GC-daf49443"
+     },
+     {
+      "text": "\u21a9\ufe0f Keep the plan",
+      "callback_data": "gate:reject:0T31FADKHTR0HVS8D5AGRM29GC-daf49443"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_0T31FADKHTR0HVS8D5AGRM29GC",
+    "revision": 3
+   }
+  },
+  {
+   "name": "deviation_scheduler",
+   "card": "gate_card",
+   "payload": {
+    "kind": "deviation",
+    "title": "T deviation_scheduler",
+    "prompt": "Pre-registration diff: alpha 0.05 -> 0.1",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "deviation",
+     "locked": null,
+     "proposed": null,
+     "reason": "Pre-registration diff: alpha 0.05 -> 0.1",
+     "field": "*",
+     "proposed_withheld": false,
+     "locked_withheld": false
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\u26a0\ufe0f T deviation_scheduler\nPre-registration diff: alpha 0.05 -> 0.1\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Acknowledge deviation",
+      "callback_data": "gate:approve:7PCFNY8N8QS0G5Q5B1FJATVCJM-5088e3c5"
+     },
+     {
+      "text": "\u21a9\ufe0f Keep the plan",
+      "callback_data": "gate:reject:7PCFNY8N8QS0G5Q5B1FJATVCJM-5088e3c5"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_7PCFNY8N8QS0G5Q5B1FJATVCJM",
+    "revision": 3
+   }
+  },
+  {
+   "name": "review_findings",
+   "card": "gate_card",
+   "payload": {
+    "kind": "review",
+    "title": "T review_findings",
+    "prompt": "Prompt of review_findings",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "review",
+     "outputs": [],
+     "findings": [
+      "C012 failed: leakage",
+      "V003 failed"
+     ]
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udd0e T review_findings\nPrompt of review_findings\nFindings:\n \u2022 C012 failed: leakage\n \u2022 V003 failed\nNo deadline: this waits for you.",
+   "buttons": [
+    [
+     {
+      "text": "\u25b6\ufe0f Continue anyway",
+      "callback_data": "gate:approve:7XJ53EXXX4NRR57TSRX1FH8NV0-347a06a6"
+     },
+     {
+      "text": "\u23f9 Stop this step",
+      "callback_data": "gate:reject:7XJ53EXXX4NRR57TSRX1FH8NV0-347a06a6"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_7XJ53EXXX4NRR57TSRX1FH8NV0",
+    "revision": 3
+   }
+  },
+  {
+   "name": "review_no_findings",
+   "card": "gate_card",
+   "payload": {
+    "kind": "review",
+    "title": "T review_no_findings",
+    "prompt": "Prompt of review_no_findings",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "review",
+     "outputs": [],
+     "findings": []
+    }
+   },
+   "args": {
+    "default_action": "approve",
+    "deadline_at": "2026-11-08T12:00:00+00:00",
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udd0e T review_no_findings\nPrompt of review_no_findings\nDefault at 2026-11-08 12:00 UTC: approve.",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:199347D3K05T9MBRSKAZGZQXK6-99fd2f49"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:199347D3K05T9MBRSKAZGZQXK6-99fd2f49"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_199347D3K05T9MBRSKAZGZQXK6",
+    "revision": 3
+   }
+  },
+  {
+   "name": "report_preview_equals_prompt",
+   "card": "gate_card",
+   "payload": {
+    "kind": "report",
+    "title": "T report_preview_equals_prompt",
+    "prompt": "Report ready",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "revision": 3,
+    "step_id": null,
+    "body": {
+     "kind": "report",
+     "preview": "Report ready",
+     "cut_numbers": [],
+     "conflicts": []
+    }
+   },
+   "args": {
+    "default_action": "reject",
+    "deadline_at": null,
+    "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+   },
+   "text": "#Y3A1BD \u00b7 rev 3\n\ud83d\udcc4 T report_preview_equals_prompt\nReport ready",
+   "buttons": [
+    [
+     {
+      "text": "\u2705 Approve",
+      "callback_data": "gate:approve:2WESBZ1KV7CE7JQMEJTTYYJ4DK-898b927a"
+     },
+     {
+      "text": "\u274c Reject",
+      "callback_data": "gate:reject:2WESBZ1KV7CE7JQMEJTTYYJ4DK-898b927a"
+     }
+    ]
+   ],
+   "track": {
+    "kind": "gate",
+    "run_id": "run_01JCX8Z4M6Q9R2T5V7W0Y3A1BD",
+    "gate_id": "gate_2WESBZ1KV7CE7JQMEJTTYYJ4DK",
+    "revision": 3
+   }
+  }
+ ]
+}

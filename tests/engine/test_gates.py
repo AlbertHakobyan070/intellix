@@ -656,7 +656,7 @@ async def test_approving_revision_1_starts_the_run(env):
 
 @pytest.mark.parametrize(("prereg", "locked"), [
     (None, False), (Preregistration(primary_metric="auc"), True),
-    (Preregistration(primary_metric="$steps.t.p.metric.name"), False)])
+    (Preregistration(primary_metric="$steps.t.a.metric.name"), False)])
 async def test_locked_at_is_set_only_for_a_preregistration_with_no_steps_reference(env, prereg, locked):
     env.sql("UPDATE core.runs SET status = 'planning'")
     await open_plan(env, gated_plan(prereg=prereg))

@@ -316,11 +316,11 @@
    "buttons": [
     [
      {
-      "text": "\u2705 Approve",
+      "text": "\u2705 Acknowledge deviation",
       "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-7b83164d"
      },
      {
-      "text": "\u274c Reject",
+      "text": "\u21a9\ufe0f Keep the plan",
       "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-7b83164d"
      }
     ]
@@ -370,7 +370,7 @@
    "payload_sha256": "3dce6b63b857b33c02bcf8cb7fe3ab4d1105a36e38066c93558689a20ef5300f",
    "default_action": "choose_default",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd00 Fit the model\nPrompt of the method_choice gate\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U (not chosen automatically: ties are frequent)\nDefault at 2026-11-08 12:00 UTC: choose welch.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd00 Fit the model\nPrompt of the method_choice gate\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U\n   ties are frequent\nIf you do not answer by 2026-11-08 12:00 UTC, Welch t-test is used and flagged.",
    "buttons": [
     [
      {
@@ -384,7 +384,11 @@
     ],
     [
      {
-      "text": "\u274c Reject",
+      "text": "\u2705 Use default (Welch t-test)",
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-fddd5066-0"
+     },
+     {
+      "text": "\u23f9 Stop",
       "callback_data": "gate:reject:6SAD4TJ5R947SP33449K5HYRV0-fddd5066"
      }
     ]

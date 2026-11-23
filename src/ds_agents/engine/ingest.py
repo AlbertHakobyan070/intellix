@@ -105,11 +105,12 @@ async def handle_ingest(ctx: PumpContext, conn: AsyncConnection, row: CommandRow
     request = RunRequest(
         text=cmd.caption, files=(RunFile(ref=f"art://{project_id}/sha256/{sha256}", file_name=cmd.file_name,
                                          media_type=cmd.media_type, size_bytes=cmd.size_bytes),),
-        reply_to=cmd.reply_to, actor=row.actor, command_id=row.id)
+        tier_forced=cmd.tier, reply_to=cmd.reply_to, actor=row.actor, command_id=row.id)     # M5b §5: a "/plan " caption
     try:
         run, inserted = await lifecycle.create_run(
             conn, run_id=run_id_for_command(row.id, row.created_ms), project_id=project_id, request=request,
-            origin=origin_of(row.actor), engines_profile=ctx.engines_profile(), title=title_of(cmd.caption), tier="T0")
+            origin=origin_of(row.actor), engines_profile=ctx.engines_profile(), title=title_of(cmd.caption),
+            tier=cmd.tier or "T0")
     except lifecycle.UnknownProject as exc:
         return _refuse("not_found", f'No project "{exc.project_id}".')
     message = f"Created {short_ref(run.id)}." if inserted else f"{short_ref(run.id)} was already created."

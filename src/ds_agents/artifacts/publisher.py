@@ -50,6 +50,57 @@ Contract:
 - `degradations(...)` is pure and sorted (section 6.4). The publisher's own reasons (`publish_failing`, `publish_conflict`,
   `figure_invalid`, `csv_too_large`) go to the card only, so a retry writes the same bytes.
 - Paths come from `config.paths()`; database rows store workspace-relative `/`-separated paths. No secret is read or logged.
+- T1 (docs/contracts/M5b.md Revision 10 item 5, the only T1 changes): each `report.md` text has every anchor `[^<id>]` removed
+  first (so a number the strip joins, `1[^a]2` -> `12`, is traced or cut), then `redact.scrub_text`, then `trace_numbers`, the
+  limitations block and the neutralisation as before. The re-check: when `scrub_text(t) != t` for `t` = the visible text of
+  `render.markup.to_html(<the .md>, verify=None, figures={}, banners=())`, `markup_text(<the .md>)` and, under `cloud_ok`, the
+  card text that report would give, joined by line breaks, the `.md` is not written, registered or sent, the card does not
+  quote it, and the card names `secret_suspect:<step>.<name>` (`service.degraded {service: renderer, reason: secret_suspect}`,
+  actor `service:publisher`). T1 renders no HTML or PDF.
+- T2 (M5b §6 with Revision 10 items 1 to 4 and 10), for each `report.md` deliverable `<name>` of a plan with a step
+  `critic.grounding`, steps a to i:
+  a. the base text is that step's `<name>_grounded` when it succeeded and wrote it; else `trace_numbers(scrub_text(<text>),
+     sources)` and `ungrounded_report`, which is also in that report's limitations reasons;
+  b. the blocks, each ending with a blank line: the limitations block; `## Checks overridden, warned or skipped`, one line
+     `- <step>: <check_id> (<effect>): <message> [check:<result_sha256[:12]>]` (brackets escaped) per `overridden` or
+     `warned` outcome and
+     `- <step>: <check_id> (skipped): not applicable (skip_when)` per `not_applicable` one of each chosen attempt's `checks`
+     artifact, in plan order, else `None.`; and, for a plan with a pre-registration, `## Deviations from the pre-registration`:
+     an in-step `plan.deviation` printed only when its (step, attempt) is that step's chosen attempt, `- <field>: <locked json>
+     -> <proposed json> (acknowledged by <owner>, <UTC time>, gate <id>)`, and a scheduler `*` one as every line of
+     `state.prereg_diff(<the first locked pre-registration>, <the first at or after its revision with no $steps. reference>,
+     limit=None)`, each `locked` key's CR and LF written as a space first (two keys that then meet raise
+     `PublishError("prereg_key_collision")`, so the pass fails and, the third time, `publish_failing` is named); never a
+     reason; `None.` for a confirmatory plan with no line. Every quoted value is escaped: a backslash, `[` and `]` get a
+     backslash, `&`, `<` and `>` become entities, CR and LF become spaces;
+  c. `text = scrub_text(<blocks> + <a line "---" and a blank line> + <base>)`;
+  d. `strip_urls(text, figures=F)`, `F` the aliases of the producer step's bound `figure.png` inputs; a fail-closed result
+     (the one marker line) is replaced by the blocks' own stripped text, the separator and the marker, with `report_unclean`;
+  e. the `.md` is the neutralisation of that result, registered `<name>_published`;
+  f. the HTML: `verify` is `<name>_verify` validated (`verify_invalid` and None when it does not validate or is absent; None
+     on the fallback); `P` maps each published figure's alias to `../<step>/<name>.png`, its path relative to the HTML at
+     `<step>/<name>.html` (a design choice: the files sit side by side under the run folder, so the HTML opens with its
+     figures from disk); an image of `text` (step c, before `strip_urls`) that `to_html` could not show with `P` adds
+     `figure_unavailable`, so an unbound or external image that `strip_urls` turns into its alt text is named (M5b Revision 12
+     A10); the banners are the report's limitations
+     reasons, each `method_replanned:<choice>` and this report's `verify_invalid`, `figure_unavailable` and `report_unclean`;
+  g. the re-check over five texts (the HTML's visible text, the result's markup text, the `.md`'s two, and under `cloud_ok`
+     the card text of item 4): a mismatch withholds all three files and names `secret_suspect:<step>.<name>`;
+  h. the PDF: `to_pdf` in a thread; `RenderError` gives no PDF and `pdf_unavailable`, its event's `detail` the error's code up
+     to the first `:` (nothing else is logged); figures above `FIGURE_MAX_PIXELS` together give `pdf_unavailable` without a
+     call, `detail: figures_too_large` (M5b Revision 12 A3); characters the fonts lack give `pdf_glyph_missing` and the PDF is
+     still made (A2: the event holds no counts, which `glyphs_missing` recomputes from the registered HTML);
+  i. `<step>/<name>.html` and `.pdf`, registered `<name>_html` (`report.html`) and `<name>_pdf` (`report.pdf`) after the
+     deliverables, written once and listed in the manifest; sent as `tg.document` only under `cloud_ok`.
+  Each code of steps a to h but `ungrounded_report` appends one `service.degraded {service: renderer, reason: <code>}` per
+  report (`secret_suspect` for the withheld one; only `ServiceDegraded`'s fields), and the pass gives the codes to the card
+  itself (no event is re-read). The T2 card also names `check_overridden`, each `method_replanned:<choice>`, `deviations:<n>`
+  (the lines of the deviations block, when there is one; M5b Revision 12 A7) and `injection_suspect:<n>` (the run's
+  `security.injection_suspect` events), and its header reads the plan's revision. Its text, for the first report written and
+  not withheld, under `cloud_ok`, is `strip_urls(scrub_text(<base>), figures=F)` with every remaining bare URL (code included)
+  as `(url removed)`, then `cut_text`.
+  Every renderer, `strip_urls` and the re-check run through `asyncio.to_thread` (ruling 21). At T2 and T3 a tie resolved by
+  `chosen` reads as a non-tie choice of `chosen` with no fallback (`degradations(..., tier=...)`, M5b §6.2 Revision 5).
 """
 from __future__ import annotations
 
@@ -61,28 +112,36 @@ import re
 import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from psycopg import AsyncConnection, sql
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
 from ds_agents.artifacts import registry
 from ds_agents.artifacts.cas import BlobStore, SyncedFolderError, synced_folder
-from ds_agents.artifacts.media import CSV_MAX_BYTES, NOTEBOOK_MEDIA, OPAQUE, csv_neutral, png_ok, published_as
+from ds_agents.artifacts.media import CSV_MAX_BYTES, FIGURE_MAX_PIXELS, NOTEBOOK_MEDIA, OPAQUE, csv_neutral, png_ok, published_as
 from ds_agents.artifacts.notebook import CellRecord, build_notebook
 from ds_agents.artifacts.numbers import number_sources, trace_numbers
 from ds_agents.artifacts.store import ArtifactStore
+from ds_agents.checks.claims import _BARE, strip_urls  # _BARE: S1's bare-URL forms, the card's marker (Revision 10 item 4)
+from ds_agents.checks.models import CheckOutcome, ChecksReport
 from ds_agents.config import Paths, paths
 from ds_agents.db.pool import connect
-from ds_agents.engine.state import question_id
+from ds_agents.engine.state import _steps_refs, prereg_diff, question_id
 from ds_agents.events.append import append_event
 from ds_agents.gateway.cards import RunView, cut_text, result_t1_card
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import TgDocument, TgRef, Track
 from ds_agents.plan.canonical import jcs, step_seed
-from ds_agents.plan.ir import Json, MethodChoice, PlanRevision
+from ds_agents.plan.ir import Json, MethodChoice, PlanRevision, Preregistration
 from ds_agents.plan.tables import DecisionTable, TableError, _get_path, evaluate_table, parse_cell
+from ds_agents.redact import scrub_text
+from ds_agents.render.markup import markup_text, to_html, unavailable_figures, visible_text
+from ds_agents.render.pdf import RenderError, glyphs_missing, to_pdf
+from ds_agents.render.verify import ReportVerify
 
 __all__ = ["PublishConflict", "PublishError", "Publisher", "decisive_nulls", "degradations", "limitations_block",
            "params_defaulted", "write_once"]
@@ -101,6 +160,11 @@ _UNIT_LINE = re.compile(r"(?m)^[ \t]*Unit of analysis:")
 _HEADING = re.compile(r"(?m)^## Assumptions and limitations[ \t]*$")
 _ANY_H2 = re.compile(r"(?m)^## ")
 _TAG_OPEN = re.compile(r"<(?=[A-Za-z/!?])")              # a `<` that may open raw HTML, an autolink or a comment
+_ANCHOR = re.compile(r"\[\^[a-z][a-z0-9_]*\]")              # M5-1 ruling 26: a T1 report's anchors are stripped first
+GROUNDING = "critic.grounding"                           # the step whose presence makes a plan's reports T2's (§6.1)
+RENDERER = "renderer"                                    # the service of the renderer's degradations (Revision 10 item 2)
+MARKER = "(url removed)"                                 # strip_urls' fail-closed line, and the card's bare-URL marker
+SEPARATOR = "---\n\n"                                    # between the blocks and the base text (step c)
 
 _CLAIM = ("INSERT INTO core.outbox (dedupe_key, kind, side_effect, consumer, run_id, payload) "
           "SELECT r.id || ':publish', 'publish', 'L1', 'orchestrator', r.id, '{}'::jsonb FROM core.runs r "
@@ -131,6 +195,10 @@ _EXEC_INPUTS = "SELECT call_key, inputs FROM core.sandbox_executions WHERE run_i
 _PUBLISHED = "UPDATE core.artifacts SET published_path = %s WHERE alias = %s"
 _DEGRADED_ONCE = ("SELECT 1 FROM core.events WHERE run_id = %s AND kind = 'service.degraded' AND data ->> 'service' = %s "
                   "AND data ->> 'reason' = %s LIMIT 1")
+_DEVIATIONS = "SELECT step_id, attempt, ts, data FROM core.events WHERE run_id = %s AND kind = 'plan.deviation' ORDER BY seq"
+_INJECTIONS = "SELECT count(*) FROM core.events WHERE run_id = %s AND kind = 'security.injection_suspect'"
+_PREREGS_FROM = ("SELECT ir -> 'preregistration' FROM core.plan_revisions WHERE run_id = %s AND revision >= %s "
+                 "ORDER BY revision")
 
 
 class PublishError(RuntimeError):
@@ -186,12 +254,16 @@ def decisive_nulls(table: DecisionTable, inputs: Mapping[str, Json]) -> tuple[st
     return tuple(sorted(out))
 
 
-def _method_reasons(choice: MethodChoice, used: str | None, tables: Mapping[str, DecisionTable]) -> list[str]:
+def _method_reasons(choice: MethodChoice, used: str | None, tables: Mapping[str, DecisionTable], *,
+                    tier: str = "T1") -> list[str]:
     """The reasons one `MethodChoice` gives, in the fixed order of section 6.4: the tie, the inputs, then at most one method
-    reason. `used` is the executor's `method_used`; None when it has no `result.json` or no such key."""
+    reason. `used` is the executor's `method_used`; None when it has no `result.json` or no such key. At T2 and T3 a tie with
+    `chosen` set (resolved) is a non-tie choice whose test is `chosen` and whose fallback is none (M5b §6.2, Revision 5)."""
     cid = choice.choice_id
     out: list[str] = []
-    if choice.tie:
+    resolved = tier != "T1" and choice.tie and choice.chosen is not None
+    tie = choice.tie and not resolved
+    if tie:
         out.append(f"method_tie:{cid}")
     paths = set(choice.missing_inputs)
     table = tables.get(choice.table)
@@ -205,11 +277,12 @@ def _method_reasons(choice: MethodChoice, used: str | None, tables: Mapping[str,
         out.append(f"method_inputs_unchecked:{cid}")
     elif paths:
         out.append(f"method_inputs_missing:{cid}:{','.join(sorted(paths))}")
-    if choice.tie:
+    if tie:
         if used not in (None, "none"):
             out.append(f"method_deviation:{cid}")
         return out
-    test, fallback = choice.selected.get("test"), choice.selected.get("fallback", "none")
+    test, fallback = ((choice.chosen, "none") if resolved
+                      else (choice.selected.get("test"), choice.selected.get("fallback", "none")))
     if test is None:                                        # not a method table: no test to compare with
         return out
     if used == "none":
@@ -245,11 +318,11 @@ def params_defaulted(run_id: str, cookbook_params: Mapping[str, Sequence[str]], 
 
 def degradations(*, events: Sequence[tuple[str, Mapping[str, Any]]], choices: Sequence[tuple[MethodChoice, str | None]],
                  tables: Mapping[str, DecisionTable], reports: Sequence[str], profiled: bool, defaulted: Sequence[str] = (),
-                 untraced: int = 0, unreadable: Sequence[str] = ()) -> tuple[str, ...]:
+                 untraced: int = 0, unreadable: Sequence[str] = (), tier: str = "T1") -> tuple[str, ...]:
     """Section 6.4, sorted. `events` are `(kind, data)` of the run's `service.degraded`, `check.warn` events; `choices` each
     `MethodChoice` with the `method_used` of its executor (None when absent); `reports` the traced `report.md` texts;
     `profiled` whether the plan has a `profiler.profile` step; `defaulted` the `params_defaulted` names; `unreadable` the
-    `<step>/<name>` of each collected JSON artifact that does not parse (Revision 14)."""
+    `<step>/<name>` of each collected JSON artifact that does not parse (Revision 14); `tier` the plan's (a resolved tie)."""
     out: set[str] = set()
     unavailable: set[str] = set()
     for kind, data in events:
@@ -266,7 +339,7 @@ def degradations(*, events: Sequence[tuple[str, Mapping[str, Any]]], choices: Se
         out.add(f"numbers_untraced:{untraced}")
     out.update(f"collected_unreadable:{name}" for name in unreadable)
     for choice, used in choices:
-        out.update(_method_reasons(choice, used, tables))
+        out.update(_method_reasons(choice, used, tables, tier=tier))
     if defaulted:
         out.add(f"params_defaulted:{','.join(sorted(defaulted))}")
     for report in reports:
@@ -293,6 +366,64 @@ def limitations_block(reasons: Sequence[str]) -> str:
 def _neutral(text: str) -> str:
     """A report's published text: no raw HTML, comment, image or URI autolink survives (see the module docstring)."""
     return _TAG_OPEN.sub("&lt;", text).replace("![", "!&#91;")
+
+
+def _esc(value: str) -> str:
+    """A quoted value of a 6.2 line, as text (Revision 10 item 2b): `\\`, `[`, `]` escaped, `&<>` as entities, CR/LF spaces."""
+    out = value.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+    out = out.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return out.replace("\r", " ").replace("\n", " ")
+
+
+def _json(value: Json) -> str:
+    """A value as `state.prereg_diff` writes it."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def checks_block(outcomes: Sequence[tuple[str, CheckOutcome]]) -> str:
+    """M5b §6.2's checks block for `(step_id, outcome)` pairs in plan order; `None.` when no line applies."""
+    lines = []
+    for step_id, o in outcomes:
+        if o.effect in ("overridden", "warned"):
+            suffix = f" \\[check:{o.result_sha256[:12]}\\]" if o.result_sha256 else ""
+            lines.append(f"- {step_id}: {o.check_id} ({o.effect}): {_esc(o.message)}{suffix}")
+        elif o.effect == "not_applicable":
+            lines.append(f"- {step_id}: {o.check_id} (skipped): not applicable (skip_when)")
+    return "## Checks overridden, warned or skipped\n" + ("\n".join(lines) or "None.") + "\n\n"
+
+
+def deviations_block(lines: Sequence[str], *, confirmatory: bool) -> str:
+    """M5b §6.2's deviations block; `None.` for a confirmatory plan with no line."""
+    body = "\n".join(lines) or ("None." if confirmatory else "")
+    return "## Deviations from the pre-registration\n" + (body + "\n" if body else "") + "\n"
+
+
+def _keyed(*preregs: Preregistration | None) -> tuple[Preregistration | None, ...]:
+    """Revision 10 item 10: each `locked` key with CR and LF as spaces; two distinct keys that meet are a `PublishError`."""
+    seen: dict[str, str] = {}
+    for prereg in preregs:
+        for key in prereg.locked if prereg is not None else ():
+            if seen.setdefault(key.replace("\r", " ").replace("\n", " "), key) != key:
+                raise PublishError("prereg_key_collision")
+    return tuple(None if p is None else p.model_copy(update={
+        "locked": {k.replace("\r", " ").replace("\n", " "): v for k, v in p.locked.items()}}) for p in preregs)
+
+
+def _pixels(data: bytes) -> int:
+    """A PNG's width times height, from its IHDR (the figure passed `media.png_ok`)."""
+    return int.from_bytes(data[16:20], "big") * int.from_bytes(data[20:24], "big")
+
+
+@dataclass(frozen=True)
+class _Rendered:
+    """One report's published forms: `md` None when the re-check withheld it; `card` the card's text before `cut_text`;
+    `codes` its card banners; `events` its `service.degraded` data."""
+    md: str | None
+    html: bytes | None
+    pdf: bytes | None
+    card: str
+    codes: tuple[str, ...]
+    events: tuple[dict[str, Json], ...]
 
 
 # --- the publisher -------------------------------------------------------------------------------------------------------------
@@ -420,8 +551,10 @@ class Publisher:
         run = await (await conn.execute(_RUN, (run_id,))).fetchone()
         reply = _reply_to(run[5]) if run else None
         if run and reply is not None:
+            plan_row = await (await conn.execute(_PLAN, (run_id,))).fetchone()      # M5b Revision 11 B2: the T2 header's revision
+            revision = plan_row[1].get("revision") if plan_row is not None else None
             card = result_t1_card(reply.chat_id, RunView(run_id, run[2], run[1], run[3]), text=None, folder=None,
-                                  degradations=(FAILING,), reply_to_message_id=reply.message_id)
+                                  degradations=(FAILING,), reply_to_message_id=reply.message_id, revision=revision)
             await enqueue_tg(conn, card, dedupe_key=f"{run_id}:result:t1", run_id=run_id)
 
     # --- one run ---------------------------------------------------------------------------------------------------------------
@@ -451,11 +584,24 @@ class Publisher:
                 invalid.append(f"figure_invalid:{d.step_id}.{d.name}")
             else:
                 deliverables.append(d)
+        t2 = any(step.id == GROUNDING for step in plan.steps)
+        grounding = chosen.get(GROUNDING)
+        grounded = {name: alias for name, alias, _ in grounding.outputs} if t2 and grounding is not None else {}
         traced: dict[str, tuple[str, int]] = {}
+        ungrounded: set[str] = set()
         for d in deliverables:
-            if d.kind == "report.md":
-                text, untraced = trace_numbers(d.data.decode("utf-8"), sources)
-                traced[d.alias] = (text, len(untraced))
+            if d.kind != "report.md":
+                continue
+            if f"{d.name}_grounded" in grounded:                       # §6.1: the grounding pass's text is the base
+                traced[d.alias] = ((await self._store.get(conn, grounded[f"{d.name}_grounded"])).decode("utf-8"), 0)
+                continue
+            text = d.data.decode("utf-8")
+            if not t2:
+                text = _ANCHOR.sub("", text)                           # Revision 10 item 5: the strip, then the scrub
+            body, untraced = trace_numbers(scrub_text(text), sources)
+            traced[d.alias] = (body, len(untraced))
+            if t2:
+                ungrounded.add(d.alias)
         reports = [text for text, _ in traced.values()]
         profiled = any(step.tool == "profiler.profile" for step in plan.steps)
         cookbooks = {s.origin.cookbook for s in plan.steps if s.origin is not None}
@@ -465,11 +611,170 @@ class Publisher:
         defaulted = params_defaulted(run_id, {c: sorted(plan.params.get(c) or {}) for c in cookbooks
                                               if isinstance(plan.params.get(c), dict)}, rows)
         reasons = degradations(events=events, choices=picked, tables=self._tables, reports=reports, profiled=profiled,
-                               defaulted=defaulted, untraced=sum(n for _, n in traced.values()), unreadable=unreadable)
-        block = limitations_block(reasons)
-        files = await self._files(conn, plan, chosen, deliverables, traced, block, cells, project, run_id, invalid)
-        return await self._write(conn, run_id, project, title, tier, policy, request, plan, plan_digest, reasons, files, traced,
-                                 settings, invalid)
+                               defaulted=defaulted, untraced=sum(n for _, n in traced.values()), unreadable=unreadable,
+                               tier=plan.tier)
+        chars = int(settings["t1.result_text_chars"])
+        extras: list[str] = []
+        if t2:
+            outcomes = await self._outcomes(conn, plan, chosen)
+            lines = await self._deviation_lines(conn, run_id, chosen) if plan.preregistration is not None else []
+            blocks = checks_block(outcomes) + (deviations_block(lines, confirmatory=any(s.confirmatory for s in plan.steps))
+                                               if plan.preregistration is not None else "")
+            injected = (await (await conn.execute(_INJECTIONS, (run_id,))).fetchone())[0]
+            replanned = [f"method_replanned:{c.choice_id}" for c in plan.choices if c.decided_by == "replan"]
+            extras = [*(["check_overridden"] if any(o.effect == "overridden" for _, o in outcomes) else []), *replanned,
+                      *([f"deviations:{len(lines)}"] if lines else []), *([f"injection_suspect:{injected}"] if injected else [])]
+            rendered = {d.alias: await self._render_t2(d, plan, project, run_id, traced[d.alias][0], d.alias in ungrounded,
+                                                       reasons, blocks, replanned, grounded, deliverables,
+                                                       await self._verify_blob(conn, grounded, d.name), policy, chars)
+                        for d in deliverables if d.kind == "report.md"}
+        else:
+            block = limitations_block(reasons)
+            rendered = {d.alias: await self._render_t1(d, traced[d.alias][0], block, policy, chars)
+                        for d in deliverables if d.kind == "report.md"}
+        files = await self._files(conn, plan, chosen, deliverables, rendered, cells, project, run_id, invalid)
+        return await self._write(conn, run_id, project, title, tier, policy, request, plan, plan_digest, reasons, files,
+                                 rendered, settings, invalid, extras)
+
+    # --- the renders (M5b §6, Revision 10 items 1 to 5) ------------------------------------------------------------------------
+
+    @staticmethod
+    async def _recheck(texts: Sequence[str]) -> bool:
+        """Ruling 25's re-check: True when the joined texts hold nothing `scrub_text` would change."""
+        t = "\n".join(texts)
+        return await asyncio.to_thread(scrub_text, t) == t
+
+    @staticmethod
+    async def _shown(markdown: str) -> list[str]:
+        """The visible text of a text's plain render and its markup text: the `.md`'s two re-check texts."""
+        html = await asyncio.to_thread(to_html, markdown, verify=None, figures={}, banners=())
+        return [await asyncio.to_thread(visible_text, html), await asyncio.to_thread(markup_text, markdown)]
+
+    async def _render_t1(self, d: _Deliverable, body: str, block: str, policy: str, chars: int) -> _Rendered:
+        """Revision 10 item 5: the `.md` as before, withheld when the re-check finds a secret."""
+        md = _neutral(block + body)
+        texts = [*await self._shown(md), *([cut_text(body, chars)] if policy == "cloud_ok" else [])]
+        if await self._recheck(texts):
+            return _Rendered(md, None, None, body, (), ())
+        return _Rendered(None, None, None, body, (f"secret_suspect:{d.step_id}.{d.name}",),
+                         ({"service": RENDERER, "reason": "secret_suspect"},))
+
+    async def _verify_blob(self, conn: AsyncConnection, grounded: Mapping[str, str], name: str) -> bytes | None:
+        alias = grounded.get(f"{name}_verify")
+        return None if alias is None else await self._store.get(conn, alias)
+
+    async def _render_t2(self, d: _Deliverable, plan: PlanRevision, project: str, run_id: str, base: str, ungrounded: bool,
+                         reasons: Sequence[str], blocks: str, replanned: Sequence[str], grounded: Mapping[str, str],
+                         deliverables: Sequence[_Deliverable], verify_blob: bytes | None, policy: str,
+                         chars: int) -> _Rendered:
+        """Steps a to h of Revision 10 item 2 for one report (the module docstring states them)."""
+        codes: list[str] = []
+        extra: dict[str, dict[str, Json]] = {}
+        own = sorted({*reasons, *(["ungrounded_report"] if ungrounded else [])})
+        head = limitations_block(own) + blocks
+        by_id = {step.id: step for step in plan.steps}
+        bound = []                                                  # (alias, producer step, output) of each figure input
+        for binding in by_id[d.step_id].inputs:
+            src, _, out = binding.source.rpartition(".")
+            producer = by_id.get(src)
+            if producer is not None and any(o.name == out and o.kind == "figure.png" for o in producer.outputs):
+                bound.append((f"art://{project}/{run_id}/{src}/{out}", src, out))
+        figures = [alias for alias, _, _ in bound]
+        published = {(f.step_id, f.name): f.data for f in deliverables if f.kind == "figure.png"}
+        paths_ = {alias: f"../{src}/{out}.png" for alias, src, out in bound if (src, out) in published}
+        data_of = {paths_[alias]: published[(src, out)] for alias, src, out in bound if alias in paths_}
+        text = scrub_text(head + SEPARATOR + base)
+        result = (await asyncio.to_thread(strip_urls, text, figures=figures))[0]
+        if result.rstrip("\n") == MARKER:                           # step d: strip_urls failed closed on the whole text
+            result = (await asyncio.to_thread(strip_urls, scrub_text(head), figures=figures))[0] + SEPARATOR + MARKER + "\n"
+            codes.append("report_unclean")
+        md = _neutral(result)
+        verify = None
+        if not ungrounded:
+            try:
+                verify = None if verify_blob is None else ReportVerify.model_validate_json(verify_blob)
+            except (ValidationError, ValueError):
+                verify = None
+            if verify is None:
+                codes.append("verify_invalid")
+        if await asyncio.to_thread(unavailable_figures, text, figures=paths_) > 0:     # Revision 12 A10: before strip_urls
+            codes.append("figure_unavailable")
+        banners = sorted({*own, *replanned, *codes})
+        html = await asyncio.to_thread(to_html, result, verify=verify, figures=paths_, banners=banners)
+        card_md = (await asyncio.to_thread(strip_urls, scrub_text(base), figures=figures))[0]
+        card = await asyncio.to_thread(_BARE.sub, MARKER, card_md)
+        texts = [await asyncio.to_thread(visible_text, html), await asyncio.to_thread(markup_text, result),
+                 *await self._shown(md), *([cut_text(card, chars)] if policy == "cloud_ok" else [])]
+        pdf = None
+        if not await self._recheck(texts):
+            codes.append(f"secret_suspect:{d.step_id}.{d.name}")
+            md = html = None
+        elif sum(_pixels(b) for b in data_of.values()) > FIGURE_MAX_PIXELS:
+            codes.append("pdf_unavailable")
+            extra["pdf_unavailable"] = {"detail": "figures_too_large"}
+        else:
+            if await asyncio.to_thread(glyphs_missing, html):        # Revision 12 A2: the counts are recomputed from the html
+                codes.append("pdf_glyph_missing")
+            try:
+                pdf = await asyncio.to_thread(to_pdf, html, figures=data_of)
+            except RenderError as error:                             # its text is a fixed code: nothing else is logged
+                codes.append("pdf_unavailable")
+                extra["pdf_unavailable"] = {"detail": str(error).partition(":")[0]}     # Revision 12 A3: a NameStr
+        events = tuple({"service": RENDERER, "reason": "secret_suspect" if code.startswith("secret_suspect:") else code,
+                        **extra.get(code, {})} for code in codes)
+        return _Rendered(md, html, pdf, card, (*(["ungrounded_report"] if ungrounded else []), *codes), events)
+
+    async def _outcomes(self, conn: AsyncConnection, plan: PlanRevision,
+                        chosen: Mapping[str, _Attempt]) -> list[tuple[str, CheckOutcome]]:
+        """Each chosen attempt's `checks` outcomes, in plan order."""
+        out: list[tuple[str, CheckOutcome]] = []
+        for step in plan.steps:
+            attempt = chosen.get(step.id)
+            alias = next((a for name, a, _ in attempt.outputs if name == "checks"), None) if attempt else None
+            if alias is not None:
+                report = ChecksReport.model_validate_json(await self._store.get(conn, alias))
+                out += [(step.id, o) for o in report.outcomes]
+        return out
+
+    async def _deviation_lines(self, conn: AsyncConnection, run_id: str,
+                               chosen: Mapping[str, _Attempt]) -> list[str]:
+        """§6.2's deviation lines in event order."""
+        lines: list[str] = []
+        first: Preregistration | None = None
+        for step_id, attempt, ts, data in await (await conn.execute(_DEVIATIONS, (run_id,))).fetchall():
+            suffix = (f" (acknowledged by {data['acknowledged_by']}, {ts.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}, "
+                      f"gate {data['gate_id']})")
+            if data["field"] != "*":
+                held = chosen.get(step_id)
+                if held is None or held.attempt != attempt:          # approved on an attempt whose outputs were not used
+                    continue
+                lines.append(f"- {_esc(data['field'])}: {_esc(_json(data['locked']))} -> {_esc(_json(data['proposed']))}"
+                             f"{suffix}")
+                continue
+            if first is None:
+                first = await self._first_locked(conn, run_id)
+            later = await self._prereg_from(conn, run_id, int(data["revision"]))
+            diff = [line for line in prereg_diff(*_keyed(first, later), limit=None).split("\n") if line]
+            lines += [f"- {_esc(line)}{suffix}" for line in diff]
+        return lines
+
+    @staticmethod
+    async def _first_locked(conn: AsyncConnection, run_id: str) -> Preregistration:
+        from ds_agents.engine.gates import _LOCKED_PREREGS  # the gate's own query (gates.py): the same first lock
+
+        for (raw,) in await (await conn.execute(_LOCKED_PREREGS, (run_id,))).fetchall():
+            prereg = Preregistration.model_validate(raw)
+            if not _steps_refs(prereg):
+                return prereg
+        raise PublishError(f"run {run_id} has a scheduler deviation but no locked pre-registration")
+
+    @staticmethod
+    async def _prereg_from(conn: AsyncConnection, run_id: str, revision: int) -> Preregistration:
+        for (raw,) in await (await conn.execute(_PREREGS_FROM, (run_id, revision))).fetchall():
+            prereg = None if raw is None else Preregistration.model_validate(raw)
+            if prereg is not None and not _steps_refs(prereg):
+                return prereg
+        raise PublishError(f"run {run_id} has no pre-registration without $steps. at or after revision {revision}")
 
     async def _chosen(self, conn: AsyncConnection, run_id: str) -> dict[str, _Attempt]:
         """The latest succeeded attempt of each step, with its outputs."""
@@ -559,17 +864,23 @@ class Publisher:
         return cells
 
     async def _files(self, conn: AsyncConnection, plan: PlanRevision, chosen: Mapping[str, _Attempt],
-                     deliverables: Sequence[_Deliverable], traced: Mapping[str, tuple[str, int]], block: str, cells: _Cells,
+                     deliverables: Sequence[_Deliverable], rendered: Mapping[str, _Rendered], cells: _Cells,
                      project: str, run_id: str, invalid: list[str]) -> list[_File]:
         """Step 2 of section 6.2: the traced reports, the neutralised CSVs and the notebooks are put in the CAS and registered;
-        every file to write. A CSV over `CSV_MAX_BYTES` adds its `csv_too_large` reason to `invalid`."""
+        every file to write. A CSV over `CSV_MAX_BYTES` adds its `csv_too_large` reason to `invalid`. A report the re-check
+        withheld is neither registered nor written; a T2 report's HTML and PDF follow the deliverables (step i)."""
         files: list[_File] = []
+        renders: list[tuple[_Deliverable, Any, _Rendered]] = []
         for d in deliverables:
             original = await registry.resolve(conn, d.alias)
             ext, media_type = published_as(d.kind, original.media_type)     # by kind; dataset.tabular reads it for CSV or Parquet
             alias, data, sha = d.alias, d.data, original.sha256
             if d.kind == "report.md":
-                data = _neutral(block + traced[d.alias][0]).encode("utf-8")
+                shown = rendered[d.alias]
+                if shown.md is None:                                       # secret_suspect: nothing of it leaves
+                    continue
+                data = shown.md.encode("utf-8")
+                renders.append((d, original, shown))
             elif media_type == "text/csv":
                 neutral = await asyncio.to_thread(csv_neutral, d.data, cap=CSV_MAX_BYTES)
                 if neutral is None:
@@ -586,6 +897,16 @@ class Publisher:
                 sha = row.sha256
             files.append(_File(alias, sha, f"{d.step_id}/{d.name}{ext}", data, media_type, f"{d.name}{ext}",
                                d.kind == "figure.png"))
+        for d, original, shown in renders:                                  # Revision 10 item 2 step i
+            for suffix, kind, media, payload in (("html", "report.html", "text/html", shown.html),
+                                                 ("pdf", "report.pdf", "application/pdf", shown.pdf)):
+                if payload is None:
+                    continue
+                row = await self._store.put(conn, data=payload, alias=f"{d.alias}_{suffix}", kind=kind, media_type=media,
+                                            revision=d.attempt.revision, attempt=d.attempt.attempt,
+                                            meta={"published_from": d.alias}, lineage=original.lineage, actor=ACTOR)
+                files.append(_File(f"{d.alias}_{suffix}", row.sha256, f"{d.step_id}/{d.name}.{suffix}", payload, media,
+                                   f"{d.name}.{suffix}", False))
         for step in plan.steps:
             attempt = chosen.get(step.id)
             records = cells.by_step.get((step.id, attempt.revision, attempt.attempt)) if attempt else None
@@ -603,9 +924,11 @@ class Publisher:
 
     async def _write(self, conn: AsyncConnection, run_id: str, project: str, title: str, tier: str, policy: str, request: Any,
                      plan: PlanRevision, plan_digest: str, reasons: Sequence[str], files: Sequence[_File],
-                     traced: Mapping[str, tuple[str, int]], settings: Mapping[str, float], invalid: Sequence[str]) -> int:
+                     rendered: Mapping[str, _Rendered], settings: Mapping[str, float], invalid: Sequence[str],
+                     extras: Sequence[str] = ()) -> int:
         """Steps 3-4 of section 6.2: the files and the manifest, the rows and events, the card and the documents. `invalid` holds
-        the `figure_invalid` reasons of the figures left out and the `csv_too_large` reasons of the CSVs published opaque."""
+        the `figure_invalid` reasons of the figures left out and the `csv_too_large` reasons of the CSVs published opaque;
+        `rendered` each report's forms and renderer codes; `extras` the T2 card's own codes."""
         published = self._paths.published(project)
         run_dir = published / "runs" / run_id
         provider = synced_folder(run_dir)
@@ -632,6 +955,9 @@ class Publisher:
         for reason in invalid:
             await append_event(conn, run_id, "service.degraded", actor=ACTOR, level="warn",
                                data={"service": SERVICE, "reason": reason})
+        for shown in rendered.values():                                     # Revision 10 item 2: one per code per report
+            for data in shown.events:
+                await append_event(conn, run_id, "service.degraded", actor=ACTOR, level="warn", data=data)
         manifest = {"run_id": run_id, "revision": plan.revision, "digest": plan_digest, "degradations": list(reasons),
                     "files": [{"alias": f.alias, "sha256": f.sha256, "path": rel}
                               for f, rel in sorted(written, key=lambda w: w[1])]}
@@ -647,13 +973,14 @@ class Publisher:
         if reply is not None:
             folder = "\\".join(("workspace", *base.parts)) + "\\"
             sent = policy == "cloud_ok"          # local_only (M4b-D28) and redacted (round 4, ruling 2): no text and no file
-            published_reports = {f"{alias}_published": t[0] for alias, t in traced.items()}
+            published_reports = {f"{alias}_published": r.card for alias, r in rendered.items() if r.md is not None}
             body = next((published_reports[f.alias] for f, _ in written if f.alias in published_reports), None)
             text = cut_text(body, int(settings["t1.result_text_chars"])) if sent and body is not None else None
-            card_reasons = tuple(sorted({*reasons, *invalid, *([CONFLICT] if conflicts else [])}))
+            codes = {code for r in rendered.values() for code in r.codes}
+            card_reasons = tuple(sorted({*reasons, *invalid, *([CONFLICT] if conflicts else []), *extras, *codes}))
             card = result_t1_card(reply.chat_id, RunView(run_id, title, tier, "completed"), text=text, folder=folder,
                                   degradations=card_reasons, reply_to_message_id=reply.message_id,
-                                  kept=len(written) if policy == "redacted" else 0)
+                                  kept=len(written) if policy == "redacted" else 0, revision=plan.revision)
             await enqueue_tg(conn, card, dedupe_key=f"{run_id}:result:t1", run_id=run_id)
             if sent:
                 for file, relative in written[: int(settings["t1.result_documents_max"])]:

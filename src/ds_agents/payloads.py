@@ -6,6 +6,9 @@ Contract:
 - The helpers are pure: `tg_len`/`tg_cut` count Telegram's UTF-16 code units (an emoji is 2), `cut_chars` counts code points,
   `fmt_duration` and `fmt_usd` round half up, `short_ref` is the form of a run id the bot shows and accepts back (§4.3).
 - Telegram texts are plain text (M2a-D2): nothing here escapes or marks anything up.
+- Fields added after a model's first release (`StartRun.files`, `Ingest.tier`; M5b §5, §12) are left out of a dump at their
+  default. A payload written before them then validates and hashes as before (M5b.md:140-141); api/routes/core.py's
+  idempotency replay compares those digests.
 """
 from __future__ import annotations
 
@@ -238,6 +241,8 @@ class StartRun(CommandPayload):            # command_start_run.v1.json
     tier: Tier | None = None               # forced by the owner (/ask = T0); None = intake decides
     project_id: ProjectIdStr | None = None
     attachments: tuple[str, ...] = ()      # art:// references (none from the M2a gateway)
+    # M5b §12 (Revision 5): ingested files by identity URI
+    files: tuple[RunFile, ...] = Field(default=(), exclude_if=lambda v: not v)
 
     @model_validator(mode="after")
     def _non_blank(self) -> StartRun:
@@ -283,6 +288,8 @@ class Ingest(CommandPayload):              # command_ingest.v1.json (regenerated
     tg_file_unique_id: str | None = None   # required for "telegram", None for "drop" and "upload"
     drop_mtime_ns: int | None = Field(default=None, ge=0)   # required for "drop", None for "telegram": the st_mtime_ns hashed at
     caption: str = Field(default="", max_length=1024)       # "drop": the request, 1..1024 characters after strip
+    # M5b §5: "T2" from a "/plan " caption
+    tier: Tier | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _of_its_source(self) -> Ingest:

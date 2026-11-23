@@ -32,6 +32,7 @@ from ds_agents.agents.intake import (
     t1_candidates,
     t1_catalogue_block,
 )
+from ds_agents.agents.prompts import prompt_digests
 from ds_agents.engine import gates
 from ds_agents.engine.actions import CompleteRun, FailRun
 from ds_agents.engine.plan_program import PlanProgram, PlanSnapshot
@@ -401,7 +402,7 @@ async def test_a_recompile_from_the_recorded_selection_gives_the_same_digest(cat
     assert selection.cookbooks[0].params == {"rows": 5, "paired": True}        # the answers are in the record
     again = compile_plan(CompileRequest(
         run_id=RUN, project="demo", revision=2, parent_revision=1, reason="t1", goal="compare the two groups",
-        data_policy="cloud_ok",
+        data_policy="cloud_ok", prompts=prompt_digests(Path(intake.__file__).parent / "charters"),   # M5b Revision 10 item 5
         selection=selection, inputs=plan.inputs, images={"ds-py": IMAGE}, engines=SNAPSHOT), catalogue, CONTEXT)
     assert isinstance(again, Compiled) and plan_digest(again.plan) == plan_digest(plan)
 
