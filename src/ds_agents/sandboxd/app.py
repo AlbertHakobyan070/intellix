@@ -966,7 +966,7 @@ class Sandboxd:
         started_at = self.clock()
         k.current, k.state = entry, "busy"
         queued_ms = int((started_at - entry.enqueued) * 1000)
-        switched = k.session != req.session
+        switched = k.session != req.session or req.session.endswith(":checks")
         if switched:                                                   # the agent shuts the old session down (M4a-D3)
             k.session, k.seq, k.session_out_dir = req.session, 0, None
         seq_before, prev = k.seq, k.prev_execute
