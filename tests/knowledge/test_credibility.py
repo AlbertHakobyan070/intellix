@@ -1,0 +1,131 @@
+"""M6-2 credibility (docs/contracts/M6.md section 3.3): one case per factor row. Hermetic; reads web_authority.csv
+from this checkout."""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from ds_agents.knowledge import credibility as cred
+from ds_agents.knowledge.credibility import assess, credibility
+
+ROOT = Path(__file__).resolve().parents[2]
+NOW = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv("DSA_PATHS_VIEW", "container")
+    monkeypatch.setenv("DS_AGENTS_HOME", str(ROOT))
+    cred._authority_table.cache_clear()
+    yield
+    cred._authority_table.cache_clear()
+
+
+def facts(source_kind, provenance, **more):
+    return {"source_kind": source_kind, "provenance": provenance, **more}
+
+
+def web(published, domain="numpy.org"):
+    return facts("web_page", "web", registrable_domain=domain, published=published, retrieved_at=NOW.isoformat())
+
+
+def test_authored_noetrix_is_owner_09():
+    a = assess(facts("noetrix_chunk", "authored"), "method")
+    assert (a.credibility.base, a.credibility.score, a.authority, a.flags) == (0.9, 0.9, "owner", ())
+
+
+def test_source_noetrix_is_book_paper_085():
+    a = assess(facts("noetrix_chunk", "source"), "method")
+    assert (a.credibility.score, a.authority) == (0.85, "book_paper")
+
+
+@pytest.mark.parametrize(("domain", "authority", "score"), [("numpy.org", "official", 0.85), ("arxiv.org", "book_paper", 0.85),
+                                                             ("realpython.com", "blog", 0.5),
+                                                             ("stackoverflow.com", "forum", 0.35),
+                                                             ("unknown-site.net", "forum", 0.35)])
+def test_web_page_takes_its_domains_class(domain, authority, score):
+    a = assess(web("2026-01-01", domain), "method")
+    assert (a.authority, a.credibility.score) == (authority, score)
+
+
+def test_web_page_without_a_domain_is_a_forum():
+    assert assess(facts("web_page", "web"), "method").authority == "forum"
+
+
+def test_owner_model_and_computed_bases():
+    assert credibility(facts("owner", "owner"), "method").score == 0.9
+    assert credibility(facts("model", "model"), "method").score == 0.3
+    assert credibility(facts("artifact", "computed"), "method").score == 1.0
+    assert credibility(facts("computation", "computed"), "empirical").score == 1.0
+    assert assess(facts("owner", "owner"), "method").authority is None
+
+
+def test_an_official_2024_page_asked_in_2026_under_tooling_is_stale_08():
+    a = assess(web("2024-05-01"), "tooling")
+    assert (a.credibility.freshness, a.credibility.score, a.flags) == (0.8, pytest.approx(0.68), ("stale",))
+
+
+def test_a_very_old_page_under_current_fact_is_06_stale():
+    a = assess(web("2019-05-01T10:00:00Z"), "current_fact")
+    assert (a.credibility.freshness, a.flags) == (0.6, ("stale",))
+
+
+def test_the_same_page_under_method_is_fresh_with_no_flag():
+    a = assess(web("2024-05-01"), "method")
+    assert (a.credibility.freshness, a.credibility.score, a.flags) == (1.0, 0.85, ())
+
+
+def test_a_recent_page_under_current_fact_is_fresh():
+    assert assess(web("2026-03-01"), "current_fact").credibility.freshness == 1.0
+
+
+def test_no_published_date_under_current_fact_is_undated_06():
+    a = assess(web(None), "current_fact")
+    assert (a.credibility.freshness, a.flags) == (0.6, ("undated",))
+
+
+def test_a_document_without_retrieved_at_under_a_time_sensitive_kind_raises():
+    with pytest.raises(ValueError, match="retrieved_at"):
+        assess(facts("web_page", "web", registrable_domain="numpy.org", published="2026-01-01"), "tooling")
+
+
+def test_freshness_does_not_apply_to_non_documents():
+    assert assess(facts("owner", "owner"), "current_fact").credibility.freshness == 1.0
+
+
+def argus(**more):
+    return facts("argus_finding", "web", registrable_domain="numpy.org", published="2026-01-01", retrieved_at=NOW.isoformat(),
+                 **more)
+
+
+def test_argus_score_scales_base_and_stays_in_base():
+    c = credibility(argus(argus_score=0.5), "method")
+    assert (c.base, c.verdict, c.score) == (pytest.approx(0.4), 1.0, pytest.approx(0.4))
+
+
+def test_an_unjudged_argus_item_is_capped_at_exactly_05_and_flagged():
+    a = assess(argus(argus_score=0.9, argus_judged=False), "method")
+    assert (a.credibility.score, a.credibility.cap, a.flags) == (0.5, 0.5, ("unjudged",))
+
+
+def test_a_null_argus_score_is_base_08_verdict_05():
+    c = credibility(argus(), "method")
+    assert (c.base, c.verdict, c.score) == (0.8, 0.5, pytest.approx(0.4))
+
+
+def test_two_domains_corroborate_11_and_the_score_is_clipped_at_1():
+    c = credibility(argus(argus_score=1.0, argus_domains=2), "method")
+    assert (c.corroboration, c.score) == (1.1, pytest.approx(0.88))
+    assert credibility(facts("owner", "owner"), "method").corroboration == 1.0
+
+
+def test_extra_or_missing_facts_raise_validation_error():
+    with pytest.raises(ValidationError):
+        assess({**facts("owner", "owner"), "surprise": 1}, "method")
+    with pytest.raises(ValidationError):
+        assess({"provenance": "owner"}, "method")
+    with pytest.raises(ValidationError):
+        assess(argus(argus_score=1.5), "method")

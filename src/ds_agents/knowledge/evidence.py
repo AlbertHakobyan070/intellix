@@ -6,22 +6,29 @@ report and the console say the same words). The string ``generated`` is not cons
 provenance is ``generated`` is dropped before the model is built and counted in ``dropped_generated`` (the type-level form of
 "Noetrix generated text is never evidence"). ``citable`` is ``quote_verified``: nothing else is ever cited.
 
-Stubs (M6-2 implements them): ``QuoteIndex`` and ``quote_verified`` (§3.9), ``resolve`` (§3.4), ``run_bundles``,
-``conflicts_hidden``, ``banners_unstated`` (§3.4) and ``register`` (``evidence.write`` and ``evidence.lookup``, §3.7).
+M6-2 adds the pure cores: ``QuoteIndex`` and ``quote_verified`` (§3.9), ``published_date``, ``conflict_between``, ``resolve`` and
+``flag_conflicts`` (§3.4), ``confidence`` (§3.5), ``open_conflicts``, ``conflicts_hidden`` and ``banners_unstated`` (the grounding
+pass's checks) and the evidence_index writer (``index_rows``, ``write_index``, §3.8). Still stubs: ``run_bundles``
+and ``register``
+(``evidence.write`` and ``evidence.lookup``, §3.7). This module never imports credibility.py (which imports ``published_date``).
 """
 from __future__ import annotations
 
+import datetime
 import re
-from collections.abc import Collection, Sequence
+import unicodedata
+from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Literal
 
+from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, Field, model_validator
 
 from ds_agents.knowledge import NotBuilt
 from ds_agents.knowledge.router import QuestionKind, Route, RouteDecision
 from ds_agents.plan.canonical import digest
 from ds_agents.plan.ir import (
+    Claim,
     Conflict,
     Credibility,
     Frozen,
@@ -34,6 +41,7 @@ from ds_agents.plan.ir import (
 )
 
 if TYPE_CHECKING:
+    import psycopg
     from psycopg_pool import AsyncConnectionPool
 
     from ds_agents.engine.program import RunSnapshot
@@ -220,34 +228,243 @@ def bundle_sha256(bundle: EvidenceBundle) -> str:
     return digest(bundle.model_dump(mode="json"))
 
 
-# --- stubs: M6-2 --------------------------------------------------------------------------------------------------------------
+# --- quote verification (§3.9) -----------------------------------------------------------------------------------------------
+
+
+def published_date(value: Json) -> datetime.date | None:
+    """The date in an ISO-8601 string's first ten characters ("2024-05-01", "2024-05-01T10:00:00Z"); None for anything else."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+_QUOTE_FOLD = {**{ord(c): "'" for c in "‘’‚‛ʼ`´′"}, **{ord(c): '"' for c in "“”„‟"},
+               **{ord(c): "-" for c in "‐‑‒–—−"}}
+_TOKEN = re.compile(                         # a comparator is a token; a number is ONE token with its sign: "-0.5%", "$50m"
+    r"[<>≤≥=≠]|(?:(?<![\w.])[-+])?[$€£]?\d+(?:[.,]\d+)*%?[^\W\d_]*|[^\W\d_]+(?:'[^\W\d_]+)*")
+_NEGATORS = frozenset({"not", "no", "never", "nor", "without", "cannot", "non"})
+_SCALES = frozenset({"thousand", "million", "billion", "trillion", "percent", "bn", "mn"})
+_ELLIPSIS = re.compile(r"\.\.\.|…")
+
+
+def _words(text: str) -> list[str]:
+    """Folded before NFKC too: NFKC splits U+00B4 into a space and a combining accent, which would cut "doesn´t" in two."""
+    return _TOKEN.findall(unicodedata.normalize("NFKC", text.translate(_QUOTE_FOLD)).casefold().translate(_QUOTE_FOLD))
+
+
+def _negator(token: str) -> bool:
+    return token in _NEGATORS or token.endswith("n't")
 
 
 class QuoteIndex:
-    """ARGUS's quote index (§3.9), ported by M6-2."""
+    """The folded token stream of a text (§3.9). A port of ARGUS graph/research.py:436-497, written from section 3.9.
+
+    Stricter than ARGUS 44f7076, keeping each of its intents (the deviation to diff against it): a comparator (< > ≤ ≥ = ≠) is a
+    token; a number keeps a leading sign unless a word character or a period precedes it ("-0.3" is not "0.3"; "2020-2021"
+    stays two numbers); "non" is a negator ("non-significant"); and a segment ending in a number does not match before a spelled
+    magnitude ("$50" is not "$50 million")."""
 
     def __init__(self, text: str) -> None:
-        raise NotBuilt("evidence.QuoteIndex", "M6-2")
+        self.tokens = _words(text)
+        self.starts: dict[str, list[int]] = {}
+        for i, token in enumerate(self.tokens):
+            self.starts.setdefault(token, []).append(i)
+
+    def find(self, segment: list[str], after: int) -> int | None:
+        """The end of the earliest occurrence of ``segment`` starting at or after ``after`` whose first token does not directly
+        follow a negator and, when it ends in a number, is not followed by a spelled magnitude; None when there is none."""
+        n = len(segment)
+        cut_number = segment[-1][-1:].isdigit()
+        for p in self.starts.get(segment[0], ()):
+            nxt = self.tokens[p + n] if p + n < len(self.tokens) else ""
+            if (p >= after and self.tokens[p:p + n] == segment and not (p > 0 and _negator(self.tokens[p - 1]))
+                    and not (cut_number and nxt in _SCALES)):
+                return p + n
+        return None
 
 
 def quote_verified(quote: str | None, idx: QuoteIndex) -> bool | None:
-    raise NotBuilt("evidence.quote_verified", "M6-2")
+    """True when every segment of the quote (split at an ellipsis) occurs contiguously in ``idx``, in order and without overlap,
+    its first token not right after a negator; None for no quote; False for a quote with no tokens."""
+    if quote is None:
+        return None
+    segments = [s for s in (_words(part) for part in _ELLIPSIS.split(unicodedata.normalize("NFKC", quote))) if s]
+    if not segments:
+        return False
+    cursor = 0
+    for segment in segments:
+        end = idx.find(segment, cursor)
+        if end is None:
+            return False
+        cursor = end
+    return True
+
+
+# --- conflicts (§3.4) ---------------------------------------------------------------------------------------------------------
+
+_NOTE_MAX = 200
+
+
+def conflict_between(conflict_id: str, a: EvidenceItem, b: EvidenceItem, kind: QuestionKind, note: str = "") -> Conflict:
+    """An open conflict of a pair; its rule from the items and the question kind (§3.4's Detection)."""
+    if a.source_kind in _NO_QUOTE or b.source_kind in _NO_QUOTE:
+        rule = "data"
+    elif kind in ("current_fact", "tooling"):
+        rule = "time_sensitive"
+    else:
+        rule = "notation" if kind == "definition" else "method"
+    return Conflict(id=conflict_id, items=(a.id, b.id), rule=rule, status="open", note=note[:_NOTE_MAX])
 
 
 def resolve(conflict: Conflict, items: Sequence[EvidenceItem]) -> Conflict:
-    raise NotBuilt("evidence.resolve", "M6-2")
+    """§3.4's table. ``data`` is always open (M6-D48); ``time_sensitive`` and ``notation`` resolve by rule; ``method`` stays open
+    with ``default`` the best-scored item (ties: the lowest id). Every result is built through M1's validator."""
+    if conflict.status != "open":
+        return conflict
+    by_id = {i.id: i for i in items}
+    missing = [i for i in conflict.items if i not in by_id]
+    if missing:
+        raise ValueError(f"conflict {conflict.id}: no item {', '.join(missing)} was passed")
+    members = [by_id[i] for i in conflict.items]
+    won: EvidenceItem | None = None
+    if conflict.rule == "time_sensitive":
+        dated = [(d, m) for m in members if m.authority in ("official", "book_paper")
+                 and (d := published_date(m.locator.get("published"))) is not None]
+        if dated:
+            latest = max(d for d, _ in dated)
+            top = [m for d, m in dated if d == latest]
+            won = top[0] if len(top) == 1 else None
+    elif conflict.rule == "notation":
+        authored = [m for m in members if m.provenance == "authored"]
+        won = authored[0] if len(authored) == 1 else None
+    elif conflict.rule == "method":
+        best = min(members, key=lambda m: (-m.credibility.score, m.id))
+        return Conflict.model_validate({**conflict.model_dump(), "default": best.id})
+    if won is None:
+        return conflict
+    return Conflict.model_validate({**conflict.model_dump(), "status": "resolved", "winner": won.id,
+                                    "resolution": f"rule:{conflict.rule}"})
+
+
+def flag_conflicts(items: Sequence[EvidenceItem], conflicts: Sequence[Conflict]) -> tuple[EvidenceItem, ...]:
+    """Every item named by a conflict gains the flag ``conflict`` (sorted, unique)."""
+    named = {i for c in conflicts for i in c.items}
+    return tuple(EvidenceItem.model_validate({**i.model_dump(), "flags": tuple(sorted({*i.flags, "conflict"}))})
+                 if i.id in named else i for i in items)
+
+
+def confidence(coverage: str, items: Sequence[EvidenceItem], conflicts: Sequence[Conflict]) -> Literal["high", "medium", "low"]:
+    """§3.5: derived, never stated by a model."""
+    scores = [i.credibility.score for i in items if citable(i)]
+    if coverage == "gap" or any(c.status == "open" for c in conflicts) or not scores or max(scores) <= 0.5:
+        return "low"
+    if coverage == "covered" and not any(i.flags for i in items) and max(scores) >= 0.85:
+        return "high"
+    return "medium"
+
+
+def open_conflicts(bundles: Mapping[str, EvidenceBundle],
+                   owner_resolved: Collection[tuple[str, str]]) -> tuple[tuple[str, Conflict], ...]:
+    """Every open conflict of every bundle (keyed by sha256), less the owner-resolved pairs; sorted by (sha256, conflict id)."""
+    return tuple(sorted(((sha, c) for sha, b in bundles.items() for c in b.conflicts
+                         if c.status == "open" and (sha, c.id) not in owner_resolved), key=lambda p: (p[0], p[1].id)))
+
+
+# --- the report checks (§3.4, §9.2) -------------------------------------------------------------------------------------------
+
+_DISAGREE = re.compile(r"^## Where sources disagree\s*$")
+_LIMITS = re.compile(r"^## Assumptions and limitations\s*$")
+_ANY_H1_H2 = re.compile(r"^#{1,2} ")
+_ANCHOR_MARK = re.compile(r"\[\^[a-z][a-z0-9_]*\]")
+_EVIDENCE_REF = re.compile(r"^evidence:([0-9a-f]{64}):(.+)$")
+
+
+def _section(markdown: str, heading: re.Pattern[str]) -> str:
+    """The lines from the heading to the next H1 or H2. ponytail: line-based, so a '## ' inside a code fence ends the section;
+    use a markdown parser if a report ever needs one."""
+    out: list[str] | None = None
+    for line in markdown.splitlines():
+        if out is None:
+            if heading.match(line):
+                out = []
+        elif _ANY_H1_H2.match(line):
+            break
+        else:
+            out.append(line)
+    return "" if out is None else "\n".join(out)
+
+
+def conflicts_hidden(report_md: str, claims: Sequence[Claim], open_conflicts: Sequence[tuple[str, Conflict]]) -> tuple[str, ...]:
+    """The ids of the open conflicts no sentence under "## Where sources disagree" shows: a conflict is shown when one sentence
+    carries anchors whose claims together cite every item of it (in its bundle)."""
+    from ds_agents.checks.claims import anchor_sentences
+
+    by_claim = {c.id: c for c in claims}
+    section = _section(report_md, _DISAGREE)
+    bare = _ANCHOR_MARK.sub("", section)
+    rows = [" | ".join(c.strip() for c in ln.strip().strip("|").split("|"))
+            for ln in bare.splitlines() if ln.lstrip().startswith("|")]
+    sentences: dict[str, set[str]] = {}
+    for anchor, texts in anchor_sentences(section, figures=()).items():
+        for text in texts:          # ponytail: anchor_sentences gives no sentence or row index; the same words in two sentences
+            # (or two table rows: a row's text is "header | ...\nrow | ...") cannot be told apart, so neither clears a conflict.
+            # Upgrade: group on anchor_sentences' (aid, is_row, index) key once checks/claims.py exposes it.
+            if bare.count(text) > 1 or rows.count(text.rsplit("\n", 1)[-1]) > 1:
+                continue
+            sentences.setdefault(text, set()).add(anchor)
+    cited: list[set[tuple[str, str]]] = []
+    for anchors in sentences.values():
+        refs = (_EVIDENCE_REF.match(s) for a in anchors if a in by_claim for s in by_claim[a].sources)
+        cited.append({(m.group(1), m.group(2)) for m in refs if m})
+    return tuple(c.id for sha, c in open_conflicts if not any(all((sha, i) in pairs for i in c.items) for pairs in cited))
+
+
+def _fold(text: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", text.translate(_QUOTE_FOLD)).casefold().translate(_QUOTE_FOLD).split())
+
+
+def banners_unstated(report_md: str, bundles: Sequence[EvidenceBundle]) -> tuple[WarningCode, ...]:
+    """The warning codes of the run's bundles whose banner (§9.2) is not a substring of the "## Assumptions and limitations"
+    section, compared case-folded with whitespace collapsed; a code without a banner is never returned. Sorted."""
+    section = _fold(_section(report_md, _LIMITS))
+    codes = {code for b in bundles for code in b.warnings if BANNERS[code] is not None}
+    return tuple(sorted(code for code in codes if _fold(BANNERS[code] or "") not in section))
+
+
+# --- the evidence_index writer (§3.8) -----------------------------------------------------------------------------------------
+
+INDEX_INSERT = ("INSERT INTO core.evidence_index (bundle_sha256, item_id, project_id, run_id, step_id, source_kind, provenance, "
+                "credibility, quote_verified, conflict_group, conflict_status, locator) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (bundle_sha256, item_id) DO NOTHING")
+
+
+def index_rows(bundle: EvidenceBundle, sha256: str, *, project_id: str) -> list[tuple]:
+    """One row per item, in ``INDEX_INSERT``'s column order. ponytail: one conflict group per row (the first open one naming the
+    item, else the first one naming it); an item in two conflicts shows one of them."""
+    rows = []
+    for item in bundle.items:
+        named = [c for c in bundle.conflicts if item.id in c.items]
+        pick = next((c for c in named if c.status == "open"), named[0] if named else None)
+        rows.append((sha256, item.id, project_id, bundle.run_id, bundle.step_id, item.source_kind, item.provenance,
+                     item.credibility.score, item.quote_verified, pick and pick.id, pick and pick.status, Jsonb(item.locator)))
+    return rows
+
+
+async def write_index(conn: psycopg.AsyncConnection, bundle: EvidenceBundle, sha256: str, *, project_id: str) -> None:
+    """Inserts the bundle's index rows (content-addressed: a repeat does nothing). No commit: the caller's fenced transaction
+    (StepResult.finish, engine/program.py) owns it."""
+    async with conn.cursor() as cur:
+        await cur.executemany(INDEX_INSERT, index_rows(bundle, sha256, project_id=project_id))
+
+
+# --- stubs: M6-2, later -------------------------------------------------------------------------------------------------------
 
 
 def run_bundles(run: RunSnapshot, revisions: Collection[int]) -> tuple[Sha256Str, ...]:
     raise NotBuilt("evidence.run_bundles", "M6-2")
-
-
-def conflicts_hidden(report_md: str, claims: Sequence[object], open_conflicts: Sequence[tuple[str, Conflict]]) -> tuple[str, ...]:
-    raise NotBuilt("evidence.conflicts_hidden", "M6-2")
-
-
-def banners_unstated(report_md: str, bundles: Sequence[EvidenceBundle]) -> tuple[WarningCode, ...]:
-    raise NotBuilt("evidence.banners_unstated", "M6-2")
 
 
 def register(*, gate: NoetrixGate | None = None, pool: AsyncConnectionPool | None = None) -> None:

@@ -362,7 +362,6 @@ def test_chunk_verified_short_circuits_in_order_and_needs_a_real_quote(monkeypat
     assert noetrix.chunk_verified({"lookup_available": True}, "cat", {**good, "provenance": "source"}) is True
 
 
-@pytest.mark.xfail(raises=knowledge.NotBuilt, strict=True, reason="M6-2 ports quote_verified (section 3.9)")
 def test_the_real_chunk_verified_refuses_a_quote_that_drops_a_negation():
     chunk = {"text": "In this release the scheduler does not retry failed jobs after a timeout.", "provenance": "authored"}
     assert noetrix.chunk_verified({"lookup_available": True}, "retry failed jobs after a timeout.", chunk) is False

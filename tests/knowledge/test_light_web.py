@@ -21,7 +21,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from ds_agents import knowledge
 from ds_agents.engine import runtime
 from ds_agents.engine.program import StepResult
 from ds_agents.events.models import EVENT_MODELS
@@ -543,7 +542,6 @@ def test_when_every_source_is_skipped_all_sources_skipped_carries_the_urls(monke
     assert e.value.urls == ["https://a.example/", "https://b.example/"]
 
 
-@pytest.mark.xfail(raises=knowledge.NotBuilt, strict=True, reason="M6-2 ports quote_verified (section 3.9)")
 def test_the_real_verifier_drops_a_quote_that_cuts_a_negation():
     page = "In this release the scheduler does not retry failed jobs after a timeout."
     reply = {"claims": [{"text": "retries", "quote": "retry failed jobs after a timeout."}]}
