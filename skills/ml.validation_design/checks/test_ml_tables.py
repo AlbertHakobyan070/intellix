@@ -38,3 +38,10 @@ def test_tuning_is_nested_unless_the_table_is_large():
             assert row.outs["tuning"] == "inner_validation_split"
         else:
             assert row.outs["tuning"].startswith("nested"), row.rule_id
+
+
+def test_time_rows_hold_out_one_calendar_block() -> None:
+    """M5b section 7, Revision 5: panel_time cuts one common calendar block, so leak.temporal_split's global rule holds."""
+    table = DecisionTable.load(TABLE)
+    holdouts = {row.rule_id: row.outs["holdout"] for row in table.rows}
+    assert holdouts["panel_time"] == holdouts["time"] == "last_time_block"

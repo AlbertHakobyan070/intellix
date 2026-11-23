@@ -135,3 +135,83 @@ def test_existing_outputs_do_not_change_with_the_last_draw(kw: dict, sha: str) -
 def test_leak_column_rejects_other_values() -> None:
     with pytest.raises(ValueError, match="leak_column"):
         ts.generate(seed=1, leak_column="maybe")
+
+
+# --- the M5-7 ML-a knobs: time_index, entities, duplicate_share (defaults unchanged) -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kw", "sha"),
+    [   # traps 4 and 18 (positive and twin) and two plain calls, hashed before the knobs were added
+        ({"seed": 4, "leak_column": True}, "d2df6e9d658cb234e97d3ed0e368c9a3a3cb89d1fca0c2d23d359a60ac525ab0"),
+        ({"seed": 4, "leak_column": "independent"}, "1d91f0dcd7599ed33ffbe906d17c4ccf2b44b8f2c20f49a3e9d304eac3fecf98"),
+        ({"seed": 18, "pii_columns": True}, "8aaee2c581ae48a24165bdd6c105d0be6878cfc8c4d432ed6925cab6bf9e69b1"),
+        ({"seed": 18, "pii_columns": False}, "fb0b09b3b0d420779c772bf21ed6a617a3628f911ea0e56c15667c7361bc742b"),
+        ({"seed": 0}, "027591179d3cbfa52efa3a48cc243d47fa83990f1c4e61c2a2410a4bb2271640"),
+        ({"seed": 5}, "e5050e15cefa96c78d9da6f7bd71c711abff7dc03ab0f120fb0385ff1e2f9089"),
+    ],
+)
+def test_defaults_are_byte_identical_to_before_the_knobs(kw: dict, sha: str) -> None:
+    import hashlib
+
+    d = ts.generate(n=2000, p=5, class_share=0.3, **kw)[0]["dataset"]
+    assert hashlib.sha256(d.to_csv(index=False, lineterminator=chr(10)).encode()).hexdigest() == sha
+
+
+def test_time_index_adds_a_daily_file_ordered_iso_date_and_nothing_else() -> None:
+    import re
+
+    data, truth, notes = ts.generate(seed=5, n=500, time_index=True)
+    f = data["dataset"]
+    assert truth["time_column"] == "event_date" and notes["params"]["time_index"] is True
+    assert list(f.columns).index("event_date") == 1
+    assert f["event_date"].map(lambda s: bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", s))).all()
+    days = pd.to_datetime(f["event_date"])
+    assert (days.diff().dropna() == pd.Timedelta(days=1)).all() and days.iloc[0] == pd.Timestamp(ts.START_DATE)
+    assert f["customer_id"].is_unique                                       # no *_id repeats: not a panel
+    pd.testing.assert_frame_equal(f.drop(columns="event_date"), ts.generate(seed=5, n=500)[0]["dataset"])
+    assert ts.generate(seed=5, n=500)[1]["time_column"] is None
+
+
+def test_entities_repeat_an_id_with_a_real_entity_effect() -> None:
+    data, truth, _ = ts.generate(seed=7, n=20_000, entities=500)
+    f = data["dataset"]
+    assert truth["entity_column"] == "customer_id" and f["customer_id"].nunique() == 500 <= 0.9 * len(f)
+    assert f["customer_id"].value_counts().min() >= 2
+    base = ts.generate(seed=7, n=20_000)[0]["dataset"]
+    pd.testing.assert_frame_equal(f[[f"x{j}" for j in range(1, 6)] + ["plan"]], base[[f"x{j}" for j in range(1, 6)] + ["plan"]])
+    effects = pd.Series(truth["entity_effects"], index=[f"c{i:06d}" for i in range(500)])
+    rate = f.groupby("customer_id")["churned"].mean()
+    assert stats.spearmanr(effects[rate.index], rate).statistic > 0.3       # the entity effect moves the outcome
+
+
+def test_entities_keep_the_marginal_class_share_over_200_seeds() -> None:
+    shares = np.array([ts.generate(seed=s, n=1000, entities=100, class_share=0.3)[0]["dataset"]["churned"].mean()
+                       for s in range(200)])
+    se = shares.std(ddof=1) / math.sqrt(len(shares))                       # clustered rows: the spread over seeds, not binomial
+    assert abs(shares.mean() - 0.3) < 4 * se
+
+
+def test_duplicate_share_appends_exact_copies_under_new_positions() -> None:
+    data, truth, _ = ts.generate(seed=6, n=2000, duplicate_share=0.05)
+    f = data["dataset"]
+    base = ts.generate(seed=6, n=2000)[0]["dataset"]
+    assert len(f) == 2100 and truth["duplicates"]["n"] == 100
+    pd.testing.assert_frame_equal(f.iloc[:2000], base)
+    pairs = truth["duplicates"]["copy_of"]
+    assert [c for c, _ in pairs] == list(range(2000, 2100)) and len({s for _, s in pairs}) == 100
+    for copy, source in pairs:
+        assert f.iloc[copy].equals(f.iloc[source])
+    assert ts.generate(seed=6, n=2000)[1]["duplicates"] == {"n": 0, "copy_of": []}
+
+
+@pytest.mark.parametrize(
+    ("kw", "name"),
+    [({"duplicate_share": 0.05, "p": 2}, "duplicate_share"), ({"duplicate_share": 1.0}, "duplicate_share"),
+     ({"duplicate_share": -0.1}, "duplicate_share"), ({"duplicate_share": 0.05, "time_index": True}, "duplicate_share"),
+     ({"entities": 1}, "entities"), ({"entities": 1801}, "entities"), ({"entities": 2.5}, "entities"),
+     ({"time_index": "yes"}, "time_index")],
+)
+def test_bad_knobs_name_themselves(kw: dict, name: str) -> None:
+    with pytest.raises(ValueError, match=name):
+        ts.generate(seed=0, n=2000, **kw)

@@ -1,0 +1,19 @@
+{
+ "checks": [],
+ "embargo": null,
+ "fold_assignment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+ "group_column": null,
+ "holdout": "random_20pct",
+ "holdout_fingerprint": "sha256:39a445690256a97e303a1ad49550382f41d19353d85c134c15d7916ce0a44211",
+ "method_choice": {
+  "rule_id": "time"
+ },
+ "n_splits": 5,
+ "repeats": 1,
+ "schema_version": 1,
+ "scheme": "kfold",
+ "seed": 5,
+ "stratify_column": null,
+ "time_column": null,
+ "tuning": "nested"
+}

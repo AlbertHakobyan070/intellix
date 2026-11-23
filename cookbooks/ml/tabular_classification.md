@@ -1,6 +1,6 @@
 ---
 id: ml.tabular_classification
-version: 1.3.1
+version: 1.3.2
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
 status: stable
@@ -69,14 +69,14 @@ steps:
     skills: [ml.validation_design]
     depends_on: [cv_select]
     inputs: [{name: dataset}, {name: profile, from: profile.profile}, {name: cv_choice, from: cv_select.cv_choice}]
-    outputs: [{name: split_spec, kind: spec.json, schema: split_spec.v1}, {name: holdout_keys, kind: table.parquet}]
+    outputs: [{name: split_spec, kind: spec.json, schema: split_spec.v1}, {name: holdout_keys, kind: table.parquet}, {name: purged_keys, kind: table.parquet}]
     tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: schema.json, args: {output: split_spec, schema: split_spec.v1}, on_fail: retry}
-      - {check: leak.temporal_split, args: {time_column: $params.time_column, embargo: $params.forecast_horizon}, on_fail: abort}
-      - {check: leak.split_disjoint, args: {key: $params.group_column}, on_fail: abort}
-      - {check: leak.feature_after_label, args: {label_time_column: $params.label_time_column}, on_fail: gate}
+      - {check: leak.temporal_split, args: {time_column: $params.time_column, embargo: $params.forecast_horizon}, on_fail: gate}
+      - {check: leak.split_disjoint, args: {key: $params.group_column}, on_fail: gate}
+      - {check: schema.scheme_matches_choice, args: {output: split_spec, choice: cv_choice}, on_fail: gate}
       - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: false}
     budget: {usd: 0.25, tokens: 100000, wall_s: 600, tool_calls: 15}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
@@ -103,7 +103,7 @@ steps:
     tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
-      - {check: leak.preprocessing_in_pipeline, on_fail: retry}
+      - {check: leak.preprocessing_in_pipeline, on_fail: gate}
       - {check: leak.feature_after_label, args: {label_time_column: $params.label_time_column}, on_fail: gate}
     budget: {usd: 0.30, tokens: 120000, wall_s: 900, tool_calls: 20}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
@@ -221,6 +221,7 @@ goldens: [goldens/tabular_known_signal.yaml, goldens/tabular_leaky_feature_trap.
 changelog:
   - {version: 1.3.0, date: 2026-11-01, note: "table-driven CV and model-family choice, holdout fingerprint in the pre-registration, leakage checks as hard gates, critic rubric"}
   - {version: 1.3.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
+  - {version: 1.3.2, date: 2026-11-23, note: "validation floor (M5b section 7): split's leak.temporal_split and leak.split_disjoint gate and read the staged rows and holdout_keys, schema.scheme_matches_choice gates scheme drift, leak.feature_after_label stays on features only, leak.preprocessing_in_pipeline gates; split always writes purged_keys (zero rows when nothing is purged), and under the small row holdout_keys takes the fold form (key, fold), checked fold by fold"}
 ---
 
 # Tabular classification
@@ -258,10 +259,20 @@ prediction time) or a leak (post-outcome bookkeeping such as `churn_reason`).
 chaining with an embargo when there is a time index, grouped folds when entities
 repeat, stratified folds when a class is rare, repeated folds when the table is
 small, a single stratified holdout when it is huge. The analyst cuts the holdout
-first, fingerprints its keys into the pre-registration, assigns the folds, and
-runs `leak.temporal_split`, `leak.split_disjoint` and `leak.feature_after_label`.
-A failing leakage check aborts the step rather than warning: there is no useful
-model on a leaky split.
+first, fingerprints its keys into the pre-registration, writes them as
+`holdout_keys`, and assigns the folds. Under the `small` row there is no separate
+holdout: `holdout_keys` takes the fold form instead, the key column (or `_row`)
+and an integer `fold` column that puts every row in exactly one outer fold, and
+the checks run once per fold. Under repeated folds, write the first repeat's
+assignment (fold 0..K-1); the other repeats reuse the same splitter with other
+seeds. The analyst always writes `purged_keys` as well:
+the rows dropped before the holdout because their label window reaches into it,
+in the one-column format under the same column as `holdout_keys`, and a table
+with zero rows under that column when nothing is purged. The platform then runs
+`leak.temporal_split` and `leak.split_disjoint` over the staged rows and those
+keys, and `schema.scheme_matches_choice` against the table's choice. A failing
+check gates the run rather than warning: there is no useful model on a leaky
+split.
 
 ### `family_select`
 
