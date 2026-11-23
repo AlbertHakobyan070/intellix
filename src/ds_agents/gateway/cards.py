@@ -27,7 +27,7 @@ from typing import Any, Literal, NamedTuple
 
 from ds_agents.engine.lifecycle import CANCELLABLE, TERMINAL
 from ds_agents.gateway.callbacks import format_callback
-from ds_agents.gateway.gate_cards import run_header
+from ds_agents.gateway.gate_cards import UNREVIEWED_PLAN, run_header
 from ds_agents.payloads import (
     RUN_GLYPH,
     RUN_LABEL,
@@ -294,7 +294,7 @@ def t1_accepted_card(chat_id: int, run: RunView, *, cookbook: str, budget_usd: f
 
 
 T2_BANNERS: dict[str, str] = {
-    "unreviewed_plan": "Plan not reviewed: the plan critic could not run, so the plan waited for your approval",
+    "unreviewed_plan": UNREVIEWED_PLAN,
     "not_reviewed": "Results not reviewed: the results critic could not run",
     "same_family": "The critic is from the analyst's model family, so its review is weaker",
     "check_overridden": "A failed check was overridden by your decision",
@@ -323,14 +323,16 @@ def _banner(code: str) -> str:
 
 
 def result_t1_card(chat_id: int, run: RunView, *, text: str | None, folder: str | None, degradations: Sequence[str],
-                   reply_to_message_id: int | None = None, kept: int = 0) -> TgSend:
+                   reply_to_message_id: int | None = None, kept: int = 0, revision: int | None = None) -> TgSend:
     """The result of a T1 run (M4b §8): header and status, the report's text (already through `cut_text`; None under
     `local_only` and `redacted`), the `Files:` line, then one banner line per degradation. The banners come after the text and
     are never cut: only the text gives way when the card would pass Telegram's limit. `kept` (the lead's security fix of
     2026-11-17) counts the published files kept on the PC under `redacted` (every file in the manifest: round 4's ruling 2 sends
-    none there); when it is above 0 the `Files:` line says so."""
+    none there); when it is above 0 the `Files:` line says so. `revision` (M5b Revision 11 B2) is the revision of the run's
+    current plan: at T2 the header reads `rev <revision>`, or has no revision part when it is None; at T1 the header is
+    `rev T1_REVISION` whatever is passed."""
     t2 = run.tier == "T2"
-    rev = None if t2 else T1_REVISION
+    rev = revision if t2 else T1_REVISION
     head = f"{RUN_GLYPH[run.status]} {cut_chars(run.title, 80)} · {run.tier} · {RUN_LABEL[run.status]}"
     top = "\n".join([run_header(run.id, rev), head, *(["T2 workflow"] if t2 else [])])
     files = f"Files: {folder}" if folder else "Files: not published yet"
