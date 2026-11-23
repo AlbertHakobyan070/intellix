@@ -2359,7 +2359,8 @@ class _Attempt:
         gated: list[CheckOutcome] = []
         retry: list[CheckOutcome] = []
         for spec in self.step.checks:
-            if self.deps.checks is None or not self.deps.checks.known(spec.id):
+            if (self.deps.checks is None or not self.deps.checks.known(spec.id)
+                    or (self.plan.tier == "T1" and spec.id == "report.numbers_traced")):     # M5b Revision 10 item 7 (B-78)
                 self.unavailable(spec.id)
                 continue
             report = await self.deps.checks.run(spec, ctx=self.ctx, outputs=outputs, claims=self.step_claims, calls=self.calls,

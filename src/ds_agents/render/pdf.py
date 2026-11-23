@@ -26,8 +26,9 @@ Contract:
   it may go to a log. The caller (M5-11) maps it to `pdf_unavailable`.
 - `glyphs_missing(html) -> dict[str, int]`: the characters the PDF cannot draw, counted by occurrence per row of 256 code
   points (`"U+0500"`; the standard library has no block table), sorted; empty when every character has a glyph. A caller that
-  gets a non-empty answer names the degradation `pdf_glyph_missing` (one `service.degraded` per render with these counts, and
-  a banner); `to_pdf` itself still renders, the character as a box.
+  gets a non-empty answer names the degradation `pdf_glyph_missing` (one `service.degraded` per render; the counts are
+  recomputed from the registered HTML, M5b Revision 12 A2; and a banner); `to_pdf` itself still renders, the character as a
+  box.
 - Fonts (the lead's ruling 7, under ruling 14's rule): the faces under `fonts/` are registered with reportlab from the package
   files at import and named through `default_css`; the gate and the policy are not widened for them. Per document, by its
   own text: the text font is IBM Plex Sans when every face of it has every character drawn outside code, else DejaVu Sans;

@@ -11,6 +11,15 @@ the counts. Runs on the selector loop on win32 (M1 section 3.2).
 ``DSA_SANDBOXD_URL`` / ``DSA_SANDBOXD_TOKEN`` and compares them with the journal (``engine.replay.replay_cells``). It reads the
 run and writes nothing to it, issues no provider call and prints digests, sizes and offsets, never a cell's code or output. Exit 1
 when a cell is a mismatch, ``replay_interrupted`` or ``unreplayable`` or none was compared; 2 when sandboxd is not configured.
+
+The default program carries the T2 wiring production records with (docs/contracts/M5b.md §4, Revision 10 items 6 and 9) for a
+run whose tier is T2 (the classified finish writes it) and whose journal holds an intake attempt: ``orchestrator.t2_support``
+with ``method_select`` bound to 14400 s (a replay never compares a timeout) and ``gate_policy`` the recorded one, read on the
+audit's connection after the journal: the
+``policy`` of the revision named by the run's first ``plan.revision_proposed`` with ``parent_revision`` 1 (its digest must equal
+the event's, else exit 2), so a replay reproduces the digest whatever ``core.settings`` holds now. With no such event (a T2
+intake that proposed nothing) it is ``orchestrator.m5_settings``' policy, as ``serve()`` reads it; a missing or invalid key is
+exit 2 naming it, never the T1 default. A run of another tier is replayed with no T2 support: its intake took no T2 branch.
 """
 from __future__ import annotations
 
@@ -76,11 +85,48 @@ def _load_program(spec: str, deps):
     return program
 
 
-def _default_program(deps):
+def _default_program(deps, gate_policy=None):
+    """The production program; with ``gate_policy`` (a T2 run's recorded policy) its intake carries the T2 support too."""
     from ds_agents.agents.intake import IntakeProgram
+    from ds_agents.engine import orchestrator
     from ds_agents.engine.plan_program import PlanProgram
 
-    return PlanProgram(deps, intake=IntakeProgram(acomplete=deps.acomplete, t1=_t1_support(deps)))
+    t1 = _t1_support(deps)
+    t2 = None if gate_policy is None else orchestrator.t2_support(deps, t1, gate_policy)
+    return PlanProgram(deps, intake=IntakeProgram(acomplete=deps.acomplete, t1=t1, t2=t2))
+
+
+_PROPOSED = ("SELECT data ->> 'revision', data ->> 'digest' FROM core.events WHERE run_id = %s "
+             "AND kind = 'plan.revision_proposed' AND data ->> 'parent_revision' = '1' ORDER BY seq LIMIT 1")
+_REVISION = "SELECT digest, ir -> 'policy' FROM core.plan_revisions WHERE run_id = %s AND revision = %s"
+
+
+def _t2_intake(journal: Journal) -> bool:
+    """A T2 run with an intake attempt that took the T2 branch: the attempt the T2 support re-drives. A run classified T2 that
+    failed `tier_unavailable:T2` (recorded before M5-11) never planned, so it replays with no T2 support."""
+    from ds_agents.agents.intake import STEP_ID
+
+    return journal.run.tier == "T2" and any(
+        a.step_id == STEP_ID and not (a.error and a.error.message.startswith("tier_unavailable:T2"))
+        for a in journal.run.attempts)
+
+
+async def _t2_policy(conn, run_id: str):
+    """The ``GatePolicy`` a T2 intake attempt of ``run_id`` compiled with (see the module docstring)."""
+    from ds_agents.engine import orchestrator
+    from ds_agents.plan.ir import GatePolicy
+
+    proposed = await (await conn.execute(_PROPOSED, (run_id,))).fetchone()
+    try:
+        if proposed is None:
+            return (await orchestrator.m5_settings(conn)).gate_policy
+        row = await (await conn.execute(_REVISION, (run_id, int(proposed[0])))).fetchone()
+        if row is None or row[0] != proposed[1]:
+            raise AuditSetupError(f"revision {proposed[0]} of {run_id} does not hold the digest its plan.revision_proposed "
+                                  "recorded")
+        return GatePolicy.model_validate(row[1])
+    except ValueError as error:                       # OrchestratorConfigError names the key; a ValidationError the field
+        raise AuditSetupError(f"the T2 gate policy cannot be read: {error}") from error
 
 
 def _t1_support(deps):
@@ -146,6 +192,8 @@ async def _audit(run_id: str, program_spec: str | None = None, cas_dir: str | No
         blobs = _cas(cas_dir)
         async with await connect(conninfo_from_env("DSA_DB_URL")) as conn:
             journal = await load_journal(conn, run_id)
+            if program_spec is None and _t2_intake(journal):              # M5b §4: the recorded policy, on the same conn
+                program = _default_program(deps, await _t2_policy(conn, run_id))
         await _check_cas(journal, blobs)
         report = await replay_run(program, journal, blobs)
     return Audit(report, journal, program_spec or DEFAULT_PROGRAM + " (default)", provider_calls)
