@@ -954,3 +954,19 @@ by `spec_from_file_location`), and `images/ds-py/dsa_kernel/` (only `pii.py` and
 arithmetic: the plug-in H2 of an all-distinct column is −ln(n·(1/n)²) = ln n. The narrow golden's support is about
 ln 2000 + ln 30 + ln 3 + 2·ln 2 ≈ 13.5, against 2·ln 2000 ≈ 15.2. Not run: the reviewers' `r8m/h2u.py` simulation (its
 counts are theirs).
+
+## Revision 9 (2026-11-23, the lead, after M5-7p's build and review)
+
+1. **§7.1's column types.** `TargetProfile.column` and `PresenceProfile.column` are `ColumnName` (the type `ProfileArgs`
+   already uses), not `NameStr`: `NameStr` (`^[a-z][a-z0-9_]*$`) refuses real headers such as `Churn` or `Revenue (USD)`,
+   which M4-7p keeps verbatim. Every emitted column name is cut to 256 characters, as `_columns` cuts them.
+2. **`target.class_min_share` under `redacted`** is a pooled statistic: the filter nulls it when `min(smallest units, the
+   target column's own min(n_rows, n_non_null))` is below `small_cell_n`, and when the target column is missing (fail closed),
+   as it nulls the pooled outcome statistics (M4a Revision 18).
+3. **The mirror `_DataProfile` in `policy/data_policy.py`** gains the six fields itself: importing `services.profiler` there
+   is a cycle (data_policy -> profiler -> sandbox_tools -> data_policy).
+4. **`tests/services/test_profiler.py`** (M4-7p's, closed) loses the `{}` case of the inconsistent-layout test: under
+   Revision 7's `none` layout, `{}` is valid. The lead acknowledges this one edit outside the row.
+5. **For M5-7** (found while scoping, not M5-7p's): the shipped `cookbooks/ml/tabular_classification.md` does not compile
+   at T2 (C012 on `features`' `leak.preprocessing_in_pipeline` and on `split`'s `leak.split_disjoint` and
+   `leak.temporal_split`), and `skills/ml.model_family` (its `model_family.csv`) is absent. Both are M5-7's to fix.

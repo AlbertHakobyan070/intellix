@@ -418,7 +418,7 @@ def test_a_constant_or_empty_outcome_raises_outcome_constant(tmp_path):
 
 
 @pytest.mark.parametrize("args", [
-    {}, {"arm_column": "arm"}, {"value_columns": ["A"]}, {"value_columns": ["A", "B"], "arm_column": "arm"},
+    {"arm_column": "arm"}, {"value_columns": ["A"]}, {"value_columns": ["A", "B"], "arm_column": "arm"},
     {"value_columns": ["A", "B"], "outcome_column": "y"}, {"value_columns": ["A", "A"]}, {"arm_column": "arm", "outcome_column": "nope"},
     {"outcome_column": "y", "paired": True, "arm_column": "arm"}])
 def test_an_inconsistent_layout_raises_profile_args(tmp_path, args):

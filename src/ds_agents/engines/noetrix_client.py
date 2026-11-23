@@ -167,6 +167,13 @@ class NoetrixClient:
         except ValueError as e:
             raise NoetrixError(f"noetrix {path}: the response is not JSON") from e
 
+    def _call_obj(self, method: str, path: str, **kw: Any) -> dict:
+        """`_call` for the endpoints whose body is read as an object: any other JSON is a NoetrixError, never AttributeError."""
+        data = self._call(method, path, **kw)
+        if not isinstance(data, dict):
+            raise NoetrixError(f"noetrix {path}: the response is not a JSON object")
+        return data
+
     @staticmethod
     def _knobs(knobs: dict) -> dict:
         return {k: v for k, v in knobs.items() if v is not None}
@@ -193,7 +200,7 @@ class NoetrixClient:
                include_text: int | None = 700, max_sources: int | None = None, **knobs: Any) -> SearchResult:
         body = self._knobs({"q": q, "preset": preset, "top_k": top_k, "include_text": include_text,
                             "max_sources": max_sources, **knobs})
-        data = self._call("POST", "/search", json=body)
+        data = self._call_obj("POST", "/search", json=body)
         if data.get("error"):
             raise NoetrixError(f"noetrix /search: {data['error']}")
         return SearchResult(evidence=[Evidence.from_json(d) for d in data.get("results") or []],
@@ -203,7 +210,7 @@ class NoetrixClient:
                       include_text: int | None = None, min_score: float | None = None, **knobs: Any) -> PackResult:
         body = self._knobs({"q": q, "sub_questions": sub_questions, "top_k": top_k,
                             "include_text": include_text, "min_score": min_score, **knobs})
-        data = self._call("POST", "/evidence_pack", json=body)
+        data = self._call_obj("POST", "/evidence_pack", json=body)
         if data.get("error"):
             raise NoetrixError(f"noetrix /evidence_pack: {data['error']}")
         return PackResult(evidence=[Evidence.from_json(d) for d in data.get("evidence") or []],
@@ -214,7 +221,7 @@ class NoetrixClient:
     def query(self, q: str, *, provider: str | None = None, model: str | None = None,
               max_tokens: int | None = None, **knobs: Any) -> QueryResult:
         body = self._knobs({"q": q, "provider": provider, "model": model, "max_tokens": max_tokens, **knobs})
-        data = self._call("POST", "/query", json=body)
+        data = self._call_obj("POST", "/query", json=body)
         return QueryResult(answer=str(data.get("answer") or ""), confidence=str(data.get("confidence") or "UNKNOWN"),
                            citations=list(data.get("citations") or []),
                            sources=[Evidence.from_json(d) for d in data.get("sources") or []],

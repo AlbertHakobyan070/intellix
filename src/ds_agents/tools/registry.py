@@ -14,13 +14,15 @@ Contract:
 - `check_call` is pure apart from reading the environment's secret values for the bad_args message (B-89): it returns the
   declaration, the implementation and the validated arguments, or the first `Refusal` (section 5.3). The reach of
   `provider:<p>` is decided from the run's pinned engines snapshot (`engines.providers`), never a live registry (L-34): a
-  provider that is absent there counts as cloud.
+  provider that is absent there counts as cloud. Under `local_only` that reach reads the provider's `retrieval_locality` (else its
+  `locality`), because a retrieval request is not a prompt (M6 §10.2, M6-D12); `_provider_is_local`, which generation uses, is
+  unchanged. `ToolCall.results` (M6 §3.7) is the read-only map of the attempt's earlier ok tool bodies, by call_seq, as journaled.
 """
 from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -65,6 +67,8 @@ class ToolCall:
     prepared: Json | None = None            # what `prepare` returned
     call_key: str = ""                      # the tool's own durable call's key (ADR-0011), 64 hex
     show: ShowLimits | None = None          # the step attempt's limits (M4a Revision 17); every execute sends exactly these
+    results: Mapping[int, Json] = field(default_factory=dict)   # the bodies of this attempt's ok tool calls by call_seq, as
+                                                                # journaled (M6 §3.7); a read-only view of the earlier calls
 
 
 @dataclass(frozen=True)
@@ -182,6 +186,13 @@ def _provider_is_local(engines: Any, provider: str) -> bool:
     return spec is not None and getattr(spec, "locality", None) == "local"
 
 
+def _retrieval_is_local(engines: Any, provider: str) -> bool:
+    """M6 §10.2: a retrieval request's locality; `retrieval_locality` when the spec sets it, else `locality`. Absent is cloud."""
+    providers: Mapping[str, Any] = getattr(engines, "providers", None) or {}
+    spec = providers.get(provider)
+    return spec is not None and (getattr(spec, "retrieval_locality", None) or getattr(spec, "locality", None)) == "local"
+
+
 def check_call(call: Call, step: Step, engines: Any, data_policy: DataPolicy) -> tuple[ToolDecl, ToolImpl, BaseModel] | Refusal:
     """First failure wins (section 5.3): unknown_tool, not_implemented, not_granted, level_above_grant, level_above_step,
     local_only, bad_args."""
@@ -202,7 +213,7 @@ def check_call(call: Call, step: Step, engines: Any, data_policy: DataPolicy) ->
     if data_policy == "local_only":
         reach = decl.forwards_to
         provider = reach.removeprefix("provider:") if reach.startswith("provider:") else None
-        if reach in ("cloud", "shared_vault") or (provider is not None and not _provider_is_local(engines, provider)):
+        if reach in ("cloud", "shared_vault") or (provider is not None and not _retrieval_is_local(engines, provider)):
             return Refusal("local_only", f"tool {tool}: reaches {reach}, which data_policy local_only refuses")
     try:
         args = impl.args_model.model_validate(call.args)

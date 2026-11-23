@@ -245,13 +245,17 @@ class AskSpec(Frozen):                                  # M1 OwnerAsk's rules ho
     options: tuple[str, ...] = ()
     default: Json = None
     timeout_s: Annotated[Count, Field(ge=1)] = 86_400
+    options_from: NameStr | None = None                 # choose: an input NAME bound to a tables.evaluate output (M5-6b)
 
     @model_validator(mode="after")
     def _the_default_fits_the_kind(self) -> AskSpec:
         # A question's default is required unless it is a parameter question; the cookbook-level check decides that.
         if len(set(self.fields)) != len(self.fields):
             raise ValueError("`fields` are unique")
-        if self.kind == "approve":
+        if self.options_from is not None:
+            if self.kind != "choose" or self.options or self.default is not None:
+                raise ValueError("`options_from` belongs to a choose ask with no `options` and no `default`")
+        elif self.kind == "approve":
             if self.default not in ("approve", "reject"):
                 raise ValueError("an approve ask needs the default 'approve' or 'reject'")
         elif self.kind == "question":
@@ -357,6 +361,9 @@ class StepSpec(Frozen):
                                   ("tool", self.tool is not None), ("args", bool(self.args))):
                 if present:
                     problems.append(f"a gate step has no `{name}`")
+            late = self.gate is not None and self.gate.options_from is not None
+            if late and [o.kind for o in self.outputs] != ["method_choice.json"]:
+                problems.append("a gate with `options_from` declares exactly one output, of kind method_choice.json")
         if problems:
             raise ValueError("; ".join(problems))
         return self
