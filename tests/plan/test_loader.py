@@ -2995,7 +2995,9 @@ def test_a_shipped_pack_loads_or_reports_only_the_issues_the_contract_predicts(n
             ), issue
         assert name == "stats.test_selection"
     else:
-        assert pack.spec.name == name and pack.path == f"skills/{name}" and pack.rubrics
+        assert pack.spec.name == name and pack.path == f"skills/{name}"
+        # rubrics are required only by a critic step (M3a 328): a pack with no critic ships none; a rubrics/ folder must load
+        assert pack.rubrics or not (ROOT / "skills" / name / "rubrics").is_dir()
         # a pack with no method choice ships no decision table (math.verify, M4b Revision 16); a tables/ folder must load
         assert pack.tables or not (ROOT / "skills" / name / "tables").is_dir()
         assert pack.digest == pack_digest_of_directory(ROOT / "skills" / name)
