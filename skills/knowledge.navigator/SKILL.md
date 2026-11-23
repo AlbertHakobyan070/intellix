@@ -25,5 +25,8 @@ Inputs are the precomputed booleans of `knowledge.router.features` (`q.names_dat
 
 ## 2. `tables/web_authority.csv`
 
-Input `source.registrable_domain`; outputs `out.authority` (`owner`, `official`, `book_paper`, `blog`, `forum`) and `out.base`, the
-credibility base of that class. The default row is `forum` 0.35.
+Inputs `source.registrable_domain` and `source.host_label` (any label or hyphen part left of the registrable domain;
+the caller evaluates each one and the weakest class wins, so a forum, mailing-list, blog, issue-tracker or wiki label anywhere in
+the host scores as a forum unless the domain is a named blog or forum); outputs `out.authority` (`owner`, `official`, `book_paper`, `blog`, `forum`) and `out.base`, the
+credibility base of that class. The default row is `forum` 0.35. Known limit: classification is by host only; a forum, archive or
+tracker under a path of an official host (`www.postgresql.org/message-id/`, `bz.apache.org/bugzilla/`) scores as its host.

@@ -450,6 +450,7 @@ def test_neither_negates():
 
 
 def test_a_plus_sign_is_not_a_different_number_and_a_minus_is():
+    """The owner's ruling 4 of 2026-11-23: this loosening against ARGUS (which keeps "+3%" whole) is acknowledged and kept."""
     assert verified("The lift was +3% overall", "The lift was 3%") is True
     assert verified("The lift was -3% overall", "The lift was 3%") is False
 
@@ -556,7 +557,7 @@ def test_argus_exact_miss_and_no_quote():
     assert quote_verified(_miss(), idx) is False
     for none in ("", "   ", "…", "— ..."):
         # ARGUS returns None ("not checked"); here a quote with no tokens is False (None is kept for no quote at all). Both
-        # are "not verified" to every caller (``is True``): no verdict differs. Not a recorded deviation: an open item.
+        # are "not verified" to every caller (``is True``): no verdict differs. Deviation (g) of the QuoteIndex docstring.
         assert quote_verified(none, idx) is False, (none, "no words → not verified")
 
 
@@ -684,6 +685,7 @@ def test_argus_an_altered_quote_never_verifies(label, quote):
     ("an ordinal", "2nd place finisher"),
     ("a count with its unit", "70B parameters"),
     ("a decimal glued to its unit", "10x faster on a CPU at 2.5GHz; its latency is 100ms"),
+    ("a footnote marker in the source", "the checkpointer stores every superstep so a crash loses nothing"),
 ])
 def test_argus_a_legitimate_quote_verifies(label, quote):
     """ARGUS test_a_legitimate_quote_verifies."""
@@ -692,13 +694,12 @@ def test_argus_a_legitimate_quote_verifies(label, quote):
 
 
 # ARGUS test_a_legitimate_quote_verifies, its markdown cases: ARGUS verifies them, this verifier refuses them (fail
-# closed). ARGUS reads a link as its text and drops footnote markers and line-start list and blockquote markers; here the
-# URL, the footnote's and the list marker's numbers and a line-start ">" stay tokens. Not one of the recorded deviations
-# (a)-(e) nor the fold: an open erratum item (QuoteIndex docstring, "Not yet recorded").
+# closed). Deviation (h) of the QuoteIndex docstring: ARGUS reads a link as its text and drops line-start list and
+# blockquote markers; here the URL, the list marker's number and a line-start ">" stay tokens. (Footnote markers are dropped
+# here too, so that case is in the legitimate list above.)
 @pytest.mark.parametrize("label,quote", [
     ("markup in the source: a link and bold",
      "The interrupt function pauses the graph at a node and surfaces a value to the caller"),
-    ("a footnote marker in the source", "the checkpointer stores every superstep so a crash loses nothing"),
     ("ordered-list markers in the source", "Install the package. Start the server with the token."),
     ("a sentence the source wraps across two blockquoted lines",
      "Python 3.11 or newer is required for the Functional API, for interrupt(), and for streaming from a node "
@@ -803,3 +804,236 @@ def test_a_later_occurrence_of_a_segment_may_be_the_near_one():
     idx = QuoteIndex(f"alpha beta {_doc(4_000, seed=21)} alpha beta gamma omega")
     assert quote_verified("alpha beta … omega", idx) is True
     assert quote_verified("alpha beta … omega", QuoteIndex(f"alpha beta {_doc(4_000, seed=21)} omega")) is False
+
+
+# --- M6 Erratum 2 change 8: the constant-by-constant ARGUS diff and the owner's rulings of 2026-11-23 -----------------------
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("The best model was GPT4.", "The best model was GPT"),
+    ("The model was trained on A100 GPUs for a week.", "100 GPUs for a week"),
+    ("The digest is SHA256 of the bytes.", "is SHA of the bytes"),
+    ("Emissions of CO2 rose.", "Emissions of CO rose"),
+])
+def test_argus_letters_then_digits_are_one_token(page, quote):
+    """ARGUS's \\w+ keeps "gpt4", "a100", "sha256", "co2" whole (adopted: ARGUS is stricter)."""
+    assert verified(page, quote) is False
+
+
+def test_a_word_with_digits_still_verifies_whole():
+    assert verified("The best model was GPT4.", "The best model was GPT4.") is True
+    assert verified("The model was trained on A100 GPUs for a week.", "A100 GPUs for a week") is True
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("The meeting started at 10:30 sharp.", "started at 10"),
+    ("The antibody was diluted 1:1000 in buffer.", "diluted 1"),
+    ("Odds of 3:1 against.", "Odds of 3"),
+])
+def test_argus_a_colon_between_digits_keeps_one_number(page, quote):
+    assert verified(page, quote) is False
+
+
+def test_a_time_or_a_ratio_verifies_whole():
+    assert verified("The meeting started at 10:30 sharp.", "started at 10:30 sharp") is True
+    assert verified("Table 1: Results", "Table 1: Results") is True
+
+
+def test_argus_plus_minus_is_a_token():
+    assert verified("The CI was 0.2 – 0.5 overall.", "The CI was 0.2 ± 0.5 overall.") is False
+    assert verified("mean 4.1 ± 0.3 days", "mean 4.1 ± 0.3 days") is True
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("The error was ±3% overall.", "The error was 3% overall."),
+    ("The error was ± 3% overall.", "3% overall"),
+    ("The error was +/-3% overall.", "-3% overall"),
+    ("The error was +/- 3% overall.", "3% overall"),
+])
+def test_a_segment_never_starts_right_after_plus_minus(page, quote):
+    """Stricter than ARGUS (Erratum 2 item 4's addendum: making "±" bind its number is the strict direction)."""
+    assert verified(page, quote) is False
+
+
+def test_plus_slash_minus_is_plus_minus():
+    assert verified("The error was +/- 3% overall.", "The error was ± 3% overall.") is True
+    assert verified("The error was ±3% overall.", "The error was ±3% overall.") is True
+
+
+def test_ruling_4_a_plus_sign_stays_dropped():
+    """The owner's ruling 4: '+3%' reads as '3%' (ARGUS's stricter '+' is not adopted)."""
+    assert verified("Growth was +3% this year.", "Growth was 3% this year.") is True
+    assert verified("Growth was +3% this year.", "Growth was +3% this year.") is True
+
+
+def test_deviation_f_a_currency_sign_is_part_of_its_number():
+    """Deviation (f): ARGUS drops "$", here it is part of the number (ruling 3 needs it): stricter, fail closed."""
+    assert verified("The startup raised $50M in 2024.", "raised 50M") is False
+    assert verified("The startup raised $50M in 2024.", "raised $50M") is True
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("It costs $50 M a year.", "It costs $50"),
+    ("It costs €3 k a year.", "It costs €3"),
+    ("It costs £2 m a year.", "It costs £2"),
+    ("It cost -$5 K overall.", "It cost -$5"),
+])
+def test_ruling_3_m_and_k_after_a_currency_led_number_are_magnitudes(page, quote):
+    assert verified(page, quote) is False
+
+
+def test_ruling_3_leaves_metres_and_whole_amounts_alone():
+    assert verified("It costs $50 M a year.", "It costs $50 M a year.") is True
+    assert verified("The pipe ran 50 m underground.", "The pipe ran 50") is True       # no currency: a metre reading
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("The effect on mortality[12] was large in adults.", "The effect on mortality was large in adults."),
+    ("It rose sharply.[3][4] Later studies disagreed.", "It rose sharply. Later studies disagreed."),
+    ("cited by Smith[12].", "cited by Smith."),
+    ("The trial found a large effect on mortality[12] (n = 300) in adults.", "a large effect on mortality (n = 300) in adults"),
+    ("as the notes say[3](#fn3) it held", "as the notes say it held"),
+    ("The effect on mortality[12] was large in adults.", "The effect on mortality[12] was large in adults."),
+])
+def test_argus_a_footnote_marker_is_dropped(page, quote):
+    """ARGUS's _FOOTNOTE, adopted on the lead's instruction (a refused quote across a citation marker is a false fail)."""
+    assert verified(page, quote) is True
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("Set x[3] = 5 before the loop.", "Set x = 5 before the loop."),
+    ("Set x[3] == 5 before the loop.", "Set x == 5 before the loop."),
+    ("Set x[3] <= 5 before the loop.", "Set x <= 5 before the loop."),
+    ("Then a[1][2] = 7 holds.", "Then a = 7 holds."),
+    ("Then a[1][i] holds.", "Then a[i] holds."),
+])
+def test_a_code_subscript_is_not_a_footnote(page, quote):
+    """Stricter than ARGUS, which drops every "[n]": a marker followed by "=" (or a comparator) or "[" is kept."""
+    assert verified(page, quote) is False
+
+
+@pytest.mark.parametrize("negator", ["dont", "doesnt", "cant", "isnt", "wont", "didnt", "aint", "shouldnt"])
+def test_argus_a_contraction_without_its_apostrophe_negates(negator):
+    """ARGUS's fold deletes the apostrophe, so its negators list "dont"; informal pages write them so (adopted)."""
+    assert verified(f"The scheduler {negator} retry failed jobs.", "retry failed jobs") is False
+
+
+def test_a_superscript_is_never_read_as_glued_digits():
+    """NFKC reads "10²" as "102" (ARGUS keeps "10²" whole): a superscript reads as "^" and its digits."""
+    assert verified("The area is 10² square metres.", "The area is 102 square metres.") is False
+    assert verified("The area is 10² square metres.", "The area is 10^2 square metres.") is True
+    assert verified("p = 2.3 × 10⁻⁵ overall", "p = 2.3 × 10^-5 overall") is True
+    assert verified("p = 2.3 × 10⁻⁵ overall", "p = 2.3 × 10^5 overall") is False
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("The area is 102 square metres.", "The area is 10² square metres."),
+    ("The area grew to 10² km.", "The area grew to 10"),
+    ("p was 2.3 × 10⁻⁵ in the trial", "p was 2.3 × 10"),
+    ("R² of the models", "2 of the models"),
+    ("grew 10² times", "2 times"),
+])
+def test_a_superscript_in_the_quote_folds_as_on_the_page_and_a_power_is_never_cut(page, quote):
+    """The quote is folded like the page (no NFKC first: "10²" in a quote is not "102"); "^" is a token and a magnitude, so a
+    segment neither ends at the base of a power nor starts at its exponent (rules (d) and (k))."""
+    assert verified(page, quote) is False
+
+
+@pytest.mark.parametrize("text", ["R² = 0.82 on the test set", "χ² = 3.84", "p < 10⁻⁵ overall", "σ² = 4"])
+def test_a_verbatim_quote_with_a_superscript_verifies(text):
+    assert verified(text + " with 1 df", text) is True
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("They raised € 50 m in the round.", "They raised € 50"),
+    ("They raised $ 50 M in the round.", "They raised $ 50"),
+])
+def test_ruling_3_a_currency_sign_set_off_by_a_space_still_leads_its_number(page, quote):
+    assert verified(page, quote) is False
+
+
+def test_a_spaced_currency_sign_is_its_number():
+    assert verified("They raised € 50 m in the round.", "They raised €50 m") is True
+
+
+def test_deviation_h_a_markdown_link_keeps_its_url():
+    """Deviation (h): ARGUS reads "[text](url)" as its text; here the URL stays tokens (fail closed; not adopted, since it
+    loosens the verifier and was not ruled)."""
+    assert verified("See [the docs](https://a.b/c) for details.", "See the docs for details.") is False
+
+
+def test_deviation_i_an_apostrophe_stays_inside_its_word():
+    """Deviation (i): ARGUS deletes apostrophes ("don't" is "dont"); here the apostrophe stays, so "n't" marks a negator."""
+    assert verified("Users don't need an account.", "Users dont need an account.") is False
+    assert verified("Users don't need an account.", "Users don’t need an account.") is True
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("They raised $50 B in the round.", "They raised $50"),
+    ("They raised $50 b in the round.", "They raised $50"),
+    ("They raised $50bn in the round.", "They raised $50"),
+    ("They raised $50 bn in the round.", "They raised $50"),
+])
+def test_lead_l2_b_and_bn_after_a_currency_led_number_are_magnitudes(page, quote):
+    """The lead's ruling L2 (2026-11-23, stricter): "$50" is refused on "$50 B" and "$50bn"."""
+    assert verified(page, quote) is False
+
+
+def test_lead_l2_b_without_a_currency_sign_is_a_word():
+    assert verified("Plan 50 b was chosen.", "Plan 50") is True
+
+
+def test_known_cost_a_trailing_sign_leads_the_next_number():
+    # pinned: a sign written after its number glues onto the next number (fail-closed, documented in QuoteIndex)
+    assert verified("Price 500 ₽ 3 items left", "3 items left") is False
+    assert verified("Price 50 €\n3 items left", "3 items left") is False
+
+
+def test_known_limit_a_trailing_sign_is_dropped():
+    # pinned: a sign after its number is dropped, as in ARGUS (fail-open, documented in QuoteIndex)
+    assert verified("They paid 50 € for it.", "They paid 50 $ for it") is True
+
+
+def test_lead_l3_plain_plus_minus_is_plus_minus():
+    """The lead's ruling L3: "+-" reads as "±" like "+/-", so rule (k) holds ("0.3" never starts right after it)."""
+    assert verified("mean 4.1 +- 0.3 days", "0.3 days") is False
+    assert verified("mean 4.1 +- 0.3 days", "mean 4.1 ± 0.3 days") is True
+
+
+def test_lead_l4_a_footnote_link_target_has_no_whitespace():
+    """The lead's ruling L4: "[2](any words)" is not a footnote, so its words (a negator too) stay tokens."""
+    assert verified("Group[2](not significant) improved", "Group improved") is False
+    assert verified("It rose sharply.[3](#fn3) Later studies disagreed.", "It rose sharply. Later studies disagreed.") is True
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("They raised $1.2 tn in the round.", "They raised $1.2"),
+    ("They raised $1.2 T in the round.", "They raised $1.2"),
+    ("They raised $50 MM in the round.", "They raised $50"),
+    ("They raised $50 bln in the round.", "They raised $50"),
+    ("They raised ¥50 b in the round.", "They raised ¥50"),
+    ("They paid ₹50 for it.", "They paid ¥50"),
+    ("They paid ₽50 for it.", "They paid ₺50"), ("They raised ₽50 m in all.", "They raised ₽50"),
+    ("They raised ₽50 m in all.", "They raised 50"), ("They paid ₪50 for it.", "They paid ₫50"),
+])
+def test_l2_trillion_mm_bln_and_every_currency_sign_lead_their_number(page, quote):
+    """L2 widened (stricter): "tn", "trn", "T", "MM" and "bln" are magnitudes after a currency-led number, and "¥", "₹" and
+    "₩" lead their number like "$", "€" and "£" (deviation (f)), so a currency swap is refused."""
+    assert verified(page, quote) is False
+
+
+@pytest.mark.parametrize("page,quote", [
+    ("The run was 50 m long.", "The run was 50"), ("Plan 50 b was chosen.", "Plan 50"), ("$1.2 tn", "$1.2 tn"),
+    ("costs ¥ 50 each", "costs ¥50 each"), ("cost ¥.5 each", "cost ¥0.5 each"),
+    ("They paid ₽ 50 for it.", "They paid ₽50"), ("They paid ¥ 50 for it.", "They paid ¥50"),
+])
+def test_l2_widened_controls_stay_true(page, quote):
+    assert verified(page, quote) is True
+
+
+def test_l3_an_ascii_grid_border_is_a_known_fail_closed_cost():
+    """L3's cost: each "+----+" border of a psql or tabulate grid reads as "±", so the first cell after one never starts a
+    quote."""
+    grid = "+----+-------+\n| id | value |\n+----+-------+\n|  1 |  0.5  |\n|  2 |  0.7  |\n+----+-------+"
+    assert verified(grid, "1 | 0.5") is False
+    assert verified(grid, "2 | 0.7") is True

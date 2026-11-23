@@ -34,6 +34,26 @@
     {"name": "Polars documentation", "given": {"source": {"registrable_domain": "pola.rs"}},
      "expect": {"rule_id": "official", "out.authority": "official", "out.base": "0.85"}},
     {"name": "a statistics journal venue", "given": {"source": {"registrable_domain": "tandfonline.com"}},
-     "expect": {"rule_id": "book_paper", "out.authority": "book_paper", "out.base": "0.85"}}
+     "expect": {"rule_id": "book_paper", "out.authority": "book_paper", "out.base": "0.85"}},
+    {"name": "a forum host of an official site", "given": {"source": {"registrable_domain": "posit.co", "host_label": "forum"}},
+     "expect": {"rule_id": "forum_host", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "a blog host of a publisher is a forum", "given": {"source": {"registrable_domain": "plos.org", "host_label": "blogs"}},
+     "expect": {"rule_id": "forum_host", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "a mailing list host of a standards body", "given": {"source": {"registrable_domain": "w3.org", "host_label": "lists"}},
+     "expect": {"rule_id": "forum_host", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "a named blog keeps its class on its blog host",
+     "given": {"source": {"registrable_domain": "realpython.com", "host_label": "blog"}},
+     "expect": {"rule_id": "blog", "out.authority": "blog", "out.base": "0.5"}},
+    {"name": "an unknown site's blog host stays a forum", "given": {"source": {"registrable_domain": "example.org", "host_label": "blog"}},
+     "expect": {"rule_id": "forum_host", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "a documentation host of an official site", "given": {"source": {"registrable_domain": "posit.co", "host_label": "docs"}},
+     "expect": {"rule_id": "official", "out.authority": "official", "out.base": "0.85"}},
+    {"name": "a forum host of a framework's site", "given": {"source": {"registrable_domain": "pytorch.org", "host_label": "discuss"}},
+     "expect": {"rule_id": "forum_host", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "a mail archive host of a standards body",
+     "given": {"source": {"registrable_domain": "ietf.org", "host_label": "mailarchive"}},
+     "expect": {"rule_id": "forum_host", "out.authority": "forum", "out.base": "0.35"}},
+    {"name": "an issue tracker host of a foundation", "given": {"source": {"registrable_domain": "apache.org", "host_label": "issues"}},
+     "expect": {"rule_id": "forum_host", "out.authority": "forum", "out.base": "0.35"}}
   ]
 }

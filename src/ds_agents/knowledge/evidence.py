@@ -17,6 +17,7 @@ from __future__ import annotations
 import bisect
 import datetime
 import re
+import sys
 import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from types import MappingProxyType
@@ -244,25 +245,47 @@ def published_date(value: Json) -> datetime.date | None:
 
 _QUOTE_FOLD = {**{ord(c): "'" for c in "‘’‚‛ʼ`´′"}, **{ord(c): '"' for c in "“”„‟"},
                **{ord(c): "-" for c in "‐‑‒–—−"}, ord("×"): " x ", ord("⩽"): "≤", ord("⩾"): "≥"}
-_TOKEN = re.compile(                         # a comparator is a token; a number is ONE token with its sign: "-0.5%", "-.30"
-    r"[<>≤≥=≠]|(?:(?<![\w.])-)?[$€£]?(?:\d+(?:[.,]\d+)*|(?<![\w.])\.\d+)(?:e-?\d+)?%?[^\W\d_]*|[^\W\d_]+(?:'[^\W\d_]+)*")
+# The currency signs that lead their number (deviation (f)): every Unicode Sc sign stable under the fold (NFKC, then casefold),
+# so NFKC's rewrites ("₨" is "Rs", "＄" is "$") do not count. Derived, not listed: an unlisted sign must not drop out of a quote.
+_SIGNS = "".join(c for c in map(chr, range(sys.maxunicode + 1))
+                 if unicodedata.category(c) == "Sc" and unicodedata.normalize("NFKC", c).casefold() == c)
+_SIGN_CLASS = "[" + re.escape(_SIGNS) + "]"
+_TOKEN = re.compile(                         # a comparator, "±" or "^" is a token; a number is ONE token with its sign: "-0.5%"
+    r"[<>≤≥=≠±^]|(?:(?<![\w.])-)?" + _SIGN_CLASS + r"?(?:\d+(?:[.,:]\d+)*|(?<![\w.])\.\d+)(?:e-?\d+)?%?(?:[^\W\d_][^\W_]*)?"
+    r"|[^\W\d_][^\W_]*(?:'[^\W_]+)*")
 _EXP_PLUS = re.compile(r"(?<=\de)\+(?=\d)")    # "2.3e+5" is "2.3e5"
 _NEGATORS = frozenset({"not", "no", "never", "neither", "nor", "without", "cannot", "non", "none",
-                       "fail", "fails", "failed", "lack", "lacks", "lacked"})
-_SCALES = frozenset({"thousand", "million", "billion", "trillion", "percent", "bn", "mn", "x", "hundred", "mln"})
-_DIGRAPHS = (("<=", "≤"), (">=", "≥"), ("!=", "≠"))
+                       "fail", "fails", "failed", "lack", "lacks", "lacked",
+                       *"cant dont doesnt isnt arent wasnt werent wont wouldnt shouldnt couldnt didnt hasnt havent hadnt aint "
+                        "mustnt neednt mightnt shant oughtnt".split()})     # ARGUS's, for pages that drop the apostrophe
+_SCALES = frozenset({"thousand", "million", "billion", "trillion", "percent", "bn", "tn", "trn", "mn", "x", "hundred", "mln",
+                     "^"})                   # "^": "10" is not "10^2"
+_CURRENCY_SCALES = frozenset({"m", "k", "b", "t", "mm", "bln", "tn", "trn"})   # ruling 3, L2: after a currency-led number only
+_DIGRAPHS = (("<=", "≤"), (">=", "≥"), ("!=", "≠"), ("+/-", "±"), ("+-", "±"))
+# ARGUS's footnote marker ("[12]", "[3][4]", "[3](#fn3)"), dropped; a run of them, never one after "]", and kept before "=", a
+# comparator or "[" so a code subscript stays ("x[3] = 5", "a[1][i]"). Atomic and anchored on a run start: linear.
+_FOOTNOTE = re.compile(r"(?<!\])(?>(?:\[\d+\](?:\([^)\]\s]*\))?)+)(?!\s*[=≠≤≥<>]|\[)")
+_SUPERSCRIPT = re.compile("[⁰¹²³⁴-⁹⁺⁻]+")      # "10²" is "10^2", never "102" (NFKC's reading)
+_CURRENCY_SPACE = re.compile("(?<=" + _SIGN_CLASS + r")\s+(?=[\d.])")   # "€ 50 m" is "€50 m" (ruling 3, deviation (f))
 _SPACED_PCT = re.compile(r"(?<=\d)\s+(?:%|per\s+cent\b)")   # "50 %" is "50%"; "50 per cent" is "50 percent"
-_BARE_POINT = re.compile(r"^(-?[$€£]?)\.")                  # ".30" is "0.30"; "-.30" is "-0.30"
+_BARE_POINT = re.compile("^(-?" + _SIGN_CLASS + r"?)\.")                  # ".30" is "0.30"; "-.30" is "-0.30"
 _ELLIPSIS = re.compile(r"\.\.\.|…")
 _SEGMENT_GAP = 3000          # ARGUS: chars of the token text from one segment's end to the next one's first character
 _MAX_SEGMENTS = 8            # ARGUS: a quote with more ellipsis segments never verifies (bounds the occurrence scan)
+
+
+def _superscripts(text: str) -> str:
+    """A superscript run reads as "^" and its digits; run on page and quote alike before any NFKC, which reads "10²" as "102"."""
+    return _SUPERSCRIPT.sub(lambda m: "^" + unicodedata.normalize("NFKC", m.group()), text)
 
 
 def _words(text: str) -> list[str]:
     """Folded before NFKC too: NFKC splits U+00B4 into a space and a combining accent, which would cut "doesn´t" in two."""
     for digraph, symbol in _DIGRAPHS:
         text = text.replace(digraph, symbol)
+    text = _superscripts(text)
     folded = unicodedata.normalize("NFKC", text.translate(_QUOTE_FOLD)).casefold().translate(_QUOTE_FOLD)
+    folded = _CURRENCY_SPACE.sub("", _FOOTNOTE.sub(" ", folded))
     folded = _SPACED_PCT.sub(lambda m: "%" if m.group().endswith("%") else " percent", folded)
     return [_BARE_POINT.sub(r"\g<1>0.", t) for t in _TOKEN.findall(_EXP_PLUS.sub("", folded))]
 
@@ -274,26 +297,50 @@ def _negator(token: str) -> bool:
 class QuoteIndex:
     """The folded token stream of a text (§3.9). A port of ARGUS graph/research.py:436-497, written from section 3.9.
 
-    Stricter than ARGUS 44f7076, keeping each of its intents (the deviation to diff against it): a comparator (< > ≤ ≥ = ≠) is a
-    token, and "<=", ">=", "!=", "⩽", "⩾" are "≤", "≥", "≠", "≤", "≥" ("x = 0" is not "x != 0"); a number keeps a leading minus
-    unless a word character or a period precedes it ("-0.3" is not "0.3"; "2020-2021" stays two numbers), while a leading "+" is
-    not part of it ("+3%" is "3%"); a number takes a leading decimal point when no word character or period precedes it, read
-    with a leading zero, and a signed exponent (".30" is "0.30"; "-.30" is not ".30" nor "30"; "2.3e-5" is not "2.3e+5", which
-    is "2.3e5"; "Fig.3" stays a word and a number); a percent set off by spaces, or "per cent", belongs to its number ("50 %" is
-    "50%", "50 per cent" is "50 percent"); (e) a segment does not match when a negator is one of the two tokens before it, the
-    negators taking "neither", "non", "none" and the verbs "fail" and "lack" ("significant" is refused in "not statistically
-    significant", "reduce mortality" in "failed to reduce mortality"); and a segment ending in a number does not match before a
-    spelled magnitude or a times sign ("$50" is not "$50 million"; "2.3" is not "2.3 × 10^-5", "×" reading as "x").
-    Known limits: a negator three or more tokens back ("None of the models converged" still yields "models converged"); a
-    zero-width space (U+200B) inside a signed number. Known fail-closed costs: "A but B" in "not only A but B", a quote cut
-    before " x 3" in "3 x 3 table", and "jobs were retried" in "the failed jobs were retried" are refused.
-    Adopted from ARGUS, where it was the stricter (Erratum 2 item 4's diff, its tests ported): a quote of more than eight
-    ellipsis segments never verifies, and each segment's first character lies at most 3 000 chars of the token text (one space
-    before each token and after the last) after the end of an occurrence of the previous segment.
-    Not yet recorded in the contract (an open erratum item): markdown is not normalised. ARGUS reads a link or image as its text
-    and drops footnote markers ("[12]") and ordered-list and blockquote markers at line starts; here a link's URL, a footnote's
-    number, a list marker's number and a line-start ">" stay tokens, so a quote running across one is refused (fail closed).
-    A quote with no tokens returns False where ARGUS returns None; both are "not verified" to every caller (``is True``)."""
+    The diff against ARGUS 44f7076 (M6 Erratum 2 item 4 and its addendum; change 8 settled it constant by constant).
+
+    Adopted from ARGUS, where it was the stricter: letters then digits are one word ("gpt4", "a100", "sha256"; "GPT" is not
+    "GPT4"); ":" between digits stays inside the number ("10:30", "1:1000"); "±" is a token ("0.2 ± 0.5" is not "0.2 – 0.5"); its
+    negators spelled without the apostrophe ("dont", "doesnt", "cant", ...); a footnote marker is dropped ("[12]", "[3][4]",
+    "[3](#fn3)": "mortality[12] was" is "mortality was"; its linked target holds no whitespace, the lead's L4, so "[2](not
+    significant)" stays tokens); at most eight ellipsis segments, each one's first character at most 3 000 chars of the token text
+    (one space before each token and after the last) after the end of an occurrence of the previous segment. The fold reads a
+    superscript as "^" and its digits, so NFKC never makes "10²" into "102" (ARGUS keeps "10²" whole); "10⁻⁵" is "10^-5". Page and
+    quote fold alike, superscripts before NFKC ("R² = 0.82" verifies on itself).
+
+    The one loosening (the owner's ruling 4, 2026-11-23): a leading "+" is not part of a number ("+3%" is "3%").
+
+    Stricter than ARGUS, each deliberate: (a) a number keeps a leading minus unless a word character or a period precedes it
+    ("-0.3" is not "0.3"; "-50m" keeps its sign; "2020-2021" stays two numbers), takes a leading decimal point when neither
+    precedes it, read with a leading zero (".30" is "0.30"; "-.30" is neither ".30" nor "30"), and a signed exponent ("2.3e-5" is
+    not "2.3e+5", which is "2.3e5"); (b) a comparator (< > ≤ ≥ = ≠) is a token, and "<=", ">=", "!=", "⩽", "⩾" are "≤", "≥", "≠",
+    "≤", "≥"; (c) the negators add "no", "neither", "nor", "non", "none" and the verbs "fail" and "lack"; (d) a segment ending in
+    a number does not match before a spelled magnitude, a times sign or "^" ("$50" is not "$50 million"; "2.3" is not "2.3 ×
+    10^-5", "×" reading as "x"), nor before "m", "k" or "b" after a currency-led number (the owner's ruling 3 and the lead's L2:
+    "$50" is not "$50 M" or "$50 B", "€ 50" is not "€ 50 m": a sign set off by a space still leads its number; "50" still verifies
+    on "50 m", metres; L2 widened: "t", "tn", "trn", "mm" and "bln" too, so "$1.2" is not "$1.2 T" nor "$50" "$50 MM"); a percent
+    set off by spaces, or "per cent", belongs to its number; (e) a segment does not match when a negator is one of the two tokens
+    before it, for every ellipsis segment; (f) a currency sign (Unicode Sc, after NFKC: "$", "€", "¥", "₹", "₽", ...) BEFORE its
+    number is part of it ("raised 50M" is refused on "raised $50M", "paid ¥50" on "paid ₹50", "paid ₫50" on "paid ₪50"; rule (d)
+    reads it; an ISO code such as "USD 50 m" does not lead its number, a known limit); (g) a quote with no tokens is False, not
+    None (every caller tests ``is True``); (h) markdown links and line-start ordered-list and blockquote markers are not
+    normalised: a link's URL, a list marker's number and a line-start ">" stay tokens (ARGUS's blockquote rule passes "the effect
+    was 5 units" on "the effect was\\n> 5 units"); (i) an apostrophe stays inside its word ("don't" is not "dont"), so "n't" marks
+    a negator; (j) a footnote marker before "=", a comparator or "[" is kept, a code subscript ("x[3] = 5" is not "x = 5"); (k) a
+    segment never starts right after "±" or "^", and "+/-" and "+-" (the lead's L3) are "±" ("3%" is refused on "±3%" and "± 3%";
+    "0.3" on "4.1 +- 0.3"; "2 of" on "R² of").
+
+    Known limits (false passes): a negator three or more tokens back ("None of the models converged" yields "models converged"); a
+    zero-width space (U+200B) inside a signed number; a fraction or range cut short ("ratio 1" on "ratio 1/3", "0.6" on "0.6-1.1";
+    shared with ARGUS); a quote ending at the base of a superscript that is a letter ("the R" on "the R²"); a footnote marker
+    before "+=" and the like is dropped ("x[3] += 1"; ARGUS drops every one); a sign after its number is dropped, as in ARGUS
+    ("50 $" verifies on "50 €", "50 €" on "50 € m"). Known fail-closed costs: a sign after its number that is followed by
+    whitespace (or a line break) and a number leads that next number ("3 items" is refused on "500 ₽ 3 items" and on
+    "50 €
+3 items"); "A but B" in "not only A
+    but B", a quote cut before " x 3" in "3 x 3 table", "jobs were retried" in "the failed jobs were retried", and a quote that
+    starts at the first cell after an ASCII grid border ("+----+" reads as "±" by L3: "1 | 0.5" on a psql or tabulate grid's first
+    data row) are refused."""
 
     def __init__(self, text: str) -> None:
         self.tokens = _words(text)
@@ -304,15 +351,18 @@ class QuoteIndex:
             self.offsets.append(self.offsets[-1] + len(token) + 1)
 
     def occurrences(self, segment: list[str]) -> list[int]:
-        """The start of every occurrence of ``segment``, ascending, with no negator among the two tokens before it and, when it
-        ends in a number, no spelled magnitude or times sign after it."""
+        """The start of every occurrence of ``segment``, ascending, with no negator among the two tokens before it, not right
+        after "±" or "^" and, when it ends in a number, no spelled magnitude or times sign after it ("m", "k" or "b" too after a
+        currency-led number)."""
         n = len(segment)
-        cut_number = segment[-1][-1:].isdigit()
+        last = segment[-1]
+        scales = (_SCALES | _CURRENCY_SCALES) if last.lstrip("-").startswith(tuple(_SIGNS)) else _SCALES
+        cut_number = last[-1:].isdigit()
         out = []
         for p in self.starts.get(segment[0], ()):
             nxt = self.tokens[p + n] if p + n < len(self.tokens) else ""
             if (self.tokens[p:p + n] == segment and not any(_negator(t) for t in self.tokens[max(0, p - 2):p])
-                    and not (cut_number and nxt in _SCALES)):
+                    and not (p and self.tokens[p - 1] in ("±", "^")) and not (cut_number and nxt in scales)):
                 out.append(p)
         return out
 
@@ -324,7 +374,7 @@ def quote_verified(quote: str | None, idx: QuoteIndex) -> bool | None:
     quote with no tokens."""
     if quote is None:
         return None
-    segments = [s for s in (_words(part) for part in _ELLIPSIS.split(unicodedata.normalize("NFKC", quote))) if s]
+    segments = [s for s in (_words(part) for part in _ELLIPSIS.split(unicodedata.normalize("NFKC", _superscripts(quote)))) if s]
     if not segments or len(segments) > _MAX_SEGMENTS:
         return False
     ends: list[int] | None = None

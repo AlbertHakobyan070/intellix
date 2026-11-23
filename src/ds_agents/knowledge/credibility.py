@@ -2,9 +2,15 @@
 ``Credibility`` with ``score = min(1, cap, base * freshness * corroboration * verdict)``, and ``assess`` also returns the item's
 authority class and its flags (``stale``, ``undated``, ``unjudged``).
 
-``item_facts`` is validated by ``CredibilityFacts`` (extra or missing facts raise ``ValidationError``). Web and
-ARGUS authority comes
-from ``skills/knowledge.navigator/tables/web_authority.csv`` by registrable domain (default row: forum 0.35). An
+``item_facts`` is validated by ``CredibilityFacts`` (extra or missing facts raise ``ValidationError``; so does a web_page or
+argus_finding with a ``registrable_domain`` but no ``host``, or a host that is not that domain or a lower-case subdomain of it
+without a trailing dot: it fails closed, never scoring by domain alone, the lead's L1).
+Web and ARGUS authority comes
+from ``skills/knowledge.navigator/tables/web_authority.csv`` by registrable domain and host label (any label or hyphen part
+left of the registrable domain is a candidate and the weakest class wins: a forum, mailing-list, blog, issue-tracker or wiki
+host such as forum.posit.co, en.forum.posit.co, dev-discuss.pytorch.org, bugs.python.org or wiki.python.org scores as a forum,
+the owner's ruling 2 of 2026-11-23; default row: forum 0.35). Known limit: classification is by host only; a forum, archive or
+tracker under a path of an official host (www.postgresql.org/message-id/, bz.apache.org/bugzilla/) scores as its host. An
 ARGUS item keeps its
 ``credibility_score`` in ``base`` (0.8 times it; a null score is base 0.8 with verdict 0.5, M6-D42), and an
 unjudged import is capped at
@@ -14,10 +20,11 @@ kinds under ``current_fact`` and ``tooling``; such an item without ``retrieved_a
 from __future__ import annotations
 
 import functools
+import re
 from collections.abc import Mapping
 from typing import Annotated, NamedTuple
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, model_validator
 
 from ds_agents import config
 from ds_agents.knowledge.evidence import Authority, ItemFlag, Provenance, SourceKind, published_date
@@ -35,11 +42,25 @@ class CredibilityFacts(Frozen):
     source_kind: SourceKind
     provenance: Provenance
     registrable_domain: str | None = None
+    host: str | None = None                  # the URL's lower-case host without "www." (light_web.domain)
     published: str | None = None
     retrieved_at: AwareDatetime | None = None
     argus_score: Annotated[float, Field(ge=0, le=1)] | None = None
     argus_domains: NonNegInt = 0
     argus_judged: bool = True
+
+    @model_validator(mode="after")
+    def _host_with_domain(self) -> CredibilityFacts:
+        d, h = self.registrable_domain, self.host
+        if self.source_kind in ("web_page", "argus_finding") and d is not None:
+            if h is None:
+                raise ValueError("host is required with registrable_domain (light_web.domain(url)): "
+                                 "a forum host must not score as its site")
+            if not (h == d or h.endswith("." + d)):
+                raise ValueError("host must be registrable_domain or a subdomain of it (light_web.domain(url))")
+        if h is not None and h != h.lower().rstrip("."):
+            raise ValueError("host must be lower-case without a trailing dot (light_web.domain(url))")
+        return self
 
 
 class Assessment(NamedTuple):
@@ -54,9 +75,14 @@ def _authority_table() -> DecisionTable:
     return load_table(root / "skills/knowledge.navigator/tables/web_authority.csv", root=root, pack="knowledge.navigator")
 
 
-def _web_class(domain: str | None) -> tuple[Authority, float]:
-    inputs: dict[str, Json] = {} if domain is None else {"source": {"registrable_domain": domain}}
-    out = evaluate_table(_authority_table(), inputs)["selected"]
+def _web_class(domain: str | None, host: str | None) -> tuple[Authority, float]:
+    sub = host[: -len(domain) - 1] if host and domain and host.endswith("." + domain) else ""
+    outs = []
+    for label in (None, *re.split(r"[.-]", sub)) if sub else (None,):   # "dev-discuss", "en.forum": every part is a candidate
+        source = {k: v for k, v in (("registrable_domain", domain), ("host_label", label)) if v}
+        inputs: dict[str, Json] = {"source": source} if source else {}
+        outs.append(evaluate_table(_authority_table(), inputs)["selected"])
+    out = min(outs, key=lambda o: float(o["base"]))                     # the weakest class wins: ruling 2 fails closed
     return out["authority"], float(out["base"])
 
 
@@ -81,9 +107,9 @@ def assess(item_facts: Mapping[str, Json], question_kind: QuestionKind) -> Asses
     if f.source_kind == "noetrix_chunk":
         authority, base = ("owner", 0.9) if f.provenance == "authored" else ("book_paper", 0.85)
     elif f.source_kind == "web_page":
-        authority, base = _web_class(f.registrable_domain)
+        authority, base = _web_class(f.registrable_domain, f.host)
     elif f.source_kind == "argus_finding":
-        authority, _ = _web_class(f.registrable_domain)
+        authority, _ = _web_class(f.registrable_domain, f.host)
         base, verdict = (0.8, 0.5) if f.argus_score is None else (0.8 * f.argus_score, 1.0)
     else:
         base = _BASE[f.source_kind]
