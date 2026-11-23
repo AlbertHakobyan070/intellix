@@ -138,7 +138,8 @@ class CollectedItem(Frozen):                     # one per CollectItem, in order
 
 
 class ExecuteRequest(Frozen):
-    session: Annotated[str, Field(pattern=r"^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*$")]
+    session: Annotated[str, Field(
+        pattern=r"^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*(?::checks)?$")]  # M5b §13.1, Revision 6
     cell_id: Annotated[str, Field(pattern=r"^[a-z0-9_-]{1,64}$")]   # M4b: the call's call_key (64 hex), M4a-D19
     code: Annotated[str, Field(min_length=1, max_length=100_000)]
     timeout_s: Annotated[int, Field(ge=1, le=86_400)]       # M4b sends the clamped t (ADR-0008 §1.4)
