@@ -2090,3 +2090,443 @@ named no test path).
   - the live ledger admitting a frontier `plan.draft` under `T2_PLAN_BUDGET` (only a live run shows it);
   - the 200-seed clean-data margins the M5-7 review quotes;
   - the live value of `budget.daily_usd` and `budget.monthly_usd` (only the seed was read).
+
+## Revision 13 (2026-11-23): what M5-7 part 2 (`stats.ab_test` v2.0.0) defaulted or left open
+
+Wave 10 built M5-7 part 2 in wt_m57b (branch m5/cookbooks2, 0d34cb5). It fixed `stats.ab_test` in place as v2.0.0 and added
+its packs, the `ab_conversion` and `ab_continuous` generators, traps 1, 2, 3, 13, 15 and 16, and six goldens. The
+methodologist reviewed it twice (waves 10 and 11), and the build was fixed after each review. Nobody re-reviewed the second
+fix. This revision freezes what the build defaulted, or overrules it and states the code change, so that no deviation stays
+silent. It only appends. Where it differs from §7, §8.1, §8.3, §13 item 9 or Revision 12, it wins. "W" is wt_m57b, and
+every line number is in W unless it says otherwise.
+
+**At a glance.**
+- Frozen: C1 (the v2 shape), C3 (Holm sizing at alpha/m), C6 (sequential removed), C8 (the SRM sentence; corrects §13 item
+  9(b)), C9 (Revision 12 B5 stays open) and C10 (the error codes, the lead's file).
+- Frozen with two changes: C2 (the trap-file shape). The result fixtures become a map, and trap 15's
+  `expected.method_choices` takes EVALUATION §2's form.
+- Overruled:
+  - C4: `stat.power_recomputed` reads the registered design from the params, not from the executor's spec.
+  - C5: `covariate_for_cuped` is dropped, not ignored.
+  - C7: a new check ties the estimate to the data and to `control_arm`.
+- `stats.ab_test` does not ship until C2, C4, C5, C7 and C10 land and the methodologist gives **ship** (§7). The order is
+  under "Ordered changes".
+
+C1. **The v2 shape is frozen as built** (the scoping brief's item (a); this supersedes the descriptive mentions of ab_test's
+`srm` and `memo` steps in §7, M5a and COOKBOOKS §8.1).
+- Facts.
+  - v1.2.1 had three executor steps. V012 refused it at T1 (plan/validator.py:331-335, "T1 needs exactly one executor
+    step"), though its `tier_min` is T1.
+  - v2 (ab_test.md:48-129) runs `profile` (a tool step) and then `select` (a tool step) in analyze mode, and one executor
+    per mode: `design` in design mode, `analyze` in analyze mode.
+  - The profile step carries the five guards (:57-61). The memo is an output of the executor.
+  - `unit_column` is `required_if` analyze (:16), because a design has no data.
+  - `bayesian` and `effect_plot` are gone, because the pack `stats.bayesian_ab` does not exist (V010).
+- Ruling. Frozen. Two more points are frozen with it:
+  - §7's "its `expect.checks` asserts `stat.prereg_followed: pass`" binds the goldens whose analyst step runs, which are
+    `ab_known_lift` and `ab_no_effect`. The SRM, peeking and unit goldens gate at the profile step, so `analyze` never
+    runs in them.
+  - The lead acknowledges the two KNOWN_GAPS removals outside M5-7's row, as Revision 9 item 4 did:
+    tests/test_cookbook_content.py (`stats/ab_test`) and tests/plan/test_catalogue_real_tree.py (`stats.ab_test`). Each
+    loses only that entry.
+- Live risk, not ruled.
+  - The profile step runs five pack checks, each in its own fresh kernel session (Revision 11 A2, `CHECK_WALL_S = 120`).
+    Its budget is `{wall_s: 90, sandbox_cpu_s: 90}` (:62).
+  - Whether those sessions count against the step's 90 s was not traced here. The live T1/S2 row measures it.
+
+C2. **The trap-file shape M5-8 reads** (Revision 12's "Still open" item at M5b.md:2056; wave 11 finding 6).
+- Facts.
+  - A trap file is EVALUATION §2's task plus scoring keys. Part 1 used `cookbook`, `step`, `check`, `params`, `plant`,
+    `twin_params`, `positive_profile`/`twin_profile`, `positive`, `twin` and `csv` (trap_04.yaml and trap_18.yaml).
+  - Part 2 added these keys:
+    - `twin_plan_params` (trap_15.yaml:21);
+    - `positive_result`/`twin_result` (trap_03.yaml:20-21);
+    - `patch` (trap_16.yaml:20);
+    - `rule_id` (trap_15.yaml:22);
+    - `expected.compile` (trap_16.yaml:13).
+  - Its own tests read them (test_wave1.py:539-541, :549, :616, :629 and :646-662).
+  - Trap 15's twin needs both overrides. The wave 11 probe (N7) on trap 15's twin data shows why:
+    - merging `twin_params` into the plan params gives a setup error ("paired long form needs unit_column");
+    - the positive's plan params give `cont2`/`welch_t`;
+    - only `twin_plan_params` gives `cont2_paired`/`paired_t`, which is §8.3's frozen twin.
+- Ruling. The trap keys are frozen as below.
+  - `BenchTask` (§8.1) gains them as optional fields, each required as its comment says when `suite == "traps"`.
+  - `bench_task.v1.json` is generated from the model, and the model keeps `extra="forbid"`.
+
+```python
+class TrapOutcome(Frozen):
+    status: str                     # a check status, the selected test (compile_choice), a compile code, or "compiled"
+    class_: Literal["gate", "retry", "warn", "compile_choice", "compile_error", "cut"] | None = Field(alias="class")
+class TrapPatch(Frozen):
+    step: NameStr                   # a step id of the trap's cookbook
+    set: dict[str, Json]            # a dotted path under that step -> its new value; every path must already exist
+class BenchTask(Frozen):            # additions; each is None or empty outside suite "traps"
+    cookbook: str | None = None     # the cookbook the row compiles; §8.3's cookbook_cut:<id> reads this key
+    step: NameStr | None = None
+    check: str | None = None        # §8.3's "Check or rule": a check id, a table stem (test_selector) or a compile code
+    params: dict[str, Json] = {}    # the positive case's cookbook params
+    plant: Literal["params", "profile", "cookbook_patch"] | None = None
+    twin_params: dict[str, Json] | None = None        # the generator override: {**attachments[0].params, **twin_params}
+    twin_plan_params: dict[str, Json] | None = None   # the cookbook params override: {**params, **twin_plan_params}
+    positive_profile: str | None = None               # paths relative to bench/tasks/traps/
+    twin_profile: str | None = None
+    positive_artifacts: dict[NameStr, str] = {}       # $artifact.<name> -> a fixture path, for executor artifacts only
+    twin_artifacts: dict[NameStr, str] = {}
+    patch: TrapPatch | None = None                    # exactly when plant == "cookbook_patch"
+    rule_id: dict[Literal["positive", "twin"], str] | None = None   # when plant == "profile" and check is a table stem
+    csv: dict[Literal["lineterminator", "index"], Json] | None = None
+    positive: TrapOutcome | None = None               # required for a trap
+    twin: TrapOutcome | None = None                   # null: the row has no twin (§7)
+```
+
+- What the keys mean.
+  - **Merges.** Both merges are shallow, top-level keys only.
+    - Without `twin_params`, the twin uses the positive's generator data. Trap 3's twin differs only by its artifact
+      fixture, and trap 16's only by the unpatched cookbook.
+    - Without `twin_plan_params`, the twin compiles with `params`.
+  - **Overrides.** `twin_plan_params` changes cookbook params only. The twin stays "same generator, fault knob off" (§8.3),
+    and only `twin_params` may turn the knob.
+  - **Artifact fixtures.** `positive_artifacts` and `twin_artifacts` bind `$artifact.<name>` for an artifact that only a
+    kernel run writes. The scorer resolves every other binding through M5a §6.2's resolver, as §8.3 (a) says. If an entry
+    binds an executor artifact that has no fixture, that row is a setup error and is never scored.
+  - **Patches.** `patch` is applied to the parsed front matter of a copy of the cookbook (§8.3 (b)). A path that does not
+    exist is a setup error for that row, never a silent no-op. test_wave1's `_ab_patched_root` (:646-662) edits the text by
+    regex. That is a test helper, not the scorer's rule.
+  - **csv.** `csv` states how the generator frame is serialised before it is hashed and staged
+    (`DataFrame.to_csv(index=…, lineterminator=…)`).
+- **Changes ordered** (M5-7's files, before M5-8 starts).
+  - trap_03.yaml:20-21 become `positive_artifacts: {result: fixtures/trap_03_positive_result.json}` and
+    `twin_artifacts: {result: fixtures/trap_03_twin_result.json}`. test_wave1.py:616 then reads
+    `t[f"{which}_artifacts"]["result"]`.
+    - Why: a key that names one artifact would make M5-8 hard-code `result`, and traps 9 and 21 bind other executor
+      artifacts.
+  - trap_15.yaml:13's `method_choices: {select: welch_t}` becomes EVALUATION §2's form,
+    `{select: {rule_id: cont2, "out.test": welch_t}}`, and test_wave1.py:541 compares that form.
+    - Why: `expected.method_choices` then has one shape in the workflow and trap suites.
+- Also frozen.
+  - `expected.compile: <code>` (trap_16.yaml:13) joins `Expected` as an optional field. Only the hermetic suite scores it. A
+    live run cannot apply a cookbook patch, so that component is `n/a` there.
+  - Trap 15 compiles `stats.hypothesis_test` (trap_15.yaml:15).
+    - Why: `stats.ab_test` fixes `design.paired: false` in its select inputs (ab_test.md:74), so §8.3's paired twin cannot
+      come from it.
+    - COOKBOOKS §10 lists trap 15 for both cookbooks, so §8.3's subset is unchanged. A cut of `stats.ab_test` does not
+      remove row 15.
+  - Trap 15's generator values `n_per_arm: 120, shift: 0.5` (trap_15.yaml:9) are the builder's. The SDs are the brief's.
+
+C3. **The primary is sized at its Holm threshold alpha/m. Frozen as built**, with m taken from the params by C4. Gatekeeping
+is not taken.
+- Facts.
+  - **The registered family.** It is {primary, guardrails} under Holm:
+    - the pre-registration sets `multiplicity: holm` and `guardrails: $params.guardrails` (ab_test.md:42-43);
+    - `stat.multiplicity_applied` runs over `[$params.metric, $params.guardrails]` (:118);
+    - §8.3 row 3 and EVALUATION §2's example use the same family.
+  - **The decision.** The decision rests on the primary's Holm-adjusted p (ab_result.md:21; ab_test.md analyze step 2).
+  - **Why alpha/m.** Holm's first step tests the smallest p at alpha/m (Holm 1979). With a real effect on the primary and
+    null guardrails, the primary usually has the smallest p, so its threshold is alpha/m.
+    - The wave 11 probe (N1) sized a design at plain alpha. Its power is 0.80 at m = 1, 0.62 at m = 4 and 0.465 at m = 13.
+  - **The build.**
+    - `power_recomputed` sizes at `alpha / (s·m)` with m = 1 + the number of distinct guardrails (power.py:185-188 and
+      :203).
+    - `power_reported` expects `mde.alpha == alpha / len(result.family)` (power.py:148-150).
+    - With no family, m = 1, so `stats.hypothesis_test` is unchanged.
+- Ruling. Frozen.
+  - `power_reported`'s m reads `result.family`, which the executor writes. It still traces to the registered family.
+    `stat.multiplicity_applied` (retry) fails a family whose names are not exactly the registered ones, and gives an error
+    on a duplicate (multiplicity.py:64-75 and :90-102). So whenever that check passes, `len(result.family)` is the
+    registered m.
+  - The cost is visible to the owner.
+    - At baseline .10, mde .02, alpha .05 two-sided and power .8, n per arm is 3839 at m = 1, 5453 at m = 4 and 6812 at
+      m = 13 (computed here with scipy).
+    - `details.family_size` names m, and the design memo states m and n under `report.numbers_traced`.
+- Not taken: gatekeeping. That would test the primary at alpha with Holm among the guardrails only, or test the guardrails
+  only after the primary is rejected.
+  - It changes the frozen family and its decision rule, not just the sizing. `multiplicity_applied`'s recompute, trap 3's
+    fixtures and the meaning of §8.3 row 3, the pre-registration's `multiplicity` value and ab_result.v1's `p_adjusted`
+    would all move.
+  - The form that tests the primary at alpha and Holm-tests the guardrails at alpha separately does not hold the
+    family-wise error over {primary, guardrails} at alpha.
+  - The serial form tests no guardrail when the primary is not rejected, so a harm on a guardrail can go untested.
+  - It may return only as a new `multiplicity` value with its own check and trap row, through a revision or an ADR. It is
+    not a param flip.
+
+C4. **`stat.power_recomputed` reads the registered design from the params. The build is overruled** (fix 2's open issue 3).
+- Facts.
+  - The check recomputes n from the spec the executor wrote:
+    - m from `spec.guardrails` (power.py:185-188);
+    - alpha, power, sided, mde and baseline_rate from the same spec (:181-197).
+  - Its registry entry binds only `{spec: $artifact.design_spec}` (skills/stats.power/checks/checks.yaml), and ab_test
+    passes only `{tolerance: 0.02}` (ab_test.md:91).
+  - So these specs pass:
+    - one that leaves out `guardrails` while `params.guardrails` is set, sized at m = 1;
+    - one that writes alpha .10 where the param says .05, or power .7, sized at a smaller n.
+  - The registered design is the set of compiled params, which are in the digest. The spec is the executor's copy, so
+    today n traces only to that copy.
+  - A continuous design's `sd` (:198-201) has no param at all. A design has no data (`inputs: {}` in
+    ab_design_known_n.yaml), so that sd traces to nothing.
+- Ruling. The check first compares the spec's design inputs with the registered values, then recomputes n from them.
+- **Change ordered** (M5-7's files).
+  - skills/stats.power/checks/checks.yaml: `stat.power_recomputed` binds `spec: $artifact.design_spec` plus `$args.<n>`
+    for `guardrails`, `alpha`, `power`, `sided`, `mde`, `baseline_rate` and `sd`. Its args stay `{tolerance: 0.02}`.
+  - `power_recomputed(spec, *, guardrails, alpha, power, sided, mde, baseline_rate, sd, tolerance=0.02)`, in this order:
+    - a duplicate in `guardrails` is an error, `family_invalid`, as at multiplicity.py:67-69;
+    - otherwise it fails with `spec_disagrees_with_params`, naming the fields in `details.fields`, when:
+      - the spec's `alpha`, `power`, `sided` or `mde` differs from its arg (numbers by more than 1e-12);
+      - `set(spec.guardrails or [])` is not `set(guardrails)`;
+      - `metric_type` is not `continuous` exactly when `sd` is not null;
+      - for a continuous spec, `spec.sd` differs from `sd`, or for a binary spec, `spec.baseline_rate` differs from
+        `baseline_rate`;
+    - otherwise m = 1 + len(guardrails), and n is recomputed as today.
+  - ab_test.md:
+    - a new param `sd: {type: float, default: null, min: 0, description: "design mode, continuous metric: the per-unit
+      standard deviation the design assumes"}`;
+    - `baseline_rate`'s `required_if` becomes `"params.mode == 'design' and params.sd is null"` (`is null` is in the
+      condition grammar, plan/conditions.py:8-9);
+    - the design step's entry (:91) passes the seven args from `$params`.
+  - test_power_checks.py:
+    - each disagreement fails with its field named;
+    - a spec without guardrails fails when [g1, g2, g3] is registered;
+    - the frozen 3839 and 5453 cases pass with matching args;
+    - a duplicate gives `family_invalid`.
+  - test_wave1.py:511 calls the check with the golden's params.
+- Why not guardrails alone: the same lines read alpha, power, sided and mde, and each has the same hole.
+
+C5. **`covariate_for_cuped` is dropped. The build is overruled** (wave 11 finding 5; fix 2's open issue 2).
+- Facts.
+  - Wave 10's finding 4 made CUPED design-only, but the param stayed (ab_test.md:27). In analyze mode it compiles and is
+    ignored.
+  - The build's remedy is a sentence in analyze step 5 (ab_test.md:208-209) asking the memo to say that CUPED was not
+    applied, and test_wave1.py:775-778 checks the cookbook's text. Whether the memo says it depends on the model, and no
+    check reads it.
+  - `ParamSpec` has no forbid-if rule. It has `required`, `required_if`, `default`, `values`, `min` and `max` only
+    (src/ds_agents/plan/cookbooks.py:105-131).
+  - The param cannot work in design mode either. A design has no input data (`requires` is analyze-only, ab_test.md:32),
+    so the `rho` behind 1 - rho^2 traces to no artifact. That is design step 3 (:172) and ab_design.v1's `cuped.rho`
+    (ab_design.v1.schema.json:21-25).
+  - The compiler refuses an unknown param with C003 (`unknown param`, compiler.py:632-634).
+- Ruling. v2 has no CUPED. The param goes, so a request that sets it fails to compile with C003, in either mode, and the
+  failure is named.
+- **Change ordered** (M5-7's files).
+  - ab_test.md:
+    - delete :27 and design step 3 (:172-173);
+    - delete the CUPED sentence of analyze step 5 (:208-209);
+    - the 2.0.0 changelog note says "covariate_for_cuped is dropped: a design has no data to estimate rho, and the analysis
+      has no adjusted estimator".
+  - Remove `cuped` from ab_design.v1.schema.json.
+  - experiment_design SKILL.md:4 and :27-28 say that CUPED is not in v2.
+  - test_wave1.py:775-778 becomes a test that `covariate_for_cuped: <column>` gives C003 at T1 in both modes.
+- Not taken.
+  - A `forbidden_if` on `ParamSpec`: it changes M3a's loader and M5a's compiler and adds a violation code, all for one
+    param, and design mode's rho would stay untraced.
+  - The memo limitation alone (the build): a guarantee that rests on model-written text is not a mechanism.
+- What must exist before CUPED returns (a revision with the methodologist's verdict).
+  - For analysis, all of these:
+    - a `test_selector` row for the adjusted continuous metric: Welch's t on Y - theta(X - mean X), with its interval;
+    - ab_result.v1's `cuped` member back, with the rule that `estimate`, `ci` and `p` are the adjusted values and
+      `estimate_raw` is context only;
+    - a check that recomputes theta and the adjusted estimate from the staged rows and fails when `result.estimate`
+      differs;
+    - the covariate named in the pre-registration block, because choosing it after the data is a forking path;
+    - a check that the covariate is pre-period (its time column ends before the first exposure day), because Deng, Xu,
+      Kohavi & Walker 2013 require a pre-period covariate.
+  - For design, rho must come from a pre-period dataset given as a design-mode input (computed in a cell), or from an
+    owner-given `cuped_rho` param, so that the number traces.
+
+C6. **`sequential_msprt` stays removed. Frozen as built.**
+- Evidence.
+  - stop_rule.py:34 has `RULES = ("fixed_horizon",)`, and :74-75 return `rule_unknown` for any other rule.
+  - ab_test.md:28 and ab_design.v1's `stop_rule` enum allow only `fixed_horizon`.
+  - The wave 11 probe found that the compile refuses `stop_rule: sequential_msprt` with C003.
+- What must exist before it returns:
+  - a `test_selector` row, keyed on the stop rule, whose `out.test` is an always-valid estimator (mSPRT) and whose
+    `out.ci_method` is its confidence sequence, so that `stat.method_matches_choice` and `stat.effect_ci_present` accept an
+    honest sequential analysis;
+  - the mixing parameter in the pre-registration block, locked at the plan gate;
+  - a check that recomputes the always-valid p from the staged rows at the observed stop and fails when `result.p`
+    differs. Johari et al. 2022 give the guarantee for the always-valid p, not for the rule's name;
+  - a `stop_rule_respected` branch that checks what the rule allows (a stop at or before the maximum horizon), never an
+    unconditional `pass` (wave 10 finding 1);
+  - a pack golden and a sequential twin for trap 2.
+
+C7. **A check ties the estimate to the data and to `control_arm`. The build is overruled** (fix 1's open issue 2; fix 2's
+open issue 5).
+- Facts.
+  - The estimand is treatment minus `control_arm` (ab_result.v1.schema.json:26, :144, :219 and :293; ab_test.md:41 and
+    analyze step 1).
+  - The profile orders arms by sorted label (design.py:89 and :255, per wave 10 finding 2). For arms named old and new, a
+    "second minus first" estimate is control minus treatment.
+  - `effect_ci_present` ties the estimate to `mean_difference` and to the interval (hypothesis_checks.py:204-222).
+    `multiplicity_applied` ties `family[0]` to the result (multiplicity.py:90-96). Neither reads `control_arm`.
+  - The wave 11 probe (N2) wrote a result as control minus treatment in every field, and it passed.
+  - The sign of the estimate is the decision. A wrong sign under a correct label is a number in a deliverable that does
+    not trace to the data.
+- Ruling. A new check, `stat.effect_orientation`, in a new module `skills/stats.test_selection/checks/orientation.py`.
+  - The module loads standalone (numpy, scipy and pandas only).
+  - The pack stays at 1.2.0, because it has not shipped.
+  - Registry entry:
+    - `entry: orientation:effect_orientation`;
+    - binds `{rows: $dataset.events, result: $artifact.result, arm_column: $args.arm_column, metric: $args.metric,
+      control_arm: $args.control_arm}`;
+    - on_fail_default `retry`, blocking true, citation Kohavi, Tang & Xu 2020 ch. 2.
+  - ab_test's `analyze` gains `{check: stat.effect_orientation, args: {arm_column: $params.arm_column, metric:
+    $params.metric, control_arm: $params.control_arm}, on_fail: retry}`.
+  - `$dataset.events` resolves on `analyze`, which has `events` as an input (checks/binds.py:13; ab_test.md:109).
+- Behaviour, in order. Errors:
+  - `arm_column` or `metric` is not a column: error, `column_missing`.
+  - Among rows whose metric is not null, `control_arm` must be present and exactly one other arm must exist. Otherwise:
+    error, `arms_missing`.
+  - A non-numeric, non-bool metric: error, `metric_not_numeric`.
+- Behaviour, in order. Statuses:
+  - `result.method_used == "none"`: pass, because no test ran.
+  - With T the treatment's metric values and C the control's, the check computes d by `result.effect_size`:
+    - `risk_difference` and `mean_difference`: d = mean(T) - mean(C), where a bool counts as 0/1;
+    - `cliffs_delta`: d = P(T > C) - P(T < C) over all pairs, with ties counted half (from the Mann-Whitney U);
+    - `rate_ratio`: d = mean(T) / mean(C). This is the MLE of a Poisson or quasi-Poisson GLM whose only covariate is the
+      arm. A zero control mean gives `warn`.
+  - Any other effect size (`hazard_ratio`, or `none` on a tie): `warn` with `details.reason: orientation_unverified`. It is
+    recorded and printed in the report's warned block (Revision 12 B2's path).
+  - When |result.estimate - d| > 1e-9 · max(1, |d|): fail.
+    - `details` holds `{recomputed, estimate, effect_size}`.
+    - The message holds no arm label or row value.
+  - Otherwise: pass.
+- Tests.
+  - Pack tests:
+    - arms old/new with control old: new - old passes and old - new fails, for a binary and for a continuous metric;
+    - a Cliff's delta case;
+    - a `hazard_ratio` result warns;
+    - three arms give `arms_missing`;
+    - a missing column gives `column_missing`.
+  - test_wave1: ab_known_lift's CSV with the golden's `truth.estimate` passes.
+- Residual, named: the guardrail members (`family[1:]`) are not recomputed, because ab_result.v1 does not name each
+  member's effect scale.
+
+C8. **The SRM-count sentence** (corrects §13 item 9(b), M5b.md:631-633; wave 11 finding 7).
+- Facts.
+  - Item 9(b) says "so differential missingness also trips SRM".
+  - The wave 11 probe (N5) used ab_conversion seed 9 with 10,000 per arm and 3.8 % of arm B's outcomes nulled. The counts
+    were {A: 10000, B: 9619}, and `srm_check` passed at alpha 0.001.
+- Ruling.
+  - Item 9(b)'s clause now reads "so differential missingness can trip SRM when the loss is large; a loss of a few percent
+    passes it at alpha 0.001".
+  - The build's wording is frozen: experiment_design SKILL.md:41, test_selection SKILL.md:70, and ab_result.md:28.
+    ab_result.md:28 is the memo's per-arm count of rows with a missing metric, printed beside the assigned counts. Both
+    numbers come from the analyze step's cells and fall under `report.numbers_traced` (test_wave1.py:781-787).
+- Residual, named. No check tests missingness by arm. The guard is the memo line plus the critic. Two backlog items remain:
+  - a warn-level check on `analyze` (the share of missing metric values by arm). It must not go on `profile`: missingness
+    of the outcome by arm is a statistic of the outcome by arm, which M4b-D18 keeps out of the outcome-blind profile;
+  - M4b's `arms.units` (§13 item 9(b)).
+
+C9. **Revision 12 B5 is still open.**
+- `CHECK_EXPECTATIONS = ("pass", "fail", "ask_owner")` is unchanged at cli_cookbook.py:82, in W and in the live checkout
+  (read only).
+- M5-7 part 2 needed no change. No ab golden expects `warn`. `horizon_unverified` and the sequential error are proved by
+  pack tests.
+- B5 stands. The next holder of `cli_cookbook.py` adds `"warn"`. In the same commit, cookbooks/eda/goldens/trap18_pii.yaml
+  gets `expect.checks: {dq.pii_scan: warn}`, and its comment at :1-3 goes.
+- `"error"` is not added, because no golden needs it.
+
+C10. **Check error codes** (the lead's file, as Revision 12 B1; amends M5a §7.7's set).
+- The codes are:
+  - from dq_checks.py: `key_missing` and `arms_missing`;
+  - from multiplicity.py:64-75: `family_missing`, `family_invalid` and `method_unsupported`;
+  - from power.py and dq_checks.py: `spec_invalid`;
+  - from stop_rule.py:75: `rule_unknown`;
+  - from C7: `column_missing` and `metric_not_numeric`.
+- These codes join `CHECK_ERROR_CODES` (src/ds_agents/checks/models.py:68-72, with its W0c test).
+- Each is a fixed code with no value in it, so under `cloud_ok` and `redacted` it passes FILTER_V2 verbatim.
+- Without them, nothing is silent, because the `error` status still shows. But the message becomes the fixed text, and the
+  agent cannot learn why the check could not run.
+
+### Ordered changes
+
+1. **C2 (M5-7; blocks M5-8):** trap_03.yaml:20-21 and test_wave1.py:616; trap_15.yaml:13 and test_wave1.py:541.
+2. **C5, then C4 (M5-7; both edit ab_test.md's params, so serial):**
+   - C5: drop `covariate_for_cuped`, design step 3, analyze step 5's sentence, ab_design.v1's `cuped` and the
+     experiment_design SKILL lines, then replace test_wave1.py:775-778.
+   - C4: power_recomputed's registered args, the `sd` param, `baseline_rate`'s `required_if`, and the tests.
+3. **C7 (M5-7):** `stat.effect_orientation`, its registry entry, ab_test's analyze entry and its tests.
+4. **C10 (the lead):** the nine codes in `CHECK_ERROR_CODES` and its W0c test, in the same merge as 2 and 3.
+5. **The methodologist re-reviews** W after steps 1-4 (§7's **ship**). The second fix was never re-reviewed.
+6. **Then** `dsa cookbook test stats.ab_test` and `eda.profile`, and the named hermetic paths. Live: the T1/S2 row (C1's
+   timing risk).
+
+### The next M5-7 lane: `ml.tabular_classification` (trap 9) must first
+
+- **Start after steps 1-4 have merged.** test_wave1.py and both KNOWN_GAPS tables are shared files. Serialize, or get a
+  hand-over.
+- **Split the lane.** Wave 10's scoping (lane 2, blocker 1) proposed two lanes:
+  - ML-a, the validation floor: the `leak.*` rewrite of Revisions 3-7, C012 gates on split's `leak.temporal_split` and
+    `leak.split_disjoint` and on features' `leak.preprocessing_in_pipeline`, `schema.scheme_matches_choice`, traps 5, 6
+    and 7, and the `panel_time` row.
+  - ML-b: the `model.*` checks, the four packs, the `cv_metrics.v1` and `classification_metrics.v1` schemas,
+    `model_family.csv`, and traps 8, 9 and 21.
+  - Trap 9 is ML-b's (Revision 12 B4). It cannot score until the whole cookbook compiles at T2 (`tier_min: T2`,
+    tabular_classification.md:7), because §8.3 (a) resolves bindings through the compiled plan.
+  - The shipped leak functions still have the old train/test-key signatures (no_temporal_leakage.py:76 and :125), so ML-a
+    goes first.
+- **Inventory the compile before any content.** Run the T1 and T2 compiles, then list every V009, V010, V011 and C012
+  violation in the lane brief. Wave 10's scoping measured:
+  - V009 on 17 checks;
+  - V010 on 4 packs and 2 schemas;
+  - V011 at T2: the longest path needs 5940 s of wall time and 3900 s of `sandbox_cpu_s`, against caps of 3060 s each.
+  - That measurement was not re-run here.
+- **Get a revision ruling on the V011 fit before building.** The choice is between step budgets, the cookbook's T2 budget
+  (`T2: {usd: 3.00, wall_s: 5400}`, :206) and the tier cap. It must not be a quiet edit.
+- **Write trap 9's file in C2's shape.**
+  - Keys: tier T2, `cookbook: ml.tabular_classification`, `step: baselines`, `check: model.implausible_score`,
+    `plant: params`.
+  - `positive_artifacts`/`twin_artifacts` hold the executor artifact the check binds (the baselines' scores).
+  - Outcomes: positive `{status: fail, class: gate}` (:125's `on_fail: gate`), twin `{status: pass, class: null}`.
+  - The generator: EVALUATION §4 row 9 is "a feature equal to the label shifted by one day". `tabular_signal` has a
+    `leak_column` knob (trap_04.yaml:9) but no time shift. Either add the knob, with its oracle test, or record why the
+    existing knob is the same fault.
+- **Ask the methodologist before code** whether `model.implausible_score`'s threshold becomes a module constant (as Revision
+  12 B3 did for fe.leakage) or stays the cookbook arg `max_vs_dummy_gain: 0.6` (:125), which any cookbook can weaken.
+- **Close two KNOWN_GAPS.**
+  - `leak.feature_after_label` has no `tolerance` on split and features (the `$args` rule).
+  - cv_scheme's golden has no `default_option`.
+- **List the lane's new error codes in its brief**, so they reach C10's route before review.
+- **Reuse `dq.rows_min`.**
+
+### For the lead (not ruled here; no other doc is edited by this revision)
+
+- **Doc debt.**
+  - COOKBOOKS §8.1's example golden (`steps: [profile, srm, select, analyze, memo]`) becomes `[profile, select, analyze]`.
+  - COOKBOOKS §10's ab_test row drops "CUPED" (C5).
+  - The descriptive mentions of ab_test's `srm` and `memo` steps in M5a and M5b (C1).
+  - EVALUATION §4's trap 15 row names `stats.hypothesis_test` (C2).
+- **Still open from earlier revisions:**
+  - the held-out traps (§13 item 10) before M5-8;
+  - B-87 before T2 runs live;
+  - Revision 12's untested regression paths and its budget-cap item.
+
+### Verified in this revision
+
+Only this file was written. There was no network, no Docker, no git write and no test run, because the task named no test
+path.
+- **Read.**
+  - tmp/wave10_result.json, lane 2: the brief's blockers and text, the build and fix summaries, the open issues and the
+    review findings.
+  - tmp/wave11_result.json, lane 0: the review and fix 2.
+  - M5b.md:229-358, :423-512, :584-668 and :1497-1515, plus Revision 12 whole.
+  - EVALUATION.md:40-75 and the trap 9 and 15 rows; COOKBOOKS.md:425-446.
+- **Code read in W (0d34cb5, clean tree):**
+  - cookbooks/stats/ab_test.md whole and ab_design_known_n.yaml;
+  - trap_01, 03, 04, 15, 16 and 18 .yaml;
+  - tests/content/test_wave1.py:300-420, :527-700 and :770-787;
+  - skills/stats.power/checks/power.py:1-40 and :118-215, and its checks.yaml;
+  - the error-code lines of multiplicity.py, dq_checks.py and stop_rule.py, and hypothesis_checks.py:200-224;
+  - ab_result.md:1-40, the orientation lines of ab_result.v1.schema.json, and ab_design.v1.schema.json:1-30;
+  - test_selector.csv's rule, test and effect-size columns;
+  - plan/cookbooks.py:105-131, plan/compiler.py:620-660, plan/conditions.py:1-17, checks/binds.py:13, and
+    checks/models.py:55-75;
+  - cli_cookbook.py:82, in W and in the live checkout (read only);
+  - tabular_classification.md's step, budget and `implausible_score` lines.
+- **Ran.** scipy in the shared venv: n per arm 3839, 5453 and 6812 at m = 1, 4 and 13 (baseline .10, mde .02, alpha .05
+  two-sided, power .8).
+- **Not verified:**
+  - design.py's arm order (quoted from wave 10 finding 2);
+  - the wave 10 and 11 probe outputs (quoted, not re-run);
+  - the 886 hermetic passes fix 2 reports;
+  - whether the profile step's check sessions count against its 90 s;
+  - the ML compile inventory;
+  - that an acceptance entry may pass seven flat `$params` args (one nested list arg compiles, per the scoping brief).

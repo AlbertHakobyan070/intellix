@@ -2304,3 +2304,24 @@ Tests: the SKILL's offset literal and `fd_bins` block equal the reference, and e
 replay of all 30 viz goldens by the recipes gives 29 passing every truth key and expected check and one reaching its ask-owner rule;
 the old regex in its place fails 7. **Residual:** until M5-2 runs the checks in the step, a model that ignores a recipe still fails
 silently. Deploy rule as Revision 24 (charter and pack bytes reach every executor request): a drained stack only.
+
+**Revision 28 (2026-11-23, the architect: `publish_conflict`'s event data; the lead orders the fix).** Cause: §6.2 and Revision 13
+put the skipped path in the event's data, and the publisher writes `service.degraded {service: publisher, reason: publish_conflict,
+path: <rel>}` (`artifacts/publisher.py:950-951` for a file, `:973-974` for `manifest.json`), but `events/models.py:198-201`
+`ServiceDegraded` (`extra="forbid"`: `service`, `reason`, `detail`) refuses `path`: `EVENT_MODELS["service.degraded"]
+.model_validate` raises `extra_forbidden` on it (checked 2026-11-23). No test caught it: `tests/artifacts/test_publisher.py:459`
+and `:498` compare the dict but do not validate it. Ruling: **the build's event stands and the model gains the field**, as M4a
+Revision 17 added `detail` (commit 136cd0b, same schema file, still `v1`):
+`path: Annotated[str, Field(max_length=300)] | None = None`, the file's path relative to the run's published folder
+(`<step_id>/<name><ext>`, `notebooks/<step_id>.ipynb` or `manifest.json`; never absolute), set only with `reason:
+publish_conflict`, one event per skipped file. Dropping `path` instead is refused: a `manifest.json` conflict writes no manifest,
+so the event is the only record of which file was skipped, and the events already appended (append-only) would stay off-schema.
+Consumers checked, none reads `path`, so the optional field changes no reader: `api/routes/core.py:594` (banners: `reason`),
+`db/migrations/0081_views.sql:70-72` (`v_degradations`: `service`, `reason`), `studio/projector.py:674-677` (`service`),
+`artifacts/publisher.py:198` (`_DEGRADED_ONCE`) and `:332` (`degradations` leaves out every publisher reason, §6.4), `eta/service.py:565`;
+M8-3's `obs/export.py` (m8/otel 2dcc5ab) and M6-1/M6-2 (m6/knowledge 6536754) do not read `service.degraded` data. Unchanged: the
+manifest's `conflicts`, the card's `⚠️ publish_conflict` (reason only, `test_publisher.py:465`), the `warn` level. Code, in order:
+(1) `events/models.py`: the field above on `ServiceDegraded`, with its comment and a docstring line naming this revision;
+(2) `contracts/schemas/event_service_degraded.v1.json` regenerated (`tests/events/test_models.py` compares the bytes);
+(3) `tests/artifacts/test_publisher.py`: the two conflict tests validate every `service.degraded` data with `EVENT_MODELS`, as
+`test_publisher_t2.py:344` does. `publisher.py` does not change. No migration; the live stack takes it at its next image build.
