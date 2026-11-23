@@ -57,12 +57,6 @@ def test_an_all_zero_id_raises_value_error(monkeypatch):
 # --- stubs ----------------------------------------------------------------------------------------------------------------
 
 
-def test_the_exporter_stub():
-    assert export.COUNTERS == {}
-    with pytest.raises(NotImplementedError, match="M8-3"):
-        asyncio.run(export.export_once(None, None))
-
-
 async def test_run_exporter_ends_only_by_cancellation():
     task = asyncio.ensure_future(export.run_exporter(None))
     await asyncio.sleep(0.05)
@@ -104,7 +98,3 @@ def test_a_blank_variable_counts_as_unset(clean_env):
     clean_env.setenv("DSA_OTEL_TRACES_URL", "  ")
     clean_env.setenv("DSA_MLFLOW_URL", " \t ")
     assert names() == ["run_service"]
-
-
-def test_probes_and_counters_are_empty_until_m8_3():
-    assert tasks.m8_probes() == {} and tasks.m8_counters() == {}
