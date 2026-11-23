@@ -5,3 +5,21 @@ dq.pii_scan:
   on_fail_default: warn
   blocking_default: false
   citation: "Regulation (EU) 2016/679 (GDPR) Art. 4(1); docs/contracts/M4a.md 4.3 (M4a-D10: the profiler's presidio scan)"
+dq.rows_min:
+  entry: dq_checks:rows_min
+  binds: {n_rows: "$artifact.profile.n_rows", min: "$args.min"}
+  on_fail_default: abort
+  blocking_default: true
+  citation: "Kohavi, Tang & Xu 2020 ch. 17 (sample size)"
+dq.unique_key:
+  entry: dq_checks:unique_key
+  binds: {rows: "$dataset.events", key: "$args.key"}     # key: $params.unit_column
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Deng, Lu & Litz 2017 (unit of analysis vs unit of randomisation); Kohavi, Tang & Xu 2020 ch. 3, 19"
+dq.arms_present:
+  entry: dq_checks:arms_present
+  binds: {counts: "$artifact.profile.arms.counts", min_arms: "$args.min_arms", max_arms: "$args.max_arms", control_arm: "$args.control_arm"}
+  on_fail_default: abort
+  blocking_default: true
+  citation: "Kohavi, Tang & Xu 2020 ch. 3 (an experiment needs a control and a treatment)"

@@ -15,7 +15,6 @@ from ds_agents.plan.ir import MethodChoice
 # schemas named by cookbooks whose packs another work package has not landed yet; the test fails when one lands, to drop its entry
 KNOWN_GAPS = {
     "ml.tabular_classification": {"classification_metrics.v1", "cv_metrics.v1"},
-    "stats.ab_test": {"ab_design.v1", "ab_result.v1", "srm.v1"},
 }
 ROOT = Path(__file__).resolve().parents[2]
 

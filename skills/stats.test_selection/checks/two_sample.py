@@ -51,8 +51,17 @@ ALTERNATIVES = ("two-sided", "greater", "less")
 CITE_WELCH = ("Welch 1947 Biometrika 34:28; Delacre, Lakens & Leys 2017 Int Rev Soc Psychol 30:92; "
               "Hedges 1981 J Educ Stat 6:107; Hedges & Olkin 1985 Statistical Methods for Meta-Analysis; "
               "Borenstein, Hedges, Higgins & Rothstein 2009 Introduction to Meta-Analysis ch. 4")
-CITE_PROP = ("Newcombe 1998 Stat Med 17:873 (method 10); Cochran 1954 Biometrics 10:417; "
-             "Agresti & Caffo 2000 Am Stat 54:280")
+CITE_PROP = (
+    "Newcombe, R. G. (1998). Interval estimation for the difference between independent proportions: comparison of "
+    "eleven methods. Statistics in Medicine, 17(8), 873-890 (hybrid score interval, method 10: ci_risk_difference);"
+    " Mee, R. W. (1984). Confidence bounds for the difference between two probabilities. Biometrics, 40(4), "
+    "1175-1176 (score interval that inverts the pooled z test: ci_risk_difference_score); Farrington, C. P., & "
+    "Manning, G. (1990). Test statistics and sample size formulae for comparative binomial trials with null "
+    "hypothesis of non-zero risk difference or non-unity relative risk. Statistics in Medicine, 9(12), 1447-1454 "
+    "(closed-form restricted MLE under a fixed difference); Cochran, W. G. (1954). Some methods for strengthening "
+    "the common chi-square tests. Biometrics, 10(4), 417-451 (Fisher's exact p when an expected count is below 5)"
+)
+SEPARATION = "separation: Cliff's delta is plus or minus 1, so the interval is not estimable"
 CITE_MW = ("Mann & Whitney 1947 Ann Math Stat 18:50; Cliff 1993 Psychol Bull 114:494; "
            "Hodges & Lehmann 1963 Ann Math Stat 34:598; Efron & Tibshirani 1993 An Introduction to the Bootstrap")
 
@@ -308,7 +317,8 @@ def mann_whitney_cliffs(x: Any, y: Any, *, alpha: float = 0.05, alternative: str
     boots = np.empty(int(n_boot))
     for b in range(int(n_boot)):
         boots[b] = cliffs_delta(rng.choice(x, n1, replace=True), rng.choice(y, n2, replace=True))
-    lo, hi = (float(v) for v in np.percentile(boots, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha / 2.0)]))
+    separated = abs(delta) == 1.0                     # every x beyond every y: the bootstrap interval collapses to a point
+    ci = None if separated else [float(v) for v in np.percentile(boots, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha / 2.0)])]
     approx_hl = n1 * n2 > 4_000_000
     if approx_hl:
         i = rng.integers(0, n1, 2_000_000)
@@ -324,12 +334,14 @@ def mann_whitney_cliffs(x: Any, y: Any, *, alpha: float = 0.05, alternative: str
         warnings.append("Hodges-Lehmann estimate computed on 2,000,000 sampled pairs")
     details = {
         "n1": n1, "n2": n2, "U": u1, "p_value": p, "alpha": alpha, "alternative": alternative,
-        "effect_size_name": "cliffs_delta", "cliffs_delta": delta, "ci_cliffs_delta": [lo, hi],
+        "effect_size_name": "cliffs_delta", "cliffs_delta": delta, "ci_cliffs_delta": ci,
         "ci_method": "percentile_bootstrap", "n_boot": int(n_boot), "seed": int(seed),
         "probability_of_superiority": (delta + 1.0) / 2.0, "hodges_lehmann_shift": hl,
-        "median_x": float(np.median(x)), "median_y": float(np.median(y)), "warnings": warnings,
+        "median_x": float(np.median(x)), "median_y": float(np.median(y)),
+        "warnings": [*warnings, *([SEPARATION] * separated)],
     }
-    msg = (f"Mann-Whitney U = {u1:.1f}, p = {p:.3g}; Cliff's delta = {delta:+.3f} [{lo:+.3f}, {hi:+.3f}]; "
+    shown = "not estimable (separation)" if ci is None else f"[{ci[0]:+.3f}, {ci[1]:+.3f}]"
+    msg = (f"Mann-Whitney U = {u1:.1f}, p = {p:.3g}; Cliff's delta = {delta:+.3f} {shown}; "
            f"Hodges-Lehmann shift {hl:+.4g}")
     return _result(cid, "warn" if warnings else "pass", msg, details, CITE_MW)
 

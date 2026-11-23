@@ -1,11 +1,11 @@
 ---
 name: eda.profiling
-version: 1.0.0
+version: 1.1.0
 description: Describe a dataset from its platform-built profile without touching the outcome, and restate the profiler's PII flags as entity types.
 provides:
-  checks: [checks/profiling_checks.py]
+  checks: [checks/profiling_checks.py, checks/dq_checks.py]
   templates: [templates/profile_report.md]
-loads_for: [eda.profile]
+loads_for: [eda.profile, stats.ab_test]
 desk: analyst.eda
 ---
 
@@ -42,3 +42,10 @@ Every count is stated with the rows behind it ("12 of 60 rows").
 
 `## Assumptions and limitations` is required (`report.limitations_present`). It states at least: the counts describe these rows
 only; the PII scan covers `sample_rows` rows per column; the leakage screen is a separate check with its own residuals.
+
+## Data-quality guards (experiments)
+
+`stats.ab_test` runs three guards on its profile step: `dq.rows_min` (abort below the minimum row count), `dq.unique_key` (gate when
+the randomisation unit repeats, so rows are not the unit of analysis; the message never prints a key value) and `dq.arms_present`
+(abort with fewer than two arms, more than `max_arms` when set (stats.ab_test sets 2: k-arm experiments are outside it), an
+empty arm or a control arm that is not an arm).

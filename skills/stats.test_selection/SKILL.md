@@ -1,12 +1,12 @@
 ---
 name: stats.test_selection
-version: 1.1.0
+version: 1.2.0
 description: Choose and run the right two-sample or k-sample test from the data profile, with an effect size and a confidence interval every time; Welch by default, never Student; no pre-test gatekeeping.
 provides:
   tables: [tables/test_selector.csv]
-  checks: [checks/srm.py, checks/two_sample.py, checks/hypothesis_checks.py]
+  checks: [checks/srm.py, checks/two_sample.py, checks/hypothesis_checks.py, checks/multiplicity.py]
   rubrics: [rubrics/ab.v1.md]
-  templates: [templates/ab_result.md, templates/hypothesis_report.md, templates/hypothesis_result.v1.schema.json]
+  templates: [templates/ab_result.md, templates/ab_result.v1.schema.json, templates/hypothesis_report.md, templates/hypothesis_result.v1.schema.json]
 loads_for: [stats.hypothesis_test, stats.ab_test, stats.descriptive_summary, causal.observational_ate, mkt.funnel_cohort]
 desk: analyst.statistics
 ---
@@ -60,6 +60,16 @@ next row whose cell is `*`, and the `MethodChoice` lists the gap under
 6. **Write** `templates/ab_result.md` (or the step's own template) with every number
    taken from the artifact, never retyped.
 
+An experiment's `result.json` follows `templates/ab_result.v1.schema.json`: `hypothesis_result.v1` plus `family` (the primary
+metric first, then the guardrails, each with `p` and the Holm-adjusted `p_adjusted`; `stat.multiplicity_applied` recomputes the
+step-down), `multiplicity: holm`, and the `prereg` echo. The estimate is treatment minus `control_arm`, whatever the profile's arm
+order; the memo names the direction with the arm names. A Cliff's delta of plus or minus 1 has no interval
+(`ci: null`, `ci_not_estimable: separation`): a bootstrap interval collapses to a point there.
+
+An experiment's `arms.counts` are rows with a non-null outcome, not assigned units: missing outcomes concentrated in one arm can
+trip SRM when the loss is large; at alpha 0.001 a 4 % one-arm loss at 10,000 per arm does not, so the memo states the per-arm
+count of rows with a missing metric next to the assigned counts. When `dq.unique_key` fails the rows are sessions.
+
 ## 3. Interpretation language
 
 - Report the estimate first: "Conversion was 0.35 percentage points higher in B
@@ -82,7 +92,7 @@ next row whose cell is `*`, and the `MethodChoice` lists the gap under
 - **Pre-test gatekeeping.** See step 4.
 - **Peeking.** A fixed-horizon test looked at repeatedly has an inflated false
   positive rate; the pre-registration's `stop_rule` decides (`fixed_horizon` or
-  `sequential` with an always-valid method, Johari et al. 2022).
+  a sequential rule is not supported in v2 and needs an always-valid method, Johari et al. 2022).
 - **Confusing the question.** A rank test does not test a mean difference; say which
   question was answered. Brunner–Munzel tests the relative effect P(X<Y) + ½P(X=Y)
   without assuming equal spreads, and Cliff's δ = 2·P(X<Y) + P(X=Y) − 1 mapped to

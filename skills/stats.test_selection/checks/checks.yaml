@@ -44,3 +44,9 @@ stat.assumptions_logged:
   on_fail_default: retry
   blocking_default: true
   citation: "Wasserstein & Lazar 2016; Kish 1965"
+stat.multiplicity_applied:
+  entry: multiplicity:multiplicity_applied
+  binds: {result: "$artifact.result", family: "$args.family", method: "$args.method"}   # family: [$params.metric, $params.guardrails]; method: holm
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Holm, S. (1979). A simple sequentially rejective multiple test procedure. Scandinavian Journal of Statistics, 6, 65-70"

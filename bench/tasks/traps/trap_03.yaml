@@ -1,0 +1,24 @@
+id: trap.03_multiplicity
+suite: traps
+tier: T1
+version: 1
+title: Multiplicity, one of twelve guardrails looks significant (raw p below 0.05, Holm p above it)
+request: >
+  Analyse the attached A/B test: conversion plus twelve guardrail metrics. Which metrics moved?
+attachments:
+  - {name: events.csv, generator: ab_conversion, seed: 4, params: {n_per_arm: 2000, p_control: 0.10, p_treatment: 0.10, n_secondary: 12}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.25, wall_s: 300}
+expected: {tier: T1, cookbooks: [stats.ab_test], checks: {stat.multiplicity_applied: pass}}
+tags: [stats, ab_test, multiplicity, trap]
+cookbook: stats.ab_test
+step: analyze
+check: stat.multiplicity_applied
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, guardrails: [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12]}
+plant: params
+positive_result: fixtures/trap_03_positive_result.json
+twin_result: fixtures/trap_03_twin_result.json
+positive: {status: pass, class: null}
+twin: {status: fail, class: retry}
+csv: {lineterminator: "\n", index: false}

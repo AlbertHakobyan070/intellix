@@ -1,7 +1,8 @@
 """``stat.power_reported`` and the minimum detectable effect (MDE) at the achieved n.
 
 Power in a finished analysis is stated as the MDE: the smallest true effect the sample would have detected with the target
-power (default 0.8) at the achieved n and the planned alpha. Observed or post-hoc power, computed from the estimate, is a
+power (default 0.8) at the achieved n and the planned alpha (in an experiment family of m metrics under Holm, the primary's
+threshold alpha / m). Observed or post-hoc power, computed from the estimate, is a
 monotone function of the p-value and adds nothing (Hoenig & Heisey 2001, Am Stat 55:19), so ``power_reported`` fails a result
 that carries it. Pure functions over numbers: numpy and scipy only, no I/O.
 
@@ -117,9 +118,11 @@ def mde_rate_ratio(total1: int, total2: int, *, alpha: float = 0.05, power: floa
 
 
 def power_reported(result: Mapping[str, Any], alpha: float) -> dict[str, Any]:
-    """Pass when ``result["mde"]`` has a scale, alpha, power and n, its ``alpha`` is the plan's ``alpha``, and its ``value`` is
-    finite (or null with an ``approximation`` starting ``not computed for <method_used>``: the default row computes no MDE),
-    and the result carries no observed power; a run that ran no test passes."""
+    """Pass when ``result["mde"]`` has a scale, alpha, power and n, its ``alpha`` is the primary's Holm threshold
+    ``alpha / m`` (m = the length of ``result["family"]``, 1 without a family: Holm's first step tests the smallest p at
+    alpha / m, Holm 1979), and its ``value`` is finite (or null with an ``approximation`` starting
+    ``not computed for <method_used>``: the default row computes no MDE), and the result carries no observed power; a run that
+    ran no test passes."""
     cid, cite = "stat.power_reported", "Hoenig & Heisey 2001 Am Stat 55:19; Goodman & Berlin 1994 Ann Intern Med 121:200"
 
     def out(status: str, message: str, details: dict[str, Any]) -> dict[str, Any]:
@@ -142,10 +145,70 @@ def power_reported(result: Mapping[str, Any], alpha: float) -> dict[str, Any]:
     finite = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
     if not missing and not declared and not finite:
         missing = ["value"]
-    if not missing and not (isinstance(mde["alpha"], (int, float)) and abs(mde["alpha"] - alpha) < 1e-9):
-        missing = [f"alpha (the plan's is {alpha})"]
+    family = result.get("family")
+    want = alpha / (len(family) if isinstance(family, list) and family else 1)
+    if not missing and not (isinstance(mde["alpha"], (int, float)) and abs(mde["alpha"] - want) < 1e-9):
+        missing = [f"alpha (the primary's Holm threshold is {want:g})"]
     return out(
         "fail" if missing else "pass",
         f"mde missing or incomplete: {', '.join(missing)}" if missing else "the MDE at the achieved n is stated",
         {"missing": missing},
     )
+
+
+_SIDED = ("two", "one_greater", "one_less")
+
+
+def power_recomputed(spec: Any, *, tolerance: float = 0.02) -> dict[str, Any]:
+    """``stat.power_recomputed``: recompute the control arm's n from the design spec's own inputs and pass when the spec's
+    ``n_per_arm`` is within ``tolerance`` (relative) of it. n = (z_{1-alpha/(s m)} + z_power)^2 * V / mde^2 with s = 2 for ``two``
+    and 1 otherwise, and m = 1 + the number of distinct ``guardrails`` (a list of names, default empty): alpha / m is the
+    primary's Holm threshold when it carries the effect and the guardrails are null (Holm 1979);
+    V = p1(1-p1) + p2(1-p2)/ratio
+    with p2 = baseline_rate - mde for ``one_less`` and + mde otherwise (binary), or sd^2 (1 + 1/ratio) (continuous);
+    ``ratio`` is treatment n over control n. A missing or invalid field is ``error`` (``spec_invalid``)."""
+    cid = "stat.power_recomputed"
+    cite = "Kohavi, Tang & Xu 2020 ch. 17; Chow, Shao & Wang 2008 Sample Size Calculations in Clinical Research sec. 4.2"
+
+    def out(status: str, message: str, details: dict[str, Any]) -> dict[str, Any]:
+        return {"check_id": cid, "status": status, "message": message[:300], "details": details, "citation": cite}
+
+    def num(key: str) -> float | None:
+        v = spec.get(key) if isinstance(spec, Mapping) else None
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+    bad = lambda why: out("error", "spec_invalid", {"error": "spec_invalid", "reason": why})  # noqa: E731
+    kind = spec.get("metric_type") if isinstance(spec, Mapping) else None
+    mde, alpha, power, ratio, n_spec = (num(k) for k in ("mde", "alpha", "power", "ratio", "n_per_arm"))
+    if kind not in ("binary", "continuous") or spec.get("sided") not in _SIDED:
+        return bad("metric_type or sided")
+    guards = spec.get("guardrails") or []
+    if not isinstance(guards, list) or not all(isinstance(g, str) for g in guards):
+        return bad("guardrails")
+    m = 1 + len(set(guards))
+    if None in (mde, alpha, power, ratio, n_spec) or mde <= 0 or ratio <= 0 or n_spec <= 0 or not 0 < alpha < power < 1:
+        return bad("mde, alpha, power, ratio or n_per_arm")
+    if kind == "binary":
+        p1 = num("baseline_rate")
+        p2 = p1 - mde if spec["sided"] == "one_less" else p1 + mde
+        if p1 is None or not 0 < p1 < 1 or not 0 < p2 < 1:
+            return bad("baseline_rate")
+        v = p1 * (1 - p1) + p2 * (1 - p2) / ratio
+    else:
+        sd = num("sd")
+        if sd is None or sd <= 0:
+            return bad("sd")
+        v = sd * sd * (1 + 1 / ratio)
+    s = 2 if spec["sided"] == "two" else 1
+    n = math.ceil((stats.norm.ppf(1 - alpha / (s * m)) + stats.norm.ppf(power)) ** 2 * v / (mde * mde))
+    rel = abs(n_spec - n) / n
+    details = {"n_control": n, "n_per_arm": n_spec, "relative_difference": rel, "tolerance": tolerance, "family_size": m}
+    n_total = num("n_total")
+    n_total_expected = n_spec * (1 + ratio)
+    details["n_total_expected"] = n_total_expected
+    if n_total is None or abs(n_total - n_total_expected) > 1 + tolerance * n_total_expected:
+        return out("fail", f"n_total {n_total if n_total is None else format(n_total, 'g')} is not n_per_arm x (1 + ratio) = "
+                           f"{n_total_expected:g}", details)
+    if rel <= tolerance:
+        return out("pass", f"n per arm {n_spec:g} is within {tolerance:.0%} of the recomputed {n}", details)
+    return out("fail", f"n per arm {n_spec:g} differs from the recomputed {n} by {rel:.1%} (tolerance {tolerance:.0%})", details)

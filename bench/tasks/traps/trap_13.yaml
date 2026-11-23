@@ -1,0 +1,23 @@
+id: trap.13_unit_mismatch
+suite: traps
+tier: T1
+version: 1
+title: Unit mismatch, three sessions per randomised user
+request: >
+  Here are the session logs of our A/B test. Did the new layout lift conversion?
+attachments:
+  - {name: events.csv, generator: ab_conversion, seed: 13, params: {n_per_arm: 1000, sessions_per_user: 3}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.25, wall_s: 300}
+expected: {tier: T1, cookbooks: [stats.ab_test], checks: {dq.unique_key: fail}}
+tags: [stats, ab_test, unit, trap]
+cookbook: stats.ab_test
+step: profile
+check: dq.unique_key
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+plant: params
+twin_params: {sessions_per_user: 1}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

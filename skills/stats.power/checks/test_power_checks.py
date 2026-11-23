@@ -67,3 +67,83 @@ def test_power_reported():
     assert power_reported({}, 0.05)["status"] == "fail"
     assert power_reported({**ok, "observed_power": 0.6}, 0.05)["status"] == "fail"  # the Hoenig & Heisey fallacy
     assert power_reported({"method_used": "none"}, 0.05)["status"] == "pass"
+
+
+# --- stat.power_recomputed (M5-7): the design spec's n per arm, recomputed from its own inputs ------------------------------
+
+from power import power_recomputed as _raw_power_recomputed  # noqa: E402
+
+
+def power_recomputed(spec, **kw):
+    """The raw check, with n_total filled in (n_per_arm x (1 + ratio)) when a dict spec has the inputs and no n_total."""
+    ok = isinstance(spec, dict) and all(isinstance(spec.get(k), (int, float)) for k in ("n_per_arm", "ratio"))
+    if ok and "n_total" not in spec:
+        spec = {**spec, "n_total": spec["n_per_arm"] * (1 + spec["ratio"])}
+    return _raw_power_recomputed(spec, **kw)
+
+SPEC = {"metric_type": "binary", "baseline_rate": 0.10, "mde": 0.02, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0,
+        "n_per_arm": 3839}
+
+
+def test_power_recomputed_matches_the_closed_form_and_rejects_a_3_percent_error():
+    res = power_recomputed(SPEC)
+    assert res["status"] == "pass" and res["check_id"] == "stat.power_recomputed" and res["details"]["n_control"] == 3839
+    bad = power_recomputed({**SPEC, "n_per_arm": math.floor(3839 * 1.03)})
+    assert bad["status"] == "fail" and bad["details"]["n_per_arm"] == 3954
+    assert power_recomputed({**SPEC, "n_per_arm": 3839 * 1.015})["status"] == "pass"
+
+
+def test_power_recomputed_one_sided_ratio_and_continuous():
+    one = power_recomputed({**SPEC, "sided": "one_greater", "n_per_arm": 3024})
+    assert one["status"] == "pass" and one["details"]["n_control"] == 3024            # z_{0.95} = 1.6449
+    cont = {"metric_type": "continuous", "sd": 2.0, "mde": 0.5, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0}
+    n = math.ceil((stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2 * 2 * 4.0 / 0.25)
+    assert power_recomputed({**cont, "n_per_arm": n})["status"] == "pass" and n == 252
+    assert power_recomputed({**cont, "n_per_arm": 200})["status"] == "fail"
+    half = power_recomputed({**SPEC, "ratio": 0.5, "n_per_arm": 5000})
+    z2 = (stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2
+    assert half["details"]["n_control"] == math.ceil(z2 * (0.09 + 0.1056 / 0.5) / 0.0004)
+
+
+def test_power_recomputed_invalid_specs_are_errors():
+    for bad in (None, {}, {**SPEC, "baseline_rate": 0.99}, {**SPEC, "mde": 0}, {**SPEC, "sided": "three"},
+                {**SPEC, "n_per_arm": 0},
+                {**SPEC, "alpha": 1.2}, {**SPEC, "metric_type": "ordinal"}, {k: v for k, v in SPEC.items() if k != "mde"}):
+        res = power_recomputed(bad)
+        assert res["status"] == "error" and res["details"]["error"] == "spec_invalid", bad
+
+
+def test_power_recomputed_one_less_uses_p2_below_the_baseline():
+    one_less = {**SPEC, "sided": "one_less", "n_per_arm": 2529}       # (z.95 + z.8)^2 (.09 + .0736) / .0004
+    res = power_recomputed(one_less)
+    assert res["status"] == "pass" and res["details"]["n_control"] == 2529
+    twin = power_recomputed({**one_less, "n_per_arm": 3024})            # the +mde size is wrong for a decrease
+    assert twin["status"] == "fail" and twin["details"]["n_control"] == 2529
+    assert power_recomputed({**one_less, "baseline_rate": 0.01})["details"]["error"] == "spec_invalid"      # p2 = -0.01
+
+
+def test_power_recomputed_checks_n_total():
+    ok = {**SPEC, "n_total": 7678}
+    assert _raw_power_recomputed(ok)["status"] == "pass"
+    for total in (3839, None):                                          # forgot the treatment arm / missing
+        res = _raw_power_recomputed({**ok, "n_total": total})
+        assert res["status"] == "fail" and res["details"]["n_total_expected"] == 7678
+
+
+def test_power_recomputed_sizes_the_primary_at_its_holm_threshold():
+    spec = {**SPEC, "guardrails": ["g1", "g2", "g3"]}                  # Holm's first step tests the primary at alpha / 4
+    res = power_recomputed(spec)
+    assert res["status"] == "fail" and res["details"]["n_control"] == 5453 and res["details"]["family_size"] == 4
+    assert power_recomputed({**spec, "n_per_arm": 5453})["status"] == "pass"
+    assert power_recomputed({**SPEC, "guardrails": []})["details"]["n_control"] == 3839
+    for bad in ("g1", [1], [None], {"g1": 1}):
+        assert power_recomputed({**SPEC, "guardrails": bad})["details"]["error"] == "spec_invalid", bad
+
+
+def test_power_reported_expects_the_mde_at_the_primarys_holm_threshold():
+    family = [{"metric": m, "p": 0.5, "p_adjusted": 0.5} for m in ("converted", "g1", "g2", "g3")]
+    mde = {"value": 0.02, "scale": "risk_difference", "power": 0.8, "n": {"n1": 3839, "n2": 3839}}
+    at = lambda a, **kw: power_reported({"method_used": "two_proportion_z", "mde": {**mde, "alpha": a}, **kw}, 0.05)  # noqa: E731
+    assert at(0.0125, family=family)["status"] == "pass"
+    assert at(0.05, family=family)["status"] == "fail"
+    assert at(0.05)["status"] == "pass" and at(0.05, family=family[:1])["status"] == "pass"

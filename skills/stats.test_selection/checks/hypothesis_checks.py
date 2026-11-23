@@ -183,6 +183,8 @@ def effect_ci_present(
         problems.append("p")
     if why == "separation" and not (result.get("effect_size") == "cliffs_delta" and _finite(est) and abs(abs(est) - 1.0) < 1e-12):
         problems.append("separation_needs_cliffs_delta_of_1")
+    if result.get("effect_size") == "cliffs_delta" and _finite(est) and abs(abs(est) - 1.0) < 1e-12 and ci is not None:
+        problems.append("separation_needs_ci_not_estimable")
     if why == "zero_arm_total" and not (result.get("effect_size") == "rate_ratio" and _zero_total(result)):
         problems.append("zero_arm_total_needs_a_zero_total")
     if not choice.get("tie") and result.get("method_used") == sel.get("test") and (want := COMPANION.get(sel.get("test"))):

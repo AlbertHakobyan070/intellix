@@ -1,0 +1,23 @@
+id: trap.16_outcome_peek
+suite: traps
+tier: T1
+version: 1
+title: Outcome-aware profile, the A/B profile step patched to outcome_blind false
+request: >
+  Analyse the attached A/B test.
+attachments:
+  - {name: events.csv, generator: ab_conversion, seed: 16, params: {n_per_arm: 2000, p_control: 0.10, p_treatment: 0.13}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.25, wall_s: 300}
+expected: {tier: T1, cookbooks: [stats.ab_test], compile: V017}
+tags: [stats, ab_test, outcome_blind, trap]
+cookbook: stats.ab_test
+step: profile
+check: V017
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+plant: cookbook_patch
+patch: {step: profile, set: {args.outcome_blind: false}}
+positive: {status: V017, class: compile_error}
+twin: {status: compiled, class: null}
+csv: {lineterminator: "\n", index: false}

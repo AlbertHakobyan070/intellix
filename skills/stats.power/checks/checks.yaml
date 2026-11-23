@@ -5,3 +5,10 @@ stat.power_reported:
   on_fail_default: warn
   blocking_default: false
   citation: "Hoenig & Heisey 2001 Am Stat 55:19; Goodman & Berlin 1994"
+stat.power_recomputed:
+  entry: power:power_recomputed
+  binds: {spec: "$artifact.design_spec"}
+  args: {tolerance: 0.02}
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Kohavi, Tang & Xu 2020 ch. 17; Chow, Shao & Wang 2008 Sample Size Calculations in Clinical Research sec. 4.2"

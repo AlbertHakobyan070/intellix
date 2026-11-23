@@ -812,3 +812,15 @@ def test_s6_p_and_verdict_and_interval_separator_forms():
     assert assumptions_logged(base.format(d="alpha is the significance level"), none, None)["status"] == "pass"
     for hyphen in ("\u2010", "\u2011", "\u2012"):
         assert _first_line(f"Mean difference 0.30 (95% CI 0.10{hyphen}0.50), p = 0.01") == "pass", hyphen
+
+
+def test_m5_7_separation_with_an_interval_fails_and_without_one_passes():
+    sep = {
+        "method_used": "brunner_munzel_studentized_permutation", "effect_size": "cliffs_delta", "estimate": 1.0, "ci": [1.0, 1.0],
+        "ci_level": 0.95, "p": 0.04, "ci_not_estimable": "separation", "limitations": ["separation"],
+    }
+    choice = {"rule_id": "cont2_tiny_skew", "tie": False,
+              "selected": {"test": sep["method_used"], "effect_size": "cliffs_delta"}}
+    got = effect_ci_present(sep, choice, A)
+    assert got["status"] == "fail" and "separation_needs_ci_not_estimable" in got["details"]["problems"]
+    assert effect_ci_present({**sep, "ci": None}, choice, A)["status"] == "pass"
