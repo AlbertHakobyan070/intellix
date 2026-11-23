@@ -164,6 +164,7 @@ class FakeStore:
         self.executions: list[dict[str, Any]] = []
         self.notices: dict[str, str] = {}
         self.notice_calls: list[str] = []
+        self.last_name: str | None = None
 
     async def settings(self, conn):
         return self.cfg
@@ -176,6 +177,9 @@ class FakeStore:
 
     async def had_ok_execute(self, conn, run_id, step_id, attempt):
         return any(e["status"] == "ok" and e["step_id"] == step_id and e["attempt"] == attempt for e in self.executions)
+
+    async def last_execute_name(self, conn, run_id, step_id, attempt):
+        return self.last_name
 
     async def insert_execution(self, conn, row):
         self.executions.append(dict(row))

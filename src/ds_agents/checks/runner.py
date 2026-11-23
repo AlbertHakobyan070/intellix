@@ -2,7 +2,8 @@
 Revision 13 rulings 12 and 17; Revision 15's `check_id` guard, M5-F ruling 22).
 
 Contract:
-- `KernelChecks` is 6.3's Protocol; M5b's `SandboxChecks` implements it, and M5a wires none.
+- `KernelChecks` is 6.3's Protocol, widened by M5b Revision 11 A1 with `outputs` and `args` (the composed arguments, one mapping
+  per entry); M5b's `SandboxChecks` implements it, and M5a wires none.
 - `CheckRunner(catalogue, *, kernel=None)` implements `runtime.StepChecks` over the catalogue loaded at worker start.
   `known(id)` is true for a platform id, an id of `catalogue.checks` and every floor id (S5). `run(spec, *, ctx, outputs, claims,
   calls, deviations=(), tool_results=None)` returns one `CheckReport` for one spec (ruling 21: the runtime calls it per spec):
@@ -68,7 +69,8 @@ _RUNTIME_NAMES = ("claims", "checks")                      # ruling 22: never an
 
 class KernelChecks(Protocol):            # M5b implements it (tools/check_tools.py); None in M5a: a pack check is `error`
     async def run(self, entries: Sequence[tuple[CheckSpec, CheckEntry, LoadedPack]], *, ctx: StepContext,
-                  calls: AttemptCalls) -> tuple[CheckResult, ...]: ...
+                  calls: AttemptCalls, outputs: tuple[OutputEntry, ...] = (),
+                  args: Sequence[Mapping[str, Json]] | None = None) -> tuple[CheckResult, ...]: ...
 
 
 def _error(check_id: str, message: str) -> CheckReport:
@@ -107,7 +109,7 @@ class CheckRunner:
                     return CheckReport(spec.id, ok=True, status="skipped")
                 if self.kernel is None:
                     return _error(spec.id, "checks_kernel_unavailable")
-                results = await self.kernel.run(((spec, entry, pack),), ctx=ctx, calls=calls)
+                results = await self.kernel.run(((spec, entry, pack),), ctx=ctx, calls=calls, outputs=outputs, args=(args,))
                 result = results[0] if isinstance(results, tuple | list) and len(results) == 1 else None
                 if entry.kind == "estimator" and isinstance(result, CheckResult) and result.status == "fail":
                     result = None                                            # an estimator passes, warns or errs (6.4)

@@ -259,7 +259,7 @@ class SessionManager:
             except (ImportError, RuntimeError, OSError):
                 raise MaskingUnavailable("masking is not available") from None
         with self._exec_lock:
-            if self._cur is not None and self._cur.id != req.session:
+            if self._cur is not None and (self._cur.id != req.session or req.session.endswith(":checks")):
                 self._end(self._cur, "switch")
             started = self._cur is None
             if started:

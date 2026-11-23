@@ -15,6 +15,9 @@ from pathlib import Path
 import pytest
 from dsa_kernel import checks as ck
 
+from tests.kernel_agent.support import RUN, execute_request
+from tests.kernel_agent.test_agent_session import env  # noqa: F401  (a fixture)
+
 SENT = "ZQX-SENTINEL-41"
 
 
@@ -83,25 +86,52 @@ def test_a_csv_dataset_arrives_as_a_dataframe(tmp_path):
     pytest.importorskip("pandas")
     (tmp_path / "d.csv").write_text("a,b\n1,2\n3,4\n")
     src = "def f(df):\n    return {'check_id': 'a.b', 'status': 'pass', 'message': 'ok', 'details': {'shape': list(df.shape)}}\n"
-    _, res = run(tmp_path, entry(src=src, datasets={"df": {"input": "d", "media_type": "text/csv"}}), inputs={"d": tmp_path / "d.csv"})
+    _, res = run(tmp_path, entry(src=src, datasets={"df": {"input": "d", "kind": "dataset.tabular"}}), inputs={"d": tmp_path / "d.csv"})
     assert res[0]["details"] == {"shape": [2, 2]}
 
 
-def test_a_pickle_media_type_is_refused_and_read_pickle_is_never_called(tmp_path, monkeypatch):
+def test_a_table_parquet_file_that_is_csv_is_dataset_media_type(tmp_path):
+    pytest.importorskip("pandas")
+    (tmp_path / "d.csv").write_text("a,b\n1,2\n")
+    d ={"df": {"input": "d", "kind": "table.parquet"}}
+    _, res = run(tmp_path, entry(datasets=d), inputs={"d": tmp_path / "d.csv"})
+    assert (res[0]["status"], res[0]["message"]) == ("error", "dataset_media_type")
+
+
+def test_a_par1_file_goes_to_the_parquet_branch(tmp_path):
+    pytest.importorskip("pyarrow")
+    pd = pytest.importorskip("pandas")
+    pd.DataFrame({"a": [1, 2]}).to_parquet(tmp_path / "d.bin")
+    src = "def f(df):\n    return {'check_id': 'a.b', 'status': 'pass', 'message': 'ok', 'details': {'n': len(df)}}\n"
+    for kind in ("dataset.tabular", "table.parquet"):
+        _, res = run(tmp_path, entry(src=src, datasets={"df": {"input": "d", "kind": kind}}), inputs={"d": tmp_path / "d.bin"})
+        assert res[0]["details"] == {"n": 2}
+        (tmp_path / "out" / "checks.json").unlink()
+
+
+def test_the_datasets_entry_is_input_and_kind_only(tmp_path):
+    ok = entry(datasets={"df": {"input": "d", "kind": "dataset.tabular"}})
+    assert len(ck._parse(payload(ok))) == 1
+    for bad in ({"input": "d", "media_type": "text/csv"}, {"input": "d", "kind": "dataset.tabular", "media_type": "text/csv"}):
+        with pytest.raises(ck.ChecksPayloadError):
+            ck._parse(payload(entry(datasets={"df": bad})))
+
+
+def test_a_pickle_kind_is_refused_and_read_pickle_is_never_called(tmp_path, monkeypatch):
     pd = pytest.importorskip("pandas")
 
     def boom(*a, **k):
         raise AssertionError("read_pickle was called")
     monkeypatch.setattr(pd, "read_pickle", boom)
     (tmp_path / "d.pkl").write_bytes(b"x")
-    bad = entry("a.bad", datasets={"df": {"input": "d", "media_type": "application/x-python-pickle"}}, module="m1")
+    bad = entry("a.bad", datasets={"df": {"input": "d", "kind": "model.pickle"}}, module="m1")
     _, res = run(tmp_path, bad, entry("a.ok", module="m2"), inputs={"d": tmp_path / "d.pkl"})
     assert (res[0]["status"], res[0]["message"], res[1]["status"]) == ("error", "dataset_media_type", "pass")
 
 
 @pytest.mark.parametrize("name", ["absent", "dsa_checks_payload"])
 def test_a_missing_or_payload_input_is_dataset_missing(tmp_path, name):
-    e = entry(datasets={"df": {"input": name, "media_type": "text/csv"}})
+    e = entry(datasets={"df": {"input": name, "kind": "dataset.tabular"}})
     _, res = run(tmp_path, e, inputs={"dsa_checks_payload": tmp_path / "p"})
     assert res[0]["message"] == "dataset_missing"
 
@@ -111,7 +141,7 @@ def test_parquet_dataset(tmp_path):
     pd = pytest.importorskip("pandas")
     pd.DataFrame({"a": [1, 2]}).to_parquet(tmp_path / "d.parquet")
     src = "def f(df):\n    return {'check_id': 'a.b', 'status': 'pass', 'message': 'ok', 'details': {'n': len(df)}}\n"
-    d = {"df": {"input": "d", "media_type": "application/vnd.apache.parquet"}}
+    d = {"df": {"input": "d", "kind": "table.parquet"}}
     _, res = run(tmp_path, entry(src=src, datasets=d), inputs={"d": tmp_path / "d.parquet"})
     assert res[0]["details"] == {"n": 2}
 
@@ -153,7 +183,7 @@ def test_a_second_round_into_the_same_out_dir_fails_loudly(tmp_path):
 
 
 def test_a_name_in_kwargs_and_datasets_collides(tmp_path):
-    e = entry(kwargs={"df": 1}, datasets={"df": {"input": "d", "media_type": "text/csv"}})
+    e = entry(kwargs={"df": 1}, datasets={"df": {"input": "d", "kind": "dataset.tabular"}})
     _, res = run(tmp_path, e, inputs={"d": tmp_path / "d.csv"})
     assert res[0]["message"] == "kwargs_collide"
 
@@ -226,3 +256,28 @@ def test_a_checks_session_never_sees_the_analysts_namespace():
         assert json.loads(out.split("RESULTS=")[1])["results"][0]["details"] == {"seen": False}
     finally:
         mgr.close()
+
+
+# --- A2: a ``:checks`` session is never reused (docs/contracts/M5b.md Revision 11 A2) ----------------------------------------------
+
+
+def _twice(world, session, **over):
+    out = []
+    for i, cell in enumerate(("a" * 64, "b" * 64)):
+        req = execute_request(session=session, cell_id=cell, inputs=[["p", str(i + 1) * 64]], **over)
+        world.mgr._host(req.out_dir).mkdir(parents=True, exist_ok=True)
+        out.append(world.mgr.execute(req))
+    return out
+
+
+def test_two_executes_on_one_checks_id_each_start_a_session_and_the_second_sees_its_own_inputs(env):  # noqa: F811
+    first, second = _twice(env, f"{RUN}:analysis.fit:1:checks")
+    assert (first["started"], second["started"]) == (True, True)
+    assert env.world.events.count("setup_cell") == 2
+    assert "1" * 64 in first["setup_code"] and "2" * 64 in second["setup_code"] and "1" * 64 not in second["setup_code"]
+
+
+def test_two_executes_on_one_analyst_id_still_reuse_one_session(env):  # noqa: F811
+    first, second = _twice(env, f"{RUN}:analysis.fit:1")
+    assert (first["started"], second["started"]) == (True, False)
+    assert env.world.events.count("setup_cell") == 1

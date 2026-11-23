@@ -10,9 +10,12 @@ Contract
 * The payload (an input named ``dsa_checks_payload``) is UTF-8 JSON, parsed strictly (NaN, Infinity and -Infinity are refused)::
 
       {"schema_v": 1, "checks": [{"check_id": str, "module": str, "function": str, "source": str,
-                                  "kwargs": {name: JSON}, "datasets": {name: {"input": str, "media_type": str}}}]}
+                                  "kwargs": {name: JSON}, "datasets": {name: {"input": str, "kind": str}}}]}
 
-  ``kwargs`` arrive already composed by the host; each check is called as ``fn(**kwargs, **frames)``. A structural violation
+  ``kwargs`` arrive already composed by the host; each check is called as ``fn(**kwargs, **frames)``. A frame is read by its
+  ``kind`` and the staged file's first four bytes, as the profiler reads a table (M5b Revision 11 A4): ``table.parquet`` with
+  ``PAR1`` reads through pyarrow, any other head is ``dataset_media_type``; ``dataset.tabular`` with ``PAR1`` reads through
+  pyarrow, else ``pandas.read_csv``; any other kind is ``dataset_media_type``. A structural violation
   raises ``ChecksPayloadError`` (its message names the field, never a value); nothing is written and no line is returned, so the
   host reads ``checks_output_invalid``.
 * Each entry yields one result shaped like ``CheckResult`` (check_id, status, message, details, citation), in payload order.
@@ -50,7 +53,6 @@ CHECK_WALL_S = 120
 LINE_PREFIX = "DSA_CHECKS "
 RESULTS_NAME = "checks.json"
 PAYLOAD_INPUT = "dsa_checks_payload"
-MEDIA = {"application/vnd.apache.parquet": "parquet", "text/csv": "csv"}
 
 _CHECK_ID = re.compile(r"^[a-z][a-z0-9_]*\.[a-z0-9_]+$")
 _MODULE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -121,7 +123,7 @@ def _parse(payload: bytes) -> list[dict[str, Any]]:
             if not isinstance(e[field], dict) or not all(isinstance(k, str) for k in e[field]):
                 raise ChecksPayloadError(f"checks[].{field}: not an object")
         for spec in e["datasets"].values():
-            if (not isinstance(spec, dict) or set(spec) != {"input", "media_type"}
+            if (not isinstance(spec, dict) or set(spec) != {"input", "kind"}
                     or not all(isinstance(v, str) for v in spec.values())):
                 raise ChecksPayloadError("checks[].datasets: malformed")
     return doc["checks"]
@@ -131,14 +133,18 @@ def _load_dataset(spec: Mapping[str, str], inputs: Mapping[str, Path]) -> Any:
     name = spec["input"]
     if name == PAYLOAD_INPUT or name not in inputs:
         raise _CodeError("dataset_missing")
-    kind = MEDIA.get(spec["media_type"])
-    if kind is None:
+    kind, path = spec["kind"], Path(inputs[name])
+    if kind not in ("table.parquet", "dataset.tabular"):
+        raise _CodeError("dataset_media_type")
+    with open(path, "rb") as f:
+        parquet = f.read(4) == b"PAR1"
+    if kind == "table.parquet" and not parquet:
         raise _CodeError("dataset_media_type")
     import pandas
-    if kind == "csv":
-        return pandas.read_csv(Path(inputs[name]))
+    if not parquet:
+        return pandas.read_csv(path)
     import pyarrow.parquet
-    return pyarrow.parquet.read_table(Path(inputs[name])).to_pandas()
+    return pyarrow.parquet.read_table(path).to_pandas()
 
 
 def _dumps(obj: Any) -> str:
