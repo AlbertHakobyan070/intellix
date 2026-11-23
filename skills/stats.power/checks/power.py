@@ -163,16 +163,34 @@ def power_reported(result: Mapping[str, Any], alpha: float) -> dict[str, Any]:
 _SIDED = ("two", "one_greater", "one_less")
 
 
+def _n_control(
+    kind: str, p1: float | None, sd: float | None, mde: float, alpha: float, power: float, sided: str, ratio: float, m: int
+) -> int:
+    """The control arm's n of ``power_recomputed`` step 3 over validated inputs (``p1`` for ``binary``, ``sd`` for
+    ``continuous``). v2 calls it at ratio 1 only (addendum A3); the ``/ratio`` terms wait for M5b §13 item 9."""
+    if kind == "binary":
+        p2 = p1 - mde if sided == "one_less" else p1 + mde
+        v = p1 * (1 - p1) + p2 * (1 - p2) / ratio
+    else:
+        v = sd * sd * (1 + 1 / ratio)
+    s = 2 if sided == "two" else 1
+    return math.ceil((stats.norm.ppf(1 - alpha / (s * m)) + stats.norm.ppf(power)) ** 2 * v / (mde * mde))
+
+
 def power_recomputed(
     spec: Any, *, guardrails: Any, alpha: Any, power: Any, sided: Any, mde: Any, baseline_rate: Any, sd: Any,
-    tolerance: float = 0.02,
+    planned_ratios: Any, tolerance: float = 0.02,
 ) -> dict[str, Any]:
-    """``stat.power_recomputed`` (M5b Revision 13 C4): the registered design is the compiled params (the keyword args); the
-    spec is the executor's copy. In order:
-    1. ``guardrails`` not a list (or tuple) of distinct names is ``error`` (``family_invalid``); a spec that is not an object,
-       or a spec ``guardrails`` that is not a list of names, is ``error`` (``spec_invalid``).
+    """``stat.power_recomputed`` (M5b Revision 13 C4 and its addendum A3): the registered design is the compiled params (the
+    keyword args); the spec is the executor's copy. In order:
+    1. ``guardrails`` not a list (or tuple) of distinct names is ``error`` (``family_invalid``); ``planned_ratios`` that is not
+       null and not a list (or tuple) of two positive finite numbers is ``error`` (``spec_invalid``, reason ``planned_ratios``:
+       v2 has two arms), and one whose two entries differ is ``error`` (``ratios_need_arm_names``, as ``stat.srm``: a list
+       cannot name arms, so a v2 design is an equal allocation); a spec that is not an object, or a spec ``guardrails`` that is
+       not a list of names, is ``error`` (``spec_invalid``).
     2. ``fail`` (``spec_disagrees_with_params``, the fields in ``details.fields``) when the spec's ``alpha``, ``power``, ``sided``
-       or ``mde`` differs from its arg (numbers by more than 1e-12), ``set(spec.guardrails or [])`` is not ``set(guardrails)``,
+       or ``mde`` differs from its arg (numbers by more than 1e-12), the spec's ``ratio`` differs from 1 by more than 1e-12,
+       ``set(spec.guardrails or [])`` is not ``set(guardrails)``,
        ``metric_type`` is not ``continuous`` exactly when ``sd`` is not null, or (continuous) ``spec.sd`` differs from ``sd`` /
        (binary) ``spec.baseline_rate`` differs from ``baseline_rate``.
     3. Recompute the control arm's n and pass when the spec's ``n_per_arm`` is within ``tolerance`` (relative) of it.
@@ -181,9 +199,7 @@ def power_recomputed(
        V = p1(1-p1) + p2(1-p2)/ratio with p2 = baseline_rate - mde for ``one_less`` and + mde otherwise (binary), or
        sd^2 (1 + 1/ratio) (continuous); ``ratio`` is treatment n over control n. A missing or invalid field is ``error``
        (``spec_invalid``), and ``n_total`` must be n_per_arm x (1 + ratio); ``sd`` 0 compiles (ParamSpec has no exclusive
-       minimum) and is refused here (``spec_invalid``, reason ``sd``).
-    Residual (named): the allocation ratio is the spec's ``ratio``, not compared with ``params.planned_ratios`` (C4 binds no
-    ratio arg), so a spec may size an allocation the owner did not register; binding it needs a ruling."""
+       minimum) and is refused here (``spec_invalid``, reason ``sd``)."""
     cid = "stat.power_recomputed"
     cite = "Kohavi, Tang & Xu 2020 ch. 17; Chow, Shao & Wang 2008 Sample Size Calculations in Clinical Research sec. 4.2"
 
@@ -204,12 +220,20 @@ def power_recomputed(
     named = isinstance(guardrails, (list, tuple)) and all(isinstance(g, str) for g in guardrails)
     if not named or len(set(guardrails)) != len(guardrails):
         return out("error", "family_invalid", {"error": "family_invalid"})
+    if planned_ratios is not None:
+        two = isinstance(planned_ratios, (list, tuple)) and len(planned_ratios) == 2
+        if not two or not all(_number(r) and math.isfinite(r) and r > 0 for r in planned_ratios):
+            return bad("planned_ratios")
+        if planned_ratios[0] != planned_ratios[1]:
+            return out("error", "ratios_need_arm_names", {"error": "ratios_need_arm_names"})
     if not isinstance(spec, Mapping):
         return bad("spec")
     guards = spec.get("guardrails") or []
     if not isinstance(guards, list) or not all(isinstance(g, str) for g in guards):
         return bad("guardrails")
     fields = [k for k, want in (("alpha", alpha), ("power", power), ("sided", sided), ("mde", mde)) if differs(k, want)]
+    if _number(spec.get("ratio")) and differs("ratio", 1):                # a missing ratio stays spec_invalid (step 3)
+        fields.append("ratio")
     if set(guards) != set(guardrails):
         fields.append("guardrails")
     if (spec.get("metric_type") == "continuous") != (sd is not None):
@@ -227,19 +251,18 @@ def power_recomputed(
     m = 1 + len(guardrails)
     if None in (mde, alpha, power, ratio, n_spec) or mde <= 0 or ratio <= 0 or n_spec <= 0 or not 0 < alpha < power < 1:
         return bad("mde, alpha, power, ratio or n_per_arm")
+    p1 = num("baseline_rate")
     if kind == "binary":
-        p1 = num("baseline_rate")
-        p2 = p1 - mde if spec["sided"] == "one_less" else p1 + mde
-        if p1 is None or not 0 < p1 < 1 or not 0 < p2 < 1:
+        if p1 is None:
             return bad("baseline_rate")
-        v = p1 * (1 - p1) + p2 * (1 - p2) / ratio
+        p2 = p1 - mde if spec["sided"] == "one_less" else p1 + mde
+        if not 0 < p1 < 1 or not 0 < p2 < 1:
+            return bad("baseline_rate")
     else:
         sd = num("sd")
         if sd is None or sd <= 0:
             return bad("sd")
-        v = sd * sd * (1 + 1 / ratio)
-    s = 2 if spec["sided"] == "two" else 1
-    n = math.ceil((stats.norm.ppf(1 - alpha / (s * m)) + stats.norm.ppf(power)) ** 2 * v / (mde * mde))
+    n = _n_control(kind, p1, sd, mde, alpha, power, spec["sided"], ratio, m)
     rel = abs(n_spec - n) / n
     details = {"n_control": n, "n_per_arm": n_spec, "relative_difference": rel, "tolerance": tolerance, "family_size": m}
     n_total = num("n_total")
