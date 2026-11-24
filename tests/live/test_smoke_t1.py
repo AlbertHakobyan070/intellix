@@ -31,6 +31,9 @@ from ds_agents.api import auth
 pytestmark = pytest.mark.live
 
 SESSION_DIR = Path("A:/DS_Agents/session-1123")
+# The live checkout's env file, read alone: the root conftest sets a random DSA_TAG_KEY for the session (M7 section 16 item 31),
+# which `_settings(None)` would let win over the file.
+LIVE_ENV = "A:/DS_Agents/app/.env"
 POLL_S = 2.0
 COMMAND_WAIT_S = 120.0
 RUN_WAIT_S = 900.0
@@ -64,7 +67,7 @@ def base_url() -> Iterator[str]:
     levels = [logger.level for logger in loggers]
     for logger in loggers:
         logger.setLevel(logging.WARNING)                              # their INFO lines hold signed URLs
-    env = cli_console._settings(None)
+    env = cli_console._settings(LIVE_ENV)
     port = cli_console._integer(env, "DSA_API_PORT", 1, 65535, 8794)
     try:
         yield f"http://127.0.0.1:{port}"
@@ -76,7 +79,7 @@ def base_url() -> Iterator[str]:
 @pytest.fixture(scope="module")
 def console(base_url: str) -> Iterator[httpx.Client]:
     """A Bearer client, signed in as `dsa console open` signs in (section 2.8)."""
-    env = cli_console._settings(None)
+    env = cli_console._settings(LIVE_ENV)
     k_local = tag_key.derive(tag_key.read_tag_key(env), tag_key.LOCAL)
     owner = cli_console._integer(env, "DSA_TELEGRAM_ALLOWED_USER_ID", 1, None, None)
     init = auth.sign_init_data({"auth_date": int(time.time()), "dsa_local": 1, "user": {"id": owner}}, k_local)
