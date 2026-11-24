@@ -1,0 +1,206 @@
+{
+  "$defs": {
+    "Explain": {
+      "additionalProperties": false,
+      "properties": {
+        "plain": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Plain",
+          "type": "string"
+        },
+        "technical": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Technical",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plain",
+        "technical"
+      ],
+      "title": "Explain",
+      "type": "object"
+    },
+    "ParamAsk": {
+      "additionalProperties": false,
+      "properties": {
+        "cookbook": {
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "title": "Cookbook",
+          "type": "string"
+        },
+        "cookbook_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Cookbook Digest",
+          "type": "string"
+        },
+        "explain": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Explain"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "const": "param",
+          "default": "param",
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "param": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Param",
+          "type": "string"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "value_labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "title": "Value Labels",
+          "type": "object"
+        },
+        "values": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "version": {
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cookbook",
+        "version",
+        "cookbook_digest",
+        "param",
+        "type"
+      ],
+      "title": "ParamAsk",
+      "type": "object"
+    },
+    "StepFailedAsk": {
+      "additionalProperties": false,
+      "properties": {
+        "failure": {
+          "enum": [
+            "transient",
+            "acceptance_failed",
+            "timeout",
+            "oom",
+            "budget",
+            "error",
+            "drained",
+            "superseded",
+            "cancelled",
+            "rejected"
+          ],
+          "title": "Failure",
+          "type": "string"
+        },
+        "kind": {
+          "const": "step_failed",
+          "default": "step_failed",
+          "title": "Kind",
+          "type": "string"
+        },
+        "short_of": {
+          "default": [],
+          "items": {
+            "enum": [
+              "llm_usd",
+              "tool_calls",
+              "sandbox_seconds"
+            ],
+            "type": "string"
+          },
+          "title": "Short Of",
+          "type": "array"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Step Id",
+          "type": "string"
+        },
+        "step_title": {
+          "title": "Step Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "step_title",
+        "failure"
+      ],
+      "title": "StepFailedAsk",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "param": "#/$defs/ParamAsk",
+      "step_failed": "#/$defs/StepFailedAsk"
+    },
+    "propertyName": "kind"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ParamAsk"
+    },
+    {
+      "$ref": "#/$defs/StepFailedAsk"
+    }
+  ]
+}

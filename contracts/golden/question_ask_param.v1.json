@@ -1,0 +1,14 @@
+{
+ "kind": "param",
+ "cookbook": "stats.ab_test",
+ "version": "1.2.0",
+ "cookbook_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+ "param": "metric",
+ "type": "enum",
+ "min": null,
+ "max": null,
+ "values": ["auc", "f1"],
+ "value_labels": {"auc": "Area under the curve", "f1": "F1 score"},
+ "label": "Success metric",
+ "explain": {"plain": "What counts as a win when the two arms are compared.", "technical": "The metric the arms are compared on."}
+}

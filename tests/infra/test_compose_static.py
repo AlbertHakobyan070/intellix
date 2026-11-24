@@ -175,7 +175,9 @@ def test_the_orchestrator_service_matches_section_10_1():
         "DS_AGENTS_ENGINES_FILE": "/srv/dsa/config/ds_agents_engines.json", "ARGUS_API_URL": "http://host.docker.internal:8787",
         "FREELLMAPI_BASE_URL": "http://host.docker.internal:3001/v1", "NOETRIX_BASE_URL": "http://host.docker.internal:8051",
         # M4a M4-12 (§8, §9): sandboxd's address and the owner's chat id for the host-state notice
-        "DSA_SANDBOXD_URL": "http://sandboxd:8791", "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"}
+        "DSA_SANDBOXD_URL": "http://sandboxd:8791", "DSA_TELEGRAM_ALLOWED_USER_ID": "${DSA_TELEGRAM_ALLOWED_USER_ID:-}",
+        # M7 §32.5 (UX-2): the engine builds plain cards when the console is configured
+        "DS_WEBAPP_PUBLIC_URL": "${DS_WEBAPP_PUBLIC_URL:-}"}
     assert ORCH["volumes"] == ["./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro",
                                "./cookbooks:/srv/dsa/cookbooks:ro", "./skills:/srv/dsa/skills:ro",
                                "./contracts:/srv/dsa/contracts:ro", "dsa_cas:/srv/dsa/cas",

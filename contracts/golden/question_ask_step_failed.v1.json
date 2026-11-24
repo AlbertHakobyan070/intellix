@@ -1,0 +1,7 @@
+{
+ "kind": "step_failed",
+ "step_id": "stats.ab_test.fit",
+ "step_title": "Fit the model",
+ "failure": "budget",
+ "short_of": ["llm_usd", "sandbox_seconds"]
+}

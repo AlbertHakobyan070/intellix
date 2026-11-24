@@ -96,6 +96,7 @@ services:
       # M4a §8, §9: sandboxd's address (its token comes from .env.orchestrator) and the owner's chat id for the host-state notice
       DSA_SANDBOXD_URL: http://sandboxd:8791
       DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
+      DS_WEBAPP_PUBLIC_URL: "${DS_WEBAPP_PUBLIC_URL:-}"   # M7 §32.5 (UX-2): the cards it builds are plain when the console is set
     volumes:
       - ./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro
       - ./cookbooks:/srv/dsa/cookbooks:ro
