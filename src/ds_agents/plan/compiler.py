@@ -15,7 +15,8 @@ Contract:
   form, are C007. T1 keeps M3a's rule.
 - M5a 4.2 and 9.2 (Revision 16, M5-3 rulings 1, 2, 7, 14 to 16 and S1; Revision 13 ruling 23), at every tier: an acceptance entry
   for `stat.srm`, a `leak.*` id or `stat.prereg_followed` whose effective `on_fail` is not `gate` is C012; a cookbook output
-  named `claims` or `checks` is C010 and a free step's is C011 (only the runtime writes them); a `tables.evaluate` input that
+  named `claims` or `checks` is C010 and a free step's is C011 (only the runtime writes them), as is a free step's
+  `profile.json` or `table_preview.json` output (only `profiler.profile` writes them); a `tables.evaluate` input that
   reads anything but `$params`, `$profile` (never the arm labels) or a literal is C013; a confirmatory step whose agent may hold
   `prereg.deviate` gets that grant and, when it declares a `result.json` output other than `claims` and `checks`, the entry
   `stat.prereg_followed` (gate), unless it authored them. At T2 and T3 stage 6 also declares the runtime's optional `claims`
@@ -70,6 +71,7 @@ from .ir import (
     DESK,
     GATE_ID,
     NAME,
+    PROFILER_ONLY_KINDS,
     STEP_ID,
     ArtifactContract,
     Budget,
@@ -498,6 +500,8 @@ def _free_problems(step: StepSpec, params: Mapping[str, Any], context: PolicyCon
     for out in step.outputs:
         if out.name in _RUNTIME_OUTPUTS:   # M5a 4.2 (Revision 16, M5-3 ruling 15)
             found.append(f"output {out.name}: only the runtime writes claims and checks")
+        if out.kind in PROFILER_ONLY_KINDS:   # M7 32.14.3 ruling 5.3: a free step has no `tool`, so never profiler.profile
+            found.append(f"output {out.name}: a {out.kind} output is written only by profiler.profile")
     if sum(1 for a in step.acceptance if a.check == "critic") > 1:
         found.append("a step has at most one `check: critic` entry")
     budget = step.budget

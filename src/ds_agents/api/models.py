@@ -1,7 +1,9 @@
 """The api's request and answer models (docs/contracts/M7.md section 3.3, W0g; docs/contracts/M8.md section 4.2, W0m-a).
 
 Contract:
-- The aliases and classes below are M7 section 3.3's code block, then M8 section 4.2's block (the Ops models; `OpsBanner` is
+- The aliases and classes below are M7 section 3.3's code block (whose `TablePreview` and `TablePreviewDoc` section 32.8
+  replaces with its `PreviewRow`, `TablePreviewDoc`, `PreviewRowView` and `TablePreview`, in that place), then M8 section
+  4.2's block (the Ops models; `OpsBanner` is
   the module's last alias), each with the same names, in its order, with the same fields, annotations
   and defaults (`tests/api/test_models.py` compares this module with the block). Every model is a `plan.ir.Frozen` (frozen,
   `extra="forbid"`, NFC), so an unknown field is refused naming its path (section 3.1). M8 adds two defaulted fields, each
@@ -9,7 +11,9 @@ Contract:
 - Each model has `contracts/schemas/api_<snake name>.v1.json`; each answer model has a golden
   `contracts/golden/api_<snake name>.v1.json`. Both are written and compared by `tests/api/test_models.py` (ADR-0007).
 - The validators are the block's rules and nothing more: `StartRunIn.text` (StartRun's rule), `GateActionIn` (its validator
-  comment), `ProjectIn` (at least one field), `UploadIn.file_name` and `TablePreviewDoc`'s bounds. What needs the database or
+  comment), `ProjectIn` (at least one field), `UploadIn.file_name` and `TablePreviewDoc`'s bounds (`services.profiler`'s
+  `preview_bounds`, which its kernel-side model shares). `TablePreview.flags` is `render.data_card.DataCard`. What needs the
+  database or
   the configuration (an upload's owner and project, `DSA_UPLOAD_MAX_BYTES`, section 11's setting values) is the routes'.
 - What section 4 withholds is decided by `api/policy.py`; a model only has the nullable field and its `withheld` paths.
 
@@ -22,14 +26,17 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field, field_validator, model_validator
 
 from ds_agents.payloads import CommandResult
-from ds_agents.plan.ir import Frozen, GateIdStr, Json, ProjectIdStr, RunIdStr, Sha256Str, Tier
+from ds_agents.plan.ir import Frozen, GateIdStr, Json, NonNegInt, PosInt, ProjectIdStr, RunIdStr, Sha256Str, Tier
+from ds_agents.render.data_card import DataCard
+from ds_agents.services.profiler import preview_bounds
 
 __all__ = [
     "Accepted", "ApiError", "ApiErrorBody", "Appearance", "ArtifactCard", "ArtifactView", "AttemptRow", "BatchIdStr",
     "CallRow", "CancelIn", "CellRow", "CheckCounts", "CheckRow", "ColumnView", "CommandView", "CompilePreviewIn",
     "CompilePreviewOut", "CookbookCard", "CookbookDetail", "CookbookList", "DataPolicy", "DryRunIn", "DryRunOut",
     "EnginesView", "ErrorCode", "Estimate", "EventPage", "EventView", "EvidenceView", "ForkIn", "GateActionIn", "GateKind",
-    "GateView", "HealthItem", "HomeView", "MeOut", "OpsView", "OutputRef", "PlanView", "ProjectCard", "ProjectDetail",
+    "GateView", "HealthItem", "HomeView", "MeOut", "OpsView", "OutputRef", "PlanView", "PreviewRow", "PreviewRowView",
+    "ProjectCard", "ProjectDetail",
     "OpsBanner", "OpsCache", "OpsCheck", "OpsCost", "OpsCount", "OpsCoverage", "OpsEta", "OpsEtaGate", "OpsGate",
     "OpsKnowledge", "OpsLatency", "OpsLink", "OpsMetrics", "OpsSandbox", "ProjectIn", "ProjectList", "QuestionBatchView",
     "QuestionOption", "QuestionView", "RecipeEntry", "RecipeList",
@@ -577,26 +584,42 @@ class ColumnView(Frozen):                    # from the blob's profile (§7.3); 
     numeric: dict[str, float | None] | None  # q25, q50, q75, mean, std, min, max; min and max null under redacted
 
 
-class TablePreview(Frozen):
-    ref: str
-    columns: tuple[ColumnView, ...]          # () under local_only and without a profile
-    rows: tuple[tuple[str | None, ...], ...] # the TablePreviewDoc's rows; () unless §4 allows rows and a valid doc exists
-    n_rows: int | None                       # the profile's n_rows
-    withheld: str | None = None              # "redacted", "local_only", "not_profiled", "no_preview" (no valid
-                                             # TablePreviewDoc, §7.3), "unsupported:<media type>"
+class PreviewRow(Frozen):                    # section 32.8 (Revision 14)
+    n: PosInt                                # 1-based position among the table's data rows (the header is not a row)
+    cells: tuple[str | None, ...]            # one per column; None for a missing value
 
 
-class TablePreviewDoc(Frozen):               # the kernel-written preview of a table (§7.3): read by M7-6, written by M7-14
+class TablePreviewDoc(Frozen):               # the kernel-written preview of a table (section 32.8): read by M7-6, written
+                                             # by M7-14
     sha256: Sha256Str                        # the previewed blob's
     columns: tuple[str, ...]                 # as the profile names them, in its order
-    masked: tuple[str, ...]                  # columns whose every cell is "***": at least every column the profile flags
-    rows: tuple[tuple[str | None, ...], ...] # at most 50 (the table's first rows); each cell at most 64 characters
+    masked: tuple[str, ...]                  # in column order: every profile-flagged column and every column with an
+                                             # emitted-cell hit; every cell of these is "***", a missing one included
+    n_rows: NonNegInt                        # equal to the profile's n_rows
+    head: tuple[PreviewRow, ...]             # n = 1..len(head), consecutive; at most 25
+    tail: tuple[PreviewRow, ...]             # consecutive, ending at n_rows, every n above head's last; at most 25
 
     @model_validator(mode="after")
-    def _small(self) -> TablePreviewDoc:               # the bounds of its rows comment (section 7.3)
-        if len(self.rows) > 50 or any(cell is not None and len(cell) > 64 for row in self.rows for cell in row):
-            raise ValueError("at most 50 rows, each cell at most 64 characters")
+    def _bounds(self) -> TablePreviewDoc:    # the bounds above, len(cells) == len(columns), every cell at most 64 characters
+        preview_bounds(self.columns, self.n_rows, self.head, self.tail)
         return self
+
+
+class PreviewRowView(Frozen):                # the api's copy of PreviewRow
+    n: int
+    cells: tuple[str | None, ...]
+
+
+class TablePreview(Frozen):                  # section 32.8 (Revision 14) replaces section 3.3's model
+    ref: str
+    columns: tuple[ColumnView, ...]          # () under local_only and without a profile
+    head: tuple[PreviewRowView, ...] = ()    # () unless rows are served (§4, §32.9)
+    tail: tuple[PreviewRowView, ...] = ()
+    n_rows: int | None                       # the profile's n_rows
+    flags: DataCard | None = None            # render.data_card.data_card over the profile served (the filtered one under
+                                             # redacted); None when no profile is served
+    withheld: str | None = None              # "redacted", "local_only", "not_profiled", "no_preview", "before_lock",
+                                             # "unsupported:<media type>"
 
 
 class UploadIn(Frozen):

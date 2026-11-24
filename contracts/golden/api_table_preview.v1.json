@@ -36,14 +36,112 @@
       "pii": false
     }
   ],
+  "flags": {
+    "buckets": {
+      "dates": 0,
+      "numbers": 1,
+      "other": 0,
+      "text": 2,
+      "yes_no": 0
+    },
+    "columns": [
+      {
+        "bucket": "text",
+        "flags": {
+          "all_distinct": "false",
+          "all_missing": "false",
+          "constant": "false",
+          "gaps": "false",
+          "many_levels": "false",
+          "mostly_missing": "false",
+          "one_value_with_gaps": "false",
+          "personal_data": "false",
+          "repeated_entities": "not_computed",
+          "time_column": "not_computed"
+        },
+        "gaps_pct": 0,
+        "name": "month"
+      },
+      {
+        "bucket": "text",
+        "flags": {
+          "all_distinct": "not_computed",
+          "all_missing": "false",
+          "constant": "not_computed",
+          "gaps": "true",
+          "many_levels": "not_computed",
+          "mostly_missing": "false",
+          "one_value_with_gaps": "not_computed",
+          "personal_data": "true",
+          "repeated_entities": "not_computed",
+          "time_column": "not_computed"
+        },
+        "gaps_pct": 0,
+        "name": "email"
+      },
+      {
+        "bucket": "numbers",
+        "flags": {
+          "all_distinct": "false",
+          "all_missing": "false",
+          "constant": "false",
+          "gaps": "true",
+          "many_levels": "false",
+          "mostly_missing": "false",
+          "one_value_with_gaps": "false",
+          "personal_data": "false",
+          "repeated_entities": "not_computed",
+          "time_column": "not_computed"
+        },
+        "gaps_pct": 0,
+        "name": "amount"
+      }
+    ],
+    "counts": {
+      "all_distinct": 0,
+      "all_missing": 0,
+      "constant": 0,
+      "gaps": 2,
+      "many_levels": 0,
+      "mostly_missing": 0,
+      "one_value_with_gaps": 0,
+      "personal_data": 1,
+      "repeated_entities": 0,
+      "time_column": 0
+    },
+    "n_columns": 3,
+    "n_rows": 1200,
+    "not_computed": [
+      "constant",
+      "one_value_with_gaps",
+      "all_distinct",
+      "many_levels",
+      "time_column",
+      "repeated_entities"
+    ],
+    "worst_gap_pct": 0
+  },
+  "head": [
+    {
+      "cells": [
+        "2026-01",
+        "***",
+        null
+      ],
+      "n": 1
+    }
+  ],
   "n_rows": 1200,
   "ref": "sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/analyst.test/result",
-  "rows": [
-    [
-      "2026-01",
-      "***",
-      null
-    ]
+  "tail": [
+    {
+      "cells": [
+        "2026-12",
+        "***",
+        "31.0"
+      ],
+      "n": 1200
+    }
   ],
   "withheld": null
 }

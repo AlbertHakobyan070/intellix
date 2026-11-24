@@ -1,4 +1,36 @@
 {
+  "$defs": {
+    "PreviewRow": {
+      "additionalProperties": false,
+      "properties": {
+        "cells": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n",
+        "cells"
+      ],
+      "title": "PreviewRow",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "properties": {
     "columns": {
@@ -8,6 +40,13 @@
       "title": "Columns",
       "type": "array"
     },
+    "head": {
+      "items": {
+        "$ref": "#/$defs/PreviewRow"
+      },
+      "title": "Head",
+      "type": "array"
+    },
     "masked": {
       "items": {
         "type": "string"
@@ -15,34 +54,31 @@
       "title": "Masked",
       "type": "array"
     },
-    "rows": {
-      "items": {
-        "items": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "type": "array"
-      },
-      "title": "Rows",
-      "type": "array"
+    "n_rows": {
+      "minimum": 0,
+      "title": "N Rows",
+      "type": "integer"
     },
     "sha256": {
       "pattern": "^[0-9a-f]{64}$",
       "title": "Sha256",
       "type": "string"
+    },
+    "tail": {
+      "items": {
+        "$ref": "#/$defs/PreviewRow"
+      },
+      "title": "Tail",
+      "type": "array"
     }
   },
   "required": [
     "sha256",
     "columns",
     "masked",
-    "rows"
+    "n_rows",
+    "head",
+    "tail"
   ],
   "title": "TablePreviewDoc",
   "type": "object"

@@ -24,6 +24,7 @@ pytest.importorskip("playwright")
 from playwright.sync_api import Route  # noqa: E402
 
 from ds_agents.api.models import ArtifactView, EvidenceView, GateView, QuestionBatchView, TablePreview  # noqa: E402
+from ds_agents.render.data_card import data_card  # noqa: E402
 from tests.ui import test_home as harness  # noqa: E402
 
 pytestmark = pytest.mark.ui
@@ -235,11 +236,26 @@ def preview(**changes: Any) -> dict[str, Any]:
     base = {
         "ref": REF,
         "columns": cols,
-        "rows": [["2026-01", "***", "12.5"], ["2026-02", "***", None]],
+        "head": [{"n": 1, "cells": ["2026-01", "***", "12.5"]}, {"n": 2, "cells": ["2026-02", "***", None]}],
+        "tail": [{"n": 1200, "cells": ["2026-12", "***", "31.0"]}],
         "n_rows": 1200,
+        "flags": FLAGS,
         "withheld": None,
     }
     return TablePreview.model_validate({**base, **changes}).model_dump(mode="json")
+
+
+def _column(name: str, dtype: str, role: str, n_null: int, n_unique: int | None, pii: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {"name": name, "dtype": dtype, "role": role, "n_non_null": 1200 - n_null, "n_null": n_null, "n_unique": n_unique,
+            "numeric": None, "pii": list(pii)}
+
+
+# the data card of preview()'s three columns (M7 section 32.8): render.data_card over a profile of them
+FLAGS = data_card({
+    "schema_v": 1, "input": "data", "sha256": SHA, "media_type": "text/csv", "n_rows": 1200, "outcome_blind": True,
+    "profiler": "dsa_kernel.profile 1.1.0", "image_digest": "sha256:" + "1" * 64,
+    "columns": [_column("month", "string", "categorical", 0, 12), _column("email", "string", "text", 3, None, ("EMAIL_ADDRESS",)),
+                _column("amount", "float", "numeric", 1, 1100)]}).model_dump(mode="json")
 
 
 def verify() -> dict[str, Any]:
@@ -815,11 +831,20 @@ def test_a_table_shows_its_rows_and_its_columns_with_masked_cells(lab, tmp_path,
     page = view.page
     view.until(lambda: page.locator(".art-viewer table").count() >= 1, "the preview")
     assert view.texts(".art-viewer .tw:not([hidden]) tbody tr:first-child td") == ["2026-01", "***", "12.5"]
-    assert view.text(".art-viewer caption") == "2 of 1200 rows"
+    assert view.text(".art-viewer caption") == "3 of 1200 rows"
+    assert view.texts(".art-viewer .tw:not([hidden]) tbody th") == ["1", "2", "1200"]               # the row numbers
+    assert view.text(".art-viewer .tw:not([hidden]) tbody tr.gap") == "…"                            # head, a gap, the tail
+    assert view.texts(".art-viewer .tw:not([hidden]) tbody tr:last-child td") == ["2026-12", "***", "31.0"]
+    assert view.text("[data-name=data-card]") == (
+        "1,200 rows × 3 columns · 1 number, 2 text · 2 columns have gaps (worst <1 %) · "
+        "1 column looks like personal data (masked) · some checks not run for this file")
+    assert "flagged in the profile sample or in the rows shown are ***" in view.text("[data-name=masked-note]")
     page.screenshot(path=str(harness.shots(tmp_path) / f"artifact-table-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
     page.get_by_role("button", name="Columns").click()
     assert page.locator(".art-viewer .tw:not([hidden]) tbody tr").count() == 3
     assert "PII, masked" in view.text(".art-viewer .tw:not([hidden]) tbody tr:nth-child(2)")
+    assert "has gaps (<1 %)" in view.text(".art-viewer .tw:not([hidden]) tbody tr:nth-child(2)")
+    assert "not checked for this file" in view.text(".art-viewer .tw:not([hidden]) tbody tr:nth-child(2)")
     no_scroll(view, size[0])
     assert page.locator("#main-action").count() == 0
     view.clean()
@@ -837,11 +862,25 @@ def test_a_table_shows_its_rows_and_its_columns_with_masked_cells(lab, tmp_path,
 def test_a_withheld_table_preview_says_why(lab, withheld, text):
     api = Fake()
     api.artifacts[REF] = artifact("table", card=card("dataset.tabular", "text/csv"))
-    api.previews[REF] = preview(withheld=withheld, rows=[], columns=[])
+    api.previews[REF] = preview(withheld=withheld, head=[], tail=[], columns=[], flags=None)
     view = open_artifact(lab, api)
     view.until(lambda: view.page.locator("[data-code=withheld]").count() == 1, "the named state")
     assert text in view.text("[data-code=withheld]")
     assert (view.page.locator("[data-name=pc-banner]").count() == 1) == (withheld == "redacted")
+    view.clean()
+
+
+def test_a_preview_without_a_tail_has_no_gap_and_a_withheld_one_keeps_its_data_card(lab):
+    api = Fake()
+    api.artifacts[REF] = artifact("table", card=card("dataset.tabular", "text/csv"))
+    api.previews[REF] = preview(tail=[], n_rows=2)
+    view = open_artifact(lab, api)
+    view.until(lambda: view.page.locator(".art-viewer table").count() >= 1, "the preview")
+    assert view.page.locator(".art-viewer tbody tr.gap").count() == 0 and view.text(".art-viewer caption") == "2 of 2 rows"
+    api.previews[REF] = preview(withheld="no_preview", head=[], tail=[])
+    view = open_artifact(lab, api)
+    view.until(lambda: view.page.locator("[data-code=withheld]").count() == 1, "the named state")
+    assert view.text("[data-name=data-card]").startswith("1,200 rows × 3 columns")
     view.clean()
 
 

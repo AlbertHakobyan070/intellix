@@ -17,7 +17,8 @@ Contract:
   L4 go through `ctx.gate` and `ctx.external_write`; `ask_owner` goes through `ctx.questions`; the rest are durable calls. Each
   tool result is stored in the CAS, filtered (fail closed without an egress filter), scrubbed, digested when large, and wrapped
   as data before it enters the history. A `submit` is checked (outputs, number claims, `deps.checks`, `deps.critic`), with
-  `MAX_FIX_ROUNDS` fix rounds.
+  `MAX_FIX_ROUNDS` fix rounds. A submit that claims an output of a `PROFILER_ONLY_KINDS` kind is refused before the claim
+  is resolved: only `profiler.profile` writes those (M7 32.14 5.2).
 - Failures are `StepResult("failed", ...)` with section 6.8's classes; `on_exhausted` is `schedule()`'s, never applied here.
   `QuotaExhausted` never ends an attempt; `pause_quota` is never called. `StepCancelled`, `Fenced`, `WorkerStopping`,
   `LeaseLost` and `psycopg.OperationalError` are never caught here: this module catches only the errors it names.
@@ -160,6 +161,7 @@ from ds_agents.plan.canonical import call_key as make_call_key
 from ds_agents.plan.catalogue import Catalogue
 from ds_agents.plan.content import ContentError, content_sha256, normalise_text
 from ds_agents.plan.ir import (
+    PROFILER_ONLY_KINDS,
     SHA256,
     CheckSpec,
     Claim,
@@ -2139,6 +2141,9 @@ class _Attempt:
         collects = "claims" in declared and any(fnmatchcase(g.name, "sandbox.exec*") for g in self.step.tools)
         for contract in self.step.outputs:
             if contract.name in _RUNTIME_NAMES:
+                continue
+            if contract.kind in PROFILER_ONLY_KINDS:         # M7 32.14.3 ruling 5.2: only the profiler's tool step writes one
+                problems.append(f"output {contract.name}: a {contract.kind} output is written only by profiler.profile")
                 continue
             claim = claimed.get(contract.name)
             if claim is None:

@@ -194,7 +194,8 @@
             "engines_snapshot.json",
             "file.blob",
             "report.html",
-            "report.pdf"
+            "report.pdf",
+            "table_preview.json"
           ],
           "title": "Kind",
           "type": "string"

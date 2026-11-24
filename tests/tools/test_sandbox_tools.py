@@ -1034,6 +1034,19 @@ async def test_a_collect_name_that_is_neither_declared_nor_scratch_is_refused_be
     assert world.sd.count("/stage") == 0 and world.sd.count("/execute") == 0
 
 
+@pytest.mark.parametrize("kind", ["profile.json", "table_preview.json"])
+async def test_a_collect_under_an_output_of_a_reserved_kind_is_refused_before_any_stage_or_execute(world, kind):
+    # M7 section 32.8 (review w21): a plan step that declares a profiler-only kind cannot have a cell write it under any Collect
+    # kind; the runtime registers the step's declared kind, so a planted preview would be served unscanned
+    rig = world.rig(agent_step(outputs=(m3b.ArtifactContract(name="pv", kind=kind),)))
+    planted = {**COLLECT, "name": "pv", "kind": "file.blob"}
+    fake = Fake(act(("c1", SB, run_args(collect=[planted]))), write(), submit())
+    await go(world, rig, fake, egress_filter=DataPolicyFilter())
+    assert exec_results(fake)[0]["status"] == "error"
+    assert any(kind in r.error["message"] for r in rig.sub.journal.values() if r.status == "error")
+    assert world.sd.count("/stage") == 0 and world.sd.count("/execute") == 0
+
+
 async def test_a_scratch_collect_name_is_accepted(world):
     world.sd.files = {"out/chart.png": b"PNGDATA"}
     rig = world.rig(tool_step(args=run_args(collect=[{**COLLECT, "name": "scratch_x"}])))
@@ -1356,14 +1369,15 @@ def test_the_header_names_a_null_kernel_seq_unknown_never_zero(seq, shown):
 
 def test_a_collect_kind_is_artifact_kind_without_the_renderers_kinds() -> None:
     # M5a Revision 9: report.html and report.pdf are the renderer's alone (M5-D18), and sandbox.exec's model-visible schema (and so
-    # TOOL_DEFS_SHA256) stays as M4 shipped it
+    # TOOL_DEFS_SHA256) stays as M4 shipped it. M7 section 32.8: table_preview.json is written only by profiler.profile's fixed
+    # cell, so it is not a CollectKind either and Collect refuses it as it refuses profile.json
     import typing
 
     from ds_agents.plan.ir import ArtifactKind
     from ds_agents.tools.sandbox_tools import Collect, CollectKind
 
     full, collect = typing.get_args(ArtifactKind), typing.get_args(CollectKind)
-    assert full[:len(collect)] == collect and set(full) - set(collect) == {"report.html", "report.pdf"}
-    for kind in ("report.html", "report.pdf"):
+    assert full[:len(collect)] == collect and set(full) - set(collect) == {"report.html", "report.pdf", "table_preview.json"}
+    for kind in ("report.html", "report.pdf", "table_preview.json", "profile.json"):
         with pytest.raises(ValueError):
             Collect(name="r", path="r.html", kind=kind, media_type="text/html")

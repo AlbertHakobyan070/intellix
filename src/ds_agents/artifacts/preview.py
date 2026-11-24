@@ -1,4 +1,4 @@
-"""The table preview the api serves (docs/contracts/M7.md sections 3.3, 4 and 7.3; S2-2, S2-9, C3-2; M7-D18; M7-6).
+"""The table preview the api serves (docs/contracts/M7.md sections 3.3, 4, 7.3 and 32.8; S2-2, S2-9, C3-2; M7-D18; M7-6; UX-5).
 
 Contract:
 - **No table is parsed here** (S2-2): this module never imports or calls DuckDB, pandas, pyarrow or a csv reader. The
@@ -6,9 +6,12 @@ Contract:
   (`table_preview.json`, M7-14), both JSON read from the CAS.
 - `table_preview(conn, cas, ref=, row=, effective=)` answers `TablePreview`'s fields as a dict, which the api's route
   validates as `api.models.TablePreview`, for the artifact `row` (its `ref` echoed). The artifacts package never imports
-  the api package (tests/api/test_models.py), so `PreviewDoc` here is `api.models.TablePreviewDoc`'s copy, pinned equal by
-  tests/artifacts/test_preview.py, and a column is a dict of `ColumnView`'s fields:
-  - `effective` `local_only`: no columns, no rows, `withheld: "local_only"`.
+  the api package (tests/api/test_models.py), so `PreviewDoc` here is the kernel document's model,
+  `services.profiler.TablePreviewDoc`, pinned equal to `api.models.TablePreviewDoc` by tests/artifacts/test_preview.py, and a
+  column is a dict of `ColumnView`'s fields. `flags` is `render.data_card.data_card` over the profile served (the filtered
+  one under `redacted`), None when no profile is served; rows are `head` and `tail` (`PreviewRowView`'s fields), `()` unless
+  served:
+  - `effective` `local_only`: no columns, no rows, no flags, `withheld: "local_only"`.
   - a kind other than `dataset.tabular` and `table.parquet`, or a media type other than CSV, TSV and Parquet:
     `withheld: "unsupported:<media type>"`.
   - the profile is a `profile.json` artifact of the same project whose lineage inputs name the blob's sha256, read at
@@ -17,12 +20,15 @@ Contract:
   - `redacted`: the columns of the filtered profile, `DataPolicyFilter().filter_text(raw, data_policy="redacted",
     source="profiler.profile")`, no rows, `withheld: "redacted"`.
   - `cloud_ok`: the rows of the first `table_preview.json` of the same project found as the profile is, valid as
-    `TablePreviewDoc`, whose `sha256` is the blob's, whose `columns` equal the profile's names, whose `masked` holds every
-    column any profile of the blob flags (every `profile.json` of any project whose lineage inputs name the blob and whose
-    own `sha256` is the blob's, as `api.policy.blob_flags` reads them), every cell of a masked column `"***"`, at most
-    `ROWS_MAX` rows of exactly one cell per column, no cell over `CELL_MAX` characters. None, or any profile candidate
-    unreadable, over `READ_MAX` or invalid (fail closed, as `blob_flags`): `withheld: "no_preview"`, the columns and
-    statistics kept.
+    `TablePreviewDoc` (its bounds: head and tail of at most 25 rows each, one cell per column, no cell over 64 characters),
+    whose `sha256` is the blob's, whose `n_rows` is the profile's, whose `columns` equal the profile's names, whose `masked`
+    holds every column any profile of the blob flags (every `profile.json` of any project whose lineage inputs name the blob
+    and whose own `sha256` is the blob's, as `api.policy.blob_flags` reads them) and only columns of the profile, every cell of
+    a masked column `"***"`. None, or any profile candidate unreadable, over `READ_MAX` or invalid (fail closed, as
+    `blob_flags`): `withheld: "no_preview"`, the columns, statistics and flags kept.
+- `profile_of(conn, cas, project_id=, sha256=)` is the lookup above, for any caller (UX-3's columns): (the first valid profile
+  of the blob in the project, with its bytes, or None; the columns any valid profile of the blob in any project flags; whether
+  every candidate read back). It takes no lock; `table_preview` calls it under its own.
 - Each profile or document is read in a worker thread; one preview runs at a time in the api (`asyncio.Lock`); a larger or
   unreadable one is `not_profiled` or `no_preview`, never an error (S2-9). A log line names only an exception's type or a
   fixed reason, never a value, a name or a hash.
@@ -39,8 +45,9 @@ from typing import TYPE_CHECKING, Any
 
 from psycopg.types.json import Jsonb
 
-from ds_agents.plan.ir import Frozen, Sha256Str
 from ds_agents.policy.data_policy import PROFILED_KINDS, DataPolicyFilter, flagged_columns, validate_profile
+from ds_agents.render.data_card import data_card
+from ds_agents.services.profiler import TablePreviewDoc as PreviewDoc
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -48,12 +55,11 @@ if TYPE_CHECKING:
     from ds_agents.artifacts.cas import LocalCas
     from ds_agents.artifacts.registry import ArtifactRow
 
-__all__ = ["CELL_MAX", "MASK", "READ_MAX", "ROWS_MAX", "SUPPORTED", "PreviewDoc", "table_preview"]
+__all__ = ["MASK", "READ_MAX", "SUPPORTED", "PreviewDoc", "profile_of", "table_preview"]
 
 log = logging.getLogger("ds_agents.api")
 
 SUPPORTED = frozenset({"text/csv", "text/tab-separated-values", "application/vnd.apache.parquet"})   # DROP_MEDIA_TYPES'
-ROWS_MAX, CELL_MAX = 50, 64              # section 12.4
 READ_MAX = 8 * 1024 * 1024               # a profile or a preview document (section 12.4)
 MASK = "***"
 # the candidates of one kind in the project: lineage inputs that name the blob, flat or as [name, sha256] pairs (as
@@ -63,14 +69,6 @@ _FOUND = ("SELECT DISTINCT sha256 FROM core.artifacts WHERE project_id = %(proje
 # every profile candidate in any project, and whether one is the project's own (as policy.blob_flags' _CANDIDATES)
 _PROFILES = ("SELECT sha256, bool_or(project_id = %(project)s) FROM core.artifacts WHERE kind = 'profile.json' "
              "AND (lineage -> 'inputs' @> %(flat)s OR lineage -> 'inputs' @> %(pairs)s) GROUP BY sha256 ORDER BY sha256")
-
-
-
-class PreviewDoc(Frozen):                    # api.models.TablePreviewDoc's copy (section 3.3)
-    sha256: Sha256Str
-    columns: tuple[str, ...]
-    masked: tuple[str, ...]
-    rows: tuple[tuple[str | None, ...], ...]
 
 
 _LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
@@ -106,17 +104,14 @@ def _doc(data: bytes, sha256: str) -> PreviewDoc | None:
 
 
 def _servable(doc: PreviewDoc, profile: dict[str, Any], flagged: frozenset[str]) -> bool:
+    """The checks beyond the model's bounds (which `PreviewDoc` validated): the profile's names and `n_rows`, the flags, the
+    masked cells."""
     names = [column["name"] for column in profile["columns"]]
     masked = set(doc.masked)
-    if list(doc.columns) != names or not flagged <= masked or not masked <= set(names):
+    if list(doc.columns) != names or doc.n_rows != profile["n_rows"] or not flagged <= masked or not masked <= set(names):
         return False
-    if len(doc.rows) > ROWS_MAX or any(len(row) != len(names) for row in doc.rows):
-        return False
-    for row in doc.rows:
-        for name, cell in zip(names, row, strict=True):
-            if (cell != MASK) if name in masked else (cell is not None and len(cell) > CELL_MAX):
-                return False
-    return True
+    hidden = [i for i, name in enumerate(names) if name in masked]
+    return all(row.cells[i] == MASK for row in (*doc.head, *doc.tail) for i in hidden)
 
 
 def _columns(profile: dict[str, Any], masked: frozenset[str]) -> tuple[dict[str, Any], ...]:
@@ -142,12 +137,11 @@ async def _first(conn: AsyncConnection, cas: LocalCas, row: ArtifactRow, kind: s
     return None
 
 
-async def _profiles(conn: AsyncConnection, cas: LocalCas,
-                    row: ArtifactRow) -> tuple[tuple[bytes, dict[str, Any]] | None, frozenset[str], bool]:
-    """(the first valid profile of the blob in its own project with its bytes, or None; the columns any valid profile of
-    the blob in any project flags; whether every candidate read back). A profile of another blob is skipped."""
-    cur = await conn.execute(_PROFILES, {"project": row.project_id, "flat": Jsonb([row.sha256]),
-                                         "pairs": Jsonb([[row.sha256]])})
+async def profile_of(conn: AsyncConnection, cas: LocalCas, *, project_id: str,
+                     sha256: str) -> tuple[tuple[bytes, dict[str, Any]] | None, frozenset[str], bool]:
+    """(the first valid profile of the blob in `project_id` with its bytes, or None; the columns any valid profile of the blob
+    in any project flags; whether every candidate read back). A profile of another blob is skipped."""
+    cur = await conn.execute(_PROFILES, {"project": project_id, "flat": Jsonb([sha256]), "pairs": Jsonb([[sha256]])})
     own: tuple[bytes, dict[str, Any]] | None = None
     flagged: frozenset[str] = frozenset()
     intact = True
@@ -158,7 +152,7 @@ async def _profiles(conn: AsyncConnection, cas: LocalCas,
         profile = None if data is None else _profile(data)
         if profile is None:
             intact = False
-        elif profile["sha256"] == row.sha256:                           # else a profile of another blob the same call staged
+        elif profile["sha256"] == sha256:                               # else a profile of another blob the same call staged
             flagged |= flagged_columns([profile])
             if same_project and own is None:
                 own = data, profile
@@ -167,15 +161,16 @@ async def _profiles(conn: AsyncConnection, cas: LocalCas,
 
 async def table_preview(conn: AsyncConnection, cas: LocalCas, *, ref: str, row: ArtifactRow,
                         effective: str) -> dict[str, Any]:
-    def withheld(reason: str, columns: tuple[dict[str, Any], ...] = (), n_rows: int | None = None) -> dict[str, Any]:
-        return {"ref": ref, "columns": columns, "rows": (), "n_rows": n_rows, "withheld": reason}
+    def withheld(reason: str, columns: tuple[dict[str, Any], ...] = (), n_rows: int | None = None,
+                 flags: Any = None) -> dict[str, Any]:
+        return {"ref": ref, "columns": columns, "head": (), "tail": (), "n_rows": n_rows, "flags": flags, "withheld": reason}
 
     if effective == "local_only":
         return withheld("local_only")
     if row.kind not in PROFILED_KINDS or row.media_type not in SUPPORTED:
         return withheld(f"unsupported:{row.media_type}")
     async with _LOCKS.setdefault(asyncio.get_running_loop(), asyncio.Lock()):      # one preview at a time (S2-9)
-        found, flagged, intact = await _profiles(conn, cas, row)
+        found, flagged, intact = await profile_of(conn, cas, project_id=row.project_id, sha256=row.sha256)
         if found is None:
             return withheld("not_profiled")
         raw, profile = found
@@ -184,14 +179,17 @@ async def table_preview(conn: AsyncConnection, cas: LocalCas, *, ref: str, row: 
             try:
                 shown = json.loads(text)
                 columns = _columns(shown, frozenset(c["name"] for c in shown["columns"] if c.get("pii")))
+                flags = data_card(shown)                               # a ValidationError is a ValueError
             except (ValueError, KeyError, TypeError) as err:          # the filter's fixed text for a profile it refused
                 log.warning("a filtered table profile does not read back: error=%s", type(err).__name__)
                 return withheld("not_profiled")
-            return withheld("redacted", columns, shown.get("n_rows"))
+            return withheld("redacted", columns, shown.get("n_rows"), flags)
         if effective != "cloud_ok":
             raise ValueError("unknown data_policy")                   # fail closed
+        flags = data_card(profile)
         doc = await _first(conn, cas, row, "table_preview.json", _doc) if intact else None    # fail closed (S3-1)
         if doc is None or not _servable(doc[1], profile, flagged):
-            return withheld("no_preview", _columns(profile, flagged), profile["n_rows"])
-        return {"ref": ref, "columns": _columns(profile, frozenset(doc[1].masked)), "rows": doc[1].rows,
-                "n_rows": profile["n_rows"], "withheld": None}
+            return withheld("no_preview", _columns(profile, flagged), profile["n_rows"], flags)
+        return {"ref": ref, "columns": _columns(profile, frozenset(doc[1].masked)),
+                "head": tuple(r.model_dump() for r in doc[1].head), "tail": tuple(r.model_dump() for r in doc[1].tail),
+                "n_rows": profile["n_rows"], "flags": flags, "withheld": None}

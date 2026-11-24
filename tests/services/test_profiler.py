@@ -627,9 +627,113 @@ def test_the_profile_of_an_ab_dataset_resolves_every_profile_path_of_the_cookboo
     assert {"n_min", "skew_severe", "min_expected_count"} <= set(mapping) and p["outcome"]["type"] == "binary" and p["outcome"]["min_expected_count"] > 5
 
 
+# --- the table preview (M7 section 32.8; M4b Revision 30 item 3; UX-5) ------------------------------------------------------------
+
+
+def run_preview(tmp_path: Path, source: Path | str | bytes, sample_rows: int = 200, **args: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The kernel module with `preview_out`: (the profile, the preview document), both parsed."""
+    path = source if isinstance(source, Path) else write(tmp_path, source)
+    out, prev = tmp_path / "profile.json", tmp_path / "table_preview.json"
+    kprofile.profile(path, out=out, preview_out=prev, sample_rows=sample_rows, args={"dataset": "events", "image_digest": DIGEST, **args})
+    return json.loads(out.read_text(encoding="utf-8")), json.loads(prev.read_text(encoding="utf-8"))
+
+
+def numbered(n: int) -> str:
+    return "i,s\n" + "".join(f"{k},v{k}\n" for k in range(1, n + 1))
+
+
+@pytest.mark.parametrize(("n", "head", "tail"), [(0, [], []), (5, [1, 2, 3, 4, 5], []), (15, list(range(1, 11)), list(range(11, 16))),
+                                                 (20, list(range(1, 11)), list(range(11, 21))), (21, list(range(1, 11)), list(range(12, 22))),
+                                                 (12340, list(range(1, 11)), list(range(12331, 12341)))])
+def test_head_and_tail_hold_ten_and_ten_rows_numbered_from_one(tmp_path, n, head, tail):
+    from ds_agents.api.models import TablePreviewDoc
+
+    profile, doc = run_preview(tmp_path, numbered(n))
+    assert kprofile.PREVIEW_HEAD == kprofile.PREVIEW_TAIL == 10
+    assert [r["n"] for r in doc["head"]] == head and [r["n"] for r in doc["tail"]] == tail
+    assert [r["cells"] for r in doc["head"] + doc["tail"]] == [[str(k), f"v{k}"] for k in head + tail]
+    assert doc["n_rows"] == profile["n_rows"] == n and doc["columns"] == ["i", "s"] and doc["masked"] == []
+    assert doc["sha256"] == profile["sha256"]
+    TablePreviewDoc.model_validate(doc)
+    pf.TablePreviewDoc.model_validate(doc)
+
+
+def test_the_cell_rule_and_the_64_character_cut(tmp_path):
+    text = "b,k,f,g,s\nTrue,1,1.5,3,short\nFalse,-20,2.0,,{}\n".format("x" * 100)
+    _, doc = run_preview(tmp_path, text)
+    assert doc["head"] == [{"n": 1, "cells": ["true", "1", "1.5", "3.0", "short"]},
+                           {"n": 2, "cells": ["false", "-20", "2.0", None, "x" * 64]}]
+
+
+def test_a_late_email_and_an_int64_phone_column_are_both_masked(tmp_path, monkeypatch):
+    # ADR-0018 2.4's golden: `notes` is null in the first 12,000 rows and holds an email in row 12,339, out of the profile's sample;
+    # `phone` is read as int64, which the profile's scan skips. Only the scan of the emitted cells finds them.
+    class DigitPhones(fake_pii.FakePII):
+        """fake_pii's patterns plus a bare run of 11 digits as PHONE_NUMBER, so an int64 phone cell can be detected."""
+
+        def analyze(self, text):
+            return super().analyze(text) + [fake_pii.Span("PHONE_NUMBER", m.start(), m.end()) for m in re.finditer(r"\b\d{11}\b", text)]
+
+    import dsa_kernel.pii as kpii
+    engine = DigitPhones()
+    monkeypatch.setattr(kpii, "_engine", lambda: engine)
+    rows = []
+    for k in range(1, 12341):
+        note = "" if k <= 12000 else (f"write to {fake_pii.PLANTED_EMAIL}" if k == 12339 else f"note {k}")
+        rows.append(f"{k},{note},{15550100000 + k}\n")
+    profile, doc = run_preview(tmp_path, "id,notes,phone\n" + "".join(rows))
+    by_name = {c["name"]: c for c in profile["columns"]}
+    assert by_name["notes"]["pii"] == [] and by_name["phone"]["pii"] == [] and by_name["phone"]["dtype"] == "int"
+    assert profile["n_rows"] == 12340 and doc["masked"] == ["notes", "phone"]
+    assert [r["n"] for r in doc["tail"]][-2] == 12339
+    for row in doc["head"] + doc["tail"]:
+        assert row["cells"][1:] == ["***", "***"] and row["cells"][0] == str(row["n"])
+    assert "example.org" not in (tmp_path / "table_preview.json").read_text(encoding="utf-8")
+
+
+def test_an_email_across_the_64_character_cut_is_found_by_the_emitted_scan(tmp_path):
+    # review w21: the scan reads each emitted cell before the cut, so an email that straddles character 64 masks its column
+    note = "x" * 50 + " " + fake_pii.PLANTED_EMAIL
+    rows = "".join(f"{k},{note if k == 995 else 'ok'}\n" for k in range(1, 1001))
+    profile, doc = run_preview(tmp_path, "id,notes\n" + rows)
+    assert next(c for c in profile["columns"] if c["name"] == "notes")["pii"] == []
+    assert doc["masked"] == ["notes"] and all(r["cells"][1] == "***" for r in doc["head"] + doc["tail"])
+
+
+def test_a_profile_flagged_column_is_masked_missing_cells_included(tmp_path):
+    text = f"id,email,y\n1,{fake_pii.PLANTED_EMAIL},1.5\n2,,2.5\n3,a@b.example,3.5\n"
+    profile, doc = run_preview(tmp_path, text)
+    assert next(c for c in profile["columns"] if c["name"] == "email")["pii"] == ["EMAIL_ADDRESS"]
+    assert doc["masked"] == ["email"] and [r["cells"] for r in doc["head"]] == [["1", "***", "1.5"], ["2", "***", "2.5"], ["3", "***", "3.5"]]
+
+
+def test_two_runs_give_equal_preview_bytes_and_the_profile_is_the_one_written_without_a_preview(tmp_path):
+    source = write(tmp_path, numbered(33), "src.csv")
+    run_preview(tmp_path, source)
+    first, prof_with = (tmp_path / "table_preview.json").read_bytes(), (tmp_path / "profile.json").read_bytes()
+    run_preview(tmp_path, source)
+    assert (tmp_path / "table_preview.json").read_bytes() == first
+    assert first == json.dumps(json.loads(first), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    run_profile(tmp_path, source)
+    assert (tmp_path / "profile.json").read_bytes() == prof_with
+
+
+def test_the_preview_is_read_by_no_prompt_builder(tmp_path):
+    # M7 section 32.8 names `[withheld: egress_rule_missing:input:table_preview.json:x]`; the filter's `input:` rule
+    # (policy/data_policy.py `_rule_input`) answers `[metadata only: table_preview.json]` for every input kind but profile.json.
+    # Either way no cell and no column name reaches a model (UX-5 reports the wording to the lead).
+    from ds_agents.policy.data_policy import DataPolicyFilter
+
+    run_preview(tmp_path, "SENTINEL_COLUMN,v\nSENTINEL_CELL,1\n")
+    text = (tmp_path / "table_preview.json").read_text(encoding="utf-8")
+    for policy in ("cloud_ok", "redacted"):
+        shown = DataPolicyFilter().filter_text(text, data_policy=policy, source="input:table_preview.json:x")
+        assert shown == "[metadata only: table_preview.json]" and "SENTINEL" not in shown
+
+
 # --- the tool ----------------------------------------------------------------------------------------------------------------------
 
-AB_CSV = "user,arm,y\n" + "".join(f"u{i},{'a' if i % 2 else 'b'},{0.5 + i}\n" for i in range(12))
+AB_CSV ="user,arm,y\n" + "".join(f"u{i},{'a' if i % 2 else 'b'},{0.5 + i}\n" for i in range(12))
 
 
 def pins(*entries: tuple[str, str | None]) -> ImagePinFile:
@@ -653,15 +757,19 @@ def world(make, monkeypatch):  # noqa: F811
     st.reset()
 
 
-def prepare_world(world, tmp_path, data: str = AB_CSV, *, args: dict | None = None, edit=None, outputs=True, budget=None, **kernel_args):
-    """A rig whose fake sandboxd serves the profile.json the real kernel module writes for `data`; `edit(dict)` forges a field."""
+def prepare_world(world, tmp_path, data: str = AB_CSV, *, args: dict | None = None, edit=None, outputs=True, budget=None, preview=False,
+                  edit_preview=None, **kernel_args):
+    """A rig whose fake sandboxd serves the profile.json the real kernel module writes for `data`; `edit(dict)` forges a field. With
+    `preview` the step also declares a `table_preview.json` output and the sandboxd serves the kernel's document (`edit_preview`)."""
     kernel_args = kernel_args or {"unit_column": "user", "arm_column": "arm", "outcome_column": "y"}
     raw = data.encode()
     sha = hashlib.sha256(raw).hexdigest()
     src = tmp_path / "src.csv"
     src.write_bytes(raw)
     out = tmp_path / "profile.json"
-    kprofile.profile(src, out=out, sample_rows=200, args={"dataset": "events", "image_digest": IMAGE_DIGEST, **kernel_args})
+    prev = tmp_path / "table_preview.json"
+    kprofile.profile(src, out=out, sample_rows=200, args={"dataset": "events", "image_digest": IMAGE_DIGEST, **kernel_args},
+                     **({"preview_out": prev} if preview else {}))
     profile = json.loads(out.read_text())
     if edit:
         edit(profile)
@@ -669,11 +777,19 @@ def prepare_world(world, tmp_path, data: str = AB_CSV, *, args: dict | None = No
     world.sd.files["profile.json"] = body
     step = tool_step(PROF, args=args if args is not None else {"dataset": "events", **kernel_args},
                      inputs=(InputBinding(name="events", source="run.events"),),
-                     outputs=(ArtifactContract(name="profile", kind="profile.json"),) if outputs else (),
+                     outputs=((ArtifactContract(name="profile", kind="profile.json"),) if outputs else ())
+                     + ((ArtifactContract(name="preview", kind="table_preview.json"),) if preview else ()),
                      **({"budget": budget} if budget is not None else {}))
     run_input = RunInput(name="events", kind="dataset.tabular", sha256=sha, alias=f"art://{PROJECT}/{RUN}/_run/events")
     rig = world.rig(step, inputs=(run_input,))
     rig.blobs.blobs[hashlib.sha256(body).hexdigest()] = body
+    if preview:
+        doc = json.loads(prev.read_text())
+        if edit_preview:
+            edit_preview(doc)
+        raw_doc = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
+        world.sd.files["table_preview.json"] = raw_doc
+        rig.blobs.blobs[hashlib.sha256(raw_doc).hexdigest()] = raw_doc
     return rig, sha, body
 
 
@@ -960,6 +1076,60 @@ def test_the_tool_is_registered_only_on_request_and_names_its_seam(monkeypatch):
 def test_the_profiler_refuses_to_collect_through_sandbox_exec_but_its_own_collect_is_a_profile_json():
     with pytest.raises(ValidationError):
         st.Collect(name="profile", path="profile.json", kind="profile.json", media_type="application/json")
+    with pytest.raises(ValidationError):
+        st.Collect(name="preview", path="table_preview.json", kind="table_preview.json", media_type="application/json")
+
+
+# --- the tool's table preview (M4b Revision 30 item 3) ------------------------------------------------------------------------------
+
+
+async def test_a_table_preview_output_adds_one_keyword_to_the_cell_and_is_collected_under_its_name(world, tmp_path):
+    rig, _, _ = prepare_world(world, tmp_path, preview=True)
+    result = await go(world, rig)
+    assert result.status == "succeeded" and [o.name for o in result.outputs] == ["profile", "preview"]
+    (request,) = world.sd.requests
+    assert request["collect"] == [{"path": "profile.json", "max_bytes": st.COLLECT_ASK_BYTES},
+                                  {"path": "table_preview.json", "max_bytes": st.COLLECT_ASK_BYTES}]
+    call = ast.parse(request["code"]).body[2].value
+    keywords = {k.arg: ast.unparse(k.value) for k in call.keywords}
+    assert list(keywords) == ["out", "preview_out", "sample_rows", "args"]
+    assert keywords["out"] == "DSA_OUT / 'profile.json'" and keywords["preview_out"] == "DSA_OUT / 'table_preview.json'"
+    body = profiler_body(rig)
+    assert body["data"]["preview"] == world.sd.files["table_preview.json"].decode()
+    pf.TablePreviewDoc.model_validate_json(body["data"]["preview"])
+
+
+def test_cell_source_with_a_preview_differs_only_by_the_keyword():
+    plain, with_preview = pf.cell_source("events", {"a": 1}, 5), pf.cell_source("events", {"a": 1}, 5, preview=True)
+    assert with_preview == plain.replace('out=DSA_OUT / "profile.json", ',
+                                         'out=DSA_OUT / "profile.json", preview_out=DSA_OUT / "table_preview.json", ')
+
+
+def _shift_rows(doc: dict) -> None:
+    doc["n_rows"] += 1
+    for row in doc["tail"]:
+        row["n"] += 1
+
+
+@pytest.mark.parametrize(("edit", "edit_preview", "message"), [
+    (None, lambda d: d.update({"sha256": "f" * 64}), "preview_invalid: sha256"),
+    (None, _shift_rows, "preview_invalid: n_rows"),
+    (None, lambda d: d.update({"columns": ["user", "arm", "other"]}), "preview_invalid: columns"),
+    (lambda p: p["columns"][0].update({"pii": ["EMAIL_ADDRESS"]}), None, "preview_invalid: masked"),
+    (None, lambda d: d["head"][0].update({"n": 2}), "preview_invalid: "),
+    (None, lambda d: d.update({"extra": 1}), "preview_invalid: extra: extra_forbidden"),
+], ids=["sha256", "n_rows", "columns", "masked", "bounds", "model"])
+async def test_a_preview_that_disagrees_with_the_profile_ends_preview_invalid(world, tmp_path, edit, edit_preview, message):
+    rig, _, _ = prepare_world(world, tmp_path, preview=True, edit=edit, edit_preview=edit_preview)
+    result = await go(world, rig)
+    assert result.status == "failed" and result.error.failure == "error" and result.error.message.startswith(message)
+
+
+async def test_a_preview_that_was_not_collected_ends_preview_invalid(world, tmp_path):
+    rig, _, _ = prepare_world(world, tmp_path, preview=True)
+    del world.sd.files["table_preview.json"]
+    result = await go(world, rig)
+    assert result.error.failure == "error" and result.error.message == "preview_invalid: table_preview.json was not collected"
 
 
 @pytest.mark.pg

@@ -47,9 +47,14 @@ def profile(sha256: str, *, pii: tuple[str, ...] = ("email",), arms: dict | None
     return json.dumps(doc).encode()
 
 
-def preview_doc(sha256: str, *, masked: tuple[str, ...] = ("email",), rows: list | None = None) -> bytes:
+def preview_doc(sha256: str, *, masked: tuple[str, ...] = ("email",), rows: list | None = None, n_rows: int = 50) -> bytes:
+    """A TablePreviewDoc (M7 section 32.8): the first 25 `rows` are its head (numbered from 1), the rest its tail (ending at
+    `n_rows`)."""
     rows = [["***", str(n)] for n in range(3)] if rows is None else rows
-    return json.dumps({"sha256": sha256, "columns": ["email", "amount"], "masked": list(masked), "rows": rows}).encode()
+    head = [{"n": k + 1, "cells": r} for k, r in enumerate(rows[:25])]
+    tail = [{"n": n_rows - len(rows[25:]) + k + 1, "cells": r} for k, r in enumerate(rows[25:])]
+    return json.dumps({"sha256": sha256, "columns": ["email", "amount"], "masked": list(masked), "n_rows": n_rows,
+                       "head": head, "tail": tail}).encode()
 
 
 TABLE = f"email,amount\n{SENTINEL}@example.com,3\n".encode()
@@ -231,7 +236,8 @@ async def test_the_sentinel_and_kind_matrix_refuses_what_section_4_withholds(api
     world.bind(run, "preview", preview_doc(hashlib.sha256(TABLE).hexdigest()), "table_preview.json", "application/json",
                step="profiler.preview", inputs=[["data", hashlib.sha256(TABLE).hexdigest()]])
     preview = (await api.call("GET", f"/api/artifacts/{table}/preview")).json
-    assert preview["withheld"] is None and preview["rows"] == [["***", "0"], ["***", "1"], ["***", "2"]]
+    assert preview["withheld"] is None and preview["tail"] == []
+    assert preview["head"] == [{"n": 1, "cells": ["***", "0"]}, {"n": 2, "cells": ["***", "1"]}, {"n": 3, "cells": ["***", "2"]}]
     assert [(c["name"], c["pii"], c["masked"]) for c in preview["columns"]] == [("email", True, True), ("amount", False, False)]
     await api.refused(table)
     # without a profile: no preview and no download
@@ -314,7 +320,7 @@ def _unmasked_preview(world: World, run: str, table: bytes) -> None:
 async def _no_preview(api: Api, ref: str) -> None:
     await api.refused(ref)
     preview = (await api.call("GET", f"/api/artifacts/{ref}/preview")).json
-    assert (preview["withheld"], preview["rows"]) == ("no_preview", [])
+    assert (preview["withheld"], preview["head"], preview["tail"]) == ("no_preview", [], [])
     assert not api.leaked()
 
 
