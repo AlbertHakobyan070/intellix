@@ -14,17 +14,26 @@ Contract:
   `checks_payload_too_large` and nothing is called.
 - One `sandbox.kernel` call (`prepare_kernel`), then one `checks.kernel` call (kind `sandbox`, never `sandbox.exec`) per round, on
   the session `<run>:<step>:<attempt>:checks`, with `sandbox_tools.exec_hooks` (so the round reserves and commits `sandbox_cpu_s`
-  and inserts its `core.sandbox_executions` row). The journaled request holds identifiers and hashes only. No `after_exec` runs.
-- Mapping. A `ToolAttemptEnd` or a `skip` from `prepare_kernel`, a refused body, and a response `timeout`, `oom` or `lost`: every
-  check `error` `checks_kernel_unavailable` (the attempt goes on, no step-up). Status `error` or `interrupted`, a missing or
-  repeated `DSA_CHECKS` line, a line that disagrees with `checks.json`, or an unreadable file: every check `error`
-  `checks_output_invalid`. Messages and details reach the caller only from the CAS blob `checks.json`.
+  and inserts its `core.sandbox_executions` row; the hooks charge the round to the run, not to the step's allowance, M5b
+  Revision 15 ruling 2). The journaled request holds identifiers and hashes only. No `after_exec` runs.
+- Mapping (M5b Revision 15 ruling 1b). Per-check results come back only when the round produced them; every round-level failure
+  raises `runtime.AttemptEnded("failed", failure, message)` (N5): `prepare_kernel`'s `ToolAttemptEnd(f, m)` is `f`
+  `checks_kernel_unavailable: <m>`, its `skip` `error` `checks_kernel_unavailable: <skip text>`; a refused body `unavailable`,
+  `disk_low` or `not_found` is `transient` `checks_kernel_unavailable: sandbox_error <code>`, any other code `error` with the
+  same message; a response `lost` or `interrupted` is `transient` `checks_kernel_unavailable: sandbox_error <status>`, `timeout`
+  or `oom` that failure with `checks_kernel_unavailable: <status>` (no step-up); a `SandboxProtocolError` from either call (a
+  create or execute 200 whose body fails its model, a queued kernel with no reason, a staged item with no size), or its journaled
+  record on a re-drive, is `error` `checks_kernel_unavailable: sandbox_error protocol` (another recorded failure propagates);
+  a response `error`, a missing, repeated or invalid `DSA_CHECKS` line, a line that disagrees with `checks.json`, an
+  unreadable or invalid file, or results that do not match the entries is `error`
+  `checks_output_invalid: <status error|line|checks.json|result>`. Each reads the journaled body (and its blob), so a re-drive
+  ends the same with no call. Messages and details reach the caller only from the CAS blob `checks.json`; an
+  `AttemptEnded` message holds a fixed code and sandboxd's code or status only.
 """
 from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
@@ -36,6 +45,7 @@ from ds_agents.checks.models import CheckResult
 from ds_agents.checks.registry import strict_json
 from ds_agents.engine import runtime
 from ds_agents.engine.protocol import StepKindUnavailable
+from ds_agents.engine.substrate import RecordedCallError
 from ds_agents.plan import canonical
 from ds_agents.plan.canonical import step_seed
 from ds_agents.plan.ir import Frozen, Json
@@ -45,6 +55,7 @@ from ds_agents.sandboxd.contract import (
     ExecuteRequest,
     ExecuteResponse,
     Profile,
+    SandboxProtocolError,
     SandboxRefused,
     SandboxUnavailable,
 )
@@ -66,7 +77,23 @@ PAYLOAD_INPUT = "dsa_checks_payload"
 CHECKS_BOOTSTRAP = "import dsa_kernel.checks as _c; _c.run_input('dsa_checks_payload')"
 _PREFIX = "DSA_CHECKS "
 _RESULTS = "checks.json"
-_UNAVAILABLE = ("timeout", "oom", "lost")
+_RETRYABLE = ("unavailable", "disk_low", "not_found")    # the refused codes `sandbox_tools.after_exec` maps to transient
+
+
+def _unavailable(failure: Any, what: str) -> runtime.AttemptEnded:
+    return runtime.AttemptEnded("failed", failure, f"checks_kernel_unavailable: {what}")
+
+
+def _protocol(error: Exception) -> Exception:
+    """A `SandboxProtocolError`, or its journaled record on a re-drive, ends the attempt with one fixed message; another recorded
+    failure is returned as is (the caller re-raises it)."""
+    if isinstance(error, RecordedCallError) and error.error.get("type") != SandboxProtocolError.__name__:
+        return error
+    return _unavailable("error", "sandbox_error protocol")
+
+
+def _invalid(what: str) -> runtime.AttemptEnded:
+    return runtime.AttemptEnded("failed", "error", f"checks_output_invalid: {what}")
 
 
 class _ChecksArgs(Frozen):
@@ -177,10 +204,12 @@ class SandboxChecks:
                               show=await runtime.producer_view(ctx, ctx.step.id))
         try:
             body = await sandbox_tools.prepare_kernel(call, _Prep(calls))
-        except tools.ToolAttemptEnd:
-            return _all(entries, "checks_kernel_unavailable")
+        except tools.ToolAttemptEnd as end:
+            raise _unavailable(end.failure, end.message) from None
+        except (SandboxProtocolError, RecordedCallError) as error:
+            raise _protocol(error) from None
         if "skip" in body:
-            return _all(entries, "checks_kernel_unavailable")
+            raise _unavailable("error", str(body["skip"]["text"]))
         call = dataclasses.replace(call, prepared=body)
         inner = sandbox_tools.exec_hooks(call)
         hooks = _Hooks(inner)
@@ -196,7 +225,7 @@ class SandboxChecks:
             try:
                 staged = await client.stage(ctx.run.project_id, [s for _, s in inputs])
                 if any("size_bytes" not in item for item in staged):
-                    raise sandbox_tools.SandboxProtocolError()
+                    raise SandboxProtocolError()
                 inner.input_bytes = sum(int(item["size_bytes"]) for item in staged)
                 execute = ExecuteRequest(
                     session=session, cell_id=hooks.call_key, code=CHECKS_BOOTSTRAP, timeout_s=inner.t, seed=seed,
@@ -211,43 +240,64 @@ class SandboxChecks:
                 return {"data": {"refused": error.body.code}}
             return {"data": {"response": response.model_dump(mode="json"), "kernel_id": kernel_id}}
 
-        result = await calls.sandbox("checks.kernel", request, thunk, hooks)
+        try:
+            result = await calls.sandbox("checks.kernel", request, thunk, hooks)
+        except (SandboxProtocolError, RecordedCallError) as error:
+            raise _protocol(error) from None
         return await self._parse(entries, result, ctx)
 
     async def _parse(self, entries: Sequence[Any], result: Json, ctx: StepContext) -> tuple[CheckResult, ...]:
         data = result.get("data") if isinstance(result, dict) else None
-        raw = data.get("response") if isinstance(data, dict) else None
+        data = data if isinstance(data, dict) else {}
+        raw = data.get("response")
         if raw is None:
-            return _all(entries, "checks_kernel_unavailable")
+            code = data.get("refused")
+            if not isinstance(code, str):
+                raise _invalid("result")
+            raise _unavailable("transient" if code in _RETRYABLE else "error", f"sandbox_error {code}")
         try:
             response = ExecuteResponse.model_validate(raw)
         except ValidationError:
-            return _all(entries, "checks_output_invalid")
-        if response.status in _UNAVAILABLE:
-            return _all(entries, "checks_kernel_unavailable")
+            raise _invalid("result") from None
+        if response.status in ("lost", "interrupted"):
+            raise _unavailable("transient", f"sandbox_error {response.status}")
+        if response.status in ("timeout", "oom"):
+            raise _unavailable(response.status, response.status)
         if response.status != "ok":
-            return _all(entries, "checks_output_invalid")
+            raise _invalid(f"status {response.status}")
+        if len(response.collected) != 1 or response.collected[0].error is not None:
+            raise _invalid("checks.json")
+        sha = response.collected[0].sha256
+        lines = [ln for ln in _text(response.outputs).split("\n") if ln.startswith(_PREFIX)]
         try:
-            lines = [ln for ln in _text(response.outputs).split("\n") if ln.startswith(_PREFIX)]
-            if len(lines) != 1 or len(response.collected) != 1 or response.collected[0].error is not None:
-                raise ValueError("line or collected item")
-            line = strict_json(lines[0][len(_PREFIX):].encode("utf-8"))
-            sha = response.collected[0].sha256
-            if not isinstance(line, dict) or set(line) != {"results", "sha256"} or line["sha256"] != sha:
-                raise ValueError("line")
+            line = strict_json(lines[0][len(_PREFIX):].encode("utf-8")) if len(lines) == 1 else None
+        except (ValueError, RecursionError):
+            line = None
+        if (not isinstance(line, dict) or set(line) != {"results", "sha256"} or line["sha256"] != sha
+                or not isinstance(line["results"], list)):
+            raise _invalid("line")
+        try:
+            # BlobNotFound is a LookupError, BlobCorrupt a RuntimeError: any failure to read the file is one named error
             doc = strict_json(await ctx.blobs.get_bytes(sha))                      # type: ignore[arg-type]
-            if not isinstance(doc, dict) or set(doc) != {"schema_v", "results"} or doc["schema_v"] != 1:
-                raise ValueError("checks.json")
-            rows, shown = doc["results"], line["results"]
-            if not isinstance(rows, list) or not isinstance(shown, list) or not len(rows) == len(shown) == len(entries):
-                raise ValueError("results")
-            out = []
-            for (spec, _, _), row, head in zip(entries, rows, shown, strict=True):
+        except (ValueError, LookupError, RuntimeError):
+            raise _invalid("checks.json") from None
+        if not isinstance(doc, dict) or set(doc) != {"schema_v", "results"} or doc["schema_v"] != 1 or not isinstance(
+                doc["results"], list):
+            raise _invalid("checks.json")
+        rows, shown = doc["results"], line["results"]
+        if len(shown) != len(rows):
+            raise _invalid("line")
+        if len(rows) != len(entries):
+            raise _invalid("result")
+        out = []
+        for (spec, _, _), row, head in zip(entries, rows, shown, strict=True):
+            try:
                 one = CheckResult.model_validate(row)
-                if one.check_id != spec.id or head != {"check_id": spec.id, "status": one.status}:
-                    raise ValueError("result")
-                out.append(one)
-            return tuple(out)
-        except (ValueError, LookupError, RuntimeError, ValidationError, RecursionError, json.JSONDecodeError):
-            # BlobNotFound is a LookupError, BlobCorrupt a RuntimeError: any failure to read the output is one named error
-            return _all(entries, "checks_output_invalid")
+            except (ValueError, RecursionError):                                   # pydantic's ValidationError is a ValueError
+                raise _invalid("result") from None
+            if one.check_id != spec.id:
+                raise _invalid("result")
+            if head != {"check_id": spec.id, "status": one.status}:
+                raise _invalid("line")
+            out.append(one)
+        return tuple(out)

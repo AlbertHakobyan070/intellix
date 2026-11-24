@@ -865,7 +865,9 @@ def test_budget_exhaustion_applies_on_exhausted_when_nothing_runs_and_nothing_st
                                     failed_attempt=None, degradation="cheap"),)
     p, actions = one("ask_owner")
     assert actions == (AskOwner(question_id=question_id(RUN, "1:t.a:1:budget:ask_owner"), step_id="t.a", revision=1, attempt=1,
-                                failure="budget", prompt="Step t.a failed (budget). Retry, skip or abort?"),)
+                                failure="budget",   # POOR leaves llm_usd 1.0 < 5.0; t.a spends no tool calls or CPU (M5b Rev 15)
+                                prompt="Step t.a cannot start: it needs more model spend than the run has left. "
+                                       "Retry, skip or abort?"),)
     p, actions = one("abort")
     assert actions == (FailRun(revision=1, reason="abort:t.a:budget", step_id="t.a"),)
 
@@ -882,6 +884,40 @@ def test_the_owner_answers_a_budget_question_with_retry_skip_or_abort():
     # a cancelled question decides nothing and waits on nothing: t.a stays left out by budget, so the run is stalled
     assert schedule(p, mk_state(budget_left=POOR, questions=[question(slot, "cancelled")])) == (
         FailRun(revision=1, reason="stalled:t.a"),)
+
+
+def test_a_budget_card_names_every_short_kind_in_budget_kinds_order():
+    p = mk_plan(mk_step("t.a", usd=5.0, tool_calls=500, sandbox_cpu_s=10, on_exhausted="ask_owner"))
+    (ask,) = schedule(p, mk_state(budget_left=POOR))
+    assert ask.prompt == ("Step t.a cannot start: it needs more model spend and tool calls than the run has left. "
+                          "Retry, skip or abort?")
+
+
+def test_r2_j2rwes_a_retry_the_budget_leaves_out_names_the_failure_not_budget():
+    """M5b Revision 15 ruling 3, run J2RWES: the real viz.chart; plot attempt 1 failed acceptance_failed and its retry needs more
+    llm_usd (0.20) than the run has left (0.15)."""
+    from ds_agents import cli_cookbook as cc
+    from ds_agents.plan.catalogue import load_catalogue
+    from ds_agents.plan.compiler import compile_plan
+
+    cat = load_catalogue(ROOT)
+    ctx = cc._context()
+    cb, goldens = cc.load_goldens(ROOT, cat, "viz.chart")
+    g = next(x for x in goldens if x.golden.endswith("sales_by_month_known"))
+    p = compile_plan(cc._request(cb, g, cc._input_bytes(g, ROOT), cc._snapshot(ctx)), cat, ctx).plan
+    steps = {s.id: s for s in p.steps}
+    done_ = [ss(sid, att(p.revision, 1, "succeeded", sha(sid), resource=steps[sid].resource,
+                         outputs=outs(*(o.name for o in steps[sid].outputs))))
+             for sid in ("viz.chart.profile", "viz.chart.select")]
+    plot = ss("viz.chart.plot", att(p.revision, 1, "failed", sha("plot"), resource=steps["viz.chart.plot"].resource,
+                                    failure="acceptance_failed"))
+    state = RunState(run_id=p.run_id, revision=p.revision, now=NOW, steps=tuple(sorted((*done_, plot), key=lambda s: s.step_id)),
+                     budget_left={**BUDGET_LEFT, "llm_usd": 0.15})
+    slot = f"{p.revision}:viz.chart.plot:2:budget:ask_owner"
+    assert schedule(p, state) == (AskOwner(
+        question_id=question_id(p.run_id, slot), step_id="viz.chart.plot", revision=p.revision, attempt=2, failure="budget",
+        prompt="Step viz.chart.plot failed (acceptance_failed), and a retry needs more model spend than the run has left. "
+               "Retry, skip or abort?"),)
 
 
 # --- 5. failed steps: retry and on_exhausted ------------------------------------------------------------------------------------

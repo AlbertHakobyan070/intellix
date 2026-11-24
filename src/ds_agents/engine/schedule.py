@@ -21,6 +21,9 @@ Contract:
   the first). A map or reduce step runs as one attempt (M3a-D33). Capacity counts only running attempts of non-gate steps
   (M3a-D31), and only a non-gate candidate taken holds back the budget left-outs; the budget fit checks only the kinds a
   candidate spends, summed in Decimal (M3a-D44). A skipped step stays skipped when a dependency is later rejected (M3a-D45).
+  A budget left-out's `ask_owner` prompt names the latest failed attempt's failure ("failed (<f>), and a retry needs more
+  <kinds>"), else "cannot start: it needs more <kinds>", the short kinds in words in BUDGET_KINDS order; its `AskOwner.failure`
+  and slot stay "budget" (M5b Revision 15 ruling 3).
   A start is a retry when the newest attempt of the current or base revision that was not drained failed (M3a-D29).
 - `state.gates` holds every gate of the run; only the ids this call derives are read, the rest are ignored (M3a-D48).
 - ValueError when the state is of another run or revision, when a gate this call derives was decided otherwise than approve
@@ -79,6 +82,7 @@ from .state import (
 
 # the output groups of section 6.3, in order
 _EXPIRE, _CANCEL, _SKIP, _SUCCEED, _DEGRADE, _ASK, _REPLAN, _OPEN, _LOCK, _RESUME, _START, _READY, _END = range(13)
+_KIND_WORDS = {"llm_usd": "model spend", "tool_calls": "tool calls", "sandbox_seconds": "sandbox CPU time"}   # M5b Rev 15 r3
 
 
 def schedule(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAULT_CAPACITY) -> tuple[Action, ...]:
@@ -557,8 +561,9 @@ class _Call:
         elif verdict == "open":
             self.hold(g, gate.default)
 
-    def exhausted(self, sid: str, failure: Failure, attempt: int, *, budget: bool) -> None:
-        """The terminal-failure rule, for a failed step or a budget left-out (failure "budget", attempt next(S))."""
+    def exhausted(self, sid: str, failure: Failure, attempt: int, *, budget: bool, kinds: tuple[str, ...] = ()) -> None:
+        """The terminal-failure rule, for a failed step or a budget left-out (failure "budget", attempt next(S), `kinds` the
+        budget kinds it is short of)."""
         step = self.steps[sid]
         how = step.on_exhausted
         if how == "replan":
@@ -576,7 +581,8 @@ class _Call:
             q = self.questions.get(qid)
             if q is None:
                 self.emit(_ASK, AskOwner(question_id=qid, step_id=sid, revision=self.r, attempt=attempt, failure=failure,
-                                         prompt=f"Step {sid} failed ({failure}). Retry, skip or abort?"))
+                                         prompt=self.budget_prompt(sid, kinds) if budget
+                                         else f"Step {sid} failed ({failure}). Retry, skip or abort?"))
             elif q.status == "open":
                 self.waiting = True
             elif q.option == "skip":
@@ -587,6 +593,15 @@ class _Call:
             # nothing and waits on nothing
         else:                                                    # "abort": the ON_EXHAUSTED pattern allows nothing else
             self.fail(sid, f"abort:{sid}:{failure}")
+
+    def budget_prompt(self, sid: str, kinds: tuple[str, ...]) -> str:
+        """M5b Revision 15 ruling 3: a budget left-out names the latest attempt's failure, if it failed, and the short kinds."""
+        need = " and ".join(_KIND_WORDS[k] for k in kinds)
+        last = self.latest(sid)
+        if last is not None and last.status == "failed":
+            return (f"Step {sid} failed ({last.failure}), and a retry needs more {need} than the run has left. "
+                    "Retry, skip or abort?")
+        return f"Step {sid} cannot start: it needs more {need} than the run has left. Retry, skip or abort?"
 
     def lock(self, sid: str) -> None:
         """The lock-step rule: wait for a pending or requested replan, the dependencies, the named producers and their facts; then
@@ -633,6 +648,7 @@ class _Call:
         spent = dict.fromkeys(BUDGET_KINDS, Decimal(0))
         taken: list[str] = []
         left: list[tuple[str, bool]] = []
+        short: dict[str, tuple[str, ...]] = {}
         taken_class: Counter[str] = Counter()
         for sid in sorted(self.candidates, key=lambda c: (-lengths[c], self.pos[c], c)):
             step = self.steps[sid]
@@ -642,8 +658,9 @@ class _Call:
                 and total + taken_class.total() + 1 <= self.capacity.max_parallel_steps)
             estimate = _estimate(step)
             exempt = self.answer(f"{self.base}:{sid}:{self.next_attempt(sid)}:budget:ask_owner") == "retry"
-            fits_budget = exempt or all(spent[k] + estimate[k] <= Decimal(repr(self.state.budget_left[k]))
-                                        for k in BUDGET_KINDS if estimate[k] > 0)
+            short[sid] = tuple(k for k in BUDGET_KINDS
+                               if estimate[k] > 0 and spent[k] + estimate[k] > Decimal(repr(self.state.budget_left[k])))
+            fits_budget = exempt or not short[sid]
             if fits_capacity and fits_budget:
                 taken.append(sid)
                 spent = {k: spent[k] + estimate[k] for k in BUDGET_KINDS}
@@ -656,7 +673,7 @@ class _Call:
         exhausted = total == 0 and not taken_class               # a gate step frees nothing; never the call's final output
         for sid, by_budget in left:
             if exhausted and by_budget:
-                self.exhausted(sid, "budget", self.next_attempt(sid), budget=True)
+                self.exhausted(sid, "budget", self.next_attempt(sid), budget=True, kinds=short[sid])
             else:
                 self.emit(_READY, ReadyStep(step_id=sid, revision=self.r, attempt=self.next_attempt(sid)))
         return left

@@ -113,7 +113,9 @@ class AskOwner(Frozen):
     revision: int
     attempt: int                       # the failed attempt, or next(S) for a budget left-out
     failure: Failure
-    prompt: str                        # f"Step {step_id} failed ({failure}). Retry, skip or abort?"
+    prompt: str                        # f"Step {step_id} failed ({failure}). Retry, skip or abort?"; a budget left-out (M5b R15):
+    # f"Step {step_id} failed ({latest failure}), and a retry needs more {kinds} than the run has left. Retry, skip or abort?",
+    # or f"Step {step_id} cannot start: it needs more {kinds} than the run has left. Retry, skip or abort?"
     options: tuple[Literal["retry", "skip", "abort"], ...] = ("retry", "skip", "abort")
     default: Literal["abort"] = "abort"
 
