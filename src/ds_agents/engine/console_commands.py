@@ -1,9 +1,9 @@
-"""The console's command handlers: `set_setting` and `set_project` (docs/contracts/M7.md sections 3.5 and 11; M7-13).
+"""The console's command handlers: `set_setting`, `set_project` and `send_artifact` (docs/contracts/M7.md sections 3.5
+and 11; M7-13, M7-6).
 
 Contract:
-- Importing this module registers both handlers with `commands.register_handler`, each with its payload model
-  (`SetSetting`, `SetProject`), as `engine.gates` registers its own; `engine.orchestrator` imports it. `send_artifact` is not
-  this module's yet.
+- Importing this module registers its three handlers with `commands.register_handler`, each with its payload model
+  (`SetSetting`, `SetProject`, `SendArtifact`), as `engine.gates` registers its own; `engine.orchestrator` imports it.
 - `async def check_setting(conn, key, value) -> None` is section 11's table, shared by the api's `PUT /api/settings` (before
   it writes a command) and the handler: `console.appearance` validates as `Appearance` (a copy of `api.models.Appearance`);
   `budget.daily_usd` and `budget.monthly_usd` are an int or a float (not a bool), >= 0; `gates.auto_approve` is what
@@ -26,16 +26,27 @@ Contract:
 - No result message and no log line holds a setting's value or a project's title or goal.
 - The engine never imports the api package (tests/api/test_models.py): `SettableKey` and `Appearance` here are copies of
   `api.models`', pinned equal by tests/engine/test_console_commands.py.
+- `send_artifact` (M7-6, Revision 13's B1; section 11, O1-SEND): `SendArtifact(ref)` names an alias. It is refused
+  `invalid_state` with the reason when the artifact is unknown, not published, not of a `DELIVERABLE` kind, larger than
+  `SEND_MAX_BYTES`, `local_only` by `api.policy.effective_policy` (read in the pump's transaction), a notebook under
+  `redacted`, or `flagged` or a `run_input` by `api.policy.blob_flags`, or when the actor is not the console's owner.
+  Otherwise it enqueues one `tg.document` to the owner's private chat (the actor's id) through `enqueue_tg`, deduplicated
+  by the command id: `TgDocument(published_path, caption=<alias name>, file_name=<published_path's last part>,
+  media_type, as_photo=kind == "figure.png")`. `api.policy` is the one api module the engine may import (section 11).
 """
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
 from psycopg.types.json import Jsonb
 from pydantic import Field, ValidationError
 
+from ds_agents.api.policy import blob_flags, effective_policy
+from ds_agents.artifacts import registry
 from ds_agents.engine.commands import Applied, CommandRow, PumpContext, register_handler
-from ds_agents.payloads import CommandResult, SetProject, SetSetting
+from ds_agents.outbox import enqueue_tg
+from ds_agents.payloads import CommandResult, SendArtifact, SetProject, SetSetting, TgDocument
 from ds_agents.plan.canonical import digest
 from ds_agents.plan.ir import Frozen
 
@@ -44,8 +55,8 @@ if TYPE_CHECKING:
 
     from ds_agents.plan.ir import Json
 
-__all__ = ["CONFLICT", "MAX_TIMEOUT_S", "SQL_PROJECT", "SettingInvalid", "applies", "check_setting", "handle_set_project",
-           "handle_set_setting"]
+__all__ = ["CONFLICT", "DELIVERABLE", "MAX_TIMEOUT_S", "SEND_MAX_BYTES", "SQL_PROJECT", "SettingInvalid", "applies",
+           "check_setting", "handle_send_artifact", "handle_set_project", "handle_set_setting"]
 
 ThemeId = Annotated[str, Field(pattern=r"^[a-z0-9-]{1,40}$")]
 SettableKey = Literal["console.appearance", "budget.daily_usd", "budget.monthly_usd", "gates.auto_approve",
@@ -165,3 +176,48 @@ async def handle_set_project(ctx: PumpContext, conn: AsyncConnection, row: Comma
 
 register_handler("set_setting", handle_set_setting, SetSetting)
 register_handler("set_project", handle_set_project, SetProject)
+
+
+# --- send_artifact (M7-6; section 11) -------------------------------------------------------------------------------------
+
+DELIVERABLE = frozenset({"report.md", "figure.png", "notebook.ipynb", "result.json", "spec.json", "ddl.sql", "evidence.json"})
+SEND_MAX_BYTES = 50_000_000              # section 11's 50 MB, Telegram's bot upload limit, read as decimal (the smaller)
+_OWNER = re.compile(r"console:([0-9]{1,18})")
+
+
+def _refused(reason: str) -> Applied:
+    return Applied(CommandResult(ok=False, code="invalid_state", message=reason))
+
+
+async def handle_send_artifact(ctx: PumpContext, conn: AsyncConnection, row: CommandRow) -> Applied:
+    payload = SendArtifact.model_validate(row.payload)
+    owner = _OWNER.fullmatch(row.actor)
+    if owner is None:
+        return _refused("Only the console sends an artifact to the chat.")
+    try:
+        found = await registry.resolve(conn, payload.ref)
+    except registry.ArtifactNotFound:
+        return _refused("No such artifact.")
+    if found.published_path is None:
+        return _refused("The artifact is not published yet.")
+    if found.kind not in DELIVERABLE:
+        return _refused(f"A {found.kind} is not sent to the chat: download it in the console.")
+    if found.size_bytes > SEND_MAX_BYTES:
+        return _refused("The artifact is larger than the 50 MB Telegram takes.")
+    effective = await effective_policy(conn, project_id=found.project_id, run_id=found.run_id)
+    if effective == "local_only":
+        return _refused("The artifact's data policy is local_only: it stays on the PC.")
+    if found.kind == "notebook.ipynb" and effective == "redacted":
+        return _refused("A notebook is not sent under the redacted data policy.")
+    flags = await blob_flags(conn, project_id=found.project_id, sha256=found.sha256)
+    if flags.flagged or flags.run_input:
+        return _refused("The artifact holds a run's input or a column flagged as personal data: it stays on the PC.")
+    name = found.alias.rsplit("/", 1)[-1]
+    document = TgDocument(chat_id=int(owner.group(1)), published_path=found.published_path, caption=name,
+                          file_name=found.published_path.rsplit("/", 1)[-1], media_type=found.media_type,
+                          as_photo=found.kind == "figure.png")
+    await enqueue_tg(conn, document, dedupe_key=f"send_artifact:{row.id}", run_id=found.run_id)
+    return Applied(CommandResult(ok=True, code="applied", message=f"Sent {name} to the chat.", run_id=found.run_id))
+
+
+register_handler("send_artifact", handle_send_artifact, SendArtifact)
