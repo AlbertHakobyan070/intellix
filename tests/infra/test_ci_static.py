@@ -1,4 +1,5 @@
-"""Static checks of .github/workflows/ci.yml (docs/contracts/M1.md §3.3, "CI"): the job-local PostgreSQL the ``pg`` tests use."""
+"""Static checks of .github/workflows/ci.yml (docs/contracts/M1.md §3.3, "CI"): the job-local PostgreSQL the ``pg`` tests use (the
+manual ``linux-pg`` job) and the self-hosted Mac job that runs on every push, with no PostgreSQL and no ``pg`` tests (L-155)."""
 import shlex
 from pathlib import Path
 
@@ -6,7 +7,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text("utf-8"))
-JOB = CI["jobs"]["test"]
+JOB = CI["jobs"]["linux-pg"]
+MAC = CI["jobs"]["mac"]
 SERVICE = JOB["services"]["postgres"]
 COMPOSE_PG_IMAGE = yaml.safe_load((ROOT / "compose.yaml").read_text("utf-8"))["services"]["postgres"]["image"]
 
@@ -38,3 +40,11 @@ def test_existing_steps_are_kept_in_order():
         "uv run ruff check src tests prototypes scripts",
         "uv run pytest -q",
     ]
+
+
+def test_the_mac_job_runs_self_hosted_without_pg_tests_or_a_server_url():
+    assert MAC["runs-on"] == ["self-hosted", "dsa-mac"] and "services" not in MAC
+    (test,) = [s["run"] for s in MAC["steps"] if "pytest" in s.get("run", "")]
+    assert "and not pg" in test and "not live" in test
+    assert not any("env" in s for s in MAC["steps"]) and "env" not in MAC
+    assert JOB["if"] == "github.event_name == 'workflow_dispatch'"
