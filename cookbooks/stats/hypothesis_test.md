@@ -1,28 +1,66 @@
 ---
 id: stats.hypothesis_test
-version: 1.9.0
+version: 1.9.1
 title: Hypothesis test — compare groups with a table-chosen method, the effect and its interval first
 area: stats
 status: stable
 tier_min: T1
 desk: analyst.statistics
+explain:
+  plain: "Checks whether groups differ on one measure and by how much: the size of the difference and a range of plausible values come first. A fixed table picks the method from the shape of the data before the results are looked at."
+  technical: "An outcome-blind profile, then test_selector.csv picks the test, the effect size and the interval method by first match; one executor runs exactly that choice and reports the effect and its confidence interval before the p-value. Confirmatory and pre-registered; observed power is never reported."
 match:
   intents: [hypothesis_test, group_comparison, paired_comparison]
   keywords: [t-test, t test, significant difference, compare groups, difference between groups, two groups, paired, mann-whitney, wilcoxon, anova, kruskal, likert, is the difference real]
   data_kinds: [tabular.events, tabular.measurements]
   question_kinds: [empirical]
 params:
-  paired: {type: bool, required: true, description: "true when the same unit is measured in every arm (before and after, matched pairs); false for independent groups"}
-  layout: {type: enum, values: [long, wide], required: true, description: "long: one row per observation with an arm column; wide: one column per arm"}
-  outcome_type: {type: enum, values: [continuous, ordinal, binary, count], required: true, description: "the scale of the outcome; the data cannot tell interval from ordinal or count, so the owner declares it"}
-  arm_column: {type: column_ref, required_if: "params.layout == 'long'", description: "long layout: the group label column"}
-  outcome_column: {type: column_ref, required_if: "params.layout == 'long'", description: "long layout: the outcome column"}
-  unit_column: {type: column_ref, required_if: "params.layout == 'long' and params.paired == true", description: "long layout: the unit id (a person, a device); required for a paired design, and with it a repeated unit in an unpaired design is refused as clustered"}
-  value_columns: {type: column_list, required_if: "params.layout == 'wide'", description: "wide layout: one column per arm, in the order second minus first, the names separated by commas"}
-  outcome_name: {type: string, default: "primary outcome", description: "the name the pre-registration records for the primary outcome; optional, since the profile already knows the outcome column. Give the outcome column's name (long layout) or a label for the compared columns (wide layout: a column list cannot be a metric name)"}
-  null_value: {type: float, default: null, description: "one-arm designs: the null value (mean, median, proportion or rate) the owner states before the data is read; required to resolve a one-arm tie to a test that needs one (one_sample_t, wilcoxon_signed_rank, binomial_test, sign_test, poisson_exact_test); ignored with two or more arms"}
-  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2, description: "the two-sided significance level; the interval has level 1 - alpha"}
-  target_power: {type: float, default: 0.8, min: 0.5, max: 0.99, description: "the power the minimum detectable effect is stated at"}
+  paired: {type: bool, required: true, description: "true when the same unit is measured in every arm (before and after, matched pairs); false for independent groups",
+    label: "Same units measured in each group?",
+    explain: {plain: "Yes when the same people or things are measured under each condition, such as before and after. No when each group holds different ones.",
+      technical: "A paired design compares the arms within each unit, over complete units only; otherwise the groups are independent. The data cannot tell, so it is declared. With a unit column, a unit repeated in an unpaired design is refused as clustered (clustered_units); without one, rows are assumed independent and the report says so."}}
+  layout: {type: enum, values: [long, wide], required: true, description: "long: one row per observation with an arm column; wide: one column per arm",
+    label: "Table shape",
+    explain: {plain: "How your table is laid out: one row per measurement with a column naming the group, or one column per group.",
+      technical: "long: an arm column and an outcome column, plus a unit column when paired; wide: value_columns, one column per arm (with two arms, compared second minus first)."},
+    value_labels: {long: "One row per measurement, with a group column", wide: "One column per group"}}
+  outcome_type: {type: enum, values: [continuous, ordinal, binary, count], required: true, description: "the scale of the outcome; the data cannot tell interval from ordinal or count, so the owner declares it",
+    label: "Kind of measurement",
+    explain: {plain: "What kind of value is compared. The data cannot always tell a rating from a measured number, so you say which.",
+      technical: "The outcome's scale, a condition of the selection table; the profile checks it against the pooled data and refuses a real contradiction by name (outcome_type_mismatch)."},
+    value_labels: {continuous: "A measured number (time, weight, revenue)", ordinal: "An ordered rating or score", binary: "Yes or no", count: "A count of events"}}
+  arm_column: {type: column_ref, required_if: "params.layout == 'long'", description: "long layout: the group label column",
+    label: "Group column",
+    explain: {plain: "For a table with one row per measurement: the column that says which group each row belongs to.",
+      technical: "Long layout: the arm label column."}}
+  outcome_column: {type: column_ref, required_if: "params.layout == 'long'", description: "long layout: the outcome column",
+    label: "Measurement column",
+    explain: {plain: "For a table with one row per measurement: the column with the values to compare.",
+      technical: "Long layout: the outcome column; the profile stores only pooled facts of it (type, skewness, expected counts), no statistic of it by group."}}
+  unit_column: {type: column_ref, required_if: "params.layout == 'long' and params.paired == true", description: "long layout: the unit id (a person, a device); required for a paired design, and with it a repeated unit in an unpaired design is refused as clustered",
+    label: "Unit ID column",
+    explain: {plain: "For a table with one row per measurement: the column that identifies the person or thing measured. Needed when the same units are measured in each group; for separate groups, give it too if one unit can have several rows, so that repeats are caught.",
+      technical: "Long layout: the unit id, required for a paired design; with it, a unit repeated in an unpaired design is refused as clustered (clustered_units)."}}
+  value_columns: {type: column_list, required_if: "params.layout == 'wide'", description: "wide layout: one column per arm, in the order second minus first, the names separated by commas",
+    label: "Group columns",
+    explain: {plain: "For a table with one column per group: the columns to compare. With two columns, the difference is reported as the second minus the first.",
+      technical: "Wide layout: one column per arm; with two arms the effect is oriented second minus first. A column list cannot name the pre-registered metric, so give the measure a name."}}
+  outcome_name: {type: string, default: "primary outcome", description: "the name the pre-registration records for the primary outcome; optional, since the profile already knows the outcome column. Give the outcome column's name (long layout) or a label for the compared columns (wide layout: a column list cannot be a metric name)",
+    label: "Name of the measure",
+    explain: {plain: "A name for what is measured, such as revenue per user. It is written into the plan that is locked before the analysis.",
+      technical: "The pre-registration's primary_metric, exactly as given: name the outcome column (long layout) or label the compared columns (wide layout). Left empty, it keeps the generic default label; the binding grammar cannot default it to the outcome column (Known limits)."}}
+  null_value: {type: float, default: null, description: "one-arm designs: the null value (mean, median, proportion or rate) the owner states before the data is read; required to resolve a one-arm tie to a test that needs one (one_sample_t, wilcoxon_signed_rank, binomial_test, sign_test, poisson_exact_test); ignored with two or more arms",
+    label: "Reference value (one group only)",
+    explain: {plain: "Only when there is a single group: the value you compare it against, such as a target average or rate, stated before the data is read. Ignored with two or more groups.",
+      technical: "One-arm designs: the null mean, median, proportion or rate, locked in the pre-registration; it is needed to resolve a one-arm tie to a test that takes one, and the executor never chooses it after seeing the data."}}
+  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2, description: "the two-sided significance level; the interval has level 1 - alpha",
+    label: "Significance level",
+    explain: {plain: "The false-alarm rate you accept: how often the test would report a difference when there is none. A smaller value is stricter, and the range of plausible values gets wider.",
+      technical: "The two-sided significance level, locked in the pre-registration; the confidence interval has level one minus alpha."}}
+  target_power: {type: float, default: 0.8, min: 0.5, max: 0.99, description: "the power the minimum detectable effect is stated at",
+    label: "Target power",
+    explain: {plain: "Meant to set how reliably the study should detect a difference, for the statement of the smallest difference it could find. For now the run uses its standard setting whatever you enter here.",
+      technical: "Intended as the power at which the minimum detectable effect is stated. No step, check or pre-registration field binds it yet, so the executor states the MDE at the stats.power pack's default power, whatever is set here; power computed from the observed effect is never reported."}}
 requires:
   - {name: data, kind: dataset.tabular, contract: tabular.v1}
 produces:
@@ -140,6 +178,7 @@ changelog:
   - {version: 1.8.1, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
   - {version: 1.8.2, date: 2026-11-11, note: "B9 live, second run (L-97): step 2 no longer says to use the pack's estimators, which the kernel cannot import; the statistics desk states the formulas (Brunner-Munzel interval for Cliff's delta, Mee's score interval, Bonett's g*s interval). The show sentence points at the analyst rules' two shapes: a table passed with n= always raises"}
   - {version: 1.9.0, date: 2026-11-24, note: "M4b Revision 29 ruling 3 (live run 9P0JP9): arm_column and outcome_column are required_if the long layout, unit_column required_if the long paired layout, value_columns required_if the wide layout (each was default null, so nothing asked for them and the profile refused at run time); a typed value_columns answer is split at its commas"}
+  - {version: 1.9.1, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
   - {version: 1.8.0, date: 2026-11-10, note: "ADR-0013: the unpaired skew_severe is |G1_w| > 2, the pooled within-arm skewness (per-arm centred k-statistics over arms with at least 3 values), invariant to a location shift of any arm; one arm, no arm column and paired are unchanged; the limitation token is within-arm skew; dsa_kernel.profile 1.1.0; goldens shift_invariant_skew and revenue_int30_shifted added"}
   - {version: 1.7.0, date: 2026-11-10, note: "Revision 16, closing fix: the analyze step grants sandbox.exec (sandbox.exec.py matched no registered tool, so every cell was refused not_granted); the table's ten deviations from 11.1 are all documented (cont2, cont2_paired, bin2, contk_small_skew and ordk added); the order-statistic coverage is one running sum (n = 10000 in well under a second); a level that is not the achieved coverage fails as ci_level_not_achieved_coverage with ci_level_expected; clopper_pearson_conditional_ci prints exactly 1 - alpha, an order-statistic interval its achieved coverage; the detectors read U+2012, adjusted-p forms and more significance verdicts; the null_value plan-gate refusal is known limit B-61 (not built in M4b); outcome_name keeps its generic default and a one-sample question in the long layout needs a constant-label arm column, both stated as known limits"}
   - {version: 1.6.0, date: 2026-11-10, note: "Revision 16, final round: the charter is split (analyst.md for every analyst step, analyst.statistics.md for this desk); three more goldens (ord2_small_finite, count2_paired12, headers_free); outcome_name is optional (default 'primary outcome'; binding the long layout's primary_metric to outcome_column needs a compiler coalesce that the binding grammar lacks; see Known limits); the p detector reads p_value and Unicode hyphens, the interval detector reads Unicode minus signs and hyphen ranges, and only a significance verdict (not 'significance level') is refused in a no-test report; an order-statistic interval prints its achieved coverage (at least 1 - alpha, else the best one with a limitation line containing 'coverage'), Clopper-Pearson's conditional interval prints exactly 1 - alpha, and only a resolved tie's order-statistic interval may differ from 1 - alpha (ord2_paired's sign test reports Newcombe's score interval at 1 - alpha); time-ordered arms are not detected until M5b; the table's deviations from M4b 11.1 are listed with their sources; trap14's plan.review verdict is removed from expect.checks (M5 asserts it)"}

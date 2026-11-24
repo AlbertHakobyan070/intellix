@@ -5,6 +5,7 @@ title: Pick a database engine from a decision table, then write the ADR (compile
 area: db
 status: stable
 tier_min: T1
+explain: {plain: "Knobs only.", technical: "Knobs only, for tests."}
 desk: analyst.statistics
 match:
   intents: [db_select]
@@ -12,8 +13,8 @@ match:
   data_kinds: [tabular]
   question_kinds: [design]
 params:
-  rows: {type: int, min: 0, required: true}
-  latency: {type: enum, values: [low, high], default: low}
+  rows: {type: int, min: 0, required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  latency: {type: enum, values: [low, high], default: low, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
 requires: []
 produces:
   - {name: db_choice, kind: method_choice.json, schema: method_choice.v1}

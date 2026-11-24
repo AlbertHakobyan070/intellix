@@ -1,20 +1,32 @@
 ---
 id: eda.profile
-version: 1.0.0
+version: 1.0.1
 title: "Data profile: schema, missingness, cardinality, time and entity structure, target type, leakage candidates, PII flags"
 area: eda
 status: stable
 tier_min: T1
 desk: analyst.eda
+explain:
+  plain: "Describes what is in your table before any analysis: the columns and their kinds, what is missing, repeated rows, columns that never change, time order, repeated customers or devices, and columns that may hold personal data. It runs no test and fits no model."
+  technical: "An outcome-blind profile from the platform's profiler (data_profile.v1) with the PII scan restated as a warning and, when a target is named, the leakage screen as a gate on the staged rows; one executor writes a descriptive report whose every number traces to its summary. Counts describe these rows only; the PII scan covers a sample of rows per column."
 match:
   intents: [profile_data, eda]
   keywords: [data profile, profile the data, profile this dataset, exploratory data analysis, missing values, data quality, describe the dataset, duplicate rows, constant columns, pii check]
   data_kinds: [tabular]
   question_kinds: [empirical]
 params:
-  target: {type: column_ref, default: null, description: "the column a later model would predict, when the owner names one; it switches on the pooled target description and the leakage screen, and nothing else reads it"}
-  time_column: {type: column_ref, default: null, description: "the column that orders the rows in time, when the owner knows it; null lets the profiler detect one"}
-  group_column: {type: column_ref, default: null, description: "the column that names the entity (customer, device) behind repeated rows, when the owner knows it; null lets the profiler detect one"}
+  target: {type: column_ref, default: null, description: "the column a later model would predict, when the owner names one; it switches on the pooled target description and the leakage screen, and nothing else reads it",
+    label: "Column to predict (optional)",
+    explain: {plain: "If a later model should predict one column, name it. The profile then describes it and screens the other columns for one that gives it away; the screen can miss some leaks, so passing it is no guarantee. Leave it empty when there is no such column.",
+      technical: "Switches on the pooled target description and the leak.target_in_features screen, a gate that reports column names and the statistic of the rule that flagged each one (lambda, AUC, equal share or Spearman's rho), never a cell value. Nothing else reads it; the profile stays outcome-blind. The screen has documented residuals, among them a non-monotone numeric leak inside a bin and id or free-text columns, which are not assessed."}}
+  time_column: {type: column_ref, default: null, description: "the column that orders the rows in time, when the owner knows it; null lets the profiler detect one",
+    label: "Time column (optional)",
+    explain: {plain: "The column that puts the rows in time order, if you know it. Leave it empty and the profiler looks for one; the plan then names the column it found as detected.",
+      technical: "Passed to profiler.profile; when empty the profiler detects a time index and the plan card marks it as detected. With a time index the report gives the time range and its gaps."}}
+  group_column: {type: column_ref, default: null, description: "the column that names the entity (customer, device) behind repeated rows, when the owner knows it; null lets the profiler detect one",
+    label: "Who or what each row is about (optional)",
+    explain: {plain: "The column that names who or what each row is about, such as a customer or a device, when several rows belong to the same one. Leave it empty and the profiler looks for one.",
+      technical: "Passed to profiler.profile as the entity column; when empty the profiler detects repeated entities and the plan card marks the column as detected. The report then states how entities repeat."}}
 requires:
   - {name: dataset, kind: dataset.tabular, contract: tabular.v1}
 produces:
@@ -64,6 +76,7 @@ knowledge:
 goldens: [goldens/known_customers.yaml, goldens/no_target.yaml, goldens/trap04_target_leak.yaml, goldens/trap18_pii.yaml]
 changelog:
   - {version: 1.0.0, date: 2026-11-23, note: "first version: an outcome-blind profile step (the platform's profiler, with the PII and leakage-screen checks) and one describe executor that writes the profile report and the summary every number of it traces to"}
+  - {version: 1.0.1, date: 2026-11-24, note: "plain and technical explanations and plain labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
 ---
 
 # Data profile

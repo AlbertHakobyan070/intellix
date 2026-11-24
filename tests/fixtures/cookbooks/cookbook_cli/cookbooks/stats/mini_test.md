@@ -5,6 +5,7 @@ title: Two-group test with a table-chosen method (cookbook-test fixture modelled
 area: stats
 status: draft
 tier_min: T1
+explain: {plain: "Knobs only.", technical: "Knobs only, for tests."}
 desk: analyst.statistics
 match:
   intents: [hypothesis_test]
@@ -12,13 +13,13 @@ match:
   data_kinds: [tabular.events]
   question_kinds: [empirical]
 params:
-  paired: {type: bool, required: true}
-  layout: {type: enum, values: [long, wide], required: true}
-  outcome_type: {type: enum, values: [continuous, ordinal, binary, count], required: true}
-  arm_column: {type: column_ref, default: null}
-  outcome_column: {type: column_ref, default: null}
-  unit_column: {type: column_ref, default: null}
-  value_columns: {type: column_list, default: null}
+  paired: {type: bool, required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  layout: {type: enum, values: [long, wide], required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  outcome_type: {type: enum, values: [continuous, ordinal, binary, count], required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  arm_column: {type: column_ref, default: null, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  outcome_column: {type: column_ref, default: null, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  unit_column: {type: column_ref, default: null, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  value_columns: {type: column_list, default: null, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
 requires:
   - {name: data, kind: dataset.tabular, contract: tabular.v1}
 produces:

@@ -5,6 +5,7 @@ title: Demo - pick a method from a decision table, then write it up
 area: demo
 status: stable
 tier_min: T1
+explain: {plain: "Knobs only.", technical: "Knobs only, for tests."}
 desk: analyst.statistics
 match:
   intents: [demo_pick]
@@ -12,12 +13,12 @@ match:
   data_kinds: [tabular]
   question_kinds: [empirical]
 params:
-  mode: {type: enum, values: [fast, careful], required: true, description: "how much care to take"}
-  label: {type: string, default: null}
-  size: {type: int, min: 1, default: 10}
-  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2}
-  flavour: {type: enum, values: [plain, spicy], default: $project.flavour}
-  reviewer: {type: string, required_if: "params.mode == 'careful'"}
+  mode: {type: enum, values: [fast, careful], required: true, description: "how much care to take", label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  label: {type: string, default: null, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  size: {type: int, min: 1, default: 10, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  flavour: {type: enum, values: [plain, spicy], default: $project.flavour, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  reviewer: {type: string, required_if: "params.mode == 'careful'", label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
 requires:
   - {name: events, kind: dataset.tabular, contract: tabular.v1}
 produces:

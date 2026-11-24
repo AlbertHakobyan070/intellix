@@ -280,6 +280,29 @@
       "title": "EtaSpec",
       "type": "object"
     },
+    "ExplainSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "plain": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Plain",
+          "type": "string"
+        },
+        "technical": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Technical",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plain",
+        "technical"
+      ],
+      "title": "ExplainSpec",
+      "type": "object"
+    },
     "HypothesisSpec": {
       "additionalProperties": false,
       "properties": {
@@ -523,6 +546,31 @@
           "default": null,
           "title": "Description"
         },
+        "explain": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExplainSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
         "max": {
           "anyOf": [
             {
@@ -568,6 +616,23 @@
           "pattern": "^(string|int|float|bool|enum|column_ref|column_list|table_ref|date|duration|json|list\\[(string|int|float|bool|date|duration|column_ref|json)\\])$",
           "title": "Type",
           "type": "string"
+        },
+        "value_labels": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value Labels"
         },
         "values": {
           "anyOf": [
@@ -1252,6 +1317,17 @@
       },
       "title": "Eta Priors",
       "type": "object"
+    },
+    "explain": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExplainSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "goldens": {
       "items": {
