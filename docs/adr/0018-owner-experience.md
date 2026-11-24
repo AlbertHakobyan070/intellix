@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Proposed 2026-11-24** by the architect, for the owner to accept (the questions at the end). Accepted when the owner answers them and the lead freezes the contract revisions listed under Consequences |
+| Status | **Accepted by the owner 2026-11-24** (every proposed answer taken; see Questions for the owner). In force as the lead freezes the contract revisions listed under Consequences (M7, M5a §2.4, M4b §3.4) |
 | Date | 2026-11-24 |
 | Decides | where the owner answers questions and gates (a Mini App form; the chat card becomes a short summary); what the owner sees of a file before choosing what to do with it (a data card); where plain and technical explanations live (cookbook metadata); what the owner can open during a run. Reverses no CONSENSUS decision. Adds one front-matter key (`explain`) and two param keys to D10's cookbook file, and plans amendments to `contracts/M7.md`, M5a §2.4 (cookbook schema) and M4b §3.4 (ingest) |
 | Sources | the owner's words of 2026-11-24 (below); the lead's notes from that live session; the files and lines cited, each re-read in this worktree at `8fdafaa`; the Telegram pages under Verified |
@@ -418,6 +418,8 @@ if wanted); drafts kept on the device; changing how failures are classified.
 4. **`local_only` data hidden on the phone:** fine for now? A PC-only view would be its own ADR.
 5. **Quick answers in the chat** (an option, the defaults, approve): keep them, or send everything to the form? Proposed
    keep.
+
+**The owner's answers (2026-11-24, verbatim: "1 yes, 2 10 and 10, 3 plain, 4 fine, 5 keep"):** every table is profiled without a request; head and tail 10 and 10 (cloud_ok only); plain explanation first with a Technical toggle; local_only data stays hidden on the phone; quick answers stay in the chat.
 
 ## Follow-ups
 
