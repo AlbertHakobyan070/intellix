@@ -15,7 +15,9 @@ Contract:
 - **Hooks** (`kernel_hooks`, `exec_hooks`): the floor, the clamped `t`, the `sandbox_seconds` reservation and its settlement
   (`on_reissue` releases a lost issue, `on_error` releases or commits the whole reservation `estimated`, `on_commit` commits
   `cpu_s` plus an own-run `cpu_s_between`), the `core.sandbox_executions` row and the admission, OOM, timeout, measurement, CPU
-  and degradation events. All SQL and the outbox notice sit behind `Store` (`PgStore` here; tests inject a fake).
+  and degradation events. All SQL and the outbox notice sit behind `Store` (`PgStore` here; tests inject a fake). A
+  `checks.kernel` call (by `spec.name`, in each hook) is charged to the run only: `t` clamped by the run's remainder, reserved and
+  committed with `step_id=None` and no step caps, `CapExceeded` scope `run` (M5b Revision 15 ruling 2); its row keeps the step.
 - **The body of an execute** is the runtime's wrapper of the `ToolOutput`: `data = {"response": ExecuteResponse JSON,
   "kernel_id", "lineage", ["meta": {name: {media_type, size}}, "media_type", "size"]}`. For `profiler.profile`
   (`run_cell(..., profiler=True)`) a lost or refused execute is `data = {"refused": "unavailable"|"disk_low"|"not_found",
@@ -460,6 +462,15 @@ def _timeout_of(call: tools.ToolCall) -> int:
     return getattr(call.args, "timeout_s", DEFAULT_TIMEOUT_S)
 
 
+def _run_scoped(spec: Any) -> bool:
+    """A `checks.kernel` round is charged to the run, not to the step's `sandbox_cpu_s` (M5b Revision 15 ruling 2)."""
+    return spec.name == "checks.kernel"
+
+
+def _ledger_step(spec: Any) -> str | None:
+    return None if _run_scoped(spec) else spec.step_id
+
+
 class _ExecHooks:
     def __init__(self, call: tools.ToolCall) -> None:
         self.call = call
@@ -484,16 +495,19 @@ class _ExecHooks:
             raise ValueError("the kernel's profile has no CPU count (gpu: M9-3)")
         cap = Decimal(ctx.step.budget.sandbox_cpu_s)
         run_left = (await ledger.remaining(conn, spec.run_id))[_LEDGER]
-        step_left = (await ledger.step_remaining(conn, spec.run_id, spec.step_id, spec.attempt, {_LEDGER: cap}))[_LEDGER]
-        left = min(run_left, step_left)
+        if _run_scoped(spec):                             # a checks round: the run's remainder only (M5b Revision 15 ruling 2)
+            left = step_left = run_left
+        else:
+            step_left = (await ledger.step_remaining(conn, spec.run_id, spec.step_id, spec.attempt, {_LEDGER: cap}))[_LEDGER]
+            left = min(run_left, step_left)
         self.t = min(_timeout_of(self.call), int(left // cpus))
         if self.t < 1:
-            scope = "step" if step_left <= run_left else "run"
+            scope = "run" if _run_scoped(spec) or step_left > run_left else "step"
             limit = cap if scope == "step" else (await ledger.caps(conn, spec.run_id))[_LEDGER]
             raise CapExceeded(_LEDGER, limit, limit - left, Decimal(cpus), scope)
         self.reserved = Decimal(self.t * cpus)
-        await ledger.reserve(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
-                             estimate={_LEDGER: self.reserved}, step_caps={_LEDGER: cap})
+        await ledger.reserve(conn, run_id=spec.run_id, step_id=_ledger_step(spec), call_key=spec.call_key, issue=issue,
+                             estimate={_LEDGER: self.reserved}, step_caps={} if _run_scoped(spec) else {_LEDGER: cap})
         self.wall_left = await _wall_left(ctx, spec.call_seq)
         self.prior_ok = await _store().had_ok_execute(conn, spec.run_id, spec.step_id, spec.attempt)
         self.after_checks = await _store().last_execute_name(
@@ -506,7 +520,7 @@ class _ExecHooks:
     async def _settle_estimated_or_release(self, conn: Any, spec: Any, issue: int, *, estimated: bool) -> None:
         ledger = self.call.ctx.ledger
         if estimated:
-            await ledger.commit(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
+            await ledger.commit(conn, run_id=spec.run_id, step_id=_ledger_step(spec), call_key=spec.call_key, issue=issue,
                                 actual={_LEDGER: self.reserved}, estimated=True)
         else:
             await ledger.release(conn, call_key=spec.call_key, issue=issue)
@@ -541,7 +555,7 @@ class _ExecHooks:
             await self._settle_estimated_or_release(conn, spec, issue, estimated=True)
         else:
             charge = Decimal(repr(r.cpu_s)) + (Decimal(repr(between)) if own_run else 0)
-            await ctx.ledger.commit(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
+            await ctx.ledger.commit(conn, run_id=spec.run_id, step_id=_ledger_step(spec), call_key=spec.call_key, issue=issue,
                                     actual={_LEDGER: charge})
         await _store().insert_execution(conn, {
             "call_key": spec.call_key, "run_id": spec.run_id, "revision": spec.revision, "step_id": spec.step_id,

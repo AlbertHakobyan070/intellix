@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from collections.abc import Callable
+from decimal import Decimal
 from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,19 +25,22 @@ from dsa_kernel import checks as kernel_checks
 from pydantic import ValidationError
 
 from ds_agents.artifacts.publisher import NOTEBOOK_TOOLS
+from ds_agents.budget.reservation import CapExceeded
 from ds_agents.checks.binds import BindError
 from ds_agents.checks.models import CheckResult
 from ds_agents.checks.runner import CheckRunner
+from ds_agents.engine import runtime
 from ds_agents.engine.protocol import StepKindUnavailable
 from ds_agents.engine.replay import CELL_TOOLS
 from ds_agents.engine.runtime import PROFILE_MAX_BYTES, RefTooLarge
+from ds_agents.engine.substrate import RecordedCallError, _failure
 from ds_agents.kernel_agent.session import BadRequest, parse_execute
 from ds_agents.plan.canonical import step_seed
 from ds_agents.plan.catalogue import load_catalogue
 from ds_agents.plan.ir import Budget, CheckSpec, Hypothesis, Preregistration
 from ds_agents.sandboxd import contract as c
 from ds_agents.sandboxd.app import ApiError, Sandboxd
-from ds_agents.sandboxd.contract import KernelState, SandboxError, SandboxRefused, SandboxUnavailable
+from ds_agents.sandboxd.contract import KernelState, SandboxError, SandboxProtocolError, SandboxRefused, SandboxUnavailable
 from ds_agents.tools import check_tools as ct
 from ds_agents.tools import registry as tools
 from ds_agents.tools import sandbox_tools as st
@@ -46,6 +50,7 @@ from tests.kernel_agent.support import execute_body
 from tests.sandboxd.test_app import execute_request, h, mk_session  # noqa: F401  (h is a fixture)
 from tests.tools.test_sandbox_tools import IMAGE_DIGEST, FakeLedger, FakeStore, response
 
+ROOT = Path(__file__).resolve().parents[2]
 BASE = "run_01JG0000000000000000000001:s.a"
 ACCEPTED = [f"{BASE}:1", f"{BASE}:1:checks", f"{BASE}:12:checks"]
 REFUSED = [f"{BASE}:1:checks:x", f"{BASE}:1:other", f"{BASE}:1:checks2", f"{BASE}:0:checks", f"{BASE}:checks"]
@@ -311,7 +316,8 @@ class FakeClient:
 
 class Calls:
     """A fake `AttemptCalls.sandbox`, as tests/engine/substrate_fake.py's durable call: issue hook, thunk, commit hook, journal. A
-    `Calls` built over an existing journal is a re-drive: a recorded call returns its body and never runs the thunk."""
+    `Calls` built over an existing journal is a re-drive: a recorded call returns its body and never runs the thunk. A thunk that
+    raises is journaled as failed, and its re-drive raises `RecordedCallError` with the substrate's `_failure` record."""
 
     def __init__(self, ctx: Any, journal: dict[int, tuple[str, Any, Any]] | None = None) -> None:
         self.ctx, self.seq = ctx, 0
@@ -324,6 +330,8 @@ class Calls:
         if self.seq in self.journal:
             recorded = self.journal[self.seq]
             assert recorded[:2] == (name, wire)
+            if isinstance(recorded[2], RecordedCallError):
+                raise recorded[2]
             return recorded[2]
         spec = SimpleNamespace(run_id=RUN, revision=1, step_id=self.ctx.step.id, attempt=self.ctx.attempt, call_seq=self.seq,
                                call_key=hashlib.sha256(f"{RUN}:{self.seq}".encode()).hexdigest(), name=name)
@@ -332,6 +340,7 @@ class Calls:
             body = json.loads(json.dumps(await thunk()))
         except Exception as error:
             await hooks.on_error(None, spec, 1, error)
+            self.journal[self.seq] = (name, wire, RecordedCallError(spec.call_key, _failure(error)))
             raise
         await hooks.on_commit(None, spec, 1, json.loads(json.dumps(body)))
         self.journal[self.seq] = (name, wire, body)
@@ -565,39 +574,141 @@ async def test_a_ref_too_large_binding_propagates(rnd):
 # A5: the kernel call, the hooks, the mapping ------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("refusal", [
-    SandboxRefused(SandboxError(code="not_found", message="no kernel")),
-    SandboxRefused(SandboxError(code="profile_exceeds_budget", message="too big")),     # prepare_kernel's `skip` body
-    SandboxUnavailable(sent=False),
+async def assert_ends(rnd: Round, failure: str, message: str, *specs: CheckSpec) -> None:
+    """M5b Revision 15 ruling 1b: the round raises `AttemptEnded("failed", failure, message)`, and a re-drive over its journal
+    raises the same and makes no new client request, create or execution row."""
+    specs = specs or (spec_of("fx.alpha"), spec_of("fx.env"))
+    seen = None
+    for calls in (rnd.calls, Calls(rnd.ctx, rnd.calls.journal)):
+        with pytest.raises(runtime.AttemptEnded) as end:
+            await rnd.run(*specs, calls=calls)
+        assert (end.value.status, end.value.failure, end.value.message) == ("failed", failure, message)
+        now = (len(rnd.client.requests), len(rnd.client.creates), len(rnd.store.executions))
+        assert seen is None or now == seen
+        seen = now
+
+
+@pytest.mark.parametrize(("refusal", "failure", "message"), [
+    (SandboxRefused(SandboxError(code="not_found", message="no kernel")), "error", "checks_kernel_unavailable: not_found: no kernel"),
+    (SandboxRefused(SandboxError(code="profile_exceeds_budget", message="too big")), "error",       # prepare_kernel's `skip` body
+     "checks_kernel_unavailable: sandbox_error profile_exceeds_budget"),
+    (SandboxUnavailable(sent=False), "transient", "checks_kernel_unavailable: sandbox_error unavailable"),
 ], ids=["404", "skip", "unavailable"])
-async def test_a_kernel_that_cannot_be_prepared_is_checks_kernel_unavailable_and_the_attempt_goes_on(rnd, refusal):
+async def test_a_kernel_that_cannot_be_prepared_ends_the_attempt(rnd, refusal, failure, message):
     rnd.client.create_error = refusal
-    results = await rnd.run(spec_of("fx.alpha"), spec_of("fx.env"))
-    assert messages(results) == [("error", "checks_kernel_unavailable")] * 2
+    await assert_ends(rnd, failure, message)
     assert rnd.checks_calls() == [] and rnd.client.requests == []
 
 
-@pytest.mark.parametrize("change", [{"status": "timeout"}, {"status": "oom", "oom_killed": True, "oom_cause": "limit"},
-                                    {"status": "lost"}], ids=["timeout", "oom", "lost"])
-async def test_a_timeout_oom_or_lost_execute_is_checks_kernel_unavailable_with_no_step_up(rnd, change):
+@pytest.mark.parametrize(("change", "failure", "message"), [
+    ({"status": "timeout"}, "timeout", "checks_kernel_unavailable: timeout"),
+    ({"status": "oom", "oom_killed": True, "oom_cause": "limit"}, "oom", "checks_kernel_unavailable: oom"),
+    ({"status": "lost"}, "transient", "checks_kernel_unavailable: sandbox_error lost"),
+    ({"status": "interrupted"}, "transient", "checks_kernel_unavailable: sandbox_error interrupted"),
+    ({"status": "error"}, "error", "checks_output_invalid: status error"),
+], ids=["timeout", "oom", "lost", "interrupted", "error"])
+async def test_an_execute_that_did_not_finish_ok_ends_the_attempt_with_no_step_up(rnd, change, failure, message):
     rnd.client.change = change
-    results = await rnd.run(spec_of("fx.alpha"))
-    assert messages(results) == [("error", "checks_kernel_unavailable")]
+    await assert_ends(rnd, failure, message)
     assert len(rnd.client.creates) == 1 and len(rnd.client.requests) == 1                # no retry on a larger profile
 
 
-@pytest.mark.parametrize("status", ["error", "interrupted"])
-async def test_an_error_or_interrupted_execute_is_checks_output_invalid(rnd, status):
-    rnd.client.change = {"status": status}
-    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("error", "checks_output_invalid")]
-
-
-@pytest.mark.parametrize("code", ["disk_low", "not_found"])
-async def test_a_refused_execute_body_is_checks_kernel_unavailable(rnd, monkeypatch, code):
+@pytest.mark.parametrize(("error", "failure"), [
+    (SandboxRefused(SandboxError(code="disk_low", message="refused")), "transient"),
+    (SandboxRefused(SandboxError(code="not_found", message="refused")), "transient"),
+    (SandboxUnavailable(sent=False), "transient"),
+    (SandboxRefused(SandboxError(code="bad_request", message="the request failed validation: session")), "error"),  # live a997665
+], ids=["disk_low", "not_found", "unavailable", "bad_request"])
+async def test_a_refused_execute_body_ends_the_attempt_and_its_reservation_is_released(rnd, monkeypatch, error, failure):
     async def refuse(*a, **k):
-        raise SandboxRefused(SandboxError(code=code, message="refused"))
+        raise error
     monkeypatch.setattr(rnd.client, "execute", refuse)
-    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("error", "checks_kernel_unavailable")]
+    code = error.body.code if isinstance(error, SandboxRefused) else "unavailable"
+    await assert_ends(rnd, failure, f"checks_kernel_unavailable: sandbox_error {code}")
+    assert [k for k, _ in rnd.ctx.ledger.log] == ["reserve", "release"] and rnd.store.executions == []
+
+
+def _protocol(source: str, rnd: Round, monkeypatch: Any) -> None:
+    """Make one of the round's calls fail with `SandboxProtocolError` (a version skew: a 200 whose body fails its model)."""
+    if source == "create":
+        rnd.client.create_error = SandboxProtocolError(200)
+    elif source == "queued":
+        async def queued(request):
+            return KernelState(kernel_id="k1", state="queued", profile=request.profile, image_digest=IMAGE_DIGEST)
+        monkeypatch.setattr(rnd.client, "create_kernel", queued)
+    elif source == "stage":
+        async def stage(project, inputs):
+            return [{"sha256": s} for s in inputs]
+        monkeypatch.setattr(rnd.client, "stage", stage)
+    else:
+        async def execute(*a, **k):
+            raise SandboxProtocolError(200)
+        monkeypatch.setattr(rnd.client, "execute", execute)
+
+
+PROTOCOL = "checks_kernel_unavailable: sandbox_error protocol"
+
+
+@pytest.mark.parametrize("source", ["create", "queued", "stage", "execute"])
+async def test_r5_a_protocol_error_in_a_round_ends_the_attempt_the_same_on_a_re_drive(rnd, monkeypatch, source):
+    """M5b Revision 15 ruling 1b: the platform could not run the round, so no per-check `error` and no fix round."""
+    _protocol(source, rnd, monkeypatch)
+    await assert_ends(rnd, "error", PROTOCOL)
+    assert rnd.store.executions == []
+
+
+async def test_r5_through_the_runner_a_protocol_error_is_attempt_ended_not_a_check_error(rnd, monkeypatch):
+    _protocol("execute", rnd, monkeypatch)
+    runner = CheckRunner(rnd.catalogue, kernel=ct.SandboxChecks(rnd.root))
+    with pytest.raises(runtime.AttemptEnded) as end:
+        await runner.run(spec_of("fx.alpha"), ctx=rnd.ctx, outputs=(), claims=(), calls=rnd.calls)
+    assert (end.value.failure, end.value.message) == ("error", PROTOCOL)
+
+
+async def test_r5_a_recorded_failure_of_another_type_still_propagates(rnd):
+    request = {"image": st.IMAGE, "image_digest": IMAGE_DIGEST, "profile": "small"}
+    rnd.calls.journal[1] = ("sandbox.kernel", request, RecordedCallError("k" * 64, {"type": "ValueError", "message": "x"}))
+    with pytest.raises(RecordedCallError):
+        await rnd.run(spec_of("fx.alpha"))
+
+
+def _compiled_step(cookbook: str, golden: str, step_id: str):
+    from ds_agents import cli_cookbook as cc
+    from ds_agents.plan.compiler import compile_plan
+
+    cat = load_catalogue(ROOT)
+    ctx = cc._context()
+    cb, goldens = cc.load_goldens(ROOT, cat, cookbook)
+    g = next(x for x in goldens if x.golden.endswith(golden))
+    plan = compile_plan(cc._request(cb, g, cc._input_bytes(g, ROOT), cc._snapshot(ctx)), cat, ctx).plan
+    return next(s for s in plan.steps if s.id == step_id)
+
+
+async def test_r3_j2rwes_a_round_on_a_spent_step_allowance_reserves_at_run_scope(rnd):
+    """M5b Revision 15 ruling 2, run J2RWES: viz.chart.plot's allowance of 120 CPU-s with 0.94 left; the run has 579 left."""
+    plot = _compiled_step("viz.chart", "sales_by_month_known", "viz.chart.plot")
+    assert plot.budget.sandbox_cpu_s == 120
+    rnd.ctx.step = rnd.ctx.step.model_copy(update={"budget": plot.budget})
+    rnd.ctx.ledger = FakeLedger(run_left=579, step_left=Decimal("0.94"))
+    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("pass", "ok")]
+    (reserve,) = rnd.ctx.ledger.kinds("reserve")
+    assert (reserve["step_id"], reserve["step_caps"], reserve["estimate"]) == (None, {}, {"sandbox_seconds": Decimal(300)})
+    assert rnd.client.requests[0].timeout_s == 150
+
+
+async def test_r4_a_zero_allowance_step_runs_its_round_but_an_analyst_cell_is_still_refused_at_step_scope(rnd):
+    """M5b Revision 15 ruling 2, a synthetic guard: a step whose allowance is 0 CPU-s. No compiled plan reaches this today (a step
+    granted `sandbox.exec*` without `sandbox_cpu_s` fails C008), so the budget is built by hand."""
+    budget = Budget(usd=0.1, tokens=1000, wall_s=600, sandbox_cpu_s=0)
+    rnd.ctx.step = rnd.ctx.step.model_copy(update={"budget": budget})
+    rnd.ctx.ledger = FakeLedger(run_left=3000, step_left=0)
+    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("pass", "ok")]
+    call = tools.ToolCall(ctx=rnd.ctx, args=st.SandboxExecArgs(code="x = 1"), call_seq=9, call_key="9" * 64,
+                          prepared={"state": "ready", "kernel": {"kernel_id": "k1", "profile": "small"}})
+    spec = SimpleNamespace(run_id=RUN, revision=1, step_id="ml.split", attempt=1, call_seq=9, call_key="9" * 64, name="sandbox.exec")
+    with pytest.raises(CapExceeded) as refused:
+        await st.exec_hooks(call).on_issue(None, spec, 1)
+    assert refused.value.scope == "step"
 
 
 async def test_three_entries_journal_390_s_and_the_seed_and_the_execute_sends_the_hooks_clamped_t(rnd):
@@ -633,6 +744,7 @@ async def test_one_journal_entry_per_round_a_re_drive_issues_none_and_the_round_
     assert len(rnd.checks_calls()) == 1 and len(rnd.calls.named("sandbox.kernel")) == 1
     key = rnd.calls.hooks[2].call_key
     assert [(k, kw["call_key"]) for k, kw in rnd.ctx.ledger.log if k in ("reserve", "commit")] == [("reserve", key), ("commit", key)]
+    assert [kw["step_id"] for k, kw in rnd.ctx.ledger.log if k in ("reserve", "commit")] == [None, None]   # run scope (Rev 15 r2)
     assert len(rnd.store.executions) == 1 and rnd.store.executions[0]["status"] == "ok"
     again = Calls(rnd.ctx, rnd.calls.journal)                            # the attempt is driven again
     assert messages(await rnd.run(spec_of("fx.alpha"), calls=again)) == [("pass", "ok")]
@@ -719,13 +831,12 @@ def _bad_sha(line: str) -> str:
 @pytest.mark.parametrize("mutate", [_flip_status, _bad_sha, lambda line: None, lambda line: line + "\n" + line,
                                     lambda line: "DSA_CHECKS not json", lambda line: "DSA_CHECKS []"],
                          ids=["status", "sha", "missing", "twice", "not_json", "wrong_shape"])
-async def test_a_line_that_disagrees_with_the_file_or_is_missing_makes_every_check_checks_output_invalid(rnd, mutate):
+async def test_a_line_that_disagrees_with_the_file_or_is_missing_ends_the_attempt_checks_output_invalid(rnd, mutate):
     rnd.client.mutate_line = mutate
-    results = await rnd.run(spec_of("fx.alpha"), spec_of("fx.str", s="x"))
-    assert messages(results) == [("error", "checks_output_invalid")] * 2
+    await assert_ends(rnd, "error", "checks_output_invalid: line", spec_of("fx.alpha"), spec_of("fx.str", s="x"))
 
 
-async def test_a_blob_missing_from_the_cas_is_checks_output_invalid(rnd):
+async def test_a_blob_missing_from_the_cas_ends_the_attempt_checks_output_invalid(rnd):
     run = rnd.client.execute
 
     async def lose(*a, **k):
@@ -733,7 +844,24 @@ async def test_a_blob_missing_from_the_cas_is_checks_output_invalid(rnd):
         rnd.fx.blobs.data.pop(answer.collected[0].sha256)
         return answer
     rnd.client.execute = lose
-    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("error", "checks_output_invalid")]
+    await assert_ends(rnd, "error", "checks_output_invalid: checks.json")
+
+
+async def test_a_file_whose_result_names_another_check_ends_the_attempt_checks_output_invalid(rnd):
+    run = rnd.client.execute
+
+    async def rewrite(*a, **k):
+        answer = await run(*a, **k)
+        doc = json.loads(rnd.fx.blobs.data[answer.collected[0].sha256])
+        doc["results"][0]["check_id"] = "fx.other"
+        data = json.dumps(doc).encode()
+        sha = rnd.fx.blobs.put(data)
+        line = kernel_checks.LINE_PREFIX + json.dumps({"results": [{"check_id": "fx.other", "status": "pass"}], "sha256": sha})
+        return answer.model_copy(update={
+            "outputs": ({"output_type": "stream", "name": "stdout", "text": line + "\n"},),
+            "collected": (answer.collected[0].model_copy(update={"sha256": sha, "size_bytes": len(data)}),)})
+    rnd.client.execute = rewrite
+    await assert_ends(rnd, "error", "checks_output_invalid: result", spec_of("fx.alpha"))
 
 
 async def test_a_raising_check_is_error_with_its_type_name_only_and_the_others_still_run(rnd):
