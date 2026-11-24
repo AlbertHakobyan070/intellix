@@ -24,7 +24,8 @@ Contract:
   or `oom` that failure with `checks_kernel_unavailable: <status>` (no step-up); a `SandboxProtocolError` from either call (a
   create or execute 200 whose body fails its model, a queued kernel with no reason, a staged item with no size), or its journaled
   record on a re-drive, is `error` `checks_kernel_unavailable: sandbox_error protocol` (another recorded failure propagates);
-  a response `error`, a missing, repeated or invalid `DSA_CHECKS` line, a line that disagrees with `checks.json`, an
+  a response `error`, a missing, repeated or invalid `DSA_CHECKS` line, a line that disagrees with `checks.json` (its sha256,
+  its row count, each row's status; each check_id too unless the round masked, since masking may rewrite an id), an
   unreadable or invalid file, or results that do not match the entries is `error`
   `checks_output_invalid: <status error|line|checks.json|result>`. Each reads the journaled body (and its blob), so a re-drive
   ends the same with no call. Messages and details reach the caller only from the CAS blob `checks.json`; an
@@ -152,6 +153,11 @@ def _read_source(content_root: Path, pack: LoadedPack, module: str, pin: str | N
     return text
 
 
+def _masked(ctx: StepContext) -> bool:
+    """The checks round masks its stdout as every kernel does, except under local_only."""
+    return ctx.run.data_policy != "local_only"
+
+
 def _text(outputs: Sequence[Mapping[str, Any]]) -> str:
     parts = []
     for out in outputs:
@@ -215,7 +221,7 @@ class SandboxChecks:
         hooks = _Hooks(inner)
         session = f"{ctx.run.run_id}:{ctx.step.id}:{ctx.attempt}:checks"
         seed = step_seed(ctx.plan.pins.seed_root, ctx.step.id)
-        mask = ctx.run.data_policy != "local_only"
+        mask = _masked(ctx)
         request: Json = {"session": session, "code": CHECKS_BOOTSTRAP, "inputs": [list(i) for i in inputs],
                          "timeout_s": timeout, "seed": seed, "mask_pii": mask}
 
@@ -297,7 +303,10 @@ class SandboxChecks:
                 raise _invalid("result") from None
             if one.check_id != spec.id:
                 raise _invalid("result")
-            if head != {"check_id": spec.id, "status": one.status}:
+            # under masking the line's check_id may be rewritten (`viz.bar_...` reads as a URL):
+            # the file, bound by its sha256, names the check
+            if not isinstance(head, dict) or set(head) != {"check_id", "status"} or head["status"] != one.status or (
+                    head["check_id"] != spec.id and not _masked(ctx)):
                 raise _invalid("line")
             out.append(one)
         return tuple(out)

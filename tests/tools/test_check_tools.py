@@ -836,6 +836,25 @@ async def test_a_line_that_disagrees_with_the_file_or_is_missing_ends_the_attemp
     await assert_ends(rnd, "error", "checks_output_invalid: line", spec_of("fx.alpha"), spec_of("fx.str", s="x"))
 
 
+def _mask_ids(line: str) -> str:
+    doc = json.loads(line[len(kernel_checks.LINE_PREFIX):])
+    for row in doc["results"]:
+        row["check_id"] = "<URL>" + row["check_id"][2:]
+    return kernel_checks.LINE_PREFIX + json.dumps(doc)
+
+
+async def test_a_masked_round_takes_the_check_ids_from_the_file_when_the_masker_rewrote_them_in_the_line(rnd):
+    # live 2026-11-24 (L-154): a redacted project's line read '<URL>_baseline_zero' for viz.bar_baseline_zero
+    rnd.client.mutate_line = _mask_ids
+    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("pass", "ok")]
+
+
+async def test_an_unmasked_round_still_refuses_a_line_whose_check_id_differs(rnd):
+    rnd.ctx.run.data_policy = "local_only"
+    rnd.client.mutate_line = _mask_ids
+    await assert_ends(rnd, "error", "checks_output_invalid: line", spec_of("fx.alpha"))
+
+
 async def test_a_blob_missing_from_the_cas_ends_the_attempt_checks_output_invalid(rnd):
     run = rnd.client.execute
 
