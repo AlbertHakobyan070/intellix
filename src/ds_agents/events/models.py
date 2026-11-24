@@ -20,15 +20,18 @@ Contract:
 - M4b (docs/contracts/M4b.md §2) adds ``sandbox.queued``, ``.kernel_started``, ``.oom``, ``.timeout``, ``.measurement_invalid``
   and ``.cpu_unattributed``, ``step.progress`` and ``artifact.published``. ``Profile``, ``PrevExecute`` and the ``invalid``
   entries are sandboxd's (``sandboxd.contract``; its ``InvalidEntry`` is the contract's ``InvalidValue``).
+- M4b Revision 28: ``service.degraded`` gains optional ``path`` (at most 300 chars, relative to the published folder), set by
+  the publisher with ``publish_conflict`` only; emitters that dump the model now write ``path: null``.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, PositiveFloat
+from pydantic import AwareDatetime, Field, PositiveFloat, field_validator
 
 from ds_agents.engine.state import Failure
+from ds_agents.plan.canonical import jcs
 from ds_agents.plan.ir import (
     ALIAS,
     DECIDED_BY,
@@ -45,6 +48,7 @@ from ds_agents.plan.ir import (
     Sha256Str,
     SideEffect,
     ToolNameStr,
+    UnitFloat,
 )
 from ds_agents.plan.selection import Classification
 from ds_agents.sandboxd.contract import InvalidEntry as InvalidValue
@@ -53,7 +57,8 @@ from ds_agents.sandboxd.contract import PrevExecute, Profile
 __all__ = [
     "EVENT_MODELS", "ArtifactPublished", "ArtifactRegistered", "AttemptError", "BudgetExhausted", "BudgetReserved",
     "BudgetWarning80", "CallReissuedUncommitted", "CheckEvent", "GateCancelled", "GateDecided", "GateExpired", "GateOpened",
-    "InjectionSuspect", "LlmCall", "OutputEntry", "PlanRevisionEvent", "QuestionAsked", "QuestionSettled", "RunClaimed",
+    "CriticVerdictEvent", "InjectionSuspect", "LlmCall", "OutputEntry", "PlanDeviationEvent", "PlanRevisionEvent",
+    "QuestionAsked", "QuestionSettled", "RunClaimed",
     "RunFenced", "RunPlanned", "SandboxCpuUnattributed", "SandboxKernelStarted", "SandboxMeasurementInvalid", "SandboxOOM",
     "SandboxQueued", "SandboxTimeout", "ServiceDegraded", "ServiceRecovered", "StepContinued", "StepDegraded", "StepEnded",
     "StepProgress", "StepQueued", "StepQuotaWait", "StepReadyEvent", "StepRetry", "StepSkipped", "StepSlotAcquired",
@@ -196,6 +201,8 @@ class ServiceDegraded(Frozen):       # service.degraded (a run event)
     service: NameStr                 # "noetrix" in M2b
     reason: Annotated[str, Field(max_length=300)]
     detail: NameStr | None = None    # why, for a reason that has several causes (M4a Revision 17: redacted_small_data)
+    # the skipped file's path under the run's published folder, never absolute; with publish_conflict only (M4b Revision 28)
+    path: Annotated[str, Field(max_length=300)] | None = None
 
 
 class ServiceRecovered(Frozen):      # service.recovered (a run event; M4a §2: a model for M1's kind, no M4 package emits it)
@@ -320,6 +327,7 @@ class InjectionSuspect(Frozen):      # security.injection_suspect, level warn
     tool: ToolNameStr
     sha256: Sha256Str
     pattern: NameStr
+    source: Annotated[str, Field(max_length=200)] | None = None    # M5a section 2: a DataPart.source, "check:<id>", "critic:<id>"
 
 
 class StepReadyEvent(Frozen):        # step.ready
@@ -411,6 +419,38 @@ class ArtifactPublished(Frozen):        # artifact.published (M1 kind)
     published_path: str                 # relative to the workspace, "/"-separated
 
 
+# --- M5a (docs/contracts/M5a.md section 2): the critic's verdict and an owner-acknowledged deviation -------------------------
+
+
+class CriticVerdictEvent(Frozen):       # critic.verdict; level info when status is "pass", else warn
+    revision: PosInt
+    attempt: PosInt
+    stage: Literal["plan", "results", "grounding"]
+    status: Literal["pass", "revise", "fail", "attention", "unreviewed"]
+    score: UnitFloat | None             # None for grounding and for unreviewed
+    rubric: Annotated[str, Field(max_length=128)] | None
+    flags: Annotated[tuple[NameStr, ...], Field(max_length=50)] = ()            # finding ids, blocking first
+    cut_numbers: Annotated[tuple[Annotated[str, Field(max_length=64)], ...], Field(max_length=50)] = ()   # grounding only
+    verdict_sha256: Sha256Str           # the verdict artifact in the CAS
+
+
+class PlanDeviationEvent(Frozen):       # plan.deviation; level warn
+    gate_id: GateIdStr
+    revision: PosInt
+    field: Annotated[str, Field(min_length=1, max_length=200)]    # a Preregistration path, "locked.<key>", or "*"
+    locked: Json
+    proposed: Json                      # null for a scheduler gate: the diff is in `reason`
+    reason: Annotated[str, Field(max_length=500)]
+    acknowledged_by: Annotated[str, Field(pattern=r"^owner:[0-9]+$")]    # owner:<id> only (M5a Revision 9): a timeout rejects
+
+    @field_validator("proposed")
+    @classmethod
+    def _proposed_is_small(cls, value: Json) -> Json:
+        if len(jcs(value)) > 500:
+            raise ValueError("proposed: at most 500 bytes of canonical JSON (M5a section 2, Revision 3)")
+        return value
+
+
 EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "artifact.registered": ArtifactRegistered,
     "budget.reserved": BudgetReserved,
@@ -462,4 +502,6 @@ EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "sandbox.cpu_unattributed": SandboxCpuUnattributed,
     "step.progress": StepProgress,
     "artifact.published": ArtifactPublished,
+    "critic.verdict": CriticVerdictEvent,
+    "plan.deviation": PlanDeviationEvent,
 }

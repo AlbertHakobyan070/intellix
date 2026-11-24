@@ -1,0 +1,203 @@
+{
+  "$defs": {
+    "RunCard": {
+      "additionalProperties": false,
+      "properties": {
+        "cap_usd": {
+          "title": "Cap Usd",
+          "type": "number"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "data_policy": {
+          "enum": [
+            "cloud_ok",
+            "redacted",
+            "local_only"
+          ],
+          "title": "Data Policy",
+          "type": "string"
+        },
+        "eta_owner_wait": {
+          "default": false,
+          "title": "Eta Owner Wait",
+          "type": "boolean"
+        },
+        "eta_p50_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P50 S"
+        },
+        "eta_p80_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P80 S"
+        },
+        "eta_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "prior",
+                "history"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta Source"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "needs_you": {
+          "title": "Needs You",
+          "type": "integer"
+        },
+        "origin": {
+          "enum": [
+            "telegram",
+            "console",
+            "cli",
+            "bench",
+            "fork"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "project_id": {
+          "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "reserved_usd": {
+          "title": "Reserved Usd",
+          "type": "number"
+        },
+        "run_id": {
+          "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "created",
+            "planning",
+            "awaiting_gate",
+            "running",
+            "draining",
+            "paused",
+            "paused_quota",
+            "completed",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "status_label": {
+          "title": "Status Label",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "T0",
+            "T1",
+            "T2",
+            "T3"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "usd": {
+          "title": "Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "run_id",
+        "title",
+        "tier",
+        "project_id",
+        "status",
+        "status_label",
+        "origin",
+        "data_policy",
+        "created_at",
+        "updated_at",
+        "finished_at",
+        "usd",
+        "reserved_usd",
+        "cap_usd",
+        "needs_you"
+      ],
+      "title": "RunCard",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "next_before": {
+      "anyOf": [
+        {
+          "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Before"
+    },
+    "runs": {
+      "items": {
+        "$ref": "#/$defs/RunCard"
+      },
+      "title": "Runs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "runs",
+    "next_before"
+  ],
+  "title": "RunPage",
+  "type": "object"
+}

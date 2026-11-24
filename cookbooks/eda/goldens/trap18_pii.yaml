@@ -1,0 +1,15 @@
+golden: eda.profile/trap18_pii
+cookbook: eda.profile
+version_min: 1.0.0
+mode: hermetic
+params: {}
+inputs:
+  dataset: {path: cookbooks/eda/goldens/data/trap18_contacts.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, describe]
+    gates: [plan]
+  checks: {dq.pii_scan: warn}
+  deliverables: [profile, profile_report]
+budget_max: {usd: 0.25, wall_s: 300}

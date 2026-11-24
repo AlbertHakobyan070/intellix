@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cap_usd": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cap Usd"
+    },
+    "today_usd": {
+      "title": "Today Usd",
+      "type": "number"
+    },
+    "warn": {
+      "title": "Warn",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "today_usd",
+    "cap_usd",
+    "warn"
+  ],
+  "title": "SpendView",
+  "type": "object"
+}

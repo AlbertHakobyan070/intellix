@@ -163,3 +163,18 @@ def test_condition_parse_errors(bad):
 
 def test_unknown_root_is_reported():
     assert validate_roots(parse("os.environ == 'x'")) == ["os.environ"]
+
+
+def test_goldens_runner_default_option_is_the_first_option_on_a_tie_else_null(tmp_path: Path):
+    table = tmp_path / "t.csv"
+    table.write_text(TABLE, encoding="utf-8")
+    tie, non_tie = {"profile": {"kind": "q", "n": 3}}, {"profile": {"kind": "a", "n": 3}}
+
+    def run(given, default_option):
+        golden = tmp_path / "t.golden.json"
+        golden.write_text(json.dumps({"table": "t.csv", "cases": [
+            {"name": "c", "given": given, "expect": {"default_option": default_option}}]}), encoding="utf-8")
+        return run_goldens(table, golden)
+
+    assert run(tie, "m_a") == [] and len(run(tie, "m_big")) == 1      # the first option, compared unsorted
+    assert run(non_tie, None) == [] and len(run(non_tie, "m_a")) == 1

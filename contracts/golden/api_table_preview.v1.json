@@ -1,0 +1,49 @@
+{
+  "columns": [
+    {
+      "dtype": "string",
+      "masked": false,
+      "n_null": 0,
+      "n_unique": 12,
+      "name": "month",
+      "numeric": null,
+      "pii": false
+    },
+    {
+      "dtype": "string",
+      "masked": true,
+      "n_null": 3,
+      "n_unique": null,
+      "name": "email",
+      "numeric": null,
+      "pii": true
+    },
+    {
+      "dtype": "float64",
+      "masked": false,
+      "n_null": 1,
+      "n_unique": 1100,
+      "name": "amount",
+      "numeric": {
+        "max": null,
+        "mean": 21.2,
+        "min": 0.5,
+        "q25": 10.0,
+        "q50": 20.5,
+        "q75": 31.0,
+        "std": 9.9
+      },
+      "pii": false
+    }
+  ],
+  "n_rows": 1200,
+  "ref": "sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/analyst.test/result",
+  "rows": [
+    [
+      "2026-01",
+      "***",
+      null
+    ]
+  ],
+  "withheld": null
+}

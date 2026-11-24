@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "bundle_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Bundle Sha256",
+      "type": "string"
+    },
+    "conflict_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Conflict Id",
+      "type": "string"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "winner": {
+      "pattern": "^(nx|ar|wb|af|cp|ow|mk)[0-9]{3}$",
+      "title": "Winner",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "bundle_sha256",
+    "conflict_id",
+    "winner"
+  ],
+  "title": "ResolveConflict",
+  "type": "object"
+}

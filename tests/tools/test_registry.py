@@ -155,6 +155,30 @@ def test_the_first_failure_wins(impls):
     assert check_call(call("web.search", x="bad"), s, LOCAL, "local_only").code == "level_above_grant"
 
 
+SECRET = "zq-sentinel-0123456789"                 # synthetic, set in a secret-named variable for the test only
+
+
+def test_a_secret_written_as_a_top_level_args_key_is_scrubbed_from_the_bad_args_message(impls, monkeypatch):
+    """B-89: pydantic's `loc` names an extra key, so a secret written as one reached the `tool.refused` event; the message is
+    scrubbed with the environment's secret values and the patterns."""
+    monkeypatch.setenv("DSA_TEST_TOKEN", SECRET)
+    registry.register(ToolImpl("math.verify", Args, noop))
+    s = step(("math.verify", "L0"))
+    refusal = check_call(Call(id="c1", tool="math.verify", args={SECRET: 1}), s, CLOUDY, "cloud_ok")
+    assert refusal == Refusal("bad_args", "tool math.verify: [redacted:DSA_TEST_TOKEN]: Extra inputs are not permitted")
+    refusal = check_call(Call(id="c1", tool="math.verify", args={"sk-" + "A" * 40: 1}), s, CLOUDY, "cloud_ok")
+    assert refusal == Refusal("bad_args", "tool math.verify: [redacted:sk]: Extra inputs are not permitted")
+
+
+def test_the_bad_args_message_is_scrubbed_before_it_is_cut_to_300_characters(impls, monkeypatch):
+    monkeypatch.setenv("DSA_TEST_TOKEN", SECRET)
+    registry.register(ToolImpl("math.verify", Args, noop))
+    key = "k" * 270 + SECRET                        # the secret straddles the raw message's character 300
+    refusal = check_call(Call(id="c1", tool="math.verify", args={key: 1}), step(("math.verify", "L0")), CLOUDY, "cloud_ok")
+    assert refusal.message == ("tool math.verify: " + "k" * 270 + "[redacted:DSA_TEST_TOKEN]")[:300]
+    assert len(refusal.message) == 300 and SECRET[:8] not in refusal.message
+
+
 # --- M4b: the effects invariant (section 9) and the seam (section 4) ---------------------------------------------------------
 
 
@@ -175,6 +199,7 @@ def test_the_registered_l3_and_l4_implementations_equal_the_effects_kinds(impls,
     assert l3_l4() != set(table)                                  # an L3 tool without an effect breaks the invariant
     effects.register_effect("git.push", noop_effect)
     assert l3_l4() == set(table) == {"git.push"}
+    impls.pop("report.render", None)          # production_deps registers the real one (M5-5); this test registers its own
     registry.register(ToolImpl("report.render", Args, noop))                     # an L1 tool needs no effect
     assert l3_l4() == set(table)
 

@@ -9,7 +9,7 @@
 > ([TRD §Plan IR](TRD.md#plan-ir)), through a pure, deterministic **presence projector**.
 > **Prototype:** [`mockups/agent-studio.html`](mockups/agent-studio.html) plays a scripted A/B-test run alongside a
 > forecast run, using example data. A copy is published, private to the owner, at
-> (private link removed).
+> (private link removed). **Amended 2026-11-19 (the studio-first console): §16.**
 
 ---
 
@@ -99,7 +99,7 @@ to the owner:
 ```
 
 - An aisle loop runs around the analyst's desk. Characters walk along it between desk exits and never through furniture.
-- The owner's window faces the camera, so an agent presenting a gate looks at the owner.
+- The owner's window faces the camera, so an agent presenting a gate looks at the owner. *Amended 2026-11-19: the building of §16.2 replaces this room.*
 
 ## 4. Presence states
 
@@ -193,7 +193,7 @@ pending steps directly (`depends_on` and input sources) and are not yet complete
 ## 6. Presence projector (backend contract)
 
 The package is `src/ds_agents/studio/`: `models.py` (pydantic, `frozen=True, extra="forbid"`), `projector.py` (pure)
-and `service.py` (the api-side cache and listener). The contracts are frozen in `docs/contracts/M7.md`.
+and `service.py` (the api-side cache and listener). The contracts are frozen in `docs/contracts/M7.md`. *Unchanged on 2026-11-19: §16.3.*
 
 ```python
 PresenceState = Literal["waiting_owner", "blocked", "paused", "handing_off", "reviewing", "working",
@@ -326,7 +326,7 @@ protocol.
 
 ## 8. Client
 
-**Routes.** `#/studio` (view switch: Studio · Roster · List), `#/studio/agent/:agent` (focus plus sheet) and the Run tab
+*Amended 2026-11-19: §16.4 supersedes each item it names.* **Routes.** `#/studio` (view switch: Studio · Roster · List), `#/studio/agent/:agent` (focus plus sheet) and the Run tab
 `#/run/:id?tab=studio` (scoped to that run, with replay controls once the run has finished).
 
 **Files** (M7-10, M7-11):
@@ -453,7 +453,7 @@ oldest open gate when one exists; otherwise the button is hidden.
 | **Done** | a nod and a check mark (4 s) | the check mark |
 
 - **Walking:** an agent finishes the walk it started unless a higher-precedence state arrives, in which case it
-  re-routes. Each agent walks one path at a time, and parcels never wait for walkers.
+  re-routes. Each agent walks one path at a time, and parcels never wait for walkers. *Amended 2026-11-19: §16.5.*
 - **Queueing at "You":** waiting agents take three slots; a fourth shows "+1".
 - **Gates during a review:** a gate opening during a review leaves the critic where it is, because the gate belongs to
   the gated step's agent.
@@ -486,7 +486,7 @@ oldest open gate when one exists; otherwise the button is hidden.
 
 **Privacy.** Presence carries only the allow-listed fields (P6). It uses the same owner-only authentication as every
 `/api/*` route, loads no third-party assets and leaves the CSP unchanged. `data_policy` is not affected, because no
-presence field ever reaches a model.
+presence field ever reaches a model. *Amended 2026-11-19 (the CSP gains one keyword): §16.6.*
 
 ## 12. Tests
 
@@ -528,7 +528,7 @@ presence field ever reaches a model.
 ## 13. Work packages (M7)
 
 These follow the plan's WP schema ([`IMPLEMENTATION_PLAN.md` §M7](IMPLEMENTATION_PLAN.md#m7--mini-app-v1)), with owned
-paths disjoint from M7-1…M7-7.
+paths disjoint from M7-1…M7-7. *Amended 2026-11-19: §16.7.*
 
 | WP | Title | Kind | Owned paths | Depends on |
 |---|---|---|---|---|
@@ -557,26 +557,106 @@ The production client follows §8, not the prototype's code.
 
 ## 14a. Design references (owner, 2026-11-10)
 
-The owner pointed at three references for the Studio's look and motion. They inform M7-10 and M7-11; none is copied.
+The owner pointed at three references for the Studio's look and motion. They inform M7-10 and M7-11; none is copied. What was taken: §16.8.
 
 | Reference | What to take | Status |
 |---|---|---|
-| x.com/0xRafy/status/2117722379514200479 (video) | the owner's favourite: a zoomed-out view of the whole agent workspace, every agent visible at once | not yet viewed (x.com video); M7-10 starts by viewing it |
-| x.com/0xRafy/status/2117294167135010985 (video) | an animated Telegram Mini App agent workspace, closer in | not yet viewed |
-| github.com/iamlukethedev/Hermes3D (MIT) | an open-source 3D engine for Hermes agents: scene, agent rigs, how events drive motion | licence verified MIT on 2026-11-10; code not read yet |
-| github.com/oslook/hermes-desktop-plugin-office-3d (MIT) | an isometric office where each profile is a person at a desk, with live session, token and cost stats | licence verified MIT on 2026-11-10; code not read yet |
+| x.com/0xRafy/status/2117722379514200479 (video) | the owner's favourite: a zoomed-out view of the whole agent workspace, every agent visible at once | **viewed 2026-11-18** by the lead (97 s; frames at 0:03, 0:30, 1:00, 1:25): a cut-away tower, one floor per team, camera stops tower, floor, agent, waiting-on-me cards, KPI chips, spend, an activity log |
+| x.com/0xRafy/status/2117294167135010985 (video) | an animated Telegram Mini App agent workspace, closer in | **viewed 2026-11-18** by the lead (frame at 0:12): one office at night, a night log, a 24 h scrubber |
+| github.com/iamlukethedev/Hermes3D (MIT) | an open-source 3D engine for Hermes agents: scene, agent rigs, how events drive motion | licence verified MIT on 2026-11-10; **code read 2026-11-18**: motion derived by a pure reducer the scene only reads; procedural geometry; a separate 2D renderer over the same state |
+| github.com/oslook/hermes-desktop-plugin-office-3d (MIT) | an isometric office where each profile is a person at a desk, with live session, token and cost stats | licence verified MIT on 2026-11-10; **code read 2026-11-18**: a canvas-2D fake isometric (no three.js), state derived on the server, the loop stopped while hidden |
 
 Rules for using them:
 - Take ideas (camera framing, isometric layout, desk metaphor, live stats on a desk), not assets or a recognisable look.
   Any code or asset that is copied keeps its MIT notice in `static/studio/vendor/` and is listed in the licence file.
-- The zoomed-out framing becomes the Studio's default camera; §3's room and §9's choreography stay the source of truth.
+- The zoomed-out framing is the Studio's default camera (the building stop, `CONSOLE_DESIGN.md` §4.4); §9 and `CONSOLE_DESIGN.md` §4 rule motion (§3's room is amended, §16.2).
 - Live stats on a desk come only from the presence projector (§6) and the budget ledger, never from the client guessing.
-- M7-10 records what it took from each reference in its WP report.
+- S3 (formerly M7-10) records in its WP report that nothing of a reference was copied.
 
 ## 15. Open questions
 
 | Question | Decided by |
 |---|---|
-| glTF characters (v2) or keep the procedural cast | the owner's feedback after M7, then an ADR |
+| glTF characters (v2) or keep the procedural cast | **v1 decided 2026-11-19:** the procedural low-poly lab cast (ADR-0017, `CONSOLE_DESIGN.md` §3.5), zero asset bytes. **v2 stays open:** the owner's feedback after L10, then an ADR; `'wasm-unsafe-eval'` would now admit a Draco or meshopt decoder, but `KHR_mesh_quantization` needs none |
 | Does the projector move out of `api` into a `studio` worker when the control plane moves to a VPS (D19 Stage 2)? | load measured at Stage 2 |
-| WebGL in Telegram Desktop's WebView on Windows | the M7 live check on three clients; 2D fallback meanwhile |
+| WebGL2 and WebAssembly under the console's CSP in Telegram Desktop's WebView on Windows, and on iOS older than 16 | live check L16 on three clients (`contracts/M7.md` §30.6); the 2D tier with a named banner meanwhile |
+
+## 16. Amendments of 2026-11-19 (Revision 12)
+
+[ADR-0017](adr/0017-studio-first-console-and-rust-studio-engine.md), [`contracts/M7.md` §30](contracts/M7.md) and
+[`CONSOLE_DESIGN.md`](CONSOLE_DESIGN.md) amend this document. The amendments are collected here and each amended place
+above carries a one-line pointer, so every `AGENT_STUDIO.md:<line>` reference in the code, the tests and the docs keeps
+pointing at the line it names.
+
+### 16.1 Scope
+
+The studio is the console's home, drawn as a six-level building in section ("Assay House") instead of one room; a Rust
+engine compiled to WebAssembly computes the scene's motion and three.js renders it. The presence model (§4 to §7) is
+unchanged. Where §3, §8, §9, §11 and §13 disagree with `CONSOLE_DESIGN.md`, the design document wins.
+
+### 16.2 §3: the building replaces the room
+
+The single room of §3 is replaced by the building of `CONSOLE_DESIGN.md` §2: one level per stage of the work in catalogue
+order (LOBBY intake, DRAFTING planner, STACKS researcher, BENCH data_engineer and analyst, PRESS reporter, REVIEW critic),
+a lift and an outbox chute up the right side, the ledger as a riser on the right face, and "You" as the lobby's counter
+beside the door. The cast's colours, props and desks' meaning, and every station's signals in §3's table, stand; only
+their places change (`CONSOLE_DESIGN.md` §4.2, §4.5).
+
+### 16.3 §6: the projector, unchanged
+
+The building, camera stops and floor moves are derived in the client's engine from §6's models; no field is added
+(`contracts/M7.md` §30.1). The engine consumes them as integer records with no text (§30.4), so P6's allow-list is
+untouched.
+
+### 16.4 §8: the client
+
+Each item below supersedes what §8 says about it; the rest of §8 stands (`contracts/M7.md` §30.3, §30.4;
+`CONSOLE_DESIGN.md` §4 to §8).
+
+- **Routes:** `#/` is the studio (`#/studio` an alias); `#/studio/floor/:level` and `#/studio/agent/:agent` are camera
+  stops of the same view (`views/home.js`), so the canvas and its context survive a stop change. `views/studio.js`, the
+  Home strip and `mountPresenceStrip` are gone.
+- **Files:** `static/studio/engine/` (the WebAssembly loader, the generated `abi.js` and `layout.js`, the encoder),
+  `static/studio/scene/` (three.js only renders), `static/studio/ui/` (the session, delta mirror, cards, Roster, List,
+  replay), `static/studio/vendor/three@0.186.1/three.min.js` and `static/studio/vendor/dsa-engine@<sha8>/engine.wasm`.
+- **Three.js:** the tree-shaken bundle of 23 exports measured 136,638 B gzip (esbuild 0.28.2, 2026-11-19). The npm
+  tarball's integrity hash cannot be read offline: the README records the sha256 of the arsenal's copied build files.
+- **CSP:** one keyword is added, `'wasm-unsafe-eval'` (ADR-0017). Draco and meshopt stay out: glTF is not used in v1.
+- **Characters:** the lab cast of `CONSOLE_DESIGN.md` §3.5 (a coat prism, an icosahedron head, a visor, two arms, no
+  legs, one prop each; about 200 triangles) replaces the capsule figure. Walking is a glide at 1.2 u/s; a path longer
+  than 4 s is time-scaled to 4 s instead of faded; floors are crossed by the lift.
+- **Camera:** an orthographic three-quarter view (azimuth 30°, elevation 18°) with three stops, building, floor and
+  agent, and ±25° of orbit at the last two, replaces spectator mode's 35° perspective and free orbit. The 2D tier is a
+  front elevation.
+- **Render loop:** idle agents are still (no idle breathing), so no frame is drawn while nothing changes; looping motion
+  runs only for working, thinking and reviewing agents, at 30 fps or less.
+- **The agent sheet and MainButton:** the agent card and the MainButton order of `CONSOLE_DESIGN.md` §5.3 and §6.
+- **Motion** is computed by the engine as a pure function of the records and the instant, so replay is exact.
+
+### 16.5 §9: walking
+
+An agent re-routes at every change of its place, from where it is at that instant (`contracts/M7.md` §30.4's closed
+form); the projector changes a state only on an event, so this does not jitter. The paths of each moment are
+`CONSOLE_DESIGN.md` §4.5 and §4.6.
+
+### 16.6 §11: the CSP and the budgets
+
+The CSP gains `'wasm-unsafe-eval'` only (ADR-0017, with its security notes); the engine module has no imports and
+receives no text. Added budgets: `engine.wasm` ≤ 64 KB, the engine's step ≤ 0.5 ms p95 (`CONSOLE_DESIGN.md` §12).
+
+### 16.7 §13: work packages
+
+M7-10 and M7-11 are replaced by S3 (the engine, the three bundle, the scene) and S4 (the cards, Roster, List and
+replay), and M7-9 is built as S2, with the shell and Home as S1 (`contracts/M7.md` §30.5). §13's integration points are
+replaced by §30.3's §6.5.
+
+### 16.8 §14a: what was taken from the references
+
+`CONSOLE_DESIGN.md` §10 lists, per reference, what was taken as an idea and what is not copied. In short: the scene as the
+product, a cut-away building with every agent visible, the camera stops building, floor and agent, level counts,
+waiting-on-you cards, KPI chips, spend, a session activity list, floor-move toasts and a quiet night state; motion derived
+by a pure function and read by the renderer; procedural geometry and a 2D renderer over the same state. No code or asset
+was copied, so `static/studio/vendor/` holds only three.js's notice. The look is DS Agents' own: an architect's section
+with poche, elevation marks and dimension strings, catalogue-order levels, a lab cast, instrument green
+(`CONSOLE_DESIGN.md` §3). Live counters with no served source (spend per agent, tokens, done today, decided without you, a
+night log) are not shown (`CONSOLE_DESIGN.md` §11).

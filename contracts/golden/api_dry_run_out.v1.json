@@ -1,0 +1,16 @@
+{
+  "confidence": 0.8,
+  "cookbooks": [
+    "stats.hypothesis_test"
+  ],
+  "data_policy": "cloud_ok",
+  "estimate": {
+    "cap_usd": 0.5,
+    "eta_p50_s": 120.0,
+    "eta_p80_s": 300.0,
+    "eta_source": "prior"
+  },
+  "missing_params": [],
+  "source": "rules",
+  "tier": "T1"
+}

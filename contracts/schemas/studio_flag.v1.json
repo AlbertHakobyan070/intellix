@@ -1,0 +1,57 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "degraded",
+        "retrying",
+        "provider_degraded",
+        "check_failed",
+        "check_warned",
+        "injection_suspect"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "label": {
+      "title": "Label",
+      "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Run Id"
+    },
+    "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+    },
+    "step_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Step Id"
+    }
+  },
+  "required": [
+    "kind",
+    "label",
+    "run_id",
+    "step_id",
+    "since"
+  ],
+  "title": "Flag",
+  "type": "object"
+}

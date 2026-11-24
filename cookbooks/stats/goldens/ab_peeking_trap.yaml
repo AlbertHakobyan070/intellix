@@ -1,0 +1,18 @@
+# Trap 2: the data stop at day 4 of a 14-day fixed-horizon plan, so stat.stop_rule_respected fails.
+# Data: bench/generators/ab_conversion.py, seed=10, n_per_arm=2000, p_control=0.1, p_treatment=0.13, stop_day=4 (tests/content/test_wave1.py regenerates it).
+golden: stats.ab_test/ab_peeking_trap
+cookbook: stats.ab_test
+version_min: 2.0.0
+mode: hermetic
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+inputs:
+  events: {path: cookbooks/stats/goldens/data/ab_peeking_trap.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+    preregistration: {primary_metric: converted, multiplicity: holm, stop_rule: fixed_horizon}
+  method_choices: {select: {rule_id: bin2, "out.test": two_proportion_z}}
+  checks: {stat.stop_rule_respected: fail}
+budget_max: {usd: 0.25, wall_s: 300}

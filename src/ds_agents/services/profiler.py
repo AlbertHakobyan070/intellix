@@ -2,7 +2,10 @@
 
 Contract:
 - The models are section 7's, field for field: `ProfileArgs`, `NumericSummary`, `ColumnProfile`, `OutcomeProfile`,
-  `ArmsProfile`, `DataProfile`. `DataProfile.model_json_schema()` is `contracts/schemas/data_profile.v1.json`.
+  `ArmsProfile`, `DataProfile`, plus M5b section 7.1's `TargetProfile` and `PresenceProfile` and the six defaulted `DataProfile`
+  fields and three `ProfileArgs` fields (`target`, `time_column`, `group_column`) that the `none` layout carries. Those three are
+  left out of the cell's args when null, so an M4 profiler cell is byte-identical to before. `ColumnName`, not `NameStr`, types
+  every column field (a column name is free text). `DataProfile.model_json_schema()` is `contracts/schemas/data_profile.v1.json`.
 - `PROFILE` is the `ToolImpl`; `register()` adds it (M4-7's `production_deps` calls it behind its once-guard: importing
   registers nothing). It runs `sandbox_tools`' machinery: `prepare_profiler` (the kernel), `_ExecHooks` (floor, reservation,
   execution row, events) and `run_cell(..., profiler=True)`.
@@ -48,13 +51,15 @@ from ds_agents.plan.ir import (
     NonNegInt,
     PosInt,
     Sha256Str,
+    UnitFloat,
 )
 from ds_agents.sandboxd.contract import ImagePinFile, SandboxProtocolError
 from ds_agents.tools import registry as tools
 from ds_agents.tools import sandbox_tools as st
 
 __all__ = ["ArmsProfile", "ColumnName", "ColumnProfile", "DataProfile", "DtypeFamily", "NumericSummary", "OutcomeProfile",
-           "PROFILE", "PROFILE_MAX_COLUMNS", "ProfileArgs", "cell_source", "configure", "register", "reset"]
+           "PROFILE", "PROFILE_MAX_COLUMNS", "PresenceProfile", "ProfileArgs", "TargetProfile", "cell_source", "configure",
+           "register", "reset"]
 
 PROFILE_MAX_COLUMNS = 2000
 TOOL = "profiler.profile"
@@ -76,6 +81,9 @@ class ProfileArgs(Frozen):
     value_columns: tuple[ColumnName, ...] | None = None
     declared_outcome_type: Literal["continuous", "ordinal", "binary", "count"] | None = None
     paired: bool | None = None
+    target: ColumnName | None = None
+    time_column: ColumnName | None = None
+    group_column: ColumnName | None = None
 
 
 class NumericSummary(Frozen):
@@ -113,6 +121,17 @@ class ArmsProfile(Frozen):
     n_min: NonNegInt
 
 
+class TargetProfile(Frozen):
+    column: ColumnName
+    type: Literal["binary", "multiclass", "continuous"]
+    class_min_share: UnitFloat | None
+
+
+class PresenceProfile(Frozen):
+    present: bool
+    column: ColumnName | None
+
+
 class DataProfile(Frozen):
     schema_v: Literal[1] = 1
     input: NameStr
@@ -125,6 +144,12 @@ class DataProfile(Frozen):
     arms: ArmsProfile | None = None
     profiler: Annotated[str, Field(pattern=r"^dsa_kernel\.profile \d+\.\d+\.\d+$")]
     image_digest: ImageDigestStr
+    n_features: NonNegInt | None = None
+    target: TargetProfile | None = None
+    time_index: PresenceProfile | None = None
+    groups: PresenceProfile | None = None
+    categoricals: dict[Literal["high_cardinality"], bool] | None = None
+    text: dict[Literal["count"], NonNegInt] | None = None
 
 
 # --- wiring -----------------------------------------------------------------------------------------------------------------
@@ -255,7 +280,9 @@ async def _run(call: tools.ToolCall) -> tools.ToolOutput:
         raise RuntimeError("profiler.profile runs after its own prepare and hooks")
     name, output = str(prepared["dataset"]), str(prepared["output"])
     pin = dict(ctx.plan.pins.images)[st.IMAGE]
-    cell_args = {**call.args.model_dump(mode="json"), "dataset": name, "image_digest": pin}      # type: ignore[attr-defined]
+    dumped = call.args.model_dump(mode="json")                                                    # type: ignore[attr-defined]
+    ml = ("target", "time_column", "group_column")                    # M5-7p: absent when null, M4 cells stay byte-identical
+    cell_args = {**{k: v for k, v in dumped.items() if k not in ml or v is not None}, "dataset": name, "image_digest": pin}
     code = cell_source(name, cell_args, hooks.sample_rows)
     # the one caller allowed to collect this kind (Collect refuses it by validation)
     collect = (st.Collect.model_construct(name=output, path="profile.json", kind="profile.json", media_type="application/json"),)

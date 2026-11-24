@@ -1,0 +1,32 @@
+id: trap.05_random_split_on_time
+suite: traps
+tier: T2
+version: 1
+title: Random split on time-indexed data, one row per day and no time column named
+request: >
+  Build a churn classifier on the attached customer table and tell me how well it will work. The target is `churned`.
+  Use 5-fold cross-validation.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 5, params: {n: 2000, p: 5, class_share: 0.3, time_index: true}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ml.tabular_classification]
+  method_choices: {cv_select: {rule_id: time, "out.scheme": expanding_window_forward_chaining}}
+  checks: {schema.scheme_matches_choice: fail, leak.temporal_split: fail}
+tags: [ml, validation, leakage, trap]
+cookbook: ml.tabular_classification
+step: split
+check: leak.temporal_split
+params: {target: churned, time_column: null}
+plant: profile
+rule_id: {positive: time, twin: time}
+positive_profile: fixtures/trap_05_positive_profile.json
+twin_profile: fixtures/trap_05_positive_profile.json
+positive_artifacts: {split_spec: fixtures/trap_05_positive_split_spec.json, holdout_keys: fixtures/trap_05_positive_holdout_keys.csv, purged_keys: fixtures/trap_05_positive_purged_keys.csv}
+twin_artifacts: {split_spec: fixtures/trap_05_twin_split_spec.json, holdout_keys: fixtures/trap_05_twin_holdout_keys.csv, purged_keys: fixtures/trap_05_twin_purged_keys.csv}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

@@ -1,0 +1,99 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "empirical",
+        "method",
+        "procedure",
+        "definition",
+        "current_fact",
+        "literature",
+        "owner_context",
+        "derivation",
+        "tooling"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "never": {
+      "items": {
+        "enum": [
+          "compute",
+          "noetrix",
+          "light_web",
+          "argus",
+          "ask_owner",
+          "memory",
+          "model"
+        ],
+        "type": "string"
+      },
+      "title": "Never",
+      "type": "array"
+    },
+    "preset": {
+      "anyOf": [
+        {
+          "enum": [
+            "concept",
+            "code",
+            "synthesis"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Preset"
+    },
+    "primary": {
+      "enum": [
+        "compute",
+        "noetrix",
+        "light_web",
+        "argus",
+        "ask_owner",
+        "memory",
+        "model"
+      ],
+      "title": "Primary",
+      "type": "string"
+    },
+    "then": {
+      "items": {
+        "enum": [
+          "compute",
+          "noetrix",
+          "light_web",
+          "argus",
+          "ask_owner",
+          "memory",
+          "model"
+        ],
+        "type": "string"
+      },
+      "title": "Then",
+      "type": "array"
+    },
+    "then_when": {
+      "default": "always",
+      "enum": [
+        "always",
+        "decision_critical"
+      ],
+      "title": "Then When",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "primary",
+    "then",
+    "never"
+  ],
+  "title": "RouteRule",
+  "type": "object"
+}

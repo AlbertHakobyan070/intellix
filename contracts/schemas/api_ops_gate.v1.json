@@ -1,0 +1,80 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "automatic": {
+      "title": "Automatic",
+      "type": "integer"
+    },
+    "by_owner": {
+      "title": "By Owner",
+      "type": "integer"
+    },
+    "gate_kind": {
+      "enum": [
+        "plan",
+        "report",
+        "phase",
+        "approve_l2",
+        "approve_l3",
+        "confirm_l4",
+        "review",
+        "deviation",
+        "method_choice",
+        "argus_plan"
+      ],
+      "title": "Gate Kind",
+      "type": "string"
+    },
+    "open_now": {
+      "title": "Open Now",
+      "type": "integer"
+    },
+    "opened": {
+      "title": "Opened",
+      "type": "integer"
+    },
+    "p50_wait_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "P50 Wait S"
+    },
+    "p90_wait_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "P90 Wait S"
+    },
+    "rejected": {
+      "title": "Rejected",
+      "type": "integer"
+    },
+    "timed_out": {
+      "title": "Timed Out",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "gate_kind",
+    "opened",
+    "by_owner",
+    "automatic",
+    "timed_out",
+    "rejected",
+    "open_now",
+    "p50_wait_s",
+    "p90_wait_s"
+  ],
+  "title": "OpsGate",
+  "type": "object"
+}

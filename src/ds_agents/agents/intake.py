@@ -17,15 +17,48 @@ Contract:
 - T1 (M4b §3.1) is on when `IntakeProgram(t1=T1Support(...))` is given; without it a request above T0 fails `tier_unavailable`
   as in M2b. The classify call's system message is the charter, then `t1_catalogue_block(catalogue)`. A T1 request is selected by
   compiling: each of `t1_candidates(cls, catalogue)` is compiled (revision 2, no model call); `NeedsAnswers` opens a params batch
-  (`<step>:<attempt>:t1_params:<cookbook>`, sentinel `not_sure`, M4b-D4), `Invalid` goes to `selection.rationale` as
-  `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route `t1_none:ask`) or `cancel`. A compiled
-  plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0), `run.classified`,
-  `plan.revision_proposed`,
-  `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted card. `schedule` then waits for the gate (§3.3).
-- Pure helpers: `input_name`, `input_names`, `kind_for`, `t1_candidates`, `match_candidates`, `t1_catalogue_block`.
+  per round (M4b Revision 29 ruling 1), at most `T1_MAX_PARAM_ROUNDS` = 3 per candidate: slot
+  `<step>:<attempt>:t1_params:<cookbook>` for round 0 and `...:<cookbook>:<r>` for round r >= 1, sentinel `not_sure` (M4b-D4);
+  each compile gets every answer so far. A `not_sure` fails `t1_params_unanswered`; a round that asks an answered param, or a
+  compile that still asks after round 3, fails `t1_params_unsettled`. `typed_answer` turns a typed `column_list` answer into its
+  comma-separated items (T1 and T2); a text with no item left stays text, refused C003. `Invalid` goes to
+  `selection.rationale` as `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route
+  `t1_none:ask`) or `cancel`. A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0),
+  `run.classified`, `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted
+  card. `schedule` then waits for the gate (§3.3).
+  The T1 `CompileRequest` pins the prompts (M5b Revision 10 item 5): `prompts=prompt_digests(T1Support.charters_dir)`, None
+  meaning the package's `agents/charters`, the folder `RuntimeDeps` reads, so a charter changed after compile fails the step
+  `prompt_changed:<name>`.
+- T2 (docs/contracts/M5b.md §4, Revision 10 items 6 and 9; M5a §10.2) is on when `IntakeProgram(t2=T2Support(...))` is given;
+  without it a T2 request fails `tier_unavailable:T2` as before. `T2Support` is frozen: `planner` (`PlannerDeps`, whose
+  `gate_policy` is the run's T2 policy: the only place it lives), `runtime` (`RuntimeDeps`, what `attempt_calls` takes; its
+  catalogue is `plan_t2`'s) and `policy` (`PolicyContext`). A request classified T2, or forced T2 (`/plan`: classify still
+  runs and the tier stays forced, as for T1), first checks that every `RunFile`'s blob is in the CAS (`input_missing:files.<i>:
+  <BlobNotFound>` otherwise, and no call), then runs `planner.plan_t2` in this attempt with `calls =
+  runtime.attempt_calls(ctx, t2.runtime, next_seq=itertools.count(2).__next__)`: one counter per drive, classify being call_seq
+  1, and the order of the planner's calls a pure function of the replayed replies, so a re-drive replays every call and issues
+  none. The planning calls run under `T2_PLAN_BUDGET` (M5b Revision 12 A6), and each one's fenced issue transaction first runs
+  `_classified`'s tier UPDATE, before its reservation: a run created T0 (a chat request) then reserves under the T2 run caps,
+  the write commits with the first plan call's issue row, and a re-drive's repeat is a no-op. Every T2 finish is the
+  classified finish plus `calls.events()` (the plan pass's `critic.verdict`, `service.degraded` and
+  `security.injection_suspect`), appended with `step_id` intake.t0 and this attempt. The outcome:
+  - `proposed`: the outputs `classification` and `selection` (the recorded `PlannerSelection`, which `planner.catalogue_loader`
+    recompiles a replan from), the `_run` inputs, `plan.revision_proposed` and `gates.open_plan_gate(..., tier="T2",
+    parent=<revision 1>, review=outcome.review)` (idempotent: a retried finish opens no second gate). No accepted card;
+  - `none`: the output `classification` only, and with `reply_to` the `t2_none_card` (dedupe `<run>:result:<seq>`);
+    `schedule` then ends the run `cancelled`, reason `t2_none`;
+  - `cancelled` (a `not_sure` answer): failed `error`, `t2_params_unanswered: <cookbook>.<param>:not_sure`, as T1's;
+  - `PlannerError`: failed `error` with exactly its code (`t2_engine_error:plan.draft`, M5a Revision 19 ruling 3);
+    `AttemptEnded`: its own status, failure and message; `BudgetExceeded`: failed `budget`; any other `llm.EngineError`
+    (`EngineDegraded`, `EngineSkipped`, `QuotaExhausted`): failed `error`; both with the journal's scrubbed message. Nothing else
+    is caught: `StepCancelled`, `Fenced`, `LeaseLost`, `WorkerStopping`, a lost database, `RecordedCallError` and
+    `StepKindUnavailable` propagate. T3 stays `tier_unavailable:T3`.
+- Pure helpers: `input_name`, `input_names`, `kind_for`, `t1_candidates`, `match_candidates`, `t1_catalogue_block`,
+  `typed_answer`.
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -36,22 +69,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ds_agents import llm
+from ds_agents.agents.prompts import prompt_digests
 from ds_agents.artifacts import registry as artifacts
+from ds_agents.artifacts.cas import BlobNotFound
 from ds_agents.engine import gates
 from ds_agents.engine.actions import CompleteRun, FailRun, StartStep
 from ds_agents.engine.lifecycle import LIVE_ATTEMPT
 from ds_agents.engine.program import Bootstrap, QuestionAnswer, QuestionBatch, QuestionItem, RunSnapshot, StepResult
 from ds_agents.engine.questions import batch_id, default_value
 from ds_agents.engine.state import question_id
-from ds_agents.engine.substrate import CallSpec, RecordedCallError
+from ds_agents.engine.substrate import CallSpec, RecordedCallError, _failure
 from ds_agents.engines import registry
+from ds_agents.engines.ledger import BudgetExceeded
 from ds_agents.engines.schema import EnginesSnapshot
 from ds_agents.events.append import append_event
 from ds_agents.events.calls import CallCollector, LedgerEventHooks
 from ds_agents.events.models import AttemptError, OutputEntry
-from ds_agents.gateway.cards import RunView, result_t0_card, t1_accepted_card
+from ds_agents.gateway.cards import RunView, result_t0_card, t1_accepted_card, t2_none_card
 from ds_agents.outbox import enqueue_tg
-from ds_agents.payloads import DROP_MEDIA_TYPES, RunFile, cut_chars
+from ds_agents.payloads import DROP_MEDIA_TYPES, RunFile, RunRequest, cut_chars
 from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest, step_key
 from ds_agents.plan.catalogue import Catalogue
 from ds_agents.plan.compiler import Compiled, CompileRequest, NeedsAnswers, ParamQuestion, compile_plan
@@ -61,15 +97,19 @@ from ds_agents.plan.selection import Classification, CookbookCandidate, Cookbook
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
 
+    from ds_agents.agents.planner import PlannerDeps, PlannerOutcome
     from ds_agents.artifacts.cas import BlobStore
     from ds_agents.engine.program import StepContext
+    from ds_agents.engine.runtime import AttemptCalls, RuntimeDeps
     from ds_agents.plan.cookbooks import CookbookSpec
     from ds_agents.plan.ir import Json
     from ds_agents.plan.policy import PolicyContext
 
-__all__ = ["EST", "INTAKE_STEP", "NOT_SURE", "RISK_FLAGS", "ROUTE_HINTS", "STEP_ID", "IntakeProgram", "T1Support", "features",
+__all__ = ["EST", "INTAKE_STEP", "NOT_SURE", "RISK_FLAGS", "ROUTE_HINTS", "STEP_ID", "T1_MAX_PARAM_ROUNDS", "T2_PLAN_BUDGET",
+           "IntakeProgram", "T1Support", "T2Support",
+           "features",
            "input_name", "input_names", "kind_for", "match_candidates", "route_label", "rules_classification", "t1_candidates",
-           "t1_catalogue_block"]
+           "t1_catalogue_block", "typed_answer"]
 
 STEP_ID = "intake.t0"         # M2b-D24: M1's STEP_ID pattern needs a dot, so the step is not "intake"
 ROUTE_HINTS = ("empirical", "method", "procedure", "definition", "current_fact", "literature", "owner_context",
@@ -78,7 +118,11 @@ RISK_FLAGS = ("srm", "leakage", "pii", "external_write", "destructive")   # D8 (
 EST = {"intake.classify": 0.01, "chat.answer": 0.02}          # ponytail: fixed T0 estimates (D23); M3-4's estimator replaces
 QUOTA_WAIT_S = 120.0
 NOT_SURE = "not_sure"                                         # M4b-D4's sentinel default of a question with none
+T1_MAX_PARAM_ROUNDS = 3                                       # M4b Revision 29 ruling 1: equal to T2's MAX_PARAM_ROUNDS
 BUDGET = Budget(usd=0.03, tokens=8000, wall_s=30, tool_calls=0)
+# T2 planning (draft, review and 3 repairs at frontier price, ~$0.09 reserved per draft) runs under its own budget: INTAKE_STEP's
+# T0 budget is in revision 1's digest, and its $0.03 cap refuses the first frontier `plan.draft` (M5-11 review).
+T2_PLAN_BUDGET = Budget(usd=1.0, tokens=400_000, wall_s=600, tool_calls=0)
 
 INTAKE_STEP = Step(id=STEP_ID, title="Classify and answer", kind="agent_task", agent="intake", resource="interactive",
                    budget=BUDGET, retry=RetryPolicy(max_attempts=1), on_exhausted="abort",
@@ -222,13 +266,21 @@ def kind_for(media_type: str) -> str:
 @dataclass(frozen=True)
 class T1Support:
     """What the T1 path needs (the orchestrator wires it): the content catalogue, the policy context the compiler reads, the pin
-    file's current image ids (read when a compile starts), and the two question timeouts (`questions.timeout_s`,
-    `t1.none_timeout_s`)."""
+    file's current image ids (read when a compile starts), the two question timeouts (`questions.timeout_s`,
+    `t1.none_timeout_s`), and the charters folder the compile pins (None: the package's `agents/charters`)."""
     catalogue: Catalogue
     policy: PolicyContext
     images: Callable[[], Mapping[str, str]]
     params_timeout_s: int = 14400
     none_timeout_s: int = 3600
+    charters_dir: Path | None = None
+
+
+@dataclass(frozen=True)
+class T2Support:            # built by orchestrator._default_program and by cli_replay._audit (M5b Revision 10 item 6)
+    planner: PlannerDeps    # agents/planner.py; its gate_policy is the run's T2 policy (Revision 10 item 9)
+    runtime: RuntimeDeps    # what runtime.attempt_calls(ctx, deps, *, next_seq) takes; its catalogue is plan_t2's
+    policy: PolicyContext   # orchestrator._policy_context(); plan_t2 replaces its gate_policy with planner's
 
 
 def _classification_json(text: str) -> dict[str, Any]:
@@ -298,7 +350,16 @@ def _answer_value(cookbook_id: str, q: ParamQuestion, answer: QuestionAnswer) ->
         return answer.option == "true"
     if q.options:
         return answer.option
-    return answer.value if answer.value is not None else default_value((), str(answer.option))
+    return typed_answer(q, answer.value if answer.value is not None else default_value((), str(answer.option)))
+
+
+def typed_answer(q: ParamQuestion, value: Json) -> Json:
+    """M4b Revision 29 ruling 3: a `column_list` answer typed as text (`A, B`) is its comma-separated items, each stripped, the
+    empty ones dropped. A text with no item left (`,`) is kept as typed, so the compile refuses it with C003 (a list of strings
+    is expected) rather than compiling an empty list; anything else is kept as given."""
+    if q.type == "column_list" and isinstance(value, str):
+        return [s.strip() for s in value.split(",") if s.strip()] or value
+    return value
 
 
 async def _register(conn: AsyncConnection, ctx: StepContext, out: OutputEntry, kind: str, media_type: str, size: int, *,
@@ -309,10 +370,44 @@ async def _register(conn: AsyncConnection, ctx: StepContext, out: OutputEntry, k
                              location=f"sha256/{out.sha256[:2]}/{out.sha256[2:4]}/{out.sha256}", actor="agent:intake")
 
 
+_SET_TIER = "UPDATE core.runs SET tier = %s, updated_at = now() WHERE id = %s"     # `_classified`'s statement
+
+
+class _TierFirst:
+    """`ctx.ledger` for the T2 planning calls: every reservation first runs `_SET_TIER` on the call's issue transaction (lead
+    ruling on the M5-11 re-review). The substrate opens that transaction with the attempt's fence, so `PgLedger.caps` reads the
+    T2 run caps, a stale worker's write is fenced out with its issue, and the write commits with the first plan call's issue row,
+    before its reservation and its provider request; a re-drive's repeat is a no-op."""
+
+    def __init__(self, ledger: Any, run_id: str, tier: str) -> None:
+        self._ledger, self._run_id, self._tier = ledger, run_id, tier
+
+    async def reserve(self, conn: AsyncConnection | None, **kw: Any) -> None:
+        if conn is not None:                            # None: FakeSubstrate, which has no database (M1 §9.3)
+            await conn.execute(_SET_TIER, (self._tier, self._run_id))
+        await self._ledger.reserve(conn, **kw)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ledger, name)
+
+
+class _PlanBudget:
+    """`ctx` as the T2 planning calls see it: `step` with the T2 planning budget (what `attempt_calls` reads for its caps and wall
+    rule) and `ledger` moving the run to the classification's tier first (`_TierFirst`)."""
+
+    def __init__(self, ctx: StepContext, tier: str) -> None:
+        self._ctx = ctx
+        self.step = ctx.step.model_copy(update={"budget": T2_PLAN_BUDGET})
+        self.ledger = _TierFirst(ctx.ledger, ctx.run.run_id, tier)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ctx, name)
+
+
 class IntakeProgram:
     def __init__(self, *, acomplete: Callable[..., Awaitable[llm.LLMResult]] = llm.acomplete,
-                 t1: T1Support | None = None) -> None:
-        self._acomplete, self._t1 = acomplete, t1
+                 t1: T1Support | None = None, t2: T2Support | None = None) -> None:
+        self._acomplete, self._t1, self._t2 = acomplete, t1, t2
 
     async def bootstrap(self, run: RunSnapshot, blobs: BlobStore) -> Bootstrap:
         """§8.1: the engines snapshot pinned and stored, and the one-step intake revision."""
@@ -349,13 +444,15 @@ class IntakeProgram:
             return (StartStep(step_id=STEP_ID, revision=a.revision, attempt=a.attempt, resource=a.resource,
                               step_key=a.step_key, inputs=(), image=None, resume=True),)
         if a.status == "succeeded":
-            if run.tier != "T1":
+            if run.tier not in ("T1", "T2"):
                 return (CompleteRun(revision=1, status="completed", reason="answered"),)
             proposal = getattr(run, "proposal", "none")               # PlanSnapshot.proposal (§3.3); a plain snapshot has none
             if proposal == "rejected":
                 return (CompleteRun(revision=1, status="cancelled", reason="plan_rejected"),)
             if proposal == "none" and not any(o.name == "selection" for o in a.outputs):
-                return (CompleteRun(revision=1, status="cancelled", reason="no_t1_cookbook"),)      # the t1_none card's cancel
+                # T1: the t1_none card's cancel; T2: the planner found no workflow (M5b §4, Revision 11 B5)
+                reason = "t2_none" if run.tier == "T2" else "no_t1_cookbook"
+                return (CompleteRun(revision=1, status="cancelled", reason=reason),)
             return ()                                                 # gated: the decision wakes the driver; or between ticks
         if a.status == "failed":
             return (FailRun(revision=1, reason=f"abort:{STEP_ID}:{a.error.failure if a.error else 'error'}", step_id=STEP_ID),)
@@ -374,6 +471,9 @@ class IntakeProgram:
             if forced == "T1" and self._t1 is not None:               # M4b-D3: classify still runs, the tier stays forced
                 found = await self._classify(ctx, engines, text, attachments)
                 cls = found.model_copy(update={"tier": "T1", "confidence": 1.0, "forced": True})
+            elif forced == "T2" and self._t2 is not None:             # M5b §4 (/plan): as T1's forced rule
+                found = await self._classify(ctx, engines, text, attachments)
+                cls = found.model_copy(update={"tier": "T2", "confidence": 1.0, "forced": True})
             elif forced:
                 cls = Classification(tier=forced, confidence=1.0, forced=True, signals=features(text, attachments))
             else:
@@ -383,6 +483,8 @@ class IntakeProgram:
                 if isinstance(chosen, StepResult):
                     return chosen
                 cls = chosen                                          # the t1_none card's `ask`: answered at T0
+            elif cls.tier == "T2" and self._t2 is not None:
+                return await self._t2_plan(ctx, cls)
             elif cls.tier != "T0":
                 message = (f"tier_unavailable:{cls.tier}: this request needs a {cls.tier} run, which is not built yet; "
                            "/ask <question> answers it directly")
@@ -431,14 +533,14 @@ class IntakeProgram:
         async def finish(conn: AsyncConnection, seq: int) -> None:
             await append_event(conn, ctx.run.run_id, "run.classified", actor="agent:intake",
                                data=cls.model_dump(mode="json"), step_id=STEP_ID, attempt=ctx.attempt)
-            await conn.execute("UPDATE core.runs SET tier = %s, updated_at = now() WHERE id = %s", (cls.tier, ctx.run.run_id))
+            await conn.execute(_SET_TIER, (cls.tier, ctx.run.run_id))
         return finish
 
     # --- the T1 path (§3.1) -----------------------------------------------------------------------------------------------
 
     async def _t1_select(self, ctx: StepContext, cls: Classification, text: str,
                          engines: EnginesSnapshot) -> StepResult | Classification:
-        """Select by compiling: the first candidate whose compile gives a plan (asking its params once when it needs them).
+        """Select by compiling: the first candidate whose compile gives a plan (asking its params in rounds when it needs them).
         A StepResult ends the attempt; a Classification (tier T0) is the `t1_none` card's `ask`."""
         t1, run = self._t1, ctx.run
         files = tuple(RunFile.model_validate(f) for f in run.request.get("files") or ())
@@ -448,11 +550,12 @@ class IntakeProgram:
             for name, f in zip(input_names([f.file_name for f in files]), files, strict=True))
         by_name = dict(zip(input_names([f.file_name for f in files]), files, strict=True))   # compiler sorts by name
         images = dict(t1.images())
+        prompts = prompt_digests(t1.charters_dir or Path(__file__).parent / "charters")     # M5b Revision 10 item 5
 
         def request(selection: PlannerSelection, answers: dict[str, dict[str, Json]] | None = None) -> CompileRequest:
             return CompileRequest(run_id=run.run_id, project=run.project_id, revision=2, parent_revision=1, reason="t1",
                                   goal=text, data_policy=run.data_policy, selection=selection, answers=answers or {},
-                                  inputs=inputs, images=images, engines=engines)
+                                  inputs=inputs, images=images, engines=engines, prompts=prompts)
 
         rejected: list[tuple[str, str, str]] = []                     # (cookbook id, first violation code, its message)
         for cookbook_id in t1_candidates(cls, t1.catalogue):
@@ -460,15 +563,21 @@ class IntakeProgram:
             given = t1_selection(own, t1.catalogue)
             result = compile_plan(request(given), t1.catalogue, t1.policy)
             answered: dict[str, Json] = {}
-            if isinstance(result, NeedsAnswers):
+            for r in range(T1_MAX_PARAM_ROUNDS):                      # Revision 29 ruling 1: a chained required_if asks later
+                if not isinstance(result, NeedsAnswers):
+                    break
+                again = next((q.param for q in result.questions if q.param in answered), None)
+                if again is not None:
+                    return self._failed(ctx, cls, f"t1_params_unsettled: {cookbook_id}.{again} was asked again")
                 try:
-                    answered = await self._ask_params(ctx, cookbook_id, result.questions)
+                    answered = {**answered, **await self._ask_params(ctx, cookbook_id, r, result.questions)}
                 except _Unanswered as unanswered:
                     return self._failed(ctx, cls, str(unanswered))
                 result = compile_plan(request(given, {cookbook_id: answered}), t1.catalogue, t1.policy)
-                if isinstance(result, NeedsAnswers):
-                    names = ", ".join(q.param for q in result.questions)
-                    return self._failed(ctx, cls, f"t1_params_unanswered: {cookbook_id} still needs {names}")
+            if isinstance(result, NeedsAnswers):
+                names = ", ".join(q.param for q in result.questions)
+                return self._failed(ctx, cls,
+                                    f"t1_params_unsettled: {cookbook_id} still needs {names} after {T1_MAX_PARAM_ROUNDS} rounds")
             if not isinstance(result, Compiled):                      # Invalid: the next candidate; the owner sees no code
                 first = result.violations[0]
                 rejected.append((cookbook_id, first.code, first.message))
@@ -499,10 +608,12 @@ class IntakeProgram:
                                 "not sure: the run stops")
         return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, options, default, f"Default: {default}")
 
-    async def _ask_params(self, ctx: StepContext, cookbook_id: str, questions: Sequence[ParamQuestion]) -> dict[str, Json]:
-        """The candidate's params batch, once across a crash (the batch id is the slot's); `_Unanswered` on any `not_sure`."""
+    async def _ask_params(self, ctx: StepContext, cookbook_id: str, r: int,
+                          questions: Sequence[ParamQuestion]) -> dict[str, Json]:
+        """The candidate's params batch of round `r`, once across a crash (the batch id is the slot's; round 0 keeps the slot it
+        had before Revision 29); `_Unanswered` on any `not_sure`."""
         run_id = ctx.run.run_id
-        slot = f"{STEP_ID}:{ctx.attempt}:t1_params:{cookbook_id}"
+        slot = f"{STEP_ID}:{ctx.attempt}:t1_params:{cookbook_id}" + (f":{r}" if r else "")
         items = tuple(self._item(run_id, slot, q) for q in questions)
         answers = await ctx.questions(QuestionBatch(batch_id(run_id, slot), items, self._t1.params_timeout_s))
         return {q.param: _answer_value(cookbook_id, q, a) for q, a in zip(questions, answers, strict=True)}
@@ -562,6 +673,114 @@ class IntakeProgram:
                                         cookbook=selection.cookbooks[0].id, budget_usd=plan.budgets.usd, eta_p50_s=body.eta_s,
                                         eta_p80_s=body.eta_p80_s, reply_to_message_id=reply_to["message_id"])
                 await enqueue_tg(conn, card, dedupe_key=f"{run.run_id}:notice:{seq}", run_id=run.run_id)
+
+        return StepResult("succeeded", outputs=outputs, finish=finish)
+
+    # --- the T2 path (M5b §4; M5a §10.2) ---------------------------------------------------------------------------------
+
+    async def _t2_plan(self, ctx: StepContext, cls: Classification) -> StepResult:
+        """Plan the request with `planner.plan_t2` in this attempt and map its outcome (see the module docstring)."""
+        from ds_agents.agents import planner  # inside: planner.py imports this module inside its functions
+        from ds_agents.engine import runtime
+
+        t2, run = self._t2, ctx.run
+        assert t2 is not None
+        request = RunRequest.model_validate(run.request)
+        for i, f in enumerate(request.files):         # Lead ruling 2 (7): an absent blob fails at its read, before any call
+            sha = f.ref.rsplit("/", 1)[-1]
+            if not await ctx.blobs.has(sha):
+                return self._failed(ctx, cls, f"input_missing:files.{i}: {BlobNotFound(sha)}")
+        calls = runtime.attempt_calls(_PlanBudget(ctx, cls.tier), t2.runtime, next_seq=itertools.count(2).__next__)
+        try:
+            outcome = await planner.plan_t2(ctx, request=request, classification=cls, catalogue=t2.runtime.catalogue,
+                                            context=t2.policy, calls=calls, deps=t2.planner)
+        except planner.PlannerError as error:
+            return self._t2_ended(ctx, cls, calls, "failed", "error", str(error))
+        except runtime.AttemptEnded as ended:
+            return self._t2_ended(ctx, cls, calls, ended.status, ended.failure, ended.message)
+        except (BudgetExceeded, llm.EngineError) as error:
+            failure = "budget" if isinstance(error, BudgetExceeded) else "error"
+            return self._t2_ended(ctx, cls, calls, "failed", failure, _failure(error)["message"])
+        if outcome.kind == "proposed":
+            return await self._t2_proposed(ctx, cls, calls, outcome, request)
+        if outcome.kind == "cancelled":
+            return self._t2_ended(ctx, cls, calls, "failed", "error", f"t2_params_unanswered: {outcome.rejections[0]}")
+        return await self._t2_none(ctx, cls, calls, outcome, request)
+
+    @staticmethod
+    def _call_events(ctx: StepContext, calls: AttemptCalls) -> Callable[[AsyncConnection, int], Awaitable[None]]:
+        """The planner's `calls.events()` at the finish, as the runtime's finisher appends a driven attempt's."""
+        events = calls.events()
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            for kind, data, level, actor in events:
+                await append_event(conn, ctx.run.run_id, kind, actor=actor, data=data, step_id=STEP_ID,  # type: ignore[arg-type]
+                                   attempt=ctx.attempt, level=level)  # type: ignore[arg-type]
+        return finish
+
+    def _t2_ended(self, ctx: StepContext, cls: Classification, calls: AttemptCalls, status: str, failure: str,
+                  message: str) -> StepResult:
+        """A T2 attempt that ends without a plan: the classified finish plus the call events."""
+        classified, events = self._classified(ctx, cls), self._call_events(ctx, calls)
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            await classified(conn, seq)
+            await events(conn, seq)
+
+        return StepResult(status, error=AttemptError(failure=failure, message=message[:1000]),  # type: ignore[arg-type]
+                          finish=finish)
+
+    async def _t2_none(self, ctx: StepContext, cls: Classification, calls: AttemptCalls, outcome: PlannerOutcome,
+                       request: RunRequest) -> StepResult:
+        """No workflow fits: the classification alone, and the `t2_none` card; `schedule` cancels the run (`t2_none`)."""
+        run = ctx.run
+        cls_bytes = jcs(nfc(cls.model_dump(mode="json")))
+        out = OutputEntry(name="classification", alias=f"art://{run.project_id}/{run.run_id}/{STEP_ID}/classification",
+                          sha256=await ctx.blobs.put_bytes(cls_bytes))
+        classified, events = self._classified(ctx, cls), self._call_events(ctx, calls)
+        reply_to = request.reply_to
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            await _register(conn, ctx, out, "spec.json", "application/json", len(cls_bytes))
+            await classified(conn, seq)
+            await events(conn, seq)
+            if reply_to is not None:
+                card = t2_none_card(reply_to.chat_id, RunView(id=run.run_id, title=run.title, tier="T2", status="cancelled"),
+                                    request=request.text, rejections=outcome.rejections,
+                                    reply_to_message_id=reply_to.message_id)
+                await enqueue_tg(conn, card, dedupe_key=f"{run.run_id}:result:{seq}", run_id=run.run_id)
+
+        return StepResult("succeeded", outputs=(out,), finish=finish)
+
+    async def _t2_proposed(self, ctx: StepContext, cls: Classification, calls: AttemptCalls, outcome: PlannerOutcome,
+                           request: RunRequest) -> StepResult:
+        """The fenced finish that records the T2 plan and proposes revision 2, as `_t1_planned` does at T1."""
+        run, plan, selection = ctx.run, outcome.plan, outcome.selection
+        assert plan is not None and selection is not None
+        sel_bytes = jcs(nfc(selection.model_dump(mode="json")))
+        cls_bytes = jcs(nfc(cls.model_dump(mode="json")))
+        base = f"art://{run.project_id}/{run.run_id}/{STEP_ID}"
+        cls_sha, sel_sha = await ctx.blobs.put_bytes(cls_bytes), await ctx.blobs.put_bytes(sel_bytes)
+        outputs = (OutputEntry(name="classification", alias=f"{base}/classification", sha256=cls_sha),
+                   OutputEntry(name="selection", alias=f"{base}/selection", sha256=sel_sha))
+        sizes = (len(cls_bytes), len(sel_bytes))
+        by_name = dict(zip(input_names([f.file_name for f in request.files]), request.files, strict=True))
+        classified, events = self._classified(ctx, cls), self._call_events(ctx, calls)
+        review = outcome.review
+
+        async def finish(conn: AsyncConnection, seq: int) -> None:
+            for out, size in zip(outputs, sizes, strict=True):
+                await _register(conn, ctx, out, "spec.json", "application/json", size)
+            for item in plan.inputs:
+                file = by_name[item.name]
+                out = OutputEntry(name=item.name, alias=item.alias, sha256=item.sha256)
+                await _register(conn, ctx, out, item.kind, file.media_type, file.size_bytes, run_input=True)
+            await classified(conn, seq)
+            await append_event(conn, run.run_id, "plan.revision_proposed", actor=gates.ORCHESTRATOR,
+                               data={"revision": plan.revision, "digest": plan_digest(plan), "parent_revision": 1,
+                                     "reason": plan.reason[:500]})
+            await gates.open_plan_gate(conn, run.run_id, plan, tier="T2", parent=ctx.plan, review=review)
+            await events(conn, seq)
 
         return StepResult("succeeded", outputs=outputs, finish=finish)
 

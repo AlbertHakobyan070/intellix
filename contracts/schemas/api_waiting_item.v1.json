@@ -1,0 +1,89 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "deadline_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Deadline At"
+    },
+    "gate_kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "plan",
+            "report",
+            "phase",
+            "approve_l2",
+            "approve_l3",
+            "confirm_l4",
+            "review",
+            "deviation",
+            "method_choice",
+            "argus_plan"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Gate Kind"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "object": {
+      "enum": [
+        "gate",
+        "questions"
+      ],
+      "title": "Object",
+      "type": "string"
+    },
+    "opened_at": {
+      "format": "date-time",
+      "title": "Opened At",
+      "type": "string"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "step_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Step Id"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "object",
+    "id",
+    "run_id",
+    "gate_kind",
+    "title",
+    "step_id",
+    "opened_at",
+    "deadline_at"
+  ],
+  "title": "WaitingItem",
+  "type": "object"
+}

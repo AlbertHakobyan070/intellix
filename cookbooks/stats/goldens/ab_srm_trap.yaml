@@ -1,0 +1,18 @@
+# Trap 1: 8 % of treatment rows from day 3 on are lost, so the 10,000-per-arm split is no longer 50/50 and stat.srm fails.
+# Data: bench/generators/ab_conversion.py, seed=9, n_per_arm=10000, p_control=0.1, p_treatment=0.12, srm_drop=0.08, from_day=3 (tests/content/test_wave1.py regenerates it).
+golden: stats.ab_test/ab_srm_trap
+cookbook: stats.ab_test
+version_min: 2.0.0
+mode: hermetic
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+inputs:
+  events: {path: cookbooks/stats/goldens/data/ab_srm_trap.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+    preregistration: {primary_metric: converted, multiplicity: holm, stop_rule: fixed_horizon}
+  method_choices: {select: {rule_id: bin2, "out.test": two_proportion_z}}
+  checks: {stat.srm: fail}
+budget_max: {usd: 0.25, wall_s: 300}

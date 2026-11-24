@@ -32,7 +32,7 @@ B-48, B-49); F-06, F-08, F-10.
 | M4b-D9 | **The notebook is a pure function of the journal**, `build_notebook(cells)`, built by the publisher from the attempt's committed `sandbox.exec` bodies, **setup cells included** (M4a §4.2), and registered as `art://<p>/<run>/<step>/notebook` (`notebook.ipynb`). The agent's file under `/work` is a convenience copy. So the notebook is deterministic, replayable and re-executable (NFR-9), and needs no kernel round trip | §6.1 |
 | M4b-D10 | **Publishing runs after a run completes, from rows, never inside a step's transaction.** The publisher (an orchestrator task) finds `completed` runs of tier T1 or above with no `<run>:publish` outbox row, and inserts that row (`publish`, L1, consumer `orchestrator`). Under that row's lock, in one transaction, it traces numbers (M4b-D25), copies the deliverables, notebooks and `manifest.json` write-once to `workspace\projects\<project>\runs\<run_id>\`, records `published_path` and `artifact.published`, enqueues the result card and documents, and marks the row `done`. The row is never `in_flight`, because the frozen reconciler's sweep would read an `in_flight` orchestrator row as an interrupted L3 write. At least once, idempotent. A failure that will not clear is named (§6.2 step 6). T0 runs are not published: their answer is in chat and in the database | §6 |
 | M4b-D11 | **Write-once means never overwrite.** A target that exists with the same bytes is a no-op; with other bytes it is `PublishConflict`, named, with `service.degraded {service: publisher}`, and that file is skipped. Writes go through a temporary file and `os.replace` in the same directory. A target inside a synced folder is refused (M1 §6). Alt: overwrite. Rev: none without weakening D4 | §6.2 |
-| M4b-D12 | **The result card and documents:** a text card (`result_t1_card`) with the traced deliverable text, cut at a sentence or paragraph boundary, the degradation banners after the cut, and the published folder, plus one `tg.document` row per figure or deliverable file up to `t1.result_documents_max` (not under `local_only`, M4b-D28). The gateway sends them from the published path, read-only (M4a's M4-12 mount), with `DSA_TELEGRAM_MEDIA_TIMEOUT_S` as PTB's `media_write_timeout`. F-06: ARGUS uses 1,800 s; PTB 22.8's default of 20 s loses uploads | §6.2, §8 |
+| M4b-D12 | **The result card and documents:** a text card (`result_t1_card`) with the degradation banners and the published folder. Under `cloud_ok` the card also carries the traced deliverable text, cut at a sentence or paragraph boundary (the banners after the cut), and one `tg.document` row goes per written file (deliverables first, figures as photos, then the step notebooks) up to `t1.result_documents_max`. Under `local_only` (M4b-D28) and under `redacted` the card carries no report text and no `tg.document` is enqueued; a `redacted` run's `Files:` line says how many files of the manifest are kept on the PC in the folder it names (§6.2 step 4; amended 2026-11-18 by the lead's security fix, round 5, ruling 4, to round 4's ruling 2). The gateway sends the documents from the published path, read-only (M4a's M4-12 mount), with `DSA_TELEGRAM_MEDIA_TIMEOUT_S` as PTB's `media_write_timeout`. F-06: ARGUS uses 1,800 s; PTB 22.8's default of 20 s loses uploads | §6.2, §8 |
 | M4b-D13 | **B-48: an effect dispatcher, wired, and unreachable until an L3 tool exists.** `engine/effects.py`: `register_effect(kind, fn)`, `dispatch(write)`, `has(kind)`. `serve()` passes `effect=effects.dispatch` to `Worker`. The runtime refuses an L3 or L4 call whose kind has no effect, as a journaled `not_implemented`, before `ctx.external_write`, so the reconciler never claims a row it cannot run (a claimed row that fails becomes `unknown`). A test keeps registered L3/L4 tools and effects equal. **M4 ships no L3 tool:** no T1 cookbook writes outside the workspace, and publishing is L1 (D17). The live check uses a fixture tool | §9 |
 | M4b-D14 | **L-66 revisited:** an L3/L4 write's payload becomes `{"tool": tool, "args": nfc(<the validated args model's JSON dump>)}`. So omitted defaults and Unicode normalisation no longer make a retry a new write; key order and `1` against `1.0` never did (`jcs`, `jsonb`). An L3/L4 args model must reference artifacts by identity URI (`art://<p>/sha256/<hex>`) only. The accepted limit narrows to semantic changes: a retry whose model changes a value is still a new write under the same approval. Binding each write to the approved gate's listed writes needs `_check_write` in the frozen reconciler, so it waits for 11-13 and the first L3 tool, with an ADR if it changes D17's reading. **For the lead's review** | §9 |
 | M4b-D15 | **Ingest:** a handler for the `ingest` command (M2a-D9) puts the inbox file into the CAS, checking its sha256 and size against the command, and passes the file's name and media type with the run (`RunRequest.files`). With a caption, it starts a run with the file (the caption is the request). Without one, it answers with the file's identity and "send it again with a caption". **FR-3's PII sniff happens at first compute, in the kernel**, by the profiler's `pii.scan`: the orchestrator has no presidio, and copying raw rows out to sniff them would be the leak it guards against. It is bounded so it is never skipped: every T1 cookbook that takes a tabular input has a `profiler.profile` step that every executor depends on (M4-7c), so no step reads a dataset before it is sniffed. Non-tabular files are not read by any M4 cookbook. The PRD and TRD wording is a needed clarification (§13). Alt: a reply-to-file flow (it needs a new `Track` kind). Rev: add it later | §3.4 |
@@ -147,7 +147,10 @@ class ArtifactPublished(Frozen):        # artifact.published (M1 kind)
 
 Each has its event's `step_id` and `attempt` columns set, except `artifact.published` (run level). `service.degraded`
 reasons M4b emits: `kernel_recreated`, `disk_low` (service `sandbox`); `egress_rule_missing` (service `egress_filter`, by the
-runtime, §4); `publish_conflict`, `publish_failing` (service `publisher`). Who appends what:
+runtime, §4); `publish_conflict`, `publish_failing`, `figure_invalid:<step>.<name>`, `csv_too_large:<step>.<name>` (service
+`publisher`) (amended 2026-11-17 by the lead's security fix: `figure_invalid:<step>.<name>` joins the publisher's named
+reasons, for a `figure.png` whose bytes fail `media.png_ok`, and in its round 4 `csv_too_large:<step>.<name>`, for a CSV over
+`media.CSV_MAX_BYTES` published opaque, §6.2 step 3). Who appends what:
 
 | Kind | Appended by | Transaction | Actor |
 |---|---|---|---|
@@ -241,8 +244,12 @@ permissions of the view owner"), so `dsa_gateway` reads these three columns whil
      `t1_params_unanswered`; otherwise compile again with `answers`. A second candidate that asks opens its
      own card, because `open_batch` inserts `ON CONFLICT (id) DO NOTHING` and `answers_of` would otherwise return the first
      candidate's answered rows.
-     `NeedsAnswers` again → failed `t1_params_unanswered`. `Invalid` after answers → record `<id>:<first code>` in
+     `NeedsAnswers` again (amended 2026-11-24 by Revision 29 ruling 1; it was: failed `t1_params_unanswered`) → the next
+     round, at most `T1_MAX_PARAM_ROUNDS = 3` rounds per candidate; round `r >= 1` has slot
+     `f"{S}:{attempt}:t1_params:{cookbook_id}:{r}"`; a round that asks an answered param, or a compile that still asks after
+     round 3, fails `t1_params_unsettled`. `Invalid` after answers → record `<id>:<first code>` in
      `selection.rationale` and continue with the next candidate; when none remains, the `t1_none` card below.
+     (A run input binds to a `requires` entry of another name by Revision 29 ruling 2.)
    - **None compiles:** one question card, batch slot `f"{S}:{attempt}:t1_none"`, timeout `t1.none_timeout_s`. Text: "I can't
      do this as a quick task: <id>: <plain reason>, for each candidate (or: no quick-task cookbook matches). Multi-step
      analyses (T2) arrive with M5." Options `ask` (answer it as an explanation, with no computation) and `cancel`; default
@@ -597,13 +604,72 @@ A task in `serve()` (M4-7 wires it), woken by `LISTEN run_events` and polling ev
    (§6.4) at its top; the traced form is put in the CAS and registered `art://<p>/<run>/<step>/<name>_published` (a name
    matching `NAME`, so the alias passes `ALIAS` and the `core.artifacts.alias` CHECK, which allow no dot in the name), so the
    original stays as written and the published bytes have their own identity.
-3. Write under `paths().published(project) / "runs" / run_id`: `<step_id>/<name><ext>` (the extension from `media_type`),
-   `notebooks/<step_id>.ipynb`, and `manifest.json` (`{run_id, revision, digest, degradations, files: [{alias, sha256,
+3. Write under `paths().published(project) / "runs" / run_id`: `<step_id>/<name><ext>` (the extension and the media type
+   from the deliverable's kind, `media.published_as`; only `dataset.tabular` reads the registered type, to tell CSV from
+   Parquet), `notebooks/<step_id>.ipynb`, and `manifest.json` (`{run_id, revision, digest, degradations, files: [{alias, sha256,
    path}]}`, `jcs`). Write-once per M4b-D11. Then `UPDATE core.artifacts SET published_path` and `artifact.published` per
-   file.
-4. If the run has `reply_to`: `result_t1_card` (dedupe `<run>:result:t1`); then, unless the run's `data_policy` is
-   `local_only` (M4b-D28), one `tg.document` per file (figures with `as_photo`), dedupe `<run>:doc:<sha256[:16]>`, at most
-   `t1.result_documents_max`.
+   file. A `figure.png` whose bytes fail `media.png_ok` is neither written nor sent: `service.degraded {service:
+   "publisher", reason: "figure_invalid:<step>.<name>"}` (level `warn`, as `publish_conflict`) is appended and the card
+   names it. A `notebook.ipynb` deliverable is opaque (`.bin`, `application/octet-stream`): a cell collects it. The step
+   notebooks keep, in a `display_data` or `execute_result` output, only `text/plain`, `image/png`, `application/json` and
+   `application/vnd.dsa.aggregate+json` (`build_notebook`: a `text/plain` `[mime dropped]` when it dropped another key and
+   has none; `metadata` `{}`); `stream` and `error` outputs as they are. The published `report.md` is neutralised under
+   every `data_policy`, on the traced text: each `<` followed by an ASCII letter, `/`, `!` or `?` becomes `&lt;` and each
+   `![` becomes `!&#91;`, so no raw HTML, comment, image or URI autolink survives (an email autolink stays a mailto link,
+   and a link destination written in `<...>` breaks); other links stay, and a report holding neither
+   pattern keeps its bytes. (amended 2026-11-17 by the lead's security fix: the extension and type come from the
+   deliverable's kind (`artifacts/media.py`), a figure must pass `png_ok`, a `notebook.ipynb` deliverable is opaque, the
+   step notebooks keep only the four output types, the published `report.md` is neutralised)
+   A `dataset.tabular` published as `.csv` is written and sent as `media.csv_neutral` of its bytes under every
+   `data_policy`, so that a spreadsheet opening it, on the PC or from Telegram, runs no formula. The file is published
+   opaque (`.bin`, `application/octet-stream`, its own bytes and alias) when its bytes are larger than
+   `media.CSV_MAX_BYTES` (33,554,432, 32 MiB), hold a NUL (a BOM-less UTF-16 or UTF-32 file of ASCII text is valid UTF-8
+   but splits its fields at NULs), are not strict UTF-8 (one leading BOM allowed), or start (after the BOM) with a first
+   line `sep=` in any case whose fifth character is the apostrophe, `=` or missing. A CSV over the cap is not read for
+   formulas and is named as a failed figure is: `service.degraded {service: "publisher", reason:
+   "csv_too_large:<step>.<name>"}` (level `warn`) and a card banner, never a manifest or report degradation. Separators
+   are `,`, `;`, a tab and the fifth character `c` of a first line that starts with `sep=` in any case, whatever follows `c`
+   on that line (Excel takes that hint, else the system's list separator, `;` in many locales; LibreOffice and Google Sheets
+   detect `,`, `;` or a tab); a line ends at CRLF, LF or a lone CR. A field start is each line's start (after the BOM) and
+   the position after each separator, quoted or not. There every run of `"` and spaces is skipped, in any order, and one
+   apostrophe goes before the character when it is `=` or `@`; or `+` or `-` when a `"` was skipped (a spreadsheet reads a
+   quoted value whole, across separators and line ends); or `+` or `-` whose run is not plain numbers: after a separator
+   `s` the run is the text up to the next `s` or the line end, plain when it is one number `N =
+   [+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?` (`\d` any Unicode decimal digit); at a line start, where every separator splits,
+   it is the rest of the line, plain when it is `N(S N?)*` (`S` any separator). A tab or a CR is no trigger of its own. A
+   CSV with no such field start keeps its bytes and its alias; when the bytes change they are registered `<name>_published`
+   as a report's are, so the manifest, `artifact.published` and the document's dedupe key carry the sha256 of the written
+   bytes, and the CAS original keeps its own. The function is deterministic, so a re-publish after a crash writes the same
+   bytes. **Known costs:** a line whose first field is a signed number followed by a field that is not a plain number gets
+   the apostrophe (`-0.5,a` becomes `'-0.5,a`); so does a quoted signed number (`a,"-2"` becomes `a,"'-2"`, and `"-1,5"`)
+   and a signed number with a space in its run (`a,-1 ` becomes `a,'-1 `); a CSV over 32 MiB, or holding a NUL, is opaque.
+   Two choices of the implementation, both stricter than round 3's ruling and kept by round 4's: a hint naming the
+   apostrophe publishes the file opaque (that separator would split each apostrophe off its formula), and the line-start
+   check splits the run at every separator character, so a hint naming a character of a number (a digit, `.`, `e`, `E`,
+   `+`, `-`) can only add apostrophes (matched literally, `N(S N?)*` backtracks exponentially on such a hint). Memory and
+   time: `csv_neutral` walks the bytes in a few linear passes (the NUL scan, the ASCII and UTF-8 checks, the lazy field-start
+   walk and its run checks), with no per-line or per-field state, and writes its output once, so its peak is about the
+   output's size on top of the input (below 6 times the input for every shape, pinned by tracemalloc tests at a scaled-down
+   cap). Its time is linear and is spent in the publisher's thread with the publish transaction open. Measured on the
+   owner's PC for 32 MiB (rounds 4 and 5, 2026-11-18): the worst shape found is a hint naming `+` or `-` followed by that
+   sign repeated (`sep=+`, a line end, then `+` repeated: every byte is a field start that needs its run checked and an
+   apostrophe), 98 to 107 s over the runs, so a timeout or watchdog must allow two minutes for one CSV at the cap; `-,`
+   repeated takes about one minute (57 to 66 s), and a file with few field starts to check a few seconds. (amended
+   2026-11-17 by the lead's security fix: the CSV rule (ruling 3, finding C4 with Revision 17's close checks V3 and K3),
+   and finding B2-3's wording for `published_as` and the report's autolinks; round 4, ruling 1: the quote and space skip,
+   the hint in any case, the NUL, `=` and bare hints, the cap and its reason; round 5, ruling 3: the measured time bound
+   and its shape)
+4. If the run has `reply_to`: `result_t1_card` (dedupe `<run>:result:t1`); then, only when the run's `data_policy` is
+   `cloud_ok`, one `tg.document` per written file (figures with `as_photo`), dedupe `<run>:doc:<sha256[:16]>`, at most
+   `t1.result_documents_max`. Under `local_only` (M4b-D28) and `redacted` the card carries no report text and no
+   `tg.document` is enqueued: `report.md`, `result.json` and `figure.png` are written by the analysis code, which can print
+   data rows into them as into a step notebook or a table, and a `profile.json` can hold a flagged column's values as its
+   labels. Every file is still written and in the
+   manifest; under `redacted` the card's `Files:` line counts every file in the manifest as kept on the PC (§8;
+   `manifest.json` itself is not counted, nor a file skipped by `publish_conflict`, which is not written). The policy read
+   is `core.runs.data_policy`: the project's, copied when the run is created (`lifecycle.create_run`), never changed by
+   code afterwards, and the one the engine, the egress filter and the compiled plan read. (amended 2026-11-17 by the lead's security fix: what a `redacted` run sends, ruling 1; round 4,
+   ruling 2: a `redacted` run sends no file and no report text until the owner rules otherwise)
 5. Mark the row `done` with `{files: n}`, in step 1's transaction.
 6. **Any error in steps 2-5**, a database error (which aborts the transaction) or a Python one alike, runs `ROLLBACK TO
    SAVEPOINT publish`. That undoes every row, event and outbox insert of steps 2-5, while the files already written stay
@@ -660,7 +726,10 @@ class NumberSources:
   `p_values`). `1.2 × 10^-5` tokenises as `1.2`, `10` and `5`, which are removed; the charter forbids that notation.
 - **Limit:** outside p tokens, the floor checks values, not labels (§13).
 - Each untraced number is replaced by `[untraced number removed]`, and a final "Numbers removed" heading lists them in order.
-  The run's degradations gain `numbers_untraced:<n>` when `n > 0`.
+  When `(`, `[` or `:` directly follows the removed number, a backslash goes between the marker and it, so the marker's
+  brackets never open a link, an image or a reference definition with what follows (amended 2026-11-18 by the lead's
+  security fix, round 6; an author-written definition labelled with the marker itself stays possible, a link as §6.2's
+  "other links stay" allows). The run's degradations gain `numbers_untraced:<n>` when `n > 0`.
 
 ### 6.4 Degradations (M4-5p; M4b-D26)
 
@@ -706,7 +775,9 @@ class NumberSources:
   rows are assumed independent).
 
 `degradations` for `report.md` and `manifest.json` exclude every `service: publisher` reason (`publish_conflict`,
-`publish_failing`), which go only on the card. So a retry after a partial write rebuilds the same report and manifest bytes,
+`publish_failing`, `figure_invalid:<step>.<name>`, `csv_too_large:<step>.<name>`), which go only on the card (amended
+2026-11-17 by the lead's security fix: `figure_invalid`, and in its round 4 `csv_too_large`, join the publisher's card-only
+reasons). So a retry after a partial write rebuilds the same report and manifest bytes,
 and write-once (M4b-D11) never conflicts with the run's own files. They are written as a "Limitations of this run" block at
 the top of each published `report.md`, into `manifest.json`, and, with the publisher's reasons, as banner lines on the result
 card after its cut (§8).
@@ -859,7 +930,7 @@ def run_header(run_id: str, revision: int | None, step_id: str | None = None) ->
 def t1_accepted_card(chat_id: int, run: RunView, *, cookbook: str, budget_usd: float, eta_p50_s: float | None,
                      eta_p80_s: float | None, reply_to_message_id: int | None = None) -> TgSend: ...   # Track kind "notice"
 def result_t1_card(chat_id: int, run: RunView, *, text: str | None, folder: str | None, degradations: Sequence[str],
-                   reply_to_message_id: int | None = None) -> TgSend: ...                              # Track kind "result"
+                   reply_to_message_id: int | None = None, kept: int = 0) -> TgSend: ...              # Track kind "result"
 def cut_text(text: str, limit: int) -> str: ...      # pure; below
 ```
 
@@ -872,10 +943,42 @@ def cut_text(text: str, limit: int) -> str: ...      # pure; below
   is none, at the last whitespace before the limit; never inside a token; followed by `… (full report in Files)`. Then `Files: workspace\projects\<p>\runs\<run>\` (or "not published yet"), then one banner
   line per degradation (§6.4, the publisher's reasons included). The banners come after the cut, never count toward the
   limit, and appear once. Under `local_only` (M4b-D28), `text` is None: the card has the header, the status, the banners and the
-  folder only.
+  folder only. Under `redacted` (§6.2 step 4) `text` is None too, and the `Files:` line ends ` (kept on the PC under
+  redacted: <n> files)` (`1 file` for one), `kept=n` counting every file in the manifest; with `kept=0` (the default, and always
+  under `cloud_ok` and `local_only`) the line is unchanged. (amended 2026-11-17 by the lead's security fix: the kept count,
+  ruling 1; round 4, ruling 2: under `redacted` no file is sent, so every file in the manifest is counted, and there is no text)
 - **`tg.document`** (`outbox_consumer.py`): `send_document` (or `send_photo` when `as_photo`) from
   `paths().workspace / published_path`, opened read-only. The gateway's `HTTPXRequest` gets `media_write_timeout =
   DSA_TELEGRAM_MEDIA_TIMEOUT_S`. A missing file settles `failed` with no retry, as `BadRequest` does (M2a §9.2).
+- **Problem cards** (`outbox_consumer.py`): `problem_card` prints the failure message (the last attempt's
+  `error.message`, which can quote a data value), and the frozen reconciler builds and enqueues it, so the rule applies at
+  send time. For a `tg.send` whose `track.kind` is `problem`, the consumer reads the run's (`track.run_id`) `data_policy`
+  from `core.runs`, the column the publisher reads. Under `local_only` or `redacted`, a text of more than one line is sent
+  as its first line (the glyph, the title, the ref and "failed.") followed by a newline and `The details stay on the PC
+  under <policy>: open the run in the console or the logs.`, with the same buttons. A one-line card (paused) and a
+  `cloud_ok` run's card are sent unchanged. A run with no row fails closed: it is treated as `local_only` and an error is
+  logged. The transform is deterministic, so a replay of the same row sends the same text; the stored outbox payload and
+  the dedupe key stay as enqueued, and the render sha recorded in `core.tg_messages` is `card_sha` of the text actually
+  sent. Only a problem card is transformed: a result, notice or gate card is sent as enqueued. The progress card and the
+  status widget follow the next bullet, a cancelled gate's or question's card the one after it. (amended 2026-11-17 by the
+  lead's security fix: no free error text on the problem card under `local_only` or `redacted`, ruling 2; round 4: its scope)
+- **Progress card and status widget** (`outbox_consumer.py`, `CardFollower`): the follower reads the run's `data_policy`
+  with the run's row (`core.runs`, the column the publisher reads). Under `local_only` or `redacted`, when the folded state
+  holds `run.failed`'s reason (`<reason>: <message>`, which can quote a data value), the text card and the widget are
+  rendered from a copy of that state whose error is the problem card's sentence `The details stay on the PC under
+  <policy>: open the run in the console or the logs.`, so the text card's `⚠️` line and the widget's `err` and caption
+  line show that sentence; `cloud_ok` renders as before. The render sha recorded in `core.tg_messages` is that of what is
+  shown. (amended 2026-11-17 by the lead's security fix, round 4, ruling 3)
+- **Cancelled gate and question cards** (`engine/gates.py` `_cancel`, `engine/questions.py` `cancel_where`): the card edit
+  of a cancelled gate (`🚫 Cancelled. <note>`) or question (`➖ Cancelled: <note>`) is a `tg.edit`, which the consumer sends
+  as enqueued, so the rule applies where the engine builds it. The note is the first 100 characters of
+  `questions.shown_reason(conn, run_id, reason)`, read once by each of the two functions: the cancel reason under `cloud_ok`, and under
+  `local_only` or `redacted` the problem card's sentence `The details stay on the PC under <policy>: open the run in the
+  console or the logs.`, because the reason is the attempt's `error.message` or the run's `<reason>: <message>` when a
+  failure ended it and can quote a data value. A run with no row reads as `local_only` (it fails closed). The
+  `gate.cancelled` and `question.cancelled` events keep `reason[:140]` for the console under every policy. **Cost:** under
+  `local_only` and `redacted` a benign reason ("run ended", "attempt succeeded") is replaced by the sentence too. (added
+  2026-11-18 by the lead's security fix, round 5, ruling 1, finding A4-1)
 - **`/task <request>`** (`handlers.py`): exactly `/ask`'s path with `tier="T1"`; listed in `COMMANDS` and the guide. `/plan`,
   `/project` and `/budget` are not added (M4b-D16).
 
@@ -2205,3 +2308,361 @@ Tests: the SKILL's offset literal and `fd_bins` block equal the reference, and e
 replay of all 30 viz goldens by the recipes gives 29 passing every truth key and expected check and one reaching its ask-owner rule;
 the old regex in its place fails 7. **Residual:** until M5-2 runs the checks in the step, a model that ignores a recipe still fails
 silently. Deploy rule as Revision 24 (charter and pack bytes reach every executor request): a drained stack only.
+
+**Revision 28 (2026-11-23, the architect: `publish_conflict`'s event data; the lead orders the fix).** Cause: §6.2 and Revision 13
+put the skipped path in the event's data, and the publisher writes `service.degraded {service: publisher, reason: publish_conflict,
+path: <rel>}` (`artifacts/publisher.py:950-951` for a file, `:973-974` for `manifest.json`), but `events/models.py:198-201`
+`ServiceDegraded` (`extra="forbid"`: `service`, `reason`, `detail`) refuses `path`: `EVENT_MODELS["service.degraded"]
+.model_validate` raises `extra_forbidden` on it (checked 2026-11-23). No test caught it: `tests/artifacts/test_publisher.py:459`
+and `:498` compare the dict but do not validate it. Ruling: **the build's event stands and the model gains the field**, as M4a
+Revision 17 added `detail` (commit 136cd0b, same schema file, still `v1`):
+`path: Annotated[str, Field(max_length=300)] | None = None`, the file's path relative to the run's published folder
+(`<step_id>/<name><ext>`, `notebooks/<step_id>.ipynb` or `manifest.json`; never absolute), set only with `reason:
+publish_conflict`, one event per skipped file. Dropping `path` instead is refused: a `manifest.json` conflict writes no manifest,
+so the event is the only record of which file was skipped, and the events already appended (append-only) would stay off-schema.
+Consumers checked, none reads `path`, so the optional field changes no reader: `api/routes/core.py:594` (banners: `reason`),
+`db/migrations/0081_views.sql:70-72` (`v_degradations`: `service`, `reason`), `studio/projector.py:674-677` (`service`),
+`artifacts/publisher.py:198` (`_DEGRADED_ONCE`) and `:332` (`degradations` leaves out every publisher reason, §6.4), `eta/service.py:565`;
+M8-3's `obs/export.py` (m8/otel 2dcc5ab) and M6-1/M6-2 (m6/knowledge 6536754) do not read `service.degraded` data. Unchanged: the
+manifest's `conflicts`, the card's `⚠️ publish_conflict` (reason only, `test_publisher.py:465`), the `warn` level. Code, in order:
+(1) `events/models.py`: the field above on `ServiceDegraded`, with its comment and a docstring line naming this revision;
+(2) `contracts/schemas/event_service_degraded.v1.json` regenerated (`tests/events/test_models.py` compares the bytes);
+(3) `tests/artifacts/test_publisher.py`: the two conflict tests validate every `service.degraded` data with `EVENT_MODELS`, as
+`test_publisher_t2.py:344` does. `publisher.py` does not change. No migration; the live stack takes it at its next image build.
+
+**Revision 28, emitters line (2026-11-23, the architect, after wave 13's review of m8/otel f1a9ccd).** Three emitters
+dump the model, so they now write `path: null` on their own `service.degraded` events: `eta/service.py:571`
+(`eta_beyond_support`), `agents/critic.py:493` (`not_reviewed`, `unreviewed_plan`) and `agents/planner.py:376-377`
+(`unreviewed_plan`, `injection_suspect`). No consumer reads `path` (the list above). An event without the key and one
+with `path: null` both validate, because the field is optional. Frozen as built: an emitter does not dump with
+`exclude_none`, which would also drop `detail: null`, and `tests/agents/test_critic.py:490` reads that key. The one
+exact-dict test, `tests/eta/test_service.py:571`, now expects `"path": None` (f1a9ccd). `test_critic.py` and
+`test_planner.py` (:421, :435) read single keys, so they do not change. `events/models.py`'s docstring names this
+revision (:23).
+
+**Revision 29 (2026-11-24, the lead, from the live owner session; dsa/core:m7-251ca85, milestone/M0 8fdafaa).** No quick task
+(T1) with a file had completed on the live stack. Three runs failed for three causes, each checked by the architect in the code
+at 8fdafaa. The rulings below change the T1 params loop, one compiler binding rule and two cookbooks. They keep every guarantee:
+plans are data; compilation stays pure and deterministic (same inputs, same digest); method choices still come from the decision
+tables; a completed call or an answered card is never re-issued after a crash; nothing degrades silently (each new refusal is a
+named failure or a C005 the owner reads).
+
+1. **T1 asks in rounds** (run 43BEYV, "plot sales by month" + `01-sales.csv`). Intake asked one batch (`viz.chart.question_kind`,
+   `viz.chart.x_column`). The owner answered `trend` and `order_date`, and the step failed with `t1_params_unanswered: viz.chart still
+   needs y_column`. Cause: `y_column` is `required_if` on `question_kind` (`cookbooks/viz/chart.md:17`). Stage 2 evaluates a
+   `required_if` over the values known at that compile (`plan/compiler.py:636-637`), so a param whose condition reads an unanswered
+   param is asked only by the next compile. `agents/intake.py:551-559` asked once and failed on the second `NeedsAnswers`, as §3.1
+   froze it (this file, the `NeedsAnswers again` sentence before this revision). The cookbook is not at fault: a chained
+   `required_if` is the designed way to ask a dependent param (`viz.chart`, `stats.ab_test`, and `stats.hypothesis_test` after
+   ruling 3 all have one). T2 already asks in rounds (M5a §9.1 step 2, slot `f"{S}:{attempt}:t2_params:{round}"`,
+   `agents/planner.py:330`, cap `MAX_PARAM_ROUNDS = 3` at `:81`). **Change** (§3.1, amended in place):
+   - For each candidate, round `r = 0, 1, 2` (`T1_MAX_PARAM_ROUNDS = 3` in `agents/intake.py`, equal to T2's cap). Compile; on
+     `NeedsAnswers`, open one batch for round `r`. Round 0's slot stays `f"{S}:{attempt}:t1_params:{cookbook_id}"`, so a run already
+     waiting on a round-0 card before the deploy resumes on its own batch, but only when the new compile asks the same round-0
+     questions (see **Waiting across the deploy** below). Round `r >= 1` has slot
+     `f"{S}:{attempt}:t1_params:{cookbook_id}:{r}"`. The items are as before (`question_id(run, f"{slot}:{param}")`, M4b-D4's
+     default or `not_sure`). A cookbook id holds no `:`, so no slot of one candidate or round equals another's.
+   - The answers build up per candidate. Each compile gets `answers={cookbook_id: <every answer so far>}`, and the recorded
+     `selection` keeps `params={**given, **<every answer>}`, as today.
+   - A `not_sure` in any round → failed `t1_params_unanswered: <id>.<param> was not answered`, before any recompile (unchanged).
+   - A round whose questions name a param that is already answered → failed `t1_params_unsettled: <id>.<param> was asked again`,
+     before its card opens. Stage 2 layers the answers over the given params and counts an answered param as supplied (`compiler.py:626-627`, `:687`), so this only fires on a compiler
+     defect, and then loudly.
+   - `NeedsAnswers` after round 3's answers → failed `t1_params_unsettled: <id> still needs <names> after 3 rounds`.
+   - `Invalid` after any round → `<id>:<first code>` in the rationale and the next candidate (unchanged).
+   - **Crash safety:** the compile is pure and a re-drive gives it the same request. So each round asks the same questions again,
+     `ctx.questions` finds the batch by its id (`open_batch` inserts `ON CONFLICT (id) DO NOTHING`) and returns the recorded
+     answers. No card opens twice and no answered question is asked again. A one-round run keeps its slot, answers and digest.
+   - **Waiting across the deploy** (added 2026-11-24 from the wave 18 review). Ruling 3's two cookbook bumps change the round-0
+     questions of the same slot in two cases; every other case is unchanged:
+     - `stats.ab_test` 2.1.0 with `mode: design` already given asks `mde`, `metric_type`. 2.0.0 asked `baseline_rate`, `mde`
+       (`cookbooks/stats/ab_test.md:23-26`).
+     - `stats.hypothesis_test` 1.9.0 with `layout` already given adds that layout's columns. With `layout: long` it asks
+       `arm_column`, `outcome_column`, `outcome_type`, `paired`; 1.8.2 asked `outcome_type`, `paired` (`hypothesis_test.md:18-21`).
+
+     What happens when the new image re-drives a run waiting on such a card (T1 `t1_params` round 0, or T2 `t2_params:0`,
+     `agents/planner.py:330-332`, which compiles the same cookbooks):
+     - The batch id is the slot's, so the step reopens the same batch.
+     - `open_batch` inserts the new question ids `ON CONFLICT (id) DO NOTHING` (`engine/questions.py:174`). Because a row was
+       inserted, it sends a second card for the batch (`:187-196`).
+     - The old card's rows stay in the batch, and `answers_of` returns nothing while any row is open (`:228`). So the step waits
+       until the owner answers both cards, or their rows time out.
+     - The step reads only the new items' answers (`engine/substrate_reconciler.py:841-846`). An answer to a dropped row
+       (ab_test's `baseline_rate`) is ignored, and round 1 asks `baseline_rate` again under slot `:1`.
+
+     Nothing is mis-bound: answers map by question id, and the selection records only what the new compile used. But the
+     owner gets two cards and is asked one question twice. **Precondition (the lead, no code):** deploy the orchestrator image
+     with this revision only when no T1 or T2 run is waiting on an open `t1_params` or `t2_params` question for `stats.ab_test`
+     or `stats.hypothesis_test`. Check `core.questions` for open rows whose text starts with either cookbook id
+     (`agents/intake.py:605`, `agents/planner.py:252`), and cancel those runs or let them settle first. The round-0 slot stays.
+   - **Bound:** a content test checks that every stable cookbook's `required_if` chain needs at most `T1_MAX_PARAM_ROUNDS` rounds.
+     The level of a param with no `required_if` is 0; otherwise it is 1 plus the highest level of the params its condition reads.
+     The rounds needed are the highest level plus 1. After ruling 3 this is at most 3 (`stats.ab_test`: `mode`, then `metric_type`,
+     then `sd` or `baseline_rate`).
+
+2. **A sole compatible run input binds to the requires entry** (run RPC57G, "trend of total amount by order_date per month" +
+   `01-sales.csv`). Compile stage 5 gave `C005 viz.chart: requires dataset (dataset.tabular) is unbound: no input and no earlier
+   cookbook produces`. Cause: `input_name` names a run input after its file (`agents/intake.py:223-244`, §3.1: `01-sales.csv` →
+   `f_01_sales`). Every shipped cookbook names its own `requires` entry (`viz.chart` `dataset`, `stats.hypothesis_test` `data`,
+   `stats.ab_test` `events`). Stage 5 binds run inputs by name only (`plan/compiler.py:1144-1161`, M3a §4.3 step 5). The hermetic
+   tests passed by coincidence: `tests/agents/test_intake_t1.py`'s variant requires `events` and its T2 file is `events.csv`.
+   `cli_cookbook --live` names its drop file after the requires key (Revision 21), so the goldens never met the gap either. The
+   lead's rename (`dataset.csv`, `data.csv`) bound, which confirms the cause. T2 has the same gap: `agents/planner.py:292` uses
+   `intake.input_names`. **Decision: the compiler binds.** Stage 5 binds a kept `requires` entry `name` of kind `K` by these
+   rules, in order:
+   1. the run input named `name` (unchanged; an incompatible kind is V004);
+   2. else the unique compatible `produces` entry of an earlier selected cookbook (unchanged; more than one is C005);
+   3. **new:** else, when no earlier cookbook produces a compatible output, the unique run input whose kind is compatible with `K`
+      (M3a's `_compat`) binds, with source `run.<that input's name>`. More than one compatible run input is C005, with the message
+      `<cookbook>: requires <name> (<K>) is unbound: more than one run input is compatible: <their names, sorted, comma-separated>`.
+      None is C005 as today.
+
+   Why the compiler and not intake renaming the input after the selected cookbook's entry:
+   - Renaming would make the input's name, its `_run` alias and `plan.inputs` depend on which candidate is being tried.
+   - With two cookbooks whose entries have different names (`dataset` and `data`), one file cannot carry both names.
+   - With two files, intake would have to guess which one gets the name.
+   - T2's planner, `plan_reviser` and the recompile from the record all compile the same `request.inputs`, so they get the fix
+     with no change of their own.
+
+   Determinism: rule 3 is a pure function of `request.inputs` and the catalogue, and it applies only where stage 5 returned C005
+   before. So every request that compiled before this revision compiles to the same bytes and digest. The binding is in the plan
+   (the step input's `source` is `run.f_01_sales`), so the plan gate and the console show which file feeds the step. The runtime
+   resolves by `source` (`engine/runtime.py:619-623`, `engine/schedule.py:152-157`). Ambiguity is never guessed: with two compatible
+   CSVs the result is a C005 naming both. At T1 that C005 is the `t1_none` card's plain reason (no code reaches the owner, §3.1). At
+   T2 it goes to `plan.repair`. Rule 2 comes before rule 3, which keeps M3a's link order (the selection's order is the link order):
+   `tests/plan/test_compiler.py:779-784` (TS binds ML's `predictions` while a compatible run input `events` exists) does not change.
+   M3a §4.3 step 5 needs a line pointing here (docs keeper; this file does not own M3a.md).
+   **Residuals (accepted):**
+   - A T2 request with two files and two cookbooks that each want a different file is C005, because `CookbookSelection` has no
+     binding map. Add one when a live run needs it.
+   - Stage 5 runs after stage 2, so a two-CSV T1 request is told "can't" only after its params card. The stage order is frozen
+     (M3a §4.3).
+
+3. **`stats.hypothesis_test`'s layout columns, and the param audit** (run 9P0JP9, `data.csv`, answers `paired=true`, `layout=wide`,
+   `outcome_type=continuous`). The request compiled, then the profile step failed with `profile_args: give outcome_column (long form)
+   or value_columns (wide form)`. Cause: `arm_column`, `outcome_column`, `unit_column` and `value_columns` are `default: null` with no
+   `required_if` (`cookbooks/stats/hypothesis_test.md:18-21`), so nothing ever asks for them. The profile step passes them on
+   (`:50-53`) to `dsa_kernel.design.check_layout` (`images/ds-py/dsa_kernel/design.py:44-73`), which infers the layout from which
+   columns are given and refuses at run time; the param `layout` never reaches the profiler. Run 6266A3 got past the profile only
+   because the caption named the columns and the classifier filled them. **Change, `stats.hypothesis_test` 1.9.0:**
+   - `arm_column: {type: column_ref, required_if: "params.layout == 'long'", …}`;
+   - `outcome_column: {type: column_ref, required_if: "params.layout == 'long'", …}`;
+   - `unit_column: {type: column_ref, required_if: "params.layout == 'long' and params.paired == true", …}`. The kernel already
+     refuses this case: `paired long form needs unit_column`, `design.py:69-70`;
+   - `value_columns: {type: column_list, required_if: "params.layout == 'wide'", …}`. Its description adds "the names separated
+     by commas".
+
+   Each of the four loses `default: null`, because a param needs exactly one of `required`, `required_if` and `default`
+   (`plan/cookbooks.py:118`). When its condition is false the param resolves to null, as stage 2 does today (`compiler.py:646`).
+   Every shipped golden already sets these columns: all 37 `stats.hypothesis_test` goldens were checked; each long one sets
+   `arm_column`, each wide one sets `value_columns`, and each paired long one sets `unit_column`. So the goldens do not change.
+   A one-arm long design names a column with one level, as `goldens/one_arm_continuous.yaml` and `goldens/tie_one_arm_binary.yaml`
+   do. A long file with no arm column can no longer reach the arm-less profile path at T1 unasked: the owner names the column, or
+   answers "not sure" and the run stops with that reason.
+   **Typed answers for a `column_list`:** the owner types `A, B`. The reply parser keeps text that is not JSON as a string
+   (`engine/questions.py:72-80`, `default_value`), and stage 2 refuses a string for a `column_list` with C003
+   (`compiler.py:277-279`), so the wide fix alone would end as `Invalid`. Ruling: when a `column_list` question's answer value is a
+   string, T1's and T2's answer conversion (`agents/intake.py:338-347` and `agents/planner.py:259-268`, `_answer_value`) turn it
+   into its comma-separated items, each stripped, with empty items dropped. A JSON list is kept as given. One helper in
+   `intake.py` serves both. This happens at the owner's edge: the compiler's type rule does not change.
+   **Audit of every cookbook under `cookbooks/`** for a param that a step's code or the profile needs but that is neither
+   `required` nor `required_if`, or whose null default silently changes the method:
+   - `stats.hypothesis_test` (`hypothesis_test.md:18-21`): the finding above, fixed.
+   - `stats.ab_test` 2.0.0 (`ab_test.md:23-25`): **finding.** In design mode `sd` is `default: null` and `baseline_rate` is
+     `required_if: "params.mode == 'design' and params.sd is null"`. An owner with a continuous metric is never asked for `sd`, is
+     asked for a "baseline_rate", and gets the binary design formula (`ab_test.md:171`). `stat.power_recomputed` (`:91`;
+     `skills/stats.power/checks/power.py:239`, where `metric_type` is continuous exactly when `sd` is not null) then recomputes the
+     same formula, so nothing fails. **Fix, `stats.ab_test` 2.1.0:**
+     - new `metric_type: {type: enum, values: [binary, continuous], required_if: "params.mode == 'design'", description: …}`,
+       matching `ab_design.v1`'s own `metric_type` (`skills/stats.experiment_design/templates/ab_design.v1.schema.json:8`);
+     - `baseline_rate: {type: float, min: 0, max: 1, required_if: "params.mode == 'design' and params.metric_type == 'binary'"}`;
+     - `sd: {type: float, min: 0, required_if: "params.mode == 'design' and params.metric_type == 'continuous'", …}`, which loses
+       `default: null`.
+
+     `goldens/ab_design_known_n.yaml` gains `metric_type: binary`. The deepest chain is three rounds: `mode`, then `metric_type`,
+     then `sd` or `baseline_rate`.
+   - `viz.chart` 1.0.9: no change.
+     - `y_column` and `time_grain` are `required_if` (ruling 1 asks for them).
+     - `agg` (default `sum`) and `empty_period` (default `gap`) are stated in the caption.
+     - A null `category_count` sends a requested pie to the table's `pie_declined` row, which the `MethodChoice` records.
+     - `period_start` and `period_end` are documented as optional.
+   - `eda.profile` 1.0.0: no change. A null `target`, `time_column` or `group_column` means "off" or "detect" (the profiler's
+     `none` layout, `design.py:52-53`).
+   - `db.select_engine` 1.1.1: no change. Its `elicit` gate asks for the nulls (`select_engine.md:29-35`).
+   - `math.derive_verify` 1.4.1: no change. A null `kind` is read from `claims`, which is required.
+   - `ts.forecast_univariate` 1.2.1: no change. A null `freq` or `season_length` is inferred by the diagnostics step and gated by
+     `fc.regular_frequency`.
+   - `ml.tabular_classification` 1.3.2: no change. It is T2 only, and a null `time_column` still runs `leak.temporal_split` from
+     the profile's `time_index` (M5a M5-2).
+
+   **Residuals (accepted):**
+   - In an unpaired long design with no `unit_column`, repeated units are not detected. The clustered check needs the column, and
+     only the owner knows whether rows repeat a unit; the description says so.
+   - A typed answer that parses as JSON but is not a string (a column named `2024`) is C003 for a `column_ref`. Fix it when an
+     owner meets it.
+   - (Added 2026-11-24 from the wave 18 review.) A one-column `value_columns` answer (`A`) compiles: stage 2's `column_list`
+     rule checks only that the items are strings (`plan/compiler.py:279-281`), and the param grammar has no minimum item
+     count. The run then fails at the profile step's `check_layout` with `profile_args: the wide form needs at least two
+     value_columns and neither arm_column nor outcome_column` (`images/ds-py/dsa_kernel/design.py:58-60`). That is a named
+     failure, not a silent one. Close it with a min-items rule in the param grammar when a later package changes the grammar.
+     An answer with no item left (`,`) is kept as typed, so stage 2 refuses it with C003 (`agents/intake.py:356-362`).
+
+4. **The live smoke test, scoped (not built in this revision).** `tests/live/test_t1_smoke.py`, marker `live`, never in the
+   hermetic suite (`pyproject.toml` `addopts` deselects it). It drives the deployed api on `127.0.0.1` through its public routes,
+   for one `viz.chart` and one `stats.hypothesis_test` request with `A:/DS_Agents/session-1123/01-sales.csv` and `02-a-vs-b.csv`,
+   and asserts `A:/DS_Agents/session-1123/truths.json`.
+   - **Sign-in:** `cli_console`'s recipe. Read the settings with `cli_console._settings(None)` (from `DS_AGENTS_HOME/app/.env`,
+     with the process environment over it), take `k_local = tag_key.derive(tag_key.read_tag_key(env), tag_key.LOCAL)`, and call
+     `api.auth.sign_init_data({"auth_date": <now>, "dsa_local": 1, "user": {"id": <DSA_TELEGRAM_ALLOWED_USER_ID>}}, k_local)`.
+     Then `POST /api/session` with `Authorization: tma <initData>`, a loopback `Host` and none of `auth.PROXY_HEADERS`, which
+     returns `SessionOut.token`, sent as `Authorization: Bearer` from then on. The initData, the token and the key are never
+     printed, logged, put in an assertion message or written to a file.
+   - **Flow:**
+     1. Attach the file with M7.md §7.1's upload routes.
+     2. `POST /api/runs` with `StartRunIn.uploads` and an `Idempotency-Key`; the run id is in the 202.
+     3. Poll `GET /api/runs/{run}`. For each `waiting` item of kind `questions`, `GET /api/gates/{batch}` and answer with
+        `POST /api/gates/{batch}` `{"action": "answer", "values": {<QuestionView.name>: <value>}}` from a fixed map: viz
+        `question_kind=trend`, `x_column=order_date`, `y_column=amount`, `time_grain=month`; hypothesis `truths.json`'s `answers`
+        plus `value_columns="A, B"`. A question outside the map fails the test and names the param.
+     4. For each `gate` item, approve it with the `payload_sha256` tag read from `GET /api/gates/{id}`.
+     5. Wait until `completed`, with a timeout; `failed` fails the test with the run's banners.
+   - **Asserts:**
+     - the profile step's `StepRow.inputs` is `("run.f_01_sales",)` (ruling 2);
+     - viz: `rule_id`, `chart`, `n_points`, `y_first`, `y_last`, `y_min` and `y_max` from the published `chart_data` and the
+       `select` step's `method_choice`;
+     - hypothesis: `rule_id` `cont2_paired`, test `paired_t` (never `welch_t`), and `mean_difference` 1.644167 ± 0.01 from the
+       analyze step's `result.json`.
+   - **What the deployed api lacks for it** (8fdafaa):
+     1. A file cannot be attached. `api/uploads.py` is W0g's empty stub, and `POST /api/runs` with a non-empty `uploads` answers
+        503 `unavailable`, "attached files need M5-11" (`api/routes/core.py:975-977`). Both are M7-6's (M7.md §3.4, §7.1).
+     2. A non-deliverable artifact (the hypothesis `result.json`, the `method_choice`) cannot be read. `api/routes/artifacts.py`
+        is a W0g stub; `GET /api/artifacts/{ref}` and `/download` are M7-6's (M7.md §7). The published folder
+        (`RunDetail.published_path` under `paths().workspace`) holds deliverables only (`artifacts/publisher.py:1-16`).
+
+     Everything else exists: sign-in, `GET /api/runs/{run}` (with `waiting` and `steps[].inputs`), `GET` and `POST
+     /api/gates/{id}` for a batch and a gate, and `GET /api/commands/{id}`. The test is built when M7-6 is deployed. Until then
+     the T1 acceptance stays the lead's chat-and-drop session with these two files.
+
+**Revision 29, code (one work package, `t1-rounds`, worktree from milestone/M0 8fdafaa).**
+- **Files:** `agents/intake.py` (ruling 1; ruling 3's answer helper); `agents/planner.py` (ruling 3: one call to the helper);
+  `plan/compiler.py` (ruling 2, `_stage5` only); `cookbooks/stats/hypothesis_test.md` and `cookbooks/stats/ab_test.md` (ruling 3,
+  with versions and changelog entries); `cookbooks/stats/goldens/ab_design_known_n.yaml`.
+- **Tests:**
+  - every live run above becomes a hermetic regression test on the real `cookbooks/` (`load_catalogue(<repo root>)`), which fails
+    before the change and passes after;
+  - the rounds rules: slots, the re-ask guard, the cap, a re-drive opening no new batch id, and a two-round recompile from the
+    record giving the same digest;
+  - the binding rules: the sole input, two inputs as C005 naming both, name before position, an earlier producer before position,
+    and the same digest twice;
+  - the content bound on `required_if` chains;
+  - the test edits the new required params force (`tests/content/test_wave1.py`, `tests/plan/test_compiler_m5.py`,
+    `tests/engine/test_t1_flow.py`'s real-tree `local_only` test).
+- **Deploy:** the orchestrator image picks it up at its next build. A run waiting on a round-0 card keeps its batch. Deploy only
+  when no T1 or T2 run is waiting on an open params question for `stats.ab_test` or `stats.hypothesis_test`, whose round-0
+  questions change (ruling 1, **Waiting across the deploy**).
+
+**Revision 30 (2026-11-24, the architect, UX-0 of ADR-0018; worktree at 24aed94).** ADR-0018 (accepted by the owner
+2026-11-24) puts the data before the choice: every table sent without a request is profiled by code and shown as a data
+card. This revision amends §3.4 (ingest), §7 (the profiler's second output, M7-14's contract) and §8 (M4b-D17's header
+position), and adds the pre-registration fact `rows_seen_before_lock`. M7 Revision 14 (M7.md §32) holds the api side, the
+models it serves and the build briefs (§32.11: UX-5, UX-6, UX-9, UX-2). It keeps every guarantee: no model call and no
+prompt sees the card; the compiler stays pure (the fact is a recorded input); `local_only` shows nothing through the
+tunnel; every number on the card is a profile field or a count over its columns.
+
+1. **§3.4 step 4 amended: the data card run** (UX-6, `engine/ingest.py`). An ingest with no caption whose `media_type` is
+   `text/csv`, `text/tab-separated-values` or `application/vnd.apache.parquet` (`artifacts/preview.py:55`'s `SUPPORTED`)
+   stores the file as today and then creates a run, as step 3 does, with `RunRequest(text="Data card", files=(<the
+   RunFile>,), cookbook="eda.data_card", tier_forced="T1", reply_to=cmd.reply_to, actor=row.actor, command_id=row.id)`
+   (`cookbook` is M7 §32.6's), `title` `Data card: <file_name>` and `tier` `"T1"`, in `cmd.project_id` for `upload` and
+   `projects.default` for `telegram`, then `applied` with the run id and a reconcile nudge. Its message: `Saved
+   <file_name> (<sha256[:12]>). Profiling it now: the data card follows.` for `telegram`, and the same without the hash for
+   `upload` (C6-1). Another media type with no caption keeps today's two messages. A `drop` always has its request (§2).
+   The run is pinned, so intake runs no classification and no model; it sends no accepted card for `eda.data_card`.
+   **`cookbooks/eda/data_card.md`** (new, UX-6): `id: eda.data_card`, `status: stable`, `tier_min: T1`, every `match` list
+   empty (classification never picks it; only the ingest pins it), `explain` (M5a Revision 21), `params: {}`, `requires:
+   [{name: data, kind: dataset.tabular, contract: tabular.v1}]` (a `table.parquet` input binds to it,
+   plan/compiler.py:263), `preregistration: null`, `skills: []`, one step `profile` (`kind: tool`, `tool:
+   profiler.profile`, `args: {dataset: $inputs.data, outcome_blind: true}`, outputs `profile` (`profile.json`,
+   `data_profile.v1`) and `table_preview` (`table_preview.json`), `budget: {wall_s: 90, sandbox_cpu_s: 90}`), `budgets:
+   {T1: {usd: 0, wall_s: 120}}`, `produces` the profile as the deliverable. No agent step, so no model call and no AI
+   spend. The run passes no gate: UX-6's hermetic test runs it to `completed` with no gate and no question, on the real
+   gate rules (§3.2). When it completes, the publisher's T1 result card (`artifacts/publisher.py:984`) is replaced for this
+   cookbook by item 2's text and two buttons, **Open the data card** (`web_app` to `#/artifact/<project>/sha256/<hex>`) and
+   **What can I do with it?** (`#/recipes?data_kind=tabular&file=<hex>`), sent where the result card goes today. Under the
+   run's effective policy `local_only` the text is `withheld_text`'s: `Saved and profiled <file_name>; details withheld
+   under local_only: open them on the PC.`, with no count and no button. A file sent with a request goes to that run as
+   today; its own profile is the one the Mini App's card reads (M7 §7.3's lookup), with no chat card.
+
+2. **The data card, one function** (UX-5, `render/data_card.py`, M7 §32.8's models; the chat card, the api's
+   `TablePreview.flags` and the console all call it). For a column `c` of a `DataProfile` `p` (services/profiler.py:89-152):
+
+   | Flag | `true` when | `not_computed` when | Label |
+   |---|---|---|---|
+   | `personal_data` | `c.pii` non-empty | never | looks like personal data (masked) |
+   | `all_missing` | `c.n_non_null == 0` | never | empty |
+   | `mostly_missing` | `p.n_rows > 0` and `2 * c.n_null >= p.n_rows` | never | mostly empty |
+   | `gaps` | `c.n_null > 0` | never | has gaps (`<p> %`) |
+   | `constant` | `c.n_unique == 1` and `c.n_null == 0` | `c.n_unique` is None | one value only |
+   | `one_value_with_gaps` | `c.n_unique == 1` and `c.n_null > 0` | `c.n_unique` is None | one value, the rest empty (may be a yes/no flag) |
+   | `all_distinct` | `c.role == "id"` | `c.n_unique` is None | every value is different (may be an ID) |
+   | `many_levels` | `c.role == "categorical"` and `c.n_unique > MANY_LEVELS` (50) | `c.n_unique` is None | many distinct values |
+   | `time_column` | `p.time_index.column == c.name` | `p.time_index` is None | time column |
+   | `repeated_entities` | `p.groups.column == c.name` | `p.groups` is None | repeated entities |
+
+   Otherwise `false`. A `not_computed` flag reads "not checked for this file". `time_index` and `groups` are None in a `long`
+   or `wide` profile (`dsa_kernel/profile.py:18-23`, :222-223), so a file profiled inside a request's run never shows "no
+   time column"; a wide value column has `n_unique` None (:15-16), so its four `n_unique` flags are `not_computed`.
+   `MANY_LEVELS` equals `dsa_kernel.profile.HIGH_CARDINALITY_LEVELS` (:51) by a parity test, as `aggregate_ok` is copied
+   (`policy/data_policy.py:13-14`). `2 * n_null >= n_rows` is the 0.5 share in integers, a display convention, not
+   inference. `<p>` is `(200 * n_null + n_rows) // (2 * n_rows)` (half up, no float), shown `<1` when it is 0 and `>99`
+   when it is 100 with `n_non_null > 0`; with `n_rows == 0` there is no percentage and the card says `No rows`.
+   **Buckets** over the 13 `DtypeFamily` values (services/profiler.py:71-72): `int`, `float`, `decimal` → numbers; `date`,
+   `time`, `timestamp`, `duration` → dates; `string`, `dictionary` → text; `bool` → yes/no; `binary`, `null`, `other` →
+   other. **`chat_text(card, file_name=)`** is one line of parts joined by ` · `, counts only, never a value or a column
+   name: `<file_name>`; `<n_rows> rows × <n_columns> columns` (`n_rows` with `,` thousands separators, not the locale's);
+   the non-zero buckets in the order dates, numbers, text, yes/no, other as `<k> dates`/`1 date`, `<k> numbers`/`1 number`,
+   `<k> text`, `<k> yes/no`, `<k> other`, joined by `, `; `<k> columns have gaps (worst <p> %)` / `1 column has gaps
+   (worst <p> %)` / `no gaps`; then, for each of `personal_data`, `all_missing`, `constant`, `all_distinct`,
+   `time_column` with a non-zero count, `<k> columns <label>` / `1 column <label>` (`personal_data`: "look like" / "looks
+   like" personal data (masked)); then `some checks not run for this file` when `not_computed` is not empty. `No rows`
+   replaces the gaps part when `n_rows == 0`. **Goldens:** a free-text column and an all-distinct amount column (both
+   `role == "id"`, so `all_distinct`); `['Y', None, None, 'Y', None]` (`one_value_with_gaps`, not `constant`); a `long`
+   profile whose `time_column` is `not_computed`; a profile whose column names are sentinel strings, whose `chat_text`
+   holds none of them and no `numeric` value.
+
+3. **§7 amended: the profiler's second output** (UX-5; M7-14's contract, M7.md:2838-2854). When the step declares an
+   output of kind `table_preview.json` (a new `ArtifactKind` member, plan/ir.py:123-127, refused by `Collect` as
+   `profile.json` is, tools/sandbox_tools.py:113-117), `cell_source` (services/profiler.py:190-197) adds one keyword to the
+   fixed call, `preview_out=DSA_OUT / "table_preview.json"`, and the step collects it under that output's name; without
+   the output the cell is byte-identical to today's, so every existing memo key holds. `dsa_kernel.profile.profile` then
+   writes M7 §32.8's `TablePreviewDoc` from the same frame it profiled: `PREVIEW_HEAD = PREVIEW_TAIL = 10` (the owner's
+   answer), the cell rule and the emitted-cell scan of M7 §32.8, `masked` ⊇ the profile's flagged columns ∪ the columns
+   with a hit, canonical JSON as the profile is (sorted keys, no spaces). `after` (pure) validates the collected document
+   as `TablePreviewDoc` and checks `sha256` and `n_rows` equal to the profile's, `columns` equal to its names and `masked`
+   ⊇ its flagged columns; otherwise the attempt ends `error` with the new code `preview_invalid`. Two runs on one input
+   give equal preview bytes. **The open point of M7-14** ("whether earlier agent code in the same kernel session can
+   influence the fixed cell"): settled by M4a-D3 (M4a.md:29): a session is one step attempt, a fresh session is a fresh
+   namespace, and an execute for another session shuts the current one down, so no earlier step's code shares the fixed
+   cell's interpreter; in a data card run there is no other step at all. What remains is the residual `profile.json`
+   already carries: files an earlier attempt left in the project's `/work`. It is named here and stays with the security
+   recheck; it is not new.
+
+4. **The pre-registration fact** (UX-9). `Preregistration` (plan/ir.py:377-390) gains `rows_seen_before_lock:
+   tuple[NameStr, ...] = ()`: the sorted names of the run's inputs whose rows the owner viewed before the lock (M7 §32.9's
+   `rows_seen_before_lock`, passed as `CompileRequest.rows_seen_before_lock`). The compiler copies it into the confirmatory
+   pre-registration it builds (plan/compiler.py:1313-1335) and nowhere else; with the default left out of the digest
+   (`exclude_defaults`, plan/canonical.py:175) every stored digest is unchanged. It is a fact about the owner, not an
+   analysis choice: `stat.prereg_followed` does not compare it with a result (checks/method.py, a test). **The
+   limitation line:** `report.limitations_present` (checks/report.py:364-378) also fails when the plan's
+   pre-registration names inputs in `rows_seen_before_lock` and the `## Assumptions and limitations` section lacks, for each,
+   a line holding `rows of <input> were viewed before pre-registration` (case-insensitive); its message names the missing
+   line, so the writer's retry (`on_fail: retry`, checks/models.py:64) can add it. Exploratory cookbooks have no confirmatory
+   block, so they are unaffected.
+
+5. **M4b-D17's header position** (UX-2). With the console configured, the header `#<run tag> · rev <n>[ · <step>]`
+   (`gateway/gate_cards.py:108-117`) is the **last** line of a question card, a gate card and their settled, restored and
+   hidden edits, not the first; the first line is M7 §32.5's plain sentence. Without the console every card keeps it
+   first, as today. `contracts/golden/gate_card.v1.json` is regenerated in the same commit, as M4b-D17 asks.
+
+6. **One migration** for the structured asks: `0071_question_ask.sql` adds `core.questions.ask jsonb` (M7 §32.2, UX-3).
+   The event kind of item 4's source, `data.rows_viewed`, is migration 0072 (M7 §32.9, UX-9).

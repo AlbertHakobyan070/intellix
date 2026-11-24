@@ -1,0 +1,480 @@
+{
+ "checkpoints": [
+  {
+   "at": "2026-11-18T09:00:02+00:00",
+   "events": 2,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:02Z",
+        "state": "thinking",
+        "step_id": null,
+        "targets": [],
+        "title": "Answering",
+        "tool": null
+       },
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:02Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Reading the request",
+        "tool": null
+       }
+      ],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:02Z",
+      "state": "thinking"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "analyst",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     }
+    ],
+    "at": "2026-11-18T09:00:02Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": null,
+      "eta_p50_s": null,
+      "eta_p80_s": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "created",
+      "tag": "A",
+      "tier": "T0",
+      "title": "What is a p-value?",
+      "usd": 0.0
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": false,
+         "steps": [],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "0/0 steps",
+      "state": "idle",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": null,
+       "used": 0.0
+      },
+      "label": "$0.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [],
+    "v": 1
+   }
+  },
+  {
+   "at": "2026-11-18T09:00:09+00:00",
+   "events": 4,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:09Z",
+        "state": "done",
+        "step_id": null,
+        "targets": [],
+        "title": "Delivered",
+        "tool": null
+       }
+      ],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:09Z",
+      "state": "done"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "analyst",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     }
+    ],
+    "at": "2026-11-18T09:00:09Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": null,
+      "eta_p50_s": null,
+      "eta_p80_s": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "completed",
+      "tag": "A",
+      "tier": "T0",
+      "title": "What is a p-value?",
+      "usd": 0.01
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": false,
+         "steps": [],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "0/0 steps",
+      "state": "idle",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": null,
+       "used": 0.01
+      },
+      "label": "$0.01",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [],
+    "v": 1
+   }
+  }
+ ],
+ "events": [
+  {
+   "actor": "owner:1",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "actor": "owner:1",
+    "origin": "telegram",
+    "project_id": "demo-proj",
+    "tier": "T0",
+    "title": "What is a p-value?"
+   },
+   "id": 101,
+   "kind": "run.created",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 1,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:00Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "confidence": 0.9,
+    "tier": "T0"
+   },
+   "id": 102,
+   "kind": "run.classified",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 2,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:02Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "provider": "anthropic",
+    "role": "chat.answer",
+    "served_model": "claude-sonnet-5-5",
+    "usd": 0.01
+   },
+   "id": 103,
+   "kind": "llm.call",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 3,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:03Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "status": "completed"
+   },
+   "id": 104,
+   "kind": "run.completed",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 4,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:09Z"
+  }
+ ],
+ "name": "t0_question",
+ "plans": [],
+ "scope": {
+  "project": null,
+  "run_id": null
+ }
+}

@@ -12,9 +12,13 @@ Contract:
   `tg:<chat>:<message>` or `cb:<query>`), and the reply follows the row: nothing when it was a redelivery or when the orchestrator
   beats, the "Queued" warning when it is absent or announced down (§9.5). The pump's notice or the progress card is the answer.
 - Texts are plain text (M2a-D2); a reply is cut to Telegram's limit.
-- `/task <request>` is `/ask`'s path with `tier="T1"` (M4b-D16). `/inbox` lists the files dropped into `workspace\\inbox\\drop`
+- `/task <request>` is `/ask`'s path with `tier="T1"` (M4b-D16); `/plan <request>` is the same with `tier="T2"` (M5b §5). A
+  document or photo whose caption starts with the literal `/plan ` records `Ingest(caption=<the rest>, tier="T2")` (PTB's command
+  filters read only the message text, so a captioned file reaches the attachment handler); a bare `/plan` caption stays a caption.
+  `/inbox` lists the files dropped into `workspace\\inbox\\drop`
   (scan, settle, scan again, minus the used ones) and `/inbox use <ref> <request>` hashes one and writes an `ingest` command with
-  `source="drop"` (M4b §8.1); the gateway reads a drop file only to hash it.
+  `source="drop"` (M4b §8.1); the gateway reads a drop file only to hash it, and its reply names the file and its size, never
+  a prefix of the hash (a file Telegram never carried; docs/contracts/M7.md §16 item 31).
 """
 from __future__ import annotations
 
@@ -41,7 +45,7 @@ from telegram.ext import (
 )
 
 from ds_agents.artifacts.cas import UnsafeSource
-from ds_agents.gateway import gate_cards
+from ds_agents.gateway import gate_cards, menu, team
 from ds_agents.gateway.callbacks import parse_callback
 from ds_agents.gateway.config import GatewayConfig
 from ds_agents.gateway.inbox import (
@@ -86,12 +90,16 @@ COMMANDS: tuple[BotCommand, ...] = (
     BotCommand("help", "The command guide"),
     BotCommand("ask", "Ask a quick question (an answer with its source)"),
     BotCommand("task", "Run a quick data task and get its result with its files"),
+    BotCommand("plan", "Run a multi-step workflow: you approve its plan first"),
     BotCommand("inbox", "Files you dropped into workspace\\inbox\\drop on the PC"),
+    BotCommand("upload", "Send a large file through the console"),
     BotCommand("status", "Health of every component"),
     BotCommand("runs", "Recent runs with status and spend"),
+    BotCommand("team", "What each agent is doing now"),
     BotCommand("cancel", "Cancel a run: running steps finish, state is kept"),
     BotCommand("continue", "Resume a cancelled or paused run"),
     BotCommand("whoami", "Your Telegram user id"),
+    BotCommand("logout", "Sign out of every console session"),
 )
 GUIDE = "\n".join(f"/{c.command} — {c.description}" for c in COMMANDS)
 START_TEXT = "DS Agents: your data-science team.\nSend a question or a request as a message, or use a command:\n" + GUIDE
@@ -252,6 +260,10 @@ class _Handlers:
         """`/task <request>` is `/ask`'s path with `tier="T1"` (M4b-D16)."""
         await self._forced(update, context, "T1", "Usage: /task <request>")
 
+    async def plan(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """`/plan <request>` is `/task`'s path with `tier="T2"` (M5b §5)."""
+        await self._forced(update, context, "T2", "Usage: /plan <request>")
+
     async def inbox(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """`/inbox` lists the files dropped into `workspace\\inbox\\drop`; `/inbox use <ref> <request>` ingests one (M4b §8.1)."""
         message = update.effective_message
@@ -327,7 +339,7 @@ class _Handlers:
             dedupe_key=f"tg:{chat_id}:{message.message_id}")
         if not inserted:
             return                                                        # a redelivered update: nothing more
-        reply = f"📥 Using {file.inbox_path} ({fmt_bytes(size)}, sha256 {sha256[:12]}…)."
+        reply = f"📥 Using {file.inbox_path} ({fmt_bytes(size)})."        # no hash prefix: Telegram never carried it (M7 §16.31)
         if warning := await _queued_warning(self.deps):
             reply += "\n" + warning
         await _send(bot, chat_id, reply)
@@ -409,10 +421,13 @@ class _Handlers:
             log.error("could not save an attachment of message %s in chat %s: %s", message.message_id, chat_id, reason)
             await _send(context.bot, chat_id, f"⚠️ Could not save the file ({reason}).")
             return
+        caption, tier = message.caption or "", None
+        if caption.startswith("/plan "):                      # photos share this path; only the literal prefix counts (M5b §5)
+            caption, tier = caption[len("/plan "):].strip(), "T2"
         payload = Ingest(
             inbox_path=saved.inbox_path, file_name=name, size_bytes=saved.size_bytes, sha256=saved.sha256,
-            media_type=mime or "image/jpeg", tg_file_unique_id=media.file_unique_id, caption=message.caption or "",
-            reply_to=self._ref(message))
+            media_type=mime or "image/jpeg", tg_file_unique_id=media.file_unique_id, caption=caption,
+            tier=tier, reply_to=self._ref(message))
         inserted = await self.deps.store.insert_command(
             "ingest", payload.model_dump(mode="json"), actor=f"telegram:{message.from_user.id}", run_id=None,
             dedupe_key=f"tg:{chat_id}:{message.message_id}")
@@ -434,9 +449,11 @@ def register(app: Application, deps: Deps) -> None:
     handlers = _Handlers(deps)
     app.add_handler(TypeHandler(Update, handlers.access), group=-1)
     for name, callback in (("start", handlers.start), ("help", handlers.help), ("whoami", handlers.whoami),
-                           ("ask", handlers.ask), ("task", handlers.task), ("inbox", handlers.inbox),
+                           ("ask", handlers.ask), ("task", handlers.task), ("plan", handlers.plan), ("inbox", handlers.inbox),
                            ("status", handlers.status), ("runs", handlers.runs),
-                           ("cancel", handlers.cancel), ("continue", handlers.continue_)):
+                           ("cancel", handlers.cancel), ("continue", handlers.continue_),
+                           *team.commands(deps.config),                    # /team (M7 §9.4)
+                           *menu.commands(deps.config)):                   # /logout and /upload (M7 §8.7)
         app.add_handler(CommandHandler(name, callback))
     app.add_handler(MessageHandler(filters.COMMAND, handlers.unknown))
     app.add_handler(CallbackQueryHandler(handlers.callback))

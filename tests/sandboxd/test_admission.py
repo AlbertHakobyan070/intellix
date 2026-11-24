@@ -12,7 +12,7 @@ import asyncio
 import pytest
 
 from ds_agents.sandboxd import contract as c
-from ds_agents.sandboxd.admission import Live, UsageWindow, compute_room, parse_wsl_size, version_tuple
+from ds_agents.sandboxd.admission import HostGate, Live, UsageWindow, compute_room, parse_wsl_size, version_tuple
 from ds_agents.sandboxd.docker_ops import DockerError
 from tests.sandboxd.test_app import GIB, IMAGE_ID, OLD_ID, Harness, execute_request, snapshot_dict
 
@@ -425,3 +425,12 @@ async def test_a_fifo_head_whose_start_fails_answers_its_own_poller_and_the_next
         await h.sd.get_kernel(head.kernel_id)
     assert (error.value.status, error.value.code) == (409, "kernel_not_ready")
     await h.sd.aclose()
+
+
+def test_the_age_is_never_negative_when_a_reading_lands_after_now_was_read():
+    """health() reads `now`, then awaits Docker; a reading taken meanwhile is newer, and a negative host_age_s failed the
+    Health model (NonNegInt): /v1/health answered 422 and the owner's chat flapped "unknown" / "fresh again" (2026-11-20)."""
+    gate = HostGate(mode="off", fresh_s=60.0, wsl_min=(0, 0, 0, 0), wsl_verified=(0, 0, 0, 0), vm_kernel=None)
+    gate._last_change = 100.0
+    assert gate.age_s(97.4) == 0
+    assert gate.age_s(130.9) == 30

@@ -14,8 +14,12 @@ Facts this client relies on (``docs/api.md`` and ``serve_api.py`` of Noetrix):
   a failed rerank is HTTP 200 with ``"error"`` and empty results; route mode
   unavailable is 409; a loading or failed service answers 503.
 - ``POST /query`` → ``{"answer", "confidence", "citations", "sources",
-  "retrieval", "generation"}``; ``confidence == "ERROR"`` is a failed answer
-  (its sources are kept); ``LOW`` is a real answer, not an error.
+  "retrieval", "generation", "audit"}``; ``confidence == "ERROR"`` is a failed answer
+  (its sources are kept); ``LOW`` is a real answer, not an error. ``audit`` (0.33) is
+  the citation audit (``flagged``, ``reasons``, …), null when none ran: a signal, never proof.
+- 0.33's knobs pass through ``**knobs``: ``profile`` (fast | balanced | strict),
+  ``rerank_pool`` (how many fused candidates reach the reranker; 0 = all) and, on
+  ``/query``, ``audit_mode``.
 - ``POST /evidence_pack`` → ``{"evidence", "coverage", "gaps", "generated_only",
   "provenance_mix", …}``; a bad request is 400; failures are 200 with ``error``.
 - A Source: ``id``, ``origin_id``, ``lookup_available``, ``n``, ``label``,
@@ -30,7 +34,8 @@ harness talks to Noetrix (the management API ``:8052`` stays out of reach).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
 
@@ -108,6 +113,7 @@ class QueryResult:
     sources: list[Evidence]
     retrieval: dict
     generation: dict
+    audit: dict | None = None           # 0.33's citation audit; None when no audit ran or the server predates it
 
 
 class NoetrixClient:
@@ -123,16 +129,21 @@ class NoetrixClient:
 
     @classmethod
     def from_provider(cls, prov: ProviderSpec, *, data_policy: DataPolicy,
-                      transport: httpx.BaseTransport | None = None) -> NoetrixClient:
-        """``data_policy`` has no default (L-34): under ``local_only`` a provider that is not ``locality: local`` is
-        refused, under ``redacted`` one that ``trains_on_prompts`` is (L-50)."""
-        if data_policy == "local_only" and prov.locality != "local":
-            raise NoetrixError(f"refused by data policy local_only: provider {prov.name} is {prov.locality}", kind="config")
+                      transport: httpx.BaseTransport | None = None,
+                      purpose: Literal["generation", "retrieval"] = "generation",
+                      timeout_s: float | None = None) -> NoetrixClient:
+        """``data_policy`` has no default (L-34): under ``local_only`` a provider that is not local is refused, under
+        ``redacted`` one that ``trains_on_prompts`` is (L-50). "Local" is ``locality`` for ``purpose="generation"`` (today's
+        behaviour) and ``retrieval_locality or locality`` for ``purpose="retrieval"`` (M6 §10.2). ``timeout_s`` null keeps the
+        provider's."""
+        locality = (prov.retrieval_locality or prov.locality) if purpose == "retrieval" else prov.locality
+        if data_policy == "local_only" and locality != "local":
+            raise NoetrixError(f"refused by data policy local_only: provider {prov.name} is {locality}", kind="config")
         if data_policy == "redacted" and prov.trains_on_prompts:
             raise NoetrixError(f"refused by data policy redacted: provider {prov.name} trains on prompts", kind="config")
         from . import registry  # lazy: registry imports schema, not this module
         return cls(registry.base_url(prov), token=registry.api_key(prov) if prov.api_key_env else "",
-                   timeout_s=prov.timeout_s, transport=transport)
+                   timeout_s=prov.timeout_s if timeout_s is None else timeout_s, transport=transport)
 
     # -- transport ----------------------------------------------------------------------------
     def _headers(self) -> dict:
@@ -156,6 +167,13 @@ class NoetrixClient:
         except ValueError as e:
             raise NoetrixError(f"noetrix {path}: the response is not JSON") from e
 
+    def _call_obj(self, method: str, path: str, **kw: Any) -> dict:
+        """`_call` for the endpoints whose body is read as an object: any other JSON is a NoetrixError, never AttributeError."""
+        data = self._call(method, path, **kw)
+        if not isinstance(data, dict):
+            raise NoetrixError(f"noetrix {path}: the response is not a JSON object")
+        return data
+
     @staticmethod
     def _knobs(knobs: dict) -> dict:
         return {k: v for k, v in knobs.items() if v is not None}
@@ -174,13 +192,15 @@ class NoetrixClient:
 
     def chunk(self, chunk_id: str) -> dict:
         """The full text behind an evidence id (``lookup_available`` ids only)."""
-        return self._call("GET", f"/chunks/{chunk_id}")
+        if chunk_id in ("", ".", ".."):                  # dot segments survive quote() and httpx removes them
+            raise NoetrixError(f"bad chunk id {chunk_id!r}", kind="config")
+        return self._call("GET", f"/chunks/{quote(chunk_id, safe='')}")      # quoted: "../stats" must not leave /chunks (M6 §5.5)
 
     def search(self, q: str, *, preset: str | None = None, top_k: int | None = None,
                include_text: int | None = 700, max_sources: int | None = None, **knobs: Any) -> SearchResult:
         body = self._knobs({"q": q, "preset": preset, "top_k": top_k, "include_text": include_text,
                             "max_sources": max_sources, **knobs})
-        data = self._call("POST", "/search", json=body)
+        data = self._call_obj("POST", "/search", json=body)
         if data.get("error"):
             raise NoetrixError(f"noetrix /search: {data['error']}")
         return SearchResult(evidence=[Evidence.from_json(d) for d in data.get("results") or []],
@@ -190,7 +210,7 @@ class NoetrixClient:
                       include_text: int | None = None, min_score: float | None = None, **knobs: Any) -> PackResult:
         body = self._knobs({"q": q, "sub_questions": sub_questions, "top_k": top_k,
                             "include_text": include_text, "min_score": min_score, **knobs})
-        data = self._call("POST", "/evidence_pack", json=body)
+        data = self._call_obj("POST", "/evidence_pack", json=body)
         if data.get("error"):
             raise NoetrixError(f"noetrix /evidence_pack: {data['error']}")
         return PackResult(evidence=[Evidence.from_json(d) for d in data.get("evidence") or []],
@@ -201,11 +221,12 @@ class NoetrixClient:
     def query(self, q: str, *, provider: str | None = None, model: str | None = None,
               max_tokens: int | None = None, **knobs: Any) -> QueryResult:
         body = self._knobs({"q": q, "provider": provider, "model": model, "max_tokens": max_tokens, **knobs})
-        data = self._call("POST", "/query", json=body)
+        data = self._call_obj("POST", "/query", json=body)
         return QueryResult(answer=str(data.get("answer") or ""), confidence=str(data.get("confidence") or "UNKNOWN"),
                            citations=list(data.get("citations") or []),
                            sources=[Evidence.from_json(d) for d in data.get("sources") or []],
-                           retrieval=data.get("retrieval") or {}, generation=data.get("generation") or {})
+                           retrieval=data.get("retrieval") or {}, generation=data.get("generation") or {},
+                           audit=data.get("audit"))
 
     # -- the agent guide's escalation ladder ---------------------------------------------------
     def ladder_search(self, q: str, *, preset: str | None = None, scope_words: str = "",
@@ -214,13 +235,15 @@ class NoetrixClient:
         """Search, and climb the cheapest-first ladder ONCE when the result is
         empty or weak: (0) as asked → (1) scope words prepended (the scope
         router fires on course/domain/library names) and wider candidate
-        pools → (2) parent context. Never HyDE for ``preset="code"``. Returns
+        pools, every fused candidate reranked (``rerank_pool: 0``: 0.33 caps the
+        reranker's input, and the widened tail is what the cap cuts first) →
+        (2) parent context. Never HyDE for ``preset="code"``. Returns
         the first rung that produced usable evidence, else the last rung."""
         scoped = f"{scope_words} {q}".strip() if scope_words else q
         rungs = [
             {"q": q},
-            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40},
-            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40, "parent_context": True},
+            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40, "rerank_pool": 0},
+            {"q": scoped, "dense_top_k": 40, "sparse_top_k": 40, "rerank_pool": 0, "parent_context": True},
         ]
         result = SearchResult(evidence=[], retrieval={})
         for i, rung in enumerate(rungs):

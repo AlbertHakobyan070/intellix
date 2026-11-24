@@ -45,7 +45,7 @@ viz.chart_matches_choice:
   binds:
     chart_used: "$artifact.result.chart_used"
     chosen: "$args.chosen"
-    data: "$artifact.dataset"
+    data: "$dataset.dataset"
     x: "$args.x"
   on_fail_default: retry
   blocking_default: true
@@ -53,8 +53,8 @@ viz.chart_matches_choice:
 viz.chart_data_matches_source:
   entry: viz_checks:check_chart_data_matches_source
   binds:
-    data: "$artifact.dataset"
-    chart_data: "$artifact.chart_data"
+    data: "$dataset.dataset"
+    chart_data: "$dataset.chart_data"
     x: "$args.x"
     y: "$args.y"
     agg: "$args.agg"
@@ -68,7 +68,7 @@ viz.chart_data_matches_source:
 viz.composition_nonnegative:
   entry: viz_checks:check_composition_nonnegative
   binds:
-    chart_data: "$artifact.chart_data"
+    chart_data: "$dataset.chart_data"
     question_kind: "$args.question_kind"
   on_fail_default: retry
   blocking_default: true
@@ -77,7 +77,7 @@ viz.marks_readable:
   entry: viz_checks:check_marks_readable
   binds:
     chart_used: "$artifact.result.chart_used"
-    chart_data: "$artifact.chart_data"
+    chart_data: "$dataset.chart_data"
   on_fail_default: retry
   blocking_default: true
   citation: "Few 2012 Show Me the Numbers (top N plus Other); Wilke 2019 ch. 6"
@@ -86,16 +86,16 @@ viz.result_matches_chart_data:
   binds:
     x_values: "$artifact.result.x_values"
     values: "$artifact.result.values"
-    chart_data: "$artifact.chart_data"
+    chart_data: "$dataset.chart_data"
   on_fail_default: retry
   blocking_default: true
   citation: "every number in a deliverable traces to a cell (SPEC)"
 viz.histogram_matches_source:
   entry: viz_checks:check_histogram_matches_source
   binds:
-    data: "$artifact.dataset"
+    data: "$dataset.dataset"
     x: "$args.x"
-    chart_data: "$artifact.chart_data"
+    chart_data: "$dataset.chart_data"
     n_excluded: "$artifact.result.n_excluded"
   on_fail_default: retry
   blocking_default: true
@@ -103,7 +103,7 @@ viz.histogram_matches_source:
 viz.order_matches_choice:
   entry: viz_checks:check_order_matches_choice
   binds:
-    chart_data: "$artifact.chart_data"
+    chart_data: "$dataset.chart_data"
     order: "$args.order"
   on_fail_default: retry
   blocking_default: true
@@ -113,18 +113,18 @@ viz.limitations_present:
   binds:
     report_md: "$artifact.report"
     chosen: "$args.chosen"
-    data: "$artifact.dataset"
+    data: "$dataset.dataset"
     x: "$args.x"
     question_kind: "$args.question_kind"
     agg: "$args.agg"
-    chart_data: "$artifact.chart_data"
+    chart_data: "$dataset.chart_data"
   on_fail_default: retry
   blocking_default: true
   citation: "skills/viz.charts/SKILL.md section 2 step 7 (limitations are rendered from result.json, never empty)"
 viz.partial_periods_marked:
   entry: viz_checks:check_partial_periods
   binds:
-    data: "$artifact.dataset"
+    data: "$dataset.dataset"
     x: "$args.x"
     grain: "$args.grain"
     result_grain: "$artifact.result.grain"
@@ -136,11 +136,11 @@ viz.partial_periods_marked:
 viz.pairs_match_source:
   entry: viz_checks:check_pairs_match_source
   binds:
-    data: "$artifact.dataset"
+    data: "$dataset.dataset"
     x: "$args.x"
     y: "$args.y"
     chart_used: "$artifact.result.chart_used"
-    chart_data: "$artifact.chart_data"
+    chart_data: "$dataset.chart_data"
     n_excluded: "$artifact.result.n_excluded"
   on_fail_default: retry
   blocking_default: true

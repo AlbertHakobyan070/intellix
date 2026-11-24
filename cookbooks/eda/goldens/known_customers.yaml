@@ -1,0 +1,17 @@
+# Known truth: 60 clean customer rows with a binary churn target. Both checks are expected to pass: no column determines the
+# target (customer_id and signup_date have too many levels for their rows and are listed as not assessed) and no PII is flagged.
+golden: eda.profile/known_customers
+cookbook: eda.profile
+version_min: 1.0.0
+mode: hermetic
+params: {target: churned}
+inputs:
+  dataset: {path: cookbooks/eda/goldens/data/known_customers.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, describe]
+    gates: [plan]
+  checks: {leak.target_in_features: pass, dq.pii_scan: pass}
+  deliverables: [profile, profile_report]
+budget_max: {usd: 0.25, wall_s: 300}

@@ -1,0 +1,601 @@
+{
+  "$defs": {
+    "Activity": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt": {
+          "default": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "desk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Desk"
+        },
+        "eta_p50_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P50 S"
+        },
+        "eta_p80_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P80 S"
+        },
+        "gate_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gate Id"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "run_tag": {
+          "title": "Run Tag",
+          "type": "string"
+        },
+        "since": {
+          "format": "date-time",
+          "title": "Since",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "waiting_owner",
+            "blocked",
+            "paused",
+            "handing_off",
+            "reviewing",
+            "working",
+            "thinking",
+            "queued",
+            "waiting",
+            "done",
+            "idle"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Id"
+        },
+        "targets": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Targets",
+          "type": "array"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tool"
+        }
+      },
+      "required": [
+        "run_id",
+        "run_tag",
+        "step_id",
+        "title",
+        "state",
+        "since"
+      ],
+      "title": "Activity",
+      "type": "object"
+    },
+    "AgentPresence": {
+      "additionalProperties": false,
+      "properties": {
+        "activities": {
+          "items": {
+            "$ref": "#/$defs/Activity"
+          },
+          "title": "Activities",
+          "type": "array"
+        },
+        "agent": {
+          "enum": [
+            "intake",
+            "planner",
+            "researcher",
+            "data_engineer",
+            "analyst",
+            "reporter",
+            "critic"
+          ],
+          "title": "Agent",
+          "type": "string"
+        },
+        "desk": {
+          "items": {
+            "$ref": "#/$defs/ArtifactChip"
+          },
+          "title": "Desk",
+          "type": "array"
+        },
+        "flags": {
+          "items": {
+            "$ref": "#/$defs/Flag"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "since": {
+          "format": "date-time",
+          "title": "Since",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "waiting_owner",
+            "blocked",
+            "paused",
+            "handing_off",
+            "reviewing",
+            "working",
+            "thinking",
+            "queued",
+            "waiting",
+            "done",
+            "idle"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "state",
+        "since",
+        "activities",
+        "flags",
+        "desk"
+      ],
+      "title": "AgentPresence",
+      "type": "object"
+    },
+    "ArtifactChip": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "title": "Alias",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "dataset.tabular",
+            "table.parquet",
+            "result.json",
+            "spec.json",
+            "profile.json",
+            "method_choice.json",
+            "report.md",
+            "figure.png",
+            "model.sklearn",
+            "model.sklearn_pipeline",
+            "notebook.ipynb",
+            "evidence.json",
+            "ddl.sql",
+            "engines_snapshot.json",
+            "file.blob",
+            "report.html",
+            "report.pdf"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_tag": {
+          "title": "Run Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "alias",
+        "kind",
+        "run_tag"
+      ],
+      "title": "ArtifactChip",
+      "type": "object"
+    },
+    "Flag": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "degraded",
+            "retrying",
+            "provider_degraded",
+            "check_failed",
+            "check_warned",
+            "injection_suspect"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "since": {
+          "format": "date-time",
+          "title": "Since",
+          "type": "string"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Id"
+        }
+      },
+      "required": [
+        "kind",
+        "label",
+        "run_id",
+        "step_id",
+        "since"
+      ],
+      "title": "Flag",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "Keyframe": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/AgentPresence"
+          },
+          "title": "Agents",
+          "type": "array"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "seq": {
+          "title": "Seq",
+          "type": "integer"
+        },
+        "stations": {
+          "items": {
+            "$ref": "#/$defs/StationState"
+          },
+          "title": "Stations",
+          "type": "array"
+        },
+        "transients": {
+          "items": {
+            "$ref": "#/$defs/Transient"
+          },
+          "title": "Transients",
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "seq",
+        "agents",
+        "stations",
+        "transients"
+      ],
+      "title": "Keyframe",
+      "type": "object"
+    },
+    "StationState": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "default": {},
+          "title": "Detail",
+          "type": "object"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "idle",
+            "busy",
+            "attention",
+            "degraded",
+            "down"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "station": {
+          "enum": [
+            "door",
+            "dag_board",
+            "vault",
+            "window",
+            "kernels",
+            "ledger",
+            "clock",
+            "outbox",
+            "owner"
+          ],
+          "title": "Station",
+          "type": "string"
+        }
+      },
+      "required": [
+        "station",
+        "state",
+        "label"
+      ],
+      "title": "StationState",
+      "type": "object"
+    },
+    "Transient": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_kinds": {
+          "default": [],
+          "items": {
+            "enum": [
+              "dataset.tabular",
+              "table.parquet",
+              "result.json",
+              "spec.json",
+              "profile.json",
+              "method_choice.json",
+              "report.md",
+              "figure.png",
+              "model.sklearn",
+              "model.sklearn_pipeline",
+              "notebook.ipynb",
+              "evidence.json",
+              "ddl.sql",
+              "engines_snapshot.json",
+              "file.blob",
+              "report.html",
+              "report.pdf"
+            ],
+            "type": "string"
+          },
+          "title": "Artifact Kinds",
+          "type": "array"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "duration_ms": {
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "handoff",
+            "verdict",
+            "delivery",
+            "gate_decided",
+            "envelope",
+            "check_flag"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "run_id",
+        "source",
+        "target",
+        "label",
+        "at",
+        "duration_ms"
+      ],
+      "title": "Transient",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "end": {
+      "format": "date-time",
+      "title": "End",
+      "type": "string"
+    },
+    "keyframes": {
+      "items": {
+        "$ref": "#/$defs/Keyframe"
+      },
+      "title": "Keyframes",
+      "type": "array"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "start": {
+      "format": "date-time",
+      "title": "Start",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "start",
+    "end",
+    "keyframes"
+  ],
+  "title": "StudioTimeline",
+  "type": "object"
+}

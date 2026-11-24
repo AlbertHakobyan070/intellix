@@ -1,30 +1,36 @@
-# Check registry of the ml.validation_design pack (COOKBOOKS.md §6.3).
+# Check registry of the ml.validation_design pack (COOKBOOKS.md §6.3; M5b section 7, Revisions 3-6 and 14).
 leak.temporal_split:
   entry: no_temporal_leakage:check_no_temporal_leakage
   binds:
-    train_times: "$artifact.split_spec.train_times"
-    test_times: "$artifact.split_spec.test_times"
-    embargo: "$args.embargo"                           # the forecast horizon / label look-ahead; null = none
-  on_fail_default: abort
+    rows: "$dataset.dataset"
+    holdout_keys: "$dataset.holdout_keys"
+    profile: "$artifact.profile"
+    time_column: "$args.time_column"                   # null: the profile's time_index.column
+    embargo: "$args.embargo"                           # the forecast horizon / label look-ahead; null = 0
+    purged_keys: "$dataset.purged_keys"                # Revision 14 T2: mandatory; zero rows when nothing is purged
+  on_fail_default: gate
   blocking_default: true
-  skip_when: "$artifact.split_spec.time_column is null"
+  skip_when: "args.time_column is null and artifact.profile.time_index.present == false"
   citation: "Bergmeir & Benitez 2012; Lopez de Prado 2018 ch. 7"
 leak.split_disjoint:
   entry: no_temporal_leakage:check_split_disjoint
   binds:
-    train_keys: "$artifact.split_spec.train_keys"
-    test_keys: "$artifact.split_spec.test_keys"
-    key_name: "$args.key"
-  on_fail_default: abort
+    rows: "$dataset.dataset"
+    holdout_keys: "$dataset.holdout_keys"
+    profile: "$artifact.profile"
+    cv_choice: "$artifact.cv_choice"                   # resolves only from a tables.evaluate input, else null
+    key: "$args.key"                                   # null: the profile's detected groups.column
+  on_fail_default: gate
   blocking_default: true
-  citation: "Kaufman et al. 2012; Roberts et al. 2017"
+  citation: "Kaufman et al. 2012; Roberts et al. 2017; Kapoor & Narayanan 2023"
 leak.feature_after_label:
   entry: no_temporal_leakage:check_features_not_after_label
   binds:
     feature_times: "$artifact.feature_report.feature_observed_at"
     label_times: "$artifact.feature_report.label_known_at"
     tolerance: "$args.tolerance"
+  args: {tolerance: null}                              # null means 0
   on_fail_default: gate
   blocking_default: true
-  skip_when: "$args.label_time_column is null"
+  skip_when: "args.label_time_column is null"
   citation: "Kapoor & Narayanan 2023"

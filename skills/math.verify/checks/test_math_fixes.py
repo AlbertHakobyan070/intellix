@@ -70,7 +70,10 @@ def test_2_a_dropped_claim_and_a_dangling_revises_fail():
 
 
 def test_2_registry_binds_the_approved_claims():
-    assert 'claims: "$params.claims"' in (PACK / "checks" / "checks.yaml").read_text(encoding="utf-8")
+    assert 'claims: "$args.claims"' in (PACK / "checks" / "checks.yaml").read_text(encoding="utf-8")
+    front = yaml.safe_load(COOKBOOK.read_text(encoding="utf-8").split("---")[1])
+    entry = next(a for a in front["steps"][0]["acceptance"] if a["check"] == "math.verdicts_consistent")
+    assert entry["args"]["claims"] == "$params.claims"           # the check reads the claims the plan gate froze
 
 
 # 3 -- periodic poles no longer hang
@@ -240,7 +243,9 @@ def test_19_the_plan_locks_claims_and_n_points():
     front = yaml.safe_load(COOKBOOK.read_text(encoding="utf-8").split("---")[1])
     assert front["params"]["claims"]["required"] is True
     reg = yaml.safe_load((PACK / "checks" / "checks.yaml").read_text(encoding="utf-8"))
-    assert reg["math.verdicts_consistent"]["binds"]["n_points"] == "$params.n_points"
+    assert reg["math.verdicts_consistent"]["binds"]["n_points"] == "$args.n_points"
+    entry = next(a for a in front["steps"][0]["acceptance"] if a["check"] == "math.verdicts_consistent")
+    assert entry["args"]["n_points"] == "$params.n_points"       # the check reads the n_points the plan gate froze
     r = verify_claims([WD], seed=7, n_points=5)
     assert check_verdicts_consistent(r, [WD], 12)["status"] == "fail"
     assert check_verdicts_consistent(r, [WD], 5)["status"] == "pass"

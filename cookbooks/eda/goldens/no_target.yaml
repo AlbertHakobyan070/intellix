@@ -1,0 +1,16 @@
+# The same table with no target named: the profile step compiles with a null target, and the leakage screen is skipped
+# (its skip_when reads args.target), so the golden expects no check outcome.
+golden: eda.profile/no_target
+cookbook: eda.profile
+version_min: 1.0.0
+mode: hermetic
+params: {}
+inputs:
+  dataset: {path: cookbooks/eda/goldens/data/known_customers.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, describe]
+    gates: [plan]
+  deliverables: [profile, profile_report]
+budget_max: {usd: 0.25, wall_s: 300}

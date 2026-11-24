@@ -15,7 +15,9 @@ Contract:
 - **Hooks** (`kernel_hooks`, `exec_hooks`): the floor, the clamped `t`, the `sandbox_seconds` reservation and its settlement
   (`on_reissue` releases a lost issue, `on_error` releases or commits the whole reservation `estimated`, `on_commit` commits
   `cpu_s` plus an own-run `cpu_s_between`), the `core.sandbox_executions` row and the admission, OOM, timeout, measurement, CPU
-  and degradation events. All SQL and the outbox notice sit behind `Store` (`PgStore` here; tests inject a fake).
+  and degradation events. All SQL and the outbox notice sit behind `Store` (`PgStore` here; tests inject a fake). A
+  `checks.kernel` call (by `spec.name`, in each hook) is charged to the run only: `t` clamped by the run's remainder, reserved and
+  committed with `step_id=None` and no step caps, `CapExceeded` scope `run` (M5b Revision 15 ruling 2); its row keeps the step.
 - **The body of an execute** is the runtime's wrapper of the `ToolOutput`: `data = {"response": ExecuteResponse JSON,
   "kernel_id", "lineage", ["meta": {name: {media_type, size}}, "media_type", "size"]}`. For `profiler.profile`
   (`run_cell(..., profiler=True)`) a lost or refused execute is `data = {"refused": "unavailable"|"disk_low"|"not_found",
@@ -38,7 +40,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 from psycopg.types.json import Jsonb
 from pydantic import Field, field_validator, model_validator
@@ -47,7 +49,7 @@ from ds_agents.budget.reservation import CapExceeded
 from ds_agents.events.append import append_event
 from ds_agents.events.models import OutputEntry
 from ds_agents.plan.canonical import jcs, step_seed
-from ds_agents.plan.ir import ArtifactKind, Frozen, Json, NameStr
+from ds_agents.plan.ir import Frozen, Json, NameStr
 from ds_agents.policy.data_policy import AGG_MIME
 from ds_agents.sandboxd.client import SandboxClient
 from ds_agents.sandboxd.contract import (
@@ -92,10 +94,19 @@ class SandboxConfigError(RuntimeError):
 # --- arguments (section 5.1) ---------------------------------------------------------------------------------------------------
 
 
+# M5a Revision 9 (the lead): a collected file's kinds are ArtifactKind as M4 shipped it. report.html and report.pdf are written
+# only by the renderer (M5-D18), and a closed list keeps sandbox.exec's model-visible schema (TOOL_DEFS_SHA256) unchanged.
+CollectKind = Literal[
+    "dataset.tabular", "table.parquet", "result.json", "spec.json", "profile.json", "method_choice.json", "report.md",
+    "figure.png", "model.sklearn", "model.sklearn_pipeline", "notebook.ipynb", "evidence.json", "ddl.sql",
+    "engines_snapshot.json", "file.blob",
+]
+
+
 class Collect(Frozen):
     name: NameStr
     path: Annotated[str, Field(min_length=1, max_length=255, pattern=COLLECT_PATH)]
-    kind: ArtifactKind
+    kind: CollectKind
     media_type: str
 
     @field_validator("kind")
@@ -130,6 +141,7 @@ class Store(Protocol):
     async def oom_rows(self, conn: Any, run_id: str, step_id: str, attempt: int) -> Sequence[tuple[str, str | None]]: ...
     async def latest_admission(self, conn: Any, run_id: str, step_id: str, attempt: int) -> str | None: ...
     async def had_ok_execute(self, conn: Any, run_id: str, step_id: str, attempt: int) -> bool: ...
+    async def last_execute_name(self, conn: Any, run_id: str, step_id: str, attempt: int) -> str | None: ...
     async def insert_execution(self, conn: Any, row: Mapping[str, Any]) -> None: ...
     async def notice(self, conn: Any, run_id: str, text: str, dedupe_key: str) -> None: ...
 
@@ -168,6 +180,14 @@ class PgStore:
         cur = await conn.execute("SELECT 1 FROM core.sandbox_executions WHERE run_id = %s AND step_id = %s AND attempt = %s "
                                  "AND status = 'ok' LIMIT 1", (run_id, step_id, attempt))
         return await cur.fetchone() is not None
+
+    async def last_execute_name(self, conn: Any, run_id: str, step_id: str, attempt: int) -> str | None:
+        cur = await conn.execute(
+            "SELECT j.name FROM core.sandbox_executions e JOIN core.journal j ON j.call_key = e.call_key "
+            "WHERE e.run_id = %s AND e.step_id = %s AND e.attempt = %s ORDER BY j.call_seq DESC LIMIT 1",
+            (run_id, step_id, attempt))
+        row = await cur.fetchone()
+        return None if row is None else row[0]
 
     async def insert_execution(self, conn: Any, row: Mapping[str, Any]) -> None:
         names = list(row)
@@ -442,6 +462,15 @@ def _timeout_of(call: tools.ToolCall) -> int:
     return getattr(call.args, "timeout_s", DEFAULT_TIMEOUT_S)
 
 
+def _run_scoped(spec: Any) -> bool:
+    """A `checks.kernel` round is charged to the run, not to the step's `sandbox_cpu_s` (M5b Revision 15 ruling 2)."""
+    return spec.name == "checks.kernel"
+
+
+def _ledger_step(spec: Any) -> str | None:
+    return None if _run_scoped(spec) else spec.step_id
+
+
 class _ExecHooks:
     def __init__(self, call: tools.ToolCall) -> None:
         self.call = call
@@ -449,6 +478,7 @@ class _ExecHooks:
         self.reserved = Decimal(0)
         self.wall_left = 0.0
         self.prior_ok = False
+        self.after_checks = False                         # the attempt's latest execute was a `checks.kernel` round (M5b A5)
         self.input_bytes = 0
         self.execute_sent = False                         # set just before `client.execute`: only then can a cell have run
 
@@ -465,18 +495,23 @@ class _ExecHooks:
             raise ValueError("the kernel's profile has no CPU count (gpu: M9-3)")
         cap = Decimal(ctx.step.budget.sandbox_cpu_s)
         run_left = (await ledger.remaining(conn, spec.run_id))[_LEDGER]
-        step_left = (await ledger.step_remaining(conn, spec.run_id, spec.step_id, spec.attempt, {_LEDGER: cap}))[_LEDGER]
-        left = min(run_left, step_left)
+        if _run_scoped(spec):                             # a checks round: the run's remainder only (M5b Revision 15 ruling 2)
+            left = step_left = run_left
+        else:
+            step_left = (await ledger.step_remaining(conn, spec.run_id, spec.step_id, spec.attempt, {_LEDGER: cap}))[_LEDGER]
+            left = min(run_left, step_left)
         self.t = min(_timeout_of(self.call), int(left // cpus))
         if self.t < 1:
-            scope = "step" if step_left <= run_left else "run"
+            scope = "run" if _run_scoped(spec) or step_left > run_left else "step"
             limit = cap if scope == "step" else (await ledger.caps(conn, spec.run_id))[_LEDGER]
             raise CapExceeded(_LEDGER, limit, limit - left, Decimal(cpus), scope)
         self.reserved = Decimal(self.t * cpus)
-        await ledger.reserve(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
-                             estimate={_LEDGER: self.reserved}, step_caps={_LEDGER: cap})
+        await ledger.reserve(conn, run_id=spec.run_id, step_id=_ledger_step(spec), call_key=spec.call_key, issue=issue,
+                             estimate={_LEDGER: self.reserved}, step_caps={} if _run_scoped(spec) else {_LEDGER: cap})
         self.wall_left = await _wall_left(ctx, spec.call_seq)
         self.prior_ok = await _store().had_ok_execute(conn, spec.run_id, spec.step_id, spec.attempt)
+        self.after_checks = await _store().last_execute_name(
+            conn, spec.run_id, spec.step_id, spec.attempt) == "checks.kernel"
 
     async def on_reissue(self, conn: Any, spec: Any, prior_issue: int, uncommitted: bool) -> None:
         if uncommitted:                                   # the lost issue's CPU goes uncharged (ADR-0008 section 1.4)
@@ -485,7 +520,7 @@ class _ExecHooks:
     async def _settle_estimated_or_release(self, conn: Any, spec: Any, issue: int, *, estimated: bool) -> None:
         ledger = self.call.ctx.ledger
         if estimated:
-            await ledger.commit(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
+            await ledger.commit(conn, run_id=spec.run_id, step_id=_ledger_step(spec), call_key=spec.call_key, issue=issue,
                                 actual={_LEDGER: self.reserved}, estimated=True)
         else:
             await ledger.release(conn, call_key=spec.call_key, issue=issue)
@@ -520,7 +555,7 @@ class _ExecHooks:
             await self._settle_estimated_or_release(conn, spec, issue, estimated=True)
         else:
             charge = Decimal(repr(r.cpu_s)) + (Decimal(repr(between)) if own_run else 0)
-            await ctx.ledger.commit(conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue,
+            await ctx.ledger.commit(conn, run_id=spec.run_id, step_id=_ledger_step(spec), call_key=spec.call_key, issue=issue,
                                     actual={_LEDGER: charge})
         await _store().insert_execution(conn, {
             "call_key": spec.call_key, "run_id": spec.run_id, "revision": spec.revision, "step_id": spec.step_id,
@@ -548,7 +583,10 @@ class _ExecHooks:
             await _emit(conn, ctx, spec, "sandbox.cpu_unattributed",
                         {"kernel_id": kernel_id, "cpu_s_between": between,
                          "prev_execute": r.prev_execute.model_dump(mode="json")})
-        if r.kernel_seq == 0 and self.prior_ok:
+        if (r.kernel_seq == 0 and self.prior_ok and spec.name != "checks.kernel"
+                and not (self.after_checks and r.prev_execute is not None
+                         and (r.prev_execute.run_id, r.prev_execute.step_id, r.prev_execute.attempt)
+                         == (spec.run_id, spec.step_id, spec.attempt))):
             await _emit(conn, ctx, spec, "service.degraded", {"service": "sandbox", "reason": "kernel_recreated"}, "warn")
         if r.status == "interrupted" and (r.error or {}).get("ename") in _DISK_ENAMES:
             await _emit(conn, ctx, spec, "service.degraded", {"service": "sandbox", "reason": "disk_low"}, "warn")

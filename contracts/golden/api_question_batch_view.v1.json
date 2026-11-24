@@ -1,0 +1,41 @@
+{
+  "batch_id": "b_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "deadline_at": "2026-11-18T09:05:00Z",
+  "items": [
+    {
+      "answer": null,
+      "consequence": "the default 0.05 is used",
+      "default_option": null,
+      "hidden": false,
+      "name": "alpha",
+      "options": [],
+      "question_id": "q_alpha",
+      "status": "open",
+      "text": "Which significance level?"
+    },
+    {
+      "answer": "two",
+      "consequence": "two tails",
+      "default_option": "two",
+      "hidden": false,
+      "name": "2",
+      "options": [
+        {
+          "id": "one",
+          "label": "One tail"
+        },
+        {
+          "id": "two",
+          "label": "Two tails"
+        }
+      ],
+      "question_id": "q_tail",
+      "status": "answered",
+      "text": "One or two tails?"
+    }
+  ],
+  "object": "questions",
+  "open": true,
+  "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "step_id": null
+}

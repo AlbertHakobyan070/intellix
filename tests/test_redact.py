@@ -1,12 +1,15 @@
 """The global scrubber (docs/contracts/M1.md §9.6; M1-D28, M1-D33, M1-D34, M1-D40): secret values from the environment, named by
 their variable, longest first; then the secret-shaped patterns; deterministic; an 8-character floor for every mapping; PWD and
 OLDPWD skipped; ordinary text, code and markup left alone (durable_call returns the scrubbed result, so a false positive changes
-what a step receives)."""
+what a step receives). B-89 (docs/contracts/M5a.md, the B-89 backlog item; X4 (k)): a secret value is also matched as each of
+the platform's JSON writers escapes it, and `scrub` scrubs object keys as it scrubs values."""
 import json
 import time
 
 import pytest
+from pydantic import BaseModel
 
+from ds_agents.plan.canonical import jcs
 from ds_agents.redact import NOT_SECRET, SECRET_NAME, scrub, scrub_text, secret_values
 
 BS = "\\"
@@ -344,11 +347,12 @@ def test_each_pattern_is_linear_on_its_own_adversarial_input(text):
 # --- scrub over Json ------------------------------------------------------------------------------------------------------------
 
 
-def test_scrub_copies_a_json_value_and_scrubs_every_string_value_but_no_key():
+def test_scrub_copies_a_json_value_and_scrubs_every_string_value_and_every_key():
+    """B-89 (X4 (k)): the journal stores `jcs(scrub(request))`, so a key left as it was kept a secret in the journal."""
     secrets = {"SVC_TOKEN": "tok-12345678"}
     value = {"tok-12345678": ["a tok-12345678", 1, 2.5, True, None, {"k": ("tok-12345678",)}], "n": "plain"}
     assert scrub(value, secrets) == {
-        "tok-12345678": ["a [redacted:SVC_TOKEN]", 1, 2.5, True, None, {"k": ("[redacted:SVC_TOKEN]",)}], "n": "plain"}
+        "[redacted:SVC_TOKEN]": ["a [redacted:SVC_TOKEN]", 1, 2.5, True, None, {"k": ("[redacted:SVC_TOKEN]",)}], "n": "plain"}
     assert value["tok-12345678"][0] == "a tok-12345678"                 # the input is left as it was
     assert scrub("x tok-12345678", secrets) == "x [redacted:SVC_TOKEN]"
     assert scrub(42, secrets) == 42
@@ -357,3 +361,144 @@ def test_scrub_copies_a_json_value_and_scrubs_every_string_value_but_no_key():
 def test_scrub_reads_the_environment_by_default(monkeypatch):
     monkeypatch.setenv("M17_SCRUB_PASSWORD", "pa55word-xyz")
     assert scrub({"dsn": "user pa55word-xyz"}) == {"dsn": "user [redacted:M17_SCRUB_PASSWORD]"}
+    assert scrub({"pa55word-xyz": 1}) == {"[redacted:M17_SCRUB_PASSWORD]": 1}
+
+
+def test_a_key_is_scrubbed_by_the_patterns_too():
+    assert scrub({"postgresql://u:S3cr3t-pw@h/x": 1, "sk-" + "A" * 40: 2}, {}) == {"postgresql://u:[redacted]@h/x": 1,
+                                                                                  "[redacted:sk]": 2}
+
+
+def test_two_keys_of_one_object_that_scrub_alike_both_stay_and_the_later_takes_the_first_free_suffix():
+    """No entry is lost: the later key in the mapping's order takes `~2`, `~3`, ..., skipping a suffix a key already holds."""
+    secrets = {"SVC_TOKEN": "tok-12345678"}
+    marker = "[redacted:SVC_TOKEN]"
+    value = {"tok-12345678": 1, f"{marker}~2": 2, marker: 3, "n": {"x tok-12345678": 4, f"x {marker}": 5}}
+    out = scrub(value, secrets)
+    assert list(out.items()) == [(marker, 1), (f"{marker}~2", 2), (f"{marker}~3", 3),
+                                 ("n", {f"x {marker}": 4, f"x {marker}~2": 5})]
+    assert list(out["n"]) == [f"x {marker}", f"x {marker}~2"]
+    assert scrub(value, secrets) == out and scrub(out, secrets) == out          # equal input, equal output; idempotent
+
+
+def test_a_value_holding_no_secret_keeps_its_canonical_bytes():
+    """The journal stores `jcs(scrub(request))` and compares its sha256 on a re-drive (M3b-D4): a request that holds no secret
+    keeps the bytes it had before B-89, keys and escaped strings included."""
+    value = {"tool": "artifact.read", "args": {"ref": "art://demo/sha256/" + "a" * 64, "n": [1, 2.5, None, True]},
+             "call_id": "c1", "keys": {"plain key": "v", "é": "ü", 'a"b': "c" + BS + "d", "t\tab": "line\none"}}
+    secrets = {"SVC_TOKEN": "tok-12345678", "QUOTED_TOKEN": 'q"uoted-12'}
+    assert jcs(scrub(value, secrets)) == jcs(value)
+    assert scrub_text(json.dumps(value), secrets) == json.dumps(value)
+
+
+# --- B-89: a secret value as the platform's JSON writers escape it --------------------------------------------------------------
+
+
+class _Note(BaseModel):
+    note: str
+
+
+JSON_WRITERS = {                                       # the platform's JSON writers, each writing {"note": <text>}
+    "json_dumps": lambda note: json.dumps({"note": note}),
+    "json_dumps_utf8": lambda note: json.dumps({"note": note}, ensure_ascii=False),
+    "jcs": lambda note: jcs({"note": note}).decode("utf-8"),
+    "pydantic": lambda note: _Note(note=note).model_dump_json(),
+}
+ESCAPED = {                                            # each at least 8 characters, holding a character a JSON writer escapes
+    "quote": 'pa"ss-word-1',
+    "backslash": "pa" + BS + "ss-word-2",
+    "newline": "pa\nss-word-3",
+    "tab": "pa\tss-word-4",
+    "u0001": "pa\x01ss-word-5",
+    "non_ascii": "pässwörd-6",
+    "trailing_backslash": "password-7" + BS,            # its raw form is a prefix of its escaped one: longest first
+}
+
+
+@pytest.mark.parametrize("writer", JSON_WRITERS.values(), ids=list(JSON_WRITERS))
+@pytest.mark.parametrize("value", ESCAPED.values(), ids=list(ESCAPED))
+def test_a_secret_value_is_redacted_as_each_json_writer_escapes_it(writer, value):
+    """B-89: `scrub_text` matched the raw value only, so JSON text kept a value holding a quote, a backslash or a control
+    character (and, from json.dumps' default ensure_ascii, any non-ASCII character)."""
+    text = writer(f"see {value} here")
+    out = scrub_text(text, {"DSA_TEST_TOKEN": value})
+    assert json.loads(out) == {"note": "see [redacted:DSA_TEST_TOKEN] here"}       # still JSON, and no part of the value
+    assert scrub_text(out, {"DSA_TEST_TOKEN": value}) == out
+
+
+@pytest.mark.parametrize("writer", JSON_WRITERS.values(), ids=list(JSON_WRITERS))
+def test_a_value_that_no_writer_escapes_is_matched_as_before(writer):
+    out = scrub_text(writer("see pass-word-8 here"), {"DSA_TEST_TOKEN": "pass-word-8"})
+    assert json.loads(out) == {"note": "see [redacted:DSA_TEST_TOKEN] here"}
+
+
+def test_the_forms_of_every_value_are_taken_longest_first_over_all_forms():
+    """An escaped form can hold another secret's raw value that is longer than its own raw value: the longer form goes first,
+    so the whole secret becomes its own marker, not a part of it another's."""
+    one, other = "q\x01uvwxyz", BS + "u0001uvwxyz"                  # `other` is the tail of `one` as json.dumps writes it
+    text = json.dumps({"a": one})
+    assert other in text and len(other) > len(one)
+    assert scrub_text(text, {"ONE_TOKEN": one, "OTHER_TOKEN": other}) == json.dumps({"a": "[redacted:ONE_TOKEN]"})
+
+
+def test_the_floor_holds_for_the_escaped_forms():
+    short = 'ab"cdef'                                           # 7 characters; its escaped form has 8
+    text = json.dumps({"a": short})
+    assert scrub_text(text, {"SHORT_TOKEN": short}) == text
+
+
+def test_a_value_holding_a_lone_surrogate_is_redacted_raw_and_as_json_dumps_writes_it():
+    """POSIX `os.environ` decodes an undecodable byte as a lone surrogate (surrogateescape), which jcs and pydantic refuse to
+    write: such a secret must not make every `scrub_text` call raise, and json.dumps' forms of it are still matched."""
+    value = 'p"' + chr(0xDCE4) + "ssword-1"
+    secrets = {"DB_PASSWORD": value}
+    assert scrub_text(f"x {value} y", secrets) == "x [redacted:DB_PASSWORD] y"
+    for ensure_ascii in (True, False):                         # with ensure_ascii False, only json.dumps writes this form
+        text = json.dumps({"a": f"see {value}"}, ensure_ascii=ensure_ascii)
+        assert json.loads(scrub_text(text, secrets)) == {"a": "see [redacted:DB_PASSWORD]"}
+
+
+def test_scrub_builds_the_sorted_forms_once_per_call(monkeypatch):
+    """`scrub` runs on every journaled request and result (`jcs(scrub(...))`): the forms of the secrets are listed and sorted
+    once per call, not once per string and key (a wide body took about three times as long)."""
+    import ds_agents.redact as redact
+    calls, real = [], redact._plan
+
+    def counting(secrets):
+        calls.append(1)
+        return real(secrets)
+    monkeypatch.setattr(redact, "_plan", counting)
+    value = {f"k{i}": [f"v{i} tok-12345678", {"tok-12345678": "x"}] for i in range(50)}
+    out = scrub(value, {"SVC_TOKEN": "tok-12345678"})
+    assert len(calls) == 1
+    assert out["k7"] == ["v7 [redacted:SVC_TOKEN]", {"[redacted:SVC_TOKEN]": "x"}]
+
+
+# --- a quote after a query parameter: the escape of an escaped quote is not part of the value ---------------
+
+
+def test_an_escaped_quote_after_a_query_parameter_keeps_the_json_parseable():
+    text = json.dumps({"a": 'see ?token="abc" now'})
+    assert json.loads(scrub_text(text, {})) == {"a": 'see ?token="abc" now'}      # nothing to redact: the value starts at a quote
+    assert json.loads(scrub_text(json.dumps({"a": "?sig=abc123&b=1"}), {})) == {"a": "?sig=[redacted]&b=1"}
+
+
+def test_plain_slash_and_idempotent_query_values_are_handled_as_before():
+    assert scrub_text("GET /v1?token=abc123 ok", {}) == "GET /v1?token=[redacted] ok"
+    assert scrub_text("?token=a" + BS + "/b/c&x=1", {}) == "?token=[redacted]&x=1"
+    assert scrub_text("?token=[redacted]", {}) == "?token=[redacted]"
+    assert scrub_text("?token=ab" + BS + BS + "cd#z", {}) == "?token=[redacted]#z"
+
+
+def test_a_long_run_of_backslashes_and_quotes_after_a_query_parameter_is_linear():
+    started = time.perf_counter()
+    for text in ("?a=" + (BS + '"') * 100_000, "?token=" + (BS + '"') * 100_000, "?token=" + BS * 200_000):
+        scrub_text(text, {})
+    assert time.perf_counter() - started < 1
+
+
+def test_a_string_ending_in_a_backslash_after_a_query_parameter_keeps_the_json_parseable():
+    tab, lf = chr(9), chr(10)
+    for raw in ("?token=" + tab + "X" + BS, "?token=ab" + BS, "?token=" + BS, "see ?token={t}" + lf + "C:" + BS + "logs" + BS,
+                "?token=" + lf + "abc" + BS):
+        json.loads(scrub_text(json.dumps({"a": raw}), {}))

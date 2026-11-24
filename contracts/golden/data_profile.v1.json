@@ -8,6 +8,7 @@
     "k": 2,
     "n_min": 2
   },
+  "categoricals": null,
   "columns": [
     {
       "dtype": "int",
@@ -86,9 +87,11 @@
       "role": "id"
     }
   ],
+  "groups": null,
   "image_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
   "input": "events",
   "media_type": "text/csv",
+  "n_features": null,
   "n_rows": 6,
   "outcome": {
     "column": "revenue (USD)",
@@ -99,5 +102,8 @@
   "outcome_blind": true,
   "profiler": "dsa_kernel.profile 1.0.0",
   "schema_v": 1,
-  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "target": null,
+  "text": null,
+  "time_index": null
 }

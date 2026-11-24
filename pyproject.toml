@@ -18,6 +18,19 @@ dependencies = [
     "python-telegram-bot>=22.8,<23",
     # sandboxd (M4a; docs/contracts/M4a.md §3.1): an aiohttp service, so it is a main dependency from M4a on
     "aiohttp>=3.14,<4",
+    # M5a (docs/contracts/M5a.md section 2): the schema check, Markdown rendering, the HTML sanitiser, the PDF renderer
+    "jsonschema>=4.26,<5",
+    "markdown-it-py>=4.2,<5",
+    # M5-2's follow-up A (M5a Revision 17 ruling 21): checks/claims.py imports mdurl directly; the version markdown-it-py locks
+    "mdurl>=0.1.2,<0.2",
+    "nh3>=0.3.7,<0.4",
+    "xhtml2pdf>=0.2.28,<0.3",
+    # M5-5 (M5a Revision 17 ruling 5; the lead's M5-5 build ruling 6): render/pdf.py reads its PDF back and checks figures
+    "pypdf>=7.0.1,<8",
+    "Pillow>=13,<14",
+    # M6-4 (docs/contracts/M6.md M6-D14): light web, DDGS search and page text extraction; verified on PyPI 2026-11-22
+    "ddgs>=9.16.1,<10",
+    "trafilatura>=2.3.1,<3",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +46,11 @@ dev = [
 kernel = [
     "jupyter_client>=8.10,<9",
     "ipykernel>=7.4,<8",
+]
+# The console's browser tests (M7 section 14, LR4; `-m ui`; the browser: `uv run playwright install chromium`). Pinned
+# exactly to the newest release at least two weeks old on 2026-11-18 (L-02's rule). Not in the default venv or CI.
+ui = [
+    "playwright==1.64.1",
 ]
 bakeoff =["psycopg[binary,pool]>=3.2,<4", "pyyaml>=6,<7"]
 bakeoff-dbos = ["dbos>=3.4,<4"]
@@ -67,8 +85,10 @@ markers = [
     "pg: needs a throwaway PostgreSQL server (DSA_TEST_PG_URL, else the local dsa-test-pg container); docs/contracts/M1.md",
     "kernel: runs a real ipykernel session (needs the `kernel` extra); opt in with -m kernel (docs/contracts/M4a.md §10)",
     "posix: real POSIX syscalls (O_NOFOLLOW, dir_fd, fwalk, prctl); opt in with -m posix, fails off Linux (M4a §10, L-73)",
+    "ui: a real browser through Playwright (needs the `ui` extra and chromium); opt in with -m ui (docs/contracts/M7.md §14)",
+    "e2e: the whole console chain (the real app over a pg clone, the real static files and scene in a browser); opt in with -m e2e (tests/e2e; M7 section 30.12)",
 ]
-addopts = "-m 'not live and not kernel and not posix'"
+addopts = "-m 'not live and not kernel and not posix and not ui and not e2e'"
 
 [tool.ruff]
 line-length = 130

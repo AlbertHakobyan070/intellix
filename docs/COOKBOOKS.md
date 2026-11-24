@@ -429,7 +429,7 @@ Status today: the four exemplars are authored (`stats.ab_test`, `ml.tabular_clas
 
 | id | purpose | desk | skill packs | tables | traps |
 |---|---|---|---|---|---|
-| `eda.profile` | outcome-blind data profile: schema, missingness, cardinality, time and entity structure, target type, leakage candidates, PII flags → `data_profile.v1` | analyst.eda | eda.profiling, fe.leakage | — | 4, 9, 18 |
+| `eda.profile` | outcome-blind data profile: schema, missingness, cardinality, time and entity structure, target type, leakage candidates, PII flags → `data_profile.v1` | analyst.eda | eda.profiling, fe.leakage | — | 4, 18 |
 | `stats.ab_test` | design or confirmatory analysis of a randomised experiment with SRM, pre-registration, table-chosen test, CUPED, stop rule | analyst.statistics | stats.test_selection, stats.power, stats.experiment_design | test_selector | 1, 2, 3, 13, 15, 16 |
 | `ml.tabular_classification` | split → baselines → tuned GBM → calibration → explanation → model card, with the holdout fingerprinted | analyst.ml | ml.validation_design, ml.model_family, fe.engineering, ml.evaluation, ml.explainability | cv_scheme, model_family | 4, 5, 6, 7, 8, 9, 21 |
 | `ts.forecast_univariate` | diagnostics, pre-registered rolling-origin backtest, statistical baselines, selection, intervals | analyst.time_series | ts.diagnostics, ts.forecasting | — (backtest selection rule) | 11, 12 |

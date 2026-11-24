@@ -1,0 +1,175 @@
+/* The lab's two themes (docs/contracts/M7.md section 30.3's 6.4; docs/CONSOLE_DESIGN.md section 3.2): "lab-night" and
+   "lab-day", Appearance's defaults. Each block defines every token of the kit's theme blocks (tokens.css:114-180), the
+   four --status-* tokens, the scene's --poche, --lamp, --screen, --sky-top and --sky-bottom, and (at each block's end) the
+   art brief's scene tokens of 2026-11-19 (section 6.5: site, glass, walls, floors, rugs, level badges, figure, props and
+   --scene-night, a number: 1 lights the scene for night). index.html loads this
+   sheet after app.css and before themes-noetrix.css (section 30.3's 6.1); the kit's files are never edited.
+
+   Section 3.2 gives the surfaces, lines, inks, accent, --on-fill, the status set, the scene's five and --c1 to --c7 (the
+   kit's dark and light chart sets). The rest is derived from those values:
+   - --accent-soft, --accent-line, --sel, --mark: the accent at the kit's alphas for the mode (.09/.34/.12/.28 dark,
+     .10/.40/.13/.26 light);
+   - --why the status warning, --trap the status critical, --mech the kit's own for the mode, --cost the accent: each at
+     4.5:1 or more on --panel and --panel-2 (tests/api/test_static.py checks it);
+   - --code-bg below the ground at night and above the panel by day, as the kit's; --code-line the --panel-2 value;
+   - the shadows: the kit's dark pair at night, the kit's light pair tinted with lab-day's ink;
+   - --c8: the kit's step for the mode (3.16:1 on lab-day's --panel, 5.32:1 on lab-night's).
+   M7-4's palette rule holds with no relief entry: --c1 to --c8 reach 3:1 on --panel in both. */
+:root[data-theme="lab-night"] {
+  --ground: #0E1311;
+  --panel: #151C19;
+  --panel-2: #1C2420;
+  --sunk: #0A0E0D;
+  --line: #2C3833;
+  --line-soft: #212B27;
+  --ink: #E4EBE6;
+  --ink-dim: #A3B0A9;
+  --ink-faint: #7F8C86;
+  --accent: #6FD6A8;
+  --accent-soft: rgba(111,214,168,.09);
+  --accent-line: rgba(111,214,168,.34);
+  --why: #FAB219;
+  --trap: #F2665E;
+  --mech: #7FA6C9;
+  --cost: #6FD6A8;
+  --code-bg: #080B0A;
+  --code-line: #1C2420;
+  --sel: rgba(111,214,168,.12);
+  --mark: rgba(111,214,168,.28);
+  --on-fill: #0E1311;
+  --shadow: 0 1px 2px rgba(0,0,0,.28);
+  --pop-shadow: 0 10px 28px rgba(0,0,0,.5);
+  --c1: #5A86D8;
+  --c2: #C08026;
+  --c3: #1FA08A;
+  --c4: #D5675C;
+  --c5: #9580CC;
+  --c6: #7A9A44;
+  --c7: #CC7495;
+  --c8: #A88C2A;
+  --status-good: #0CA30C;
+  --status-warning: #FAB219;
+  --status-serious: #EC835A;
+  --status-critical: #F2665E;
+  --poche: #26302C;
+  --lamp: #FFD59A;
+  --screen: #8FE3FF;
+  --sky-top: #0A1220;
+  --sky-bottom: #13202B;
+  /* the scene's own (art brief of 2026-11-19, section 6.5) */
+  --site-ground: #121A17;
+  --site-edge: #0A0F0D;
+  --site-paving: #1E2824;
+  --tree: #2E5844;
+  --trunk: #3A2F27;
+  --glass: #A8DCE8;
+  --mullion: #3B4944;
+  --window: #13202B;
+  --wall: #7E918A;
+  --floor-0: #B9B2A4;
+  --floor-1: #D6C3A0;
+  --floor-2: #8A6B4E;
+  --floor-3: #8FA39D;
+  --floor-4: #BF9A78;
+  --floor-5: #9A968C;
+  --rug-0: #144433;
+  --rug-1: #214172;
+  --rug-2: #772820;
+  --rug-3: #154348;
+  --rug-4: #5F3C0E;
+  --rug-5: #46387E;
+  --lv-0: #2F6A55;
+  --lv-1: #3D5C84;
+  --lv-2: #7A3B33;
+  --lv-3: #2B6A6E;
+  --lv-4: #8E5B14;
+  --lv-5: #5A5170;
+  --lv-ink: #FFFFFF;
+  --figure: #D9E1E0;
+  --figure-dim: #858A84;
+  --eye: #18201D;
+  --prop: #E4DED0;
+  --hardhat: #F2B84B;
+  --paper: #F4EFE3;
+  --scene-night: 1;
+  color-scheme: dark;
+}
+:root[data-theme="lab-day"] {
+  --ground: #ECEFE9;
+  --panel: #F7F9F5;
+  --panel-2: #E3E8E1;
+  --sunk: #D9E0D8;
+  --line: #C3CCC3;
+  --line-soft: #D6DDD5;
+  --ink: #17201C;
+  --ink-dim: #4E5B55;
+  --ink-faint: #5C6962;
+  --accent: #0A6E52;
+  --accent-soft: rgba(10,110,82,.10);
+  --accent-line: rgba(10,110,82,.40);
+  --why: #8A5A00;
+  --trap: #B3302C;
+  --mech: #2F6597;
+  --cost: #0A6E52;
+  --code-bg: #FBFCFA;
+  --code-line: #E3E8E1;
+  --sel: rgba(10,110,82,.13);
+  --mark: rgba(10,110,82,.26);
+  --on-fill: #FFFFFF;
+  --shadow: 0 1px 2px rgba(23,32,28,.06);
+  --pop-shadow: 0 10px 28px rgba(23,32,28,.16);
+  --c1: #2B63A8;
+  --c2: #C07A12;
+  --c3: #008C7E;
+  --c4: #B8473C;
+  --c5: #7B5AA6;
+  --c6: #5F7F24;
+  --c7: #C4628A;
+  --c8: #A68A1E;
+  --status-good: #1D7A1D;
+  --status-warning: #8A5A00;
+  --status-serious: #B4532A;
+  --status-critical: #B3302C;
+  --poche: #C9D2C9;
+  --lamp: #FFE7C2;
+  --screen: #2E8FB0;
+  --sky-top: #DCE9EE;
+  --sky-bottom: #EEF3F1;
+  /* the scene's own (art brief of 2026-11-19, section 6.5) */
+  --site-ground: #E4E9E1;
+  --site-edge: #D3DBCF;
+  --site-paving: #EEF1EA;
+  --tree: #7FA676;
+  --trunk: #8C7A66;
+  --glass: #BFD9E2;
+  --mullion: #9AA79F;
+  --window: #CFE3EA;
+  --wall: #F1EDE4;
+  --floor-0: #D2C9B6;
+  --floor-1: #E0C79C;
+  --floor-2: #B8977A;
+  --floor-3: #B7C6C0;
+  --floor-4: #D5B48F;
+  --floor-5: #C4BFB3;
+  --rug-0: #A9CCBB;
+  --rug-1: #ADBFDD;
+  --rug-2: #DDAFA6;
+  --rug-3: #A5CDCB;
+  --rug-4: #E2C49C;
+  --rug-5: #C3BADD;
+  --lv-0: #2F6A55;
+  --lv-1: #3D5C84;
+  --lv-2: #7A3B33;
+  --lv-3: #2B6A6E;
+  --lv-4: #8E5B14;
+  --lv-5: #5A5170;
+  --lv-ink: #FFFFFF;
+  --figure: #F3EFE6;
+  --figure-dim: #CFC9BD;
+  --eye: #222A26;
+  --prop: #3B4540;
+  --hardhat: #E0A12E;
+  --paper: #FFFFFF;
+  --scene-night: 0;
+  color-scheme: light;
+}

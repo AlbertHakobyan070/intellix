@@ -1,0 +1,94 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "basis": {
+      "enum": [
+        "history",
+        "prior"
+      ],
+      "title": "Basis",
+      "type": "string"
+    },
+    "c": {
+      "exclusiveMinimum": 0,
+      "title": "C",
+      "type": "number"
+    },
+    "df": {
+      "exclusiveMinimum": 0,
+      "title": "Df",
+      "type": "number"
+    },
+    "family": {
+      "title": "Family",
+      "type": "string"
+    },
+    "key": {
+      "maxLength": 300,
+      "title": "Key",
+      "type": "string"
+    },
+    "llm_floor_s": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Llm Floor S"
+    },
+    "mu": {
+      "title": "Mu",
+      "type": "number"
+    },
+    "n": {
+      "minimum": 0,
+      "title": "N",
+      "type": "integer"
+    },
+    "p50_s": {
+      "minimum": 0,
+      "title": "P50 S",
+      "type": "number"
+    },
+    "p80_s": {
+      "minimum": 0,
+      "title": "P80 S",
+      "type": "number"
+    },
+    "prior_source": {
+      "enum": [
+        "cookbook",
+        "noetrix_stats",
+        "argus",
+        "default"
+      ],
+      "title": "Prior Source",
+      "type": "string"
+    },
+    "scale": {
+      "exclusiveMinimum": 0,
+      "title": "Scale",
+      "type": "number"
+    }
+  },
+  "required": [
+    "key",
+    "family",
+    "basis",
+    "n",
+    "mu",
+    "scale",
+    "df",
+    "c",
+    "p50_s",
+    "p80_s",
+    "prior_source"
+  ],
+  "title": "Prediction",
+  "type": "object"
+}

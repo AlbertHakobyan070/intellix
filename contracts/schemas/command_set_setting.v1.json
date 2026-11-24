@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "TgRef": {
+      "additionalProperties": false,
+      "properties": {
+        "chat_id": {
+          "title": "Chat Id",
+          "type": "integer"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id"
+      ],
+      "title": "TgRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "expect": {
+      "$ref": "#/$defs/Json"
+    },
+    "key": {
+      "title": "Key",
+      "type": "string"
+    },
+    "reply_to": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TgRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "value": {
+      "$ref": "#/$defs/Json"
+    }
+  },
+  "required": [
+    "key",
+    "value",
+    "expect"
+  ],
+  "title": "SetSetting",
+  "type": "object"
+}

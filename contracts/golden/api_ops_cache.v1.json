@@ -1,0 +1,8 @@
+{
+  "cache_read_tokens": 6000,
+  "cache_write_tokens": 1000,
+  "model": "claude-sonnet",
+  "prompt_tokens": 9000,
+  "provider": "anthropic",
+  "ratio": 0.67
+}

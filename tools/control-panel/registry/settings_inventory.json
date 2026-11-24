@@ -1,7 +1,7 @@
 {
  "version": 1,
  "generated": "2026-11-07",
- "note": "Read from the repo (src, migrations, compose.yaml, docs, ds_agents_engines.json). current_value is present only where the repo states it; value_source names where. Secrets are names only. A 'where_changed' of 'compose.yaml' is an addition to the lead's list for compose-defined values; list-valued settings may hold an object keyed by tier/name. Constants marked stageable have no settings key yet; 'applies_when' says what would make them real. Refreshed 2026-11-11: the sandbox area (M4a section 9 and M4b section 10), the drop-folder and T1 command entries, the commands' handler lines and the data-policy, storage and security entries that M4 changed. Settings of other areas are as of the first generation date.",
+ "note": "Read from the repo (src, migrations, compose.yaml, docs, ds_agents_engines.json). current_value is present only where the repo states it; value_source names where. Secrets are names only. A 'where_changed' of 'compose.yaml' is an addition to the lead's list for compose-defined values; list-valued settings may hold an object keyed by tier/name. Constants marked stageable have no settings key yet; 'applies_when' says what would make them real. Refreshed 2026-11-11: the sandbox area (M4a section 9 and M4b section 10), the drop-folder and T1 command entries, the commands' handler lines and the data-policy, storage and security entries that M4 changed. Settings of other areas are as of the first generation date. Refreshed 2026-11-17 (M4 deployed, L-113): the lines that still said the owner's stack ran the pre-M4 image.",
  "areas": [
   "data_policy",
   "gates",
@@ -350,7 +350,7 @@
    "description": "Largest result file sent as a document.",
    "type": "number",
    "current_value": 50,
-   "value_source": "docs/TRD.md Telegram gateway (design; no code yet)",
+   "value_source": "docs/TRD.md Telegram gateway (design; no code for this limit yet; M4 sends result files, counted by t1.result_documents_max)",
    "where_changed": "planned",
    "state": "planned",
    "milestone": "M4"
@@ -363,7 +363,7 @@
    "description": "Figures in one result media group.",
    "type": "number",
    "current_value": 10,
-   "value_source": "docs/TRD.md Telegram gateway (design; no code yet)",
+   "value_source": "docs/TRD.md Telegram gateway (design; no code for this limit yet; M4 sends result files, counted by t1.result_documents_max)",
    "where_changed": "planned",
    "state": "planned",
    "milestone": "M4"
@@ -476,7 +476,7 @@
    "where_changed": "planned",
    "state": "planned",
    "milestone": "M4",
-   "note": "T0 answers are already sent as a result card (intake.py); documents/figures are later."
+   "note": "T0 answers are sent as a result card (intake.py). Since M4 a T1 result sends its card and then its files as documents, figures as photos, at most t1.result_documents_max (M4b section 8); in the owner's bot since 2026-11-16 (L-113), live row B1 not run yet."
   },
   {
    "key": "telegram.problem_card",
@@ -843,7 +843,7 @@
    "area": "telegram",
    "group": "Mini App and extras",
    "label": "Command menu",
-   "description": "The command list the gateway registers with Telegram at start. /task and /inbox are in the code now; the owner's running bot shows them after the M4 deploy.",
+   "description": "The command list the gateway registers with Telegram at start. /task and /inbox are in the owner's live bot since the M4 deploy of 2026-11-16 (L-113).",
    "type": "list",
    "current_value": [
     "start",
@@ -886,7 +886,7 @@
    "area": "intake",
    "group": "Tier selection",
    "label": "Highest tier that runs",
-   "description": "Intake runs T0 and, since M4, T1 (it is on when the T1 support is wired in). The owner's live bot runs this only after the M4 deploy; T2 comes with M5.",
+   "description": "Intake runs T0 and, since M4, T1 (it is on when the T1 support is wired in). The owner's live bot runs T1 since the M4 deploy of 2026-11-16 (L-113); the owner's Telegram rows B1, B3, B4 and B10 are not run yet. T2 comes with M5.",
    "type": "select",
    "options": [
     "T0",
@@ -1020,7 +1020,7 @@
    "type": "map",
    "current_value": {
     "/ask": "T0",
-    "/task": "T1 (built in M4; live after the M4 deploy)",
+    "/task": "T1 (built in M4; in the live bot since 2026-11-16, L-113)",
     "/plan": "T2 (planned, M5)"
    },
    "value_source": "code src/ds_agents/gateway/handlers.py (ask, task); docs/contracts/M4b.md M4b-D16",
@@ -1841,7 +1841,7 @@
    "area": "data_policy",
    "group": "Enforcement",
    "label": "Egress filter on prompts",
-   "description": "Filter in front of data-derived prompt content. Built in M4-6 (committed). The owner's live stack runs the pre-M4 image, so data content stays withheld there until the M4 deploy.",
+   "description": "Filter in front of data-derived prompt content. Built in M4-6 and running on the owner's live stack since the M4 deploy of 2026-11-16 (L-113): data-derived content reaches prompts there, only as far as each project's data policy allows. Its live proof, row B6, is not run yet. The value shown is the placeholder a prompt carries when the filter is missing (WITHHELD in src/ds_agents/engine/runtime.py), not the live state.",
    "type": "text",
    "current_value": "[withheld: egress_filter_missing]",
    "value_source": "code src/ds_agents/policy/data_policy.py (M4-6); docs/contracts/M4a.md section 6",
@@ -3246,7 +3246,7 @@
    "area": "sandbox",
    "group": "sandboxd",
    "label": "sandboxd service",
-   "description": "Defined in compose.yaml: the only service with the Docker socket, on port 8791 of the internal network (no published port). Whether it runs on the owner's live stack depends on the M4 deploy; the Services screen shows the real state.",
+   "description": "Defined in compose.yaml: the only service with the Docker socket, on port 8791 of the internal network (no published port). It runs on the owner's live stack since the M4 deploy of 2026-11-16 (L-113); the Services screen shows the real state.",
    "type": "switch",
    "current_value": null,
    "value_source": "compose.yaml services.sandboxd (M4-12); docs/contracts/M4a.md section 9",
@@ -3812,6 +3812,7 @@
     "ask_owner": "L0",
     "knowledge.ask": "L0",
     "evidence.lookup": "L0",
+    "prereg.deviate": "L0",
     "sandbox.exec": "L1",
     "sandbox.exec.*": "L1",
     "artifact.write": "L1",
@@ -3866,10 +3867,10 @@
    "description": "Tools the intake agent may use (patterns).",
    "type": "list",
    "current_value": [
+    "ask_owner",
     "catalog.search",
     "memory.search",
-    "noetrix.search",
-    "ask_owner"
+    "noetrix.search"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3885,11 +3886,10 @@
    "description": "Tools the planner agent may use (patterns).",
    "type": "list",
    "current_value": [
+    "ask_owner",
     "catalog.search",
     "memory.search",
-    "noetrix.search",
-    "ask_owner",
-    "method.choose"
+    "noetrix.search"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3905,12 +3905,14 @@
    "description": "Tools the researcher agent may use (patterns).",
    "type": "list",
    "current_value": [
-    "noetrix.*",
-    "web.search",
-    "web.fetch",
     "argus.research",
+    "ask_owner",
     "evidence.write",
-    "ask_owner"
+    "noetrix.chunk",
+    "noetrix.evidence_pack",
+    "noetrix.search",
+    "web.fetch",
+    "web.search"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3926,18 +3928,21 @@
    "description": "Tools the data_engineer agent may use (patterns).",
    "type": "list",
    "current_value": [
-    "sandbox.exec",
-    "sandbox.exec.*",
-    "artifact.*",
-    "lake.write_table",
-    "data.fetch_url",
+    "artifact.delete",
+    "artifact.read",
+    "artifact.write",
+    "ask_owner",
     "data.api_pull",
+    "data.fetch_url",
+    "data.sql_ddl_drop",
     "data.sql_read",
     "data.sql_write",
-    "image.build",
     "git.push",
+    "image.build",
     "knowledge.ask",
-    "ask_owner"
+    "lake.drop",
+    "lake.write_table",
+    "sandbox.exec"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3953,14 +3958,14 @@
    "description": "Tools the analyst agent may use (patterns).",
    "type": "list",
    "current_value": [
-    "sandbox.exec",
-    "sandbox.exec.*",
-    "artifact.*",
+    "artifact.read",
+    "artifact.write",
+    "ask_owner",
+    "knowledge.ask",
     "lake.write_table",
     "math.verify",
-    "method.choose",
-    "knowledge.ask",
-    "ask_owner"
+    "prereg.deviate",
+    "sandbox.exec"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3978,8 +3983,7 @@
    "current_value": [
     "artifact.read",
     "evidence.lookup",
-    "report.render",
-    "sandbox.exec.py"
+    "report.render"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -3996,10 +4000,9 @@
    "type": "list",
    "current_value": [
     "artifact.read",
-    "evidence.lookup",
     "checks.run",
-    "math.verify",
-    "sandbox.exec.ro"
+    "evidence.lookup",
+    "math.verify"
    ],
    "value_source": "code src/ds_agents/plan/policy.v1.json",
    "where_changed": "code",
@@ -4890,18 +4893,18 @@
   },
   {
    "command": "/task",
-   "description": "Run a quick data task (T1) on a request, with its result files. Built in M4; works in the live bot after the M4 deploy.",
+   "description": "Run a quick data task (T1) on a request, with its result files. Built in M4; in the live bot since the M4 deploy of 2026-11-16 (L-113); the owner's Telegram rows B1, B3, B4 and B10 are not run yet.",
    "handler": "src/ds_agents/gateway/handlers.py:251 (_forced, tier T1)",
    "tier": "T1 (forced)",
-   "state": "planned",
+   "state": "live",
    "milestone": "M4"
   },
   {
    "command": "/inbox",
-   "description": "List the files dropped into workspace\\inbox\\drop; '/inbox use <ref> <request>' starts a run on one. Built in M4; works in the live bot after the M4 deploy.",
+   "description": "List the files dropped into workspace\\inbox\\drop; '/inbox use <ref> <request>' starts a run on one. Built in M4; in the live bot since the M4 deploy of 2026-11-16 (L-113); the owner's Telegram rows B1, B3, B4 and B10 are not run yet.",
    "handler": "src/ds_agents/gateway/handlers.py:255",
    "tier": "none",
-   "state": "planned",
+   "state": "live",
    "milestone": "M4"
   },
   {
@@ -5317,5 +5320,5 @@
    "note": "compose.yaml egress; M4a section 9"
   }
  ],
- "refreshed": "2026-11-11"
+ "refreshed": "2026-11-17"
 }

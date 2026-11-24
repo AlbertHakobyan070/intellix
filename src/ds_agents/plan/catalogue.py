@@ -8,17 +8,22 @@ Contract:
 - It never raises for a bad item and it is never silently partial. A cookbook with issues is left out and its issues are kept.
   A pack with any issue is left out whole, with its tables, checks, rubrics and schema ids, and its issues are kept. L013 (two
   pack directories, loaded or not, with a table of one basename) and L014 (one check id defined in two loaded packs) put both
-  packs out. `Catalogue.issues` holds everything that did not load, sorted.
+  packs out; L014 also puts out a loaded pack that defines a platform check id (`checks.models.PLATFORM_CHECK_IDS`, M5a 6.4).
+  `Catalogue.issues` holds everything that did not load, sorted.
+- `checks` holds the kept packs' checks and, in every catalogue, each platform check as `CheckInfo(pack="platform")` with its
+  defaults from `checks.models.PLATFORM_CHECK_DEFAULTS` (M5a 6.4; Revision 16, M5-2 ruling 5).
 - `schema_ids` are the SCHEMA_ID stems of `contracts/*.json` and `contracts/schemas/*.json`, plus the kept packs' schema ids.
 - A cookbook is not checked against the packs here: its `skills`, tables, rubrics and contracts are the compiler's to resolve.
 
-Reads the content tree; no other I/O."""
+Reads the content tree; no other I/O. Imports no `engine` module (`engine/runtime.py` imports this one)."""
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from ds_agents.checks.models import PLATFORM_CHECK_DEFAULTS, PLATFORM_CHECK_IDS
 
 from .content import ContentError, ContentIssue, new_issue
 from .cookbooks import LoadedCookbook, load_cookbook
@@ -28,13 +33,17 @@ from .tables import DecisionTable
 
 __all__ = ["Catalogue", "load_catalogue"]
 
+_PLATFORM_CHECKS = {check_id: CheckInfo(id=check_id, pack="platform", on_fail_default=PLATFORM_CHECK_DEFAULTS[check_id][0],
+                                        blocking_default=PLATFORM_CHECK_DEFAULTS[check_id][1])
+                    for check_id in sorted(PLATFORM_CHECK_IDS)}
+
 
 @dataclass(frozen=True)
 class Catalogue:
     cookbooks: Mapping[str, LoadedCookbook]      # by id; only files that loaded without issues
     packs: Mapping[str, LoadedPack]              # by pack id
     tables: Mapping[str, DecisionTable]          # by key
-    checks: Mapping[str, CheckInfo]              # by check id, over every loaded pack
+    checks: Mapping[str, CheckInfo]              # by check id, over every kept pack, then the platform checks
     schema_ids: frozenset[str]                   # SCHEMA_ID stems of contracts/*.json, contracts/schemas/*.json; every pack's
     issues: tuple[ContentIssue, ...]             # everything that did not load, sorted
 
@@ -97,6 +106,10 @@ def load_catalogue(root: Path) -> Catalogue:
             message = f"check {check_id} is also defined in pack {_also(packs, pack)}"
             issues.append(new_issue("L014", f"skills/{pack}/checks/checks.yaml", message))
             out.add(pack)
+        for pack in packs if check_id in PLATFORM_CHECK_IDS else ():
+            message = f"check {check_id} is a platform check (M5a 6.4); a pack cannot define it"
+            issues.append(new_issue("L014", f"skills/{pack}/checks/checks.yaml", message))
+            out.add(pack)
 
     kept: dict[str, LoadedPack] = {}
     tables: dict[str, DecisionTable] = {}
@@ -113,6 +126,6 @@ def load_catalogue(root: Path) -> Catalogue:
     schema_ids = from_contracts | {schema for pack in kept.values() for schema in pack.schema_ids}
     return Catalogue(
         cookbooks=cookbooks, packs=kept, tables=tables,
-        checks={check.id: check for pack in kept.values() for check in pack.checks},
+        checks={check.id: check for pack in kept.values() for check in pack.checks} | _PLATFORM_CHECKS,
         schema_ids=frozenset(schema_ids), issues=ContentError(issues).issues if issues else (),
     )

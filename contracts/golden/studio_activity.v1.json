@@ -1,0 +1,18 @@
+{
+  "attempt": 2,
+  "desk": "analyst.stats",
+  "eta_p50_s": 120.0,
+  "eta_p80_s": 300.0,
+  "gate_id": null,
+  "model": "claude-sonnet",
+  "note": "fitting the model",
+  "reason": null,
+  "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "run_tag": "A",
+  "since": "2026-11-18T09:00:00Z",
+  "state": "working",
+  "step_id": "analyst.test",
+  "targets": [],
+  "title": "Welch's t-test",
+  "tool": "sandbox.exec.python"
+}

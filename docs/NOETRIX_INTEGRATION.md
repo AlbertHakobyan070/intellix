@@ -1,6 +1,7 @@
 # Noetrix link — the owner's knowledge spine
 
-> Noetrix (`AlbertHakobyan070/Advanced-Obsidian-RAG`, v0.32.0) answers from the owner's own DS
+> Noetrix (`AlbertHakobyan070/Advanced-Obsidian-RAG`; this page was checked against 0.33.0, and
+> `GET /health` reports the running version) answers from the owner's own DS
 > vault: course books, lecture notes and slides, homework/exam/quiz material, notebooks and code,
 > later transcribed lecture audio. DS Agents treats it as the **authority on how the owner
 > learned a method** and as the first route for method, concept and "my own code" questions.
@@ -31,6 +32,24 @@
 | `POST /compare` | tuning and evaluation only | never on a run's hot path |
 | `noetrix_ingest` (console `:8052`) | "save this report to my vault" | an **L3** action behind a gate |
 
+Noetrix 0.33 adds three optional request fields; the client passes them through as knobs:
+`profile` (`fast` | `balanced` | `strict`: how much work a call spends; an explicit field beats
+the profile, which beats the preset, and `GET /schema` lists the live profiles), `rerank_pool`
+(how many fused candidates reach the reranker; `0` = all) and, on `/query`, `audit_mode`
+(`off` | `deterministic` | `gated` | `full`). `/query` returns the audit as `audit` (`flagged`,
+`reasons`, per-citation coverage; null when no audit ran), and the `noetrix` provider keeps it in
+the call record's `extra`: a filter, never proof. `fast` together with `/evidence_pack`'s
+`min_score` is a 400, because `min_score` needs a scoring reranker.
+
+Which profile each use should get (proposed for M6-3; until then no call names one):
+
+| DS use | Profile |
+|---|---|
+| intake and planner discovery (scope, "which file covers X") | `fast`: no reranker, no LLM call |
+| researcher grounding, `/evidence_pack` | none: the defaults |
+| the `noetrix` provider's owner-facing `/query` | `balanced`: free deterministic citation checks |
+| an answer quoted in a deliverable | `strict`, only once the audit rule in §6 is decided |
+
 ## 3. How a knowledge step queries the vault
 
 1. **Preset by question shape** (Noetrix's own table, not by department): `concept` for definitions,
@@ -39,7 +58,8 @@
    `synthesis` (or `/evidence_pack`) for cross-course questions. **No preset turns HyDE on.**
 2. **Climb the ladder once** (`NoetrixClient.ladder_search`): as asked → scope words prepended
    (course / domain / library names fire the scope router) with wider pools (`dense_top_k`,
-   `sparse_top_k` = 40) → `parent_context`. Then stop.
+   `sparse_top_k` = 40) and `rerank_pool: 0` (0.33 caps the reranker's input, and the widened
+   tail is what the cap cuts first) → `parent_context`. Then stop.
 3. **Judge coverage by reading the returned text** for the entities the question names. Scores are
    reranker units (values like 6.2 and 3.8 occur), so no fixed threshold across presets means
    anything; `min_score` is used only on `/evidence_pack` and only with a calibrated value.
@@ -62,9 +82,17 @@ Every quote is re-read through `GET /chunks/{id}` before it appears in a report.
 ## 5. Concurrency, caching, failure
 
 - **Semaphore 4** per orchestrator (Noetrix is one warm process with a single-writer ChromaDB).
-- **Per-run cache** keyed by `(q, preset, knobs)`; the corpus does not change mid-run.
+- **Per-run cache** keyed by `(q, preset, knobs)`, the profile among the knobs (it changes the
+  result); the corpus does not change mid-run.
 - **Circuit breaker**: 3 consecutive connection failures → open 60 s → half-open `/health` probe.
-- **Timeouts**: `/search` 60 s, `/query` 180 s (CPU generation can be slow).
+- **Timeouts** (M6-3's wrapper): `/search` 60 s, `/query` 180 s (CPU generation can be slow). Today
+  grounding and the `noetrix` provider take the provider's `timeout_s`. A grounding call that times
+  out is not retried (it records `unavailable`, or raises when `required`); a provider `/query` that
+  times out is retried up to the provider's `timeout_retry_max` (the default is 1; checked
+  2026-11-16). A `/query` with a `gated` or `full` audit (or profile `strict`) needs up to about three
+  times Noetrix's `generation.audit.timeout_s` more (Noetrix's client retries each audit attempt), so
+  raise its timeout before using one: a retried `/query` sends the question and its sources out again
+  while Noetrix still runs the first (B-86).
 - **Down** → grounding fails soft (`status: unavailable` on the call record); required
   grounding raises; knowledge steps degrade to the next route with a banner.
 
@@ -75,6 +103,17 @@ Every quote is re-read through `GET /chunks/{id}` before it appears in a report.
   shared Docker network) to `security.allowed_hosts`.
 - Sandboxes have **no route** to Noetrix (internal network); agent-written code never holds the
   token, so the management API stays out of reach.
+- **What `/query` sends out.** `/query` sends the question and every retrieved source to Noetrix's
+  generator; `gated`, `full` and profile `strict` send the answer and all its sources there a second
+  time. The `noetrix` provider is `locality: cloud`, so `local_only` refuses it and its grounding. It
+  does not carry its generator's `trains_on_prompts`, so `redacted`, and a project's L-50 `strict`
+  setting, let it through even when that generator trains on prompts, against L-50 (B-85; no shipped
+  role binds the provider today). DS Agents names no `gated`, `full` or profile `strict` until the
+  owner rules on the audit rule (proposed: under `redacted` or the project's `strict`, never call
+  `/query` while Noetrix's generator is a provider DS Agents marks `trains_on_prompts`, and otherwise
+  use at most `deterministic`). A call that names neither `audit_mode` nor a profile that sets one gets
+  Noetrix's `generation.audit_mode`, whose null keeps the legacy `verify_citations` meaning (`true`
+  runs `full`), so check that setting before relying on the default.
 
 ## 7. Scale-out path (Noetrix on Kubernetes, VPS or AWS)
 

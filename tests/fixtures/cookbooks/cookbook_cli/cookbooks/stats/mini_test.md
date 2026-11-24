@@ -62,7 +62,7 @@ steps:
     outputs:
       - {name: result, kind: result.json, schema: mini_result.v1}
       - {name: report, kind: report.md}
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     acceptance:
       - {check: cli.plain, args: {choice: $steps.select.method}, on_fail: retry}
     budget: {usd: 0.20, tokens: 60000, wall_s: 60, tool_calls: 10, sandbox_cpu_s: 300}

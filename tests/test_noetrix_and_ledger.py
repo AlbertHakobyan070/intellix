@@ -3,6 +3,8 @@ import json
 import httpx
 import pytest
 
+from ds_agents import llm
+from ds_agents.engines import registry
 from ds_agents.engines.drivers.base import DriverError
 from ds_agents.engines.drivers.noetrix import NoetrixDriver
 from ds_agents.engines.grounding import GroundingUnavailable, ground
@@ -71,6 +73,9 @@ def test_ladder_search_climbs_until_evidence_is_strong_enough():
     assert res.rung == 2 and len(bodies) == 3
     assert bodies[1]["q"].startswith("Applied Statistics") and bodies[1]["dense_top_k"] == 40
     assert bodies[2]["parent_context"] is True
+    # Noetrix 0.33 caps how many fused candidates reach the reranker, and the widened tail is what the cap cuts first:
+    # the widened rungs lift the cap, and rung 0 leaves the server's setting alone.
+    assert "rerank_pool" not in bodies[0] and bodies[1]["rerank_pool"] == 0 and bodies[2]["rerank_pool"] == 0
 
 
 def test_grounding_inserts_evidence_after_the_stable_system_prompt():
@@ -125,10 +130,49 @@ def test_noetrix_driver_maps_query_answers_and_errors():
                     "preset": "concept"}
     assert resp.text.startswith("The CLT") and resp.served_model == "gpt-oss-120b"
     assert resp.usage["prompt_tokens"] == 900 and resp.extra["sources"][0]["id"] == "c1"
+    assert resp.extra["audit"] is None                                   # no audit ran; the facade drops None values
+    flagged = NoetrixDriver(transport=transport(lambda r: httpx.Response(200, json={**answer, "audit": {"flagged": True}})))
+    assert flagged.complete(eng, NX, [{"role": "user", "content": "CLT?"}], temperature=None, max_tokens=None,
+                            json_mode=False).extra["audit"] == {"flagged": True}
     drv_err = NoetrixDriver(transport=transport(lambda r: httpx.Response(200, json={**answer, "confidence": "ERROR"})))
     with pytest.raises(DriverError):
         drv_err.complete(EngineSpec(provider="nx", model="default"), NX, [{"role": "user", "content": "q"}],
                          temperature=None, max_tokens=None, json_mode=False)
+
+
+async def test_the_audit_reaches_the_call_record_and_a_null_audit_is_dropped(tmp_path, monkeypatch):
+    e = {"provider": "p1", "model": "m1"}
+    cfg = {"version": 1, "active_profile": "t",
+           "providers": {"p1": {"name": "p1", "base_url": "http://p1.invalid/v1", "models_endpoint": False,
+                                "known_models": ["m1"]},
+                         "nx": {"name": "nx", "kind": "noetrix", "base_url": "http://noetrix.invalid",
+                                "models_endpoint": False, "known_models": ["default"]}},
+           "profiles": {"t": {"name": "t", "tiers": {k: e for k in ("cheap", "strong", "frontier", "judge")},
+                              "roles": {"chat.answer": {"primary": {"provider": "nx", "model": "default"}}}}}}
+    path = tmp_path / "engines.json"
+    path.write_text(json.dumps(cfg), encoding="utf-8")
+    snap = await registry.resolve_snapshot(registry.load_config_sync([path, tmp_path / "missing.json"]), "t")
+    answer = {"answer": "a [1]", "confidence": "HIGH", "citations": [{"n": 1}], "sources": [src(1)], "retrieval": {},
+              "generation": {}}
+    for audit in ({"flagged": True}, None):
+        monkeypatch.setitem(llm._DRIVERS, "noetrix", NoetrixDriver(transport=transport(
+            lambda r, a=audit: httpx.Response(200, json={**answer, "audit": a}))))
+        rec = llm.complete("chat.answer", [{"role": "user", "content": "CLT?"}], engines=snap,
+                           data_policy="cloud_ok").record
+        assert rec.extra.get("audit") == audit and ("audit" in rec.extra) is (audit is not None)
+        assert rec.extra["confidence"] == "HIGH"
+
+
+def test_query_keeps_the_033_citation_audit_and_reads_null_as_none():
+    base = {"answer": "a [1]", "confidence": "HIGH", "citations": [{"n": 1}], "sources": [src(1)], "retrieval": {},
+            "generation": {}}
+    audit = {"escalated": False, "overall": None, "flagged": True, "reasons": ["low_coverage"]}
+
+    def client(payload):
+        return NoetrixClient("http://noetrix.invalid", transport=transport(lambda r: httpx.Response(200, json=payload)))
+    assert client({**base, "audit": audit}).query("q").audit == audit
+    assert client({**base, "audit": None}).query("q").audit is None      # no audit ran: JSON null
+    assert client(base).query("q").audit is None                         # a server before 0.33 sends no audit
 
 
 def test_ledger_caps_counts_usd_and_round_trips():

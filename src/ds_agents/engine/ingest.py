@@ -14,6 +14,10 @@ Contract:
 - A caption makes the run exactly as ``start_run`` does, with ``RunRequest.files`` holding the one ``RunFile``; no caption (a
   telegram ingest only) saves the file and tells the owner. The result's ``message`` is the owner's notice: the pump sends it.
 - No file content reaches a log, a message or an event: only name, size and a sha256 prefix.
+- ``upload`` (docs/contracts/M7.md section 7.2; M7-6) is a drop file without the size and mtime check (the api wrote it
+  once and never touches it after the rename), under ``Ingest.project_id``, never ``projects.default``. With a caption it
+  creates the run in that project; without one it saves the file, and its message names the file only: no hash, no
+  prefix of one and no identity (``GET /api/commands/{id}`` returns it; C6-1).
 """
 from __future__ import annotations
 
@@ -97,19 +101,23 @@ async def handle_ingest(ctx: PumpContext, conn: AsyncConnection, row: CommandRow
         return _refuse("not_found", f"{cmd.file_name} is not in the inbox any more; send it again.")
     if sha256 != cmd.sha256 or size != cmd.size_bytes:
         return _refuse("invalid_payload", f"{cmd.file_name} does not match what was sent; send it again.")
+    if cmd.source == "upload" and not cmd.caption.strip():      # M7 section 7.2: the name only, never a hash (C6-1)
+        return Applied(CommandResult(ok=True, code="applied", message=cut_chars(
+            f"Saved {cmd.file_name}. To use it, attach it to a new run in the console.", 500)))
     if not cmd.caption.strip():
         return Applied(CommandResult(
             ok=True, code="applied", message=cut_chars(
                 f"Saved {cmd.file_name} ({sha256[:12]}). To use it, send it again with a caption saying what to do.", 500)))
-    project_id = await _default_project(conn)
+    project_id = cmd.project_id if cmd.source == "upload" else await _default_project(conn)   # M7 section 7.2
     request = RunRequest(
         text=cmd.caption, files=(RunFile(ref=f"art://{project_id}/sha256/{sha256}", file_name=cmd.file_name,
                                          media_type=cmd.media_type, size_bytes=cmd.size_bytes),),
-        reply_to=cmd.reply_to, actor=row.actor, command_id=row.id)
+        tier_forced=cmd.tier, reply_to=cmd.reply_to, actor=row.actor, command_id=row.id)     # M5b §5: a "/plan " caption
     try:
         run, inserted = await lifecycle.create_run(
             conn, run_id=run_id_for_command(row.id, row.created_ms), project_id=project_id, request=request,
-            origin=origin_of(row.actor), engines_profile=ctx.engines_profile(), title=title_of(cmd.caption), tier="T0")
+            origin=origin_of(row.actor), engines_profile=ctx.engines_profile(), title=title_of(cmd.caption),
+            tier=cmd.tier or "T0")
     except lifecycle.UnknownProject as exc:
         return _refuse("not_found", f'No project "{exc.project_id}".')
     message = f"Created {short_ref(run.id)}." if inserted else f"{short_ref(run.id)} was already created."

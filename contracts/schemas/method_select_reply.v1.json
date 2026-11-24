@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "option": {
+      "title": "Option",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 300,
+      "title": "Rationale",
+      "type": "string"
+    }
+  },
+  "required": [
+    "option",
+    "rationale"
+  ],
+  "title": "MethodSelectReply",
+  "type": "object"
+}

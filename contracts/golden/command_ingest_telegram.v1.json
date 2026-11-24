@@ -4,6 +4,7 @@
   "file_name": "data.csv",
   "inbox_path": "2026-11-04/12_data.csv",
   "media_type": "text/csv",
+  "project_id": null,
   "reply_to": {
     "chat_id": 5,
     "message_id": 12

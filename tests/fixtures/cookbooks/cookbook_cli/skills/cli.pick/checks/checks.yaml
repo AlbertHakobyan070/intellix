@@ -1,3 +1,4 @@
 # Check registry of the cookbook-test fixture.
 cli.plain:
   entry: cli:plain
+  citation: "test fixture (M5a 6.2)"

@@ -1,0 +1,12 @@
+{
+  "area": "stats",
+  "body_html": "<h2>When to use</h2>",
+  "recipe": {
+    "fit": [
+      "two groups",
+      "unequal variance"
+    ],
+    "id": "welch_t",
+    "title": "Welch's t-test"
+  }
+}

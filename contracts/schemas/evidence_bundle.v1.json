@@ -1,0 +1,548 @@
+{
+  "$defs": {
+    "Conflict": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "resolution": {
+          "default": "",
+          "title": "Resolution",
+          "type": "string"
+        },
+        "rule": {
+          "enum": [
+            "data",
+            "time_sensitive",
+            "notation",
+            "method"
+          ],
+          "title": "Rule",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "resolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "winner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Winner"
+        }
+      },
+      "required": [
+        "id",
+        "items",
+        "rule",
+        "status"
+      ],
+      "title": "Conflict",
+      "type": "object"
+    },
+    "Credibility": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "minimum": 0,
+          "title": "Base",
+          "type": "number"
+        },
+        "cap": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cap"
+        },
+        "corroboration": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Corroboration",
+          "type": "number"
+        },
+        "freshness": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Freshness",
+          "type": "number"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "verdict": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Verdict",
+          "type": "number"
+        }
+      },
+      "required": [
+        "base",
+        "score"
+      ],
+      "title": "Credibility",
+      "type": "object"
+    },
+    "EvidenceItem": {
+      "additionalProperties": false,
+      "properties": {
+        "authority": {
+          "anyOf": [
+            {
+              "enum": [
+                "owner",
+                "official",
+                "book_paper",
+                "blog",
+                "forum"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Authority"
+        },
+        "content_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Content Sha256",
+          "type": "string"
+        },
+        "credibility": {
+          "$ref": "#/$defs/Credibility"
+        },
+        "flags": {
+          "default": [],
+          "items": {
+            "enum": [
+              "unjudged",
+              "stale",
+              "undated",
+              "conflict"
+            ],
+            "type": "string"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^(nx|ar|wb|af|cp|ow|mk)[0-9]{3}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "locator": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "title": "Locator",
+          "type": "object"
+        },
+        "provenance": {
+          "enum": [
+            "authored",
+            "source",
+            "web",
+            "computed",
+            "owner",
+            "model"
+          ],
+          "title": "Provenance",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 1200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quote"
+        },
+        "quote_verified": {
+          "title": "Quote Verified",
+          "type": "boolean"
+        },
+        "retrieved_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retrieved At"
+        },
+        "source_kind": {
+          "enum": [
+            "noetrix_chunk",
+            "argus_finding",
+            "web_page",
+            "artifact",
+            "computation",
+            "owner",
+            "model"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source_kind",
+        "locator",
+        "provenance",
+        "quote",
+        "quote_verified",
+        "credibility",
+        "retrieved_at",
+        "content_sha256"
+      ],
+      "title": "EvidenceItem",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "RouteDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_index": {
+          "minimum": 0,
+          "title": "Attempt Index",
+          "type": "integer"
+        },
+        "classified_by": {
+          "enum": [
+            "data_guard",
+            "declared",
+            "knowledge.route",
+            "rules_routing"
+          ],
+          "title": "Classified By",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "empirical",
+            "method",
+            "procedure",
+            "definition",
+            "current_fact",
+            "literature",
+            "owner_context",
+            "derivation",
+            "tooling"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 200,
+          "title": "Reason",
+          "type": "string"
+        },
+        "route": {
+          "enum": [
+            "compute",
+            "noetrix",
+            "light_web",
+            "argus",
+            "ask_owner",
+            "memory",
+            "model"
+          ],
+          "title": "Route",
+          "type": "string"
+        },
+        "sub_question": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Sub Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sub_question",
+        "kind",
+        "route",
+        "reason",
+        "classified_by",
+        "attempt_index"
+      ],
+      "title": "RouteDecision",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "confidence": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "Confidence",
+      "type": "string"
+    },
+    "conflicts": {
+      "items": {
+        "$ref": "#/$defs/Conflict"
+      },
+      "title": "Conflicts",
+      "type": "array"
+    },
+    "cost": {
+      "additionalProperties": {
+        "minimum": 0,
+        "type": "number"
+      },
+      "title": "Cost",
+      "type": "object"
+    },
+    "coverage": {
+      "enum": [
+        "covered",
+        "partial",
+        "gap"
+      ],
+      "title": "Coverage",
+      "type": "string"
+    },
+    "dropped_generated": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Dropped Generated",
+      "type": "integer"
+    },
+    "id": {
+      "pattern": "^eb_[0-9a-f]{26}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/EvidenceItem"
+      },
+      "maxItems": 20,
+      "title": "Items",
+      "type": "array"
+    },
+    "kind": {
+      "enum": [
+        "empirical",
+        "method",
+        "procedure",
+        "definition",
+        "current_fact",
+        "literature",
+        "owner_context",
+        "derivation",
+        "tooling"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "route": {
+      "enum": [
+        "compute",
+        "noetrix",
+        "light_web",
+        "argus",
+        "ask_owner",
+        "memory",
+        "model"
+      ],
+      "title": "Route",
+      "type": "string"
+    },
+    "route_reason": {
+      "maxLength": 200,
+      "title": "Route Reason",
+      "type": "string"
+    },
+    "routes_tried": {
+      "items": {
+        "$ref": "#/$defs/RouteDecision"
+      },
+      "minItems": 1,
+      "title": "Routes Tried",
+      "type": "array"
+    },
+    "run_id": {
+      "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "step_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+      "title": "Step Id",
+      "type": "string"
+    },
+    "sub_question": {
+      "maxLength": 400,
+      "title": "Sub Question",
+      "type": "string"
+    },
+    "vault": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Vault"
+    },
+    "warnings": {
+      "items": {
+        "enum": [
+          "rules_routing",
+          "coverage_unjudged",
+          "conflicts_unjudged",
+          "needs_compute",
+          "route_needs_step:light_web",
+          "route_needs_step:argus",
+          "route_needs_step:ask_owner",
+          "route_needs_step:model",
+          "not_in_vault",
+          "model_knowledge",
+          "noetrix_unavailable",
+          "noetrix_loading",
+          "noetrix_timeout",
+          "noetrix_host_refused",
+          "noetrix_refused_policy",
+          "noetrix_pre_033",
+          "quote_unverified",
+          "web_source_skipped",
+          "web_parse_limit",
+          "url_not_from_results",
+          "source_url_refused",
+          "items_truncated",
+          "web_refused_policy",
+          "argus_refused_policy",
+          "query_blocked",
+          "argus_off",
+          "argus_down",
+          "argus_busy_timeout",
+          "argus_quota",
+          "argus_failed",
+          "argus_degraded",
+          "argus_unjudged",
+          "argus_relay_mode",
+          "owner_defaulted",
+          "memory_structured_only"
+        ],
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "run_id",
+    "step_id",
+    "sub_question",
+    "kind",
+    "route",
+    "route_reason",
+    "routes_tried",
+    "coverage",
+    "confidence",
+    "items",
+    "conflicts",
+    "warnings",
+    "cost"
+  ],
+  "title": "EvidenceBundle",
+  "type": "object"
+}

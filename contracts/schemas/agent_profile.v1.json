@@ -1,0 +1,58 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "enum": [
+        "intake",
+        "planner",
+        "researcher",
+        "data_engineer",
+        "analyst",
+        "reporter",
+        "critic"
+      ],
+      "title": "Agent",
+      "type": "string"
+    },
+    "charter": {
+      "pattern": "^[a-z_]+\\.md$",
+      "title": "Charter",
+      "type": "string"
+    },
+    "desks": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "title": "Desks",
+      "type": "array"
+    },
+    "l4": {
+      "default": false,
+      "title": "L4",
+      "type": "boolean"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "tools": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
+        "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+    }
+  },
+  "required": [
+    "agent",
+    "tools",
+    "charter"
+  ],
+  "title": "AgentProfile",
+  "type": "object"
+}

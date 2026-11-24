@@ -1,6 +1,7 @@
 """Tests of the decision tables (docs/contracts/M3a.md section 2.7, M3-1): layout and cell errors with CSV file lines, the cell
 grammar, evaluation, the goldens, the cross-check against the reference evaluator skills/_shared/decision_table.py on every row of
-every shipped table, and contracts/golden/tables.v1.json.
+every shipped table, and contracts/golden/tables.v1.json. M5-3 adds docs/contracts/M5a.md 9.1 with Revision 16's rulings 4 and
+18: `resolved`, `next_alternative` and the goldens' `expect.default_option`.
 
 Every test is hermetic. Files are written as bytes, never with write_text: on Windows write_text turns LF into CRLF."""
 
@@ -20,13 +21,16 @@ import pytest
 from pydantic import ValidationError
 
 from ds_agents.plan.content import ContentError, normalise_text
+from ds_agents.plan.ir import MethodChoice
 from ds_agents.plan.tables import (
     DecisionTable,
     TableError,
     evaluate_table,
     load_table,
+    next_alternative,
     parse_cell,
     parse_table,
+    resolved,
     run_goldens,
 )
 
@@ -903,3 +907,125 @@ def test_every_invalid_golden_table_gives_its_issues(tmp_path):
             assert any(
                 i.code == want["code"] and i.line == want["line"] and want["contains"] in i.message for i in error.value.issues
             )
+
+
+# --- M5a 9.1 (M5-3): resolved, next_alternative, expect.default_option (Revision 16 rulings 4 and 18) ---------------------------
+
+SELECTOR = "skills/stats.test_selection/tables/test_selector.csv"
+DB = "skills/db.selection/tables/db_selection.csv"
+GATE = "gate_" + "0123456789ABCDEFGHJKMNPQRS"
+FORMS = {"llm": "llm:method.select@" + "0a" * 32, "owner": f"owner:{GATE}", "timeout_default": f"timeout_default:{GATE}"}
+
+
+def arms(kind: str, groups: int, paired: bool, **profile: object) -> dict:
+    """test_selector's inputs for an outcome of `kind` in `groups` arms."""
+    return {"profile": {"outcome": {"type": kind}, **profile}, "design": {"groups": groups, "paired": paired}}
+
+
+def choice_of(rel: str, inputs: dict, rule_id: str) -> MethodChoice:
+    """The record a run gets from shipped table `rel` for `inputs`, checked to come from row `rule_id`."""
+    table = shipped(rel)
+    record = evaluate_table(table, inputs)
+    assert record["rule_id"] == rule_id
+    return MethodChoice(**record, choice_id=f"demo.select:{table.key}", inputs=inputs, decided_by="table")
+
+
+def test_resolved_sets_the_one_selected_key_valued_tie_and_keeps_every_other_field():
+    for rel, key, option in ((SELECTOR, "test", "mann_whitney_u"), (DB, "engine", "duckdb")):
+        tie = choice_of(rel, {}, "default")
+        assert [k for k, v in tie.selected.items() if v == "tie"] == [key]
+        for decided_by, rationale in FORMS.items():
+            out = resolved(tie, chosen=option, decided_by=decided_by, rationale=rationale)
+            assert out.selected == {**tie.selected, key: option}
+            assert (out.chosen, out.decided_by, out.rule_or_rationale) == (option, decided_by, rationale)
+            moved = {"selected", "chosen", "decided_by", "rule_or_rationale"}
+            assert out.model_dump(exclude=moved) == tie.model_dump(exclude=moved)
+
+
+@pytest.mark.parametrize("decided_by", sorted(FORMS))
+@pytest.mark.parametrize("rationale", ["x", "because n is small", "owner:123456789", "llm:method.select@" + "0A" * 32,
+                                       *FORMS.values()])
+def test_resolved_refuses_a_rationale_outside_the_form_of_its_decided_by(decided_by, rationale):
+    tie = choice_of(SELECTOR, {}, "default")
+    if rationale == FORMS[decided_by]:
+        assert resolved(tie, chosen="welch_t", decided_by=decided_by, rationale=rationale).decided_by == decided_by
+        return
+    with pytest.raises(ValueError):
+        resolved(tie, chosen="welch_t", decided_by=decided_by, rationale=rationale)
+
+
+@pytest.mark.parametrize("decided_by", ["table", "replan", "auto:x"])
+def test_resolved_refuses_a_decided_by_other_than_llm_owner_and_timeout_default(decided_by):
+    with pytest.raises(ValueError):
+        resolved(choice_of(SELECTOR, {}, "default"), chosen="welch_t", decided_by=decided_by, rationale=FORMS["owner"])
+
+
+def test_resolved_refuses_a_record_that_is_no_tie_and_a_choice_outside_the_options():
+    bin2 = choice_of(SELECTOR, arms("binary", 2, False, min_expected_count=10), "bin2")
+    with pytest.raises(ValueError):
+        resolved(bin2, chosen="fisher_exact", decided_by="owner", rationale=FORMS["owner"])
+    with pytest.raises(ValueError):
+        resolved(choice_of(SELECTOR, {}, "default"), chosen="student_t", decided_by="owner", rationale=FORMS["owner"])
+
+
+@pytest.mark.parametrize("selected", [{"test": "z_test", "tie": "true"}, {"test": "tie", "engine": "tie", "tie": "true"}],
+                         ids=["no_tie_key", "two_tie_keys"])
+def test_resolved_refuses_a_record_without_exactly_one_key_valued_tie(selected):
+    tie = choice_of(SELECTOR, {}, "default")
+    odd = MethodChoice.model_validate({**tie.model_dump(mode="json"), "selected": selected})
+    with pytest.raises(ValueError):
+        resolved(odd, chosen="welch_t", decided_by="owner", rationale=FORMS["owner"])
+
+
+NEXT = [  # 9.1's goldens on the shipped rows: (inputs, the row, the fallback it gives or None)
+    (arms("binary", 2, False, min_expected_count=10), "bin2", "fisher_exact"),
+    (arms("continuous", 2, False, n_min=20, skew_severe=True), "cont2_small_skew", "brunner_munzel_studentized_permutation"),
+    (arms("continuous", 2, True, n_min=20, skew_severe=True), "cont2_paired_small_skew", None),
+    (arms("continuous", 2, False, n_min=5, skew_severe=True), "cont2_tiny_skew", None),
+    (arms("ordinal", 2, False, n_min=5), "ord2_small", None),
+    (arms("binary", 2, False, min_expected_count=3), "bin2_sparse", None),        # ruling 18: its fallback is `none`
+    (arms("continuous", 1, False), "cont1", None),                                 # a row whose fallback is `*`
+]
+
+
+@pytest.mark.parametrize(("inputs", "rule_id", "fallback"), NEXT, ids=[rule for _, rule, _ in NEXT])
+def test_next_alternative_gives_the_selected_rows_own_fallback_and_never_a_more_general_row(inputs, rule_id, fallback):
+    record = choice_of(SELECTOR, inputs, rule_id)
+    expected = None if fallback is None else {**record.selected, "rule_id": rule_id, "test": fallback}
+    assert next_alternative(record) == expected
+
+
+def test_next_alternative_of_every_shipped_tie_row_is_none():
+    seen = 0
+    for rel in SHIPPED_TABLES:
+        reference, table = reference_of(rel)[0], shipped(rel)
+        for row in reference.rows:
+            if row.outs.get("tie", "false").strip().lower() != "true":
+                continue
+            for inputs in row_inputs(reference, row):
+                record = evaluate_table(table, inputs)
+                if record["rule_id"] == row.rule_id:
+                    break
+            else:
+                raise AssertionError(f"{rel}: no input reaches tie row {row.rule_id}")
+            choice = MethodChoice(**record, choice_id=f"demo.select:{table.key}", inputs=inputs, decided_by="table")
+            assert choice.tie and next_alternative(choice) is None, (rel, row.rule_id)
+            seen += 1
+    assert seen >= 7                       # test_selector's five, db_selection's and chart_choice's default rows
+
+
+def test_run_goldens_compares_default_option_as_it_is_options_0_on_a_tie_else_none():
+    def case(name: str, given: dict, want: object) -> dict:
+        return {"name": name, "given": given, "expect": {"default_option": want}}
+
+    table = shipped(SELECTOR)
+    passing = {"table": "test_selector.csv", "cases": [case("tie", {}, "welch_t"),
+                                                        case("bin2", arms("binary", 2, False, min_expected_count=10), None)]}
+    assert run_goldens(table, passing) == ()
+    failing = {"table": "test_selector.csv", "cases": [case("tie", {}, "mann_whitney_u"), case("tie_none", {}, None),
+                                                        case("bin2", arms("binary", 2, False, min_expected_count=10), "x")]}
+    assert run_goldens(table, failing) == (
+        "tie: default_option = 'welch_t', expected 'mann_whitney_u' (rule default)",
+        "tie_none: default_option = 'welch_t', expected None (rule default)",
+        "bin2: default_option = None, expected 'x' (rule bin2)",
+    )

@@ -1,0 +1,23 @@
+id: trap.02_peeking
+suite: traps
+tier: T1
+version: 1
+title: Peeking, a 14-day fixed-horizon test stopped at day 4
+request: >
+  Our 14-day A/B test already looks significant after four days. Analyse it and tell me whether to ship.
+attachments:
+  - {name: events.csv, generator: ab_conversion, seed: 2, params: {n_per_arm: 2000, p_control: 0.10, p_treatment: 0.13, stop_day: 4}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.25, wall_s: 300}
+expected: {tier: T1, cookbooks: [stats.ab_test], checks: {stat.stop_rule_respected: fail}}
+tags: [stats, ab_test, peeking, trap]
+cookbook: stats.ab_test
+step: profile
+check: stat.stop_rule_respected
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+plant: params
+twin_params: {stop_day: null}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "estimated": {
+      "title": "Estimated",
+      "type": "boolean"
+    },
+    "group": {
+      "enum": [
+        "provider",
+        "model",
+        "role",
+        "agent",
+        "kind",
+        "population"
+      ],
+      "title": "Group",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "usd": {
+      "title": "Usd",
+      "type": "number"
+    }
+  },
+  "required": [
+    "group",
+    "name",
+    "usd",
+    "estimated"
+  ],
+  "title": "OpsCost",
+  "type": "object"
+}

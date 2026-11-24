@@ -1,0 +1,81 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cap_usd": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Cap Usd"
+    },
+    "eta_p50_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Eta P50 S"
+    },
+    "eta_p80_s": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Eta P80 S"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "status": {
+      "title": "Status",
+      "type": "string"
+    },
+    "tag": {
+      "title": "Tag",
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "usd": {
+      "title": "Usd",
+      "type": "number"
+    }
+  },
+  "required": [
+    "run_id",
+    "tag",
+    "title",
+    "status",
+    "tier",
+    "eta_p50_s",
+    "eta_p80_s",
+    "usd",
+    "cap_usd"
+  ],
+  "title": "RunChip",
+  "type": "object"
+}

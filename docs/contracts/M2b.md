@@ -670,9 +670,13 @@ config or schema, 70 lost lease, pump lock, listener or database, 1 any other.
   - each `api_key_env` that `ds_agents_engines.json` names (providers and the Noetrix provider), when it is set in
     `.env`;
   - `RAG_API_TOKEN` and `ARGUS_LINK_TOKEN` when set.
+  - `DSA_TAG_KEY` when set, with a warning naming it when missing, as for `DSA_SANDBOXD_TOKEN` (M7 §8.4, §16.31).
 
   It prints the variable names it wrote, never a value. A missing `DSA_DB_ORCHESTRATOR_PASSWORD` exits 2 with its name.
   The Telegram token never goes into this file.
+- **`dsa secrets tag-key [--env PATH] [--rotate]`** writes `DSA_TAG_KEY=<64 lowercase hex>` into `.env` atomically,
+  keeping every other line and the file's mode; an existing well-formed key is left unchanged unless `--rotate`; a
+  malformed value, a missing file or an unwritable file exits 2; it prints the name, never a value (M7 §8.4, §16.31).
 - **`dsa secrets logins`** reads `DSA_DB_ADMIN_URL` (`conninfo_from_env`), `DSA_DB_GATEWAY_PASSWORD` and
   `DSA_DB_ORCHESTRATOR_PASSWORD`. For each service role it runs `ALTER ROLE <role> WITH LOGIN PASSWORD <verifier>`.
   The verifier is computed client-side with `conn.pgconn.encrypt_password(pw, role, b"scram-sha-256")`, so neither the

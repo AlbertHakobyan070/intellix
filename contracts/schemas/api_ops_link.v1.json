@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "enum": [
+        "phoenix",
+        "mlflow"
+      ],
+      "title": "Name",
+      "type": "string"
+    },
+    "url": {
+      "enum": [
+        "http://127.0.0.1:6006",
+        "http://127.0.0.1:5000"
+      ],
+      "title": "Url",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "url"
+  ],
+  "title": "OpsLink",
+  "type": "object"
+}

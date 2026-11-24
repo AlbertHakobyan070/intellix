@@ -257,6 +257,74 @@
       ],
       "title": "OutcomeProfile",
       "type": "object"
+    },
+    "PresenceProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Column"
+        },
+        "present": {
+          "title": "Present",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "present",
+        "column"
+      ],
+      "title": "PresenceProfile",
+      "type": "object"
+    },
+    "TargetProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "class_min_share": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Class Min Share"
+        },
+        "column": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "binary",
+            "multiclass",
+            "continuous"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "column",
+        "type",
+        "class_min_share"
+      ],
+      "title": "TargetProfile",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -272,6 +340,24 @@
       ],
       "default": null
     },
+    "categoricals": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "propertyNames": {
+            "const": "high_cardinality"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Categoricals"
+    },
     "columns": {
       "items": {
         "$ref": "#/$defs/ColumnProfile"
@@ -279,6 +365,17 @@
       "maxItems": 2000,
       "title": "Columns",
       "type": "array"
+    },
+    "groups": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PresenceProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "image_digest": {
       "pattern": "^sha256:[0-9a-f]{64}$",
@@ -294,6 +391,19 @@
       "pattern": "^[a-z0-9.+-]{1,63}/[a-z0-9.+-]{1,63}$",
       "title": "Media Type",
       "type": "string"
+    },
+    "n_features": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "N Features"
     },
     "n_rows": {
       "minimum": 0,
@@ -332,6 +442,47 @@
       "pattern": "^[0-9a-f]{64}$",
       "title": "Sha256",
       "type": "string"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TargetProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "text": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "propertyNames": {
+            "const": "count"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Text"
+    },
+    "time_index": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PresenceProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

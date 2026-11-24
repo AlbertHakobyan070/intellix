@@ -1,0 +1,5 @@
+{
+  "alias": "sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/data_engineer.load/table",
+  "kind": "table.parquet",
+  "run_tag": "A"
+}

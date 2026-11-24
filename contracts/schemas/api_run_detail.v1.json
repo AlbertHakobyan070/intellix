@@ -1,0 +1,591 @@
+{
+  "$defs": {
+    "CheckCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "failed": {
+          "title": "Failed",
+          "type": "integer"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "integer"
+        },
+        "warned": {
+          "title": "Warned",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "passed",
+        "warned",
+        "failed"
+      ],
+      "title": "CheckCounts",
+      "type": "object"
+    },
+    "OutputRef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sha256"
+        }
+      },
+      "required": [
+        "name",
+        "ref",
+        "kind",
+        "sha256"
+      ],
+      "title": "OutputRef",
+      "type": "object"
+    },
+    "RunCard": {
+      "additionalProperties": false,
+      "properties": {
+        "cap_usd": {
+          "title": "Cap Usd",
+          "type": "number"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "data_policy": {
+          "enum": [
+            "cloud_ok",
+            "redacted",
+            "local_only"
+          ],
+          "title": "Data Policy",
+          "type": "string"
+        },
+        "eta_owner_wait": {
+          "default": false,
+          "title": "Eta Owner Wait",
+          "type": "boolean"
+        },
+        "eta_p50_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P50 S"
+        },
+        "eta_p80_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta P80 S"
+        },
+        "eta_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "prior",
+                "history"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eta Source"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "needs_you": {
+          "title": "Needs You",
+          "type": "integer"
+        },
+        "origin": {
+          "enum": [
+            "telegram",
+            "console",
+            "cli",
+            "bench",
+            "fork"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "project_id": {
+          "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "reserved_usd": {
+          "title": "Reserved Usd",
+          "type": "number"
+        },
+        "run_id": {
+          "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "created",
+            "planning",
+            "awaiting_gate",
+            "running",
+            "draining",
+            "paused",
+            "paused_quota",
+            "completed",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "status_label": {
+          "title": "Status Label",
+          "type": "string"
+        },
+        "tier": {
+          "enum": [
+            "T0",
+            "T1",
+            "T2",
+            "T3"
+          ],
+          "title": "Tier",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "usd": {
+          "title": "Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "run_id",
+        "title",
+        "tier",
+        "project_id",
+        "status",
+        "status_label",
+        "origin",
+        "data_policy",
+        "created_at",
+        "updated_at",
+        "finished_at",
+        "usd",
+        "reserved_usd",
+        "cap_usd",
+        "needs_you"
+      ],
+      "title": "RunCard",
+      "type": "object"
+    },
+    "StepRow": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent"
+        },
+        "attempt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attempt"
+        },
+        "degradation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Degradation"
+        },
+        "depends_on": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Depends On",
+          "type": "array"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "integer"
+        },
+        "desk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Desk"
+        },
+        "engine": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Engine"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "gated": {
+          "title": "Gated",
+          "type": "boolean"
+        },
+        "inputs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "outputs": {
+          "items": {
+            "$ref": "#/$defs/OutputRef"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "side_effect_max": {
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4"
+          ],
+          "title": "Side Effect Max",
+          "type": "string"
+        },
+        "skills": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Skills",
+          "type": "array"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "ready",
+            "running",
+            "waiting_gate",
+            "succeeded",
+            "degraded",
+            "failed",
+            "skipped",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "usd": {
+          "title": "Usd",
+          "type": "number"
+        }
+      },
+      "required": [
+        "step_id",
+        "title",
+        "kind",
+        "agent",
+        "desk",
+        "skills",
+        "inputs",
+        "engine",
+        "depends_on",
+        "depth",
+        "side_effect_max",
+        "gated",
+        "state",
+        "attempt",
+        "started_at",
+        "finished_at",
+        "usd",
+        "degradation",
+        "outputs"
+      ],
+      "title": "StepRow",
+      "type": "object"
+    },
+    "WaitingItem": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deadline At"
+        },
+        "gate_kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "plan",
+                "report",
+                "phase",
+                "approve_l2",
+                "approve_l3",
+                "confirm_l4",
+                "review",
+                "deviation",
+                "method_choice",
+                "argus_plan"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gate Kind"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "object": {
+          "enum": [
+            "gate",
+            "questions"
+          ],
+          "title": "Object",
+          "type": "string"
+        },
+        "opened_at": {
+          "format": "date-time",
+          "title": "Opened At",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Step Id"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object",
+        "id",
+        "run_id",
+        "gate_kind",
+        "title",
+        "step_id",
+        "opened_at",
+        "deadline_at"
+      ],
+      "title": "WaitingItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "banners": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Banners",
+      "type": "array"
+    },
+    "checks": {
+      "$ref": "#/$defs/CheckCounts"
+    },
+    "current_revision": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Current Revision"
+    },
+    "last_seq": {
+      "title": "Last Seq",
+      "type": "integer"
+    },
+    "published_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Published Path"
+    },
+    "request_text": {
+      "title": "Request Text",
+      "type": "string"
+    },
+    "run": {
+      "$ref": "#/$defs/RunCard"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/StepRow"
+      },
+      "title": "Steps",
+      "type": "array"
+    },
+    "waiting": {
+      "items": {
+        "$ref": "#/$defs/WaitingItem"
+      },
+      "title": "Waiting",
+      "type": "array"
+    },
+    "withheld": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Withheld",
+      "type": "array"
+    }
+  },
+  "required": [
+    "run",
+    "request_text",
+    "current_revision",
+    "checks",
+    "steps",
+    "waiting",
+    "banners",
+    "published_path",
+    "last_seq"
+  ],
+  "title": "RunDetail",
+  "type": "object"
+}

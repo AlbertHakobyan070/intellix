@@ -1,0 +1,162 @@
+{
+ "arms": null,
+ "categoricals": {
+  "high_cardinality": false
+ },
+ "columns": [
+  {
+   "dtype": "string",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 2000,
+   "name": "customer_id",
+   "numeric": null,
+   "pii": [],
+   "role": "id"
+  },
+  {
+   "dtype": "float",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 2000,
+   "name": "x1",
+   "numeric": {
+    "max": 3.2761046623954955,
+    "mean": 0.00537319637049861,
+    "min": -3.068135389741338,
+    "q25": -0.6811375014941052,
+    "q50": 0.0007403899635465272,
+    "q75": 0.6547440314791059,
+    "std": 1.0019931891808365
+   },
+   "pii": [],
+   "role": "numeric"
+  },
+  {
+   "dtype": "float",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 2000,
+   "name": "x2",
+   "numeric": {
+    "max": 3.133957010502488,
+    "mean": 0.0025460174046126028,
+    "min": -3.0791084097965076,
+    "q25": -0.6728432028693266,
+    "q50": -0.013943330170262098,
+    "q75": 0.6925894635248223,
+    "std": 1.0072659172319802
+   },
+   "pii": [],
+   "role": "numeric"
+  },
+  {
+   "dtype": "float",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 2000,
+   "name": "x3",
+   "numeric": {
+    "max": 3.6694523219291457,
+    "mean": -0.019022674765229296,
+    "min": -4.3629928084924465,
+    "q25": -0.6812711996591889,
+    "q50": 0.001953735779256517,
+    "q75": 0.666568011102654,
+    "std": 1.0069921311548804
+   },
+   "pii": [],
+   "role": "numeric"
+  },
+  {
+   "dtype": "float",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 2000,
+   "name": "x4",
+   "numeric": {
+    "max": 3.472222082744324,
+    "mean": 0.022911632133427312,
+    "min": -3.5329055058017054,
+    "q25": -0.6223570834541027,
+    "q50": 0.0059327132147219104,
+    "q75": 0.7007136679303929,
+    "std": 0.9917121611446182
+   },
+   "pii": [],
+   "role": "numeric"
+  },
+  {
+   "dtype": "float",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 2000,
+   "name": "x5",
+   "numeric": {
+    "max": 3.5214097115576695,
+    "mean": -0.00040826612052212853,
+    "min": -3.7018572397892138,
+    "q25": -0.6777295905837845,
+    "q50": -0.007301677944551218,
+    "q75": 0.6803756428708918,
+    "std": 1.0292677914466775
+   },
+   "pii": [],
+   "role": "numeric"
+  },
+  {
+   "dtype": "string",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 3,
+   "name": "plan",
+   "numeric": null,
+   "pii": [],
+   "role": "categorical"
+  },
+  {
+   "dtype": "int",
+   "n_non_null": 2000,
+   "n_null": 0,
+   "n_unique": 2,
+   "name": "churned",
+   "numeric": {
+    "max": 1.0,
+    "mean": 0.3,
+    "min": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 1.0,
+    "std": 0.45837217686751347
+   },
+   "pii": [],
+   "role": "numeric"
+  }
+ ],
+ "groups": {
+  "column": null,
+  "present": false
+ },
+ "image_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+ "input": "dataset",
+ "media_type": "text/csv",
+ "n_features": 7,
+ "n_rows": 2000,
+ "outcome": null,
+ "outcome_blind": true,
+ "profiler": "dsa_kernel.profile 1.1.0",
+ "schema_v": 1,
+ "sha256": "e0e2b72c07065a808984c2e54dff2ce953908e5f15b8330302db39e022fc99cd",
+ "target": {
+  "class_min_share": 0.3,
+  "column": "churned",
+  "type": "binary"
+ },
+ "text": {
+  "count": 0
+ },
+ "time_index": {
+  "column": null,
+  "present": false
+ }
+}

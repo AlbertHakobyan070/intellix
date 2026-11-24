@@ -1,0 +1,108 @@
+{
+  "$defs": {
+    "TgRef": {
+      "additionalProperties": false,
+      "properties": {
+        "chat_id": {
+          "title": "Chat Id",
+          "type": "integer"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id"
+      ],
+      "title": "TgRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "data_policy": {
+      "anyOf": [
+        {
+          "enum": [
+            "cloud_ok",
+            "redacted",
+            "local_only"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Data Policy"
+    },
+    "expect": {
+      "anyOf": [
+        {
+          "enum": [
+            "cloud_ok",
+            "redacted",
+            "local_only"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expect"
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "maxLength": 2000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Goal"
+    },
+    "project_id": {
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "reply_to": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TgRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "title": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Title"
+    }
+  },
+  "required": [
+    "project_id",
+    "expect"
+  ],
+  "title": "SetProject",
+  "type": "object"
+}

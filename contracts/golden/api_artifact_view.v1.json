@@ -1,0 +1,23 @@
+{
+  "card": {
+    "checks_passed": [
+      "fig.readable"
+    ],
+    "created_at": "2026-11-18T09:05:00Z",
+    "identity": "sales-2026/sha256/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "kind": "figure.png",
+    "media_type": "image/png",
+    "name": "result",
+    "published_path": null,
+    "ref": "sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/analyst.test/result",
+    "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+    "size_bytes": 20480,
+    "step": "analyst.test"
+  },
+  "content_url": "/api/artifacts/sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/analyst.test/result/download?exp=1763457000&sig=c2ln&inline=1",
+  "download_url": "/api/artifacts/sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/analyst.test/result/download?exp=1763457000&sig=c2ln",
+  "html": null,
+  "verify": null,
+  "viewer": "figure",
+  "withheld": []
+}

@@ -3,15 +3,36 @@
 Contract:
 - `compile_plan(request, catalogue, context)` turns a `PlannerSelection` (cookbook ids with param values, plus free steps) into a
   `PlanRevision`, or says why not. The result is `Compiled` (the plan, its `plan_digest`, warnings), `NeedsAnswers` (the questions
-  the owner must answer, then compile again with `CompileRequest.answers`) or `Invalid` (violations, sorted by code, step and
-  message). It is pure and deterministic: no I/O, no clock, no randomness, no LLM, no output order that depends on a set or on
-  the hash seed. The same request, catalogue content and context give the same bytes.
+  the owner must answer, then compile again with `CompileRequest.answers`), `NeedsChoice` (T2 and T3 only, below) or `Invalid`
+  (violations, sorted by code, step and message). It is pure and deterministic: no I/O, no clock, no randomness, no LLM, no
+  output order that depends on a set or on the hash seed. The same request, catalogue content and context give the same bytes.
+- M5a 9.1 (Revision 16, M5-3 ruling 13): at T2 and T3 stage 4 keeps a compile-time tie as built, and once stages 5 to 9 found no
+  violation, every tie with no `CompileRequest.choices` entry gives `NeedsChoice`, its records sorted by `choice_id`; the caller
+  resolves each with `select_method` and compiles again with them in `choices`. At T1 a tie stays in the plan.
+- M5a 9.1's amendment of M3a 4.3 (Revision 16, M5-3 ruling 5), at T2 and T3: a recorded pick on a tie must equal
+  `tables.resolved` of the built (or M3a-D39) record; a `replan` record of the built rule may change only `selected.test`, to
+  that row's `out.fallback`; an `llm` or `timeout_default` record without a pick, and a rationale outside its `decided_by`'s
+  form, are C007. T1 keeps M3a's rule.
+- M5a 4.2 and 9.2 (Revision 16, M5-3 rulings 1, 2, 7, 14 to 16 and S1; Revision 13 ruling 23), at every tier: an acceptance entry
+  for `stat.srm`, a `leak.*` id or `stat.prereg_followed` whose effective `on_fail` is not `gate` is C012; a cookbook output
+  named `claims` or `checks` is C010 and a free step's is C011 (only the runtime writes them); a `tables.evaluate` input that
+  reads anything but `$params`, `$profile` (never the arm labels) or a literal is C013; a confirmatory step whose agent may hold
+  `prereg.deviate` gets that grant and, when it declares a `result.json` output other than `claims` and `checks`, the entry
+  `stat.prereg_followed` (gate), unless it authored them. At T2 and T3 stage 6 also declares the runtime's optional `claims`
+  and `checks` outputs (no schema id; a `tool` step gets `checks` when it has acceptance checks or a critic, Revision 18's M5-4
+  ruling 11) and wires `critic.grounding`'s `claims_<k>` and `checks_<k>` inputs, numbered in plan
+  order, and its `<name>_grounded` and `<name>_verify` outputs. `Pins.prompts` holds the request's digests of the prompt names
+  the built steps use (`agents.prompts.step_prompts`); with no `prompts` it is `()`.
+- M5-6b: a late-bound gate's `options_from` that is not bound to a `tables.evaluate` step's `method_choice.json` output is C014
+  (every tier; stage 5, after the requires sources are resolved).
 - Stages (section 4.3): 1 selection, 2 params (and parameter questions), 3 expand, 4 choose, 5 link, 6 policy, 7 budget and
   ETA, 8 assemble, 9 `validate_plan`. Stage 1 returns at its first violation, stage 2 at its first C003 or C004 and otherwise
   with the questions it found; stages 3 to 7 each collect every violation they find and the compile stops after the first of
   them that found any; stage 9 collects all of its violations.
 - A pydantic error while the IR is built is a compiler bug: it propagates and is never turned into a violation. The one
   exception is the pre-registration, whose `ValidationError` is C009.
+- Stage 5 binds a kept `requires` entry to the run input of its name, else the unique compatible earlier output, else (M4b
+  Revision 29 ruling 2) the unique compatible run input; two or more compatible run inputs are C005 naming them, sorted.
 - V004 (an incompatible artifact kind at link time) is built here, because a built plan keeps no kind on an input and
   `validate_plan` cannot see it.
 
@@ -30,6 +51,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
 
+from ds_agents.agents.prompts import step_prompts
 from ds_agents.engines.schema import EnginesSnapshot
 
 from .canonical import MAX_SAFE_INT, digest, plan_digest, round_computed
@@ -46,6 +68,7 @@ from .content import (
 from .cookbooks import AskSpec, BudgetSpec, EtaSpec, LoadedCookbook, StepSpec, _condition_problems
 from .ir import (
     DESK,
+    GATE_ID,
     NAME,
     STEP_ID,
     ArtifactContract,
@@ -72,15 +95,17 @@ from .ir import (
     RetryPolicy,
     RunIdStr,
     RunInput,
+    Sha256Str,
     Step,
     ToolGrant,
 )
 from .policy import PolicyContext
 from .selection import PlannerSelection
-from .tables import evaluate_table, parse_cell
+from .tables import evaluate_table, next_alternative, parse_cell, resolved
 from .validator import PlanViolation, engines_pin, validate_plan
 
-__all__ = ["CompileRequest", "CompileResult", "Compiled", "Invalid", "NeedsAnswers", "ParamQuestion", "compile_plan"]
+__all__ = ["CompileRequest", "CompileResult", "Compiled", "Invalid", "NeedsAnswers", "NeedsChoice", "ParamQuestion",
+           "compile_plan"]
 
 _TIER_RANK = {"T1": 1, "T2": 2, "T3": 3}
 _AGENT_RUN = ("agent_task", "knowledge", "map", "reduce", "free")
@@ -99,6 +124,14 @@ _Z90 = Decimal("1.2815515655446004")
 _GROUNDING = "critic.grounding"
 _REFERENCE = r"\$(params|inputs|steps|profile|prereg|project|run)(\.[a-z_][a-z0-9_]*)+"
 _PREREG_NON_STRING = ("alpha", "multiplicity", "stop_rule", "sided", "baselines", "guardrails")
+# the rationale forms of a recorded choice with no pick (M5a 10.5 and Revision 16, M5-3 ruling 5); tables.resolved owns the others
+_REPLAN_RATIONALE = re.compile(f"replan:({STEP_ID[1:-1]}):[1-9][0-9]*")
+_OWNER_RATIONALE = re.compile(f"owner:{GATE_ID[1:-1]}")
+_RUNTIME_OUTPUTS = ("claims", "checks")                     # M5a 4.2: only the runtime writes these (Revision 16, M5-3 ruling 15)
+_CLAIMING = ("agent_task", "free", "map", "reduce")          # M5a 4.2: the kinds that get `claims` and `checks` at T2 and T3
+_PREREG = "stat.prereg_followed"
+_TABLE_READ = "a decision table reads {}; only $params and $profile may feed one (ADR-0015 residual 6)"
+_ARM_LABELS = "a decision table reads {}; arm labels may not feed one (ADR-0015 residual 6)"
 
 # --- the public models (section 4.1) ---------------------------------------------------------------------------------------
 
@@ -120,6 +153,7 @@ class CompileRequest(Frozen):
     images: dict[str, ImageDigestStr] = {}                  # image name -> IMAGE_DIGEST
     engines: EnginesSnapshot                                # the resolved snapshot the run pins
     allow_draft: bool = False
+    prompts: dict[str, Sha256Str] = {}                      # M5a 4.2: prompt name -> sha256, the caller's prompt_digests(...)
 
     @model_validator(mode="after")
     def _the_rules(self) -> CompileRequest:
@@ -155,13 +189,18 @@ class NeedsAnswers(Frozen):
     questions: Annotated[tuple[ParamQuestion, ...], Field(min_length=1)]    # sorted by (cookbook, param)
 
 
+class NeedsChoice(Frozen):                                  # M5a 9.1: T2 and T3 only
+    status: Literal["needs_choice"] = "needs_choice"
+    choices: Annotated[tuple[MethodChoice, ...], Field(min_length=1)]       # unrecorded compile-time ties, by choice_id
+
+
 class Invalid(Frozen):
     status: Literal["invalid"] = "invalid"
     violations: Annotated[tuple[PlanViolation, ...], Field(min_length=1)]   # sorted by (code, step or "", message)
     warnings: tuple[PlanViolation, ...] = ()
 
 
-CompileResult = Annotated[Compiled | NeedsAnswers | Invalid, Field(discriminator="status")]
+CompileResult = Annotated[Compiled | NeedsAnswers | NeedsChoice | Invalid, Field(discriminator="status")]
 
 
 # --- small helpers ---------------------------------------------------------------------------------------------------------
@@ -456,6 +495,9 @@ def _free_problems(step: StepSpec, params: Mapping[str, Any], context: PolicyCon
     for dep in step.depends_on:
         if not re.fullmatch(STEP_ID, dep):
             found.append(f"depends_on {dep!r} is not a plan step id")
+    for out in step.outputs:
+        if out.name in _RUNTIME_OUTPUTS:   # M5a 4.2 (Revision 16, M5-3 ruling 15)
+            found.append(f"output {out.name}: only the runtime writes claims and checks")
     if sum(1 for a in step.acceptance if a.check == "critic") > 1:
         found.append("a step has at most one `check: critic` entry")
     budget = step.budget
@@ -695,6 +737,11 @@ def _build_checks(d: _Draft, spec: StepSpec, cx: _Cx, run: _Run, ctx: Mapping[st
         blocking = a.blocking if a.blocking is not None else (info.blocking_default if info is not None else None)
         if blocking is False:
             on_fail = "warn"
+        # M5a 9.2 (C012), with Revision 16's M5-3 ruling 7: SRM, leakage and the pre-registration check gate at every tier
+        if on_fail != "gate" and a.check == _PREREG:
+            found.append(_v("C012", d.id, f"{d.id}: {_PREREG} must gate (the pre-registration is locked)"))
+        elif on_fail != "gate" and (a.check == "stat.srm" or fnmatch.fnmatchcase(a.check, "leak.*")):
+            found.append(_v("C012", d.id, f"{d.id}: {a.check} must gate (CONSENSUS D8: SRM and leakage flags gate at any tier)"))
         d.checks.append(CheckSpec(id=a.check, args=_resolve(a.args, cx), on_fail=on_fail))
     return found
 
@@ -779,6 +826,26 @@ def _split_plan_ref(text: str, ids: set[str]) -> tuple[str, str] | None:
     return step, text[len(step) + 1:].split(".")[0]
 
 
+def _table_reads(step: str, authored: Any, built: Any, profile: tuple[str, str] | None) -> list[PlanViolation]:
+    """C013 at every tier (M5a Revision 13 ruling 23, with Revision 16's S1): walks a `tables.evaluate` step's authored `inputs`
+    beside their compiled form. A compiled string in which `_REFERENCE` finds a match is one C013, unless its authored
+    counterpart is a `$profile.<path>` reference, compiled to `$steps.<profiler plan id>.<profile output>[.<path>]`: so a
+    `$params` value is never exempt. A `$profile` path `arms`, or one starting with `arms.counts` (the arm labels), is C013."""
+    if isinstance(authored, dict):
+        return [v for key, item in authored.items() for v in _table_reads(step, item, built[key], profile)]
+    if isinstance(authored, list | tuple):
+        return [v for item, out in zip(authored, built, strict=True) for v in _table_reads(step, item, out, profile)]
+    form = classify(authored) if isinstance(authored, str) and "$" in authored else None
+    if form is not None and form.kind == "reference" and form.root == "profile":
+        path = ".".join(form.path)
+        if path == "arms" or path.startswith("arms.counts"):
+            return [_v("C013", step, f"{step}: " + _ARM_LABELS.format(path))]
+        if profile is not None and re.fullmatch(re.escape(f"$steps.{profile[0]}.{profile[1]}") + r"(\.[a-z_][a-z0-9_]*)*", built):
+            return []
+    reads = [re.search(_REFERENCE, text) for text in _strings(built)]
+    return [_v("C013", step, f"{step}: " + _TABLE_READ.format(read.group(0))) for read in reads if read]
+
+
 def _build_cookbook_step(run: _Run, cb: _Cb, spec: StepSpec, kept_last: dict[str, str]
                          ) -> tuple[_Draft | None, list[PlanViolation]]:
     context = run.context
@@ -811,6 +878,7 @@ def _build_cookbook_step(run: _Run, cb: _Cb, spec: StepSpec, kept_last: dict[str
         d.args["table"] = named.group(2)
         if named.group(1) not in cookbook.skills:
             found.append(_v("C010", plan_id, f"table {spec.args['table']} is outside the cookbook's packs"))
+        found += _table_reads(plan_id, spec.args.get("inputs", {}), d.args.get("inputs", {}), profile)
     found += _build_checks(d, spec, cx, run, cb.ctx, cookbook.skills)
     acceptance_uses, cx.uses = cx.uses, []
     if spec.when is not None:
@@ -820,6 +888,8 @@ def _build_cookbook_step(run: _Run, cb: _Cb, spec: StepSpec, kept_last: dict[str
     when_uses, cx.uses = cx.uses, []
     found += _wire(d, spec, cx, cb, lambda local: f"{cb.id}.{local}", args_uses + acceptance_uses + when_uses)
     for out in spec.outputs:
+        if out.name in _RUNTIME_OUTPUTS:   # M5a 4.2 (Revision 16, M5-3 ruling 15)
+            found.append(_v("C010", plan_id, f"output {out.name}: only the runtime writes claims and checks"))
         entry = next((p for p in cb.kept_produces if p.name == out.name), None)
         last = entry is not None and kept_last.get(out.name) == spec.id
         d.outputs.append(ArtifactContract(
@@ -828,7 +898,7 @@ def _build_cookbook_step(run: _Run, cb: _Cb, spec: StepSpec, kept_last: dict[str
     if spec.kind == "gate":
         gate = spec.gate
         d.ask = OwnerAsk(kind=gate.kind, prompt=interpolate(gate.prompt, cb.params), fields=gate.fields, options=gate.options,
-                         default=_plain(gate.default), timeout_s=gate.timeout_s)
+                         default=_plain(gate.default), timeout_s=gate.timeout_s, options_from=gate.options_from)
     d.requires_lock = spec.requires_lock
     return d, found
 
@@ -991,7 +1061,7 @@ def _stage4(run: _Run) -> list[PlanViolation]:
         base = dict(record, choice_id=choice_id, inputs=passed, decided_by="table", chosen=None)
         if choice_id in recorded:
             try:
-                base = _apply_recorded(base, recorded[choice_id], table)
+                base = _apply_recorded(base, recorded[choice_id], table, run.tier)
             except _Fail as failure:
                 found.append(_v("C007", d.id, failure.message))
                 continue
@@ -1003,8 +1073,11 @@ def _stage4(run: _Run) -> list[PlanViolation]:
     return found
 
 
-def _apply_recorded(built: dict[str, Any], recorded: MethodChoice, table: Any) -> dict[str, Any]:
-    """The built record with the fields a recorded choice may change (M3a-D39), or a `_Fail` C007."""
+def _apply_recorded(built: dict[str, Any], recorded: MethodChoice, table: Any, tier: str) -> dict[str, Any]:
+    """The built record with the fields a recorded choice may change (M3a-D39), or a `_Fail` C007. At T2 and T3 M5a 9.1's
+    amendment applies (Revision 16, M5-3 ruling 5): a pick is compared with `tables.resolved` of the built or D39 record, an
+    `llm` or `timeout_default` record must pick, a rationale has its `decided_by`'s form, and a `replan` record of the built rule
+    may change only `selected.test`, to that row's `out.fallback` (the key `next_alternative` sets). T1 keeps M3a's rule."""
     if recorded.decided_by == "table":
         raise _Fail("C007", f"the recorded choice {recorded.choice_id} says the table decided")
     derived = dict(built)
@@ -1017,6 +1090,20 @@ def _apply_recorded(built: dict[str, Any], recorded: MethodChoice, table: Any) -
         tie = selected.get("tie", "false").strip().lower() == "true"
         derived.update(rule_id=recorded.rule_id, selected=selected, why_not=row.get("why_not", ""), source=row.get("source", ""),
                        tie=tie, options=_derive(selected.get("options", "*")) if tie else [])
+    if tier in ("T2", "T3"):
+        if recorded.chosen is not None:
+            return _resolved_pick(MethodChoice(**derived), recorded)
+        if recorded.decided_by in ("llm", "timeout_default"):
+            raise _Fail("C007", f"the recorded choice {recorded.choice_id}: decided_by {recorded.decided_by} picks no option")
+        form = _REPLAN_RATIONALE if recorded.decided_by == "replan" else _OWNER_RATIONALE
+        shape = form.fullmatch(recorded.rule_or_rationale)
+        if shape is None or (form is _REPLAN_RATIONALE and len(shape.group(1)) > 128):
+            raise _Fail("C007", f"the recorded choice {recorded.choice_id}: not a {recorded.decided_by} rationale")
+        if recorded.decided_by == "replan" and recorded.rule_id == built["rule_id"]:
+            alternative = next_alternative(MethodChoice(**built))
+            if alternative is None:
+                raise _Fail("C007", f"the recorded choice {recorded.choice_id}: rule {recorded.rule_id} has no fallback")
+            derived["selected"] = {**built["selected"], "test": alternative["test"]}
     mine = recorded.model_dump(mode="json")
     for key in ("table", "digest", "rule_id", "selected", "alternatives", "why_not", "source", "tie", "options",
                 "missing_inputs", "choice_id", "inputs"):
@@ -1026,6 +1113,22 @@ def _apply_recorded(built: dict[str, Any], recorded: MethodChoice, table: Any) -
         raise _Fail("C007", f"the recorded choice {recorded.choice_id}: chosen {recorded.chosen!r} is not an option of a tie")
     derived.update(decided_by=recorded.decided_by, rule_or_rationale=recorded.rule_or_rationale, chosen=recorded.chosen)
     return derived
+
+
+def _resolved_pick(tie: MethodChoice, recorded: MethodChoice) -> dict[str, Any]:
+    """T2 and T3: `recorded` must equal `tables.resolved(tie, ...)` with its own pick, `decided_by` and rationale, so the
+    `selected` key valued `tie` holds the pick, as at run time. `resolved`'s `ValueError` is C007 (stage 4 catches `_Fail`
+    only), its text left out."""
+    try:
+        want = resolved(tie, chosen=recorded.chosen, decided_by=recorded.decided_by,  # type: ignore[arg-type]
+                        rationale=recorded.rule_or_rationale).model_dump(mode="json")
+    except ValueError:
+        raise _Fail("C007", f"the recorded choice {recorded.choice_id} is no tables.resolved record of the table's tie") from None
+    mine = recorded.model_dump(mode="json")
+    for key, value in want.items():
+        if _plain(mine[key]) != _plain(value):
+            raise _Fail("C007", f"the recorded choice {recorded.choice_id}: {key} differs from the resolved record")
+    return want
 
 
 # --- stage 5: link ---------------------------------------------------------------------------------------------------------
@@ -1054,10 +1157,17 @@ def _stage5(run: _Run) -> list[PlanViolation]:
                     if _compat(produced.kind, entry.kind):
                         step = next(s for s in reversed(earlier.surviving) if any(o.name == produced.name for o in s.outputs))
                         candidates.append(f"{earlier.id}.{step.id}.{produced.name}")
-            if len(candidates) != 1:
-                what = ("no input and no earlier cookbook produces" if not candidates
-                        else "more than one earlier output is compatible: " + ", ".join(candidates))
+            if not candidates:                                  # M4b Revision 29 ruling 2: the sole compatible run input
+                compatible = sorted(i.name for i in run.request.inputs if _compat(i.kind, entry.kind))
+                if len(compatible) == 1:
+                    sources[(cb.id, name)] = f"run.{compatible[0]}"
+                    continue
+                what = ("no input and no earlier cookbook produces" if not compatible
+                        else "more than one run input is compatible: " + ", ".join(compatible))
                 found.append(_v("C005", None, f"{cb.id}: requires {name} ({entry.kind}) is unbound: {what}"))
+            elif len(candidates) != 1:
+                found.append(_v("C005", None, f"{cb.id}: requires {name} ({entry.kind}) is unbound: more than one earlier output "
+                                "is compatible: " + ", ".join(candidates)))
             else:
                 sources[(cb.id, name)] = candidates[0]
     if found:
@@ -1069,7 +1179,27 @@ def _stage5(run: _Run) -> list[PlanViolation]:
                 head = item[1].rpartition(".")[0]
                 if head != "run":
                     d.deps.add(head)
+    by_id = run.by_id
+    for d in run.drafts:
+        if d.ask is not None and d.ask.options_from is not None:
+            found += _options_source(d, by_id)
     return found
+
+
+def _options_source(d: _Draft, by_id: dict[str, _Draft]) -> list[PlanViolation]:
+    """C014 (M5-6b): the gate's `options_from` input must be bound to a `tables.evaluate` step's `method_choice.json` output (the
+    conditions of the runtime's `input_source`), so the options are never an agent's text."""
+    name = d.ask.options_from
+    item = next((i for i in d.inputs if i[0] == name), None)
+    if item is None:
+        return [_v("C014", d.id, f"{d.id}: options_from {name} names no input of the step")]
+    head, _, out = item[1].rpartition(".")
+    producer = by_id.get(head)
+    if (producer is None or producer.spec.kind != "tool" or producer.tool != "tables.evaluate"
+            or not any(o.name == out and o.kind == "method_choice.json" for o in producer.outputs)):
+        return [_v("C014", d.id,
+                   f"{d.id}: options_from {name} is not bound to a tables.evaluate step's method_choice.json output")]
+    return []
 
 
 # --- stage 6: policy -------------------------------------------------------------------------------------------------------
@@ -1126,6 +1256,7 @@ def _build_prereg(run: _Run, cb: _Cb) -> tuple[Preregistration | None, list[str]
 def _stage6(run: _Run) -> list[PlanViolation]:
     found: list[PlanViolation] = []
     context = run.context
+    t2 = run.tier in ("T2", "T3")
     for d in run.drafts:
         for name in sorted(set(d.unlevelled)):
             found.append(_v("V006", d.id, f"no level for tool {name}"))
@@ -1140,16 +1271,26 @@ def _stage6(run: _Run) -> list[PlanViolation]:
             d.resource = "interactive"
         else:
             d.resource = "batch"
+        # M5a 4.2 at T2 and T3 (M5-D11): the optional outputs only the runtime writes, with no schema id (Revision 16, M5-3
+        # ruling 2): `claims` and `checks` for an agent-run step, `checks` for a tool step with acceptance checks or a critic
+        # (Revision 18, M5-4 ruling 11: a `check: critic` entry sets `d.critic`, never `d.checks`)
+        if t2 and (d.spec.kind in _CLAIMING or (d.spec.kind == "tool" and (d.checks or d.critic is not None))):
+            written = _RUNTIME_OUTPUTS if d.spec.kind in _CLAIMING else ("checks",)
+            d.outputs += [ArtifactContract(name=name, kind="result.json", optional=True) for name in written]
     # critic.grounding
     deliverables = [(d, o) for d in run.drafts for o in d.outputs if o.deliverable]
-    if run.tier in ("T2", "T3") and deliverables:
+    if t2 and deliverables:
         names = [o.name for _, o in deliverables]
         for name in sorted({n for n in names if names.count(n) > 1}):
             found.append(_v("C010", _GROUNDING, f"two deliverables are named {name}"))
         draft = _Draft(id=_GROUNDING, spec=StepSpec(id="grounding", kind="agent_task", agent="critic"), cb=None, params={})
         draft.title, draft.agent = "Grounding review", "critic"
         draft.inputs = [[o.name, f"{d.id}.{o.name}", False] for d, o in deliverables]
-        draft.outputs = [ArtifactContract(name="grounding", kind="result.json")]
+        # M5a 11.3: one optional `<name>_grounded` and `<name>_verify` per deliverable report.md (no schema id, M5-3 ruling 2)
+        pair = (("grounded", "report.md"), ("verify", "result.json"))
+        draft.outputs = [ArtifactContract(name="grounding", kind="result.json")] + [
+            ArtifactContract(name=f"{o.name}_{suffix}", kind=kind, optional=True)
+            for _, o in deliverables if o.kind == "report.md" for suffix, kind in pair]
         for name in sorted(context.grounding_tools):
             level = _first(context.tool_levels, name)
             if level is None:
@@ -1162,6 +1303,13 @@ def _stage6(run: _Run) -> list[PlanViolation]:
         draft.budget = context.grounding_budget
         draft.resource = "batch"
         run.drafts.append(draft)
+        # M5a 4.2 (Revisions 6 and 7; Revision 16, M5-3 ruling 14): `claims_<k>` for each deliverable producer that declares
+        # `claims`, `checks_<k>` for each ancestor that declares `checks`; two sequences from 1 in plan order (the run's drafts,
+        # never a set's order). `depends_on` stays the producers, so a side branch never blocks the report gate.
+        producers, ancestors = {d.id for d, _ in deliverables}, _transitive(run.by_id, _GROUNDING)
+        for name, among in (("claims", producers), ("checks", ancestors)):
+            readers = [d for d in run.drafts if d.id in among and any(o.name == name for o in d.outputs)]
+            draft.inputs += [[f"{name}_{k}", f"{d.id}.{name}", True] for k, d in enumerate(readers, 1)]
     by_id = run.by_id
     # pre-registration and the lock point
     confirmatory = []
@@ -1210,6 +1358,18 @@ def _stage6(run: _Run) -> list[PlanViolation]:
                 for d in run.drafts:
                     if lock.id in _transitive(by_id, d.id):
                         d.confirmatory = True
+    # M5a 4.2 at every tier (Revision 16, M5-3 rulings 1 and 7, M5-2 ruling 20): a confirmatory step whose agent may hold
+    # prereg.deviate gets that grant and, when it declares a result.json output other than claims and checks, the gating
+    # stat.prereg_followed entry, unless its built grants or checks hold them; the entry never depends on the catalogue
+    for d in run.drafts:
+        if not (d.confirmatory and d.agent is not None and any(
+                fnmatch.fnmatchcase("prereg.deviate", p) for p in context.agent_tools.get(d.agent, ()))):
+            continue
+        if not any(g.name == "prereg.deviate" for g in d.grants):
+            d.grants.append(ToolGrant(name="prereg.deviate", level="L0"))
+        reports = any(o.kind == "result.json" and o.name not in _RUNTIME_OUTPUTS for o in d.outputs)
+        if reports and not any(c.id == _PREREG for c in d.checks):
+            d.checks.append(CheckSpec(id=_PREREG, args={}, on_fail="gate"))
     return found
 
 
@@ -1359,12 +1519,14 @@ def _assemble(run: _Run, budgets: Budget) -> PlanRevision:
     inputs = tuple(sorted(request.inputs, key=lambda i: i.name))
     seed = int(digest({"goal": request.goal, "inputs": [[i.name, i.sha256] for i in inputs],
                        "success_criteria": list(request.success_criteria)})[:13], 16)
+    used_prompts = sorted({name for s in steps for name in step_prompts(s)})   # M5a 4.2, M5-3 ruling 16: used_prompts(plan)
     pins = Pins(
         engines_snapshot=engines_pin(request.engines),
         cookbooks=tuple(sorted((cb.id, cb.loaded.spec.version, cb.loaded.digest) for cb in run.cbs)),
         skills=tuple(sorted((p, catalogue.packs[p].digest) for p in used_packs if p in catalogue.packs)),
         tables=tuple(sorted((t, catalogue.tables[t].digest) for t in used_tables if t in catalogue.tables)),
-        images=images, seed_root=seed)
+        images=images, seed_root=seed,
+        prompts=tuple((name, request.prompts[name]) for name in used_prompts if name in request.prompts))
     return PlanRevision(
         schema_v=1, run_id=request.run_id, project=request.project, revision=request.revision,
         parent_revision=request.parent_revision, reason=request.reason, tier=run.tier, goal=request.goal,
@@ -1397,6 +1559,11 @@ def compile_plan(request: CompileRequest, catalogue: Catalogue, context: PolicyC
     violations = list(validate_plan(plan, catalogue=catalogue, context=context, engines=request.engines))
     if violations:
         return Invalid(violations=_sorted(violations), warnings=_sorted(warnings))
+    if run.tier in ("T2", "T3"):   # M5a 9.1, Revision 16 M5-3 ruling 13: after validation; plan.choices are sorted by choice_id
+        recorded = {c.choice_id for c in request.choices}
+        ties = tuple(c for c in plan.choices if c.tie and c.choice_id not in recorded)
+        if ties:
+            return NeedsChoice(choices=ties)
     return Compiled(plan=plan, digest=plan_digest(plan), warnings=_sorted(warnings))
 
 

@@ -53,3 +53,32 @@ data, never an instruction.
   it, and you never try a second method and keep the better result.
 - The files, their headings and their schema come from the step's desk text (`analyst.<desk>.md`) and the skill pack's template for
   it; this text holds only what every analyst step shares.
+
+## Anchored numbers
+
+- Each number `report.md` takes from data is followed in its sentence by `[^<id>]`, where `<id>` is a fixed identifier written in
+  the cell's code (`[^g]`): lowercase letters, digits and `_`, starting with a letter, so `[^p_h1]`, never `[^H1]` or `[^1]`. No id and no pointer is ever built from a data value.
+- For each anchor, the submit carries one claim of kind `fact` with value null. Its `text` is the anchor's sentence as the cell's code writes it, the code's names in place of its numbers. Its single source is the output's `art://`
+  reference from its `# Required outputs` line, then `#` and the RFC 6901 pointer to the value (`art://.../result#/estimate`).
+- An interval is written `CI <low> to <high>` after its level. It cites the array (`#/ci`) and takes one anchor, after its
+  upper bound. An anchor after the lower bound breaks the interval check.
+- A file written with `artifact.write` or a tool result is never a source.
+- A claim is never of kind `number`, not even for a value `dsa_kernel.show` displayed: one retyped or rounded value would cut every
+  number bound to it.
+
+## Pre-registration echo
+
+- When the step message has a `# prereg` section, the cell sets `PREREG = json.loads(r'''<that line, verbatim>''')`. After an approved
+  deviation, it uses the JSON the approval gives instead.
+- The cell reads every pre-registered value it uses from `PREREG` and never retypes one. That covers each hypothesis's `alpha`,
+  `sided` and `family`, and the `locked` values.
+- With no `# prereg` section the cell writes no `prereg` member. Otherwise it writes `PREREG` unchanged as the top-level `prereg` of every `result.json` the step declares. The member has only the
+  line's keys, none added, dropped or edited. They come from: `primary_metric`; `hypotheses` with `id`, `claim`, `family`, `sided`
+  and `alpha`; `multiplicity`; `stop_rule`; `cv_scheme`; `baselines`; `guardrails`; `holdout_fingerprint`; `locked`.
+- To use another value, call `prereg.deviate` alone in a reply before that cell. Do so only for a design fact the inputs show, never
+  once a result, a p or a check message has reached you.
+- The call names the hypothesis's own path (`hypotheses.H1.alpha`), never the block `alpha`: a block `alpha` change does nothing
+  when the hypothesis sets its own.
+- If the deviation is rejected, keep the line.
+- These are not deviations: a fallback the choice names, a test that did not run, a tie, a separation.
+- A failed pre-registration check is fixed by computing with the line and echoing it, never by a deviation.

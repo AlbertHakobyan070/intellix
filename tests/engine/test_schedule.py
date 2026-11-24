@@ -238,9 +238,19 @@ def cap(*, interactive=1, batch=3, gpu=1, argus=1, parallel=3) -> Capacity:
                     max_parallel_steps=parallel)
 
 
-def report_gate(revision=1, base=1) -> OpenGate:
+def verdict_fact(status="pass") -> Fact:
+    """critic.grounding's `grounding` fact (M5a 10.4), written out by hand: a verdict with no findings."""
+    return Fact(step_id="critic.grounding", output="grounding",
+                value={"schema_v": 1, "status": status, "reports": [], "not_reviewed": [], "overridden": [], "judge": None,
+                       "same_family": False})
+
+
+def report_gate(revision=1, base=1, *, timeout_s=0, prompt=None) -> OpenGate:
+    """M5a 10.4: with a passing fact and the default window (0) the gate expires on the next tick."""
+    prompt = prompt or ("Report: 0 numbers cut, 0 claims unsupported, 0 unjudged, 0 citations unresolved; status "
+                        + ("pass" if timeout_s == 0 else "attention"))
     return OpenGate(gate_id=gate_id(RUN, f"{base}:_run:report"), gate_kind="report", step_id=None, revision=revision,
-                    attempt=None, when="run", default_action="approve", timeout_s=None, prompt="Approve the report")
+                    attempt=None, when="run", default_action="approve", timeout_s=timeout_s, prompt=prompt)
 
 
 def cancelled_run(reason: str, revision=1) -> CompleteRun:
@@ -356,7 +366,7 @@ def test_an_open_after_gate_past_its_deadline_expires_and_an_open_report_gate_ne
     assert schedule(p, st) == (completed(),)
     g = mk_plan(mk_step("critic.grounding", kind="agent_task"))
     st = mk_state(steps=[done(g, "critic.grounding", "grounding")], gates=[gate("1:_run:report", "report", None)],
-                  now=NOW + timedelta(days=400))
+                  facts=[verdict_fact()], now=NOW + timedelta(days=400))
     assert schedule(g, st) == ()
 
 
@@ -608,9 +618,15 @@ def test_the_lock_fails_on_a_skipped_producer_or_one_without_the_output_instead_
     assert schedule(p, mk_state(steps=[without], facts=stale)) == failed
 
 
-def test_a_relock_with_other_values_is_the_run_failure_lock_deviation():
-    p = lock_plan()
-    assert schedule(p, produced(p, locked=Preregistration(primary_metric="other"))) == (
+def rejected_deviation(diff: str, step: str | None) -> GateState:
+    """M5a 10.3 and Revision 10: the scheduler deviation gate of the full diff `diff` (slot written out here), rejected."""
+    return gate(f"_run:deviation:{digest(diff)[:16]}", "deviation", step, "rejected")
+
+
+def test_a_relock_with_other_values_is_the_run_failure_lock_deviation_once_its_gate_is_rejected():
+    p = lock_plan()                                  # M5a 10.3: the owner must reject first; test_schedule_m5 has the rest
+    other = Preregistration(primary_metric="other")
+    assert schedule(p, produced(p, locked=other, gates=[rejected_deviation('primary_metric: "other" -> "auc"', "t.l")])) == (
         FailRun(revision=1, reason="lock_deviation:t.l", step_id="t.l"),)
     assert schedule(p, produced(p, locked=Preregistration(primary_metric="auc"))) == (
         LockPreregistration(revision=1, step_id="t.l"),)
@@ -620,11 +636,12 @@ def test_a_literal_preregistration_that_differs_from_the_locked_one_fails_at_onc
     lit = mk_plan(mk_step("t.a"), mk_step("t.l", requires_lock=True, confirmatory=True),
                   prereg=Preregistration(primary_metric="auc"))
     st = mk_state(steps=[ss("t.a", att(1, 1, "running", key_of(lit, "t.a")))], locked=Preregistration(primary_metric="x"),
-                  attached=[ref("t.a")])
+                  attached=[ref("t.a")], gates=[rejected_deviation('primary_metric: "x" -> "auc"', "t.l")])
     assert schedule(lit, st) == (CancelAttempt(step_id="t.a", revision=1, attempt=1, reason="run_failed"),
                                  FailRun(revision=1, reason="lock_deviation:t.l", step_id="t.l"))
     plain = mk_plan(mk_step("t.a"), prereg=Preregistration(primary_metric="auc"))
-    assert schedule(plain, mk_state(locked=Preregistration(primary_metric="x"))) == (
+    assert schedule(plain, mk_state(locked=Preregistration(primary_metric="x"),
+                                    gates=[rejected_deviation('primary_metric: "x" -> "auc"', None)])) == (
         FailRun(revision=1, reason="lock_deviation:plan", step_id=None),)
     assert schedule(plain, mk_state(locked=Preregistration(primary_metric="auc"))) == (start(plain, "t.a"),)
 
@@ -633,7 +650,8 @@ def test_the_deviation_of_a_literal_preregistration_is_the_calls_only_failure_an
     p = mk_plan(mk_step("t.a"), mk_step("t.l", requires_lock=True, confirmatory=True),
                 prereg=Preregistration(primary_metric="auc"))
     st = mk_state(steps=[ss("t.a", att(1, 1, "failed", key_of(p, "t.a"), failure="error"))],
-                  locked=Preregistration(primary_metric="x"))
+                  locked=Preregistration(primary_metric="x"),
+                  gates=[rejected_deviation('primary_metric: "x" -> "auc"', "t.l")])
     assert schedule(p, st) == (FailRun(revision=1, reason="lock_deviation:t.l", step_id="t.l"),)   # not t.a's earlier abort
     assert schedule(p, rebuild(st, draining=True)) == (CompleteRun(revision=1, status="cancelled", resumable=True,
                                                                    reason="drained"),)
@@ -678,7 +696,7 @@ def test_a_lock_revision_continues_its_parent_skips_and_owner_questions():
 
 def test_the_report_slot_is_keyed_by_the_base_revision_so_a_lock_revision_keeps_it():
     p = mk_plan(mk_step("critic.grounding", kind="agent_task"), revision=2, parent=1, reason="preregistration locked")
-    st = mk_state(revision=2, steps=[done(p, "critic.grounding", "grounding")])
+    st = mk_state(revision=2, steps=[done(p, "critic.grounding", "grounding")], facts=[verdict_fact()])
     assert schedule(p, st) == (report_gate(revision=2, base=1),)
     st = rebuild(st, gates=(gate("1:_run:report", "report", None, "approved"),))
     assert schedule(p, st) == (completed(revision=2),)
@@ -847,7 +865,9 @@ def test_budget_exhaustion_applies_on_exhausted_when_nothing_runs_and_nothing_st
                                     failed_attempt=None, degradation="cheap"),)
     p, actions = one("ask_owner")
     assert actions == (AskOwner(question_id=question_id(RUN, "1:t.a:1:budget:ask_owner"), step_id="t.a", revision=1, attempt=1,
-                                failure="budget", prompt="Step t.a failed (budget). Retry, skip or abort?"),)
+                                failure="budget",   # POOR leaves llm_usd 1.0 < 5.0; t.a spends no tool calls or CPU (M5b Rev 15)
+                                prompt="Step t.a cannot start: it needs more model spend than the run has left. "
+                                       "Retry, skip or abort?"),)
     p, actions = one("abort")
     assert actions == (FailRun(revision=1, reason="abort:t.a:budget", step_id="t.a"),)
 
@@ -864,6 +884,40 @@ def test_the_owner_answers_a_budget_question_with_retry_skip_or_abort():
     # a cancelled question decides nothing and waits on nothing: t.a stays left out by budget, so the run is stalled
     assert schedule(p, mk_state(budget_left=POOR, questions=[question(slot, "cancelled")])) == (
         FailRun(revision=1, reason="stalled:t.a"),)
+
+
+def test_a_budget_card_names_every_short_kind_in_budget_kinds_order():
+    p = mk_plan(mk_step("t.a", usd=5.0, tool_calls=500, sandbox_cpu_s=10, on_exhausted="ask_owner"))
+    (ask,) = schedule(p, mk_state(budget_left=POOR))
+    assert ask.prompt == ("Step t.a cannot start: it needs more model spend and tool calls than the run has left. "
+                          "Retry, skip or abort?")
+
+
+def test_r2_j2rwes_a_retry_the_budget_leaves_out_names_the_failure_not_budget():
+    """M5b Revision 15 ruling 3, run J2RWES: the real viz.chart; plot attempt 1 failed acceptance_failed and its retry needs more
+    llm_usd (0.20) than the run has left (0.15)."""
+    from ds_agents import cli_cookbook as cc
+    from ds_agents.plan.catalogue import load_catalogue
+    from ds_agents.plan.compiler import compile_plan
+
+    cat = load_catalogue(ROOT)
+    ctx = cc._context()
+    cb, goldens = cc.load_goldens(ROOT, cat, "viz.chart")
+    g = next(x for x in goldens if x.golden.endswith("sales_by_month_known"))
+    p = compile_plan(cc._request(cb, g, cc._input_bytes(g, ROOT), cc._snapshot(ctx)), cat, ctx).plan
+    steps = {s.id: s for s in p.steps}
+    done_ = [ss(sid, att(p.revision, 1, "succeeded", sha(sid), resource=steps[sid].resource,
+                         outputs=outs(*(o.name for o in steps[sid].outputs))))
+             for sid in ("viz.chart.profile", "viz.chart.select")]
+    plot = ss("viz.chart.plot", att(p.revision, 1, "failed", sha("plot"), resource=steps["viz.chart.plot"].resource,
+                                    failure="acceptance_failed"))
+    state = RunState(run_id=p.run_id, revision=p.revision, now=NOW, steps=tuple(sorted((*done_, plot), key=lambda s: s.step_id)),
+                     budget_left={**BUDGET_LEFT, "llm_usd": 0.15})
+    slot = f"{p.revision}:viz.chart.plot:2:budget:ask_owner"
+    assert schedule(p, state) == (AskOwner(
+        question_id=question_id(p.run_id, slot), step_id="viz.chart.plot", revision=p.revision, attempt=2, failure="budget",
+        prompt="Step viz.chart.plot failed (acceptance_failed), and a retry needs more model spend than the run has left. "
+               "Retry, skip or abort?"),)
 
 
 # --- 5. failed steps: retry and on_exhausted ------------------------------------------------------------------------------------
@@ -965,20 +1019,23 @@ def test_the_report_gate_opens_after_critic_grounding_is_done_or_skipped_and_dec
     a_done, g_done = done(p, "t.a", "out"), done(p, "critic.grounding", "grounding")
     g_running = ss("critic.grounding", att(1, 1, "running", key_of(p, "critic.grounding")))
     assert schedule(p, mk_state(steps=[a_done, g_running], attached=[ref("critic.grounding")])) == ()
-    assert schedule(p, mk_state(steps=[a_done, g_done])) == (report_gate(),)
+    fact = [verdict_fact()]
+    assert schedule(p, mk_state(steps=[a_done, g_done])) == ()        # a fact hold: waiting, not stalled (M5a 10.4)
+    assert schedule(p, mk_state(steps=[a_done, g_done], facts=fact)) == (report_gate(),)
     g_skipped = ss("critic.grounding", att(1, 1, "skipped", skip_key(RUN, 1, "critic.grounding")))
-    assert schedule(p, mk_state(steps=[a_done, g_skipped])) == (report_gate(),)
-    assert schedule(p, mk_state(steps=[a_done, g_done], gates=[gate("1:_run:report", "report", None)])) == ()
+    assert schedule(p, mk_state(steps=[a_done, g_skipped])) == (report_gate(timeout_s=None, prompt="Approve the report"),)
+    assert schedule(p, mk_state(steps=[a_done, g_done], facts=fact, gates=[gate("1:_run:report", "report", None)])) == ()
     for status, action in (("approved", None), ("expired", "approve")):
         decided = gate("1:_run:report", "report", None, status, action=action)
-        assert schedule(p, mk_state(steps=[a_done, g_done], gates=[decided])) == (completed(),)
+        assert schedule(p, mk_state(steps=[a_done, g_done], facts=fact, gates=[decided])) == (completed(),)
     rejected = gate("1:_run:report", "report", None, "rejected")
-    assert schedule(p, mk_state(steps=[a_done, g_done], gates=[rejected])) == (cancelled_run("rejected:report"),)
+    assert schedule(p, mk_state(steps=[a_done, g_done], facts=fact, gates=[rejected])) == (cancelled_run("rejected:report"),)
     r = mk_plan(mk_step("t.a", gate=before()), mk_step("critic.grounding", kind="agent_task", deps=("t.a",)))
     st = mk_state(gates=[gate(f"t.a:{key_of(r, 't.a')}:before:approve_l3", "approve_l3", "t.a", "rejected")])
     assert schedule(r, st) == (cancelled_run("rejected:t.a"),)     # a rejected critic.grounding opens no report gate
     z = mk_plan(mk_step("t.a"), mk_step("critic.grounding", kind="agent_task", deps=("t.a",)), mk_step("t.z", gate=after()))
-    st = mk_state(steps=[done(z, "t.a", "out"), done(z, "critic.grounding", "grounding"), done(z, "t.z", "out")])
+    st = mk_state(steps=[done(z, "t.a", "out"), done(z, "critic.grounding", "grounding"), done(z, "t.z", "out")],
+                  facts=[verdict_fact()])
     assert schedule(z, st) == (OpenGate(gate_id=gate_id(RUN, f"t.z:{key_of(z, 't.z')}:after:review"), gate_kind="review",
                                         step_id="t.z", revision=1, attempt=1, when="after", default_action="reject",
                                         timeout_s=86_400, prompt="after review"),
@@ -1243,7 +1300,7 @@ def test_apply_action_keeps_the_reference_bookkeeping():
                                           when="after", default_action="reject", timeout_s=30, prompt="p"))
     assert opened.gates == (GateState(gate_id=gate_id(RUN, "s"), kind="review", step_id="t.a", status="open",
                                       deadline_at=NOW + timedelta(seconds=30)),)
-    report = apply_action(p, st, report_gate())
+    report = apply_action(p, st, report_gate(timeout_s=None, prompt="Approve the report"))
     assert report.gates[0].deadline_at is None and report.gates[0].kind == "report"
     expired = apply_action(p, opened, ExpireGate(gate_id=gate_id(RUN, "s"), action="reject"))
     assert expired.gates[0].status == "expired" and expired.gates[0].decision == GateDecision(

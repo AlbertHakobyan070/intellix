@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "Estimate": {
+      "additionalProperties": false,
+      "properties": {
+        "cap_usd": {
+          "title": "Cap Usd",
+          "type": "number"
+        },
+        "eta_p50_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Eta P50 S"
+        },
+        "eta_p80_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Eta P80 S"
+        },
+        "eta_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "prior",
+                "history"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Eta Source"
+        }
+      },
+      "required": [
+        "cap_usd",
+        "eta_p50_s",
+        "eta_p80_s",
+        "eta_source"
+      ],
+      "title": "Estimate",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "confidence": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Confidence"
+    },
+    "cookbooks": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Cookbooks",
+      "type": "array"
+    },
+    "data_policy": {
+      "enum": [
+        "cloud_ok",
+        "redacted",
+        "local_only"
+      ],
+      "title": "Data Policy",
+      "type": "string"
+    },
+    "estimate": {
+      "$ref": "#/$defs/Estimate"
+    },
+    "missing_params": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Missing Params",
+      "type": "array"
+    },
+    "source": {
+      "const": "rules",
+      "default": "rules",
+      "title": "Source",
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tier",
+    "confidence",
+    "cookbooks",
+    "missing_params",
+    "estimate",
+    "data_policy"
+  ],
+  "title": "DryRunOut",
+  "type": "object"
+}

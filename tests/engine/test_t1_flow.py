@@ -21,9 +21,11 @@ import copy
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import signal
 import time
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,6 +35,8 @@ from psycopg.types.json import Jsonb
 
 from ds_agents import llm
 from ds_agents.artifacts.cas import LocalCas
+from ds_agents.checks.models import CheckResult
+from ds_agents.checks.runner import CheckRunner
 from ds_agents.db.pool import connect
 from ds_agents.engine import effects, gates, orchestrator
 from ds_agents.engine.orchestrator import OrchestratorConfig, serve
@@ -184,6 +188,7 @@ class Llm:
             text = "digest"
         else:
             item = self.turns.pop(0) if len(self.turns) > 1 else self.turns[0]
+            item = item(messages) if callable(item) else item           # a turn that reads the step's contract
             text = item if isinstance(item, str) else json.dumps(item)
         rec = record(role=role)
         if observer is not None:
@@ -215,6 +220,23 @@ def exec_turn(code: str = "print(df.head())") -> dict:
     return {"type": "act", "calls": [{"id": "e1", "tool": "sandbox.exec", "args": {"code": code}}]}
 
 
+class PassingKernel:
+    """The check runner's `KernelChecks` for this file's stack: every pack check of a round passes. The checks run at T1 (M5b
+    Revision 10 item 7: `deps.checks` is set for every run), but `FakeSandboxd` runs no check cell, so a real `SandboxChecks` round
+    is `checks_output_invalid`; the round itself is tests/tools/test_check_tools.py's. The platform checks run for real."""
+
+    async def run(self, entries, *, ctx, calls, outputs=(), args=None):
+        return tuple(CheckResult(check_id=spec.id, status="pass", message="faked kernel round") for spec, _, _ in entries)
+
+
+def faked_kernel(production_deps):
+    """`production_deps` with its `CheckRunner` over `PassingKernel` (see there)."""
+    def build(**kw):
+        deps = production_deps(**kw)
+        return replace(deps, checks=CheckRunner(deps.catalogue, kernel=PassingKernel()))
+    return build
+
+
 class Died(Exception):
     def __init__(self, code: int) -> None:
         super().__init__(f"die({code})")
@@ -236,7 +258,8 @@ class Stack:
 
     async def start(self, **kw) -> None:
         args = {"die": self.die, "pump_poll_s": 0.2, "interval_s": 0.3, "stop_grace_s": 5.0, "probes": quiet_probes, **kw}
-        self.task = asyncio.create_task(serve(OrchestratorConfig(self.dsn, self.home / "cas"), **args), name="serve")
+        config = OrchestratorConfig(self.dsn, self.home / "cas", tag_key=secrets.token_bytes(32))   # M7 §16 item 31
+        self.task = asyncio.create_task(serve(config, **args), name="serve")
         await self.until("SELECT 1 FROM core.heartbeats WHERE service = 'orchestrator'", (), bool, what="the first heartbeat")
 
     async def stop(self) -> None:
@@ -470,9 +493,8 @@ async def stack(pg_dsn, tmp_path, monkeypatch, engines_file):
         sd = FakeSandboxd()
         st.configure(client=SandboxClient("http://sandboxd:8791", "tok", transport=sd.transport))
         s = Stack(pg_dsn, home, llm_ or Llm([classification(HYP)]), sd)
-        if not real_llm:
-            real = orchestrator.production_deps
-            monkeypatch.setattr(orchestrator, "production_deps", partial(real, acomplete=s.llm))
+        real = orchestrator.production_deps
+        monkeypatch.setattr(orchestrator, "production_deps", faked_kernel(real if real_llm else partial(real, acomplete=s.llm)))
         made.append(s)
         if start:
             await s.start()
@@ -703,7 +725,6 @@ async def test_an_edit_after_the_catalogue_moved_settles_invalid_state_not_inter
 # --- the planted-PII flows on the shipped stats.hypothesis_test (section 12; section 11.2's last M4-7 item) ----------------------
 
 REAL_PARAMS = {HYP: {"paired": False, "layout": "long", "outcome_type": "continuous", "arm_column": "arm", "outcome_column": "y"}}
-RESULT_JSON = json.dumps({"p": 0.5, "method_used": "welch_t"})
 REPORT = "# Report\nNo difference was found; the interval is wide.\n"
 
 
@@ -711,11 +732,23 @@ def h8(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:8]
 
 
+def echoed(messages) -> str:
+    """The analyst's `result.json` as its contract asks: `method_used` the `method` input's selected test, and the `# prereg`
+    line as the `prereg` member. `stat.method_matches_choice` and the confirmatory step's gating `stat.prereg_followed` (M5a 4.2;
+    the pre-registration echo of M5b §7) run at T1 now (M5b Revision 10 item 7: `deps.checks` is set for every run)."""
+    contract = next(m["content"] for m in messages if m["role"] == "user")
+    method = contract.split('<data source="artifact:method"', 1)[1].split(">\n", 1)[1].split("\n</data>", 1)[0]
+    prereg = contract.split("# prereg\n", 1)[1].split("\n", 1)[0]
+    return json.dumps({"p": 0.5, "method_used": json.loads(method)["selected"]["test"], "prereg": json.loads(prereg)})
+
+
 def analyst_script(exec_code: str = "print(df.head(1).to_string())") -> list:
-    both = {"type": "act", "calls": [
-        {"id": "w1", "tool": "artifact.write", "args": {"name": "result", "media_type": "application/json", "text": RESULT_JSON}},
-        {"id": "w2", "tool": "artifact.write", "args": {"name": "report", "media_type": "text/markdown", "text": REPORT}}]}
-    return [exec_turn(exec_code), both, submit_turn(result=RESULT_JSON, report=REPORT)]
+    def both(messages) -> dict:
+        return {"type": "act", "calls": [
+            {"id": "w1", "tool": "artifact.write", "args": {"name": "result", "media_type": "application/json",
+                                                             "text": echoed(messages)}},
+            {"id": "w2", "tool": "artifact.write", "args": {"name": "report", "media_type": "text/markdown", "text": REPORT}}]}
+    return [exec_turn(exec_code), both, lambda messages: submit_turn(result=echoed(messages), report=REPORT)]
 
 
 async def serve_kernel(s: Stack, csv: str, stdout: str) -> None:
@@ -837,6 +870,8 @@ async def test_under_local_only_with_only_cloud_providers_the_run_stops_at_the_n
     run = result["run_id"]
     answered = await s.answer(run, HYP, paired="false", layout="long", outcome_type="continuous")
     assert answered["status"] == "done", answered["message"]
+    answered = await s.answer(run, HYP, arm_column="arm", outcome_column="y")      # round 1 (M4b Revision 29 ruling 1)
+    assert answered["status"] == "done", answered["message"]
     (batch,) = await s.open_batches(run, "I can't do this as a quick task")
     assert "no local engine" in (await s.sql("SELECT question FROM core.questions WHERE batch_id = %s", (batch,)))[0][0]
     assert (await s.command("answer", {"batch_id": batch, "values": {"1": "cancel"}}, run=run))["status"] == "done"
@@ -868,6 +903,7 @@ async def test_a_planted_pii_t1_run_completes_under_local_only_on_a_local_engine
             blob = json.dumps(messages)
             local.append("classify" if "cookbook_candidates" in blob else "analyst")
             body = classification(HYP, params=REAL_PARAMS) if local[-1] == "classify" else (turns.pop(0) if len(turns) > 1 else turns[0])
+            body = body(messages) if callable(body) else body
             return DriverResponse(text=body if isinstance(body, str) else json.dumps(body), served_model=engine.model, routed_via="",
                                   finish_reason="stop", usage=usage(10, 10), headers={}, raw=None)
 
@@ -1046,8 +1082,9 @@ async def test_a_lost_database_in_the_publisher_loop_ends_the_process_with_exit_
 
     monkeypatch.setattr(Publisher, "serve", serve_)
     s = await stack("fix", start=False)
-    s.task = asyncio.create_task(serve(OrchestratorConfig(s.dsn, s.home / "cas"), die=s.die, pump_poll_s=0.2, interval_s=0.3,
-                                       stop_grace_s=5.0, probes=quiet_probes))
+    config = OrchestratorConfig(s.dsn, s.home / "cas", tag_key=secrets.token_bytes(32))          # M7 §16 item 31
+    s.task = asyncio.create_task(serve(config, die=s.die, pump_poll_s=0.2, interval_s=0.3, stop_grace_s=5.0,
+                                       probes=quiet_probes))
     with pytest.raises(orchestrator.OrchestratorExit) as err:
         await asyncio.wait_for(s.task, 30)
     assert err.value.code == orchestrator.EXIT_LEASE_LOST == 70

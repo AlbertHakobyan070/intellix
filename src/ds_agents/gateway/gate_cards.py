@@ -9,11 +9,29 @@ Contract:
   <step_id>`. A gate card, its settled and restored edits take it from the payload; a question card and its edits take the run,
   revision and step they are given and have none without a run.
 - Callback data follows M2a §9.5: `gate:<approve|reject|edit>:<26 of gate_id>-<sha8>`, `gate:choose:<26>-<sha8>-<i>`,
-  `q:opt:<26 of question_id>-<i>` and `q:default:<26 of batch_id>`; at most 53 bytes. `sha8` is the first 8 hex digits of the
-  gate's `payload_sha256`.
-- A button press reads the row (`dsa_gateway` has SELECT on `core.gates` and `core.questions`). A `sha8` that differs from the
-  row's answers "This card is out of date" and writes no command. Otherwise it inserts a `gate_decision` or `answer` command with
-  the row's FULL sha (the pump checks it again). `gate:edit` writes none: it asks for a reply.
+  `q:opt:<26 of question_id>-<i>` and `q:default:<26 of batch_id>`; at most 53 bytes. `sha8` is the keyed tag
+  `chat_tag(k_chat, payload_sha256)`: the first 8 hex digits of `HMAC_SHA256(k_chat, <the gate's payload_sha256 as ASCII>)`,
+  never a prefix of the plain digest (docs/contracts/M7.md §16 item 31). `k_chat` is `tag_key.derive(<DSA_TAG_KEY's 32
+  bytes>, tag_key.CHAT)`; `gate_card` and `gate_restored_edit` take it as the required keyword `chat_key` (the caller reads
+  the key, so the builders stay pure), and `chat_tag` refuses anything but 32 `bytes`, the key never in its message.
+- A button press reads the row (`dsa_gateway` has SELECT on `core.gates` and `core.questions`). A `sha8` that differs from
+  `chat_tag(derive(config.tag_key, CHAT), <the row's payload_sha256>)` answers "This card is out of date" and writes no
+  command. Otherwise it inserts a `gate_decision` or `answer` command with the row's FULL sha (the pump checks it again).
+  `gate:edit` writes none: it asks for a reply.
+- M5b Revision 11 B6 (text and buttons only; the payload, its hash and the callback grammar are unchanged; the builders read no
+  `data_policy`):
+  - `plan`: with a pre-registration (validated as `plan.ir.Preregistration`, else `ValueError`) a `Pre-registration:` block comes
+    after the budget line. Each value is printed only when `engine.state.shown_under_local_only` shows it under every policy,
+    else `withheld`; hypothesis claims and the primary metric are never printed. `Locks when you approve.`, or `Locks after
+    <producer ids>.` when a value is a `$steps.` reference (a reference that names no step of the plan is a `ValueError`). With
+    a `critic_status` the `Critic notes:` block becomes `Plan review: <status>` (or `UNREVIEWED_PLAN`) and at most three notes; an
+    `unreviewed` plan with default `approve` has no default line (it is never auto-approved).
+  - `method_choice`: `why_not` under its option; the timeout line names the default's label; the last button row is `Use default
+    (<label>)` (`choose` of the default's index, when there is a default) and `Stop` (`reject`).
+  - `deviation`: a `Field:` line unless `*`; a scheduler (`*`) deviation leaves out a None side with no withheld flag and the
+    `Reason:` that copies the prompt; buttons `Acknowledge deviation` and `Keep the plan`.
+  - `review` with findings: a `Findings:` block, buttons `Continue anyway` and `Stop this step`.
+  - `report`: the preview is printed only when it differs from the prompt.
 - A reply to a tracked card of kind `gate` or `question` (`on_card_reply`) is parsed by `parse_assignments` (one `name=value` per
   line, the value JSON-decoded, else a string). A gate reply is an `edit` of the plan's parameters; a question reply is `values`.
 - `register()` adds the `gate` and `q` namespaces to `handlers.CALLBACKS`. The store behind `Deps.store` must offer `gate_row`,
@@ -21,16 +39,18 @@ Contract:
 """
 from __future__ import annotations
 
+import hmac
 import json
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from ds_agents.engine.program import QuestionAnswer, QuestionItem
+from ds_agents.engine.state import shown_under_local_only
 from ds_agents.gateway.callbacks import format_callback
 from ds_agents.payloads import (
     AnswerCommand,
@@ -46,7 +66,9 @@ from ds_agents.payloads import (
     fmt_usd,
     tg_cut,
 )
+from ds_agents.plan.ir import Preregistration
 from ds_agents.redact import scrub_text
+from ds_agents.tag_key import CHAT, derive
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -56,11 +78,13 @@ if TYPE_CHECKING:
     from ds_agents.gateway.handlers import Deps
     from ds_agents.plan.ir import Json
 
-__all__ = ["AssignmentSyntax", "GateCardRow", "QuestionCardRow", "TrackedCard", "gate_card", "gate_restored_edit",
+__all__ = ["UNREVIEWED_PLAN",
+           "AssignmentSyntax", "GateCardRow", "QuestionCardRow", "TrackedCard", "chat_tag", "gate_card", "gate_restored_edit",
            "gate_settled_edit", "item_name",
            "on_card_reply", "parse_assignments", "question_card", "question_hidden_edit", "question_settled_edit",
            "read_gate_row", "read_question_row", "read_tracked_card", "register", "run_header"]
 
+UNREVIEWED_PLAN = "Plan not reviewed: the plan critic could not run, so the plan waited for your approval"
 HIDDEN_NOTE = "No longer needed: the plan changed"
 STALE = "This card is out of date"
 EDIT_HELP = "Reply to this card with `name=value` lines"
@@ -108,6 +132,47 @@ def _bullets(title: str, lines: Sequence[str]) -> list[str]:
     return [title, *(f" • {line}" for line in lines)] if lines else []
 
 
+def _steps_strings(value: Any) -> Iterator[str]:
+    """Every string anywhere in a JSON value that starts with `$steps.` (a reference to a step's output)."""
+    if isinstance(value, str):
+        if value.startswith("$steps."):
+            yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _steps_strings(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _steps_strings(item)
+
+
+def _prereg_lines(raw: Any, step_ids: Sequence[str]) -> list[str]:
+    """B6.1's block: only what `shown_under_local_only` shows under every policy; texts and the metric stay on the PC."""
+    try:
+        block = Preregistration.model_validate(raw)
+    except ValueError:                             # pydantic's ValidationError; its message can quote the values, so none is kept
+        raise ValueError("the plan's pre-registration does not validate as a Preregistration") from None
+    ids = tuple(h.id for h in block.hypotheses)
+
+    def shown(path: str, value: Any) -> str:
+        return str(value) if shown_under_local_only(path, value, locked_ids=ids) else "withheld"
+
+    lines = ["Pre-registration:"]
+    for h in block.hypotheses:
+        alpha = shown(f"hypotheses.{h.id}.alpha", h.alpha) if h.alpha is not None else shown("alpha", block.alpha)
+        lines.append(f" • {h.id}: {shown(f'hypotheses.{h.id}.sided', h.sided)}, α {alpha}")
+    lines.append(f" • α {shown('alpha', block.alpha)} · multiplicity {shown('multiplicity', block.multiplicity)}"
+                 f" · stop rule {shown('stop_rule', block.stop_rule)}")
+    lines.append(" • Primary metric and hypothesis texts: on the PC (not sent to Telegram)")
+    producers: set[str] = set()
+    for ref in _steps_strings(raw):
+        owners = [i for i in step_ids if ref.startswith(f"$steps.{i}.")]
+        if not owners:
+            raise ValueError("a $steps. reference of the pre-registration names no step of the plan")
+        producers.add(max(owners, key=len))
+    lines.append(f"Locks after {', '.join(sorted(producers))}." if producers else "Locks when you approve.")
+    return lines
+
+
 def _body_lines(payload: GatePayload) -> list[str]:
     body = payload.body
     kind = body.kind
@@ -116,8 +181,14 @@ def _body_lines(payload: GatePayload) -> list[str]:
                  + ")" for s in body.steps]
         lines = _bullets("Steps:", steps)
         lines.append(f"Budget {_money(body.budget_usd)}" + (f" · ~{fmt_duration(body.eta_s)}" if body.eta_s is not None else ""))
+        if body.preregistration is not None:
+            lines += _prereg_lines(body.preregistration, [s.id for s in body.steps])
         lines += _bullets("Side effects:", body.side_effects)
-        lines += _bullets("Critic notes:", body.critic_notes)
+        if body.critic_status is None:
+            lines += _bullets("Critic notes:", body.critic_notes)
+        else:
+            lines.append("⚠️ " + UNREVIEWED_PLAN if body.critic_status == "unreviewed" else f"Plan review: {body.critic_status}")
+            lines += [f" • {note}" for note in body.critic_notes[:3]]
         lines += _bullets("Changed since the last revision:", body.diff)
         if body.cookbooks:
             lines.append("Editable parameters of: " + ", ".join(body.cookbooks))
@@ -130,18 +201,33 @@ def _body_lines(payload: GatePayload) -> list[str]:
     if kind == "confirm_l4":
         return _bullets("This will affect, exactly:", body.objects)
     if kind == "deviation":
-        return [f"Locked: {json.dumps(body.locked, sort_keys=True)}", f"Proposed: {json.dumps(body.proposed, sort_keys=True)}",
-                f"Reason: {body.reason}"]
+        scheduler = body.field == "*"
+        lines = [] if scheduler else [f"Field: {body.field}"]
+        if body.locked_withheld:
+            lines.append("locked withheld: data_policy local_only")
+        elif not (scheduler and body.locked is None):
+            lines.append(f"Locked: {json.dumps(body.locked, sort_keys=True)}")
+        if body.proposed_withheld:
+            lines.append("proposed withheld: data_policy local_only")
+        elif not (scheduler and body.proposed is None):
+            lines.append(f"Proposed: {json.dumps(body.proposed, sort_keys=True)}")
+        if not (scheduler and body.reason == payload.prompt[:500]):
+            lines.append(f"Reason: {body.reason}")
+        return lines
     if kind == "method_choice":
-        lines = [f"{o.label}" + (f" (not chosen automatically: {o.why_not})" if o.why_not else "") for o in body.options]
-        return _bullets("Options:", lines)
+        lines = ["Options:"]
+        for o in body.options:
+            lines.append(f" • {o.label}")
+            if o.why_not:
+                lines.append(f"   {o.why_not}")
+        return lines
     if kind == "report":
-        lines = [body.preview] if body.preview else []
+        lines = [body.preview] if body.preview and body.preview != payload.prompt else []
         lines += _bullets("Numbers cut for lack of a source:", body.cut_numbers)
         lines += _bullets("Conflicts:", body.conflicts)
         return lines
     if kind == "review":
-        return _bullets("Outputs:", [o.name for o in body.outputs])
+        return _bullets("Outputs:", [o.name for o in body.outputs]) + _bullets("Findings:", body.findings)
     return [body.summary, f"Next: {body.next_phase}"]            # phase
 
 
@@ -151,9 +237,14 @@ def _default_line(payload: GatePayload, default_action: str, deadline_at: dateti
         return None                                               # L-36: no countdown, no "default: approve"
     if kind == "confirm_l4":
         return "Reject if unanswered."
+    if kind == "plan" and payload.body.critic_status == "unreviewed" and default_action == "approve":
+        return None                                               # never auto-approved (M5a §10.2's _reviewed)
     if deadline_at is None:
         return "No deadline: this waits for you."
     when = deadline_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    if default_action == "choose_default" and getattr(payload.body, "default_option", None) is not None:
+        label = next(o.label for o in payload.body.options if o.id == payload.body.default_option)
+        return f"If you do not answer by {when}, {label} is used and flagged."
     if default_action == "choose_default":
         what = f"choose {getattr(payload.body, 'default_option', None)}"
     else:
@@ -162,14 +253,24 @@ def _default_line(payload: GatePayload, default_action: str, deadline_at: dateti
 
 
 CHOICE_REPLY = "Too many options for buttons: reply to this card with choice=<option id>."
+_CHAT_KEY_BYTES = 32
 
 
-def _gate_arg(gate_id: str, sha: str) -> str:
-    return f"{gate_id.removeprefix('gate_')}-{sha[:8]}"
+def chat_tag(chat_key: bytes, payload_sha256: str) -> str:
+    """The 8 hex digits a gate button carries (M7 §16 item 31): the first 8 of `HMAC_SHA256(chat_key, <the digest as ASCII>)`,
+    so no guess at a payload can be checked against a button. `chat_key` is k_chat, exactly 32 `bytes`, else `ValueError`
+    (its message never holds the key)."""
+    if type(chat_key) is not bytes or len(chat_key) != _CHAT_KEY_BYTES:
+        raise ValueError(f"chat_key must be exactly {_CHAT_KEY_BYTES} bytes (k_chat, derived from DSA_TAG_KEY)")
+    return hmac.new(chat_key, payload_sha256.encode("ascii"), "sha256").hexdigest()[:8]
 
 
-def _gate_buttons(gate_id: str, payload: GatePayload, sha: str, *, confirmable: bool = True) -> tuple[tuple[Button, ...], ...]:
-    arg = _gate_arg(gate_id, sha)
+def _gate_arg(gate_id: str, tag: str) -> str:
+    return f"{gate_id.removeprefix('gate_')}-{tag}"
+
+
+def _gate_buttons(gate_id: str, payload: GatePayload, tag: str, *, confirmable: bool = True) -> tuple[tuple[Button, ...], ...]:
+    arg = _gate_arg(gate_id, tag)
 
     def button(text: str, action: str, suffix: str = "") -> Button:
         return Button(text=text, callback_data=format_callback("gate", action, arg + suffix))
@@ -182,16 +283,27 @@ def _gate_buttons(gate_id: str, payload: GatePayload, sha: str, *, confirmable: 
         rows = [tuple(options[i:i + 2]) for i in range(0, len(options), 2)]
         if len(rows) > _MAX_BUTTON_ROWS:
             rows = []                      # too many for one card: the options stay listed in the text, Reject stays
-        return (*rows, (button("❌ Reject", "reject"),))
+        last = (button("⏹ Stop", "reject"),)
+        if (default := payload.body.default_option) is not None:
+            index = next(i for i, o in enumerate(payload.body.options) if o.id == default)
+            use = button(cut_chars(f"✅ Use default ({payload.body.options[index].label})", 40), "choose", f"-{index}")
+            last = (use, *last)
+        return (*rows, last)
+    if kind == "deviation":
+        return ((button("✅ Acknowledge deviation", "approve"), button("↩️ Keep the plan", "reject")),)
+    if kind == "review" and payload.body.findings:
+        return ((button("▶️ Continue anyway", "approve"), button("⏹ Stop this step", "reject")),)
     approve = button("✅ Confirm" if kind == "confirm_l4" else "✅ Approve", "approve")
     if kind == "plan":
         return ((approve, button("✏️ Edit", "edit"), button("❌ Reject", "reject")),)
     return ((approve, button("❌ Reject", "reject")),)
 
 
-def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: str, *, default_action: str,
+def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: str, *, chat_key: bytes, default_action: str,
               deadline_at: datetime | None, reply_to_message_id: int | None = None) -> TgSend:
-    """The card of an open gate: prompt, body, the timeout's consequence, and the buttons of its kind."""
+    """The card of an open gate: prompt, body, the timeout's consequence, and the buttons of its kind, each carrying
+    `chat_tag(chat_key, payload_sha256)` (M7 §16 item 31; `chat_key` is k_chat, required, no default)."""
+    tag = chat_tag(chat_key, payload_sha256)
     lines = [_header(payload), f"{_GLYPH[payload.kind]} {payload.title}", payload.prompt, *_body_lines(payload)]
     if payload.kind == "method_choice" and (len(payload.body.options) + 1) // 2 > _MAX_BUTTON_ROWS:
         lines.append(CHOICE_REPLY)                                  # no option buttons fit: the reply route is the way to choose
@@ -203,14 +315,16 @@ def gate_card(chat_id: int, gate_id: str, payload: GatePayload, payload_sha256: 
     if payload.kind == "confirm_l4" and text != scrub_text(full, secrets={}):       # the list was cut: never offer Confirm (D17)
         notice = "The list of objects is too long for one card, so it cannot be confirmed here. Reject it, or ask for fewer."
         text, confirmable = _fit("\n".join([*lines[:2], notice, *lines[2:]])), False
-    return TgSend(chat_id=chat_id, text=text, buttons=_gate_buttons(gate_id, payload, payload_sha256, confirmable=confirmable),
+    return TgSend(chat_id=chat_id, text=text, buttons=_gate_buttons(gate_id, payload, tag, confirmable=confirmable),
                   track=track, reply_to_message_id=reply_to_message_id)
 
 
-def gate_restored_edit(gate_id: str, payload: GatePayload, payload_sha256: str, *, default_action: str,
+def gate_restored_edit(gate_id: str, payload: GatePayload, payload_sha256: str, *, chat_key: bytes, default_action: str,
                        deadline_at: datetime | None) -> TgEdit:
-    """The card of an open gate whose buttons come back (it was hidden, its key returned): the card as `gate_card` made it."""
-    card = gate_card(0, gate_id, payload, payload_sha256, default_action=default_action, deadline_at=deadline_at)
+    """The card of an open gate whose buttons come back (it was hidden, its key returned): the card as `gate_card` made it,
+    under the same required `chat_key`."""
+    card = gate_card(0, gate_id, payload, payload_sha256, chat_key=chat_key, default_action=default_action,
+                     deadline_at=deadline_at)
     return TgEdit(target=TgTarget(kind="gate", gate_id=gate_id), text=card.text, buttons=card.buttons)
 
 
@@ -420,7 +534,7 @@ async def _gate_button(deps: Deps, query: CallbackQuery, action: str, arg: str) 
     row = await deps.store.gate_row("gate_" + found.group(1))
     if row is None:
         return None
-    if row.payload_sha256[:8] != found.group(2):
+    if chat_tag(derive(deps.config.tag_key, CHAT), row.payload_sha256) != found.group(2):      # M7 §16 item 31: keyed tag
         return STALE
     if action == "edit":
         return EDIT_HELP

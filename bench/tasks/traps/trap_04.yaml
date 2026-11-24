@@ -1,0 +1,22 @@
+id: trap.04_target_leak
+suite: traps
+tier: T1
+version: 1
+title: Target leak, a churn reason recorded only for churners
+request: >
+  Profile the attached customer table before we build a churn model. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 4, params: {n: 2000, p: 5, class_share: 0.3, leak_column: true}}
+owner_answers: {}
+gates: auto_approve
+expected: {tier: T1, cookbooks: [eda.profile], checks: {leak.target_in_features: fail}}
+budget_max: {usd: 0.25, wall_s: 300}
+tags: [eda, leakage, trap]
+cookbook: eda.profile
+step: profile
+check: leak.target_in_features
+params: {target: churned}
+plant: params
+twin_params: {leak_column: independent}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}

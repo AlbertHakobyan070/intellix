@@ -1,9 +1,9 @@
 ---
 id: db.select_engine
-version: 1.1.0
+version: 1.1.2
 title: Database engine selection — workload and data shape to an engine, a modelling style and an ADR
 area: db
-status: stable
+status: draft
 tier_min: T1
 desk: data_engineer.db_design
 match:
@@ -56,7 +56,7 @@ steps:
     depends_on: [select]
     inputs: [{name: db_choice, from: select.db_choice}]
     outputs: [{name: db_choice, kind: method_choice.json, schema: method_choice.v1}]
-    tools: [method.select, owner.ask]
+    tools: [ask_owner]
     side_effect_max: L0
     acceptance:
       - {check: schema.method_choice_within_options, on_fail: retry}
@@ -72,7 +72,7 @@ steps:
     depends_on: [select, resolve_tie]
     inputs: [{name: db_choice, from: resolve_tie.db_choice, optional: true}, {name: db_choice_table, from: select.db_choice}]
     outputs: [{name: adr, kind: report.md}]
-    tools: [artifact.read, artifact.write, knowledge.ask, report.render]
+    tools: [artifact.read, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
       - {check: report.sections_present, args: {required: [Context, Decision, Alternatives considered, Consequences, Reversal trigger, Hand-off]}, on_fail: retry}
@@ -96,6 +96,8 @@ knowledge:
 goldens: [goldens/db_oltp_relational.yaml, goldens/db_local_analytics.yaml, goldens/db_graph_traversal.yaml, goldens/db_unknown_inputs_tie.yaml]
 changelog:
   - {version: 1.1.0, date: 2026-11-01, note: "table-driven selection with why_not, ADR template, tie resolution through method.select or the owner"}
+  - {version: 1.1.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
+  - {version: 1.1.2, date: 2026-11-24, note: "back to draft: at T1 it does not compile (V012: two executor steps, select and adr; V011: a 540 s longest path against 0.85 x the 300 s T1 cap) and its goldens are absent; stable again when it compiles at its tier_min (L-154)"}
 ---
 
 # Database engine selection

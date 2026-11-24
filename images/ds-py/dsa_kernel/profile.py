@@ -15,6 +15,13 @@ Contract:
 - ``numeric`` and ``n_unique`` are null, and ``role`` is the fixed "numeric", for the wide layout's value columns (each would be a
   per-arm statistic, M4b-D18); ``numeric`` is also null for a column with an infinite or
   overflowing statistic. ``std`` is null below two values.
+- The ``none`` layout (M5b section 7.1; ``design.check_layout``) gives ``outcome`` and ``arms`` null and adds six keys,
+  computed by ``ml_fields``: ``n_features``, ``target`` (only when ``args["target"]`` names a column:
+  ``{column, type, class_min_share}``, a
+  pooled statistic; no non-null value raises ``outcome_constant``), ``time_index`` and ``groups`` (``{present, column}``: the
+  param's column, else the first detected one), ``categoricals`` (``high_cardinality``) and ``text`` (``count``). Wide and long
+  profiles carry none of the six, so their bytes, and ``PROFILER``, are unchanged. Time detection never uses
+  ``pandas.to_datetime`` or ``date.fromisoformat`` and never reads a numeric column.
 - ``ValueError("profile_too_wide: <n> columns")`` above ``PROFILE_MAX_COLUMNS``; ``ValueError("profile_unreadable: <type>")``
   for a file pandas cannot parse; ``design``'s refusals pass through unchanged.
 """
@@ -24,6 +31,7 @@ import datetime as _dt
 import decimal
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +46,13 @@ PROFILE_MAX_COLUMNS = 2000
 _PARQUET_MAGIC = b"PAR1"
 _TEXT_MEAN_CHARS = 40
 _CHUNK = 1 << 20
+# the thresholds below are set by the methodologist review (M5b section 7.1)
+GROUP_DETECT_MAX_SHARE = 0.9        # methodologist review (M5b §7.1): max distinct share of n_rows
+HIGH_CARDINALITY_LEVELS = 50        # methodologist review (M5b §7.1): high-cardinality levels
+MULTICLASS_MAX_LEVELS = 20          # methodologist review (M5b §7.1): max multiclass levels
+TIME_PATTERN = re.compile(          # methodologist review (M5b §7.1): an ISO 8601 date, or date and time, in full
+    r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$")
+_GROUP_NAME = re.compile(r"(?:id|.*_id|.*_key)")
 
 
 def _file_sha256(path: Path) -> tuple[str, bytes]:
@@ -135,6 +150,57 @@ def _columns(frame: pd.DataFrame, wide: set[str], sample_rows: int) -> list[dict
     return out
 
 
+def _is_time(s: pd.Series) -> bool:
+    """A datetime64 column (any tz), or non-null date/datetime objects, or strings that all fully match TIME_PATTERN; at least two
+    distinct values; never a numeric column."""
+    if _n_unique(s) is None or s.nunique() < 2:
+        return False
+    if pd.api.types.is_datetime64_any_dtype(s.dtype):
+        return True
+    textual = pd.api.types.is_object_dtype(s.dtype) or pd.api.types.is_string_dtype(s.dtype)
+    if not textual or isinstance(s.dtype, pd.CategoricalDtype):
+        return False
+    values = s.dropna().tolist()
+    return all(isinstance(v, _dt.date) for v in values) or all(isinstance(v, str) and TIME_PATTERN.fullmatch(v) for v in values)
+
+
+def _target(s: pd.Series, name: str) -> dict[str, Any]:
+    v = s.dropna()
+    if v.empty:
+        raise ValueError("outcome_constant: the target has no values")
+    counts = v.value_counts()
+    levels, share = len(counts), float(counts.min() / len(v))
+    if pd.api.types.is_bool_dtype(s.dtype) or levels <= 2:
+        return {"column": name, "type": "binary", "class_min_share": share if levels == 2 else 0.0}
+    if pd.api.types.is_float_dtype(s.dtype) and bool((v % 1 != 0).any()):
+        return {"column": name, "type": "continuous", "class_min_share": None}
+    if pd.api.types.is_numeric_dtype(s.dtype) and levels > MULTICLASS_MAX_LEVELS:
+        return {"column": name, "type": "continuous", "class_min_share": None}
+    return {"column": name, "type": "multiclass", "class_min_share": share}
+
+
+def ml_fields(frame: pd.DataFrame, columns: list[dict[str, Any]], args: dict[str, Any]) -> dict[str, Any]:
+    """The six none-layout keys (module docstring) for ``frame``; ``columns`` is what ``_columns`` returned for it."""
+    target, time_column, group_column = (args.get(k) for k in ("target", "time_column", "group_column"))
+    for name in (target, time_column, group_column):
+        if name is not None:
+            design._need(frame, name)
+    time_column = time_column or next((c for c in frame.columns if _is_time(frame[c])), None)
+    unique = {c["name"]: c["n_unique"] for c in columns}
+    n_rows = len(frame)
+    group_column = group_column or next(
+        (c for c in frame.columns if c != target and _GROUP_NAME.fullmatch(c) and unique[c[:256]] is not None
+         and 2 <= unique[c[:256]] <= GROUP_DETECT_MAX_SHARE * n_rows), None)
+    special = {c[:256] for c in (target, time_column, group_column) if c is not None}
+    features = [c for c in columns if c["name"] not in special]
+    return {"n_features": len(columns) - len(special), "target": None if target is None else _target(frame[target], target[:256]),
+            "time_index": {"present": time_column is not None, "column": None if time_column is None else time_column[:256]},
+            "groups": {"present": group_column is not None, "column": None if group_column is None else group_column[:256]},
+            "categoricals": {"high_cardinality": any(c["role"] == "categorical" and (c["n_unique"] or 0) > HIGH_CARDINALITY_LEVELS
+                                                      for c in features)},
+            "text": {"count": sum(c["role"] == "text" for c in features)}}
+
+
 def profile(path: Any, *, out: Any, sample_rows: int, args: dict[str, Any]) -> None:
     """Profile the file at ``path`` and write ``out`` (see the module docstring)."""
     args = dict(args)
@@ -142,7 +208,7 @@ def profile(path: Any, *, out: Any, sample_rows: int, args: dict[str, Any]) -> N
     if not isinstance(image_digest, str):
         raise ValueError("profile_args: image_digest missing")
     path = Path(path)
-    design.check_layout(args)                                  # a bad layout fails before the file is read
+    layout = design.check_layout(args)                         # a bad layout fails before the file is read
     sha, head = _file_sha256(path)
     frame, media_type = _read(path, head)
     if frame.shape[1] > PROFILE_MAX_COLUMNS:
@@ -153,5 +219,7 @@ def profile(path: Any, *, out: Any, sample_rows: int, args: dict[str, Any]) -> N
     result = {"schema_v": 1, "input": args["dataset"], "sha256": sha, "media_type": media_type, "n_rows": int(len(frame)),
               "columns": _columns(frame, wide, int(sample_rows)), "outcome_blind": True, "outcome": outcome, "arms": arms,
               "profiler": PROFILER, "image_digest": image_digest}
+    if layout == "none":
+        result.update(ml_fields(frame, result["columns"], args))
     Path(out).write_bytes(json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
                           .encode("utf-8"))

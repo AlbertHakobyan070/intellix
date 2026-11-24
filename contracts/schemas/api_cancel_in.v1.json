@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "mode": {
+      "default": "drain",
+      "enum": [
+        "drain",
+        "now"
+      ],
+      "title": "Mode",
+      "type": "string"
+    }
+  },
+  "title": "CancelIn",
+  "type": "object"
+}

@@ -145,7 +145,7 @@ async def test_the_commands_program_has_no_provider_and_a_provider_call_fails_th
         return Conn()
 
     async def load(conn, run_id):
-        return SimpleNamespace(calls={}, run=SimpleNamespace(attempts=()))
+        return SimpleNamespace(calls={}, run=SimpleNamespace(attempts=(), tier="T0"))
 
     async def replay(program, journal, blobs):
         seen.update(program=program, journal=journal, blobs=blobs)

@@ -1,0 +1,19 @@
+{
+ "checks": [],
+ "embargo": null,
+ "fold_assignment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+ "group_column": null,
+ "holdout": "last_time_block",
+ "holdout_fingerprint": "sha256:f4a0a8c445239a05401533f1892721bfe9d44cbb421ce020d08d6eea6bf43b5c",
+ "method_choice": {
+  "rule_id": "time"
+ },
+ "n_splits": 5,
+ "repeats": 1,
+ "schema_version": 1,
+ "scheme": "expanding_window_forward_chaining",
+ "seed": 5,
+ "stratify_column": null,
+ "time_column": null,
+ "tuning": "nested_forward_chaining"
+}

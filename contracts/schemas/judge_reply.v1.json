@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "JudgeDimension": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "maxLength": 300,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^d[1-9][0-9]?$",
+          "title": "Id",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Note",
+          "type": "string"
+        },
+        "score": {
+          "enum": [
+            0,
+            0.5,
+            1
+          ],
+          "title": "Score"
+        }
+      },
+      "required": [
+        "id",
+        "score",
+        "evidence"
+      ],
+      "title": "JudgeDimension",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "blocking": {
+      "default": [],
+      "items": {
+        "maxLength": 300,
+        "type": "string"
+      },
+      "title": "Blocking",
+      "type": "array"
+    },
+    "dimensions": {
+      "items": {
+        "$ref": "#/$defs/JudgeDimension"
+      },
+      "title": "Dimensions",
+      "type": "array"
+    },
+    "requests": {
+      "default": [],
+      "items": {
+        "maxLength": 300,
+        "type": "string"
+      },
+      "title": "Requests",
+      "type": "array"
+    },
+    "unseen": {
+      "default": [],
+      "items": {
+        "pattern": "^d[1-9][0-9]?$",
+        "type": "string"
+      },
+      "title": "Unseen",
+      "type": "array"
+    }
+  },
+  "required": [
+    "dimensions"
+  ],
+  "title": "JudgeReply",
+  "type": "object"
+}

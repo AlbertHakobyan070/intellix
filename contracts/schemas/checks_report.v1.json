@@ -1,0 +1,237 @@
+{
+  "$defs": {
+    "CheckOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "blocking": {
+          "title": "Blocking",
+          "type": "boolean"
+        },
+        "check_id": {
+          "title": "Check Id",
+          "type": "string"
+        },
+        "effect": {
+          "enum": [
+            "passed",
+            "warned",
+            "fix_round",
+            "gated",
+            "aborted",
+            "overridden",
+            "rejected",
+            "not_applicable"
+          ],
+          "title": "Effect",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 300,
+          "title": "Message",
+          "type": "string"
+        },
+        "on_fail": {
+          "enum": [
+            "retry",
+            "degrade",
+            "gate",
+            "abort",
+            "warn"
+          ],
+          "title": "On Fail",
+          "type": "string"
+        },
+        "result_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Result Sha256"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "warn",
+            "fail",
+            "error",
+            "skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "check_id",
+        "status",
+        "on_fail",
+        "blocking",
+        "effect",
+        "message",
+        "result_sha256"
+      ],
+      "title": "CheckOutcome",
+      "type": "object"
+    },
+    "CriticRef": {
+      "additionalProperties": false,
+      "properties": {
+        "rubric": {
+          "title": "Rubric",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "revise",
+            "fail",
+            "unreviewed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "verdict_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Verdict Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "rubric",
+        "verdict_sha256"
+      ],
+      "title": "CriticRef",
+      "type": "object"
+    },
+    "DeviationRef": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "enum": [
+            "approved",
+            "rejected"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "field": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "gate_id": {
+          "pattern": "^gate_[0-9A-HJKMNP-TV-Z]{26}$",
+          "title": "Gate Id",
+          "type": "string"
+        },
+        "proposed": {
+          "$ref": "#/$defs/Json"
+        }
+      },
+      "required": [
+        "gate_id",
+        "field",
+        "decision",
+        "proposed"
+      ],
+      "title": "DeviationRef",
+      "type": "object"
+    },
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attempt": {
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "critic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CriticRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "deviations": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DeviationRef"
+      },
+      "title": "Deviations",
+      "type": "array"
+    },
+    "injection_suspect": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Injection Suspect",
+      "type": "integer"
+    },
+    "outcomes": {
+      "items": {
+        "$ref": "#/$defs/CheckOutcome"
+      },
+      "title": "Outcomes",
+      "type": "array"
+    },
+    "schema_v": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema V",
+      "type": "integer"
+    },
+    "step_id": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+      "title": "Step Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "step_id",
+    "attempt",
+    "outcomes"
+  ],
+  "title": "ChecksReport",
+  "type": "object"
+}

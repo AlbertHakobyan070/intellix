@@ -1,7 +1,32 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+# One self-hosted runner: a newer push to the same ref cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  test:
+  # The owner's Mac (self-hosted runner `dsa-mac`, L-155): every push and pull request. GitHub-hosted minutes ran out in
+  # 2026-11 (Free plan, 2,000 a month). No Docker there, so no `pg` tests: the PC gate covers them (docs/notes/DECISIONS.md).
+  mac:
+    runs-on: [self-hosted, dsa-mac]
+    steps:
+      - uses: actions/checkout@v4
+      - run: uv sync --extra dev --extra checks --python 3.12
+      - run: uv run ruff check src tests prototypes scripts
+      # The three known macOS/arm64 deviations, which pass on the PC (L-154): an arm64 float oracle and two light_web
+      # child-process cases (macOS adds __CF_USER_TEXT_ENCODING and LC_CTYPE to a child's environment).
+      - run: >-
+          uv run pytest -q -m "not live and not kernel and not posix and not ui and not e2e and not pg"
+          --deselect tests/content/test_wave1.py::test_trap_3_fixtures_equal_the_oracle_and_the_check_scores_the_pair
+          --deselect tests/knowledge/test_light_web.py::test_a_real_child_decodes_text_with_replacement
+          --deselect tests/knowledge/test_light_web.py::test_the_child_sees_no_planted_secret
+
+  # GitHub-hosted Linux with PostgreSQL: on demand only (Actions tab, Run workflow), when the month's free minutes allow.
+  linux-pg:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     services:
       # A job-local throwaway server for the `pg` tests (docs/contracts/M1.md §3.3): trust authentication, so no password exists
@@ -23,7 +48,8 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
         with:
           python-version: "3.12"
-      - run: uv sync --extra dev
+      # checks too: M5-2's tests/checks/test_platform_method.py runs the stats skill pack's own tests, which import scipy (L-130)
+      - run: uv sync --extra dev --extra checks
       - run: uv run ruff check src tests prototypes scripts
       - run: uv run pytest -q
         env:

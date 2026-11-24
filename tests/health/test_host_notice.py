@@ -52,7 +52,7 @@ def sql(pg_dsn):
 
 def process(pool, instance: str, state: str | None, owner: int | None = OWNER) -> tuple[HostNoticeHeartbeater, Probe]:
     probe = Probe(state)
-    return HostNoticeHeartbeater(pool, detail=probe.detail, owner_chat_id=owner, instance=instance), probe
+    return HostNoticeHeartbeater(pool, detail=probe.detail, owner_chat_id=owner, instance=instance, notice_after_s=0), probe
 
 
 async def test_a_change_enqueues_one_owner_notice_with_a_null_run_id_and_appends_no_event(pool, sql):
@@ -179,7 +179,7 @@ async def test_without_an_owner_chat_the_change_is_logged_and_no_notice_is_sent(
 async def test_a_change_seen_by_a_process_is_never_dropped(pool, sql):
     """No process gate: a notice per process that sees the change (a duplicate at worst, never zero)."""
     probe = Probe("fresh")
-    standby = HostNoticeHeartbeater(pool, detail=probe.detail, owner_chat_id=OWNER, instance="host:2")
+    standby = HostNoticeHeartbeater(pool, detail=probe.detail, owner_chat_id=OWNER, instance="host:2", notice_after_s=0)
     await standby.beat_once()
     probe.state = "stale"
     await standby.beat_once()
@@ -214,3 +214,29 @@ async def test_several_probe_less_beats_keep_the_known_state_for_the_next_restar
     assert [k.split(":")[1] for k, _, _ in await sql(NOTICES)] == expected
 
 
+
+
+async def test_a_flap_shorter_than_the_notice_delay_sends_nothing_and_a_lasting_one_is_told_once(pool, sql):
+    """L-142 (the owner, 2026-11-20: the chat filled with "unknown" / "fresh again" pairs): a problem reaches the chat only
+    once it has lasted notice_after_s, and "fresh again" only after a told problem."""
+    now = [1000.0]
+    probe = Probe("fresh")
+    beater = HostNoticeHeartbeater(pool, detail=probe.detail, owner_chat_id=OWNER, instance="host:1", notice_after_s=600,
+                                   clock=lambda: now[0])
+    await beater.beat_once()
+    for state, step in (("unknown", 20), ("fresh", 20), ("unknown", 20), ("fresh", 20)):      # four flaps, 20 s apart
+        probe.state, now[0] = state, now[0] + step
+        await beater.beat_once()
+    assert await sql(NOTICES) == []
+    probe.state = "unknown"
+    for _ in range(3):                                                           # lasting: 599 s is not yet 600
+        now[0] += 299.5
+        await beater.beat_once()
+    assert await sql(NOTICES) == []
+    for _ in range(2):                                                           # 619 s: told, then not again
+        now[0] += 20
+        await beater.beat_once()
+    assert [k.split(":")[1] for k, _, _ in await sql(NOTICES)] == ["unknown"]
+    probe.state, now[0] = "fresh", now[0] + 20
+    await beater.beat_once()
+    assert [k.split(":")[1] for k, _, _ in await sql(NOTICES)] == ["unknown", "fresh"]

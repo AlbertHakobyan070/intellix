@@ -11,7 +11,8 @@ Contract:
 - `engines_pin(snapshot)` is `digest(snapshot.model_dump(mode="json", exclude={"resolved_at"}, exclude_defaults=True))`.
 - `step_roles(step, context)` is the V015/V016 role set of a step: the sorted union of the agent's roles, the roles of a tool
   step's service and of each granted tool, the kind's roles, `critic_spec` when the step has a critic and `critic_grounding`
-  for `critic.grounding`.
+  for `critic.grounding`. At T2 and T3, V016 also checks plan.draft, plan.repair and plan.review at plan level (step None);
+  `step_roles` never adds them.
 - Tool levels, reach and profiles are read from `context` with `fnmatch.fnmatchcase`; the first match of `tool_levels` and of
   `tool_forwards_to` wins. A tool step's own `tool` counts as a grant in V006, V007, `side_effect_max`, V020 and nowhere else
   in this module (V005 and V019 read the grants only).
@@ -138,6 +139,10 @@ def _levelled(step: Step, context: PolicyContext) -> dict[str, str]:
     return found
 
 
+def _retains(spec: EngineSpec) -> bool:
+    return (spec.model or "").split("/", 1)[-1].removeprefix("anthropic.").startswith(_RETENTION_PREFIXES)
+
+
 def _is_local(spec: EngineSpec, context: PolicyContext) -> bool:
     cloud_id = spec.model is not None and spec.model.endswith((":cloud", "-cloud"))
     return context.provider_locality.get(spec.provider) == "local" and not cloud_id
@@ -228,9 +233,9 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
         # V005 grants against the agent's profile
         if step.agent is not None:
             for grant in step.tools:
-                if grant.level == "L4":
-                    if step.agent not in context.l4_agents:
-                        add("V005", step.id, f"agent {step.agent} may not hold the L4 tool {grant.name}")
+                # an L4 grant also needs the agent in l4_agents (M5a section 5): the profile lists the L4 tools by name
+                if grant.level == "L4" and step.agent not in context.l4_agents:
+                    add("V005", step.id, f"agent {step.agent} may not hold the L4 tool {grant.name}")
                 elif not any(fnmatch.fnmatchcase(grant.name, p) for p in context.agent_tools.get(step.agent, ())):
                     add("V005", step.id, f"agent {step.agent} may not hold the tool {grant.name}")
 
@@ -333,9 +338,10 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
     if not any(o.deliverable for s in steps for o in s.outputs):
         add("V014", None, "the plan has no deliverable output")
 
-    # V015 / V016 engines
+    # V015 / V016 engines; at T2 and T3 the runtime calls method.select on a tables.evaluate tie (M5a Revision 16, M5-3 ruling 17)
     for step in steps:
-        for role in step_roles(step, context):
+        selects = plan.tier in ("T2", "T3") and step.tool == "tables.evaluate"
+        for role in sorted({*step_roles(step, context), *(("method.select",) if selects else ())}):
             binding = engines.roles.get(role)
             if plan.data_policy == "local_only":
                 if binding is None:
@@ -347,9 +353,16 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
                     add("V015", step.id, f"no local engine for role {role}: grounding provider {provider} is not local")
             if context.no_retention and binding is not None:
                 for spec in (binding.primary, *binding.fallbacks):
-                    model = (spec.model or "").split("/", 1)[-1].removeprefix("anthropic.")
-                    if model.startswith(_RETENTION_PREFIXES):
+                    if _retains(spec):
                         add("V016", step.id, f"role {role} binds {spec.model}, which requires data retention")
+    # M5a Revision 19 ruling 5 (M5-4 ruling 39): the planner's and the plan judge's roles, at plan level
+    if plan.tier in ("T2", "T3") and context.no_retention:
+        for role in ("plan.draft", "plan.repair", "plan.review"):
+            binding = engines.roles.get(role)
+            if binding is not None:
+                for spec in (binding.primary, *binding.fallbacks):
+                    if _retains(spec):
+                        add("V016", None, f"role {role} binds {spec.model}, which requires data retention")
 
     # V017 outcome-blind profiling
     if prereg is not None and prereg.outcome_blind_profile:

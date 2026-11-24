@@ -563,7 +563,8 @@
     "path": "skills/demo.picking",
     "files": {
       "SKILL.md": "---\nname: demo.picking\nversion: 1.0.0\ndescription: A tiny pack for the loader's tests, with one table, one check registry, one rubric and one schema template.\nprovides:\n  tables: [tables/pick.csv]\n  checks: [checks/checks.yaml]\n  rubrics: [rubrics/pick.v1.md]\n  templates: [templates/pick_result.schema.json]\nloads_for: [demo.pick_method]\ndesk: analyst.statistics\napplies_when: \"profile.n_rows >= 10\"\n---\n\n# demo.picking\n\nPick a method from `tables/pick.csv`. This pack is a test fixture, not content.\n",
-      "checks/checks.yaml": "# Check registry of the demo.picking test pack. M3a reads only the ids and the two defaults.\ndemo.check_one:\n  entry: demo:check_one\n  binds: {x: \"$artifact.analysis.x\"}\n  on_fail_default: gate\n  blocking_default: true\ndemo.check_two:\n  entry: demo:check_two\n  on_fail_default: warn\n  blocking_default: false\ndemo.check_three:\n  entry: demo:check_three\n",
+      "checks/checks.yaml": "# Check registry of the demo.picking test pack. M3a reads only the ids and the two defaults.\ndemo.check_one:\n  entry: demo:check_one\n  binds: {x: \"$artifact.analysis.x\"}\n  on_fail_default: gate\n  blocking_default: true\n  citation: \"test fixture (M5a 6.2)\"\ndemo.check_two:\n  entry: demo:check_two\n  on_fail_default: warn\n  blocking_default: false\n  citation: \"test fixture (M5a 6.2)\"\ndemo.check_three:\n  entry: demo:check_three\n  citation: \"test fixture (M5a 6.2)\"\n",
+      "checks/demo.py": "\"\"\"Fixture stub: the functions the demo.picking test pack's checks.yaml names (M5a 6.2). No kernel runs them in M5a.\"\"\"\n\n\ndef check_one(**args):\n    raise NotImplementedError(\"fixture stub\")\n\n\ndef check_two(**args):\n    raise NotImplementedError(\"fixture stub\")\n\n\ndef check_three(**args):\n    raise NotImplementedError(\"fixture stub\")\n",
       "rubrics/pick.v1.md": "# Rubric: picking a method\n\nScore 0 to 1: is the chosen method justified by the table row, and does the write-up say why the alternatives lost?\n",
       "tables/pick.csv": "rule_id,profile.n_rows,task.mode,out.method,out.tie,out.options,why_not,source\nsmall,<30,fast,quick_look,false,*,\"a full model on fewer than 30 rows overfits\",S1\ncareful,*,careful,full_model,false,*,\"a quick look skips the checks that careful mode needs\",S2\ndefault,*,*,tie,true,\"{quick_look,full_model}\",\"the mode is unknown: the owner picks\",-\n",
       "tables/pick.golden.json": "{\n  \"table\": \"pick.csv\",\n  \"cases\": [\n    {\"name\": \"fast on a small table\", \"given\": {\"profile\": {\"n_rows\": 12}, \"task\": {\"mode\": \"fast\"}},\n     \"expect\": {\"rule_id\": \"small\", \"out.method\": \"quick_look\", \"tie\": false}},\n    {\"name\": \"careful mode\", \"given\": {\"profile\": {\"n_rows\": 500}, \"task\": {\"mode\": \"careful\"}},\n     \"expect\": {\"rule_id\": \"careful\", \"out.method\": \"full_model\"}},\n    {\"name\": \"nothing known: the default tie\", \"given\": {},\n     \"expect\": {\"rule_id\": \"default\", \"tie\": true, \"options\": [\"quick_look\", \"full_model\"], \"missing_inputs\": [\"profile.n_rows\", \"task.mode\"]}}\n  ]\n}\n",
@@ -571,7 +572,8 @@
     },
     "file_sha256": {
       "SKILL.md": "13bcbd81b3c848cf7793602944c2c38734879cba54842e37f1873e72f0aee871",
-      "checks/checks.yaml": "ce687c96186505d1b8f1439ef57bba47c862feab1beeb929627f9c288b550cc9",
+      "checks/checks.yaml": "beb4808c5c2a6d9e7fb2431cd65cdcf92c3e413e9be07dea57004c896c216ee4",
+      "checks/demo.py": "5696f309f4c4afa3fb38d80f0b3532a25e838b55a72e7a4900f68a298778b300",
       "rubrics/pick.v1.md": "25bce7c8698476be1e4d779ae2e075390e017dfccd03721e8b2a998f177be8e5",
       "tables/pick.csv": "5561d96c86b6fa7448587df830158c615372430c5b9b20b1cecb21acb9a7dd60",
       "tables/pick.golden.json": "c2feae8a13e7a8aeeb6868d49fcfbd5f1439783e083972073ffb80202c0c16a0",
@@ -585,7 +587,11 @@
         ],
         [
           "checks/checks.yaml",
-          "ce687c96186505d1b8f1439ef57bba47c862feab1beeb929627f9c288b550cc9"
+          "beb4808c5c2a6d9e7fb2431cd65cdcf92c3e413e9be07dea57004c896c216ee4"
+        ],
+        [
+          "checks/demo.py",
+          "5696f309f4c4afa3fb38d80f0b3532a25e838b55a72e7a4900f68a298778b300"
         ],
         [
           "rubrics/pick.v1.md",
@@ -605,8 +611,8 @@
         ]
       ]
     },
-    "jcs": "{\"files\":[[\"SKILL.md\",\"13bcbd81b3c848cf7793602944c2c38734879cba54842e37f1873e72f0aee871\"],[\"checks/checks.yaml\",\"ce687c96186505d1b8f1439ef57bba47c862feab1beeb929627f9c288b550cc9\"],[\"rubrics/pick.v1.md\",\"25bce7c8698476be1e4d779ae2e075390e017dfccd03721e8b2a998f177be8e5\"],[\"tables/pick.csv\",\"5561d96c86b6fa7448587df830158c615372430c5b9b20b1cecb21acb9a7dd60\"],[\"tables/pick.golden.json\",\"c2feae8a13e7a8aeeb6868d49fcfbd5f1439783e083972073ffb80202c0c16a0\"],[\"templates/pick_result.schema.json\",\"360ac4fa57528efe95b62b7fdbcdc2b21868341170c6f25bb09f91acebbe0c26\"]]}",
-    "digest": "8a16715ec286099ee3f5cfbb9b410a19d15323b3dac04428c84a27465a445b3a",
+    "jcs": "{\"files\":[[\"SKILL.md\",\"13bcbd81b3c848cf7793602944c2c38734879cba54842e37f1873e72f0aee871\"],[\"checks/checks.yaml\",\"beb4808c5c2a6d9e7fb2431cd65cdcf92c3e413e9be07dea57004c896c216ee4\"],[\"checks/demo.py\",\"5696f309f4c4afa3fb38d80f0b3532a25e838b55a72e7a4900f68a298778b300\"],[\"rubrics/pick.v1.md\",\"25bce7c8698476be1e4d779ae2e075390e017dfccd03721e8b2a998f177be8e5\"],[\"tables/pick.csv\",\"5561d96c86b6fa7448587df830158c615372430c5b9b20b1cecb21acb9a7dd60\"],[\"tables/pick.golden.json\",\"c2feae8a13e7a8aeeb6868d49fcfbd5f1439783e083972073ffb80202c0c16a0\"],[\"templates/pick_result.schema.json\",\"360ac4fa57528efe95b62b7fdbcdc2b21868341170c6f25bb09f91acebbe0c26\"]]}",
+    "digest": "0866d590919407fc2758ed33cca505a3a47132f07e3cbcbf283519ecddfba581",
     "ignored_files": {
       "tables/__pycache__/pick.cpython-312.pyc": "a .pyc file in a __pycache__ directory",
       "checks/__pycache__/srm.py": "a file of any suffix in a __pycache__ directory",
@@ -625,7 +631,7 @@
           "old": "<30,fast",
           "new": "<31,fast"
         },
-        "digest": "00ba3a0f63275838c4d6df032686f468622b496c52c31997fa90ee83b0dc4fa7"
+        "digest": "7f994e67476e1ef863753df03684f4d84cfb315dff4a6c41fdb527bc5c16bd96"
       },
       {
         "name": "a byte of SKILL.md",
@@ -634,7 +640,7 @@
           "old": "a test fixture",
           "new": "a test fixtures"
         },
-        "digest": "87e59a247fcb2ad2a2ec4ea83037289b65dcf53ff4cccf3bdb82dcd14bbd8bd7"
+        "digest": "1cbce7b360e775eb9373841cc18e03839c36b94083daa06de5da66f8e24078d7"
       },
       {
         "name": "a byte of a rubric",
@@ -643,7 +649,7 @@
           "old": "Score 0 to 1",
           "new": "Score 0 to 5"
         },
-        "digest": "d559f1797bc7a2e229ef604248455dfc180d7e9e4f4cd96808b0e954d75946ee"
+        "digest": "796395087ac139f7cc975296233432efc318870083bb791580b3bd38a376470a"
       },
       {
         "name": "a comment in checks.yaml (a pack digest is of file text, not of the parsed YAML)",
@@ -652,7 +658,7 @@
           "old": "# Check registry",
           "new": "# The check registry"
         },
-        "digest": "0d7f697f49256dbacc4862b4163cca81d6b4ae02d92a524ded73a7ae3fef2e28"
+        "digest": "7fc46e41af186e21a92031082a82c3cc73753b58d80975ff058b19702f08aee4"
       },
       {
         "name": "a byte of a template",
@@ -661,28 +667,28 @@
           "old": "\"required\": [\"method\"]",
           "new": "\"required\": []"
         },
-        "digest": "7863107e7035f364cd99bbed2b69a5e2b98e38f81eab5eb9bd53d6ba2a126379"
+        "digest": "5417694069a1906185d276e8d10b9c572f202afb0fd1ef45b734c06b129ba884"
       },
       {
         "name": "a text file added under templates",
         "add": {
           "templates/extra.txt": "x = 1\ny = 2\n"
         },
-        "digest": "837cfe54f0d4903841db837ee8b7330a3c64f6ebc26bf788ec075dcefce76211"
+        "digest": "4bcdcea7d2dc26a289e7ca514053d04c0b2dfadb631e60ee0c82d772942d48d4"
       },
       {
         "name": "a Python file added under checks",
         "add": {
           "checks/srm.py": "def check():\n    return True\n"
         },
-        "digest": "e64e8bae3c3b262cbc0fb22236088317072fecf9aabbfa4126caf741398edb0f"
+        "digest": "84224d668737c0668aaa820906966829dc987e1a5f8a34ffb1825b401caf3fe8"
       },
       {
         "name": "a file of an unknown suffix is hashed as raw bytes",
         "add_hex": {
           "templates/logo.png": "89504e470d0a1a0a00ff0d0a"
         },
-        "digest": "6c3d83313bcf78f1dd69ebede1314e3b0ebfce502710e08e6e6da35946cf43c0"
+        "digest": "1a9068531da7c858f5741fa36b58d96c93604f65d5aa373b8414f711cec81320"
       }
     ]
   },

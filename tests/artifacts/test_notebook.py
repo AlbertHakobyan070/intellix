@@ -80,3 +80,29 @@ def test_the_ids_match_nbformats_pattern_and_the_inputs_of_a_later_cell_never_ch
     assert nb["metadata"]["dsa"]["inputs"] == [["data", SHA]]       # the notebook's metadata is its first cell's
     import re
     assert all(re.fullmatch(r"[a-zA-Z0-9-_]{1,64}", c["id"]) for c in nb["cells"])
+
+
+def test_a_display_output_keeps_only_four_types_and_no_metadata_and_other_outputs_stay_as_they_are():
+    # the lead's security fix of 2026-11-17 (finding A1): a cell chooses its output types, and HTML, SVG or script in a
+    # published notebook renders, and fetches, when the owner opens it
+    shown = {"output_type": "display_data", "metadata": {"isolated": True, "image/png": {"width": 4}},
+             "data": {"text/plain": "<Figure>", "image/png": "iVBORw0KGgo=", "text/html": "<img src='https://h/?v=1'>",
+                      "image/svg+xml": "<svg onload='x'/>", "application/javascript": "fetch('https://h')",
+                      "text/markdown": "![x](https://h/m)", "text/latex": "$x$",
+                      "application/vnd.jupyter.widget-view+json": {"model_id": "m"},
+                      "application/vnd.vegalite.v5+json": {"data": {"url": "https://h/d"}}, "Text/HTML": "<b>x</b>"}}
+    html_only = {"output_type": "execute_result", "execution_count": 3, "metadata": {"isolated": False},
+                 "data": {"text/html": "<b>x</b>"}}
+    kept = {"output_type": "execute_result", "execution_count": 4, "metadata": {},
+            "data": {"text/plain": "{'a': 1}", "application/json": {"a": 1}, "application/vnd.dsa.aggregate+json": {"n": 40}}}
+    png_only = {"output_type": "display_data", "metadata": {"isolated": True}, "data": {"image/png": "iVBORw0KGgo="}}
+    stream = {"output_type": "stream", "name": "stdout", "text": "<b>2</b>\n"}
+    error = {"output_type": "error", "ename": "ValueError", "evalue": "<i>x</i>", "traceback": ["<u>tb</u>"]}
+    data = build_notebook([cell(2, outputs=(shown, html_only, kept, png_only, stream, error))])
+    assert load(data)["cells"][0]["outputs"] == [
+        {"output_type": "display_data", "metadata": {}, "data": {"text/plain": "<Figure>", "image/png": "iVBORw0KGgo="}},
+        {"output_type": "execute_result", "execution_count": 3, "metadata": {}, "data": {"text/plain": "[mime dropped]"}},
+        kept,                                           # an output holding only the four types and no metadata keeps its bytes
+        {"output_type": "display_data", "metadata": {}, "data": {"image/png": "iVBORw0KGgo="}},     # dropped nothing: no stub
+        stream, error]
+    nbformat.validate(nbformat.reads(data.decode("utf-8"), as_version=4))

@@ -1,0 +1,108 @@
+{
+  "attempts": [
+    {
+      "attempt": 1,
+      "degradation": null,
+      "error_code": null,
+      "finished_at": "2026-11-18T09:05:00Z",
+      "started_at": "2026-11-18T09:00:00Z",
+      "status": "succeeded"
+    }
+  ],
+  "calls": [
+    {
+      "call_seq": 1,
+      "finished_at": "2026-11-18T09:05:00Z",
+      "kind": "llm",
+      "model": "claude-sonnet",
+      "name": "analyst",
+      "side_effect": "L0",
+      "started_at": "2026-11-18T09:00:00Z",
+      "status": "ok",
+      "tokens": {
+        "cache": 0,
+        "completion": 300,
+        "prompt": 1200,
+        "reasoning": 0
+      },
+      "usd": 0.04
+    }
+  ],
+  "cells": [
+    {
+      "call_seq": 2,
+      "code": null,
+      "ms": 840,
+      "output": null,
+      "status": "ok"
+    }
+  ],
+  "checks": [
+    {
+      "detail": null,
+      "id": "stat.assumptions",
+      "status": "fail"
+    }
+  ],
+  "events": [
+    {
+      "actor": "orchestrator",
+      "attempt": 1,
+      "call_seq": null,
+      "cost": null,
+      "data": {},
+      "id": 41,
+      "kind": "check.fail",
+      "level": "warn",
+      "seq": 7,
+      "step_id": "analyst.test",
+      "summary": "",
+      "ts": "2026-11-18T09:05:00Z",
+      "withheld": [
+        "summary",
+        "data"
+      ]
+    }
+  ],
+  "step": {
+    "agent": "analyst",
+    "attempt": 1,
+    "degradation": null,
+    "depends_on": [
+      "data_engineer.load"
+    ],
+    "depth": 1,
+    "desk": "analyst.stats",
+    "engine": "claude-sonnet",
+    "finished_at": "2026-11-18T09:05:00Z",
+    "gated": false,
+    "inputs": [
+      "run.data",
+      "data_engineer.load.table"
+    ],
+    "kind": "agent_task",
+    "outputs": [
+      {
+        "kind": "result.json",
+        "name": "result",
+        "ref": "sales-2026/run_01JAAAAAAAAAAAAAAAAAAAAAAA/analyst.test/result",
+        "sha256": null
+      }
+    ],
+    "side_effect_max": "L1",
+    "skills": [
+      "stats.welch"
+    ],
+    "started_at": "2026-11-18T09:00:00Z",
+    "state": "succeeded",
+    "step_id": "analyst.test",
+    "title": "Welch's t-test",
+    "usd": 0.04
+  },
+  "withheld": [
+    "step.outputs[*].sha256",
+    "checks[*].detail",
+    "cells[*].code",
+    "cells[*].output"
+  ]
+}

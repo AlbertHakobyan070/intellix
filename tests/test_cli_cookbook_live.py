@@ -22,6 +22,7 @@ from psycopg.types.json import Jsonb
 from ds_agents import cli_cookbook
 from ds_agents.artifacts.cas import LocalCas
 from ds_agents.cli_cookbook import CookbookTestError, DbLiveRunner, Expect, Golden, GoldenInput
+from ds_agents.payloads import RUN_LABEL
 from ds_agents.plan.catalogue import load_catalogue
 from tests.engine.test_t1_flow import (  # noqa: F401  (stack and engines_file are fixtures)
     GIB,
@@ -29,10 +30,10 @@ from tests.engine.test_t1_flow import (  # noqa: F401  (stack and engines_file a
     PLANTED_CSV,
     REAL_PARAMS,
     REPORT,
-    RESULT_JSON,
     Llm,
     classification,
     dsa_pii_mask,
+    echoed,
     engines_file,
     exec_turn,
     serve_kernel,
@@ -47,12 +48,17 @@ SELECT = {"select": {"rule_id": "cont2", "out.test": "welch_t"}}
 
 
 def analyst_script() -> list:
-    """test_t1_flow's analyst turns, with the refs of this run's project (`cookbook-test`, not `chat`)."""
-    both = {"type": "act", "calls": [
-        {"id": "w1", "tool": "artifact.write", "args": {"name": "result", "media_type": "application/json", "text": RESULT_JSON}},
-        {"id": "w2", "tool": "artifact.write", "args": {"name": "report", "media_type": "text/markdown", "text": REPORT}}]}
-    done = {"type": "submit", "outputs": [{"name": n, "ref": f"art://cookbook-test/sha256/{sha_of(t)}"}
-                                          for n, t in (("result", RESULT_JSON), ("report", REPORT))]}
+    """test_t1_flow's analyst turns, with the refs of this run's project (`cookbook-test`, not `chat`). `result.json` echoes the
+    contract's method and `# prereg` line (test_t1_flow.echoed: the T1 checks run, M5b Revision 10 item 7)."""
+    def both(messages) -> dict:
+        return {"type": "act", "calls": [
+            {"id": "w1", "tool": "artifact.write", "args": {"name": "result", "media_type": "application/json",
+                                                             "text": echoed(messages)}},
+            {"id": "w2", "tool": "artifact.write", "args": {"name": "report", "media_type": "text/markdown", "text": REPORT}}]}
+
+    def done(messages) -> dict:
+        return {"type": "submit", "outputs": [{"name": n, "ref": f"art://cookbook-test/sha256/{sha_of(t)}"}
+                                              for n, t in (("result", echoed(messages)), ("report", REPORT))]}
     return [exec_turn("print(df.head(1).to_string())"), both, done]
 
 
@@ -94,6 +100,19 @@ async def cancels(s, run: str) -> list[tuple]:
     return await s.sql("SELECT status, actor FROM core.commands WHERE kind = 'cancel' AND payload->>'run_ref' = %s", (run,))
 
 
+async def cancelled_once(s, run: str) -> bool:
+    """Exactly one cancel, from the cli, confirmed as "The live runner" says: `done`, or `rejected` as `invalid_state` with the
+    run `failed` or `completed` (it ended by itself between the runner's poll and the pump taking the cancel)."""
+    rows = await s.sql("SELECT status, actor, result->>'code', result->>'message' FROM core.commands WHERE kind = 'cancel' AND payload->>'run_ref' = %s",
+                       (run,))
+    ((ended,),) = await s.sql("SELECT status FROM core.runs WHERE id = %s", (run,))
+    if len(rows) != 1 or rows[0][1] != "cli":
+        return False
+    seen = f" is {RUN_LABEL[ended]}; it cannot be cancelled."           # the status the engine saw when it rejected it
+    return rows[0][0] == "done" or ((rows[0][0], rows[0][2]) == ("rejected", "invalid_state") and ended in ("failed", "completed")
+                                     and rows[0][3].endswith(seen))
+
+
 def drop_files(s) -> list:
     return [p for p in (s.home / "workspace" / "inbox" / "drop").rglob("*") if p.is_file()]
 
@@ -109,7 +128,7 @@ async def test_a_golden_runs_end_to_end_through_the_command_path_and_leaves_noth
     live = await run_with(g, runner)
     assert (live.status, live.plan_mismatch, live.failure_code) == ("completed", None, None), live
     assert live.run_id is not None and runner.run_ids == [live.run_id] and live.wall_s is not None and live.usd > 0
-    assert live.result == {"p": 0.5, "method_used": "welch_t"} and live.report.startswith("# Report")
+    assert {k: live.result[k] for k in ("p", "method_used")} == {"p": 0.5, "method_used": "welch_t"} and "prereg" in live.result and live.report.startswith("# Report")
     assert live.deliverables == ("report",)
     report = cli_cookbook._live_check(HYP, g, live)
     assert report.status == "pass", report.assertions
@@ -141,7 +160,7 @@ async def test_a_run_of_another_cookbook_is_cookbook_mismatch_and_cancelled_once
     runner = await ready(s, runners, [other], cookbook=AB)
     live = await run_with(other, runner)
     assert live.status == "cancelled" and live.plan_mismatch == f"cookbook_mismatch:{HYP}", live
-    assert await cancels(s, live.run_id) == [("done", "cli")] and live.wall_s is not None
+    assert await cancelled_once(s, live.run_id) and live.wall_s is not None
 
 
 async def test_params_that_differ_from_the_goldens_compile_are_params_mismatch_and_cancelled_once(stack, runners):
@@ -149,7 +168,7 @@ async def test_params_that_differ_from_the_goldens_compile_are_params_mismatch_a
     g = golden(params={**REAL_PARAMS[HYP], "outcome_column": "z"})
     live = await run_with(g, await ready(s, runners, [g]))
     assert live.status == "cancelled" and live.plan_mismatch == "params_mismatch:outcome_column", live
-    assert await cancels(s, live.run_id) == [("done", "cli")] and live.wall_s is not None
+    assert await cancelled_once(s, live.run_id) and live.wall_s is not None
 
 
 async def test_pins_that_differ_from_the_stacks_are_a_catalogue_mismatch_refusal_and_the_run_is_cancelled(stack, runners, tmp_path):
@@ -166,7 +185,7 @@ async def test_pins_that_differ_from_the_stacks_are_a_catalogue_mismatch_refusal
         await run_with(g, runner)
     assert caught.value.code == "catalogue_mismatch" and "cookbooks" in caught.value.message
     (run,) = runner.run_ids
-    assert await cancels(s, run) == [("done", "cli")]
+    assert await cancelled_once(s, run)
 
 
 # --- a run that does not end -------------------------------------------------------------------------------------------------
@@ -201,17 +220,64 @@ async def test_a_run_past_its_timeout_is_cancelled_once_and_reads_timeout(stack,
     s = await make_stack(stack)
     g = golden()
     live = await run_with(g, await ready(s, runners, [g], timeout_s=0.0))
-    assert live.status == "timeout" and live.plan_mismatch == "no_plan", live
-    assert await cancels(s, live.run_id) == [("done", "cli")] and live.wall_s is not None
+    # M4b: "no_plan" only when the runner saw no approved revision above 1; on a fast machine the plan is there by the first
+    # poll, is checked and matches, so plan_mismatch is None (CI run 44241075660, L-133). A None needs that revision.
+    assert live.status == "timeout" and live.plan_mismatch in ("no_plan", None), live
+    if live.plan_mismatch is None:
+        assert await s.sql("SELECT 1 FROM core.plan_revisions WHERE run_id = %s AND status = 'approved' AND revision > 1",
+                           (live.run_id,)), live
+    assert await cancelled_once(s, live.run_id) and live.wall_s is not None
+
+
+async def test_a_timeout_with_no_plan_seen_reads_no_plan(stack, runners, monkeypatch):
+    async def none(self, run_id):                       # the runner never sees an approved plan: the slow ordering, forced
+        return None
+
+    monkeypatch.setattr(DbLiveRunner, "_approved_plan", none)
+    s = await make_stack(stack)
+    g = golden()
+    live = await run_with(g, await ready(s, runners, [g], timeout_s=0.0))
+    assert (live.status, live.plan_mismatch) == ("timeout", "no_plan"), live
+    assert await cancelled_once(s, live.run_id)
+
+
+async def test_a_timeout_after_the_plan_was_checked_reads_no_mismatch(stack, runners, monkeypatch):
+    real = DbLiveRunner._approved_plan
+
+    async def waited(self, run_id):                     # the first poll sees the approved revision above 1: the fast ordering
+        for _ in range(600):
+            ir = await real(self, run_id)
+            if ir is not None and ir["revision"] > 1:
+                return ir
+            await asyncio.sleep(0.05)
+        raise AssertionError("no approved plan")
+
+    monkeypatch.setattr(DbLiveRunner, "_approved_plan", waited)
+    s = await make_stack(stack)
+    g = golden()
+    live = await run_with(g, await ready(s, runners, [g], timeout_s=0.0))
+    assert (live.status, live.plan_mismatch) == ("timeout", None), live
+    assert await cancelled_once(s, live.run_id)
 
 
 async def test_an_interrupted_wait_cancels_the_run_and_re_raises(stack, runners):
-    s = await make_stack(stack, llm_=Llm([classification(HYP, params={})], turns=analyst_script()))
+    async def held(*a, **kw):
+        """The classify call never returns: the run stays live with no question, gate or plan, so the wait cannot end first."""
+        await asyncio.Event().wait()
+
+    s = await make_stack(stack, llm_=held)
     g = golden()
     runner = await ready(s, runners, [g])
+    waiting, follow = asyncio.Event(), runner._follow
+
+    async def followed(*a):
+        waiting.set()                                               # the ingest settled and `_start` returned the run
+        return await follow(*a)
+
+    runner._follow = followed
     task = asyncio.create_task(run_with(g, runner))
-    await s.until("SELECT 1 FROM core.questions WHERE status = 'open'", (), bool, what="the run's question")
-    task.cancel()
+    await asyncio.wait_for(waiting.wait(), 60)
+    task.cancel()                                                   # lands in the real wait: its poll or its sleep
     with pytest.raises(asyncio.CancelledError):
         await task
     (run,) = runner.run_ids
@@ -270,6 +336,7 @@ async def test_an_ingest_that_settles_after_the_file_was_removed_cancels_its_run
 
     monkeypatch.setattr(ingest, "handle_ingest", slow)
     monkeypatch.setattr(cli_cookbook, "SETTLE_S", 1.0)
+    monkeypatch.setattr(cli_cookbook, "DROP_S", 30.0)              # the removal waits for the handler's read, however late the pump is
     s = await make_stack(stack)
     g = golden()
     runner = await ready(s, runners, [g])
@@ -280,6 +347,7 @@ async def test_an_ingest_that_settles_after_the_file_was_removed_cancels_its_run
             raise PermissionError("held")
         path.unlink(missing_ok=True)
         unlinks.append(path)
+        monkeypatch.setattr(cli_cookbook, "SETTLE_S", 30.0)        # the second window: the handler settles in its own time
         released.set()                                              # the handler may now settle the row
 
     runner._unlink = unlink
@@ -287,7 +355,7 @@ async def test_an_ingest_that_settles_after_the_file_was_removed_cancels_its_run
         await run_with(g, runner)
     (run,) = runner.run_ids
     assert unlinks and caught.value.code == "ingest_not_applied" and run in caught.value.message
-    assert await cancels(s, run) == [("done", "cli")] and drop_files(s) == []
+    assert await cancelled_once(s, run) and drop_files(s) == []
 
 
 async def test_a_cas_that_lacks_the_input_is_cas_mismatch_and_the_run_is_cancelled(stack, runners, tmp_path):
@@ -299,7 +367,7 @@ async def test_a_cas_that_lacks_the_input_is_cas_mismatch_and_the_run_is_cancell
         await run_with(g, runner)
     assert caught.value.code == "cas_mismatch"
     (run,) = runner.run_ids
-    assert await cancels(s, run) == [("done", "cli")]
+    assert await cancelled_once(s, run)
 
 
 # --- a run that ends non-terminal without a CookbookTestError (no database needed) --------------------------------------------------

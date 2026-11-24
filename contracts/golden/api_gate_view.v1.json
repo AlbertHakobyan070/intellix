@@ -1,0 +1,51 @@
+{
+  "created_at": "2026-11-18T09:00:00Z",
+  "deadline_at": null,
+  "decided_at": "2026-11-18T09:05:00Z",
+  "decided_by": "owner:5",
+  "default_action": "approve",
+  "gate_id": "gate_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "hidden": false,
+  "kind": "plan",
+  "object": "gate",
+  "payload": {
+    "body": {
+      "budget_usd": 0.5,
+      "cookbooks": [
+        "stats.hypothesis_test"
+      ],
+      "critic_notes": [],
+      "critic_status": "pass",
+      "diff": [
+        "alpha: 0.05 -> 0.01"
+      ],
+      "eta_p80_s": 300.0,
+      "eta_s": 120.0,
+      "eta_source": "prior",
+      "kind": "plan",
+      "preregistration": null,
+      "side_effects": [],
+      "steps": [
+        {
+          "eta_s": 120.0,
+          "id": "analyst.test",
+          "level": "L1",
+          "title": "Welch's t-test",
+          "usd": 0.04
+        }
+      ]
+    },
+    "kind": "plan",
+    "prompt": "Approve this plan?",
+    "revision": 2,
+    "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+    "step_id": null,
+    "title": "Approve the plan"
+  },
+  "payload_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+  "status": "edited",
+  "withheld": [
+    "body.preregistration"
+  ]
+}

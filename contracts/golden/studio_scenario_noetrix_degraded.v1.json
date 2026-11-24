@@ -1,0 +1,1109 @@
+{
+ "checkpoints": [
+  {
+   "at": "2026-11-18T09:00:20+00:00",
+   "events": 9,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:06Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:12Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:10Z",
+        "state": "working",
+        "step_id": "lit.search",
+        "targets": [
+         "vault"
+        ],
+        "title": "Find prior work",
+        "tool": "noetrix.search"
+       }
+      ],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:10Z",
+      "state": "working"
+     },
+     {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": "analyst.stats",
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "stats.plan",
+        "targets": [
+         "researcher"
+        ],
+        "title": "Choose the method",
+        "tool": null
+       }
+      ],
+      "agent": "analyst",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     },
+     {
+      "activities": [],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     }
+    ],
+    "at": "2026-11-18T09:00:20Z",
+    "banners": [],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": null,
+      "eta_p80_s": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "tag": "A",
+      "tier": "T2",
+      "title": "Which test fits skewed revenue?",
+      "usd": 0.0
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": false,
+         "steps": [
+          {
+           "id": "lit.search",
+           "state": "running"
+          },
+          {
+           "id": "stats.plan",
+           "state": "pending"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "0/2 steps",
+      "state": "busy",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix \u00b7 degraded",
+      "state": "degraded",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.0
+      },
+      "label": "$0.00 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [],
+    "v": 1
+   }
+  },
+  {
+   "at": "2026-11-18T09:00:21+00:00",
+   "events": 11,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:06Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:12Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": null,
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:10Z",
+        "state": "thinking",
+        "step_id": "lit.search",
+        "targets": [
+         "vault"
+        ],
+        "title": "Find prior work",
+        "tool": null
+       }
+      ],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [
+       {
+        "kind": "degraded",
+        "label": "no_vault_evidence",
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "since": "2026-11-18T09:00:21Z",
+        "step_id": "lit.search"
+       }
+      ],
+      "since": "2026-11-18T09:00:10Z",
+      "state": "thinking"
+     },
+     {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": "analyst.stats",
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:08Z",
+        "state": "waiting",
+        "step_id": "stats.plan",
+        "targets": [
+         "researcher"
+        ],
+        "title": "Choose the method",
+        "tool": null
+       }
+      ],
+      "agent": "analyst",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:08Z",
+      "state": "waiting"
+     },
+     {
+      "activities": [],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     }
+    ],
+    "at": "2026-11-18T09:00:21Z",
+    "banners": [
+     "no_vault_evidence"
+    ],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": null,
+      "eta_p80_s": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "tag": "A",
+      "tier": "T2",
+      "title": "Which test fits skewed revenue?",
+      "usd": 0.0
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": false,
+         "steps": [
+          {
+           "id": "lit.search",
+           "state": "running"
+          },
+          {
+           "id": "stats.plan",
+           "state": "pending"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "0/2 steps",
+      "state": "busy",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix \u00b7 degraded",
+      "state": "degraded",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.0
+      },
+      "label": "$0.00 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [],
+    "v": 1
+   }
+  },
+  {
+   "at": "2026-11-18T09:00:40+00:00",
+   "events": 14,
+   "snapshot": {
+    "agents": [
+     {
+      "activities": [],
+      "agent": "intake",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:06Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "planner",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:12Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "researcher",
+      "desk": [],
+      "flags": [
+       {
+        "kind": "degraded",
+        "label": "no_vault_evidence",
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "since": "2026-11-18T09:00:21Z",
+        "step_id": "lit.search"
+       }
+      ],
+      "since": "2026-11-18T09:00:26Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "data_engineer",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [
+       {
+        "attempt": 1,
+        "desk": "analyst.stats",
+        "eta_p50_s": null,
+        "eta_p80_s": null,
+        "gate_id": null,
+        "model": null,
+        "note": null,
+        "reason": null,
+        "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+        "run_tag": "A",
+        "since": "2026-11-18T09:00:23Z",
+        "state": "queued",
+        "step_id": "stats.plan",
+        "targets": [],
+        "title": "Choose the method",
+        "tool": null
+       }
+      ],
+      "agent": "analyst",
+      "desk": [],
+      "flags": [],
+      "since": "2026-11-18T09:00:23Z",
+      "state": "queued"
+     },
+     {
+      "activities": [],
+      "agent": "reporter",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     },
+     {
+      "activities": [],
+      "agent": "critic",
+      "desk": [],
+      "flags": [],
+      "since": "1970-01-01T00:00:00Z",
+      "state": "idle"
+     }
+    ],
+    "at": "2026-11-18T09:00:40Z",
+    "banners": [
+     "no_vault_evidence"
+    ],
+    "cursor": "",
+    "runs": [
+     {
+      "cap_usd": 3.0,
+      "eta_p50_s": null,
+      "eta_p80_s": null,
+      "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+      "status": "running",
+      "tag": "A",
+      "tier": "T2",
+      "title": "Which test fits skewed revenue?",
+      "usd": 0.0
+     }
+    ],
+    "scope": {
+     "project": null,
+     "run_id": null
+    },
+    "stations": [
+     {
+      "detail": {},
+      "label": "Door",
+      "state": "idle",
+      "station": "door"
+     },
+     {
+      "detail": {
+       "runs": [
+        {
+         "locked": false,
+         "steps": [
+          {
+           "id": "lit.search",
+           "state": "done"
+          },
+          {
+           "id": "stats.plan",
+           "state": "pending"
+          }
+         ],
+         "tag": "A"
+        }
+       ]
+      },
+      "label": "1/2 steps",
+      "state": "idle",
+      "station": "dag_board"
+     },
+     {
+      "detail": {},
+      "label": "Noetrix",
+      "state": "idle",
+      "station": "vault"
+     },
+     {
+      "detail": {},
+      "label": "ARGUS",
+      "state": "idle",
+      "station": "window"
+     },
+     {
+      "detail": {
+       "kernels": []
+      },
+      "label": "Kernels 0",
+      "state": "idle",
+      "station": "kernels"
+     },
+     {
+      "detail": {
+       "cap": 3.0,
+       "used": 0.0
+      },
+      "label": "$0.00 / $3.00",
+      "state": "idle",
+      "station": "ledger"
+     },
+     {
+      "detail": {
+       "owner_wait": false,
+       "p50_s": null,
+       "p80_s": null
+      },
+      "label": "Clock",
+      "state": "idle",
+      "station": "clock"
+     },
+     {
+      "detail": {},
+      "label": "Outbox",
+      "state": "idle",
+      "station": "outbox"
+     },
+     {
+      "detail": {
+       "gates": 0,
+       "questions": 0
+      },
+      "label": "You",
+      "state": "idle",
+      "station": "owner"
+     }
+    ],
+    "transients": [],
+    "v": 1
+   }
+  }
+ ],
+ "events": [
+  {
+   "actor": "owner:1",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "actor": "owner:1",
+    "origin": "telegram",
+    "project_id": "demo-proj",
+    "tier": "T2",
+    "title": "Which test fits skewed revenue?"
+   },
+   "id": 101,
+   "kind": "run.created",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 1,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:00Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "confidence": 0.9,
+    "tier": "T2"
+   },
+   "id": 102,
+   "kind": "run.classified",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 2,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:02Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "reason": "initial",
+    "revision": 1
+   },
+   "id": 103,
+   "kind": "run.planned",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 3,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:08Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "status": "running"
+   },
+   "id": 104,
+   "kind": "run.started",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 4,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:08Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "revision": 1
+   },
+   "id": 105,
+   "kind": "step.ready",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 5,
+   "span_id": null,
+   "step_id": "lit.search",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:09Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 106,
+   "kind": "step.started",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 6,
+   "span_id": null,
+   "step_id": "lit.search",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:10Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "route": "noetrix"
+   },
+   "id": 107,
+   "kind": "knowledge.route_decided",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 7,
+   "span_id": null,
+   "step_id": "lit.search",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:11Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": 1,
+   "cost": null,
+   "data": {
+    "args_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "attempt": 1,
+    "call_seq": 1,
+    "level": "L0",
+    "revision": 1,
+    "tool": "noetrix.search"
+   },
+   "id": 108,
+   "kind": "tool.call",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 8,
+   "span_id": null,
+   "step_id": "lit.search",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:11Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "reason": "the vault did not answer in time",
+    "service": "noetrix"
+   },
+   "id": 109,
+   "kind": "service.degraded",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 9,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:20Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": 1,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "call_seq": 1,
+    "output_sha256": null,
+    "revision": 1,
+    "status": "error",
+    "tool": "noetrix.search"
+   },
+   "id": 110,
+   "kind": "tool.result",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 10,
+   "span_id": null,
+   "step_id": "lit.search",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:20Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "degradation": "no_vault_evidence",
+    "revision": 1
+   },
+   "id": 111,
+   "kind": "step.degraded",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 11,
+   "span_id": null,
+   "step_id": "lit.search",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:21Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "duration_ms": 12000,
+    "outputs": [],
+    "resource": "batch",
+    "revision": 1
+   },
+   "id": 112,
+   "kind": "step.completed",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 12,
+   "span_id": null,
+   "step_id": "lit.search",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:22Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": 1,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "attempt": 1,
+    "revision": 1
+   },
+   "id": 113,
+   "kind": "step.ready",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 13,
+   "span_id": null,
+   "step_id": "stats.plan",
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:23Z"
+  },
+  {
+   "actor": "orchestrator",
+   "attempt": null,
+   "call_seq": null,
+   "cost": null,
+   "data": {
+    "reason": "the vault did not answer in time",
+    "service": "noetrix"
+   },
+   "id": 114,
+   "kind": "service.recovered",
+   "level": "info",
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "seq": 14,
+   "span_id": null,
+   "step_id": null,
+   "summary": "",
+   "trace_id": null,
+   "ts": "2026-11-18T09:00:40Z"
+  }
+ ],
+ "name": "noetrix_degraded",
+ "plans": [
+  {
+   "budgets": {
+    "sandbox_cpu_s": 0,
+    "tokens": 100000,
+    "tool_calls": 30,
+    "usd": 3.0,
+    "wall_s": 3600
+   },
+   "choices": [],
+   "data_policy": "cloud_ok",
+   "goal": "goal",
+   "inputs": [],
+   "params": {},
+   "parent_revision": null,
+   "pins": {
+    "cookbooks": [],
+    "engines_snapshot": "0000000000000000000000000000000000000000000000000000000000000000",
+    "images": [],
+    "prompts": [],
+    "seed_root": 0,
+    "skills": [],
+    "tables": []
+   },
+   "policy": {
+    "auto_approve_confirmatory": false,
+    "auto_approve_max_level": "L1",
+    "auto_approve_max_usd": 0.0,
+    "degrade_banner_after": 2,
+    "report_auto_window_s": 0
+   },
+   "preregistration": null,
+   "project": "demo-proj",
+   "reason": "initial",
+   "revision": 1,
+   "run_id": "run_01JAAAAAAAAAAAAAAAAAAAAAAA",
+   "schema_v": 1,
+   "steps": [
+    {
+     "agent": "researcher",
+     "args": {},
+     "ask": null,
+     "budget": {
+      "sandbox_cpu_s": 0,
+      "tokens": 1000,
+      "tool_calls": 30,
+      "usd": 1.0,
+      "wall_s": 60
+     },
+     "checks": [],
+     "confirmatory": false,
+     "critic": null,
+     "depends_on": [],
+     "desk": null,
+     "eta_prior": null,
+     "gate": null,
+     "id": "lit.search",
+     "inputs": [],
+     "kind": "knowledge",
+     "map_item": null,
+     "map_over": null,
+     "on_exhausted": "replan",
+     "origin": null,
+     "outputs": [
+      {
+       "deliverable": false,
+       "kind": "evidence.json",
+       "name": "evidence",
+       "optional": false,
+       "schema_id": null
+      }
+     ],
+     "requires_lock": false,
+     "resource": "batch",
+     "retry": {
+      "fresh_context": true,
+      "larger_profile_on_oom": true,
+      "max_attempts": 2,
+      "on": [
+       "transient",
+       "acceptance_failed"
+      ]
+     },
+     "side_effect_max": "L1",
+     "skills": [],
+     "title": "Find prior work",
+     "tool": null,
+     "tools": [],
+     "when": null
+    },
+    {
+     "agent": "analyst",
+     "args": {},
+     "ask": null,
+     "budget": {
+      "sandbox_cpu_s": 0,
+      "tokens": 1000,
+      "tool_calls": 30,
+      "usd": 1.0,
+      "wall_s": 60
+     },
+     "checks": [],
+     "confirmatory": false,
+     "critic": null,
+     "depends_on": [],
+     "desk": "analyst.stats",
+     "eta_prior": null,
+     "gate": null,
+     "id": "stats.plan",
+     "inputs": [
+      {
+       "name": "evidence",
+       "optional": false,
+       "source": "lit.search.evidence"
+      }
+     ],
+     "kind": "agent_task",
+     "map_item": null,
+     "map_over": null,
+     "on_exhausted": "replan",
+     "origin": null,
+     "outputs": [
+      {
+       "deliverable": false,
+       "kind": "method_choice.json",
+       "name": "choice",
+       "optional": false,
+       "schema_id": null
+      }
+     ],
+     "requires_lock": false,
+     "resource": "batch",
+     "retry": {
+      "fresh_context": true,
+      "larger_profile_on_oom": true,
+      "max_attempts": 2,
+      "on": [
+       "transient",
+       "acceptance_failed"
+      ]
+     },
+     "side_effect_max": "L1",
+     "skills": [],
+     "title": "Choose the method",
+     "tool": null,
+     "tools": [],
+     "when": null
+    }
+   ],
+   "success_criteria": [],
+   "tier": "T2"
+  }
+ ],
+ "scope": {
+  "project": null,
+  "run_id": null
+ }
+}

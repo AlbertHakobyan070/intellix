@@ -171,14 +171,17 @@
        "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       ]
      ],
+     "prompts": [],
      "seed_root": 7,
      "skills": [],
      "tables": []
     },
     "policy": {
+     "auto_approve_confirmatory": false,
      "auto_approve_max_level": "L1",
      "auto_approve_max_usd": 0.0,
-     "degrade_banner_after": 2
+     "degrade_banner_after": 2,
+     "report_auto_window_s": 0
     },
     "preregistration": null,
     "project": "proj-x",
@@ -1061,14 +1064,17 @@
        "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       ]
      ],
+     "prompts": [],
      "seed_root": 7,
      "skills": [],
      "tables": []
     },
     "policy": {
+     "auto_approve_confirmatory": false,
      "auto_approve_max_level": "L1",
      "auto_approve_max_usd": 0.0,
-     "degrade_banner_after": 2
+     "degrade_banner_after": 2,
+     "report_auto_window_s": 0
     },
     "preregistration": {
      "alpha": 0.05,
@@ -1426,14 +1432,17 @@
        "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
       ]
      ],
+     "prompts": [],
      "seed_root": 7,
      "skills": [],
      "tables": []
     },
     "policy": {
+     "auto_approve_confirmatory": false,
      "auto_approve_max_level": "L1",
      "auto_approve_max_usd": 0.0,
-     "degrade_banner_after": 2
+     "degrade_banner_after": 2,
+     "report_auto_window_s": 0
     },
     "preregistration": null,
     "project": "proj-x",

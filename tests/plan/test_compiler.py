@@ -202,8 +202,9 @@ def test_design_mode_drops_the_analysis_steps_and_their_dependencies():
     assert [i.name for i in memo.inputs] == ["design_spec"]
     assert plan.preregistration is None and not any(s.confirmatory or s.requires_lock for s in plan.steps)
     assert plan.inputs == (run_input(),)                                 # request inputs are kept even when unused
-    design_spec = plan_step(plan, f"{AB}.design").outputs[0]
-    assert design_spec.deliverable is True and plan_step(plan, f"{AB}.memo").outputs[0].deliverable is True
+    design_spec = next(o for o in plan_step(plan, f"{AB}.design").outputs if o.name == "design_spec")
+    memo = next(o for o in plan_step(plan, f"{AB}.memo").outputs if o.name == "decision_memo")
+    assert design_spec.deliverable is True and memo.deliverable is True
 
 
 def test_a_t1_compile_makes_no_driver_call(counting_driver):
@@ -529,10 +530,11 @@ def test_skill_refs_are_kept_when_their_when_holds_and_pin_the_pack():
 
 def test_checks_take_their_defaults_and_a_false_blocking_makes_them_warnings():
     low = plan_step(compiled(ab_request(params={"alpha": 0.05})).plan, f"{AB}.analyze")
-    assert [(c.id, c.on_fail) for c in low.checks] == [("cmp.plain", "retry"), ("cmp.soft", "warn"), ("cmp.soft", "warn")]
+    assert [(c.id, c.on_fail) for c in low.checks] == [("cmp.plain", "retry"), ("cmp.soft", "warn"), ("cmp.soft", "warn"),
+                                                       ("stat.prereg_followed", "gate")]
     assert low.checks[2].args == {"strict": True}
     high = plan_step(compiled(ab_request(params={"alpha": 0.15})).plan, f"{AB}.analyze")
-    assert len(high.checks) == 2                                          # the third check's `when` is false
+    assert len(high.checks) == 3                                          # the third check's `when` is false; plus M5-3's
     srm = plan_step(compiled(ab_request()).plan, f"{AB}.srm")
     assert [(c.id, c.on_fail) for c in srm.checks] == [("cmp.ok", "gate")]   # on_fail_default; blocking_default true
     assert low.critic.rubric == "skills/cmp.core/rubrics/r.v1.md" and low.critic.min_score == 0.7 and low.critic.blocking is True
@@ -564,7 +566,8 @@ def test_outputs_carry_deliverable_and_optional_from_the_produces_entry_of_the_l
         d["steps"][-1]["outputs"] = [{"name": "decision_memo", "kind": "report.md"}]
         d["produces"][2]["optional"] = True
     plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
-    first, second = plan_step(plan, f"{AB}.memo").outputs[0], plan_step(plan, f"{AB}.memo_two").outputs[0]
+    first, second = (next(o for o in plan_step(plan, f"{AB}.{s}").outputs if o.name == "decision_memo")
+                     for s in ("memo", "memo_two"))
     assert (first.deliverable, first.optional) == (False, False) and (second.deliverable, second.optional) == (True, True)
 
 
@@ -818,6 +821,7 @@ def test_a_tool_steps_own_l3_tool_counts_for_the_gate_but_adds_no_grant():
         step = step_of(d, "profile")
         step.update(tool="data.sql_write", side_effect_max="L3")
         step["args"] = {"outcome_blind": True}
+        step_of(d, "select")["args"]["inputs"] = {"profile": {"arms": {"n_min": 10}}, "design": {"groups": 2, "paired": False}}
     plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
     profile = plan_step(plan, f"{AB}.profile")
     assert profile.gate.kind == "approve_l3" and profile.gate.prompt == "External writes: data.sql_write"
@@ -839,6 +843,7 @@ def test_a_tool_step_whose_own_tool_is_argus_is_in_the_argus_class():
         step = step_of(d, "profile")
         step.update(tool="argus.research", side_effect_max="L2")
         step["args"] = {"outcome_blind": True}
+        step_of(d, "select")["args"]["inputs"] = {"profile": {"arms": {"n_min": 10}}, "design": {"groups": 2, "paired": False}}
     plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
     assert plan_step(plan, f"{AB}.profile").resource == "argus"
 
@@ -862,6 +867,7 @@ def test_v006_a_tool_without_a_level_gets_no_grant_and_is_reported():
 
     def service(d):
         step_of(d, "profile")["tool"] = "mystery.svc"
+        step_of(d, "select")["args"]["inputs"] = {"profile": {"arms": {"n_min": 10}}, "design": {"groups": 2, "paired": False}}
     result = compile_(db_request(), variant(DB, grant))
     assert codes(result) == ["V006"] and result.violations[0].step == f"{DB}.adr" and "ghost.tool" in result.violations[0].message
     result = compile_(ab_request(), variant(AB, service))
@@ -874,9 +880,13 @@ def test_critic_grounding_is_appended_at_t2_with_one_binding_per_deliverable():
     assert grounding.id == "critic.grounding"
     assert (grounding.kind, grounding.agent, grounding.origin) == ("agent_task", "critic", None)
     assert [(i.name, i.source) for i in grounding.inputs] == [
-        ("forecast", f"{TS}.forecast.forecast"), ("ts_report", f"{TS}.report.ts_report")]
+        ("checks_1", f"{TS}.diagnostics.checks"), ("checks_2", f"{TS}.backtest.checks"),
+        ("checks_3", f"{TS}.seasonal_fit.checks"), ("checks_4", f"{TS}.forecast.checks"), ("checks_5", f"{TS}.report.checks"),
+        ("claims_1", f"{TS}.forecast.claims"), ("claims_2", f"{TS}.report.claims"), ("forecast", f"{TS}.forecast.forecast"),
+        ("ts_report", f"{TS}.report.ts_report")]
     assert grounding.depends_on == (f"{TS}.forecast", f"{TS}.report")
-    assert [(o.name, o.kind) for o in grounding.outputs] == [("grounding", "result.json")]
+    assert [(o.name, o.kind) for o in grounding.outputs] == [
+        ("grounding", "result.json"), ("ts_report_grounded", "report.md"), ("ts_report_verify", "result.json")]
     assert [(g.name, g.level) for g in grounding.tools] == [("artifact.read", "L0"), ("evidence.lookup", "L0")]
     assert grounding.budget == CONTEXT.grounding_budget and grounding.side_effect_max == "L0"
     assert (grounding.retry.max_attempts, grounding.retry.on) == (2, ("transient",))
@@ -1044,7 +1054,7 @@ def test_c008_budget_errors(name, edit):
 def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_an_agent_run_step():
     def edit(d):
         adr = step_of(d, "adr")
-        adr["tools"] = ["sandbox.exec.py", "artifact.write"]
+        adr["tools"] = ["sandbox.exec", "artifact.write"]
         adr["budget"]["sandbox_cpu_s"] = "$params.rows"
     result = compile_(db_request(rows=0), variant(DB, edit))
     assert codes(result) == ["C008"] and "sandbox_cpu_s" in result.violations[0].message
@@ -1055,7 +1065,7 @@ def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_an_agent_run_step(
 
 def test_c008_a_params_sandbox_cpu_s_that_resolves_to_zero_in_a_free_step():
     budget = {"usd": 0.1, "tokens": 1000, "wall_s": 60, "tool_calls": 2, "sandbox_cpu_s": "$params.rows"}
-    step = free_step(tools=["sandbox.exec.py"], budget=budget)
+    step = free_step(tools=["sandbox.exec"], budget=budget)
     result = compile_(make_request(select((DB, {"rows": 0}), free=(step,))))
     assert codes(result) == ["C008"] and result.violations[0].step == "free.extra"
     assert isinstance(compile_(make_request(select((DB, {"rows": 3}), free=(step,)))), Compiled)
@@ -1521,12 +1531,12 @@ def test_a_tie_cell_is_read_without_regard_to_case_when_a_pick_changes_the_rule(
     assert (choice.tie, choice.chosen) == (True, "duckdb")
 
 
-def test_a_param_value_that_looks_like_a_reference_is_data_and_its_table_is_evaluated():
+def test_a_param_value_that_holds_a_reference_and_feeds_a_table_is_c013():
     def edit(d):
         d["params"]["latency"].pop("values")
         d["params"]["latency"]["type"] = "string"
-    plan = compiled(db_request(params={"latency": "$inputs.x tail"}), catalogue=variant(DB, edit)).plan
-    assert len(plan.choices) == 1
+    result = compile_(db_request(params={"latency": "$inputs.x tail"}), variant(DB, edit))
+    assert codes(result) == ["C013"] and "$inputs.x" in result.violations[0].message   # the runtime would resolve it
 
 
 def test_a_requires_entry_binds_to_the_last_step_that_outputs_the_name():
@@ -1542,6 +1552,7 @@ def test_an_l4_tool_gets_no_approve_l3_gate():
         step = step_of(d, "profile")
         step.update(tool="artifact.delete", side_effect_max="L4")
         step["args"] = {"outcome_blind": True}
+        step_of(d, "select")["args"]["inputs"] = {"profile": {"arms": {"n_min": 10}}, "design": {"groups": 2, "paired": False}}
     assert plan_step(compiled(ab_request(), catalogue=variant(AB, edit)).plan, f"{AB}.profile").gate is None
 
 
@@ -1606,7 +1617,7 @@ def test_a_step_keeps_its_outputs_sorted_by_name():
     def edit(d):
         step_of(d, "analyze")["outputs"].reverse()
     plan = compiled(ab_request(), catalogue=variant(AB, edit)).plan
-    assert [o.name for o in plan_step(plan, f"{AB}.analyze").outputs] == ["analysis", "effect_plot"]
+    assert [o.name for o in plan_step(plan, f"{AB}.analyze").outputs] == ["analysis", "checks", "claims", "effect_plot"]
 
 
 def test_only_the_ds_py_image_is_pinned():

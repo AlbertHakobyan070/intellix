@@ -6,6 +6,11 @@ Contract:
   reads each plan step's state from the state table (live, rejected, done, gated, skipped, failed, pending), then evaluates the
   numbered items in order - draining, gate expiry, old live attempts, resume, the per-step rules, start, the report gate and
   terminal - without mutating anything. One call reads one state: an action it emits affects other steps on the next call.
+- A pre-registration that differs from the locked one derives a scheduler `deviation` gate (M5a 10.3): absent opens it, open
+  waits (the lock step's turn ends; without `$steps` no new attempt starts), approved by the owner goes on, anything else
+  (rejected, cancelled, expired, an automatic approval) fails `lock_deviation`. Its slot is the run's and the full diff's, not
+  the revision's, so an approved deviation is not asked again after a replan (M5a Revision 10).
+  The report gate reads critic.grounding's verdict fact and its timeout follows the plan's `report_auto_window_s` (M5a 10.4).
 - A run failure (missing_output, an on_exhausted abort, the owner's abort, lock_failed, lock_deviation) makes the call's whole
   output CancelAttempt(run_failed) for every live attempt plus one FailRun for the first failure in plan order; only draining
   comes before it.
@@ -16,6 +21,9 @@ Contract:
   the first). A map or reduce step runs as one attempt (M3a-D33). Capacity counts only running attempts of non-gate steps
   (M3a-D31), and only a non-gate candidate taken holds back the budget left-outs; the budget fit checks only the kinds a
   candidate spends, summed in Decimal (M3a-D44). A skipped step stays skipped when a dependency is later rejected (M3a-D45).
+  A budget left-out's `ask_owner` prompt names the latest failed attempt's failure ("failed (<f>), and a retry needs more
+  <kinds>"), else "cannot start: it needs more <kinds>", the short kinds in words in BUDGET_KINDS order; its `AskOwner.failure`
+  and slot stay "budget" (M5b Revision 15 ruling 3).
   A start is a retry when the newest attempt of the current or base revision that was not drained failed (M3a-D29).
 - `state.gates` holds every gate of the run; only the ids this call derives are read, the rest are ignored (M3a-D48).
 - ValueError when the state is of another run or revision, when a gate this call derives was decided otherwise than approve
@@ -32,9 +40,10 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from ds_agents.plan.canonical import step_key, substrate_ref
+from ds_agents.checks.models import GroundingVerdict
+from ds_agents.plan.canonical import digest, step_key, substrate_ref
 from ds_agents.plan.conditions import evaluate, paths
-from ds_agents.plan.ir import DEFAULT_CAPACITY, Capacity, GateState, InputBinding, Json, PlanRevision, Step
+from ds_agents.plan.ir import DEFAULT_CAPACITY, Capacity, GateState, InputBinding, Json, PlanRevision, Preregistration, Step
 
 from .actions import (
     Action,
@@ -64,13 +73,16 @@ from .state import (
     _steps_refs,
     gate_id,
     lock_revision,
+    prereg_diff,
     question_id,
+    report_prompt,
     skip_key,
     step_image,
 )
 
 # the output groups of section 6.3, in order
 _EXPIRE, _CANCEL, _SKIP, _SUCCEED, _DEGRADE, _ASK, _REPLAN, _OPEN, _LOCK, _RESUME, _START, _READY, _END = range(13)
+_KIND_WORDS = {"llm_usd": "model spend", "tool_calls": "tool calls", "sandbox_seconds": "sandbox CPU time"}   # M5b Rev 15 r3
 
 
 def schedule(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAULT_CAPACITY) -> tuple[Action, ...]:
@@ -159,6 +171,7 @@ class _Call:
         self.cancelled: set[tuple[str, int]] = set()
         self.waiting = state.replan_pending                      # terminal's "waiting"
         self.requests_replan = False
+        self.deviating = False                                   # a no-$steps deviation gate is open: no new attempt starts
 
     # --- the call --------------------------------------------------------------------------------------------------------
 
@@ -393,11 +406,37 @@ class _Call:
         return self.output()
 
     def deviation(self) -> tuple[str, str | None] | None:
+        """The no-$steps case (M5a 10.3): a failure once the gate is rejected, else None (an open one holds new starts)."""
         locked, prereg = self.state.locked, self.plan.preregistration
         if locked is None or self.prereg_refs or locked == prereg:
             return None
         lock_step = next((s.id for s in self.plan.steps if s.requires_lock), None)
-        return f"lock_deviation:{lock_step or 'plan'}", lock_step
+        verdict = self.deviation_gate(locked, prereg, lock_step)
+        if verdict == "rejected":
+            return f"lock_deviation:{lock_step or 'plan'}", lock_step
+        self.deviating = verdict != "approved"
+        return None
+
+    def deviation_gate(self, locked: Preregistration, proposed: Preregistration | None, lock_step: str | None) -> str:
+        """The scheduler gate of one distinct deviation: opens it when absent; its verdict otherwise. The slot is keyed on the
+        run and the full diff only (M5a Revision 10 (1)), so an approval survives a replan that keeps the same diff; only the
+        owner's approval acknowledges it (Revision 10 (2))."""
+        full = prereg_diff(locked, proposed, limit=None)
+        if not full:
+            raise ValueError("the proposed pre-registration differs from the locked one but prereg_diff is empty")
+        slot = f"_run:deviation:{digest(full)[:16]}"
+        g = self.gates.get(gate_id(self.run_id, slot))
+        if g is not None and (g.status == "expired" or g.status == "approved" and not g.decision.decided_by.startswith("owner:")):
+            return "rejected"                            # a timeout or an automatic decision never acknowledges a deviation
+        gid, g, verdict = self.gate(slot)
+        if verdict == "absent":
+            prompt = prereg_diff(locked, proposed, withhold=self.plan.data_policy == "local_only")
+            self.emit(_OPEN, OpenGate(gate_id=gid, gate_kind="deviation", step_id=lock_step, revision=self.r, attempt=None,
+                                      when="run", default_action="reject", timeout_s=None, prompt=prompt), step=lock_step)
+            self.waiting = True
+        elif verdict == "open":
+            self.hold(g, "reject")
+        return verdict
 
     # --- items 3 and 4: old live attempts, resume ------------------------------------------------------------------------
 
@@ -467,6 +506,8 @@ class _Call:
         if step.requires_lock and self.plan.reason != LOCK_REASON and self.prereg_refs:
             self.locks.append(sid)
             return
+        if self.deviating:
+            return
         key = self.key(sid)
         if key is None:
             return
@@ -520,8 +561,9 @@ class _Call:
         elif verdict == "open":
             self.hold(g, gate.default)
 
-    def exhausted(self, sid: str, failure: Failure, attempt: int, *, budget: bool) -> None:
-        """The terminal-failure rule, for a failed step or a budget left-out (failure "budget", attempt next(S))."""
+    def exhausted(self, sid: str, failure: Failure, attempt: int, *, budget: bool, kinds: tuple[str, ...] = ()) -> None:
+        """The terminal-failure rule, for a failed step or a budget left-out (failure "budget", attempt next(S), `kinds` the
+        budget kinds it is short of)."""
         step = self.steps[sid]
         how = step.on_exhausted
         if how == "replan":
@@ -539,7 +581,8 @@ class _Call:
             q = self.questions.get(qid)
             if q is None:
                 self.emit(_ASK, AskOwner(question_id=qid, step_id=sid, revision=self.r, attempt=attempt, failure=failure,
-                                         prompt=f"Step {sid} failed ({failure}). Retry, skip or abort?"))
+                                         prompt=self.budget_prompt(sid, kinds) if budget
+                                         else f"Step {sid} failed ({failure}). Retry, skip or abort?"))
             elif q.status == "open":
                 self.waiting = True
             elif q.option == "skip":
@@ -550,6 +593,15 @@ class _Call:
             # nothing and waits on nothing
         else:                                                    # "abort": the ON_EXHAUSTED pattern allows nothing else
             self.fail(sid, f"abort:{sid}:{failure}")
+
+    def budget_prompt(self, sid: str, kinds: tuple[str, ...]) -> str:
+        """M5b Revision 15 ruling 3: a budget left-out names the latest attempt's failure, if it failed, and the short kinds."""
+        need = " and ".join(_KIND_WORDS[k] for k in kinds)
+        last = self.latest(sid)
+        if last is not None and last.status == "failed":
+            return (f"Step {sid} failed ({last.failure}), and a retry needs more {need} than the run has left. "
+                    "Retry, skip or abort?")
+        return f"Step {sid} cannot start: it needs more {need} than the run has left. Retry, skip or abort?"
 
     def lock(self, sid: str) -> None:
         """The lock-step rule: wait for a pending or requested replan, the dependencies, the named producers and their facts; then
@@ -576,8 +628,12 @@ class _Call:
             return
         if self.state.locked is None or self.state.locked == locked.preregistration:
             self.emit(_LOCK, LockPreregistration(revision=self.r, step_id=sid))
-        else:
-            self.fail(sid, f"lock_deviation:{sid}")
+        else:                                                    # the approved gate is the acknowledgement (M5a 10.3)
+            verdict = self.deviation_gate(self.state.locked, locked.preregistration, sid)
+            if verdict == "approved":
+                self.emit(_LOCK, LockPreregistration(revision=self.r, step_id=sid))
+            elif verdict == "rejected":
+                self.fail(sid, f"lock_deviation:{sid}")
 
     # --- items 6, 7 and 8 ------------------------------------------------------------------------------------------------
 
@@ -592,6 +648,7 @@ class _Call:
         spent = dict.fromkeys(BUDGET_KINDS, Decimal(0))
         taken: list[str] = []
         left: list[tuple[str, bool]] = []
+        short: dict[str, tuple[str, ...]] = {}
         taken_class: Counter[str] = Counter()
         for sid in sorted(self.candidates, key=lambda c: (-lengths[c], self.pos[c], c)):
             step = self.steps[sid]
@@ -601,8 +658,9 @@ class _Call:
                 and total + taken_class.total() + 1 <= self.capacity.max_parallel_steps)
             estimate = _estimate(step)
             exempt = self.answer(f"{self.base}:{sid}:{self.next_attempt(sid)}:budget:ask_owner") == "retry"
-            fits_budget = exempt or all(spent[k] + estimate[k] <= Decimal(repr(self.state.budget_left[k]))
-                                        for k in BUDGET_KINDS if estimate[k] > 0)
+            short[sid] = tuple(k for k in BUDGET_KINDS
+                               if estimate[k] > 0 and spent[k] + estimate[k] > Decimal(repr(self.state.budget_left[k])))
+            fits_budget = exempt or not short[sid]
             if fits_capacity and fits_budget:
                 taken.append(sid)
                 spent = {k: spent[k] + estimate[k] for k in BUDGET_KINDS}
@@ -615,7 +673,7 @@ class _Call:
         exhausted = total == 0 and not taken_class               # a gate step frees nothing; never the call's final output
         for sid, by_budget in left:
             if exhausted and by_budget:
-                self.exhausted(sid, "budget", self.next_attempt(sid), budget=True)
+                self.exhausted(sid, "budget", self.next_attempt(sid), budget=True, kinds=short[sid])
             else:
                 self.emit(_READY, ReadyStep(step_id=sid, revision=self.r, attempt=self.next_attempt(sid)))
         return left
@@ -656,13 +714,29 @@ class _Call:
         return lengths
 
     def report(self) -> None:
-        """Item 7: the report gate after critic.grounding is done or skipped. It has no timeout in M3a (M3a-D13)."""
+        """Item 7 (M5a 10.4): the report gate after critic.grounding is done or skipped. A passing verdict gets the plan's
+        auto-approve window; a skipped, degraded or unreadable one, and attention or unreviewed, never auto-approve. A done
+        step whose fact is not loaded is a fact hold."""
         if "critic.grounding" not in self.steps or self.status("critic.grounding") not in ("done", "skipped"):
             return
         gid, g, verdict = self.gate(f"{self.base}:_run:report")
         if verdict == "absent":
+            timeout_s, prompt = None, "Approve the report"
+            last = self.latest("critic.grounding")
+            if (self.status("critic.grounding") == "done" and last.status == "succeeded"
+                    and self.has_output("critic.grounding", "grounding")):
+                if ("critic.grounding", "grounding") not in self.facts:
+                    self.waiting = True                          # a fact hold
+                    return
+                try:
+                    found = GroundingVerdict.model_validate(self.facts[("critic.grounding", "grounding")])
+                except ValidationError:
+                    found = None
+                if found is not None:
+                    prompt = report_prompt(found)
+                    timeout_s = self.plan.policy.report_auto_window_s if found.status == "pass" else None
             self.emit(_OPEN, OpenGate(gate_id=gid, gate_kind="report", step_id=None, revision=self.r, attempt=None, when="run",
-                                      default_action="approve", timeout_s=None, prompt="Approve the report"))
+                                      default_action="approve", timeout_s=timeout_s, prompt=prompt))
         elif verdict == "open":
             self.hold(g, "approve")
 

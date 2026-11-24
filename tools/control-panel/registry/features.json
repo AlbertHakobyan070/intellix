@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "generated_from": [
   "docs/IMPLEMENTATION_PLAN.md",
   "docs/PRD.md",
@@ -13,9 +13,89 @@
   "docs/AGENT_STUDIO.md",
   "docs/RECIPE_BOOK.md",
   "docs/CONSOLE_UX_BRIEF.md",
-  "docs/debate/CONSENSUS.md"
+  "docs/debate/CONSENSUS.md",
+  "docs/notes/DECISIONS.md (L-01 to L-129)",
+  "docs/contracts/M4a.md",
+  "docs/contracts/M4b.md",
+  "docs/contracts/M5a.md",
+  "docs/contracts/M5b.md",
+  "docs/contracts/M7.md"
  ],
- "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json). Milestone snapshot 2026-11-11 (Yerevan morning): M0-M3 signed off; M4 code complete (sandbox and the first data-task path), its live acceptance has started and the Telegram rows need the owner; M5 contract frozen (L-76), build waits for M4 to close. Docs: docs/IMPLEMENTATION_PLAN.md and docs/notes/DECISIONS.md hold the live status. The Overview milestone bars are computed from the statuses here.",
+ "note": "Status is a statement about the project today. 'live' means running in the owner's stack now; 'done' means code complete and tested; 'partial' means waiting on a live check, or built on a branch and not yet merged or deployed; 'planned' is not built. Defaults shown are the documented design defaults, not live values. Panel items (area 'panel') are the only editable ones; settings of the stack are read-only or stageable (see settings_inventory.json). Version 2 of this file adds 'milestones': one entry per milestone with its state (signed_off, closed, live, building, contract or planned), the date it was read (as_of) and a short summary; the Roadmap shows them in each lane, under its bar. Milestone snapshot as of 2026-11-18: M0 and M1 are closed (no sign-off row); M2 and M3 are signed off (L-69, L-72). M4 (sandbox and the first data path) is live on the owner's stack since 2026-11-16 (L-113) but not signed off: the owner's A8 cells and Telegram rows B1, B3, B4 and B10 and the lead's rows B2 and B5 to B8 are open. A security fix to the publisher is in its round 5, not deployed. M5 (checks, critic, decision tables, T2) is in build on branch m5/r, not merged or deployed; its contract M5a is at Revision 18 there (06bca01), and M5-2 and B-89 are merged into it (L-129). M7 (the Mini App console) has a frozen contract (L-128) and its first package, W0g, is building. M6, M8, M9, M10 and Beyond are planned. Docs: docs/IMPLEMENTATION_PLAN.md and docs/notes/DECISIONS.md hold the live status. The Overview milestone bars are computed from the statuses here.",
+ "milestones": [
+  {
+   "id": "M0",
+   "state": "closed",
+   "as_of": "2026-11-17",
+   "summary": "Closed: merged into GitHub main on 2026-11-12 (PR #3, L-110). No row or commit says 'M0 signs off'; ADR-0002 (starting unattended after a reboot) stays deferred by the owner."
+  },
+  {
+   "id": "M1",
+   "state": "closed",
+   "as_of": "2026-11-17",
+   "summary": "Closed by commit 2b58a7a ('M1: Close', 2026-11-04) and merged on 2026-11-05 (L-48). There is no sign-off row, and M1's note still lists its live rows L3 to L5 as pending."
+  },
+  {
+   "id": "M2",
+   "state": "signed_off",
+   "as_of": "2026-11-17",
+   "summary": "Signed off on 2026-11-08 after the PC sleep test passed (L-69, commit 1075193). Nothing is open."
+  },
+  {
+   "id": "M3",
+   "state": "signed_off",
+   "as_of": "2026-11-17",
+   "summary": "Signed off on 2026-11-08: every live row passed, the real 24-hour gate test included (L-72, commit c69b104). Nothing of the milestone's own acceptance is open; the partial items in this lane are the control panel's own screens, which are not part of M3's sign-off, and the plan card header B-49 waits for M4's row B4."
+  },
+  {
+   "id": "M4",
+   "state": "live",
+   "as_of": "2026-11-18",
+   "summary": "Live on the owner's stack since 2026-11-16 (L-113), not signed off. Open: the owner's Telegram rows B1, B3, B4 and B10 and four A8 cells (decision a8-owner-cells), then the lead's rows B2 and B5 to B8; the publisher security fix is in its round 5 and deploys only on the owner's go (the lead, 2026-11-17)."
+  },
+  {
+   "id": "M5",
+   "state": "building",
+   "as_of": "2026-11-18",
+   "summary": "Building on branch m5/r, not merged to milestone/M0 and not deployed: 9 of 18 packages are done there, M5-2 and B-89 the latest (L-129); the merged suite passes on the PC and CI runs on it. Next: M5-2's follow-up A (building), M5-5 (design committed, L-123), M5-4 (design committed as M5a Revision 18, 06bca01) and M5-6, then M5b (M5-7 to M5-12). Goal: Sunday 2026-11-22 (L-114); the week plan moves the last cookbooks, M5-8 and M5-9 to next week."
+  },
+  {
+   "id": "M6",
+   "state": "planned",
+   "as_of": "2026-11-18",
+   "summary": "Planned; there is no contract yet and no date. B-89, the security commit that must land before M6, is merged into m5/r (L-129) and reaches milestone/M0 with M5."
+  },
+  {
+   "id": "M7",
+   "state": "building",
+   "as_of": "2026-11-18",
+   "summary": "Contract frozen on 2026-11-18 (Revision 11 with the lead's erratum, L-128). The console basics build on branch m7/base: W0g first (models, schemas, migration 0070, the data-policy functions; building), then M7-1 (sign-in), then M7-2a, M7-3, M7-4 and M7-7, then M7-5a and M7-5b's gate view; goal: on the phone by Sunday 2026-11-22 (L-114)."
+  },
+  {
+   "id": "M8",
+   "state": "planned",
+   "as_of": "2026-11-17",
+   "summary": "Planned; no contract and no date. The owner's answers on ADR-0008 sections 2 to 7 come before its contract (decision adr-0008-later)."
+  },
+  {
+   "id": "M9",
+   "state": "planned",
+   "as_of": "2026-11-17",
+   "summary": "Planned; no contract and no date (docs/IMPLEMENTATION_PLAN.md)."
+  },
+  {
+   "id": "M10",
+   "state": "planned",
+   "as_of": "2026-11-17",
+   "summary": "Planned; no contract and no date (docs/IMPLEMENTATION_PLAN.md)."
+  },
+  {
+   "id": "Beyond",
+   "state": "planned",
+   "as_of": "2026-11-17",
+   "summary": "Ideas past M10. The plan has no milestone after M10, so nothing here has a package or a date."
+  }
+ ],
  "areas": [
   {
    "id": "panel",
@@ -109,7 +189,7 @@
      "title": "Kernel containers are never shown or proxied",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: sandbox kernel containers and their networks are refused by the Docker proxy and by the panel, and only counted in the status. A kernel's environment holds its token, so this is a required safety control (M4a section 13 item 3). The live acceptance row A2 checks it against a real kernel."
+     "description": "As of 2026-11-17: sandbox kernel containers and their networks are refused by the Docker proxy and by the panel, and only counted in the status. A kernel's environment holds its token, so this is a required safety control (M4a section 13 item 3). Live row A2 passed on the check stack (cockpit card m4-live-check); the owner's stack has not been tested with a real kernel yet."
     },
     {
      "id": "panel.engine-switch",
@@ -302,14 +382,14 @@
      "title": "/task and /inbox (T1 from Telegram)",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: /task runs one quick data task and sends back its result with files. /inbox lists files you copied into workspace/inbox/drop (Google Drive for desktop or LocalSend) and '/inbox use' starts a run on one; this is how files over 20 MB get in before M7. Built (M4-9, M4-7); the Telegram rows of the live acceptance need the owner. The running bot shows them after the M4 deploy."
+     "description": "As of 2026-11-17: /task runs one quick data task and sends back its result with files. /inbox lists files you copied into workspace/inbox/drop (Google Drive for desktop or LocalSend) and '/inbox use' starts a run on one; this is how files over 20 MB get in before M7. Built (M4-9, M4-7) and deployed to the owner's bot on 2026-11-16 (L-113). The Telegram rows B1, B3, B4 and B10 need the owner and are not run yet (cockpit card owner-m4-telegram)."
     },
     {
      "id": "bot.force-tier",
      "title": "Tier override commands",
      "milestone": "M7",
      "status": "planned",
-     "description": "/task is built (see below). /plan forces T2 and waits for M5; /project waits for M7.",
+     "description": "/task is built and deployed (M4). /plan forces T2 and is planned with M5's gateway package (M5-12). /project waits for M7.",
      "setting": null
     },
     {
@@ -506,6 +586,22 @@
      "setting": null
     },
     {
+     "id": "engine.t1-path",
+     "title": "Single data task (T1) end to end",
+     "milestone": "M4",
+     "status": "partial",
+     "description": "As of 2026-11-17: a quick data task compiles with no LLM call, runs in a locked-down kernel, publishes its files to the workspace and can be replayed from the recorded cells (M4-5, M4-7, M4-10). B9 made the three cookbooks stable (L-104; derive_verify by pure tests only); M4 has run on the owner's stack since 2026-11-16 (L-113). Waits for the owner's Telegram rows (B1, B3, B4, B10) and the lead's rows B2 and B5 to B8, which are not run yet (cockpit cards owner-m4-telegram, m4-live-check). Kernel internet stays cut.",
+     "setting": null
+    },
+    {
+     "id": "engine.t2-path",
+     "title": "Multi-step analysis (T2) end to end",
+     "milestone": "M5",
+     "status": "planned",
+     "description": "As of 2026-11-17: the T2 wiring (M5-11) is planned, after the first M5b wave (in-kernel checks M5-2k, gateway /plan and T2 cards M5-12, ML profile fields M5-7p). The runtime seam it needs (M5-R) is committed on m5/r; nothing of M5 is merged to milestone/M0 or deployed.",
+     "setting": null
+    },
+    {
      "id": "engine.outbox",
      "title": "Outbox for L3+ external writes",
      "milestone": "M3",
@@ -603,8 +699,8 @@
      "id": "plans.prereg",
      "title": "Pre-registration lock at the plan gate",
      "milestone": "M5",
-     "status": "planned",
-     "description": "Hypotheses, primary metric, alpha, correction, CV scheme, baselines and stop rule locked; later deviations are visible events. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "Hypotheses, primary metric, alpha, correction, CV scheme, baselines and stop rule locked; later deviations are visible events. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Part built: shared deviation helpers (L-107) and the scheduler's deviation rules (M5-10) are on m5/r; M5-3 is committed and merged into m5/r (db33427, 6cb4151; L-122); the checks (M5-2) are built in the m5/2 worktree (not committed yet) and in their final review round, then they merge into m5/r (the lead, 2026-11-17); the planner (M5-6) comes last.",
      "setting": null
     },
     {
@@ -612,7 +708,7 @@
      "title": "Plan gate with diff, critic notes and budget",
      "milestone": "M3",
      "status": "live",
-     "description": "Approve, edit or reject; every edit makes a new revision. Open item B-49 is built in M4: every plan card opens with a header (run tag and revision). The owner's running bot shows it after the M4 deploy.",
+     "description": "Approve, edit or reject; every edit makes a new revision. Open item B-49 is built in M4: every plan card opens with a header (run tag and revision). B-49 is deployed with M4 (L-113, 2026-11-16); its live row B4, with the owner, is not run yet.",
      "setting": null
     },
     {
@@ -683,16 +779,16 @@
      "id": "plans.deviation",
      "title": "Deviation gates and replans",
      "milestone": "M5",
-     "status": "planned",
-     "description": "A confirmatory deviation opens a gate; a replan creates a revision with a diff. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "A confirmatory deviation opens a gate; a replan creates a revision with a diff. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Scheduler rules for deviation and report gates (M5-10) are committed on m5/r (ca7a448); the planner side (M5-6) is planned.",
      "setting": null
     },
     {
      "id": "plans.owner-choice",
      "title": "Owner method-choice gate",
      "milestone": "M5",
-     "status": "planned",
-     "description": "When a decision table ties or degrades, the owner picks the method. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "When a decision table ties or degrades, the owner picks the method. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Decision tables and method choice: M5-3 is committed and merged into m5/r (db33427, 6cb4151; L-122); not on milestone/M0.",
      "setting": null
     },
     {
@@ -718,8 +814,8 @@
      "id": "sandbox.sandboxd",
      "title": "sandboxd: the only Docker client",
      "milestone": "M4",
-     "status": "partial",
-     "description": "As of 2026-11-11: built and committed (M4-1, plus its egress lifecycle and the M4-12 compose services). A REST service with fixed profiles, per-project networks and admission control, and the only service that holds the Docker socket. Needs the minimum Docker Desktop and WSL versions that sandboxd checks (DSA_DOCKER_DESKTOP_MIN, DSA_WSL_MIN; M4a-D14); the WSL check (A9) passed. Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "status": "live",
+     "description": "As of 2026-11-17: running on the owner's stack since 2026-11-16 (L-113): at the 2026-11-16 deploy its health read stack dsagents, host_state fresh and WSL 3.0.5.0 (L-113). A REST service with fixed profiles, per-project networks and admission control, and the only service that holds the Docker socket. Needs the minimum Docker Desktop and WSL versions that sandboxd checks (DSA_DOCKER_DESKTOP_MIN, DSA_WSL_MIN; M4a-D14); the WSL check (A9) passed.",
      "setting": {
       "key": "sandbox.sandboxd_url",
       "type": "text",
@@ -732,7 +828,7 @@
      "title": "Hardened per-project kernels",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the kernel agent (M4-2) and the hardened kernel profile are built and committed. Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: the kernel agent (M4-2) and the hardened kernel profile are built and committed. Deployed to the owner's stack on 2026-11-16 (L-113); it still waits for M4's open live rows: the owner's A8 cells and Telegram rows B1, B3, B4 and B10, and the lead's rows B2 and B5 to B8 (cockpit cards owner-m4-telegram, m4-live-check).",
      "setting": null
     },
     {
@@ -740,7 +836,7 @@
      "title": "Kernel pids limit",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the process limit is part of sandboxd's kernel profile (built with M4-1). The fork-bomb row of the red-team suite proves it live.",
+     "description": "As of 2026-11-17: the process limit is part of sandboxd's kernel profile (M4-1), deployed 2026-11-16. The red team's 44 runnable cells, the fork-bomb row among them, passed on the check stack (cockpit card m4-live-a8); its 4 owner cells are still open.",
      "setting": {
       "key": "sandbox.pids_limit",
       "type": "number",
@@ -753,7 +849,7 @@
      "title": "Idle reaper",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the idle reaper is part of sandboxd (built with M4-1). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: the idle reaper is part of sandboxd (built with M4-1). Deployed to the owner's stack on 2026-11-16 (L-113); it still waits for M4's open live rows: the owner's A8 cells and Telegram rows B1, B3, B4 and B10, and the lead's rows B2 and B5 to B8 (cockpit cards owner-m4-telegram, m4-live-check).",
      "setting": {
       "key": "sandbox.idle_reaper_min",
       "type": "number",
@@ -766,7 +862,7 @@
      "title": "Egress allow-list proxy and grants",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the egress proxy and grants are built (M4-4) but stay cut on purpose: the compose profile 'egress' is off, so every grant is refused. Squid can look a granted name up twice, so a filtering resolver or a firewall must close that first (docs/notes/M4a.md).",
+     "description": "As of 2026-11-17: the egress proxy and grants are built (M4-4) but stay cut on purpose: the compose profile 'egress' is not started on the owner's stack (L-113), so every grant is refused. Squid can look a granted name up twice, so a DNS-rebinding fix must land and live row A7 must pass first (docs/notes/M4a.md; docs/IMPLEMENTATION_PLAN.md).",
      "setting": null
     },
     {
@@ -774,7 +870,7 @@
      "title": "ds-py image",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the ds-py kernel image and its lock file are built and committed (M4-3); the image was built on the PC on 2026-11-11. The ML, GPU and R images are planned for M9.",
+     "description": "As of 2026-11-17: the ds-py kernel image and its lock file are built and committed (M4-3); the image was built on the PC on 2026-11-11 and its pin was current at the 2026-11-16 deploy (L-113). It waits for the first real kernel on the owner's stack: Telegram row B1, with the owner, not run yet (cockpit card owner-m4-telegram). The ML, GPU and R images are planned for M9.",
      "setting": null
     },
     {
@@ -782,7 +878,7 @@
      "title": "Notebook journaling",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: notebook journaling is built: the publisher writes one notebook per run from the recorded cells (M4-5 and M4-5p). Replay can re-execute those cells (M4-10). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: notebook journaling is built: the publisher writes one notebook per run from the recorded cells (M4-5 and M4-5p). Replay can re-execute those cells (M4-10). Deployed to the owner's stack on 2026-11-16 (L-113); it still waits for M4's open live rows: the owner's A8 cells and Telegram rows B1, B3, B4 and B10, and the lead's rows B2 and B5 to B8 (cockpit cards owner-m4-telegram, m4-live-check).",
      "setting": null
     },
     {
@@ -790,7 +886,7 @@
      "title": "In-kernel PII scan and mask",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the in-kernel helpers dsa_kernel show and pii are built and committed (M4-6). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: the in-kernel helpers dsa_kernel show and pii are built and committed (M4-6). Deployed to the owner's stack on 2026-11-16 (L-113); it still waits for M4's open live rows: the owner's A8 cells and Telegram rows B1, B3, B4 and B10, and the lead's rows B2 and B5 to B8 (cockpit cards owner-m4-telegram, m4-live-check).",
      "setting": null
     },
     {
@@ -798,7 +894,7 @@
      "title": "Data profiler service",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the outcome-blind data profiler is built (M4-7p), with its within-arm skew flag (ADR-0013). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: the outcome-blind data profiler is built (M4-7p), with its within-arm skew flag (ADR-0013). Deployed to the owner's stack on 2026-11-16 (L-113); it still waits for M4's open live rows: the owner's A8 cells and Telegram rows B1, B3, B4 and B10, and the lead's rows B2 and B5 to B8 (cockpit cards owner-m4-telegram, m4-live-check).",
      "setting": null
     },
     {
@@ -806,7 +902,7 @@
      "title": "Security red-team suite v1",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the red-team suite v1 is written and committed (M4-8: escape attempts against network, Docker socket, mounts, capabilities, fork and memory bombs). It must still be run live on the PC.",
+     "description": "As of 2026-11-17: the red-team suite v1 (M4-8: escape attempts against network, Docker socket, mounts, capabilities, fork and memory bombs) ran on the check stack on 2026-11-11: 44 of 44 runnable cells passed after a kernel-agent hang it found was fixed (L-94). 4 cells need the owner: DNS, the stale host snapshot, a Windows sign-out and an 8 GiB memory raise (cockpit card m4-live-a8).",
      "setting": null
     },
     {
@@ -843,12 +939,20 @@
      "title": "Admission control from WSL memory budget",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: admission control is part of sandboxd; the memory budget comes from the host snapshot (M4-11). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: admission control is part of sandboxd and has run on the owner's stack since 2026-11-16 (L-113): the memory budget comes from the host snapshot (M4-11), and at the deploy sandboxd reported 8 GiB of room. The A8 cells that test it on the PC (a stale snapshot queues new kernels; an 8 GiB memory raise) need the owner and are not run yet (decision a8-owner-cells).",
      "setting": {
       "key": "sandbox.max_kernels",
       "type": "number",
       "editable": false
      }
+    },
+    {
+     "id": "sandbox.host-snapshot",
+     "title": "Host snapshot and room check",
+     "milestone": "M4",
+     "status": "partial",
+     "description": "As of 2026-11-17: a Windows scheduled task writes a host snapshot about every minute while you are signed in to Windows; sandboxd reads it to decide whether the PC has room for kernels (M4-11). Row A3 passed on 2026-11-11 (card m4-live-a3) and host_state read fresh at the deploy (L-113). While you are signed out no reading is taken, the snapshot goes stale and new kernels wait (host_unknown); the A8 cells that test this need you (decision a8-owner-cells).",
+     "setting": null
     }
    ]
   },
@@ -868,16 +972,16 @@
      "id": "agents.charters",
      "title": "Charters and tool profiles for seven agents",
      "milestone": "M5",
-     "status": "planned",
-     "description": "Per-desk charters under the cached-prefix budget; tool profiles in config/agents. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "Per-desk charters under the cached-prefix budget; tool profiles in config/agents. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Agent profiles, charters and desks (M5-1) are committed on m5/r (5a1315d, 0244692); stage 1 passed on the check stack (L-106, L-107).",
      "setting": null
     },
     {
      "id": "agents.desk-budget",
      "title": "Charter prefix budget per desk",
      "milestone": "M5",
-     "status": "planned",
-     "description": "Keeps the cached system prefix small. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "Keeps the cached system prefix small. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. The per-desk prefix budget is part of M5-1, committed on m5/r (5a1315d, 0244692).",
      "setting": {
       "key": "agents.desk_prefix_tokens_max",
       "type": "number",
@@ -890,7 +994,7 @@
      "title": "Planner agent",
      "milestone": "M5",
      "status": "planned",
-     "description": "plan.draft with pre-registration lock and replans. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "plan.draft with pre-registration lock and replans. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Planner and gates (M5-6) are planned: built and reviewed last in M5a, after the critic (M5-4).",
      "setting": null
     },
     {
@@ -898,7 +1002,7 @@
      "title": "Analyst and data engineer agents",
      "milestone": "M5",
      "status": "planned",
-     "description": "Execute steps through kernels; outcomes traced to cells. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "Execute steps through kernels; outcomes traced to cells. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Agent profiles are committed on m5/r (M5-1); the T2 wiring that runs planned steps through analysts (M5-11) is planned.",
      "setting": null
     },
     {
@@ -906,7 +1010,7 @@
      "title": "Independent critic: plan, results, grounding",
      "milestone": "M5",
      "status": "planned",
-     "description": "Another model family when configured; untraced numbers are cut and listed. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "Another model family when configured; untraced numbers are cut and listed. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. The critic (M5-4) is planned; its design check is ruled; Revision 18 is being written (L-126). It builds after the reporter (M5-5).",
      "setting": null
     },
     {
@@ -914,7 +1018,7 @@
      "title": "Reporter and renderer",
      "milestone": "M5",
      "status": "planned",
-     "description": "Markdown, HTML and PDF with tap-to-verify payloads and degradation banners. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "Markdown, HTML and PDF with tap-to-verify payloads and degradation banners. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. The reporter and rendering (M5-5) are next in line; their design, Revision 17, is committed on m5/r (c732ca8; L-123); the build starts after M5-2 merges (the lead, 2026-11-17).",
      "setting": null
     },
     {
@@ -985,7 +1089,7 @@
      "title": "Wave 1 cookbooks",
      "milestone": "M5",
      "status": "planned",
-     "description": "Profile, A/B test, tabular classification, univariate forecast, ERD, ingest, reporting, vault answer. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "Profile, A/B test, tabular classification, univariate forecast, ERD, ingest, reporting, vault answer. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. The eight Wave 1 cookbooks (M5-7) are planned, after the T2 wiring (M5-11); they need content-m3a closed, and no source says it has closed (cockpit card content-m3a). The recorded week plan (decision week-plan, answer A) moves the last of them to next week.",
      "setting": null
     },
     {
@@ -993,31 +1097,31 @@
      "title": "T1 cookbooks: chart, hypothesis test, derivation check",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the T1 cookbooks (chart, hypothesis test, derivation check) are committed as drafts with their goldens (M4-7c). They become stable only after the live golden runs (acceptance row B9).",
+     "description": "As of 2026-11-17: stable since B9 (L-104): viz.chart and stats.hypothesis_test passed their live goldens on the check stack; math.derive_verify cannot run live by contract and passes its goldens as pure tests, so its live proof is B1 with the owner, not run yet. On the owner's stack since the 2026-11-16 deploy (L-113).",
      "setting": null
     },
     {
      "id": "cookbooks.methodselect",
      "title": "Method selection from the data profile",
      "milestone": "M5",
-     "status": "planned",
-     "description": "Each choice records the rule or rationale and the rejected alternatives. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "Each choice records the rule or rationale and the rejected alternatives. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Method choice from decision tables: M5-3 is committed and merged into m5/r (db33427, 6cb4151; L-122); not on milestone/M0.",
      "setting": null
     },
     {
      "id": "cookbooks.checks",
      "title": "Checks library",
      "milestone": "M5",
-     "status": "planned",
-     "description": "schema, dq, stat, leak, model, report and repro checks with on_fail semantics. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "schema, dq, stat, leak, model, report and repro checks with on_fail semantics. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. The checks runner and registry (M5-2) are built in the m5/2 worktree (not committed yet) and in their final review round, then they merge into m5/r (the lead, 2026-11-17); in-kernel pack checks (M5-2k) are planned.",
      "setting": null
     },
     {
      "id": "cookbooks.check-mode",
      "title": "Default on_fail for new checks",
      "milestone": "M5",
-     "status": "planned",
-     "description": "warn or gate; tuned by the methodologist with goldens. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "warn or gate; tuned by the methodologist with goldens. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Part of the checks library (M5-2), built in the m5/2 worktree (not committed yet) and in its final review round, then it merges into m5/r (the lead, 2026-11-17).",
      "setting": {
       "key": "checks.default_on_fail",
       "type": "select",
@@ -1033,8 +1137,8 @@
      "id": "cookbooks.goldens",
      "title": "Golden tests and trap twins",
      "milestone": "M5",
-     "status": "planned",
-     "description": "Each check fires on its planted trap and stays quiet on the clean twin. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "partial",
+     "description": "Each check fires on its planted trap and stays quiet on the clean twin. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Part of the checks library (M5-2), built in the m5/2 worktree (not committed yet) and in its final review round, then it merges into m5/r (the lead, 2026-11-17).",
      "setting": null
     },
     {
@@ -1049,8 +1153,8 @@
      "id": "cookbooks.factory",
      "title": "Cookbook factory workflow",
      "milestone": "M5",
-     "status": "planned",
-     "description": "Generates cookbooks and skills from the catalogue with a methodologist review. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "status": "done",
+     "description": "The cookbook-factory workflow exists and built M4's three T1 cookbooks (L-82, L-84) and M5's db.select_engine goldens (L-108); M5-7 runs it for the eight Wave 1 cookbooks (M5b.md:592).",
      "setting": null
     }
    ]
@@ -1740,7 +1844,7 @@
      "title": "Data-policy filter and masking",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the data-policy filter and masking are built and committed (M4-6). Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: the data-policy filter and masking are built and committed (M4-6). Deployed to the owner's stack on 2026-11-16 (L-113); it still waits for M4's open live rows: the owner's A8 cells and Telegram rows B1, B3, B4 and B10, and the lead's rows B2 and B5 to B8 (cockpit cards owner-m4-telegram, m4-live-check).",
      "setting": null
     },
     {
@@ -1748,7 +1852,15 @@
      "title": "Raw rows in prompts",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the M4-6 filter enforces it for sandbox output, M3-4c is committed, and the M4-7 wiring is closed. It is proven live on the owner's stack after the M4 deploy.",
+     "description": "As of 2026-11-17: the M4-6 filter enforces it for sandbox output, M3-4c is committed and the M4-7 wiring is closed; all deployed 2026-11-16 (L-113). Proof on the owner's stack is live row B6 (data policy live), not run yet.",
+     "setting": null
+    },
+    {
+     "id": "policy.filter-v2",
+     "title": "Filter v2: what cloud models see of files a cell writes",
+     "milestone": "M5",
+     "status": "partial",
+     "description": "As of 2026-11-17: committed on m5/r (M5-F, b4aef0a); ADR-0015 accepted (L-114). Not merged to milestone/M0 or deployed; it waits for M5's merge into milestone/M0 and its live goldens under redacted.",
      "setting": null
     },
     {
@@ -1840,8 +1952,8 @@
      "id": "security.docker-socket",
      "title": "Docker socket only in sandboxd",
      "milestone": "M4",
-     "status": "partial",
-     "description": "As of 2026-11-11: the compose stack gives the Docker socket to sandboxd only (M4-12, committed). The red-team suite and the panel's kernel deny-list check it live.",
+     "status": "live",
+     "description": "As of 2026-11-17: the compose stack gives the Docker socket to sandboxd only (M4-12); sandboxd runs on the owner's stack since 2026-11-16 (L-113). The red-team suite passed on the check stack and the panel's kernel deny-list covers it.",
      "setting": null
     },
     {
@@ -2169,7 +2281,7 @@
      "title": "T2 bench smoke",
      "milestone": "M5",
      "status": "planned",
-     "description": "A subset of the workflow suite that exits non-zero on failure. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "A subset of the workflow suite that exits non-zero on failure. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Bench smoke (M5-8) is planned, after M5-7; the recorded week plan moves it to next week.",
      "setting": null
     },
     {
@@ -2390,7 +2502,15 @@
      "title": "Publish to workspace",
      "milestone": "M4",
      "status": "partial",
-     "description": "As of 2026-11-11: the publisher is built (M4-5p): files appear under workspace/projects/<id>, written once, never overwritten. Live acceptance is under way; it is checked on a throwaway check stack first, then on the owner's stack.",
+     "description": "As of 2026-11-17: the publisher is built (M4-5p): files appear under workspace/projects/<id>, written once, never overwritten. Deployed to the owner's stack on 2026-11-16 (L-113); it still waits for M4's open live rows: the owner's A8 cells and Telegram rows B1, B3, B4 and B10, and the lead's rows B2 and B5 to B8 (cockpit cards owner-m4-telegram, m4-live-check).",
+     "setting": null
+    },
+    {
+     "id": "storage.publisher-fix",
+     "title": "Publisher security fix (files sent from the bot)",
+     "milestone": "M4",
+     "status": "partial",
+     "description": "As of 2026-11-17: a live security fix to the publisher: each file's type comes from what it is meant to be, not from what the model said. Branch sec/publisher-kind, in its round 4 (the lead, 2026-11-17). Round 3 covers: under redacted the bot sends no notebooks or tables; failure cards under local_only or redacted carry no error text; a CSV the bot sends cannot run formulas. Round 4 makes redacted fail closed: the chat gets no report text and no document, as under local_only, and the card names the files kept on the PC (L-123); loosening that is the owner's decision (redacted-chat). NOT deployed: it deploys only on the owner's go through a cockpit card (decision publisher-hotfix, answer A). Until then: do not open .html or .svg files the bot sends; open .ipynb and .md files only as plain text, and .csv files only as plain text or with formulas off. This also holds later for files sent before the deploy.",
      "setting": null
     },
     {
@@ -2599,7 +2719,7 @@
      "title": "Recipe format and validator",
      "milestone": "M5",
      "status": "planned",
-     "description": "Fill-in prompt templates with what to attach and what you get. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "Fill-in prompt templates with what to attach and what you get. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Recipe Book v1 (M5-9) is planned, after M5-7; the recorded week plan moves it to next week.",
      "setting": null
     },
     {
@@ -2607,7 +2727,7 @@
      "title": "Recipe classification check in CI",
      "milestone": "M5",
      "status": "planned",
-     "description": "Every example request classifies to its cookbook and tier. M5 contract frozen 2026-11-10 (L-76); build not started, it waits for M4 to close.",
+     "description": "Every example request classifies to its cookbook and tier. As of 2026-11-17: M5 contract frozen (L-76); build started 2026-11-12 (L-101) on branch m5/r; nothing is merged to milestone/M0 or deployed. Recipe Book v1 (M5-9) is planned, after M5-7; the recorded week plan moves it to next week.",
      "setting": null
     },
     {

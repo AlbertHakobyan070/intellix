@@ -30,6 +30,9 @@ SCHEMA_MODELS = {
     "command_cancel": p.Cancel,
     "command_continue": p.Continue,
     "command_ingest": p.Ingest,
+    "command_set_setting": p.SetSetting,
+    "command_set_project": p.SetProject,
+    "command_send_artifact": p.SendArtifact,
     "command_result": p.CommandResult,
     "run_request": p.RunRequest,
     "event_run_created": p.RunCreatedData,
@@ -320,6 +323,104 @@ def test_drop_media_types():
         ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ".parquet": "application/vnd.apache.parquet", ".json": "application/json", ".txt": "text/plain",
         ".pdf": "application/pdf"}
+
+
+# --- M7 §7.2, §12.2 (W0g): the upload form of Ingest and the console's three commands -----------------------------------------
+
+UPLOAD = "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/sales 2026.csv"
+
+
+def _upload(**over):
+    base = {"inbox_path": UPLOAD, "file_name": "sales 2026.csv", "size_bytes": 10, "sha256": SHA, "media_type": "text/csv",
+            "source": "upload", "project_id": "churn", "caption": "plot sales by month"}
+    return p.Ingest(**{**base, **over})
+
+
+def test_an_upload_ingest_validates_with_its_path_and_project_and_an_empty_caption_too():
+    ingest = _upload()
+    assert (ingest.source, ingest.project_id, ingest.tg_file_unique_id, ingest.drop_mtime_ns) == ("upload", "churn", None, None)
+    assert _upload(caption="").caption == ""                              # R4-4: telegram's rule, not drop's
+    assert len(_upload(caption="x" * 1024).caption) == 1024
+    assert _upload(size_bytes=5 * 1024**3).size_bytes == 5 * 1024**3      # the api's cap, not telegram's (§12.3)
+    assert p.Ingest.model_validate(ingest.model_dump(mode="json")) == ingest
+
+
+@pytest.mark.parametrize("bad", [
+    {"project_id": None},                                                 # refused unset
+    {"inbox_path": "drop/a.csv"}, {"inbox_path": "2026-11-04/12_a.csv"},   # a drop path, a telegram path
+    {"tg_file_unique_id": "u1"}, {"drop_mtime_ns": MTIME}, {"caption": "x" * 1025}, {"project_id": "Bad Id"}])
+def test_an_upload_ingest_refuses(bad):
+    with pytest.raises(ValidationError):
+        _upload(**bad)
+
+
+def test_a_telegram_or_drop_ingest_refuses_a_project_id_and_keeps_it_none():
+    assert _ingest().project_id is None and _drop().project_id is None
+    with pytest.raises(ValidationError):
+        _ingest(project_id="churn")
+    with pytest.raises(ValidationError):
+        _drop(project_id="churn")
+    with pytest.raises(ValidationError):
+        _ingest(inbox_path=UPLOAD)                                        # an upload path is no telegram path
+    with pytest.raises(ValidationError):
+        _drop(inbox_path=UPLOAD)                                          # nor a drop path
+
+
+@pytest.mark.parametrize("path", [
+    UPLOAD, "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a", "uploads/up_0123456789ABCDEFGHJKMNPQRS/данные.csv",
+    "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a..b.csv", "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/" + "n" * 255])
+def test_upload_path_accepts(path):
+    assert re.fullmatch(p.UPLOAD_PATH, path)
+    _upload(inbox_path=path)
+
+
+@pytest.mark.parametrize("path", [
+    "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA", "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/", "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/.x",
+    "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/..", "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a/b",
+    "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a\\b", "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a\x00b",
+    "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a\nb", "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/" + "n" * 256,
+    "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAA/a", "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAI/a",
+    "uploads/up_01jaaaaaaaaaaaaaaaaaaaaaaa/a",
+    "uploads/../up_01JAAAAAAAAAAAAAAAAAAAAAAA/a", "/uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a",
+    "upload/up_01JAAAAAAAAAAAAAAAAAAAAAAA/a"])
+def test_upload_path_refuses(path):
+    assert not re.fullmatch(p.UPLOAD_PATH, path)
+    with pytest.raises(ValidationError):
+        _upload(inbox_path=path)
+
+
+def test_set_setting_needs_expect_and_takes_it_null():
+    assert p.SetSetting(key="budget.daily_usd", value=5, expect=None).expect is None            # S3-2: null = no stored value
+    assert p.SetSetting(key="k", value={"a": [1, None]}, expect={"a": [2]}).expect == {"a": (2,)}
+    assert p.SetSetting.model_validate({"key": "k", "value": None, "expect": None}).value is None
+    for bad in ({"key": "k", "value": 1}, {"key": "k", "expect": None}, {"value": 1, "expect": None}):
+        with pytest.raises(ValidationError):
+            p.SetSetting.model_validate(bad)
+    assert set(p.SetSetting.model_json_schema()["required"]) == {"key", "value", "expect"}
+
+
+def test_set_project_needs_expect_and_takes_it_null():
+    made = p.SetProject(project_id="churn", expect=None, title="Churn", goal="", data_policy="local_only")
+    assert made.expect is None and p.SetProject(project_id="churn", expect="redacted").title is None
+    assert set(p.SetProject.model_json_schema()["required"]) == {"project_id", "expect"}
+    for bad in ({"project_id": "churn"}, {"expect": None}, {"project_id": "Bad Id", "expect": None},
+                {"project_id": "churn", "expect": "open"}, {"project_id": "churn", "expect": None, "title": ""},
+                {"project_id": "churn", "expect": None, "title": "t" * 121},
+                {"project_id": "churn", "expect": None, "goal": "g" * 2001},
+                {"project_id": "churn", "expect": None, "data_policy": "public"}):
+        with pytest.raises(ValidationError):
+            p.SetProject.model_validate(bad)
+
+
+def test_send_artifact_takes_a_run_artifact_ref_only():
+    ref = f"art://churn/{RUN}/s1/report"
+    assert p.SendArtifact(ref=ref, reply_to=p.TgRef(chat_id=1, message_id=2)).ref == ref
+    for bad in (f"art://churn/sha256/{SHA}", f"art://churn/{RUN}/s1", f"art://churn/{RUN}/a/b/report", f"art://churn/{RUN}/s1/Report",
+                f"art://Churn/{RUN}/s1/report", f"art://churn/{RUN}/s1/report\n", f"x{ref}", ""):
+        with pytest.raises(ValidationError):
+            p.SendArtifact(ref=bad)
+    with pytest.raises(ValidationError):
+        p.SendArtifact()
 
 
 def test_command_result_bounds():

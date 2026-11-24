@@ -1,0 +1,9 @@
+{
+  "executions": 50,
+  "oom_kills": 0,
+  "p50_ms": 900.0,
+  "p50_queued_ms": 20.0,
+  "p95_ms": 4000.0,
+  "profile": "batch",
+  "timeouts": 1
+}

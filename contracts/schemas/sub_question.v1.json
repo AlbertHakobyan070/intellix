@@ -1,0 +1,69 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "decision_critical": {
+      "default": false,
+      "title": "Decision Critical",
+      "type": "boolean"
+    },
+    "default": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Default"
+    },
+    "id": {
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "empirical",
+            "method",
+            "procedure",
+            "definition",
+            "current_fact",
+            "literature",
+            "owner_context",
+            "derivation",
+            "tooling"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kind"
+    },
+    "scope_words": {
+      "default": "",
+      "maxLength": 120,
+      "title": "Scope Words",
+      "type": "string"
+    },
+    "text": {
+      "maxLength": 400,
+      "minLength": 3,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "text"
+  ],
+  "title": "SubQuestion",
+  "type": "object"
+}

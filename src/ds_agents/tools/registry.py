@@ -11,21 +11,25 @@ Contract:
   `Prepare` protocol, the extra `ToolCall` fields (`inputs`, `hooks`, `prepared`, `call_key`, and `show`, the step attempt's
   `ShowLimits` that the runtime computes once, M4a Revision 17) and `ToolAttemptEnd`, which `after` or `prepare` raises to end
   the attempt with a failure. The runtime (M4-5a) chains them; nothing here calls them.
-- `check_call` is pure: it returns the declaration, the implementation and the validated arguments, or the first `Refusal`
-  (section 5.3). The reach of `provider:<p>` is decided from the run's pinned engines snapshot (`engines.providers`), never a live
-  registry (L-34): a provider that is absent there counts as cloud.
+- `check_call` is pure apart from reading the environment's secret values for the bad_args message (B-89): it returns the
+  declaration, the implementation and the validated arguments, or the first `Refusal` (section 5.3). The reach of
+  `provider:<p>` is decided from the run's pinned engines snapshot (`engines.providers`), never a live registry (L-34): a
+  provider that is absent there counts as cloud. Under `local_only` that reach reads the provider's `retrieval_locality` (else its
+  `locality`), because a retrieval request is not a prompt (M6 §10.2, M6-D12); `_provider_is_local`, which generation uses, is
+  unchanged. `ToolCall.results` (M6 §3.7) is the read-only map of the attempt's earlier ok tool bodies, by call_seq, as journaled.
 """
 from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ValidationError
 
 from ds_agents.plan.ir import TOOL_NAME, SideEffect
+from ds_agents.redact import scrub_text
 
 if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
@@ -63,6 +67,8 @@ class ToolCall:
     prepared: Json | None = None            # what `prepare` returned
     call_key: str = ""                      # the tool's own durable call's key (ADR-0011), 64 hex
     show: ShowLimits | None = None          # the step attempt's limits (M4a Revision 17); every execute sends exactly these
+    results: Mapping[int, Json] = field(default_factory=dict)   # the bodies of this attempt's ok tool calls by call_seq, as
+                                                                # journaled (M6 §3.7); a read-only view of the earlier calls
 
 
 @dataclass(frozen=True)
@@ -117,6 +123,7 @@ DECLARED: tuple[ToolDecl, ...] = (                    # policy.v1.json's tool_le
     _d("ask_owner", "L0"),
     _d("knowledge.ask", "L0", kind="knowledge"),
     _d("evidence.lookup", "L0", rows=True),
+    _d("prereg.deviate", "L0"),
     _d("sandbox.exec", "L1", kind="sandbox", rows=True),
     _d("sandbox.exec.*", "L1", kind="sandbox", rows=True),
     _d("artifact.write", "L1"),
@@ -179,6 +186,13 @@ def _provider_is_local(engines: Any, provider: str) -> bool:
     return spec is not None and getattr(spec, "locality", None) == "local"
 
 
+def _retrieval_is_local(engines: Any, provider: str) -> bool:
+    """M6 §10.2: a retrieval request's locality; `retrieval_locality` when the spec sets it, else `locality`. Absent is cloud."""
+    providers: Mapping[str, Any] = getattr(engines, "providers", None) or {}
+    spec = providers.get(provider)
+    return spec is not None and (getattr(spec, "retrieval_locality", None) or getattr(spec, "locality", None)) == "local"
+
+
 def check_call(call: Call, step: Step, engines: Any, data_policy: DataPolicy) -> tuple[ToolDecl, ToolImpl, BaseModel] | Refusal:
     """First failure wins (section 5.3): unknown_tool, not_implemented, not_granted, level_above_grant, level_above_step,
     local_only, bad_args."""
@@ -199,12 +213,14 @@ def check_call(call: Call, step: Step, engines: Any, data_policy: DataPolicy) ->
     if data_policy == "local_only":
         reach = decl.forwards_to
         provider = reach.removeprefix("provider:") if reach.startswith("provider:") else None
-        if reach in ("cloud", "shared_vault") or (provider is not None and not _provider_is_local(engines, provider)):
+        if reach in ("cloud", "shared_vault") or (provider is not None and not _retrieval_is_local(engines, provider)):
             return Refusal("local_only", f"tool {tool}: reaches {reach}, which data_policy local_only refuses")
     try:
         args = impl.args_model.model_validate(call.args)
     except ValidationError as error:
         first = error.errors()[0]
         where = ".".join(str(part) for part in first["loc"]) or "args"
-        return Refusal("bad_args", f"tool {tool}: {where}: {first['msg']}"[:300])
+        # B-89: `loc` can name a key the model wrote, a secret among them, so the message is scrubbed (the environment's secret
+        # values and the patterns) before it is cut to 300: no secret is left half-matched, and `tool.refused` holds none
+        return Refusal("bad_args", scrub_text(f"tool {tool}: {where}: {first['msg']}")[:300])
     return decl, impl, args

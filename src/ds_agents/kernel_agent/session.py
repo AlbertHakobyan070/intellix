@@ -44,7 +44,7 @@ from .setup import setup_code
 log = logging.getLogger("kernel_agent")
 
 KERNEL_ARGV = ["python", "-P", "-s", "-m", "ipykernel_launcher", "-f", "{connection_file}"]   # §4.1
-_SESSION = re.compile(r"^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*$")
+_SESSION = re.compile(r"^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*(?::checks)?$")  # M5b §13.1, Revision 6
 _CELL = re.compile(r"^[a-z0-9_-]{1,64}$")
 _RUN = re.compile(r"^run_[0-9A-HJKMNP-TV-Z]{26}$")
 _STEP = re.compile(r"^[a-z][a-z0-9_.]*$")
@@ -259,7 +259,7 @@ class SessionManager:
             except (ImportError, RuntimeError, OSError):
                 raise MaskingUnavailable("masking is not available") from None
         with self._exec_lock:
-            if self._cur is not None and self._cur.id != req.session:
+            if self._cur is not None and (self._cur.id != req.session or req.session.endswith(":checks")):
                 self._end(self._cur, "switch")
             started = self._cur is None
             if started:

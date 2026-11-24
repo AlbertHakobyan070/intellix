@@ -19,7 +19,9 @@ Contract:
     ``model`` (served, else requested) and ``role`` the last record's. If any record's engine has no price
     (``registry.price_for`` is None: the attempt counts whether it failed or not), the committed ``llm_usd`` is
     ``max(sum, reserved llm_usd)`` and ``estimated`` is True (TRD Budgets: an unknown price commits an estimate, flagged).
-    A call with no record commits zero USD and no usage.
+    A call with no record commits zero USD and no usage. ``on_commit`` also commits every other kind of ``estimate`` at its
+    estimated quantity (a ``plan_repairs`` unit, M5a Revision 13 N1), so the completed call spends it and the commit's release
+    closes nothing of it; ``on_error`` does not, so a failed call's unit is released.
   - What a record holds can never stop the ledger commit: a hook that raises rolls its phase back, which leaves the completed,
     paid call ``issued`` for the next invocation to re-issue and pay for again. A large record, and one with a NUL character
     (RFC 8785 accepts U+0000, PostgreSQL refuses it), is offloaded by ``append_event``. A record with no canonical JSON form
@@ -90,12 +92,12 @@ class LedgerEventHooks:
             await self.ledger.release(conn, call_key=spec.call_key, issue=prior_issue)
 
     async def on_commit(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, result: Json) -> None:
-        await self._settle(conn, spec, issue)
+        await self._settle(conn, spec, issue, completed=True)
 
     async def on_error(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, exc: Exception) -> None:
         await self._settle(conn, spec, issue)
 
-    async def _settle(self, conn: AsyncConnection | None, spec: CallSpec, issue: int) -> None:
+    async def _settle(self, conn: AsyncConnection | None, spec: CallSpec, issue: int, completed: bool = False) -> None:
         records = self.collector.drain()
         for rec in records:
             append = partial(append_event, conn, spec.run_id, "llm.call", actor="system", step_id=spec.step_id,
@@ -110,6 +112,8 @@ class LedgerEventHooks:
         actual = {"llm_usd": max(spent, Decimal(str(self.estimate.get("llm_usd", 0)))) if unpriced else spent}
         if spec.kind == "llm":
             actual["llm_calls"] = Decimal(1)
+        if completed:                               # N1: a counted unit the call reserved is spent once it completes
+            actual.update({kind: Decimal(str(q)) for kind, q in self.estimate.items() if kind not in ("llm_usd", "llm_calls")})
         last = records[-1] if records else None
         await self.ledger.commit(
             conn, run_id=spec.run_id, step_id=spec.step_id, call_key=spec.call_key, issue=issue, actual=actual,

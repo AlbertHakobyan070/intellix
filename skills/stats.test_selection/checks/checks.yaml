@@ -17,33 +17,43 @@ stat.two_sample_welch_t:
   args: {alpha: 0.05, alternative: two-sided}
   on_fail_default: retry
   kind: estimator                                        # produces the result; status pass/warn/error
+  citation: "Welch, B. L. (1947). The generalization of 'Student's' problem when several different population variances are involved. Biometrika, 34(1-2), 28-35 (Welch t with Welch-Satterthwaite df and its t interval for the mean difference); Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. Journal of Educational Statistics, 6(2), 107-128 (exact small-sample correction J); Bonett, D. G. (2008). Confidence intervals for standardized linear contrasts of means. Psychological Methods, 13(2), 99-109 (interval of the unpooled standardized difference, hedges_g_star_s)"
 stat.two_sample_two_proportions:
   entry: two_sample:two_proportions
   binds: {x1: "$artifact.analysis_input.x1", n1: "$artifact.analysis_input.n1", x2: "$artifact.analysis_input.x2", n2: "$artifact.analysis_input.n2"}
   args: {alpha: 0.05, alternative: two-sided}
   on_fail_default: retry
   kind: estimator
+  citation: "Newcombe, R. G. (1998). Interval estimation for the difference between independent proportions: comparison of eleven methods. Statistics in Medicine, 17(8), 873-890 (hybrid score interval, method 10: ci_risk_difference); Mee, R. W. (1984). Confidence bounds for the difference between two probabilities. Biometrics, 40(4), 1175-1176 (score interval that inverts the pooled z test: ci_risk_difference_score); Farrington, C. P., & Manning, G. (1990). Test statistics and sample size formulae for comparative binomial trials with null hypothesis of non-zero risk difference or non-unity relative risk. Statistics in Medicine, 9(12), 1447-1454 (closed-form restricted MLE under a fixed difference); Cochran, W. G. (1954). Some methods for strengthening the common chi-square tests. Biometrics, 10(4), 417-451 (Fisher's exact p when an expected count is below 5)"
 stat.two_sample_mann_whitney_cliffs:
   entry: two_sample:mann_whitney_cliffs
-  binds: {x: "$artifact.analysis_input.x", y: "$artifact.analysis_input.y"}
-  args: {alpha: 0.05, alternative: two-sided, n_boot: 2000, seed: "$run.seed"}
+  binds: {x: "$artifact.analysis_input.x", y: "$artifact.analysis_input.y", seed: "$run.seed"}
+  args: {alpha: 0.05, alternative: two-sided, n_boot: 2000}
   on_fail_default: retry
   kind: estimator
+  citation: "Mann, H. B., & Whitney, D. R. (1947). On a test of whether one of two random variables is stochastically larger than the other. Annals of Mathematical Statistics, 18(1), 50-60 (U test); Cliff, N. (1993). Dominance statistics: Ordinal analyses to answer ordinal questions. Psychological Bulletin, 114(3), 494-509 (Cliff's delta); Efron, B. (1981). Nonparametric standard errors and confidence intervals. Canadian Journal of Statistics, 9(2), 139-158 (seeded percentile bootstrap interval for delta, each arm resampled separately); Hodges, J. L., & Lehmann, E. L. (1963). Estimates of location based on rank tests. Annals of Mathematical Statistics, 34(2), 598-611 (shift estimate)"
 stat.effect_ci_present:
   entry: hypothesis_checks:effect_ci_present
-  binds: {result: "$artifact.result", choice: "$args.choice", alpha: "$args.alpha", null_value: "$args.null_value"}   # choice: $steps.select.method; alpha: $params.alpha; null_value: $params.null_value
+  binds: {result: "$artifact.result", choice: "$artifact.method", alpha: "$args.alpha", null_value: "$args.null_value", sided: "$args.sided"}   # choice: the step input method (select.method), decoded; alpha: $params.alpha; null_value: $params.null_value; sided: $params.sided (ab_test)
+  args: {sided: two}
   on_fail_default: retry
   blocking_default: true
   citation: "Wasserstein & Lazar 2016; Cumming 2014; Phipson & Smyth 2010"
-stat.method_matches_choice:
-  entry: hypothesis_checks:method_matches_choice
-  binds: {result: "$artifact.result", choice: "$args.choice", null_value: "$args.null_value"}   # choice: $steps.select.method; null_value: $params.null_value
-  on_fail_default: retry
-  blocking_default: true
-  citation: "M4b section 6.4; Zimmerman 2004; Rasch, Kubinger & Moder 2011"
 stat.assumptions_logged:
   entry: hypothesis_checks:assumptions_logged
-  binds: {report: "$artifact.report", result: "$artifact.result", unit_column: "$args.unit_column", choice: "$args.choice"}   # unit_column: $params.unit_column; choice: $steps.select.method
+  binds: {report: "$artifact.report", result: "$artifact.result", unit_column: "$args.unit_column", choice: "$artifact.method"}   # unit_column: $params.unit_column; choice: the step input method, decoded
   on_fail_default: retry
   blocking_default: true
   citation: "Wasserstein & Lazar 2016; Kish 1965"
+stat.multiplicity_applied:
+  entry: multiplicity:multiplicity_applied
+  binds: {result: "$artifact.result", family: "$args.family", method: "$args.method"}   # family: [$params.metric, $params.guardrails]; method: holm
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Holm, S. (1979). A simple sequentially rejective multiple test procedure. Scandinavian Journal of Statistics, 6, 65-70"
+stat.effect_orientation:
+  entry: orientation:effect_orientation
+  binds: {rows: "$dataset.events", result: "$artifact.result", arm_column: "$args.arm_column", metric: "$args.metric", control_arm: "$args.control_arm"}   # each $params.<n> (M5b Revision 13 C7)
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Kohavi, Tang & Xu 2020, Trustworthy Online Controlled Experiments, ch. 2"

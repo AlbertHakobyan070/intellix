@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "detail": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Json"
+      },
+      "default": {},
+      "title": "Detail",
+      "type": "object"
+    },
+    "label": {
+      "title": "Label",
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "idle",
+        "busy",
+        "attention",
+        "degraded",
+        "down"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "station": {
+      "enum": [
+        "door",
+        "dag_board",
+        "vault",
+        "window",
+        "kernels",
+        "ledger",
+        "clock",
+        "outbox",
+        "owner"
+      ],
+      "title": "Station",
+      "type": "string"
+    }
+  },
+  "required": [
+    "station",
+    "state",
+    "label"
+  ],
+  "title": "StationState",
+  "type": "object"
+}

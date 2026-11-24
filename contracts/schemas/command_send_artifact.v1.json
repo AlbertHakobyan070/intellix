@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "TgRef": {
+      "additionalProperties": false,
+      "properties": {
+        "chat_id": {
+          "title": "Chat Id",
+          "type": "integer"
+        },
+        "message_id": {
+          "title": "Message Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id"
+      ],
+      "title": "TgRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "ref": {
+      "pattern": "^art://[a-z0-9][a-z0-9-]{1,39}/run_[0-9A-HJKMNP-TV-Z]{26}/[^/]+/[a-z][a-z0-9_]*$",
+      "title": "Ref",
+      "type": "string"
+    },
+    "reply_to": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TgRef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "ref"
+  ],
+  "title": "SendArtifact",
+  "type": "object"
+}

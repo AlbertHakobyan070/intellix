@@ -110,7 +110,7 @@ ANALYSE = step(
     "demo.analyse", agent="analyst", depends_on=("demo.profile",),
     inputs=(InputBinding(name="profile", source="demo.profile.profile"),),
     outputs=(ArtifactContract(name="result", kind="result.json", deliverable=True),),
-    tools=(ToolGrant(name="sandbox.exec.py", level="L1"),),
+    tools=(ToolGrant(name="sandbox.exec", level="L1"),),
     budget=budget(usd=1, tokens=1000, wall_s=100, tool_calls=5, sandbox_cpu_s=60))
 
 
@@ -290,9 +290,42 @@ def test_v005_a_grant_must_match_the_agents_profile():
 
 def test_v005_an_l4_grant_passes_only_for_an_l4_agent_whatever_the_pattern():
     grant = (ToolGrant(name="artifact.delete", level="L4"),)
-    w = world().step("demo.analyse", tools=grant, side_effect_max="L4")       # analyst matches artifact.*, but is no l4 agent
+    w = world().step("demo.analyse", tools=grant, side_effect_max="L4")       # analyst is no l4 agent (nor lists the tool)
     assert [v.step for v in of(w, "V005")] == ["demo.analyse"] and "L4" in of(w, "V005")[0].message
     assert of(w.step("demo.analyse", agent="data_engineer"), "V005") == []
+
+
+L4_TOOLS = ("artifact.delete", "data.sql_ddl_drop", "lake.drop")
+
+
+def test_v005_an_analyst_step_granted_artifact_delete_is_refused_even_as_an_l4_agent():
+    w = world().step("demo.analyse", tools=(ToolGrant(name="artifact.delete", level="L4"),), side_effect_max="L4")
+    assert [v.step for v in of(w, "V005")] == ["demo.analyse"]
+    assert [v.step for v in of(w.ctx(l4_agents=("data_engineer", "analyst")), "V005")] == ["demo.analyse"]     # the profile, too
+
+
+@pytest.mark.parametrize("tool", L4_TOOLS)
+def test_v005_the_data_engineers_three_listed_l4_grants_pass(tool):
+    w = world().step("demo.analyse", agent="data_engineer", tools=(ToolGrant(name=tool, level="L4"),), side_effect_max="L4")
+    assert of(w, "V005") == []
+
+
+def test_v005_an_l4_grant_the_agents_row_omits_is_refused_although_the_agent_is_in_l4_agents():
+    context = world().context
+    row = tuple(t for t in context.agent_tools["data_engineer"] if t != "lake.drop")
+    grant = (ToolGrant(name="lake.drop", level="L4"),)
+    w = world().step("demo.analyse", agent="data_engineer", tools=grant, side_effect_max="L4")
+    w = w.ctx(agent_tools={**context.agent_tools, "data_engineer": row})
+    assert "data_engineer" in w.context.l4_agents
+    found = of(w, "V005")
+    assert [v.step for v in found] == ["demo.analyse"] and "lake.drop" in found[0].message
+    assert of(w.step("demo.analyse", tools=(ToolGrant(name="artifact.delete", level="L4"),)), "V005") == []
+
+
+def test_v005_an_analyst_sandbox_exec_grant_passes_and_the_py_variant_is_refused():
+    assert of(world(), "V005") == []
+    w = world().step("demo.analyse", tools=(ToolGrant(name="sandbox.exec.py", level="L1"),))
+    assert [v.step for v in of(w, "V005")] == ["demo.analyse"]
 
 
 def test_v005_a_step_without_an_agent_and_a_tool_steps_own_tool_are_not_checked():
@@ -533,6 +566,29 @@ def test_v016_other_models_pass_a_fallback_counts_and_a_missing_role_is_ignored(
     assert len(of(w.eng(**{"util.title": binding("util.title", "lm", "qwen3-8b", fallback)}), "V016")) == 1
 
 
+_PLAN_ROLES = ("plan.draft", "plan.repair", "plan.review")
+
+
+@pytest.mark.parametrize("tier", ["T2", "T3"])
+@pytest.mark.parametrize("role", _PLAN_ROLES)
+def test_v016_the_planner_and_plan_judge_roles_are_checked_at_plan_level_at_t2_and_t3(role, tier):
+    w = world().plan_(tier=tier).ctx(no_retention=True)
+    fable = w.eng(**{role: binding(role, "lm", "claude-fable-5")})
+    message = f"role {role} binds claude-fable-5, which requires data retention"
+    assert [(v.step, v.message) for v in of(fable, "V016")] == [(None, message)]
+    assert of(w.eng(**{role: binding(role, "google", "gemini-3.8-flash")}), "V016") == []
+    fallback = EngineSpec(provider="lm", model="claude-fable-5")
+    (only,) = of(w.eng(**{role: binding(role, "lm", "qwen3-8b", fallback)}), "V016")
+    assert only.step is None
+
+
+@pytest.mark.parametrize("role", _PLAN_ROLES)
+def test_v016_the_planner_roles_are_not_checked_at_t1_or_without_no_retention(role):
+    fable = {role: binding(role, "lm", "claude-fable-5")}
+    assert of(world().plan_(tier="T1").ctx(no_retention=True).eng(**fable), "V016") == []
+    assert of(world().plan_(tier="T2").ctx(no_retention=False).eng(**fable), "V016") == []
+
+
 # --- V017 to V019 ------------------------------------------------------------------------------------------------------------
 
 
@@ -740,10 +796,16 @@ def test_the_packaged_defaults_build_a_policy_context_and_are_fresh_each_call():
 
 def test_the_agent_profiles_are_trds_verbatim():
     profiles = make_context().agent_tools
-    assert profiles["intake"] == ("catalog.search", "memory.search", "noetrix.search", "ask_owner")
-    assert profiles["planner"] == (*profiles["intake"], "method.choose")
-    assert profiles["researcher"] == ("noetrix.*", "web.search", "web.fetch", "argus.research", "evidence.write", "ask_owner")
-    assert profiles["critic"][-1] == "sandbox.exec.ro" and profiles["reporter"][-1] == "sandbox.exec.py"
+    # M5a section 5: exact tool names (no wildcard), sorted, unique; the critic and reporter hold no sandbox tool
+    assert profiles["intake"] == ("ask_owner", "catalog.search", "memory.search", "noetrix.search")
+    assert profiles["planner"] == profiles["intake"]
+    assert profiles["researcher"] == ("argus.research", "ask_owner", "evidence.write", "noetrix.chunk", "noetrix.evidence_pack",
+                                      "noetrix.search", "web.fetch", "web.search")
+    assert profiles["critic"] == ("artifact.read", "checks.run", "evidence.lookup", "math.verify")
+    assert profiles["reporter"] == ("artifact.read", "evidence.lookup", "report.render")
+    assert "prereg.deviate" in profiles["analyst"] and "prereg.deviate" not in profiles["data_engineer"]
+    assert all("*" not in tool for tools in profiles.values() for tool in tools)
+    assert all(list(tools) == sorted(set(tools)) for tools in profiles.values())
     assert set(profiles) == {"intake", "planner", "researcher", "data_engineer", "analyst", "reporter", "critic"}
 
 

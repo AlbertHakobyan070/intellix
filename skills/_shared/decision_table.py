@@ -347,6 +347,8 @@ def run_goldens(table_path: str | Path, golden_path: str | Path) -> list[str]:
             elif key == "missing_inputs":
                 actual = sorted(result["missing_inputs"])
                 expected = sorted(expected)
+            elif key == "default_option":    # the first of out.options on a tie, else null (mirrors plan/tables.py; M5a 9.3)
+                actual = next(iter(result["options"]), None) if result["tie"] else None
             elif key.startswith(OUT_PREFIX):
                 actual = result["selected"].get(key[len(OUT_PREFIX):])
             else:

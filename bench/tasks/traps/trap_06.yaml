@@ -1,0 +1,31 @@
+id: trap.06_duplicates_across_split
+suite: traps
+tier: T2
+version: 1
+title: Duplicate rows across the split, 5 % exact copies of customer rows
+request: >
+  Build a churn classifier on the attached customer table and tell me how well it will work. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 6, params: {n: 2000, p: 5, class_share: 0.3, duplicate_share: 0.05}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ml.tabular_classification]
+  checks: {leak.split_disjoint: fail}
+tags: [ml, validation, leakage, trap]
+cookbook: ml.tabular_classification
+step: split
+check: leak.split_disjoint
+params: {target: churned}
+plant: profile
+twin_params: {duplicate_share: 0.0}
+rule_id: {positive: default, twin: default}
+positive_profile: fixtures/trap_06_positive_profile.json
+twin_profile: fixtures/trap_06_twin_profile.json
+positive_artifacts: {holdout_keys: fixtures/trap_06_positive_holdout_keys.csv}
+twin_artifacts: {holdout_keys: fixtures/trap_06_twin_holdout_keys.csv}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

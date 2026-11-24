@@ -26,6 +26,19 @@
       "title": "Sha256",
       "type": "string"
     },
+    "source": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source"
+    },
     "tool": {
       "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*$",
       "title": "Tool",

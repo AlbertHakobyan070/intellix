@@ -1,0 +1,51 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "data_policy": {
+      "anyOf": [
+        {
+          "enum": [
+            "cloud_ok",
+            "redacted",
+            "local_only"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Data Policy"
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "maxLength": 2000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Goal"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Title"
+    }
+  },
+  "title": "ProjectIn",
+  "type": "object"
+}

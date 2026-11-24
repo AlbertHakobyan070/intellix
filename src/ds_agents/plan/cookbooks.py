@@ -85,7 +85,7 @@ def _expected(what: str) -> WrapValidator:
 PARAM_TYPE = (r"^(string|int|float|bool|enum|column_ref|column_list|table_ref|date|duration|json"
               r"|list\[(string|int|float|bool|date|duration|column_ref|json)\])$")
 RUBRIC_PATH = r"^skills/[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*/rubrics/[A-Za-z0-9_][A-Za-z0-9_.-]*\.md$"
-TABLE_PATH = r"^skills/([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)/tables/([A-Za-z0-9_][A-Za-z0-9_.-]*\.csv)$"
+TABLE_PATH = r"^skills/([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)/tables/([A-Za-z0-9_][A-Za-z0-9_.-]{0,145}\.csv)$"  # name <= 150 (B3)
 SOURCE = r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$"                      # "<step>.<output>"
 FREE_SOURCE = r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$"                  # a free step's "<plan step id>.<output>" (section 4.4)
 FREE_DEPENDENCY = r"^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*$"              # a free step's plan step id
@@ -245,13 +245,17 @@ class AskSpec(Frozen):                                  # M1 OwnerAsk's rules ho
     options: tuple[str, ...] = ()
     default: Json = None
     timeout_s: Annotated[Count, Field(ge=1)] = 86_400
+    options_from: NameStr | None = None                 # choose: an input NAME bound to a tables.evaluate output (M5-6b)
 
     @model_validator(mode="after")
     def _the_default_fits_the_kind(self) -> AskSpec:
         # A question's default is required unless it is a parameter question; the cookbook-level check decides that.
         if len(set(self.fields)) != len(self.fields):
             raise ValueError("`fields` are unique")
-        if self.kind == "approve":
+        if self.options_from is not None:
+            if self.kind != "choose" or self.options or self.default is not None:
+                raise ValueError("`options_from` belongs to a choose ask with no `options` and no `default`")
+        elif self.kind == "approve":
             if self.default not in ("approve", "reject"):
                 raise ValueError("an approve ask needs the default 'approve' or 'reject'")
         elif self.kind == "question":
@@ -357,6 +361,9 @@ class StepSpec(Frozen):
                                   ("tool", self.tool is not None), ("args", bool(self.args))):
                 if present:
                     problems.append(f"a gate step has no `{name}`")
+            late = self.gate is not None and self.gate.options_from is not None
+            if late and [o.kind for o in self.outputs] != ["method_choice.json"]:
+                problems.append("a gate with `options_from` declares exactly one output, of kind method_choice.json")
         if problems:
             raise ValueError("; ".join(problems))
         return self

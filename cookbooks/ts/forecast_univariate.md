@@ -1,6 +1,6 @@
 ---
 id: ts.forecast_univariate
-version: 1.2.0
+version: 1.2.1
 title: Univariate forecasting — diagnostics, rolling-origin backtest, statistical baselines, selection, intervals
 area: ts
 status: stable
@@ -47,7 +47,7 @@ steps:
     skills: [ts.diagnostics]
     inputs: [{name: series}]
     outputs: [{name: diagnostics, kind: result.json, schema: ts_diagnostics.v1}, {name: diagnostic_figures, kind: figure.png}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: fc.regular_frequency, args: {max_gap_share: 0.02}, on_fail: gate}
@@ -73,7 +73,7 @@ steps:
     depends_on: [backtest_design]
     inputs: [{name: series}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}]
     outputs: [{name: baseline_backtest, kind: result.json, schema: ts_backtest.v1}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: fc.baselines_present, args: {required: [naive, seasonal_naive, drift, ets_auto, arima_auto]}, on_fail: retry}
@@ -91,7 +91,7 @@ steps:
     depends_on: [baselines]
     inputs: [{name: series}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}, {name: baseline_backtest, from: baselines.baseline_backtest}]
     outputs: [{name: candidate_backtest, kind: result.json, schema: ts_backtest.v1}]
-    tools: [sandbox.exec.py, artifact.write, knowledge.ask]
+    tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
       - {check: fc.rolling_origin_used, args: {spec: $steps.backtest_design.backtest_spec}, on_fail: abort}
@@ -116,7 +116,7 @@ steps:
     depends_on: [select]
     inputs: [{name: series}, {name: model_choice, from: select.model_choice}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}]
     outputs: [{name: forecast, kind: table.parquet}, {name: residual_checks, kind: result.json}, {name: forecast_figure, kind: figure.png}]
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
       - {check: fc.residual_autocorrelation, args: {test: ljung_box, lags: 2 * $diagnostics.season_length, alpha: 0.05}, on_fail: warn}
@@ -159,6 +159,7 @@ knowledge:
 goldens: [goldens/ts_ar1_seasonal_known_future.yaml, goldens/ts_nonstationary_trap.yaml, goldens/ts_random_walk_no_signal.yaml, goldens/ts_short_history_gate.yaml]
 changelog:
   - {version: 1.2.0, date: 2026-11-01, note: "pre-registered backtest and selection rule, foundation-model option behind a flag, interval coverage check"}
+  - {version: 1.2.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
 ---
 
 # Univariate forecasting

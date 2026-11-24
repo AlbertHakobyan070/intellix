@@ -24,7 +24,9 @@
             "evidence.json",
             "ddl.sql",
             "engines_snapshot.json",
-            "file.blob"
+            "file.blob",
+            "report.html",
+            "report.pdf"
           ],
           "title": "Kind",
           "type": "string"
@@ -514,6 +516,11 @@
     "GatePolicy": {
       "additionalProperties": false,
       "properties": {
+        "auto_approve_confirmatory": {
+          "default": false,
+          "title": "Auto Approve Confirmatory",
+          "type": "boolean"
+        },
         "auto_approve_max_level": {
           "default": "L1",
           "enum": [
@@ -534,6 +541,19 @@
           "minimum": 0,
           "title": "Degrade Banner After",
           "type": "integer"
+        },
+        "report_auto_window_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "title": "Report Auto Window S"
         }
       },
       "required": [
@@ -731,7 +751,8 @@
             "table",
             "llm",
             "owner",
-            "timeout_default"
+            "timeout_default",
+            "replan"
           ],
           "title": "Decided By",
           "type": "string"
@@ -873,6 +894,19 @@
           "title": "Options",
           "type": "array"
         },
+        "options_from": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Options From"
+        },
         "prompt": {
           "title": "Prompt",
           "type": "string"
@@ -938,6 +972,26 @@
             "type": "array"
           },
           "title": "Images",
+          "type": "array"
+        },
+        "prompts": {
+          "default": [],
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "pattern": "^(?:charter:[a-z_]+|desk:[a-z_]+\\.[a-z0-9_]+|critic:(?:plan|results|grounding)|protocol)$",
+                "type": "string"
+              },
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Prompts",
           "type": "array"
         },
         "seed_root": {
@@ -1168,7 +1222,9 @@
             "evidence.json",
             "ddl.sql",
             "engines_snapshot.json",
-            "file.blob"
+            "file.blob",
+            "report.html",
+            "report.pdf"
           ],
           "title": "Kind",
           "type": "string"

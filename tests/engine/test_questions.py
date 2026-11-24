@@ -246,7 +246,9 @@ async def test_an_answer_to_a_cancelled_question_is_invalid_state(env):
     result = await ask(env, batch.batch_id, question_id=batch.items[0].question_id, option="skip")
     assert (result["code"], "cancelled" in result["message"]) == ("invalid_state", True)
     ((_, _, data),) = env.events("question.cancelled")
-    assert data["reason"] == "run ended" and "Cancelled: run ended" in env.outbox("tg.edit")[0][2]["text"]
+    # the env's run is redacted: its card names where the details are, never the reason (round 5, ruling 1); the event keeps it
+    note = "Cancelled: The details stay on the PC under redacted: open the run in the console or the logs."
+    assert data["reason"] == "run ended" and env.outbox("tg.edit")[0][2]["text"].splitlines()[-1] == f"➖ {note}"
 
 
 # --- timeouts --------------------------------------------------

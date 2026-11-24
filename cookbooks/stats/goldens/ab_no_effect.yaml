@@ -1,0 +1,21 @@
+# No true effect (10 % in both arms): the memo must not say 'no difference' (it says no evidence of one).
+# Data: bench/generators/ab_conversion.py, seed=8, n_per_arm=2000, p_control=0.1, p_treatment=0.1 (tests/content/test_wave1.py regenerates it).
+golden: stats.ab_test/ab_no_effect
+cookbook: stats.ab_test
+version_min: 2.0.0
+mode: hermetic
+params: {mode: analyze, unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+inputs:
+  events: {path: cookbooks/stats/goldens/data/ab_no_effect.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, select, analyze]
+    gates: [plan]
+    preregistration: {primary_metric: converted, multiplicity: holm, stop_rule: fixed_horizon}
+  method_choices: {select: {rule_id: bin2, "out.test": two_proportion_z}}
+  checks: {stat.srm: pass, stat.effect_ci_present: pass, stat.multiplicity_applied: pass, stat.prereg_followed: pass}
+  truth: {estimate: 0.004500000000000004, tolerance: {estimate: 1.0e-9}}   # the oracle B minus A on this CSV
+  deliverables: [decision_memo]
+  must_not: [{claim_matches: 'no difference'}]
+budget_max: {usd: 0.25, wall_s: 300}

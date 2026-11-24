@@ -16,10 +16,28 @@ Contract:
   message, or the newest live tracked message of its kind and the ids it names; a target not recorded yet defers the row 5 s while
   the row is under an hour old, then it is ``dead``. The edit follows ``edit_text`` (§6.4): a gone message gets ``gone_at`` and
   ``done`` ``{"gone": true}``.
+- A problem card (``tg.send`` with ``track.kind`` ``problem``; the lead's security fix of 2026-11-17, ruling 2; M4b §8): its
+  run's ``data_policy`` is read from ``core.runs`` at send time, the column the publisher reads. Under ``local_only`` or
+  ``redacted`` a text of more than one line is sent as its first line (the glyph, title, ref and "failed.") and the line
+  ``The details stay on the PC under <policy>: open the run in the console or the logs.``, with the same buttons, so the
+  problem card carries no failure message (the last attempt's ``error.message``, which can quote a data value). A one-line
+  card (paused), a ``cloud_ok`` run's card and every other tracked card (result, notice, gate) are sent unchanged. A run with
+  no row fails closed: it is treated as ``local_only`` and an error is logged. The transform is deterministic, so a replay of
+  the row sends the same text; the stored payload and the dedupe key stay as enqueued, and the render sha recorded in
+  ``core.tg_messages`` is ``card_sha`` of the text actually sent. A ``tg.edit`` is sent as enqueued: the engine applies the
+  same rule where it builds a cancelled gate's or question's card edit (``engine/questions.py`` ``shown_reason``, round 5,
+  ruling 1), whose note is the cancel reason under ``cloud_ok`` only and this sentence otherwise.
 - §6.3 sorts the Bot API call's errors only: ``RetryAfter`` defers the row and blocks its chat (``ChatGate``) for every row and
   card edit, for at most 86400 s; ``BadRequest``, ``Forbidden``, ``InvalidToken`` and any other exception are ``dead``;
   ``NetworkError`` and ``TimedOut`` retry after ``min(300, 5 * 3^(attempts-1))`` s. A database error propagates (the task ends
   the gateway).
+- Card deep links (docs/contracts/M7.md §8.6, M7-D11): with ``console_url`` set, every ``tg.send`` and ``tg.edit`` of a card
+  tracked as ``gate``, ``question``, ``result`` or ``problem`` that has no ``web_app`` button yet gets one last row,
+  ``[Open in console]``, a ``web_app`` button to ``console_route``'s route through §6.3's builder. A send reads the ids from
+  its track; an edit from its target, else from the tracked message's ``core.tg_messages`` row (the step always from the row).
+  ``notice`` and progress cards get none. A card with no run id, or with an id that does not fit its pattern, is sent as its
+  builder made it, with one warning: never a broken link. The row is added at send time only: the stored payload, the dedupe
+  key and the render sha stay the builder's, so a redelivery builds the same keyboard.
 - ``CardFollower``: one progress card per run whose ``request.reply_to.chat_id`` is the owner's, sent on the first fold that sees
   the run and recorded as ``tg_messages`` kind ``progress``; edited only when the render sha changes, at most once per 3 s
   (updates inside the window are coalesced into one edit at its end). Bot API errors never end it: ``RetryAfter`` blocks the
@@ -27,7 +45,10 @@ Contract:
   terminal render is shown is no longer followed (a new event follows it again); a gone card is never edited again (logged once).
   With ``widgets`` (M2a §16 Revision 1; ``DSA_TELEGRAM_WIDGETS=progress``) the card of a run above T0 is a status widget
   (``gateway/widgets.py``): same row, same triggers and window. A refused widget is the named degradation
-  ``widgets_unavailable``: one log line, one notice to the owner, then text cards until the next start.
+  ``widgets_unavailable``: one log line, one notice to the owner, then text cards until the next start. The follower reads
+  the run's ``data_policy`` with its row; under ``local_only`` or ``redacted`` (the lead's security fix of 2026-11-17, round
+  4, ruling 3; M4b §8) a failed run's card and widget are rendered from a copy of the folded state whose error is the
+  problem card's sentence, so neither shows ``run.failed``'s reason (``<reason>: <message>``); ``cloud_ok`` renders as before.
 """
 from __future__ import annotations
 
@@ -35,14 +56,16 @@ import asyncio
 import logging
 import math
 import os
+import re
 import stat
 import time
 import warnings
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
+from urllib.parse import quote
 
 import psycopg
 from psycopg.rows import dict_row
@@ -67,7 +90,9 @@ from ds_agents.events.listen import read_events
 from ds_agents.gateway import widgets
 from ds_agents.gateway.cards import CardEvent, CardState, RunView, card_sha, fold, render_progress
 from ds_agents.gateway.config import GatewayConfigError
+from ds_agents.gateway.menu import deep_link
 from ds_agents.payloads import Button, TgDocument, TgEdit, TgSend, cut_chars
+from ds_agents.plan.ir import GATE_ID, RUN_ID
 from ds_agents.redact import scrub_text
 
 if TYPE_CHECKING:
@@ -75,7 +100,7 @@ if TYPE_CHECKING:
     from psycopg_pool import AsyncConnectionPool
     from telegram import Bot
 
-__all__ = ["CardFollower", "ChatGate", "OutboxConsumer", "edit_text", "markup", "retry_delay_s"]
+__all__ = ["CardFollower", "ChatGate", "OutboxConsumer", "console_route", "edit_text", "markup", "retry_delay_s"]
 
 log = logging.getLogger("ds_agents.gateway")
 
@@ -188,6 +213,35 @@ class ChatGate:
         return max(0.0, self._until.get(chat_id, 0.0) - self._clock())
 
 
+# --- card deep links (M7 §8.6) ----------------------------------------------------------------------------------------------
+
+CONSOLE_BUTTON = "Open in console"
+_RUN_ID, _GATE_ID = re.compile(RUN_ID), re.compile(GATE_ID)
+_BATCH_ID = re.compile(r"^b_[0-9A-HJKMNP-TV-Z]{26}$")   # engine/questions.py's batch ids (api/models.py's BatchIdStr)
+_ROUTED = frozenset({"gate", "question", "result", "problem"})
+
+
+def console_route(kind: str | None, run_id: str | None, *, gate_id: str | None = None, batch_id: str | None = None,
+                  step_id: str | None = None) -> str | None:
+    """§8.6's table: the console route of a card of this tracked kind. None for a kind with no route (``notice``,
+    ``progress``, untracked) and when the run id, or the gate or batch id the route needs, is missing or does not fit its
+    pattern. A step id is quoted as one segment."""
+    if kind not in _ROUTED or not (run_id and _RUN_ID.fullmatch(run_id)):
+        return None
+    run = f"/run/{run_id}"
+    if kind == "gate":
+        return f"{run}/gate/{gate_id}" if gate_id and _GATE_ID.fullmatch(gate_id) else None
+    if kind == "question":
+        return f"{run}/gate/{batch_id}" if batch_id and _BATCH_ID.fullmatch(batch_id) else None
+    if kind == "problem" and step_id:
+        return f"{run}/step/{quote(step_id, safe='')}"
+    return run
+
+
+def _has_web_app(buttons: tuple[tuple[Button, ...], ...]) -> bool:
+    return any(b.web_app_url is not None for row in buttons for b in row)
+
+
 # --- the outbox consumer ----------------------------------------------------------------------------------------------------
 
 _TAKE = "SELECT * FROM core.outbox_take('gateway', %s, %s)"
@@ -200,11 +254,15 @@ _TARGET = ("SELECT m.chat_id, m.message_id, now() - %s::timestamptz < interval '
            "ORDER BY created_at DESC, message_id DESC LIMIT 1) AS m ON true")
 _EDITED = "UPDATE core.tg_messages SET last_render_sha256 = %s, last_edit_at = now() WHERE chat_id = %s AND message_id = %s"
 _GONE = "UPDATE core.tg_messages SET gone_at = now() WHERE chat_id = %s AND message_id = %s AND gone_at IS NULL"
+_POLICY = "SELECT data_policy FROM core.runs WHERE id = %s"
+_DETAILS_KEPT = "The details stay on the PC under {policy}: open the run in the console or the logs."
+_TRACKED = "SELECT kind, run_id, gate_id, batch_id, step_id FROM core.tg_messages WHERE chat_id = %s AND message_id = %s"
 
 
 class OutboxConsumer:
     def __init__(self, pool: AsyncConnectionPool, bot: Bot, *, owner_id: int, gate: ChatGate, poll_s: float = POLL_S,
-                 workspace: Path | None = None, media_timeout_s: float | None = None) -> None:
+                 workspace: Path | None = None, media_timeout_s: float | None = None, console_url: str | None = None) -> None:
+        self._console = console_url                      # M7 §8.6: None adds no row
         self._pool, self._bot, self._owner, self._gate, self._poll_s = pool, bot, owner_id, gate, poll_s
         self._workspace = workspace                      # None: paths().workspace when a document is sent
         # a bad DSA_TELEGRAM_MEDIA_TIMEOUT_S fails here, at startup (the parameter shadows the function: go through globals)
@@ -289,6 +347,19 @@ class OutboxConsumer:
         else:
             await self._edit(row, message)
 
+    def _linked(self, row: dict, buttons: tuple[tuple[Button, ...], ...], kind: str | None, run_id: str | None,
+                gate_id: str | None, batch_id: str | None, step_id: str | None) -> tuple[tuple[Button, ...], ...]:
+        """§8.6: ``buttons`` with the one last ``[Open in console]`` row, or as they are. What is sent only: the payload and
+        the render sha keep the builder's buttons."""
+        if self._console is None or kind not in _ROUTED or _has_web_app(buttons):
+            return buttons
+        route = console_route(kind, run_id, gate_id=gate_id, batch_id=batch_id, step_id=step_id)
+        if route is None:
+            log.warning("outbox row %s gets no console link: its %s card has no run id or an id that does not fit its pattern",
+                        row["id"], kind)
+            return buttons
+        return (*buttons, (Button(text=CONSOLE_BUTTON, web_app_url=deep_link(self._console, route)),))
+
     async def _send(self, row: dict, msg: TgSend) -> None:
         if msg.chat_id != self._owner:
             log.error("outbox row %s refused: chat %s is not the owner's", row["id"], msg.chat_id)
@@ -296,14 +367,33 @@ class OutboxConsumer:
             return
         reply = (ReplyParameters(message_id=msg.reply_to_message_id, allow_sending_without_reply=True)
                  if msg.reply_to_message_id is not None else None)
+        text = await self._shown(row, msg)
+        t = msg.track
+        buttons = msg.buttons if t is None else self._linked(row, msg.buttons, t.kind, t.run_id, t.gate_id, t.batch_id,
+                                                             t.step_id)
         try:
-            sent = await self._bot.send_message(msg.chat_id, msg.text, reply_markup=markup(msg.buttons),
+            sent = await self._bot.send_message(msg.chat_id, text, reply_markup=markup(buttons),
                                                 link_preview_options=_NO_PREVIEW, reply_parameters=reply)
         except Exception as err:  # noqa: BLE001 - sorted by §6.3
             await self._failed(row, msg.chat_id, err)
             return
         await self._settle(row, "done", {"message_id": sent.message_id},
-                           before=self._recorder(row, msg.chat_id, sent.message_id, msg.track, card_sha(msg.text, msg.buttons)))
+                           before=self._recorder(row, msg.chat_id, sent.message_id, msg.track, card_sha(text, msg.buttons)))
+
+    async def _shown(self, row: dict, msg: TgSend) -> str:
+        """The text sent for `msg`: a problem card of several lines keeps its details on the PC unless its run is `cloud_ok`
+        (see the module docstring)."""
+        if msg.track is None or msg.track.kind != "problem" or "\n" not in msg.text:
+            return msg.text
+        async with self._pool.connection() as conn:
+            found = await (await conn.execute(_POLICY, (msg.track.run_id,))).fetchone()
+        if found is None:
+            log.error("outbox row %s: the problem card's run %s has no row; its details stay on the PC, as under local_only",
+                      row["id"], msg.track.run_id)
+        policy = "local_only" if found is None else found[0]
+        if policy == "cloud_ok":
+            return msg.text
+        return msg.text.split("\n", 1)[0] + "\n" + _DETAILS_KEPT.format(policy=policy)
 
     def _recorder(self, row: dict, chat_id: int, message_id: int, track, sha: str):
         async def record(conn: AsyncConnection) -> dict | None:
@@ -375,8 +465,16 @@ class OutboxConsumer:
             log.error("outbox row %s refused: chat %s is not the owner's", row["id"], chat_id)
             await self._settle(row, "dead", _REFUSED)
             return
+        buttons = msg.buttons
+        if self._console is not None and not _has_web_app(buttons):    # §8.6: the tracked message's row names the card
+            async with self._pool.connection() as conn:
+                tracked = await (await conn.execute(_TRACKED, (chat_id, message_id))).fetchone()
+            if tracked is not None:
+                kind, run_id, gate_id, batch_id, step_id = tracked
+                buttons = self._linked(row, buttons, t.kind or kind, t.run_id or run_id, t.gate_id or gate_id,
+                                       t.batch_id or batch_id, step_id)
         try:
-            shown = await edit_text(self._bot, chat_id, message_id, msg.text, msg.buttons)
+            shown = await edit_text(self._bot, chat_id, message_id, msg.text, buttons)
         except Exception as err:  # noqa: BLE001 - sorted by §6.3
             await self._failed(row, chat_id, err)
             return
@@ -410,8 +508,8 @@ class OutboxConsumer:
 
 # --- the card follower ------------------------------------------------------------------------------------------------------
 
-_RUN = ("SELECT r.title, r.tier, r.status, r.last_seq, s.usd FROM core.runs r LEFT JOIN core.run_spend s ON s.run_id = r.id "
-        "WHERE r.id = %s AND r.request->'reply_to'->>'chat_id' = %s")
+_RUN = ("SELECT r.title, r.tier, r.status, r.last_seq, s.usd, r.data_policy FROM core.runs r "
+        "LEFT JOIN core.run_spend s ON s.run_id = r.id WHERE r.id = %s AND r.request->'reply_to'->>'chat_id' = %s")
 _CARD = ("SELECT message_id, last_render_sha256, gone_at IS NOT NULL FROM core.tg_messages "
          "WHERE chat_id = %s AND run_id = %s AND kind = 'progress'")
 _NEW_CARD = ("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id, last_render_sha256, last_edit_at) "
@@ -522,7 +620,7 @@ class CardFollower:
             if row is None:                              # not a run with the owner's reply_to: no card
                 self._dirty.discard(run_id)
                 return
-            title, tier, status, last_seq, spend = row
+            title, tier, status, last_seq, spend, policy = row
             card = self._cards.get(run_id)
             if card is None:
                 found = await (await conn.execute(_CARD, (self._owner, run_id))).fetchone()
@@ -535,8 +633,11 @@ class CardFollower:
                 card.state = fold(card.state, CardEvent(event.seq, event.kind, event.step_id, event.attempt, event.data))
         self._cursor[run_id] = max(self._cursor.get(run_id, -1), card.state.seq, last_seq)
         run = RunView(run_id, title, tier, status)
-        rendered = render_progress(run, card.state, spend, console_url=self._console)
-        view = await self._widget_view(run, card, spend, rendered)
+        state = card.state                           # run.failed's reason can quote a data value: the problem card's rule
+        if policy != "cloud_ok" and state.error:
+            state = replace(state, error=_DETAILS_KEPT.format(policy=policy))
+        rendered = render_progress(run, state, spend, console_url=self._console)
+        view = await self._widget_view(run, card, state, spend, rendered)
         if (view.sha256 if view is not None else rendered.sha256) == card.sha:
             self._shown(run_id, status)
             return
@@ -607,8 +708,9 @@ class CardFollower:
         card.text_only = view is None                    # a text message Telegram took is never tried as a widget
         self._shown(run_id, status)
 
-    async def _widget_view(self, run: RunView, card: _Card, spend, rendered) -> widgets.ProgressView | None:
-        """The widget render of a card, or None when the card is a text card (M2a §16 Revision 1)."""
+    async def _widget_view(self, run: RunView, card: _Card, state: CardState, spend, rendered) -> widgets.ProgressView | None:
+        """The widget render of `state` (the card's, as the text card shows it), or None when the card is a text card (M2a §16
+        Revision 1)."""
         if (run.tier == "T0" and card.widget is None) or card.text_only or not (self._widgets or card.widget is not None
                                                       or (self._configured and card.message_id is not None)):
             return None                                  # a widget already shown stays one after widgets_unavailable
@@ -618,7 +720,7 @@ class CardFollower:
             except (OSError, ValueError) as err:
                 await self._widgets_unavailable(err)
                 return None
-        return widgets.progress_view(run, card.state, spend, rendered.buttons)
+        return widgets.progress_view(run, state, spend, rendered.buttons)
 
     async def _widgets_unavailable(self, err: Exception) -> None:
         """The named degradation: one log line and one notice to the owner, then text cards until the next start."""

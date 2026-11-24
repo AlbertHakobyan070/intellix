@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DS Agents Console</title>
+<link rel="icon" href="data:,">
+<!-- The console's one page (docs/contracts/M7.md sections 6.1 and 30.3's 6.1): the lab shell of docs/CONSOLE_DESIGN.md
+     section 5, a top bar (the section-cut mark and the wordmark, the live dot and clock, the view switch, the KPI strip,
+     the Library button and the Settings link, the SettingsButton stand-in), the Library, #view and the footer #who. The
+     kit's snapshot is listed in its MANIFEST.json. Every script and stylesheet is a file of this origin (section 2.3's
+     CSP): no inline script, no inline style, no handler attribute, and no script of another origin is named here (app.js
+     decides that, C3-4). The live dot, the clock and the KPI strip stay hidden until Home's studio session fills them. -->
+<link rel="stylesheet" href="/static/vendor/arsenal@2026-10-20/tokens/tokens.css">
+<link rel="stylesheet" href="/static/vendor/arsenal@2026-10-20/tokens/base.css">
+<link rel="stylesheet" href="/static/vendor/arsenal@2026-10-20/kits/web-ui/type/pair-ledger.css">
+<link rel="stylesheet" href="/static/vendor/arsenal@2026-10-20/kits/web-ui/ui.css">
+<link rel="stylesheet" href="/static/vendor/arsenal@2026-10-20/kits/web-ui/motion/motion.css">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/lab.css">
+<link rel="stylesheet" href="/static/themes-noetrix.css">
+</head>
+<body>
+<header class="topbar" id="topbar">
+  <a class="brand" href="#/"><img class="brand-mark" src="/static/brand/mark.svg" alt="DS Agents" width="28" height="28"><span class="wordmark" aria-hidden="true">DS Agents</span></a>
+  <span class="bar-title" id="title"></span>
+  <span class="live" id="live" hidden><span class="live-dot" aria-hidden="true"></span><time class="num" id="clock"></time></span>
+  <section class="kpi-strip" id="kpi" aria-label="The team now" hidden></section>
+  <div class="bar-tools">
+    <nav class="view-switch" id="switch" aria-label="Studio view" hidden>
+      <a href="#/?view=section" data-mode="section" aria-label="Section"><i data-icon="rows-3"></i></a>
+      <a href="#/?view=roster" data-mode="roster" aria-label="Roster"><i data-icon="layout-grid"></i></a>
+      <a href="#/?view=list" data-mode="list" aria-label="List"><i data-icon="list"></i></a>
+    </nav>
+    <a class="btn btn-s" id="settings-link" href="#/settings" data-route="settings"><i data-icon="settings-2"></i><span class="lbl">Settings</span></a>
+    <button class="ib" type="button" id="refresh" aria-label="Refresh this screen" data-tip="Refresh this screen"><i data-icon="refresh-cw"></i></button>
+    <button class="ib" type="button" id="library-button" aria-label="Library" aria-expanded="false" aria-controls="library"><i data-icon="menu"></i></button>
+  </div>
+</header>
+<nav class="library" id="library" aria-label="Library" hidden>
+  <a href="#/new" data-route="new">New</a>
+  <a href="#/runs" data-route="runs">Runs</a>
+  <a href="#/projects" data-route="projects">Projects</a>
+  <a href="#/cookbooks" data-route="cookbooks">Cookbooks</a>
+  <a href="#/recipes" data-route="recipes">Recipes</a>
+  <a href="#/engines" data-route="engines">Engines</a>
+  <a href="#/ops" data-route="ops">Ops</a>
+  <a href="#/settings" data-route="settings">Settings</a>
+</nav>
+<main class="lab-main" id="main">
+  <div id="view" aria-busy="true"><div class="page-head"><div class="skel-head"><span class="skel w40"></span><span class="skel h"></span><span class="skel w60"></span></div></div></div>
+  <footer class="app-foot meta" id="who">signing in</footer>
+</main>
+<script src="/static/vendor/arsenal@2026-10-20/kits/web-ui/icons/icons.js"></script>
+<script src="/static/vendor/arsenal@2026-10-20/kits/web-ui/ui.classic.js"></script>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

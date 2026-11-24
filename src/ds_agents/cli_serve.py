@@ -29,6 +29,8 @@ def _serve(args: argparse.Namespace) -> int:
         return _orchestrator()
     if args.service == "sandboxd":
         return _sandboxd()
+    if args.service == "api":
+        return _api()
     try:
         config = GatewayConfig.from_env()
         asyncio.run(serve(config), loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None)
@@ -77,7 +79,35 @@ def _sandboxd() -> int:
     return run()
 
 
+def _api() -> int:
+    """``dsa serve api`` (docs/contracts/M7.md §2.1): 0 after a clean stop; 2 when the configuration is refused (the message
+    names the variable, never its value); 70 when the database is lost; 1 otherwise, logged at critical. The selector loop on
+    win32, as the other services."""
+    from psycopg_pool import PoolTimeout
+
+    from ds_agents.api import ApiConfig, ApiConfigError, server
+
+    try:
+        config = ApiConfig.from_env()
+        asyncio.run(server.serve(config), loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None)
+    except (ApiConfigError, DbConfigError) as err:
+        print(f"dsa serve api: {err}", file=sys.stderr)
+        return 2
+    except server.ServeExit as err:
+        print(f"dsa serve api: {err}", file=sys.stderr)
+        return err.code
+    except (psycopg.OperationalError, PoolTimeout) as err:       # the database went away outside a request
+        print(f"dsa serve api: database lost: {type(err).__name__}", file=sys.stderr)
+        return 70
+    except KeyboardInterrupt:
+        return 0
+    except Exception:  # noqa: BLE001 - §2.1: logged at critical, exit 1
+        logging.getLogger("ds_agents.api").critical("the api stopped on an unexpected error", exc_info=True)
+        return 1
+    return 0
+
+
 def register(subparsers: argparse._SubParsersAction) -> None:
     p = subparsers.add_parser("serve", help="run a service")
-    p.add_argument("service", choices=["gateway", "orchestrator", "sandboxd"])
+    p.add_argument("service", choices=["gateway", "orchestrator", "sandboxd", "api"])
     p.set_defaults(func=_serve)

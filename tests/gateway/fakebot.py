@@ -177,6 +177,9 @@ class FakeBotApi:
         self.commands = params["commands"]
         return _ok(True)
 
+    async def _m_setChatMenuButton(self, _params):
+        return _ok(True)
+
     async def _m_answerCallbackQuery(self, _params):
         return _ok(True)
 

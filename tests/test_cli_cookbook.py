@@ -624,6 +624,17 @@ def test_ask_owner_is_allowed_and_unprovable_in_the_pure_half(tree: Path, capsys
     assert code == 0 and check["status"] == UNPROVABLE
 
 
+def test_warn_is_allowed_and_unprovable_in_the_pure_half_but_error_is_not(tree: Path, capsys) -> None:
+    """M5b Revision 12 B5 / Revision 13 C9: a golden may expect `warn` (trap 18's dq.pii_scan); `error` stays refused."""
+    edit(tree, "trap_long.yaml", "stat.effect_ci_present: pass", "stat.effect_ci_present: warn")
+    code, doc, _ = run(capsys, ID, "--root", str(tree))
+    (check,) = [a for a in by_golden(doc)["trap_long"]["assertions"] if a["name"] == "check.stat.effect_ci_present"]
+    assert code == 0 and check["status"] == UNPROVABLE
+    edit(tree, "trap_long.yaml", "stat.effect_ci_present: warn", "stat.effect_ci_present: error")
+    code, _, err = run(capsys, ID, "--root", str(tree))
+    assert code == 2 and err.startswith("golden_invalid: ") and "error" in err
+
+
 def ask_tree(tree: Path) -> Path:
     edit(tree, "trap_long.yaml", "stat.effect_ci_present: pass", "stat.effect_ci_present: ask_owner")
     return tree

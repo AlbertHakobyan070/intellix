@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -46,12 +47,16 @@ GUIDE = """/start — Introduction and the command guide
 /help — The command guide
 /ask — Ask a quick question (an answer with its source)
 /task — Run a quick data task and get its result with its files
+/plan — Run a multi-step workflow: you approve its plan first
 /inbox — Files you dropped into workspace\\inbox\\drop on the PC
+/upload — Send a large file through the console
 /status — Health of every component
 /runs — Recent runs with status and spend
+/team — What each agent is doing now
 /cancel — Cancel a run: running steps finish, state is kept
 /continue — Resume a cancelled or paused run
-/whoami — Your Telegram user id"""
+/whoami — Your Telegram user id
+/logout — Sign out of every console session"""
 
 
 class FakeStore:
@@ -108,7 +113,7 @@ async def make_harness(tmp_path):
     async def make(*, owner_id: int | None = OWNER_ID, announced=frozenset(), console_url=None, **inbox_settings) -> Harness:
         api, store = FakeBotApi(), FakeStore()
         config = GatewayConfig(bot_token=api.token, owner_id=owner_id, console_url=console_url, inbox=tmp_path / "inbox",
-                               **inbox_settings)
+                               tag_key=secrets.token_bytes(32), **inbox_settings)
         deps = Deps(config=config, store=store, status=_status, announced_down=lambda: announced)
         app = Application.builder().bot(make_bot(api)).updater(None).build()
         register(app, deps)
@@ -137,13 +142,13 @@ async def h(make_harness) -> Harness:
 def test_config_reads_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("DS_AGENTS_HOME", str(tmp_path))
     config = GatewayConfig.from_env({"DSA_TELEGRAM_BOT_TOKEN": " tok:en ", "DSA_TELEGRAM_ALLOWED_USER_ID": "42",
-                                     "DS_WEBAPP_PUBLIC_URL": "https://console.example.org"})
+                                     "DS_WEBAPP_PUBLIC_URL": "https://console.example.org", "DSA_TAG_KEY": secrets.token_hex(32)})
     assert (config.bot_token, config.owner_id, config.console_url) == ("tok:en", 42, "https://console.example.org")
     assert config.inbox == tmp_path / "workspace" / "inbox"
 
 
 def test_the_inbox_settings_default_to_4_gib_and_5_seconds_and_read_their_variables():
-    base = {"DSA_TELEGRAM_BOT_TOKEN": "tok"}
+    base = {"DSA_TELEGRAM_BOT_TOKEN": "tok", "DSA_TAG_KEY": secrets.token_hex(32)}
     config = GatewayConfig.from_env(base)
     assert (config.inbox_max_bytes, config.inbox_settle_s) == (4294967296, 5)
     config = GatewayConfig.from_env(base | {"DSA_INBOX_MAX_BYTES": " 1000 ", "DSA_INBOX_SETTLE_S": "2"})
@@ -154,7 +159,8 @@ def test_the_inbox_settings_default_to_4_gib_and_5_seconds_and_read_their_variab
 
 @pytest.mark.parametrize("owner", [None, "", "  "])
 def test_config_without_an_owner_is_setup_mode(owner, monkeypatch):
-    env = {"DSA_TELEGRAM_BOT_TOKEN": "tok"} | ({"DSA_TELEGRAM_ALLOWED_USER_ID": owner} if owner is not None else {})
+    env = {"DSA_TELEGRAM_BOT_TOKEN": "tok", "DSA_TAG_KEY": secrets.token_hex(32)} | (
+        {"DSA_TELEGRAM_ALLOWED_USER_ID": owner} if owner is not None else {})
     config = GatewayConfig.from_env(env)
     assert config.owner_id is None and config.console_url is None
 
@@ -250,13 +256,13 @@ async def test_a_failing_leave_is_logged_and_does_not_stop_the_update_pipeline(h
 
 def test_the_command_list_is_ready_for_setmycommands():
     assert all(isinstance(c, BotCommand) for c in COMMANDS)
-    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "task", "inbox", "status", "runs", "cancel", "continue",
-                                             "whoami"]
+    assert [c.command for c in COMMANDS] == ["start", "help", "ask", "task", "plan", "inbox", "upload", "status", "runs", "team",
+                                             "cancel", "continue", "whoami", "logout"]
     assert all(1 <= len(c.description) <= 256 for c in COMMANDS)
     inbox = [c.description for c in COMMANDS if c.command == "inbox"]
     assert inbox == ["Files you dropped into workspace\\inbox\\drop on the PC"]
     assert all(f"/{c.command} — {c.description}" in GUIDE for c in COMMANDS)          # /task and /inbox are in the guide
-    for not_built in ("plan", "project", "budget"):                                    # M4b-D16: no command without a handler
+    for not_built in ("project", "budget"):                                    # M4b-D16: no command without a handler
         assert not_built not in [c.command for c in COMMANDS]
 
 
@@ -495,7 +501,7 @@ async def test_a_1_mb_file_is_saved_with_its_sha256_and_an_ingest_row(h, tmp_pat
     assert row["payload"] == {
         "reply_to": {"chat_id": OWNER_ID, "message_id": 81}, "inbox_path": "2026-11-04/81_data.csv", "file_name": "data.csv",
         "size_bytes": len(data), "sha256": sha, "media_type": "text/csv", "source": "telegram", "tg_file_unique_id": "u-doc1",
-        "caption": "the churn export", "drop_mtime_ns": None}
+        "caption": "the churn export", "drop_mtime_ns": None, "project_id": None}
     assert h.api.texts() == [f"📥 Saved to the inbox: 2026-11-04/81_data.csv (1.0 MB, sha256 {sha[:12]}…)."]
 
 
@@ -734,10 +740,12 @@ async def test_inbox_use_writes_one_drop_ingest_row_shaped_like_the_golden_and_a
     assert row["payload"] == {
         "reply_to": {"chat_id": OWNER_ID, "message_id": 304}, "inbox_path": "drop/drive/sales 2026.CSV",
         "file_name": "sales 2026.CSV", "size_bytes": len(data), "sha256": sha, "media_type": "text/csv", "source": "drop",
-        "tg_file_unique_id": None, "drop_mtime_ns": NOON, "caption": "is the mean of A different from B"}
+        "tg_file_unique_id": None, "drop_mtime_ns": NOON, "project_id": None,
+        "caption": "is the mean of A different from B"}
     Ingest.model_validate(row["payload"])
     assert h.api.texts() == [f"📥 Reading drop/drive/sales 2026.CSV ({fmt_bytes(len(data))})…",
-                             f"📥 Using drop/drive/sales 2026.CSV ({fmt_bytes(len(data))}, sha256 {sha[:12]}…)."]
+                             f"📥 Using drop/drive/sales 2026.CSV ({fmt_bytes(len(data))})."]     # no hash prefix (M7 §16.31)
+    assert not any(sha[:6] in text for text in h.api.texts())
     assert path.read_bytes() == data and no_wait == []                                  # `use` does not wait
 
 
@@ -754,7 +762,7 @@ async def test_inbox_use_adds_the_queued_warning_while_the_orchestrator_is_down(
     h.store.ages["orchestrator"] = None
     drop_file(tmp_path, "a.csv", b"x")
     await h.feed(command_update("inbox", f"use {drop_ref('drop/a.csv', 1, NOON)} go", message_id=306))
-    assert h.api.texts()[-1].endswith("…).\n" + QUEUED_NEVER)
+    assert h.api.texts()[-1].endswith(f" ({fmt_bytes(1)}).\n" + QUEUED_NEVER)
 
 
 async def test_inbox_use_of_a_file_changed_after_the_card_no_longer_matches_its_ref(h, tmp_path, no_wait):

@@ -145,7 +145,7 @@ async def test_a_crash_after_the_last_commit_redrives_from_the_journal_with_no_d
         def known(self, check_id: str) -> bool:
             return True
 
-        async def run(self, spec, *, ctx, outputs):
+        async def run(self, spec, *, ctx, outputs, **_):
             if self.crash:
                 rig.sub.crash()
                 raise asyncio.CancelledError

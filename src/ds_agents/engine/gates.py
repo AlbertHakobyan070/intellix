@@ -11,6 +11,14 @@ Contract:
   that was inserted, so a re-drive after a crash opens nothing twice (L-37). Event actors: `service:orchestrator` for opening and
   cancelling, `system` for expiry, `owner:<id>` for a decision. The card's dedupe key is `<run_id>:gate:<seq>`, an edit's
   `<run_id>:notice:<seq>`. A run with no `reply_to` gets no card and a `service.degraded` (`gateway_cards`, `gate_card_no_chat`).
+- A card's buttons carry `gate_cards.chat_tag(chat_key(), payload_sha256)` (docs/contracts/M7.md §16 item 31; C10-1): `chat_key()`
+  is k_chat, `tag_key.derive(tag_key.read_tag_key(), tag_key.CHAT)`, read from the process environment on first use (never at
+  import) and cached for the process life once a read succeeds; an unset or malformed `DSA_TAG_KEY` raises `TagKeyError` on every
+  call (no default, no plain prefix, no card without buttons), which rolls the caller's transaction back. Only `open_gate` and
+  `hide_underived` read it, where they build a card with buttons; a run with no chat, `schedule()` and `derived_ids` never do. The
+  cached value is in no log, repr, event or row; only the tests forget it.
+  A cancelled gate's card shows `questions.shown_reason` (the reason under `cloud_ok` only: the lead's security fix of 2026-11-17,
+  round 5, ruling 1), cut to 100 characters; the `gate.cancelled` event keeps `reason[:140]`.
 - Only the owner decides (`telegram:<id>` or `console:<id>`; `cli` and `system` are `invalid_payload`). A `confirm_l4` gate
   reaches `approved` only through that handler with `decided_by = owner:<id>`: `expire` always rejects, auto-approval skips the
   kind, and the CHECKs of migration 0001 back all three.
@@ -21,30 +29,35 @@ Contract:
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from psycopg.types.json import Jsonb
 from pydantic import Field, ValidationError, model_validator
 
+from ds_agents import tag_key
 from ds_agents.artifacts import registry as artifacts
+from ds_agents.checks.models import CriticVerdict
 from ds_agents.engine import lifecycle, questions
 from ds_agents.engine.actions import AskOwner, OpenGate
 from ds_agents.engine.commands import Applied, CommandRow, PumpContext, register_handler
 from ds_agents.engine.lifecycle import event_actor
 from ds_agents.engine.program import GateRequest, QuestionBatch, QuestionItem, StepResult
+from ds_agents.engine.protocol import StepKindUnavailable
 from ds_agents.engine.schedule import schedule
-from ds_agents.engine.state import Fact, RunState, _steps_refs, gate_id, lock_revision, question_id
+from ds_agents.engine.state import LOCK_REASON, Fact, RunState, _steps_refs, gate_id, lock_revision, question_id
 from ds_agents.engine.substrate import SubstrateError
 from ds_agents.events.append import append_event
-from ds_agents.events.models import AttemptError, OutputEntry
+from ds_agents.events.models import AttemptError, OutputEntry, PlanDeviationEvent
 from ds_agents.gateway import gate_cards
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import CommandResult, GateDecisionCommand, RunStatusData, cut_chars
 from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest
-from ds_agents.plan.compiler import Compiled, CompileResult
+from ds_agents.plan.compiler import Compiled, CompileResult, NeedsChoice
 from ds_agents.plan.ir import (
     DEFAULT_CAPACITY,
     Capacity,
@@ -52,14 +65,17 @@ from ds_agents.plan.ir import (
     GateDecision,
     GateKind,
     Json,
+    MethodChoice,
     NonNegFloat,
     NonNegInt,
     PlanRevision,
     PosInt,
+    Preregistration,
     RunIdStr,
     SideEffect,
     StepIdStr,
 )
+from ds_agents.plan.tables import resolved
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -67,13 +83,15 @@ if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
 
 __all__ = [
-    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "apply_lock_revision", "auto_ok", "cancel_all",
-    "cancel_owned", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
+    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "REPLAN_AUTO_GROWTH", "apply_lock_revision",
+    "auto_ok", "cancel_all",
+    "cancel_owned", "chat_key", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
     "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "run_gate_step", "scheduler_payload"]
 
 ORCHESTRATOR = "service:orchestrator"
 AUTO_APPROVER = "auto:gates.auto_approve"
 _LEVELS = {"L0": 0, "L1": 1, "L2": 2, "L3": 3, "L4": 4}
+REPLAN_AUTO_GROWTH = Decimal("1.5")      # M5a §10.5: a replan within this growth of its parent's budget may auto-approve
 
 # --- payloads (§8.2) ---------------------------------------------------------------------------------------------------------
 
@@ -98,6 +116,7 @@ class PlanBody(Frozen):
     diff: tuple[str, ...] = ()                      # plan_diff(parent, plan); () for revision 1
     preregistration: Json = None
     cookbooks: tuple[str, ...] = ()                 # the cookbooks an edit may change (added to §8.2)
+    critic_status: Literal["pass", "revise", "fail", "unreviewed"] | None = None   # M5a §10.2: the plan pass's status
 
 
 class L2Body(Frozen):
@@ -128,6 +147,9 @@ class DeviationBody(Frozen):
     locked: Json
     proposed: Json
     reason: str
+    field: str = "*"                                # the pre-registration path ("*": a scheduler gate); M5a §7.5
+    proposed_withheld: bool = False                 # local_only: the card prints a notice in place of the value
+    locked_withheld: bool = False                   # (the payload keeps the scrubbed value, B-89; the card reads the flags)
 
 
 class ChoiceOption(Frozen):
@@ -158,6 +180,7 @@ class ReportBody(Frozen):
 class ReviewBody(Frozen):
     kind: Literal["review"] = "review"
     outputs: tuple[OutputEntry, ...] = ()
+    findings: tuple[Annotated[str, Field(max_length=300)], ...] = ()   # the failed checks' lines (M5a §7.3)
 
 
 class PhaseBody(Frozen):
@@ -227,7 +250,7 @@ class GateRow:
     inserted: bool = False
 
 
-_NEVER_AUTOMATIC = frozenset({"phase", "report"})
+_NEVER_AUTOMATIC = frozenset({"phase"})      # M5a §10.4: a report gate expires when it was opened with a deadline
 _COLUMNS = ("id, run_id, revision, step_id, kind, status, payload, payload_sha256, default_action, decision, decided_by, "
             "deadline_at, owner_attempt")
 _BY_ID = f"SELECT {_COLUMNS} FROM core.gates WHERE id = %s"
@@ -250,10 +273,32 @@ def _decided_event(row: GateRow, decision: GateDecision) -> dict[str, Json]:
             "payload_sha256": row.payload_sha256, "option": decision.option, "feedback": decision.feedback}
 
 
+_K_CHAT: bytes | None = None
+
+
+def chat_key() -> bytes:
+    """k_chat (M7 §16 item 31, C10-1): read from the process environment on first use, then this process's cached value. Only a
+    successful read is cached; an unset or malformed `DSA_TAG_KEY` raises `TagKeyError`, naming it, on every call."""
+    global _K_CHAT
+    if _K_CHAT is None:
+        _K_CHAT = tag_key.derive(tag_key.read_tag_key(), tag_key.CHAT)
+    return _K_CHAT
+
+
+def reset_chat_key() -> None:
+    """Tests only: forget the cached k_chat, so the next `chat_key()` reads the environment again."""
+    global _K_CHAT
+    _K_CHAT = None
+
+
 async def _settled_card(conn: AsyncConnection, row: GateRow, status: str, decided_by: str, seq: int, *, note: str = "") -> None:
     """Edit the gate's card to its outcome; none when the run has no chat (no card was sent)."""
     if await questions.chat_of(conn, row.run_id) is None:
         return
+    if row.kind == "report":                                        # §10.4: a timeout-0 report gate never had a card to edit
+        cur = await conn.execute("SELECT 1 FROM core.outbox WHERE gate_id = %s AND kind = 'tg.send' LIMIT 1", (row.gate_id,))
+        if await cur.fetchone() is None:
+            return
     edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, status, decided_by, note=note)
     await enqueue_tg(conn, edit, dedupe_key=f"{row.run_id}:notice:{seq}", run_id=row.run_id, gate_id=row.gate_id)
 
@@ -275,7 +320,7 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
                                                                   and default_action != "choose_default"):
         default_action = "reject"                                   # 8.3: `expire` rejects these; the card must say so
     if gate_kind in _NEVER_AUTOMATIC:
-        timeout_s = None                                            # §8.3: a phase or report gate waits for the owner
+        timeout_s = None                                            # §8.3: a phase gate waits for the owner
     sha = payload_sha256(payload)
     cur = await conn.execute(
         f"INSERT INTO core.gates (id, run_id, revision, step_id, kind, payload, payload_sha256, default_action, deadline_at, "
@@ -295,12 +340,14 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
         data={"gate_id": gate_id, "gate_kind": gate_kind, "revision": revision, "owner_attempt": owner_attempt,
               "payload_sha256": sha, "default_action": default_action,
               "deadline_at": None if row.deadline_at is None else row.deadline_at.isoformat()})
+    if gate_kind == "report" and timeout_s == 0:
+        return row                                                  # §10.4: it expires on the next tick; the result card says so
     chat = await questions.chat_of(conn, run_id)
     if chat is None:
         await append_event(conn, run_id, "service.degraded", actor=ORCHESTRATOR, level="warn",
                            data={"service": "gateway_cards", "reason": "gate_card_no_chat"})
     else:
-        card = gate_cards.gate_card(chat.chat_id, gate_id, payload, sha, default_action=default_action,
+        card = gate_cards.gate_card(chat.chat_id, gate_id, payload, sha, chat_key=chat_key(), default_action=default_action,
                                     deadline_at=row.deadline_at, reply_to_message_id=chat.message_id)
         await enqueue_tg(conn, card, dedupe_key=f"{run_id}:gate:{seq}", run_id=run_id, gate_id=gate_id)
     return row
@@ -321,7 +368,7 @@ async def expire(conn: AsyncConnection, gate_id: str) -> GateDecision | None:
     if row.kind in _NEVER_AUTOMATIC or row.kind == "plan":
         return None
     action, option = "reject", None
-    if row.kind == "review" and row.default_action == "approve":      # §8.3: only the spec's own default can approve
+    if row.kind in ("review", "report") and row.default_action == "approve":    # §8.3: only the spec's own default can approve
         action = "approve"
     elif row.kind == "method_choice" and row.default_action == "choose_default":
         option = getattr(row.payload.body, "default_option", None)
@@ -342,13 +389,16 @@ async def _cancel(conn: AsyncConnection, run_id: str, reason: str, where: str, p
     await questions.lock_run(conn, run_id)
     cur = await conn.execute(f"SELECT {_COLUMNS} FROM core.gates WHERE run_id = %s AND status = 'open' {where} ORDER BY id "
                              f"FOR UPDATE", (run_id, *params))
+    found = await cur.fetchall()
+    # the card shows the reason only under cloud_ok (round 5, ruling 1; `questions.shown_reason`); the event keeps it
+    shown = await questions.shown_reason(conn, run_id, reason) if found else ""
     count = 0
-    for values in await cur.fetchall():
+    for values in found:
         row = _row(values)
         await conn.execute("UPDATE core.gates SET status = 'cancelled', decided_at = now() WHERE id = %s", (row.gate_id,))
         seq = await append_event(conn, run_id, "gate.cancelled", actor=ORCHESTRATOR, step_id=row.step_id,
                                  data={"gate_id": row.gate_id, "gate_kind": row.kind, "reason": reason[:140]})
-        await _settled_card(conn, row, "cancelled", "", seq, note=reason[:100])
+        await _settled_card(conn, row, "cancelled", "", seq, note=shown[:100])
         count += 1
     return count
 
@@ -394,9 +444,10 @@ def scheduler_payload(action: OpenGate, plan: PlanRevision) -> GatePayload:
     elif kind == "phase":
         body = PhaseBody(summary=action.prompt, next_phase=title)
     elif kind == "deviation":
-        prereg = plan.preregistration
-        body = DeviationBody(locked=None if prereg is None else prereg.model_dump(mode="json"), proposed=None,
-                             reason=action.prompt)
+        # the prompt carries the diff; the pre-registration (free text under local_only) never enters the payload (M5a §10.3);
+        # the title is a fixed text (§7.5, Revision 11): the card's head line names the step
+        title = "Deviation from the locked pre-registration"
+        body = DeviationBody(locked=None, proposed=None, reason=action.prompt[:500])
     elif kind == "report":
         body = ReportBody(preview=action.prompt)
     else:
@@ -425,6 +476,41 @@ def auto_ok(plan: PlanRevision, tier: str) -> bool:
             and not any(s.kind == "free" for s in plan.steps))
 
 
+def _jcs_of(prereg: Preregistration | None) -> bytes:
+    return jcs(nfc(None if prereg is None else prereg.model_dump(mode="json")))
+
+
+def _reviewed(plan: PlanRevision, tier: str, review: CriticVerdict | None, baseline: PlanRevision | None) -> bool:
+    """M5a §10.2: whether the plan was reviewed enough to skip the owner. T1: always. T2, T3: a replan is reviewed exactly when
+    its pre-registration equals the baseline's (§10.5 runs no plan pass, the reconciler passes no review); otherwise a passing
+    review, and for a confirmatory plan the policy's `auto_approve_confirmatory`. `baseline` is the revision a replan's
+    pre-registration is compared with: the parent, or the pre-lock revision when the parent is the lock revision (M5a Revision 19
+    ruling 2)."""
+    if tier == "T1":
+        return True
+    if plan.reason.startswith("replan"):
+        return baseline is not None and _jcs_of(plan.preregistration) == _jcs_of(baseline.preregistration)
+    if review is None or review.status != "pass":
+        return False
+    confirmatory = plan.preregistration is not None and any(s.confirmatory for s in plan.steps)
+    return not confirmatory or plan.policy.auto_approve_confirmatory
+
+
+def _l3_tools(plan: PlanRevision) -> set[str]:
+    return {g.name for s in plan.steps for g in s.tools if _LEVELS[g.level] >= _LEVELS["L3"]}
+
+
+def _replan_within(plan: PlanRevision, parent: PlanRevision | None) -> bool:
+    """M5a §10.2, SPEC §5: a replan's budget is at most `REPLAN_AUTO_GROWTH` times its parent's and it adds no L3+ tool; true for
+    a plan that is no replan. A replan with no parent to compare with is not within."""
+    if not plan.reason.startswith("replan"):
+        return True
+    if parent is None:
+        return False
+    return (Decimal(str(plan.budgets.usd)) <= REPLAN_AUTO_GROWTH * Decimal(str(parent.budgets.usd))
+            and _l3_tools(plan) <= _l3_tools(parent))
+
+
 def plan_diff(parent: PlanRevision | None, plan: PlanRevision) -> tuple[str, ...]:
     """The changed step ids and params of `plan` against `parent`; () without a parent."""
     if parent is None:
@@ -443,7 +529,7 @@ def plan_diff(parent: PlanRevision | None, plan: PlanRevision) -> tuple[str, ...
     return tuple(lines)
 
 
-def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None) -> GatePayload:
+def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: CriticVerdict | None = None) -> GatePayload:
     lines = tuple(PlanStepLine(id=s.id, title=s.title, level=s.side_effect_max, usd=s.budget.usd,
                                eta_s=None if s.eta_prior is None else s.eta_prior.p50_s) for s in plan.steps)
     etas = [s.eta_prior.p50_s for s in plan.steps if s.eta_prior is not None]
@@ -453,7 +539,8 @@ def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None) -> GatePa
     body = PlanBody(steps=lines, side_effects=side_effects, budget_usd=plan.budgets.usd, eta_s=sum(etas) if etas else None,
                     eta_p80_s=sum(eta80s) if eta80s else None, eta_source="prior", diff=plan_diff(parent, plan),
                     preregistration=None if prereg is None else prereg.model_dump(mode="json"),
-                    cookbooks=tuple(sorted(plan.params)))
+                    cookbooks=tuple(sorted(plan.params)), critic_status=None if review is None else review.status,
+                    critic_notes=() if review is None else tuple(f.text for f in review.findings))
     return GatePayload(kind="plan", title=cut_chars(f"Plan: {plan.goal}", 200) if plan.goal else "Plan",
                        prompt=f"Revision {plan.revision} of the plan awaits your approval ({plan.reason}).",
                        run_id=plan.run_id, revision=plan.revision, step_id=None, body=body)
@@ -530,8 +617,10 @@ async def _reject_revision(conn: AsyncConnection, plan: PlanRevision, *, actor: 
 
 
 async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision, *, tier: str,
-                         parent: PlanRevision | None) -> Literal["opened", "auto"]:
-    """Gate a plan revision (status `gated`), or auto-approve it (`auto_ok`; the row and both events are still written, no card).
+                         parent: PlanRevision | None, review: CriticVerdict | None = None) -> Literal["opened", "auto"]:
+    """Gate a plan revision (status `gated`), or auto-approve it (`auto_ok(plan, tier)`, `_reviewed` and `_replan_within`; the
+    row and both events are still written, no card). `review` is the plan pass's verdict (M5a §10.2): its status and findings are
+    on the card. A replan of the lock revision is compared with the pre-lock revision (the lock's parent), not the lock itself.
     Before the first approval the run goes `awaiting_gate` (`run.planned`)."""
     if plan.run_id != run_id:
         raise ValueError(f"the plan is of {plan.run_id}, not {run_id}")
@@ -542,9 +631,14 @@ async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision,
     await conn.execute("UPDATE core.plan_revisions SET status = 'gated' WHERE run_id = %s AND revision = %s AND status = 'draft'",
                        (run_id, plan.revision))
     first = await _first_approval_pending(conn, run_id)
-    payload = plan_gate_payload(plan, parent)
+    payload = plan_gate_payload(plan, parent, review)
     slot_id = gate_id(run_id, f"{plan.revision}:_run:plan")
-    if auto_ok(plan, tier):
+    baseline = parent
+    if plan.reason.startswith("replan") and parent is not None and parent.reason == LOCK_REASON:
+        if parent.parent_revision is None:
+            raise ValueError("a 'preregistration locked' revision continues its parent, but its parent_revision is None")
+        baseline = await _plan_of(conn, run_id, parent.parent_revision)
+    if auto_ok(plan, tier) and _reviewed(plan, tier, review, baseline) and _replan_within(plan, parent):
         sha = payload_sha256(payload)
         decision = GateDecision(gate_id=slot_id, action="approve", decided_by=AUTO_APPROVER, payload_sha256=sha)
         cur = await conn.execute(
@@ -592,12 +686,32 @@ async def apply_lock_revision(conn: AsyncConnection, run_id: str, plan: PlanRevi
     return locked
 
 
+async def _append_deviation(conn: AsyncConnection, gate: GateRow, owner: str) -> None:
+    """M5a §10.3: the approval of a deviation gate is the owner's acknowledgement, recorded as one `plan.deviation`. A scheduler
+    gate (no owning attempt) is a whole-block change (`field` "*", `locked` the run's first locked pre-registration, `proposed`
+    null: the diff is in the reason); an in-step gate carries its own field and values (real values, whatever the card showed)."""
+    body = gate.payload.body
+    assert isinstance(body, DeviationBody)
+    if gate.owner_attempt is None:
+        rows = await (await conn.execute(_LOCKED_PREREGS, (gate.run_id,))).fetchall()
+        first = next((r[0] for r in rows if not _steps_refs(Preregistration.model_validate(r[0]))), None)
+        field, locked, proposed, reason = "*", first, None, gate.payload.prompt[:500]
+    else:
+        field, locked, proposed, reason = body.field, body.locked, body.proposed, body.reason[:500]
+    event = PlanDeviationEvent(gate_id=gate.gate_id, revision=gate.revision, field=field, locked=locked, proposed=proposed,
+                               reason=reason, acknowledged_by=owner)
+    await append_event(conn, gate.run_id, "plan.deviation", actor=owner, level="warn", step_id=gate.step_id,
+                       attempt=gate.owner_attempt, data=event.model_dump(mode="json"))
+
+
 # --- deciding (§8.4) ---------------------------------------------------------------------------------------------------------
 
 _ACTIONS: dict[str, frozenset[str]] = {
     "plan": frozenset({"approve", "reject", "edit"}), "method_choice": frozenset({"choose", "reject"}),
     **dict.fromkeys(("approve_l2", "approve_l3", "confirm_l4", "deviation", "review", "report", "phase", "argus_plan"),
                     frozenset({"approve", "reject"}))}
+_LOCKED_PREREGS = ("SELECT ir->'preregistration' FROM core.plan_revisions WHERE run_id = %s AND locked_at IS NOT NULL "
+                   "AND ir->'preregistration' <> 'null'::jsonb ORDER BY revision")
 _STATUS = {"approve": "approved", "choose": "approved", "reject": "rejected", "edit": "edited"}
 
 
@@ -628,6 +742,9 @@ async def _edit_plan(conn: AsyncConnection, row: GateRow,
         result = await _REVISER(conn, row.run_id, parent, changes)
     except PlanReviserError as exc:
         return _refuse("invalid_state", str(exc), row.run_id)
+    if isinstance(result, NeedsChoice):                             # M5-3 ruling 20: the reviser runs outside any attempt
+        ids = ", ".join(c.choice_id for c in result.choices)
+        return _refuse("invalid_payload", f"edit_needs_choice: the edit leaves a method choice open ({ids}).", row.run_id)
     if not isinstance(result, Compiled):
         found = result.violations if result.status == "invalid" else result.questions
         text = "; ".join(getattr(v, "message", None) or f"{v.cookbook}.{v.param}" for v in found)
@@ -695,6 +812,8 @@ async def handle_gate_decision(ctx: PumpContext, conn: AsyncConnection, row: Com
                        (status, _decision_json(decision), owner, gate.gate_id))
     seq = await append_event(conn, run_id, "gate.decided", actor=owner, step_id=gate.step_id, data=_decided_event(gate, decision))
     await _settled_card(conn, gate, status, owner, seq)
+    if gate.kind == "deviation" and cmd.action == "approve":
+        await _append_deviation(conn, gate, owner)
     if plan_gate and cmd.action == "approve":
         await _approve_revision(conn, plan, approved_by=owner, actor=owner, first=first)
     elif plan_gate and cmd.action == "reject":
@@ -717,10 +836,40 @@ async def handle_gate_decision(ctx: PumpContext, conn: AsyncConnection, row: Com
 
 # --- gate-kind steps (§8.7) --------------------------------------------------------------------------------------------------
 
+_OPTIONS_INVALID = "gate_options_invalid"
+_OWNER = re.compile(r"owner:[0-9]+")                      # an owner's decision, never `auto:*` or `timeout`
+
+
+async def _late_record(ctx: StepContext) -> MethodChoice:
+    """The open tie a late-bound choose gate offers (M5-6b, Revision 20 F5): the platform's `method_choice.json` bound to the
+    ask's `options_from` input, from a `tables.evaluate` step only (`input_source`'s own test). `StepKindUnavailable(
+    "gate_options_invalid")`, from None, for anything else, before any gate is opened; a `MissingRef` (an unavailable input) is
+    the runtime's own named error and propagates."""
+    from ds_agents.engine.runtime import _input_kind, input_source, resolve_inputs  # lazy: the runtime imports this module;
+    # `_input_kind` is private, used here as checks/report.py uses `_resolve`
+    binding = next((b for b in ctx.step.inputs if b.name == ctx.step.ask.options_from), None)
+    if binding is None:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    if input_source(ctx.plan, binding, _input_kind(ctx.plan, binding)) != f"input:method_choice.platform:{binding.name}":
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    bound = resolve_inputs(ctx).get(binding.source)
+    if bound is None:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    try:
+        record = MethodChoice.model_validate(json.loads(await ctx.blobs.get_bytes(bound.sha256)))
+    except ValueError:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    if record.tie is not True or record.chosen is not None or len(record.options) < 2:
+        raise StepKindUnavailable(_OPTIONS_INVALID) from None
+    return record
+
 
 async def run_gate_step(ctx: StepContext) -> StepResult:
     """Run a gate-kind step: ask the owner (`ctx.gate` or `ctx.questions`) and end the attempt `succeeded`, or `cancelled` with
-    failure `rejected` when the owner (or a timeout) rejected."""
+    failure `rejected` when the owner (or a timeout) rejected. A `choose` ask with `options_from` is late-bound (M5-6b): the
+    options are those of the platform's open-tie `method_choice.json` bound to that input, the owner's pick is written as
+    `tables.resolved` of it (the `{action, option, values}` body is not), an expiry rejects, and any other state is
+    `gate_options_invalid`."""
     step, run, attempt = ctx.step, ctx.run, ctx.attempt
     ask = step.ask
     slot = f"{step.id}:{attempt}:ask"
@@ -729,10 +878,17 @@ async def run_gate_step(ctx: StepContext) -> StepResult:
     action: str
     option: str | None = None
     values: dict[str, Json] = {}
+    late = await _late_record(ctx) if ask.kind == "choose" and ask.options_from is not None else None
+    chosen: MethodChoice | None = None
     if ask.kind in ("approve", "choose"):
         if ask.kind == "approve":
             request = GateRequest(gate_id(run.run_id, slot), "review", GatePayload(kind="review", body=ReviewBody(), **base),
                                   ask.default, ask.timeout_s)
+        elif late is not None:           # platform text only: the authored prompt and the record's option ids and why_not
+            body = ChoiceBody(options=tuple(ChoiceOption(id=o, label=o, why_not=late.why_not) for o in late.options),
+                              default_option=None)
+            request = GateRequest(gate_id(run.run_id, slot), "method_choice",
+                                  GatePayload(kind="method_choice", body=body, **base), "reject", ask.timeout_s)
         else:
             body = ChoiceBody(options=tuple(ChoiceOption(id=o, label=o) for o in ask.options), default_option=ask.default)
             request = GateRequest(gate_id(run.run_id, slot), "method_choice",
@@ -741,6 +897,13 @@ async def run_gate_step(ctx: StepContext) -> StepResult:
         decision = await ctx.gate(request)
         action, option = decision.action, decision.option
         ok = action in ("approve", "choose")
+        if late is not None and action != "reject":      # F6: no default, so an expiry rejects; only an owner's pick counts
+            if action != "choose" or not _OWNER.fullmatch(decision.decided_by) or option not in late.options:
+                raise StepKindUnavailable(_OPTIONS_INVALID) from None
+            try:
+                chosen = resolved(late, chosen=option, decided_by="owner", rationale=f"owner:{request.gate_id}")
+            except ValueError:
+                raise StepKindUnavailable(_OPTIONS_INVALID) from None
         reason = f"{'expired with' if decision.decided_by == 'timeout' else 'the owner chose to'} {action}"
     else:
         items = tuple(QuestionItem(
@@ -756,7 +919,7 @@ async def run_gate_step(ctx: StepContext) -> StepResult:
     if not ok:
         return StepResult("cancelled", error=AttemptError(failure="rejected", message=f"The ask was rejected ({reason})."))
     body_json = {"action": action, "option": option, "values": values}
-    data = jcs(nfc(body_json))
+    data = jcs(chosen.model_dump(mode="json")) if chosen is not None else jcs(nfc(body_json))
     sha = await ctx.blobs.put_bytes(data)
     prefix = f"art://{run.project_id}/{run.run_id}/{step.id}"
     outputs = tuple(OutputEntry(name=c.name, alias=f"{prefix}/{c.name}", sha256=sha) for c in step.outputs)
@@ -813,8 +976,8 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
                 await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{row.gate_id}:{plan.revision}", run_id=run_id,
                                  gate_id=row.gate_id)
         elif chat is not None and await _is_hidden(conn, run_id, row.gate_id):
-            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, default_action=row.default_action,
-                                                 deadline_at=row.deadline_at)
+            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, chat_key=chat_key(),
+                                                 default_action=row.default_action, deadline_at=row.deadline_at)
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:{plan.revision}", run_id=run_id,
                              gate_id=row.gate_id)
     cur = await conn.execute("SELECT id, batch_id, step_id FROM core.questions WHERE run_id = %s AND status = 'open' "

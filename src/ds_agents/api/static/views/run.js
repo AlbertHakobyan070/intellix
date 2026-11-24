@@ -1,0 +1,201 @@
+// Run (docs/contracts/M7.md section 30.3's 6.3 and 6.5, sections 3.3, 5.1, 5.2 and 6.2; docs/CONSOLE_DESIGN.md sections
+// 5.1, 5.3 and 6; S1).
+//
+// mount(el, {params: {id}, query, signal}) for #/run/:id (?tab=overview, steps, events or studio):
+// - GET /api/runs/{id} (RunDetail). A refusal is the router's problem panel: an unknown run is not_found, a 401 the
+//   expired panel.
+// - On top, a mini section scoped to the run: the page's studio session (studio/ui/session.js) opened on {run_id} with
+//   its stage at the building stop. Its own named states (the scene not available; the studio's read refused, with a
+//   retry) show there; nothing else of the page waits on it.
+// - The tabs, each a route (routeHref), so each is a deep link:
+//   overview: the status (status_label), tier and meter, the check counts, the waiting items (each a link to its gate),
+//     RunDetail.banners and .withheld as named strips, the request;
+//   steps: StepRow in plan order, each a link to #/run/:id/step/:sid ("No plan yet" before the first plan);
+//   events: GET /api/runs/{id}/events from seq 0 until a page is shorter than its limit, then the run stream (section
+//     5.1) from the last seq; a reset reads again; a withheld summary says "withheld";
+//   studio: S4's replay (../studio/ui/replay.js, mountReplay) once the run has ended, "This panel is not available yet"
+//     when it cannot be loaded; before the end, "The replay opens when the run ends". With the replay the stage is
+//     mounted with live: false, so the session leaves the scene's time to it (session.js).
+// - MainButton "Review gate" (the oldest waiting item's gate) while RunDetail.waiting is not empty; else none.
+import { ApiError, api } from "../api.js";
+import { openStream } from "../stream.js";
+import { studioSession } from "../studio/ui/session.js";
+import { fmtTime, h, laterPanel, namedState, problemPanel, routeHref, setMainButton } from "./common.js";
+import { meter, statusBadge } from "./runs.js";
+
+const TABS = [["overview", "Overview"], ["steps", "Steps"], ["events", "Events"], ["studio", "Studio"]];
+const ENDED = ["completed", "failed", "cancelled"];
+const PAGE = 200;
+const STEP_TONE = { succeeded: "good", degraded: "serious", failed: "critical", waiting_gate: "warning", running: "good",
+  pending: "idle", ready: "idle", skipped: "idle", cancelled: "idle" };
+
+function strip(name, text) {
+  const box = h("p", "strip", text);
+  box.dataset.name = name;
+  return box;
+}
+
+function fact(list, term, value, source) {
+  const dd = h("dd");
+  if (source) dd.title = source;
+  dd.append(value);
+  list.append(h("dt", "", term), dd);
+}
+
+function overview(box, detail) {
+  const out = [];
+  for (const name of detail.banners) out.push(strip(name, `Degraded: ${name}`));
+  if (detail.withheld.length) out.push(strip("withheld", `Withheld under the data policy: ${detail.withheld.join(", ")}`));
+  const facts = h("dl", "run-facts");
+  const { passed, warned, failed } = detail.checks;
+  fact(facts, "Checks", `passed ${passed} · warned ${warned} · failed ${failed}`, "RunDetail.checks");
+  fact(facts, "Created", fmtTime(detail.run.created_at), "RunCard.created_at");
+  if (detail.published_path) fact(facts, "Published", detail.published_path, "RunDetail.published_path");
+  out.push(facts);
+  if (detail.waiting.length) {
+    out.push(h("h2", "pane-head", "Waiting for you"));
+    for (const item of detail.waiting) {
+      const link = h("a", "wait-card");
+      link.setAttribute("href", routeHref(["run", item.run_id, "gate", item.id]));
+      const kind = item.object === "gate" ? `${item.gate_kind} gate` : "Questions";
+      const line = h("span", "wait-line num", `◆ ${kind} · opened ${fmtTime(item.opened_at)}`);
+      line.title = "WaitingItem.gate_kind, opened_at";
+      link.append(line, h("span", "wait-title", item.title));
+      out.push(link);
+    }
+  }
+  if (detail.request_text) out.push(h("h2", "pane-head", "Request"), h("p", "", detail.request_text));
+  box.replaceChildren(...out);
+}
+
+function steps(box, id, detail) {
+  if (!detail.steps.length) { box.replaceChildren(h("p", "meta empty", "No plan yet")); return; }
+  const list = h("ul", "runlist");
+  for (const step of detail.steps) {
+    const row = h("li");
+    const link = h("a", "run-row");
+    link.setAttribute("href", routeHref(["run", id, "step", step.step_id]));
+    const state = h("span", "status status-badge run-st", step.state);
+    state.dataset.s = STEP_TONE[step.state] ?? "idle";
+    state.title = "StepRow.state";
+    const facts = [step.step_id, step.agent, `layer ${step.depth}`, step.degradation].filter(Boolean).join(" · ");
+    const shown = h("span", "run-m meta num", facts);
+    shown.title = "StepRow.step_id, agent, depth, degradation";
+    link.append(h("span", "run-t", step.title), shown, state);
+    row.append(link);
+    list.append(row);
+  }
+  box.replaceChildren(list);
+}
+
+function events(box, id, signal, cleanups) {
+  const path = `/api/runs/${encodeURIComponent(id)}`;
+  const list = h("ol", "event-list");
+  list.setAttribute("role", "log");                              // implicitly polite: the streamed events are announced
+  const state = h("p", "meta");
+  const seen = new Set();
+  let last = 0;
+  const add = (one) => {
+    if (seen.has(one.seq)) return;
+    seen.add(one.seq);
+    last = Math.max(last, one.seq);
+    const row = h("li");
+    const summary = one.withheld.includes("summary") ? "withheld" : one.summary;
+    const ts = h("time", "num", fmtTime(one.ts));
+    ts.title = "EventView.ts";
+    row.append(ts, h("span", "kind", one.kind), h("span", "meta", one.actor), h("span", "", summary));
+    list.append(row);
+  };
+  const read = async () => {
+    for (let after = last; ;) {
+      const page = await api("GET", `${path}/events?after=${after}&limit=${PAGE}`, { signal });
+      page.events.forEach(add);
+      if (page.events.length < PAGE) return;
+      after = page.events[page.events.length - 1].seq;
+    }
+  };
+  box.replaceChildren(state, list);
+  read().then(() => {
+    if (signal.aborted) return;
+    const stream = openStream({ url: `${path}/stream`, pollUrl: `${path}/events`, lastId: last,
+      onEvent(kind, data) {
+        if (kind !== "reset") { add(data); return; }
+        list.replaceChildren();                                   // a restored database: read the run's events again
+        seen.clear();
+        last = 0;
+        read().catch((e) => { if (!signal.aborted && e?.status !== 401) problemPanel(box, e, { retry: () => events(box, id, signal, cleanups) }); });
+      },
+      onState(st, reason) { state.textContent = st === "live" ? "" : `Live updates: ${st}${reason ? ` (${reason})` : ""}`; } });
+    cleanups.push(stream.close);
+  }, (e) => {
+    if (signal.aborted || e?.status === 401) return;              // left, or the expired panel shows
+    problemPanel(box, e, { retry: () => events(box, id, signal, cleanups) });
+  });
+}
+
+export async function mount(el, { params, query, signal }) {
+  const id = params.id;
+  const tab = TABS.some(([name]) => name === query.get("tab")) ? query.get("tab") : "overview";
+  const detail = await api("GET", `/api/runs/${encodeURIComponent(id)}`, { signal });
+  const { run } = detail;
+  const cleanups = [];
+  const item = detail.waiting[0];
+  if (item) setMainButton({ text: "Review gate", onClick() { location.hash = routeHref(["run", item.run_id, "gate", item.id]); }, signal });
+
+  const page = h("div", "run-page");
+  const head = h("div", "run-head");
+  head.append(statusBadge(run), Object.assign(h("span", "num", run.tier), { title: "RunCard.tier" }),
+    meter(run.usd, run.reserved_usd, run.cap_usd, "RunCard.usd + RunCard.reserved_usd / RunCard.cap_usd"));
+  const mini = h("section", "run-mini");
+  mini.setAttribute("aria-label", "The run in the studio");
+  const stage = h("div", "lab-stage mini");
+  const host = h("div", "lab-canvas");
+  const state = h("div", "stage-state");
+  stage.append(host, state);
+  mini.append(stage);
+  const nav = h("nav", "run-tabs");
+  nav.setAttribute("aria-label", "Run");
+  for (const [name, label] of TABS) {
+    const link = h("a", "", label);
+    link.setAttribute("href", routeHref(["run", id], { tab: name }));
+    if (name === tab) link.setAttribute("aria-current", "page");
+    nav.append(link);
+  }
+  const body = h("div", "run-body");
+  page.append(h("h1", "run-title", run.title), head, mini, nav, body);
+  el.replaceChildren(page);
+
+  // the mini section: the page's session on this run (section 30.3's 6.5)
+  const session = studioSession();
+  let refused = null;
+  const paintMini = () => {
+    if (signal.aborted) return;
+    if (refused) { problemPanel(state, refused, { retry: openMini }); return; }
+    const error = session.sceneError;
+    state.replaceChildren(...(error ? [namedState(error.code, error.message)] : []));
+  };
+  function openMini() {
+    refused = null;
+    paintMini();
+    session.open({ run_id: id, project: null }, { signal }).then(paintMini, (error) => {
+      if (signal.aborted || error?.status === 401) return;
+      refused = error instanceof ApiError ? error : new ApiError(0, "client", `The studio failed: ${error?.message}`);
+      paintMini();
+    });
+  }
+  const replay = tab === "studio" && ENDED.includes(run.status);
+  cleanups.push(session.mountStage(host, { stop: { kind: "building" }, live: !replay }), session.on((change) => {
+    if (change.kind === "scene") paintMini();
+  }));
+  openMini();
+
+  if (tab === "overview") overview(body, detail);
+  else if (tab === "steps") steps(body, id, detail);
+  else if (tab === "events") events(body, id, signal, cleanups);
+  else if (!replay) body.replaceChildren(h("p", "meta empty", "The replay opens when the run ends"));
+  else {
+    laterPanel(body, () => import("../studio/ui/replay.js"), (m) => m.mountReplay(body, { run: id, session, signal }), signal)
+      .then((cleanup) => { if (cleanup) { if (signal.aborted) cleanup(); else cleanups.push(cleanup); } });
+  }
+  return () => { for (const cleanup of cleanups.splice(0)) cleanup(); };
+}

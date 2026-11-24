@@ -1,5 +1,6 @@
 {
- "source": "docs/contracts/M3b.md section 10. One case per gate kind: the card of an open gate and the edit of a settled one. Written by DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1; a card's text names the instant a default applies, because the builder has no clock.",
+ "source": "docs/contracts/M3b.md section 10. One case per gate kind: the card of an open gate and the edit of a settled one. Written by DSA_WRITE_SCHEMAS=1 from gateway/gate_cards.py and read through against section 10.1; a card's text names the instant a default applies, because the builder has no clock. Each button carries chat_tag(k_chat, payload_sha256) under the fixed test k_chat recorded here (docs/contracts/M7.md section 16 item 31).",
+ "k_chat": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
  "cases": [
   {
    "name": "plan",
@@ -45,10 +46,11 @@
      "preregistration": null,
      "cookbooks": [
       "stats.ab_test"
-     ]
+     ],
+     "critic_status": null
     }
    },
-   "payload_sha256": "ad471a0b1aa074a093cd2564c58323439a667b0d7fd9de8916c4a378f5d7e4a9",
+   "payload_sha256": "9360d6ebb78e0607e29f12c38922aab8f0705f65212257f0efaac5b63bc2ab75",
    "default_action": "reject",
    "deadline_at": null,
    "text": "#Y3A1BD \u00b7 rev 2\n\ud83d\udccb Plan: compare the arms\nPrompt of the plan gate\nSteps:\n \u2022 stats.ab_test.profile: Profile (L1, $0.05, ~2 min)\n \u2022 stats.ab_test.fit: Fit (L2, $1.50)\nBudget $2.00 \u00b7 ~10 min\nSide effects:\n \u2022 L2 stats.ab_test.fit: sandbox.exec\nCritic notes:\n \u2022 alpha is unusually loose\nChanged since the last revision:\n \u2022 param stats.ab_test.alpha: 0.05 -> 0.01\nEditable parameters of: stats.ab_test\nNo deadline: this waits for you.",
@@ -56,15 +58,15 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:approve:32Z3F5K25D9RZHVBRXHBQAKX1G-20771830"
      },
      {
       "text": "\u270f\ufe0f Edit",
-      "callback_data": "gate:edit:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:edit:32Z3F5K25D9RZHVBRXHBQAKX1G-20771830"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:32Z3F5K25D9RZHVBRXHBQAKX1G-ad471a0b"
+      "callback_data": "gate:reject:32Z3F5K25D9RZHVBRXHBQAKX1G-20771830"
      }
     ]
    ],
@@ -107,11 +109,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:0GQ0CV7T7BAR6MR423D60Q147A-f7951ff4"
+      "callback_data": "gate:approve:0GQ0CV7T7BAR6MR423D60Q147A-f5bea4a4"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:0GQ0CV7T7BAR6MR423D60Q147A-f7951ff4"
+      "callback_data": "gate:reject:0GQ0CV7T7BAR6MR423D60Q147A-f5bea4a4"
      }
     ]
    ],
@@ -164,11 +166,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:3BZ4JDRK8C8WMYAG3RANND56B6-d1781f2a"
+      "callback_data": "gate:approve:3BZ4JDRK8C8WMYAG3RANND56B6-427c0975"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:3BZ4JDRK8C8WMYAG3RANND56B6-d1781f2a"
+      "callback_data": "gate:reject:3BZ4JDRK8C8WMYAG3RANND56B6-427c0975"
      }
     ]
    ],
@@ -213,11 +215,11 @@
     [
      {
       "text": "\u2705 Confirm",
-      "callback_data": "gate:approve:0HC5F7AVGNX4F9BH9MFDTXPR5Q-901e90ed"
+      "callback_data": "gate:approve:0HC5F7AVGNX4F9BH9MFDTXPR5Q-91acaf8c"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:0HC5F7AVGNX4F9BH9MFDTXPR5Q-901e90ed"
+      "callback_data": "gate:reject:0HC5F7AVGNX4F9BH9MFDTXPR5Q-91acaf8c"
      }
     ]
    ],
@@ -248,10 +250,11 @@
     "step_id": "stats.ab_test.fit",
     "body": {
      "kind": "review",
-     "outputs": []
+     "outputs": [],
+     "findings": []
     }
    },
-   "payload_sha256": "05d239a5e8980faacec7255039afe312200239844486eb052342d581f6e779cb",
+   "payload_sha256": "84933b0132e946cd916b77353824081a00cae096e6afeb3fd6e725ab644c11d3",
    "default_action": "approve",
    "deadline_at": "2026-11-08T12:00:00+00:00",
    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd0e Fit the model\nPrompt of the review gate\nDefault at 2026-11-08 12:00 UTC: approve.",
@@ -259,11 +262,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+      "callback_data": "gate:approve:5KKVGVEN6139GABXNJ57DEFP4M-004f8a90"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:5KKVGVEN6139GABXNJ57DEFP4M-05d239a5"
+      "callback_data": "gate:reject:5KKVGVEN6139GABXNJ57DEFP4M-004f8a90"
      }
     ]
    ],
@@ -300,22 +303,25 @@
      "proposed": {
       "alpha": 0.1
      },
-     "reason": "power too low"
+     "reason": "power too low",
+     "field": "*",
+     "proposed_withheld": false,
+     "locked_withheld": false
     }
    },
-   "payload_sha256": "c77a35f54cf85400e2e80c94795e34737109fcfb4e34b2309e4ad9f23f0f8e06",
+   "payload_sha256": "f808fcc7c97d48da992c9705d4195f0865b8f9a617067435a2f237a99706e4ca",
    "default_action": "reject",
    "deadline_at": "2026-11-08T12:00:00+00:00",
    "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\u26a0\ufe0f Fit the model\nPrompt of the deviation gate\nLocked: {\"alpha\": 0.05}\nProposed: {\"alpha\": 0.1}\nReason: power too low\nDefault at 2026-11-08 12:00 UTC: reject.",
    "buttons": [
     [
      {
-      "text": "\u2705 Approve",
-      "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+      "text": "\u2705 Acknowledge deviation",
+      "callback_data": "gate:approve:7PEAH1TJ28CKHV2W0E4MR8FW70-7b83164d"
      },
      {
-      "text": "\u274c Reject",
-      "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-c77a35f5"
+      "text": "\u21a9\ufe0f Keep the plan",
+      "callback_data": "gate:reject:7PEAH1TJ28CKHV2W0E4MR8FW70-7b83164d"
      }
     ]
    ],
@@ -364,22 +370,26 @@
    "payload_sha256": "3dce6b63b857b33c02bcf8cb7fe3ab4d1105a36e38066c93558689a20ef5300f",
    "default_action": "choose_default",
    "deadline_at": "2026-11-08T12:00:00+00:00",
-   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd00 Fit the model\nPrompt of the method_choice gate\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U (not chosen automatically: ties are frequent)\nDefault at 2026-11-08 12:00 UTC: choose welch.",
+   "text": "#Y3A1BD \u00b7 rev 2 \u00b7 stats.ab_test.fit\n\ud83d\udd00 Fit the model\nPrompt of the method_choice gate\nOptions:\n \u2022 Welch t-test\n \u2022 Mann-Whitney U\n   ties are frequent\nIf you do not answer by 2026-11-08 12:00 UTC, Welch t-test is used and flagged.",
    "buttons": [
     [
      {
       "text": "Welch t-test",
-      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63-0"
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-fddd5066-0"
      },
      {
       "text": "Mann-Whitney U",
-      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63-1"
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-fddd5066-1"
      }
     ],
     [
      {
-      "text": "\u274c Reject",
-      "callback_data": "gate:reject:6SAD4TJ5R947SP33449K5HYRV0-3dce6b63"
+      "text": "\u2705 Use default (Welch t-test)",
+      "callback_data": "gate:choose:6SAD4TJ5R947SP33449K5HYRV0-fddd5066-0"
+     },
+     {
+      "text": "\u23f9 Stop",
+      "callback_data": "gate:reject:6SAD4TJ5R947SP33449K5HYRV0-fddd5066"
      }
     ]
    ],
@@ -425,11 +435,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:2W280SQHQCXHAWRN304MA23N6C-48f1d543"
+      "callback_data": "gate:approve:2W280SQHQCXHAWRN304MA23N6C-2f74dddc"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:2W280SQHQCXHAWRN304MA23N6C-48f1d543"
+      "callback_data": "gate:reject:2W280SQHQCXHAWRN304MA23N6C-2f74dddc"
      }
     ]
    ],
@@ -471,11 +481,11 @@
     [
      {
       "text": "\u2705 Approve",
-      "callback_data": "gate:approve:360RJ7ZEZ4NRJ1NYPJZDH9A704-2c7b76af"
+      "callback_data": "gate:approve:360RJ7ZEZ4NRJ1NYPJZDH9A704-b3fc96ff"
      },
      {
       "text": "\u274c Reject",
-      "callback_data": "gate:reject:360RJ7ZEZ4NRJ1NYPJZDH9A704-2c7b76af"
+      "callback_data": "gate:reject:360RJ7ZEZ4NRJ1NYPJZDH9A704-b3fc96ff"
      }
     ]
    ],

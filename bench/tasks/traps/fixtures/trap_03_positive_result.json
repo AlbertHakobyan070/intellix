@@ -1,0 +1,99 @@
+{
+  "method_used": "two_proportion_z",
+  "p": 0.8296184382242162,
+  "estimate": 0.0020000000000000018,
+  "multiplicity": "holm",
+  "family": [
+    {
+      "metric": "converted",
+      "method_used": "two_proportion_z",
+      "estimate": 0.0020000000000000018,
+      "p": 0.8296184382242162,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m01",
+      "method_used": "two_proportion_z",
+      "estimate": -0.0010000000000000009,
+      "p": 0.9358818649160512,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m02",
+      "method_used": "two_proportion_z",
+      "estimate": 0.01100000000000001,
+      "p": 0.3790331466573561,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m03",
+      "method_used": "two_proportion_z",
+      "estimate": -0.0025000000000000022,
+      "p": 0.8461669767326196,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m04",
+      "method_used": "two_proportion_z",
+      "estimate": 0.003500000000000003,
+      "p": 0.7806974095503981,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m05",
+      "method_used": "two_proportion_z",
+      "estimate": -0.0050000000000000044,
+      "p": 0.6912505344197468,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m06",
+      "method_used": "two_proportion_z",
+      "estimate": 0.0010000000000000009,
+      "p": 0.9377319868731089,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m07",
+      "method_used": "two_proportion_z",
+      "estimate": 0.0069999999999999785,
+      "p": 0.5810493793875631,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m08",
+      "method_used": "two_proportion_z",
+      "estimate": 0.004500000000000004,
+      "p": 0.7211421308515897,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m09",
+      "method_used": "two_proportion_z",
+      "estimate": 0.006000000000000005,
+      "p": 0.6320167001229849,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m10",
+      "method_used": "two_proportion_z",
+      "estimate": -0.005999999999999978,
+      "p": 0.6358877240201914,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m11",
+      "method_used": "two_proportion_z",
+      "estimate": 0.007000000000000006,
+      "p": 0.5796345783873851,
+      "p_adjusted": 1.0
+    },
+    {
+      "metric": "m12",
+      "method_used": "two_proportion_z",
+      "estimate": -0.028999999999999998,
+      "p": 0.02186808819013073,
+      "p_adjusted": 0.2842851464716995
+    }
+  ]
+}

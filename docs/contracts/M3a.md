@@ -869,6 +869,9 @@ steps left, and is reported by stage 3. Stage 6 appends `critic.grounding` last.
    - A cookbook's `requires` entry binds to the run input of the same name. An incompatible kind is V004.
    - With no run input of that name, it binds to the unique `produces` entry of an earlier selected cookbook with a
      compatible kind. That source is the producing step's output. None, or more than one, is C005.
+   - Amended 2026-11-24 by M4b Revision 29 ruling 2: when no earlier cookbook produces a compatible output, the sole run input
+     of a compatible kind binds (source `run.<its name>`). Two or more are C005 naming them; none is C005 as before
+     (`plan/compiler.py:1160-1167`).
    - Kinds are compatible when they are equal, or when a `table.parquet` producer feeds a `dataset.tabular` consumer
      (M1 §2.2).
    - A kept `requires` entry whose `contract` is not in `catalogue.schema_ids` is V010.

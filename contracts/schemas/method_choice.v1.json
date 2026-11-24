@@ -65,7 +65,8 @@
         "table",
         "llm",
         "owner",
-        "timeout_default"
+        "timeout_default",
+        "replan"
       ],
       "title": "Decided By",
       "type": "string"

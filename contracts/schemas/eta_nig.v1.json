@@ -1,0 +1,38 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "alpha": {
+      "exclusiveMinimum": 0,
+      "title": "Alpha",
+      "type": "number"
+    },
+    "beta": {
+      "exclusiveMinimum": 0,
+      "title": "Beta",
+      "type": "number"
+    },
+    "kappa": {
+      "exclusiveMinimum": 0,
+      "title": "Kappa",
+      "type": "number"
+    },
+    "mu": {
+      "title": "Mu",
+      "type": "number"
+    },
+    "n": {
+      "minimum": 0,
+      "title": "N",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "n",
+    "mu",
+    "kappa",
+    "alpha",
+    "beta"
+  ],
+  "title": "Nig",
+  "type": "object"
+}

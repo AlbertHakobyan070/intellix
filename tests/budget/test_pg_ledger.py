@@ -187,6 +187,63 @@ async def test_the_daily_cap_counts_every_runs_llm_usd(pg_conn, ledger, run):
     await rsv(ledger, pg_conn, run, "mine", {"llm_usd": 0.1})                  # exactly at the cap
 
 
+async def test_an_argus_usd_reservation_over_the_days_remaining_budget_is_refused(pg_conn, ledger, run):
+    """M6-D35: the account caps sum every kind of unit usd, so ARGUS's dollars count against budget.daily_usd."""
+    other = await seed_run(pg_conn, 2)
+    await set_account_caps(pg_conn, daily=1)
+    await rsv(ledger, pg_conn, other, "theirs", {"llm_usd": 0.9})
+    await pg_conn.commit()
+    with pytest.raises(CapExceeded) as err:
+        await rsv(ledger, pg_conn, run, "argus", {"argus_usd": 0.2})            # under the run's own T2 cap of 1.0
+    assert (err.value.scope, err.value.kind, err.value.cap, err.value.spent) == ("day", "argus_usd", 1.0, 0.9)
+    await pg_conn.rollback()
+    await rsv(ledger, pg_conn, run, "argus", {"argus_usd": 0.1})                # exactly at the cap
+
+
+async def test_llm_usd_and_argus_usd_count_against_each_other_in_the_day_and_month(pg_conn, ledger, run):
+    other = await seed_run(pg_conn, 2)
+    await set_account_caps(pg_conn, daily=100, monthly=1)
+    await rsv(ledger, pg_conn, other, "theirs", {"argus_usd": 0.9})
+    await pg_conn.commit()
+    with pytest.raises(CapExceeded) as err:
+        await rsv(ledger, pg_conn, run, "mine", {"llm_usd": 0.2})
+    assert (err.value.scope, err.value.kind, err.value.cap, err.value.spent) == ("month", "llm_usd", 1.0, 0.9)
+    await pg_conn.rollback()
+    key = await rsv(ledger, pg_conn, run, "mine", {"llm_usd": 0.05, "argus_usd": 0.05})   # one reservation, two usd kinds
+    await cmt(ledger, pg_conn, run, key, {"llm_usd": 0.05, "argus_usd": 0.05})
+    await pg_conn.commit()
+    with pytest.raises(CapExceeded):
+        await rsv(ledger, pg_conn, run, "more", {"argus_usd": 0.1})             # 0.9 + 0.1 committed + 0.1 asked > 1
+
+
+async def test_one_reservation_of_two_usd_kinds_is_checked_as_their_sum_against_the_account_caps(pg_conn, ledger, run):
+    await set_account_caps(pg_conn, daily=1)
+    with pytest.raises(CapExceeded) as err:
+        await rsv(ledger, pg_conn, run, "both", {"llm_usd": 0.6, "argus_usd": 0.6})
+    assert err.value.scope == "day"
+    await pg_conn.rollback()
+    await rsv(ledger, pg_conn, run, "both", {"llm_usd": 0.5, "argus_usd": 0.5})  # exactly at the cap
+
+
+async def test_a_committed_argus_usd_counts_in_the_account_caps(pg_conn, ledger, run):
+    other = await seed_run(pg_conn, 2)
+    await set_account_caps(pg_conn, daily=1)
+    key = await rsv(ledger, pg_conn, other, "theirs", {"argus_usd": 0.9})
+    await cmt(ledger, pg_conn, other, key, {"argus_usd": 0.9})
+    await pg_conn.commit()
+    with pytest.raises(CapExceeded) as err:
+        await rsv(ledger, pg_conn, run, "mine", {"llm_usd": 0.2})
+    assert (err.value.scope, err.value.spent) == ("day", 0.9)
+
+
+async def test_a_count_kind_is_not_counted_in_the_account_caps(pg_conn, ledger, run):
+    other = await seed_run(pg_conn, 2)
+    await set_account_caps(pg_conn, daily=1, monthly=1)
+    await rsv(ledger, pg_conn, other, "theirs", {"web_fetches": 5, "argus_runs": 1})
+    await pg_conn.commit()
+    await rsv(ledger, pg_conn, run, "mine", {"llm_usd": 1.0})                   # nothing of the other run's counts is dollars
+
+
 async def test_the_monthly_cap_refuses_with_the_month_scope(pg_conn, ledger, run):
     other = await seed_run(pg_conn, 2)
     await set_account_caps(pg_conn, daily=100, monthly=1)
@@ -564,6 +621,46 @@ async def test_the_day_and_month_scopes_warn_on_llm_usd(pg_conn, ledger, run):
     assert await warnings(pg_conn, run) == [
         {"kind": "llm_usd", "scope": "day", "used": "0.80000000", "cap": "1.00000000"},
         {"kind": "llm_usd", "scope": "month", "used": "0.80000000", "cap": "1.00000000"}]
+
+
+def _account_pair(kind: str, used: str) -> list[dict]:
+    return [{"kind": kind, "scope": scope, "used": used, "cap": "1.00000000"} for scope in ("day", "month")]
+
+
+@pytest.mark.parametrize("estimate, kind", [({"llm_usd": 0.45, "argus_usd": 0.4}, "argus_usd"),
+                                            ({"argus_usd": 0.4, "llm_usd": 0.45}, "llm_usd")])
+async def test_two_usd_kinds_that_cross_80_percent_only_together_warn_once_per_account_scope(
+        pg_conn, ledger, run, estimate, kind):
+    """M6-D35 / Erratum 1: day and month warn on the summed usd, once, naming the last usd kind of the mapping."""
+    await set_account_caps(pg_conn, daily=1, monthly=1)
+    await rsv(ledger, pg_conn, run, "a", estimate)
+    assert await warnings(pg_conn, run) == _account_pair(kind, "0.85000000")
+
+
+async def test_a_commit_of_two_usd_kinds_warns_once_per_account_scope(pg_conn, ledger, run):
+    """M6-D35 / Erratum 1: a commit warns once for day and once for month, not once per usd kind."""
+    await set_account_caps(pg_conn, daily=1, monthly=1)
+    key = await rsv(ledger, pg_conn, run, "a", {"llm_usd": 0.1, "argus_usd": 0.1})
+    assert await warnings(pg_conn, run) == []
+    await cmt(ledger, pg_conn, run, key, {"llm_usd": 0.5, "argus_usd": 0.4})
+    assert await warnings(pg_conn, run) == _account_pair("argus_usd", "0.90000000")
+
+
+async def test_a_zero_usd_amount_in_a_commit_is_not_the_named_kind(pg_conn, ledger, run):
+    """M6-D35 / Erratum 1: the named kind is the last usd kind with a positive amount, so a zero argus_usd is skipped."""
+    await set_account_caps(pg_conn, daily=1, monthly=1)
+    key = await rsv(ledger, pg_conn, run, "a", {"llm_usd": 0.1})
+    await cmt(ledger, pg_conn, run, key, {"llm_usd": 0.9, "argus_usd": 0})
+    assert await warnings(pg_conn, run) == _account_pair("llm_usd", "0.90000000")
+
+
+async def test_the_account_warnings_come_after_every_kinds_run_warnings(pg_conn, ledger, run):
+    """M6-D35 / Erratum 1: day and month warnings are emitted after the step and run warnings of every kind."""
+    await set_account_caps(pg_conn, daily=1, monthly=1)
+    await rsv(ledger, pg_conn, run, "a", {"llm_usd": 0.85, "llm_calls": 240})
+    assert await warnings(pg_conn, run) == [
+        {"kind": "llm_calls", "scope": "run", "used": "240.00000000", "cap": "300.00000000"},
+        *_account_pair("llm_usd", "0.85000000")]
 
 
 async def test_a_refused_reservation_warns_of_nothing(pg_conn, ledger, run):

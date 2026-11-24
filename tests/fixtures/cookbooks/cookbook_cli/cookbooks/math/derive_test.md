@@ -26,7 +26,7 @@ steps:
     inputs: []
     outputs:
       - {name: report, kind: report.md}
-    tools: [sandbox.exec.py, artifact.write]
+    tools: [sandbox.exec, artifact.write]
     budget: {usd: 0.20, tokens: 60000, wall_s: 60, tool_calls: 10, sandbox_cpu_s: 300}
     retry: {max_attempts: 2, on: [transient], fresh_context: true}
     on_exhausted: ask_owner

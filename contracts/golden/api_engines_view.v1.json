@@ -1,0 +1,21 @@
+{
+  "profile": "default",
+  "profiles": [
+    "default",
+    "local"
+  ],
+  "roles": {
+    "analyst": "strong"
+  },
+  "tiers": {
+    "cheap": [
+      "haiku"
+    ],
+    "strong": [
+      "sonnet"
+    ]
+  },
+  "warnings": [
+    "the judge shares a provider with the analyst"
+  ]
+}

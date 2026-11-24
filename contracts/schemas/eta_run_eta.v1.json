@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "StepEta": {
+      "additionalProperties": false,
+      "properties": {
+        "p50_s": {
+          "minimum": 0,
+          "title": "P50 S",
+          "type": "number"
+        },
+        "p80_s": {
+          "minimum": 0,
+          "title": "P80 S",
+          "type": "number"
+        },
+        "step_id": {
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)+$",
+          "title": "Step Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "p50_s",
+        "p80_s"
+      ],
+      "title": "StepEta",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "basis": {
+      "enum": [
+        "history",
+        "prior"
+      ],
+      "title": "Basis",
+      "type": "string"
+    },
+    "cp_p50_s": {
+      "minimum": 0,
+      "title": "Cp P50 S",
+      "type": "number"
+    },
+    "cp_p80_s": {
+      "minimum": 0,
+      "title": "Cp P80 S",
+      "type": "number"
+    },
+    "draws": {
+      "minimum": 1,
+      "title": "Draws",
+      "type": "integer"
+    },
+    "mc_p50_s": {
+      "minimum": 0,
+      "title": "Mc P50 S",
+      "type": "number"
+    },
+    "mc_p80_s": {
+      "minimum": 0,
+      "title": "Mc P80 S",
+      "type": "number"
+    },
+    "method": {
+      "enum": [
+        "monte_carlo",
+        "critical_path"
+      ],
+      "title": "Method",
+      "type": "string"
+    },
+    "n": {
+      "minimum": 0,
+      "title": "N",
+      "type": "integer"
+    },
+    "owner_wait": {
+      "title": "Owner Wait",
+      "type": "boolean"
+    },
+    "p50_s": {
+      "minimum": 0,
+      "title": "P50 S",
+      "type": "number"
+    },
+    "p80_s": {
+      "minimum": 0,
+      "title": "P80 S",
+      "type": "number"
+    },
+    "queue_s": {
+      "minimum": 0,
+      "title": "Queue S",
+      "type": "number"
+    },
+    "seed": {
+      "exclusiveMaximum": 9007199254740992,
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StepEta"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "method",
+    "p50_s",
+    "p80_s",
+    "mc_p50_s",
+    "mc_p80_s",
+    "cp_p50_s",
+    "cp_p80_s",
+    "step",
+    "queue_s",
+    "basis",
+    "n",
+    "owner_wait",
+    "seed",
+    "draws"
+  ],
+  "title": "RunEta",
+  "type": "object"
+}

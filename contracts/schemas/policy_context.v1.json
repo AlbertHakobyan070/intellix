@@ -42,6 +42,11 @@
     "GatePolicy": {
       "additionalProperties": false,
       "properties": {
+        "auto_approve_confirmatory": {
+          "default": false,
+          "title": "Auto Approve Confirmatory",
+          "type": "boolean"
+        },
         "auto_approve_max_level": {
           "default": "L1",
           "enum": [
@@ -62,6 +67,19 @@
           "minimum": 0,
           "title": "Degrade Banner After",
           "type": "integer"
+        },
+        "report_auto_window_s": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 0,
+          "title": "Report Auto Window S"
         }
       },
       "required": [

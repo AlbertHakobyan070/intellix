@@ -80,7 +80,7 @@ VALID = {
     "check.warn": {"revision": 1, "attempt": 1, "check_id": "c1", "detail": "close"},
     "check.fail": {"revision": 1, "attempt": 1, "check_id": "c1", "detail": "bad"},
     "security.injection_suspect": {"revision": 1, "attempt": 1, "call_seq": 1, "tool": "web.fetch", "sha256": sha("i"),
-                                   "pattern": "ignore_previous"},
+                                   "pattern": "ignore_previous", "source": "check:stat.srm"},
     "step.ready": {"revision": 1, "attempt": 1},
     "step.retry": {"revision": 1, "attempt": 2, "previous_attempt": 1, "failure": "error"},
     "step.skipped": {"revision": 1, "attempt": 1, "reason": "branch rejected"},
@@ -100,6 +100,11 @@ VALID = {
                                                   "attempt": 1}},
     "step.progress": {"revision": 2, "attempt": 1, "note": "reading the data"},
     "artifact.published": {"alias": "sales_chart", "sha256": sha("a"), "published_path": "outputs/sales_chart.png"},
+    # M5a (docs/contracts/M5a.md section 2)
+    "critic.verdict": {"revision": 1, "attempt": 1, "stage": "results", "status": "revise", "score": 0.6, "rubric": "ab.v1",
+                       "flags": ["missing_dimension"], "verdict_sha256": sha("v")},
+    "plan.deviation": {"revision": 2, "gate_id": GATE, "field": "hypotheses.H1.family", "locked": "welch_t",
+                       "proposed": "mann_whitney_u", "reason": "heavy tails", "acknowledged_by": "owner:1"},
 }
 KINDS = list(VALID)
 
@@ -201,6 +206,16 @@ def test_a_model_is_frozen():
     model = StepStarted.model_validate(VALID["step.started"])
     with pytest.raises(ValidationError, match="frozen"):
         model.attempt = 2
+
+
+def test_the_publishers_publish_conflict_event_validates_and_a_path_is_bounded():      # M4b Revision 28
+    model = EVENT_MODELS["service.degraded"]
+    data = {"service": "publisher", "reason": "publish_conflict", "path": "stats.analyse/report.md"}
+    assert model.model_validate(data).path == "stats.analyse/report.md"
+    assert model.model_validate({"service": "publisher", "reason": "publish_conflict", "path": "manifest.json"}).path
+    assert model.model_validate(VALID["service.degraded"]).path is None
+    with pytest.raises(ValidationError):
+        model.model_validate({**data, "path": "x" * 301})
 
 
 # --- the JSON Schemas -----------------------------------------------------------------------------------------------------------

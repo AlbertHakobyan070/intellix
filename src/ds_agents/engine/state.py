@@ -4,7 +4,9 @@ Contract:
 - `RunState` is everything `schedule()` reads about a run besides its plan: every revision's attempts per step, the run's gates
   (`schedule()` reads only the ids it derives) and `AskOwner` questions, the run-scope budget left, a memo limited to the run
   and its fork ancestors, the facts that late conditions and the lock read, the substrate refs this driver runs a task for,
-  and the first locked pre-registration. The model validators check formats, sort orders, uniqueness and at most one live
+  the first locked pre-registration, and the owner-resolved knowledge conflicts (`owner_resolved`, M6 §3.4: sorted unique
+  (bundle_sha256, conflict_id) pairs, left out of the serialised form when empty so every earlier golden is byte-equal).
+  The model validators check formats, sort orders, uniqueness and at most one live
   (`running` or `waiting_gate`) attempt per step across revisions (the `step_one_live` index). There is no
   `running_by_resource`: it derives from the live attempts.
 - Attempt numbers are unique per `(run, step)` across revisions (ADR-0011). `failure` is set exactly for failed and cancelled
@@ -21,15 +23,17 @@ Pure: no I/O, no clock, no randomness, no environment reads, no LLM; no output o
 from __future__ import annotations
 
 import hashlib
+import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from datetime import timedelta
 from fnmatch import fnmatchcase
 from itertools import pairwise
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AwareDatetime, Field, TypeAdapter, ValidationError, model_validator
 
+from ds_agents.checks.models import GroundingVerdict
 from ds_agents.plan.canonical import digest, substrate_ref
 from ds_agents.plan.conditions import paths
 from ds_agents.plan.ir import (
@@ -40,6 +44,7 @@ from ds_agents.plan.ir import (
     Frozen,
     GateDecision,
     GateState,
+    Hypothesis,
     Json,
     PlanRevision,
     Preregistration,
@@ -155,6 +160,8 @@ class RunState(Frozen):
     facts: tuple[Fact, ...] = ()       # sorted by (step_id, output), unique
     attached: tuple[str, ...] = ()     # substrate refs this driver runs a task for; sorted, unique
     locked: Preregistration | None = None   # the run's first locked block with no $steps. string (section 6.5)
+    owner_resolved: Annotated[tuple[tuple[_Sha256, str], ...], Field(exclude_if=lambda v: not v)] = ()
+        # (bundle_sha256, conflict_id) of the owner-resolved conflicts (M6 §3.4); sorted, unique; not serialised when empty
 
     @model_validator(mode="after")
     def _orders_and_kinds(self) -> RunState:
@@ -164,6 +171,7 @@ class RunState(Frozen):
         _sorted_unique([m.step_key for m in self.memo], "memo (by step_key)")
         _sorted_unique([(f.step_id, f.output) for f in self.facts], "facts (by step_id and output)")
         _sorted_unique(list(self.attached), "attached")
+        _sorted_unique(list(self.owner_resolved), "owner_resolved")
         missing = [kind for kind in BUDGET_KINDS if kind not in self.budget_left]
         if missing:
             raise ValueError(f"budget_left lacks {missing}")
@@ -235,12 +243,109 @@ def _named(step_ids: Sequence[str], rest: str) -> list[tuple[str, str]]:
 
 
 def late_bound_reads(plan: PlanRevision) -> tuple[tuple[str, str], ...]:
-    """(step id, output) pairs whose JSON the facts must carry: every steps. path of a Step.when and every $steps. string in
-    plan.preregistration; sorted."""
+    """(step id, output) pairs whose JSON the facts must carry: every steps. path of a Step.when, every $steps. string in
+    plan.preregistration, and critic.grounding's `grounding` when the plan has that step (M5a 10.4); sorted."""
     ids = [s.id for s in plan.steps]
     rests = [p.removeprefix("steps.") for s in plan.steps if s.when is not None for p in paths(s.when) if p.startswith("steps.")]
     rests += [ref.removeprefix("$steps.") for ref in _steps_refs(plan.preregistration)]
-    return tuple(sorted({pair for rest in rests for pair in _named(ids, rest)}))
+    pairs = {pair for rest in rests for pair in _named(ids, rest)}
+    if "critic.grounding" in ids:
+        pairs.add(("critic.grounding", "grounding"))
+    return tuple(sorted(pairs))
+
+
+# --- M5a sections 7.5, 10.3 and 10.4: deviation diffs and the report prompt ------
+
+SHOWN_ALPHAS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1)
+_CLOSED = {name: TypeAdapter(Preregistration.model_fields[name].annotation)
+           for name in ("multiplicity", "stop_rule", "exploratory_allowed", "outcome_blind_profile")}
+_SIDED = TypeAdapter(Hypothesis.model_fields["sided"].annotation)
+_HYPOTHESIS_FIELD = re.compile(r"hypotheses\.(H[0-9]+)\.(sided|alpha)")
+_HYPOTHESIS_ID = re.compile(r"H[0-9]+")
+
+
+def shown_under_local_only(field: str, value: Json, *, locked_ids: Collection[str]) -> bool:
+    """M5a 7.5 and Revision 10 (4): whether a pre-registration value may reach a Telegram card under `local_only`. True for a
+    closed-set field (`multiplicity`, `stop_rule`, `exploratory_allowed`, `outcome_blind_profile`, or `hypotheses.<id>.sided`
+    where <id> is in `locked_ids`, the ids of the locked pre-registration) whose value validates (strictly) as its Literal or
+    bool type; for `alpha` or `hypotheses.<id>.alpha` (same <id> rule) that is null or in SHOWN_ALPHAS; and for the path
+    `hypotheses` holding a non-empty list of ids. False for every other path (a bare `sided`, an unknown id), because a free
+    float or string can carry a data value. A str `locked_ids` is a TypeError (`in` on a str is a substring test)."""
+    if isinstance(locked_ids, str):
+        raise TypeError("locked_ids is a collection of hypothesis ids, not a str")
+    if field == "hypotheses":                      # the id sequence of a reorder (see _flat): ids hold no data value
+        return isinstance(value, list) and bool(value) and all(isinstance(v, str) and _HYPOTHESIS_ID.fullmatch(v) for v in value)
+    hit = _HYPOTHESIS_FIELD.fullmatch(field)
+    if hit:
+        if hit.group(1) not in locked_ids:
+            return False
+        field = hit.group(2)
+    elif field == "sided":
+        return False
+    if field == "alpha":
+        return value is None or (not isinstance(value, bool) and isinstance(value, int | float) and value in SHOWN_ALPHAS)
+    adapter = _SIDED if hit else _CLOSED.get(field)
+    if adapter is None:
+        return False
+    try:
+        adapter.validate_python(value, strict=True)
+    except ValidationError:
+        return False
+    return True
+
+
+def _flat(prereg: Preregistration | None, other: Preregistration | None) -> dict[str, Json]:
+    """The changeable paths of a pre-registration: one per top-level field, per `locked` key and, for a hypothesis the other
+    side also has, per field (`hypotheses.<id>.<field>`); a hypothesis only this side has is one path; and `hypotheses`, the id
+    sequence, whenever the two sides' sequences differ (so a reorder shows, next to an added or removed id too)."""
+    if prereg is None:
+        return {}
+    ids = [h.id for h in prereg.hypotheses]
+    other_ids = [h.id for h in other.hypotheses] if other is not None else []
+    both = set(other_ids)
+    flat: dict[str, Json] = {}
+    if ids != other_ids:                           # ids are unique (ir.py), so a reorder would otherwise diff to nothing
+        flat["hypotheses"] = ids
+    for name, value in prereg.model_dump(mode="json").items():
+        if name == "locked":
+            flat.update({f"locked.{k}": v for k, v in value.items()})
+        elif name == "hypotheses":
+            for h in value:
+                if h["id"] in both:
+                    flat.update({f"hypotheses.{h['id']}.{k}": v for k, v in h.items() if k != "id"})
+                else:
+                    flat[f"hypotheses.{h['id']}"] = h
+        else:
+            flat[name] = value
+    return flat
+
+
+def prereg_diff(locked: Preregistration | None, proposed: Preregistration | None, *, limit: int | None = 20,
+                withhold: bool = False) -> str:
+    """M5a 10.3: one line per changed path, `<path>: <locked json> -> <proposed json>`, sorted, at most `limit` lines and then
+    `… <n> more` (`limit=None` gives all). `withhold` prints a side as `withheld` unless `shown_under_local_only` (with the
+    locked side's hypothesis ids)."""
+    a, b = _flat(locked, proposed), _flat(proposed, locked)
+    locked_ids = {h.id for h in locked.hypotheses} if locked is not None else set()
+    lines = []
+    for path in sorted({*a, *b}):
+        x, y = a.get(path), b.get(path)
+        if x == y:
+            continue
+        side = [json.dumps(v, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                if not withhold or shown_under_local_only(path, v, locked_ids=locked_ids) else "withheld" for v in (x, y)]
+        lines.append(f"{path}: {side[0]} -> {side[1]}")
+    if limit is not None and len(lines) > limit:
+        lines = [*lines[:limit], f"… {len(lines) - limit} more"]
+    return "\n".join(lines)
+
+
+def report_prompt(verdict: GroundingVerdict) -> str:
+    """M5a 10.4: the report gate's one-line prompt."""
+    def n(name: str) -> int:
+        return sum(len(getattr(r, name)) for r in verdict.reports)
+    return (f"Report: {n('untraced')} numbers cut, {n('unsupported')} claims unsupported, {n('unjudged')} unjudged, "
+            f"{n('citations_unresolved')} citations unresolved; status {verdict.status}")
 
 
 def lock_revision(plan: PlanRevision, facts: Sequence[Fact], *, revision: int) -> PlanRevision:

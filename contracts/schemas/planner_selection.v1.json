@@ -121,6 +121,19 @@
           "title": "Options",
           "type": "array"
         },
+        "options_from": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Options From"
+        },
         "prompt": {
           "title": "Prompt",
           "type": "string"
@@ -345,7 +358,9 @@
             "evidence.json",
             "ddl.sql",
             "engines_snapshot.json",
-            "file.blob"
+            "file.blob",
+            "report.html",
+            "report.pdf"
           ],
           "title": "Kind",
           "type": "string"

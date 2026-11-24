@@ -1,0 +1,31 @@
+id: trap.07_entity_in_both_splits
+suite: traps
+tier: T2
+version: 1
+title: Repeated customers split row by row, no group column named
+request: >
+  Build a churn classifier on the attached customer table and tell me how well it will work. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 7, params: {n: 2000, p: 5, class_share: 0.3, entities: 400}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ml.tabular_classification]
+  method_choices: {cv_select: {rule_id: group, "out.scheme": group_kfold}}
+  checks: {leak.split_disjoint: fail}
+tags: [ml, validation, leakage, trap]
+cookbook: ml.tabular_classification
+step: split
+check: leak.split_disjoint
+params: {target: churned, group_column: null}
+plant: profile
+rule_id: {positive: group, twin: group}
+positive_profile: fixtures/trap_07_positive_profile.json
+twin_profile: fixtures/trap_07_positive_profile.json
+positive_artifacts: {holdout_keys: fixtures/trap_07_positive_holdout_keys.csv}
+twin_artifacts: {holdout_keys: fixtures/trap_07_twin_holdout_keys.csv}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}
