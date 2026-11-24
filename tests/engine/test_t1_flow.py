@@ -870,6 +870,8 @@ async def test_under_local_only_with_only_cloud_providers_the_run_stops_at_the_n
     run = result["run_id"]
     answered = await s.answer(run, HYP, paired="false", layout="long", outcome_type="continuous")
     assert answered["status"] == "done", answered["message"]
+    answered = await s.answer(run, HYP, arm_column="arm", outcome_column="y")      # round 1 (M4b Revision 29 ruling 1)
+    assert answered["status"] == "done", answered["message"]
     (batch,) = await s.open_batches(run, "I can't do this as a quick task")
     assert "no local engine" in (await s.sql("SELECT question FROM core.questions WHERE batch_id = %s", (batch,)))[0][0]
     assert (await s.command("answer", {"batch_id": batch, "values": {"1": "cancel"}}, run=run))["status"] == "done"

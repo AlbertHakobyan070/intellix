@@ -17,11 +17,15 @@ Contract:
 - T1 (M4b §3.1) is on when `IntakeProgram(t1=T1Support(...))` is given; without it a request above T0 fails `tier_unavailable`
   as in M2b. The classify call's system message is the charter, then `t1_catalogue_block(catalogue)`. A T1 request is selected by
   compiling: each of `t1_candidates(cls, catalogue)` is compiled (revision 2, no model call); `NeedsAnswers` opens a params batch
-  (`<step>:<attempt>:t1_params:<cookbook>`, sentinel `not_sure`, M4b-D4), `Invalid` goes to `selection.rationale` as
-  `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route `t1_none:ask`) or `cancel`. A compiled
-  plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0), `run.classified`,
-  `plan.revision_proposed`,
-  `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted card. `schedule` then waits for the gate (§3.3).
+  per round (M4b Revision 29 ruling 1), at most `T1_MAX_PARAM_ROUNDS` = 3 per candidate: slot
+  `<step>:<attempt>:t1_params:<cookbook>` for round 0 and `...:<cookbook>:<r>` for round r >= 1, sentinel `not_sure` (M4b-D4);
+  each compile gets every answer so far. A `not_sure` fails `t1_params_unanswered`; a round that asks an answered param, or a
+  compile that still asks after round 3, fails `t1_params_unsettled`. `typed_answer` turns a typed `column_list` answer into its
+  comma-separated items (T1 and T2); a text with no item left stays text, refused C003. `Invalid` goes to
+  `selection.rationale` as `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route
+  `t1_none:ask`) or `cancel`. A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0),
+  `run.classified`, `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted
+  card. `schedule` then waits for the gate (§3.3).
   The T1 `CompileRequest` pins the prompts (M5b Revision 10 item 5): `prompts=prompt_digests(T1Support.charters_dir)`, None
   meaning the package's `agents/charters`, the folder `RuntimeDeps` reads, so a charter changed after compile fails the step
   `prompt_changed:<name>`.
@@ -49,7 +53,8 @@ Contract:
     (`EngineDegraded`, `EngineSkipped`, `QuotaExhausted`): failed `error`; both with the journal's scrubbed message. Nothing else
     is caught: `StepCancelled`, `Fenced`, `LeaseLost`, `WorkerStopping`, a lost database, `RecordedCallError` and
     `StepKindUnavailable` propagate. T3 stays `tier_unavailable:T3`.
-- Pure helpers: `input_name`, `input_names`, `kind_for`, `t1_candidates`, `match_candidates`, `t1_catalogue_block`.
+- Pure helpers: `input_name`, `input_names`, `kind_for`, `t1_candidates`, `match_candidates`, `t1_catalogue_block`,
+  `typed_answer`.
 """
 from __future__ import annotations
 
@@ -100,11 +105,11 @@ if TYPE_CHECKING:
     from ds_agents.plan.ir import Json
     from ds_agents.plan.policy import PolicyContext
 
-__all__ = ["EST", "INTAKE_STEP", "NOT_SURE", "RISK_FLAGS", "ROUTE_HINTS", "STEP_ID", "T2_PLAN_BUDGET", "IntakeProgram",
-           "T1Support", "T2Support",
+__all__ = ["EST", "INTAKE_STEP", "NOT_SURE", "RISK_FLAGS", "ROUTE_HINTS", "STEP_ID", "T1_MAX_PARAM_ROUNDS", "T2_PLAN_BUDGET",
+           "IntakeProgram", "T1Support", "T2Support",
            "features",
            "input_name", "input_names", "kind_for", "match_candidates", "route_label", "rules_classification", "t1_candidates",
-           "t1_catalogue_block"]
+           "t1_catalogue_block", "typed_answer"]
 
 STEP_ID = "intake.t0"         # M2b-D24: M1's STEP_ID pattern needs a dot, so the step is not "intake"
 ROUTE_HINTS = ("empirical", "method", "procedure", "definition", "current_fact", "literature", "owner_context",
@@ -113,6 +118,7 @@ RISK_FLAGS = ("srm", "leakage", "pii", "external_write", "destructive")   # D8 (
 EST = {"intake.classify": 0.01, "chat.answer": 0.02}          # ponytail: fixed T0 estimates (D23); M3-4's estimator replaces
 QUOTA_WAIT_S = 120.0
 NOT_SURE = "not_sure"                                         # M4b-D4's sentinel default of a question with none
+T1_MAX_PARAM_ROUNDS = 3                                       # M4b Revision 29 ruling 1: equal to T2's MAX_PARAM_ROUNDS
 BUDGET = Budget(usd=0.03, tokens=8000, wall_s=30, tool_calls=0)
 # T2 planning (draft, review and 3 repairs at frontier price, ~$0.09 reserved per draft) runs under its own budget: INTAKE_STEP's
 # T0 budget is in revision 1's digest, and its $0.03 cap refuses the first frontier `plan.draft` (M5-11 review).
@@ -344,7 +350,16 @@ def _answer_value(cookbook_id: str, q: ParamQuestion, answer: QuestionAnswer) ->
         return answer.option == "true"
     if q.options:
         return answer.option
-    return answer.value if answer.value is not None else default_value((), str(answer.option))
+    return typed_answer(q, answer.value if answer.value is not None else default_value((), str(answer.option)))
+
+
+def typed_answer(q: ParamQuestion, value: Json) -> Json:
+    """M4b Revision 29 ruling 3: a `column_list` answer typed as text (`A, B`) is its comma-separated items, each stripped, the
+    empty ones dropped. A text with no item left (`,`) is kept as typed, so the compile refuses it with C003 (a list of strings
+    is expected) rather than compiling an empty list; anything else is kept as given."""
+    if q.type == "column_list" and isinstance(value, str):
+        return [s.strip() for s in value.split(",") if s.strip()] or value
+    return value
 
 
 async def _register(conn: AsyncConnection, ctx: StepContext, out: OutputEntry, kind: str, media_type: str, size: int, *,
@@ -525,7 +540,7 @@ class IntakeProgram:
 
     async def _t1_select(self, ctx: StepContext, cls: Classification, text: str,
                          engines: EnginesSnapshot) -> StepResult | Classification:
-        """Select by compiling: the first candidate whose compile gives a plan (asking its params once when it needs them).
+        """Select by compiling: the first candidate whose compile gives a plan (asking its params in rounds when it needs them).
         A StepResult ends the attempt; a Classification (tier T0) is the `t1_none` card's `ask`."""
         t1, run = self._t1, ctx.run
         files = tuple(RunFile.model_validate(f) for f in run.request.get("files") or ())
@@ -548,15 +563,21 @@ class IntakeProgram:
             given = t1_selection(own, t1.catalogue)
             result = compile_plan(request(given), t1.catalogue, t1.policy)
             answered: dict[str, Json] = {}
-            if isinstance(result, NeedsAnswers):
+            for r in range(T1_MAX_PARAM_ROUNDS):                      # Revision 29 ruling 1: a chained required_if asks later
+                if not isinstance(result, NeedsAnswers):
+                    break
+                again = next((q.param for q in result.questions if q.param in answered), None)
+                if again is not None:
+                    return self._failed(ctx, cls, f"t1_params_unsettled: {cookbook_id}.{again} was asked again")
                 try:
-                    answered = await self._ask_params(ctx, cookbook_id, result.questions)
+                    answered = {**answered, **await self._ask_params(ctx, cookbook_id, r, result.questions)}
                 except _Unanswered as unanswered:
                     return self._failed(ctx, cls, str(unanswered))
                 result = compile_plan(request(given, {cookbook_id: answered}), t1.catalogue, t1.policy)
-                if isinstance(result, NeedsAnswers):
-                    names = ", ".join(q.param for q in result.questions)
-                    return self._failed(ctx, cls, f"t1_params_unanswered: {cookbook_id} still needs {names}")
+            if isinstance(result, NeedsAnswers):
+                names = ", ".join(q.param for q in result.questions)
+                return self._failed(ctx, cls,
+                                    f"t1_params_unsettled: {cookbook_id} still needs {names} after {T1_MAX_PARAM_ROUNDS} rounds")
             if not isinstance(result, Compiled):                      # Invalid: the next candidate; the owner sees no code
                 first = result.violations[0]
                 rejected.append((cookbook_id, first.code, first.message))
@@ -587,10 +608,12 @@ class IntakeProgram:
                                 "not sure: the run stops")
         return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, options, default, f"Default: {default}")
 
-    async def _ask_params(self, ctx: StepContext, cookbook_id: str, questions: Sequence[ParamQuestion]) -> dict[str, Json]:
-        """The candidate's params batch, once across a crash (the batch id is the slot's); `_Unanswered` on any `not_sure`."""
+    async def _ask_params(self, ctx: StepContext, cookbook_id: str, r: int,
+                          questions: Sequence[ParamQuestion]) -> dict[str, Json]:
+        """The candidate's params batch of round `r`, once across a crash (the batch id is the slot's; round 0 keeps the slot it
+        had before Revision 29); `_Unanswered` on any `not_sure`."""
         run_id = ctx.run.run_id
-        slot = f"{STEP_ID}:{ctx.attempt}:t1_params:{cookbook_id}"
+        slot = f"{STEP_ID}:{ctx.attempt}:t1_params:{cookbook_id}" + (f":{r}" if r else "")
         items = tuple(self._item(run_id, slot, q) for q in questions)
         answers = await ctx.questions(QuestionBatch(batch_id(run_id, slot), items, self._t1.params_timeout_s))
         return {q.param: _answer_value(cookbook_id, q, a) for q, a in zip(questions, answers, strict=True)}

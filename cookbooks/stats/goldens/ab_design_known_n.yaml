@@ -3,7 +3,7 @@ golden: stats.ab_test/ab_design_known_n
 cookbook: stats.ab_test
 version_min: 2.0.0
 mode: hermetic
-params: {mode: design, mde: 0.02, baseline_rate: 0.10}
+params: {mode: design, mde: 0.02, metric_type: binary, baseline_rate: 0.10}
 inputs: {}
 owner_answers: {}
 expect:

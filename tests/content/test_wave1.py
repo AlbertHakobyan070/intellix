@@ -445,7 +445,7 @@ def test_ab_test_compiles_to_one_digest(tier: str, mode: str) -> None:
         params, steps = AB_PARAMS, ["profile", "select", "analyze"]
         inputs = {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
     else:
-        params, inputs, steps = {"mode": "design", "mde": 0.02, "baseline_rate": 0.10}, {}, ["design"]
+        params, inputs, steps = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10}, {}, ["design"]
     results = [_compile(AB, tier, params, inputs) for _ in range(3)]
     assert all(isinstance(r, Compiled) for r in results), results[0]
     assert len({r.digest for r in results}) == 1
@@ -786,7 +786,7 @@ def test_covariate_for_cuped_is_refused_with_c003_in_both_modes(mode: str) -> No
     if mode == "analyze":
         params, inputs = AB_PARAMS, {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
     else:
-        params, inputs = {"mode": "design", "mde": 0.02, "baseline_rate": 0.10}, {}
+        params, inputs = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10}, {}
     assert isinstance(_compile(AB, "T1", params, inputs), Compiled)
     got = _compile(AB, "T1", {**params, "covariate_for_cuped": "pre_spend"}, inputs)
     assert not isinstance(got, Compiled) and "C003" in {v.code for v in got.violations}, got
@@ -799,7 +799,7 @@ def test_covariate_for_cuped_is_refused_with_c003_in_both_modes(mode: str) -> No
 
 def test_a_continuous_design_takes_sd_from_the_params_and_needs_no_baseline_rate() -> None:
     """C4: sd is a design param; baseline_rate is required only when sd is null."""
-    got = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "sd": 2.0}, {})
+    got = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0}, {})
     assert isinstance(got, Compiled), got
     args = _step_check(got, "design", "stat.power_recomputed").args
     assert args["sd"] == 2.0 and args["baseline_rate"] is None and args["tolerance"] == 0.02
