@@ -1,6 +1,6 @@
 ---
 name: viz.charts
-version: 1.0.6
+version: 1.0.7
 description: Choose a chart type from the question kind through a decision table, then draw an accessible, annotated figure with matplotlib and write the aggregated data behind it, so every plotted number traces to a cell.
 provides:
   tables: [tables/chart_choice.csv]
