@@ -41,7 +41,8 @@ ANSWERS = {   # by the last dot-segment of QuestionView.name; 01 from OWNER-STEP
     "01-sales.csv": {"question_kind": "trend", "x_column": "order_date", "y_column": "amount", "agg": "sum",
                      "time_grain": "month"},
 }
-TEXTS = {"01-sales.csv": "plot sales by month", "02-a-vs-b.csv": "is the mean of A different from B"}
+TEXTS = {"01-sales.csv": "plot sales by month",
+         "02-a-vs-b.csv": "run a hypothesis test on the attached data: is the mean of B different from the mean of A?"}
 
 
 def _code(response: httpx.Response) -> str:
@@ -237,11 +238,12 @@ def test_01_sales_plots_twelve_months_from_1100_to_2200(console, anonymous, proj
     uid, out = _upload(console, SESSION_DIR / name, project)
     _check_upload(out, truth, name)
     result = _result(console, anonymous, _run(console, uid, project, TEXTS[name], ANSWERS[name]))
-    _keys(result, "x_values", "values", "min", "max")
+    _keys(result, "x_values", "values", "y_min", "y_max")
     x, y, tolerance = result["x_values"], result["values"], truth["tolerance"]
     checks = {"len(x_values)": len(x) == truth["n_points"], "x_values ascending": x == sorted(x),
               "values[0]": abs(y[0] - truth["y_first"]) <= tolerance, "values[-1]": abs(y[-1] - truth["y_last"]) <= tolerance,
-              "min": abs(result["min"] - truth["y_min"]) <= tolerance, "max": abs(result["max"] - truth["y_max"]) <= tolerance}
+              "y_min": abs(result["y_min"] - truth["y_min"]) <= tolerance,
+              "y_max": abs(result["y_max"] - truth["y_max"]) <= tolerance}
     if failed := [k for k, ok in checks.items() if not ok]:
         pytest.fail(f"{name}: result.json differs from truths.json at {failed}", pytrace=False)
 
