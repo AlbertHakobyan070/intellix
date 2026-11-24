@@ -105,7 +105,7 @@ def test_both_handlers_are_registered_with_their_payload_models():
     assert commands.handler_for("set_setting") is console_commands.handle_set_setting
     assert commands.handler_for("set_project") is console_commands.handle_set_project
     assert commands._HANDLERS["set_setting"][1] is SetSetting and commands._HANDLERS["set_project"][1] is SetProject
-    assert commands.handler_for("send_artifact") is None                 # not this package's
+    assert commands.handler_for("send_artifact") is console_commands.handle_send_artifact   # M7-6 (Revision 13 B1)
 
 
 def test_each_key_has_its_section_11_message():

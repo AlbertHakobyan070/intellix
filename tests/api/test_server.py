@@ -194,10 +194,11 @@ def test_the_csp_is_section_2_3s_byte_for_byte_and_has_no_inline_script():
     assert d["base-uri"] == d["form-action"] == ["'none'"]
 
 
-async def test_no_answer_but_the_download_carries_unsafe_eval_or_unsafe_inline(static, watch):
+async def test_no_answer_but_the_download_carries_unsafe_eval_or_unsafe_inline(static, watch, monkeypatch):
     """Section 30.2: the quoted tokens, searched with their quotes (the bare word is inside `'wasm-unsafe-eval'`), on `/`, a
     static file, an `/api/` answer and an error. The download route's own CSP (section 7.4, with its `'unsafe-inline'`) is
     M7-6's and not on this base: the probe route only shows that the server passes a download's own header through."""
+    monkeypatch.setattr("ds_agents.api.routes.artifacts.routes", web.RouteTableDef())   # B-3: M7-6's routes shadow the probe's
     quoted = ("'unsafe-eval'", "'unsafe-inline'")
     assert not [t for t in quoted if t in server.CSP] and "unsafe-eval" in server.CSP     # the control: the bare word is there
     async with client_for(make_deps(), probe_routes()) as client:
@@ -261,7 +262,8 @@ async def test_static_files_revalidate_and_versioned_vendor_files_are_immutable(
             assert r.status == status and r.headers.getall("Cache-Control") == ["no-cache"], path
 
 
-async def test_only_the_download_route_replaces_the_csp_and_its_answer_is_not_stored(static, watch):
+async def test_only_the_download_route_replaces_the_csp_and_its_answer_is_not_stored(static, watch, monkeypatch):
+    monkeypatch.setattr("ds_agents.api.routes.artifacts.routes", web.RouteTableDef())   # B-3: M7-6's routes shadow the probe's
     async with client_for(make_deps(), probe_routes()) as client:
         bearer = await token(client, watch)
         r = await client.get("/api/artifacts/p1/r1/s1/figure.svg/download", headers=bearer)
@@ -271,8 +273,9 @@ async def test_only_the_download_route_replaces_the_csp_and_its_answer_is_not_st
         assert r.headers.getall("Content-Security-Policy") == [CSP] and r.headers.getall("Cache-Control") == ["no-store"]
 
 
-async def test_an_encoded_slash_does_not_make_another_route_the_download_route(static, watch):
+async def test_an_encoded_slash_does_not_make_another_route_the_download_route(static, watch, monkeypatch):
     """The download route is the matched route, never the decoded path: `{id}` taking `x%2Fdownload` keeps the api's CSP."""
+    monkeypatch.setattr("ds_agents.api.routes.artifacts.routes", web.RouteTableDef())   # B-3: M7-6's routes shadow the probe's
     table = web.RouteTableDef()
 
     @table.get("/api/artifacts/{ref}")
@@ -330,10 +333,11 @@ async def test_a_request_the_parser_refuses_is_an_empty_400_with_the_headers_and
     (b"GET /api/none HTTP/1.1", b"Expect: ZQX-EXPECT", "-"),
     (b"GET / HTTP/1.1", b"Expect: ZQX-EXPECT", "/")], ids=["api", "session", "unknown", "page"])
 async def test_an_unknown_expect_is_refused_as_malformed_with_the_headers_and_its_one_request_line(
-        first, more, route, static, watch, caplog):
+        first, more, route, static, watch, caplog, monkeypatch):
     """aiohttp answers an `Expect` it does not know before any middleware runs: 417, text/plain, the header's value in the
     body, no request line. The api answers it as it answers what the parser refuses (the lead's ruling 3 on M7-1's recheck):
     under `/api/` the envelope with `bad_request`, elsewhere an empty 400; section 2.3's headers; one request line."""
+    monkeypatch.setattr("ds_agents.api.routes.artifacts.routes", web.RouteTableDef())   # B-3: M7-6's routes shadow the probe's
     watch.append("ZQX-")
     status, headers, body, data = await served(first + b"\r\nHost: h\r\nConnection: close\r\n" + more + b"\r\n\r\n")
     assert status == 400 and b"ZQX-" not in data and b"Expect" not in body
@@ -673,7 +677,8 @@ async def test_a_database_that_is_down_is_503_unavailable_and_the_log_names_only
 # --- logging (section 2.7) --------------------------------------------------------------------------------------------
 
 
-async def test_one_line_per_request_names_the_routes_pattern_never_the_url(static, watch, caplog):
+async def test_one_line_per_request_names_the_routes_pattern_never_the_url(static, watch, caplog, monkeypatch):
+    monkeypatch.setattr("ds_agents.api.routes.artifacts.routes", web.RouteTableDef())   # B-3: M7-6's routes shadow the probe's
     watch += ["ZQX-ID-77", "ZQX-QUERY", "ZQX-PATH"]
     async with client_for(make_deps(), probe_routes()) as client:
         bearer = await token(client, watch)

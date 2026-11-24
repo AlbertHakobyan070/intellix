@@ -512,8 +512,9 @@ async def test_every_api_route_but_the_sign_in_refuses_tma_and_no_header(watch):
     assert ("GET", "/api/probe") in walked and deps.pool.sessions == {}
 
 
-async def test_only_a_download_with_a_signature_and_no_header_passes_the_middleware_unchecked(watch):
+async def test_only_a_download_with_a_signature_and_no_header_passes_the_middleware_unchecked(watch, monkeypatch):
     """Section 2.5's one other exception (section 7.4): the download route checks the signature itself (M7-6)."""
+    monkeypatch.setattr("ds_agents.api.routes.artifacts.routes", web.RouteTableDef())   # B-3: M7-6's routes shadow the probe's
     routes = web.RouteTableDef()
 
     @routes.get("/api/artifacts/{ref:.+}/download")
@@ -541,8 +542,9 @@ async def test_only_a_download_with_a_signature_and_no_header_passes_the_middlew
 
 @pytest.mark.parametrize("target", ["/api/artifacts/abc%2Fdownload?sig=x", "/api/artifacts/abc%2Fdownload?exp=1&sig=x&inline=1",
                                     "/api/artifacts/a/b%2Fdownload?sig=x", "/api/artifacts/abc%2fdownload?sig=x"])
-async def test_an_encoded_slash_never_takes_another_route_past_the_bearer_check(target):
+async def test_an_encoded_slash_never_takes_another_route_past_the_bearer_check(target, monkeypatch):
     """The exemption is the matched route's, never the decoded path's: `%2Fdownload` is routed to `{ref}`, which is checked."""
+    monkeypatch.setattr("ds_agents.api.routes.artifacts.routes", web.RouteTableDef())   # B-3: M7-6's routes shadow the probe's
     calls: list = []
     routes = web.RouteTableDef()
 

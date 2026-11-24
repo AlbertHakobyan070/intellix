@@ -35,8 +35,10 @@ Contract:
   is `console:<owner id>`, `reply_to` is null (M7-D20), the `run_id` column is section 3.4's. The answer is 202
   `Accepted`; a `start_run`'s `run_id` is `ids.run_id_for_command` of the row, new or replayed. A run's cancel and
   continue are not pre-checked: the pump's handler answers for a run that is not there, in the command's result.
-- `POST /api/runs`: a non-empty `uploads` is 503 `unavailable` and writes nothing, before (1), so a key never replays a
-  command without the files the request names (section 3.4; FC-3). Those lines pass to M7-6.
+- `POST /api/runs` (M7-6's lines, section 3.4): a non-empty `uploads` gives `StartRun.files` from `api.uploads.run_files`,
+  each `RunFile` taken from the upload's `ingest` command as recorded; its refusal (400 naming `project_id` or
+  `uploads.<i>`, 409 for an ingest still pending) is (2). A key whose earlier command cannot be matched to every named
+  upload is 409, so a key never replays a command without the files the request names (FC-3).
 - `POST /api/runs/{run}/fork` is 503 `unavailable` after its request is validated: no handler serves `fork` (M7-D9).
 - `POST /api/gates/{id}` (M7-D10): a gate takes a decision and a batch an `answer`, else 400 naming `action`. A gate's
   posted `payload_sha256` is compared with the row's tag by `hmac.compare_digest` before (1), under any key: any other
@@ -978,9 +980,15 @@ async def start_run(request: web.Request) -> web.Response:
     _query(request, _NoQuery)
     dedupe_key = _dedupe_key(request)
     body = await _body(request, StartRunIn, whole="text")       # its one model rule
-    # uploads: M7-6 takes these lines with tests/api/test_runs_files.py once M5-11 has merged (section 3.4; FC-3)
+    # uploads: M7-6's lines (section 3.4; S3-1, R3-2): `files` from the owner's own upload ingests, as recorded
     if body.uploads:
-        raise ApiFailure("unavailable", "attached files need M5-11")
+        from ds_agents.api.uploads import run_files  # here: api.uploads imports this module
+        async with request.app[DEPS].pool.connection() as conn:
+            files, refusal, complete = await run_files(conn, request["owner"].user_id, body.project_id, body.uploads)
+            if not complete and await (await conn.execute(SQL_DEDUPE, (dedupe_key,))).fetchone() is not None:
+                raise ApiFailure("conflict", "this Idempotency-Key was used for another request")   # never a partial replay
+            command = StartRun(text=body.text, tier=body.tier, project_id=body.project_id, files=files)
+            return await _write(request, conn, dedupe_key, "start_run", command, None, refusal)
     # end of uploads
     command = StartRun(text=body.text, tier=body.tier, project_id=body.project_id)
     async with request.app[DEPS].pool.connection() as conn:
