@@ -24,6 +24,16 @@ Contract:
   ``pandas.to_datetime`` or ``date.fromisoformat`` and never reads a numeric column.
 - ``ValueError("profile_too_wide: <n> columns")`` above ``PROFILE_MAX_COLUMNS``; ``ValueError("profile_unreadable: <type>")``
   for a file pandas cannot parse; ``design``'s refusals pass through unchanged.
+- ``preview_out`` (M7 section 32.8; M4b Revision 30 item 3), when given, is where the ``TablePreviewDoc`` of the same frame is
+  written, canonical JSON as the profile is, after the profile: ``sha256``, ``columns`` (the profile's names), ``n_rows``,
+  ``head`` (the first ``min(PREVIEW_HEAD, n_rows)`` rows) and ``tail`` (the last ``min(PREVIEW_TAIL, n_rows - len(head))``), each
+  row ``{"n": <1-based row>, "cells": [...]}``. A cell is None when ``pandas.isna``, ``"true"``/``"false"`` for a bool,
+  ``str(int(v))`` for an integer, ``repr(float(v))`` for a float, the string for a string, else ``str(v)``; then cut to
+  ``PREVIEW_CELL_MAX`` characters. ``masked`` is, in column order, every column the profile flags and every column where
+  ``pii.scan`` of the emitted cells only, read before the cut so an entity across it is still found (an all-``object``
+  frame of those strings, so no numeric column is skipped,
+  ``sample_rows`` = the number of emitted rows) has a hit; every cell of a masked column, a missing one included, is ``"***"``.
+  Without ``preview_out`` nothing else is written and the profile's bytes are unchanged.
 """
 from __future__ import annotations
 
@@ -43,6 +53,9 @@ from dsa_kernel import design, pii
 __version__ = "1.1.0"
 PROFILER = f"dsa_kernel.profile {__version__}"
 PROFILE_MAX_COLUMNS = 2000
+PREVIEW_HEAD = PREVIEW_TAIL = 10    # the owner's answer (M7 section 32.1); the model's cap is 25 and 25
+PREVIEW_CELL_MAX = 64
+MASK = "***"
 _PARQUET_MAGIC = b"PAR1"
 _TEXT_MEAN_CHARS = 40
 _CHUNK = 1 << 20
@@ -201,8 +214,46 @@ def ml_fields(frame: pd.DataFrame, columns: list[dict[str, Any]], args: dict[str
             "text": {"count": sum(c["role"] == "text" for c in features)}}
 
 
-def profile(path: Any, *, out: Any, sample_rows: int, args: dict[str, Any]) -> None:
-    """Profile the file at ``path`` and write ``out`` (see the module docstring)."""
+def _cell(v: Any) -> str | None:
+    """M7 section 32.8's cell rule before the cut (module docstring); a list or struct cell is not a missing value."""
+    if pd.api.types.is_scalar(v) and bool(pd.isna(v)):
+        return None
+    if isinstance(v, (bool, np.bool_)):
+        text = "true" if v else "false"
+    elif isinstance(v, (int, np.integer)):
+        text = str(int(v))
+    elif isinstance(v, (float, np.floating)):
+        text = repr(float(v))
+    else:
+        text = v if isinstance(v, str) else str(v)
+    return text
+
+
+def _preview(frame: pd.DataFrame, sha: str, columns: list[dict[str, Any]]) -> dict[str, Any]:
+    """The TablePreviewDoc of ``frame`` (module docstring); ``columns`` is the profile's."""
+    n = len(frame)
+    n_head = min(PREVIEW_HEAD, n)
+    rows = list(range(n_head)) + list(range(n - min(PREVIEW_TAIL, n - n_head), n))
+    names = [c["name"] for c in columns]
+    whole = [[_cell(v) for v in frame.iloc[rows, j].tolist()] for j in range(frame.shape[1])]   # by column: no dtype mixing
+    emitted = pd.DataFrame(dict(enumerate(whole)), index=range(len(rows)), columns=range(len(whole)), dtype=object)  # uncut
+    emitted.columns = names
+    hits = {hit["column"] for hit in pii.scan(emitted, len(rows))}
+    masked = [name for c, name in zip(columns, names, strict=True) if c["pii"] or name in hits]
+    hidden = set(masked)
+    shown = [[MASK] * len(rows) if name in hidden else [None if t is None else t[:PREVIEW_CELL_MAX] for t in col]
+             for name, col in zip(names, whole, strict=True)]
+    out = [{"n": i + 1, "cells": [col[k] for col in shown]} for k, i in enumerate(rows)]
+    return {"sha256": sha, "columns": names, "masked": masked, "n_rows": n, "head": out[:n_head], "tail": out[n_head:]}
+
+
+def _write(out: Any, document: dict[str, Any]) -> None:
+    Path(out).write_bytes(json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+                          .encode("utf-8"))
+
+
+def profile(path: Any, *, out: Any, sample_rows: int, args: dict[str, Any], preview_out: Any = None) -> None:
+    """Profile the file at ``path`` and write ``out``, and the table preview to ``preview_out`` when given (module docstring)."""
     args = dict(args)
     image_digest = args.pop("image_digest", None)
     if not isinstance(image_digest, str):
@@ -221,5 +272,6 @@ def profile(path: Any, *, out: Any, sample_rows: int, args: dict[str, Any]) -> N
               "profiler": PROFILER, "image_digest": image_digest}
     if layout == "none":
         result.update(ml_fields(frame, result["columns"], args))
-    Path(out).write_bytes(json.dumps(result, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-                          .encode("utf-8"))
+    _write(out, result)
+    if preview_out is not None:
+        _write(preview_out, _preview(frame, sha, result["columns"]))

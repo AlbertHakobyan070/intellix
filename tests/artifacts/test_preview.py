@@ -1,8 +1,10 @@
-"""The table preview (docs/contracts/M7.md sections 3.3, 4 and 7.3; S2-2, S2-9, C3-2; M7-6's acceptance).
+"""The table preview (docs/contracts/M7.md sections 3.3, 4, 7.3 and 32.8; S2-2, S2-9, C3-2; M7-6's acceptance; UX-5).
 
 `pg`: `table_preview` over a clone and a fixture CAS, with the rows `tests/api/test_artifacts.py`'s `World` plants. The api
 parses no table: with `duckdb`, `pandas` and `pyarrow` unimportable a `cloud_ok` preview still answers from its fixture
-`TablePreviewDoc`, and the module imports none of them nor `csv`. Each bound of the document refuses it as `no_preview`."""
+`TablePreviewDoc`, and the module imports none of them nor `csv`. Each bound of the document (head and tail, `n_rows`, the
+masked cells) refuses it as `no_preview`. `flags` is `render.data_card.data_card` of the profile served, the filtered one under
+`redacted`, and None when no profile is served. `profile_of` is the profile lookup UX-3 reads."""
 from __future__ import annotations
 
 import ast
@@ -17,6 +19,7 @@ import pytest
 from ds_agents.api.models import TablePreview, TablePreviewDoc
 from ds_agents.artifacts import preview, registry
 from ds_agents.artifacts.cas import LocalCas
+from ds_agents.render.data_card import data_card
 from tests.api.test_artifacts import SENTINEL, TABLE, World, preview_doc, profile
 
 pytestmark = pytest.mark.pg
@@ -57,7 +60,7 @@ def table(world: World, run: str, data: bytes = TABLE, *, doc: bytes | None = No
 
 
 def test_the_preview_doc_copy_equals_the_api_model():
-    assert preview.PreviewDoc.model_json_schema() == TablePreviewDoc.model_json_schema() | {"title": "PreviewDoc"}
+    assert preview.PreviewDoc.model_json_schema() == TablePreviewDoc.model_json_schema()
 
 
 def test_the_module_imports_no_table_parser():
@@ -72,8 +75,10 @@ async def test_preview_parses_nothing(pg_conn, world, monkeypatch):
         monkeypatch.setitem(sys.modules, name, None)                  # an import of any of them raises
     ref = table(world, world.run(1, "demo"), doc=preview_doc(SHA))
     shown = await answer(pg_conn, world, ref)
-    assert shown.withheld is None and shown.n_rows == 50 and shown.rows == (("***", "0"), ("***", "1"), ("***", "2"))
+    assert shown.withheld is None and shown.n_rows == 50 and shown.tail == ()
+    assert [(r.n, r.cells) for r in shown.head] == [(1, ("***", "0")), (2, ("***", "1")), (3, ("***", "2"))]
     assert [(c.name, c.pii, c.masked) for c in shown.columns] == [("email", True, True), ("amount", False, False)]
+    assert shown.flags == data_card(json.loads(profile(SHA))) and shown.flags.counts["personal_data"] == 1
     assert shown.columns[1].numeric == {"q25": 1.0, "q50": 2.0, "q75": 3.0, "mean": 2.0, "std": 1.0, "min": 0.0, "max": 9.0}
 
 
@@ -81,40 +86,49 @@ async def test_preview_parses_nothing(pg_conn, world, monkeypatch):
     preview_doc("f" * 64),                                                # another blob's document
     preview_doc(SHA, masked=()),                                          # masked lacks the flagged column
     preview_doc(SHA, rows=[[f"{SENTINEL}@example.com", "1"]]),            # a masked cell that is not ***
-    preview_doc(SHA, rows=[["***", "1"]] * 51),                           # 51 rows
+    preview_doc(SHA, rows=[["***", "1"]] * 25 + [[f"{SENTINEL}@example.com", "1"]]),   # a tail cell that is not ***
+    preview_doc(SHA, rows=[["***", "1"]] * 51),                           # 51 rows: a tail of 26
     preview_doc(SHA, rows=[["***", "1" * 65]]),                           # a 65-character cell
     preview_doc(SHA, rows=[["***"]]),                                     # a row of another width
+    preview_doc(SHA, n_rows=49),                                          # n_rows is not the profile's
     b'{"sha256": "' + SHA.encode() + b'", "columns": ["email"]}',         # not a TablePreviewDoc
-], ids=["other-sha", "unmasked", "not-stars", "51-rows", "65-chars", "width", "invalid"])
+], ids=["other-sha", "unmasked", "not-stars", "tail-not-stars", "51-rows", "65-chars", "width", "n-rows", "invalid"])
 async def test_a_document_outside_its_bounds_is_no_preview_with_the_columns_kept(pg_conn, world, doc):
     ref = table(world, world.run(1, "demo"), doc=doc)
     shown = await answer(pg_conn, world, ref)
-    assert (shown.withheld, shown.rows, [c.name for c in shown.columns]) == ("no_preview", (), ["email", "amount"])
-    assert SENTINEL not in shown.model_dump_json()
+    assert (shown.withheld, shown.head, shown.tail) == ("no_preview", (), ())
+    assert [c.name for c in shown.columns] == ["email", "amount"]
+    assert shown.flags is not None and SENTINEL not in shown.model_dump_json()
 
 
-async def test_50_rows_of_64_character_cells_are_served(pg_conn, world):
+async def test_25_and_25_rows_of_64_character_cells_are_served(pg_conn, world):
     rows = [["***", "1" * 64]] * 50
     shown = await answer(pg_conn, world, table(world, world.run(1, "demo"), doc=preview_doc(SHA, rows=rows)))
-    assert shown.withheld is None and len(shown.rows) == 50 and shown.rows[0] == ("***", "1" * 64)
+    assert shown.withheld is None and len(shown.head) == len(shown.tail) == 25 and shown.head[0].cells == ("***", "1" * 64)
+    assert (shown.head[-1].n, shown.tail[0].n, shown.tail[-1].n) == (25, 26, 50)
 
 
 async def test_no_document_is_no_preview(pg_conn, world):
     shown = await answer(pg_conn, world, table(world, world.run(1, "demo")))
-    assert shown.withheld == "no_preview" and shown.rows == () and shown.columns[0].masked
+    assert shown.withheld == "no_preview" and shown.head == shown.tail == () and shown.columns[0].masked
+    assert shown.flags is not None and shown.flags.n_rows == 50
 
 
 async def test_redacted_local_only_and_no_profile_withhold_the_rows(pg_conn, world):
     ref = table(world, world.run(1, "red", "redacted"), doc=preview_doc(SHA))
     shown = await answer(pg_conn, world, ref, "redacted")
-    assert shown.withheld == "redacted" and shown.rows == () and shown.n_rows == 50
+    assert shown.withheld == "redacted" and shown.head == shown.tail == () and shown.n_rows == 50
     flagged, amount = shown.columns
     assert flagged.name.startswith("col_") and flagged.pii and flagged.masked               # the filtered profile's name
     assert amount.numeric["min"] is None and amount.numeric["max"] is None and amount.numeric["q50"] == 2.0
+    assert [c.name for c in shown.flags.columns] == [flagged.name, "amount"]              # the card of the filtered profile
+    assert shown.flags.columns[0].flags["personal_data"] == "true" and "email" not in shown.flags.model_dump_json()
     shown = await answer(pg_conn, world, ref, "local_only")
-    assert (shown.withheld, shown.columns, shown.rows, shown.n_rows) == ("local_only", (), (), None)
+    assert (shown.withheld, shown.columns, shown.head, shown.tail) == ("local_only", (), (), ())
+    assert (shown.n_rows, shown.flags) == (None, None)
     bare = table(world, world.run(2, "demo"), prof=False)
-    assert (await answer(pg_conn, world, bare)).withheld == "not_profiled"
+    answered = await answer(pg_conn, world, bare)
+    assert (answered.withheld, answered.flags) == ("not_profiled", None)
 
 
 async def test_a_profile_of_another_sha256_is_not_profiled(pg_conn, world):
@@ -125,7 +139,19 @@ async def test_a_profile_of_another_sha256_is_not_profiled(pg_conn, world):
 @pytest.mark.parametrize("kind, media_type", [("dataset.tabular", "application/json"), ("file.blob", "text/csv")])
 async def test_another_kind_or_media_type_is_unsupported(pg_conn, world, kind, media_type):
     ref = table(world, world.run(1, "demo"), kind=kind, media_type=media_type)
-    assert (await answer(pg_conn, world, ref)).withheld == f"unsupported:{media_type}"
+    shown = await answer(pg_conn, world, ref)
+    assert (shown.withheld, shown.flags) == (f"unsupported:{media_type}", None)
+
+
+async def test_profile_of_finds_the_projects_profile_and_every_projects_flags(pg_conn, world):
+    world.project("far")
+    table(world, world.run(1, "demo"), prof=profile(SHA, pii=()))
+    table(world, world.run(2, "far"), prof=profile(SHA, pii=("EMAIL_ADDRESS",)))
+    cas = LocalCas(world.cas_root)
+    found, flagged, intact = await preview.profile_of(pg_conn, cas, project_id="demo", sha256=SHA)
+    assert found is not None and found[1]["sha256"] == SHA and found[1]["columns"][0]["pii"] == []
+    assert (flagged, intact) == (frozenset({"email"}), True)
+    assert (await preview.profile_of(pg_conn, cas, project_id="demo", sha256="f" * 64)) == (None, frozenset(), True)
 
 
 async def test_a_9_mib_document_is_no_preview_and_no_log_record_holds_its_bytes(pg_conn, world, caplog):

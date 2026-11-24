@@ -124,7 +124,12 @@ ArtifactKind = Literal[                                  # closed; later milesto
     "dataset.tabular", "table.parquet", "result.json", "spec.json", "profile.json", "method_choice.json", "report.md",
     "figure.png", "model.sklearn", "model.sklearn_pipeline", "notebook.ipynb", "evidence.json", "ddl.sql",
     "engines_snapshot.json", "file.blob", "report.html", "report.pdf",
+    "table_preview.json",                                # M7 section 32.8
 ]
+# M7 sections 32.8 and 32.14.3 (5.2, 5.3): kinds only profiler.profile's fixed cell (a tool step) writes. An agent step's submit
+# refuses a declared output of one (engine/runtime.py), a free step with one is C011 (plan/compiler.py), and sandbox.exec
+# refuses a collect under one (tools/sandbox_tools.py).
+PROFILER_ONLY_KINDS: frozenset[str] = frozenset({"profile.json", "table_preview.json"})
 
 # --- the condition AST (section 2.6) ---------------------------------------------------------------------------------------
 
