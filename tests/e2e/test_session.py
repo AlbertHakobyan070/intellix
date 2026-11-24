@@ -23,7 +23,7 @@ def pin(stack: Stack, name: str) -> None:
 
 
 def test_the_theme_persists_through_a_reload(stack: Stack, tab: Tab) -> None:
-    # `PUT /api/settings` does not exist yet (E2E-2): the admin's write to core.settings stands in for it, and the console's own
+    # The admin's write to core.settings stands in for `PUT /api/settings` (M7-2b), and the console's own
     # read, GET /api/me, is what a reload takes the appearance from.
     stack.seed("two_concurrent_runs")
     tab.home(stack)
@@ -40,8 +40,6 @@ def test_the_theme_persists_through_a_reload(stack: Stack, tab: Tab) -> None:
     quiet(tab)
 
 
-@pytest.mark.xfail(strict=True, reason="E2E-2: there is no settings route: GET /api/settings is a 404 (routes/admin.py is W0g's "
-                                       "empty stub), so the theme cannot be changed through the console")
 def test_the_settings_route_exists(stack: Stack, tab: Tab) -> None:
     stack.seed("two_concurrent_runs")
     tab.home(stack)
