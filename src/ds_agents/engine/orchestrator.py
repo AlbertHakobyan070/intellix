@@ -79,6 +79,7 @@ from ds_agents.config import DEFAULT_HOME, Paths, PathUnavailable, paths
 from ds_agents.db.pool import DbConfigError, conninfo_from_env, make_pool
 from ds_agents.engine import (  # noqa: F401 - importing gates and questions registers the gate_decision and answer handlers
     commands,
+    console_commands,
     effects,
     gates,
     ingest,

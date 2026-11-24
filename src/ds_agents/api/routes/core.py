@@ -28,7 +28,8 @@ Contract:
   holds a gate's plain digest.
 - Writes are commands (M7-D9; sections 3.1 and 3.4), all through `_write`. The header `Idempotency-Key` must match
   `^[A-Za-z0-9_-]{16,64}$`, else 400, before the body is read. Then, in order: (1) the row whose `dedupe_key` is
-  `api:<key>`: the same kind and the same `plan.canonical.digest` of the payload answers 202 with its id (a replay),
+  `api:<key>`: the same kind and the same `plan.canonical.digest` of the payload less a top-level `expect` (section 3.5;
+  `SetSetting`, `SetProject`) answers 202 with its id (a replay),
   anything else is 409 `conflict`; (2) only for a new key, the route's refusal; (3) `SQL_INSERT`, whose conflict (two
   requests racing) is answered as (1). The payload is `model_dump(mode="json")` of M2a's or M3b's command model, `actor`
   is `console:<owner id>`, `reply_to` is null (M7-D20), the `run_id` column is section 3.4's. The answer is 202
@@ -933,6 +934,11 @@ def _dedupe_key(request: web.Request) -> str:
     return "api:" + value
 
 
+def _less_expect(payload: Any) -> Any:
+    """A payload less its top-level `expect` (section 3.5): the stored value the api read, which a retry may find changed."""
+    return {k: v for k, v in payload.items() if k != "expect"} if isinstance(payload, dict) else payload
+
+
 def _accepted(command_id: int, kind: str, run_id: str | None, created_ms: int) -> web.Response:
     if kind == "start_run":                                              # the run the pump will create (ids.py; M7-D9)
         run_id = run_id_for_command(command_id, created_ms)
@@ -950,7 +956,7 @@ async def _write(request: web.Request, conn: AsyncConnection, dedupe_key: str, k
         if row is None:
             return None
         command_id, stored_kind, stored_run, stored_payload, created_ms = row
-        if stored_kind != kind or canonical_digest(stored_payload) != canonical_digest(payload):
+        if stored_kind != kind or canonical_digest(_less_expect(stored_payload)) != canonical_digest(_less_expect(payload)):
             raise ApiFailure("conflict", "this Idempotency-Key was used for another request")
         return _accepted(command_id, kind, stored_run, created_ms)
 
