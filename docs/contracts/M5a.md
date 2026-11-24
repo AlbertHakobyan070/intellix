@@ -8584,3 +8584,91 @@ Only this contract was written. No network, no Docker, no `uv`, no git write.
 - **Not verified:** whether the real loader refuses a `tables.evaluate` output of a kind other than `method_choice.json` (the
   test reaches C014 through `variant`); `resolve_tie`'s shape (M5-7's); a live run of a late-bound gate (no cookbook uses
   `options_from` yet, so M5b C1's `db.select_engine` live check stays the deadline, M5a.md:8385).
+
+## Revision 21 (2026-11-24): the cookbook's plain and technical explanations (ADR-0018 3.1; UX-0)
+
+ADR-0018 (accepted by the owner 2026-11-24) adds display-only explanations to D10's cookbook file and two lint codes. Its
+Consequences call this "M5a §2.4"; the cookbook front matter is frozen in **M3a §2.4** (M3a.md:248-275,
+`plan/cookbooks.py`, `contracts/schemas/cookbook.v1.json`), so this revision amends M3a §2.4 and is recorded here, in M5's
+contract, because its work package (UX-1) is M5's. M7 Revision 14 (M7.md §32) holds the build brief (§32.11, UX-1) and the
+consumers (`ParamAsk`, `FieldView`). Line numbers are of the worktree at 24aed94. This revision only appends.
+
+### The keys (amends M3a §2.4)
+
+```python
+class ExplainSpec(Frozen):                              # new
+    plain: Annotated[str, Field(min_length=1, max_length=400)]       # for the owner, no jargon
+    technical: Annotated[str, Field(min_length=1, max_length=600)]   # for a reader who knows the method family
+
+class ParamSpec(Frozen):                                # amended (plan/cookbooks.py:105-131): three keys added
+    ...                                                 # type, description, required, required_if, default, values, min, max
+    label: Annotated[str, Field(min_length=1, max_length=60)] | None = None   # short and plain: the form's field name
+    explain: ExplainSpec | None = None
+    value_labels: dict[str, Annotated[str, Field(min_length=1, max_length=60)]] | None = None
+    # model rule (L004, as the existing ones): value_labels is for enum params only
+
+class CookbookSpec(Frozen):                             # amended (plan/cookbooks.py:383-402): one key added
+    ...
+    explain: ExplainSpec | None = None
+```
+
+- **Display only.** `description` stays the agents' text. No prompt builder, no compiler stage and no decision table
+  reads `label`, `explain` or `value_labels`; a test compiles `stats.hypothesis_test` with and without the keys and gets
+  equal `steps`, `choices` and `preregistration` (the plan digest differs only through the cookbook's pinned digest).
+- **Digested** with the rest of the file (`digest({"front_matter", "body"})`, plan/cookbooks.py:14-16): editing one is a
+  version bump with a changelog line, like any other edit. The same files still give the same digest.
+- A draft without them shows `label` as the param name and the named note `no plain explanation yet` (M7 §32.3's
+  `note: "no_plain_explanation"`).
+- **Recipes:** a recipe's plain register is its own text (`title`, `good_for`, `you_get`); its technical register is its
+  cookbook's `explain.technical`. No text is copied between files.
+
+### The lint codes
+
+L001 to L014 are taken (`src`, `tests` and `docs/contracts` at 24aed94: L001-L009 and L012 in `plan/cookbooks.py`, L010
+and L011 in `plan/tables.py`, L013 in `plan/catalogue.py`, L014 in `plan/skills.py`). **L015 and L016 are free** (no
+match for `L01[5-9]` or `L02[0-9]` under `docs`, `src`, `tests`, `skills`, `cookbooks`) and are taken here. An issue of
+either leaves the cookbook out of the catalogue, as every issue does (plan/catalogue.py:8-9).
+
+**L015, presence** (`plan/cookbooks.py`, collected with the cross-checks L005 to L009 and L012). A cookbook with
+`status: stable` needs `explain`, and every one of its params needs `label` and `explain`. One issue per missing key, at
+the cookbook root or at the param's node. `draft` and `deprecated` are exempt.
+
+**L016, contradiction**, three rules:
+- **(i) no method token** (`plan/catalogue.py`, after the packs load, because a cookbook file alone cannot see the
+  tables; one exception to catalogue.py:16's "a cookbook is not checked against the packs here"). The tokens of a
+  cookbook are the values of the columns `out.test`, `out.fallback`, `out.effect_size`, `out.ci_method` and `out.options`
+  of every table its `tables.evaluate` steps name in `args.table` (`skills/<pack>/tables/<file>.csv`), an `out.options`
+  cell `{a,b}` giving `a` and `b`; `*`, `none`, `tie` and empty cells are not tokens. A text and a token are normalised
+  alike: lowercase, every run of `_`, `-` and whitespace made one space. A token occurs when it is found in the text
+  bounded on each side by the text's start or end or a character that is not a letter or a digit. The texts checked are
+  the cookbook's `explain` and every param's `label`, `explain` and `value_labels` values. One issue per (text, token).
+- **(ii) no own literal** (`plan/cookbooks.py`): a param's `label` and `explain` texts do not contain its own `default`,
+  `min` or `max`. A number is matched as its YAML text's canonical form (`0.05`, `100`), bounded by characters that are not
+  digits or `.`; a string default of at least two characters is matched case-insensitively as a phrase; bool, null and
+  list defaults are not checked. The form shows these values from the spec or the stored question.
+- **(iii) labels match values** (`plan/cookbooks.py`): an enum's `value_labels`, when given, has exactly the keys of
+  `values`.
+
+**Fixtures** (`tests/fixtures/plan/explain/`, each failing with its code):
+- a `stable` cookbook without `explain`, and one with a param without `label` (L015);
+- `stats.hypothesis_test` with `explain.technical` "compares the group means with a Welch t test", where
+  `test_selector.csv` can pick `two_proportion_z` or `boschloo_exact`: L016 (i) on the token `welch_t`. **Changed from
+  ADR :275**, whose "t-test" matches no token: `test_selector.csv`'s `out.test` holds `welch_t` and `paired_t` and no
+  `t_test` (read with the shared venv's python). A generic family word that is no table value ("t-test", "chi-square") is
+  not caught; reviewed text covers it, as ADR :383-385 says;
+- `alpha` with plain text "the default 0.05 means ..." (L016 ii);
+- `layout` with `value_labels: {long: ..., tall: ...}` (L016 iii);
+- `viz.chart` texts are checked against `chart_choice.csv`'s `out.options` (`bar`, `line`, `hbar`, `histogram`,
+  `scatter`), so "one line per group" is an issue there: the author rewords it.
+
+**Rollout.** Six cookbooks are `stable` today (`eda.profile`, `math.derive_verify`, `stats.ab_test`,
+`stats.hypothesis_test`, `ts.forecast_univariate`, `viz.chart`). L015 would leave each out of the catalogue, so UX-1 lands
+their text in the same merge as the lint. `eda.data_card` (M4b Revision 30) is born with it.
+
+### Verified for this revision
+
+Only this file, M7.md and M4b.md were written; no network, Docker, `uv` or git write. Read: ADR-0018 whole; M3a.md:248-275;
+`plan/cookbooks.py` (:1-30, :85, :105-131, :383-412 and its lint call sites), `plan/catalogue.py:1-60`,
+`plan/content.py:60-82`, `cookbooks/stats/hypothesis_test.md:14-66`, `cookbooks/eda/profile.md`; every
+`skills/*/tables/*.csv` header, and the `out.*` values of the five columns listed with the shared venv's python; a grep of
+lint codes over `src`, `tests`, `docs`, `skills`, `cookbooks`.

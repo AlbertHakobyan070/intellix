@@ -2560,3 +2560,109 @@ named failure or a C005 the owner reads).
 - **Deploy:** the orchestrator image picks it up at its next build. A run waiting on a round-0 card keeps its batch. Deploy only
   when no T1 or T2 run is waiting on an open params question for `stats.ab_test` or `stats.hypothesis_test`, whose round-0
   questions change (ruling 1, **Waiting across the deploy**).
+
+**Revision 30 (2026-11-24, the architect, UX-0 of ADR-0018; worktree at 24aed94).** ADR-0018 (accepted by the owner
+2026-11-24) puts the data before the choice: every table sent without a request is profiled by code and shown as a data
+card. This revision amends §3.4 (ingest), §7 (the profiler's second output, M7-14's contract) and §8 (M4b-D17's header
+position), and adds the pre-registration fact `rows_seen_before_lock`. M7 Revision 14 (M7.md §32) holds the api side, the
+models it serves and the build briefs (§32.11: UX-5, UX-6, UX-9, UX-2). It keeps every guarantee: no model call and no
+prompt sees the card; the compiler stays pure (the fact is a recorded input); `local_only` shows nothing through the
+tunnel; every number on the card is a profile field or a count over its columns.
+
+1. **§3.4 step 4 amended: the data card run** (UX-6, `engine/ingest.py`). An ingest with no caption whose `media_type` is
+   `text/csv`, `text/tab-separated-values` or `application/vnd.apache.parquet` (`artifacts/preview.py:55`'s `SUPPORTED`)
+   stores the file as today and then creates a run, as step 3 does, with `RunRequest(text="Data card", files=(<the
+   RunFile>,), cookbook="eda.data_card", tier_forced="T1", reply_to=cmd.reply_to, actor=row.actor, command_id=row.id)`
+   (`cookbook` is M7 §32.6's), `title` `Data card: <file_name>` and `tier` `"T1"`, in `cmd.project_id` for `upload` and
+   `projects.default` for `telegram`, then `applied` with the run id and a reconcile nudge. Its message: `Saved
+   <file_name> (<sha256[:12]>). Profiling it now: the data card follows.` for `telegram`, and the same without the hash for
+   `upload` (C6-1). Another media type with no caption keeps today's two messages. A `drop` always has its request (§2).
+   The run is pinned, so intake runs no classification and no model; it sends no accepted card for `eda.data_card`.
+   **`cookbooks/eda/data_card.md`** (new, UX-6): `id: eda.data_card`, `status: stable`, `tier_min: T1`, every `match` list
+   empty (classification never picks it; only the ingest pins it), `explain` (M5a Revision 21), `params: {}`, `requires:
+   [{name: data, kind: dataset.tabular, contract: tabular.v1}]` (a `table.parquet` input binds to it,
+   plan/compiler.py:263), `preregistration: null`, `skills: []`, one step `profile` (`kind: tool`, `tool:
+   profiler.profile`, `args: {dataset: $inputs.data, outcome_blind: true}`, outputs `profile` (`profile.json`,
+   `data_profile.v1`) and `table_preview` (`table_preview.json`), `budget: {wall_s: 90, sandbox_cpu_s: 90}`), `budgets:
+   {T1: {usd: 0, wall_s: 120}}`, `produces` the profile as the deliverable. No agent step, so no model call and no AI
+   spend. The run passes no gate: UX-6's hermetic test runs it to `completed` with no gate and no question, on the real
+   gate rules (§3.2). When it completes, the publisher's T1 result card (`artifacts/publisher.py:984`) is replaced for this
+   cookbook by item 2's text and two buttons, **Open the data card** (`web_app` to `#/artifact/<project>/sha256/<hex>`) and
+   **What can I do with it?** (`#/recipes?data_kind=tabular&file=<hex>`), sent where the result card goes today. Under the
+   run's effective policy `local_only` the text is `withheld_text`'s: `Saved and profiled <file_name>; details withheld
+   under local_only: open them on the PC.`, with no count and no button. A file sent with a request goes to that run as
+   today; its own profile is the one the Mini App's card reads (M7 §7.3's lookup), with no chat card.
+
+2. **The data card, one function** (UX-5, `render/data_card.py`, M7 §32.8's models; the chat card, the api's
+   `TablePreview.flags` and the console all call it). For a column `c` of a `DataProfile` `p` (services/profiler.py:89-152):
+
+   | Flag | `true` when | `not_computed` when | Label |
+   |---|---|---|---|
+   | `personal_data` | `c.pii` non-empty | never | looks like personal data (masked) |
+   | `all_missing` | `c.n_non_null == 0` | never | empty |
+   | `mostly_missing` | `p.n_rows > 0` and `2 * c.n_null >= p.n_rows` | never | mostly empty |
+   | `gaps` | `c.n_null > 0` | never | has gaps (`<p> %`) |
+   | `constant` | `c.n_unique == 1` and `c.n_null == 0` | `c.n_unique` is None | one value only |
+   | `one_value_with_gaps` | `c.n_unique == 1` and `c.n_null > 0` | `c.n_unique` is None | one value, the rest empty (may be a yes/no flag) |
+   | `all_distinct` | `c.role == "id"` | `c.n_unique` is None | every value is different (may be an ID) |
+   | `many_levels` | `c.role == "categorical"` and `c.n_unique > MANY_LEVELS` (50) | `c.n_unique` is None | many distinct values |
+   | `time_column` | `p.time_index.column == c.name` | `p.time_index` is None | time column |
+   | `repeated_entities` | `p.groups.column == c.name` | `p.groups` is None | repeated entities |
+
+   Otherwise `false`. A `not_computed` flag reads "not checked for this file". `time_index` and `groups` are None in a `long`
+   or `wide` profile (`dsa_kernel/profile.py:18-23`, :222-223), so a file profiled inside a request's run never shows "no
+   time column"; a wide value column has `n_unique` None (:15-16), so its four `n_unique` flags are `not_computed`.
+   `MANY_LEVELS` equals `dsa_kernel.profile.HIGH_CARDINALITY_LEVELS` (:51) by a parity test, as `aggregate_ok` is copied
+   (`policy/data_policy.py:13-14`). `2 * n_null >= n_rows` is the 0.5 share in integers, a display convention, not
+   inference. `<p>` is `(200 * n_null + n_rows) // (2 * n_rows)` (half up, no float), shown `<1` when it is 0 and `>99`
+   when it is 100 with `n_non_null > 0`; with `n_rows == 0` there is no percentage and the card says `No rows`.
+   **Buckets** over the 13 `DtypeFamily` values (services/profiler.py:71-72): `int`, `float`, `decimal` → numbers; `date`,
+   `time`, `timestamp`, `duration` → dates; `string`, `dictionary` → text; `bool` → yes/no; `binary`, `null`, `other` →
+   other. **`chat_text(card, file_name=)`** is one line of parts joined by ` · `, counts only, never a value or a column
+   name: `<file_name>`; `<n_rows> rows × <n_columns> columns` (`n_rows` with `,` thousands separators, not the locale's);
+   the non-zero buckets in the order dates, numbers, text, yes/no, other as `<k> dates`/`1 date`, `<k> numbers`/`1 number`,
+   `<k> text`, `<k> yes/no`, `<k> other`, joined by `, `; `<k> columns have gaps (worst <p> %)` / `1 column has gaps
+   (worst <p> %)` / `no gaps`; then, for each of `personal_data`, `all_missing`, `constant`, `all_distinct`,
+   `time_column` with a non-zero count, `<k> columns <label>` / `1 column <label>` (`personal_data`: "look like" / "looks
+   like" personal data (masked)); then `some checks not run for this file` when `not_computed` is not empty. `No rows`
+   replaces the gaps part when `n_rows == 0`. **Goldens:** a free-text column and an all-distinct amount column (both
+   `role == "id"`, so `all_distinct`); `['Y', None, None, 'Y', None]` (`one_value_with_gaps`, not `constant`); a `long`
+   profile whose `time_column` is `not_computed`; a profile whose column names are sentinel strings, whose `chat_text`
+   holds none of them and no `numeric` value.
+
+3. **§7 amended: the profiler's second output** (UX-5; M7-14's contract, M7.md:2838-2854). When the step declares an
+   output of kind `table_preview.json` (a new `ArtifactKind` member, plan/ir.py:123-127, refused by `Collect` as
+   `profile.json` is, tools/sandbox_tools.py:113-117), `cell_source` (services/profiler.py:190-197) adds one keyword to the
+   fixed call, `preview_out=DSA_OUT / "table_preview.json"`, and the step collects it under that output's name; without
+   the output the cell is byte-identical to today's, so every existing memo key holds. `dsa_kernel.profile.profile` then
+   writes M7 §32.8's `TablePreviewDoc` from the same frame it profiled: `PREVIEW_HEAD = PREVIEW_TAIL = 10` (the owner's
+   answer), the cell rule and the emitted-cell scan of M7 §32.8, `masked` ⊇ the profile's flagged columns ∪ the columns
+   with a hit, canonical JSON as the profile is (sorted keys, no spaces). `after` (pure) validates the collected document
+   as `TablePreviewDoc` and checks `sha256` and `n_rows` equal to the profile's, `columns` equal to its names and `masked`
+   ⊇ its flagged columns; otherwise the attempt ends `error` with the new code `preview_invalid`. Two runs on one input
+   give equal preview bytes. **The open point of M7-14** ("whether earlier agent code in the same kernel session can
+   influence the fixed cell"): settled by M4a-D3 (M4a.md:29): a session is one step attempt, a fresh session is a fresh
+   namespace, and an execute for another session shuts the current one down, so no earlier step's code shares the fixed
+   cell's interpreter; in a data card run there is no other step at all. What remains is the residual `profile.json`
+   already carries: files an earlier attempt left in the project's `/work`. It is named here and stays with the security
+   recheck; it is not new.
+
+4. **The pre-registration fact** (UX-9). `Preregistration` (plan/ir.py:377-390) gains `rows_seen_before_lock:
+   tuple[NameStr, ...] = ()`: the sorted names of the run's inputs whose rows the owner viewed before the lock (M7 §32.9's
+   `rows_seen_before_lock`, passed as `CompileRequest.rows_seen_before_lock`). The compiler copies it into the confirmatory
+   pre-registration it builds (plan/compiler.py:1313-1335) and nowhere else; with the default left out of the digest
+   (`exclude_defaults`, plan/canonical.py:175) every stored digest is unchanged. It is a fact about the owner, not an
+   analysis choice: `stat.prereg_followed` does not compare it with a result (checks/method.py, a test). **The
+   limitation line:** `report.limitations_present` (checks/report.py:364-378) also fails when the plan's
+   pre-registration names inputs in `rows_seen_before_lock` and the `## Assumptions and limitations` section lacks, for each,
+   a line holding `rows of <input> were viewed before pre-registration` (case-insensitive); its message names the missing
+   line, so the writer's retry (`on_fail: retry`, checks/models.py:64) can add it. Exploratory cookbooks have no confirmatory
+   block, so they are unaffected.
+
+5. **M4b-D17's header position** (UX-2). With the console configured, the header `#<run tag> · rev <n>[ · <step>]`
+   (`gateway/gate_cards.py:108-117`) is the **last** line of a question card, a gate card and their settled, restored and
+   hidden edits, not the first; the first line is M7 §32.5's plain sentence. Without the console every card keeps it
+   first, as today. `contracts/golden/gate_card.v1.json` is regenerated in the same commit, as M4b-D17 asks.
+
+6. **One migration** for the structured asks: `0071_question_ask.sql` adds `core.questions.ask jsonb` (M7 §32.2, UX-3).
+   The event kind of item 4's source, `data.rows_viewed`, is migration 0072 (M7 §32.9, UX-9).
