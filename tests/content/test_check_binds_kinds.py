@@ -33,3 +33,22 @@ def test_no_check_binds_a_table_as_an_artifact() -> None:
                     if binding.startswith("$artifact.") and kinds.get(binding[len("$artifact."):]) in TABLES:
                         bad.append(f"{cid} {step.id} {acc.check}: {param} = {binding} (use $dataset.)")
     assert not bad, "\n".join(bad)
+
+
+def test_no_pack_check_receives_a_bare_step_reference_through_args() -> None:
+    """A bare `$steps.<step>.<output>` resolves to the artifact's alias, a string (runtime.resolve_refs); a pack function that
+    reads the record gets `art://...` (live 2026-11-24: stats.test_selection's `choice: $args.choice` fed
+    `$steps.select.method`, so stat.effect_ci_present raised AttributeError on every run). Bind `$artifact.<input>` instead."""
+    cat = load_catalogue(ROOT)
+    bad = []
+    for cid, cookbook in sorted(cat.cookbooks.items()):
+        for step in cookbook.spec.steps:
+            for acc in step.acceptance:
+                info = cat.checks.get(acc.check)
+                if info is None or info.entry is None:
+                    continue
+                for param, binding in info.entry.binds.items():
+                    value = acc.args.get(binding[len("$args."):]) if binding.startswith("$args.") else None
+                    if isinstance(value, str) and value.startswith("$steps.") and value.count(".") == 2:
+                        bad.append(f"{cid} {step.id} {acc.check}: {param} = {binding} <- {value} (an alias string)")
+    assert not bad, "\n".join(bad)

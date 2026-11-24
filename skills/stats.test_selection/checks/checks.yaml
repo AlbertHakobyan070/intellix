@@ -34,14 +34,14 @@ stat.two_sample_mann_whitney_cliffs:
   citation: "Mann, H. B., & Whitney, D. R. (1947). On a test of whether one of two random variables is stochastically larger than the other. Annals of Mathematical Statistics, 18(1), 50-60 (U test); Cliff, N. (1993). Dominance statistics: Ordinal analyses to answer ordinal questions. Psychological Bulletin, 114(3), 494-509 (Cliff's delta); Efron, B. (1981). Nonparametric standard errors and confidence intervals. Canadian Journal of Statistics, 9(2), 139-158 (seeded percentile bootstrap interval for delta, each arm resampled separately); Hodges, J. L., & Lehmann, E. L. (1963). Estimates of location based on rank tests. Annals of Mathematical Statistics, 34(2), 598-611 (shift estimate)"
 stat.effect_ci_present:
   entry: hypothesis_checks:effect_ci_present
-  binds: {result: "$artifact.result", choice: "$args.choice", alpha: "$args.alpha", null_value: "$args.null_value", sided: "$args.sided"}   # choice: $steps.select.method; alpha: $params.alpha; null_value: $params.null_value; sided: $params.sided (ab_test)
+  binds: {result: "$artifact.result", choice: "$artifact.method", alpha: "$args.alpha", null_value: "$args.null_value", sided: "$args.sided"}   # choice: the step input method (select.method), decoded; alpha: $params.alpha; null_value: $params.null_value; sided: $params.sided (ab_test)
   args: {sided: two}
   on_fail_default: retry
   blocking_default: true
   citation: "Wasserstein & Lazar 2016; Cumming 2014; Phipson & Smyth 2010"
 stat.assumptions_logged:
   entry: hypothesis_checks:assumptions_logged
-  binds: {report: "$artifact.report", result: "$artifact.result", unit_column: "$args.unit_column", choice: "$args.choice"}   # unit_column: $params.unit_column; choice: $steps.select.method
+  binds: {report: "$artifact.report", result: "$artifact.result", unit_column: "$args.unit_column", choice: "$artifact.method"}   # unit_column: $params.unit_column; choice: the step input method, decoded
   on_fail_default: retry
   blocking_default: true
   citation: "Wasserstein & Lazar 2016; Kish 1965"

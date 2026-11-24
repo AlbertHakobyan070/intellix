@@ -1,6 +1,6 @@
 ---
 name: stats.test_selection
-version: 1.2.0
+version: 1.2.1
 description: Choose and run the right two-sample or k-sample test from the data profile, with an effect size and a confidence interval every time; Welch by default, never Student; no pre-test gatekeeping.
 provides:
   tables: [tables/test_selector.csv]
