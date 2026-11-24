@@ -244,8 +244,12 @@ permissions of the view owner"), so `dsa_gateway` reads these three columns whil
      `t1_params_unanswered`; otherwise compile again with `answers`. A second candidate that asks opens its
      own card, because `open_batch` inserts `ON CONFLICT (id) DO NOTHING` and `answers_of` would otherwise return the first
      candidate's answered rows.
-     `NeedsAnswers` again → failed `t1_params_unanswered`. `Invalid` after answers → record `<id>:<first code>` in
+     `NeedsAnswers` again (amended 2026-11-24 by Revision 29 ruling 1; it was: failed `t1_params_unanswered`) → the next
+     round, at most `T1_MAX_PARAM_ROUNDS = 3` rounds per candidate; round `r >= 1` has slot
+     `f"{S}:{attempt}:t1_params:{cookbook_id}:{r}"`; a round that asks an answered param, or a compile that still asks after
+     round 3, fails `t1_params_unsettled`. `Invalid` after answers → record `<id>:<first code>` in
      `selection.rationale` and continue with the next candidate; when none remains, the `t1_none` card below.
+     (A run input binds to a `requires` entry of another name by Revision 29 ruling 2.)
    - **None compiles:** one question card, batch slot `f"{S}:{attempt}:t1_none"`, timeout `t1.none_timeout_s`. Text: "I can't
      do this as a quick task: <id>: <plain reason>, for each candidate (or: no quick-task cookbook matches). Multi-step
      analyses (T2) arrive with M5." Options `ask` (answer it as an explanation, with no computation) and `cancel`; default
@@ -2335,3 +2339,224 @@ with `path: null` both validate, because the field is optional. Frozen as built:
 exact-dict test, `tests/eta/test_service.py:571`, now expects `"path": None` (f1a9ccd). `test_critic.py` and
 `test_planner.py` (:421, :435) read single keys, so they do not change. `events/models.py`'s docstring names this
 revision (:23).
+
+**Revision 29 (2026-11-24, the lead, from the live owner session; dsa/core:m7-251ca85, milestone/M0 8fdafaa).** No quick task
+(T1) with a file had completed on the live stack. Three runs failed for three causes, each checked by the architect in the code
+at 8fdafaa. The rulings below change the T1 params loop, one compiler binding rule and two cookbooks. They keep every guarantee:
+plans are data; compilation stays pure and deterministic (same inputs, same digest); method choices still come from the decision
+tables; a completed call or an answered card is never re-issued after a crash; nothing degrades silently (each new refusal is a
+named failure or a C005 the owner reads).
+
+1. **T1 asks in rounds** (run 43BEYV, "plot sales by month" + `01-sales.csv`). Intake asked one batch (`viz.chart.question_kind`,
+   `viz.chart.x_column`). The owner answered `trend` and `order_date`, and the step failed with `t1_params_unanswered: viz.chart still
+   needs y_column`. Cause: `y_column` is `required_if` on `question_kind` (`cookbooks/viz/chart.md:17`). Stage 2 evaluates a
+   `required_if` over the values known at that compile (`plan/compiler.py:636-637`), so a param whose condition reads an unanswered
+   param is asked only by the next compile. `agents/intake.py:551-559` asked once and failed on the second `NeedsAnswers`, as §3.1
+   froze it (this file, the `NeedsAnswers again` sentence before this revision). The cookbook is not at fault: a chained
+   `required_if` is the designed way to ask a dependent param (`viz.chart`, `stats.ab_test`, and `stats.hypothesis_test` after
+   ruling 3 all have one). T2 already asks in rounds (M5a §9.1 step 2, slot `f"{S}:{attempt}:t2_params:{round}"`,
+   `agents/planner.py:330`, cap `MAX_PARAM_ROUNDS = 3` at `:81`). **Change** (§3.1, amended in place):
+   - For each candidate, round `r = 0, 1, 2` (`T1_MAX_PARAM_ROUNDS = 3` in `agents/intake.py`, equal to T2's cap). Compile; on
+     `NeedsAnswers`, open one batch for round `r`. Round 0's slot stays `f"{S}:{attempt}:t1_params:{cookbook_id}"`, so a run already
+     waiting on a round-0 card before the deploy resumes on its own batch, but only when the new compile asks the same round-0
+     questions (see **Waiting across the deploy** below). Round `r >= 1` has slot
+     `f"{S}:{attempt}:t1_params:{cookbook_id}:{r}"`. The items are as before (`question_id(run, f"{slot}:{param}")`, M4b-D4's
+     default or `not_sure`). A cookbook id holds no `:`, so no slot of one candidate or round equals another's.
+   - The answers build up per candidate. Each compile gets `answers={cookbook_id: <every answer so far>}`, and the recorded
+     `selection` keeps `params={**given, **<every answer>}`, as today.
+   - A `not_sure` in any round → failed `t1_params_unanswered: <id>.<param> was not answered`, before any recompile (unchanged).
+   - A round whose questions name a param that is already answered → failed `t1_params_unsettled: <id>.<param> was asked again`,
+     before its card opens. Stage 2 layers the answers over the given params and counts an answered param as supplied (`compiler.py:626-627`, `:687`), so this only fires on a compiler
+     defect, and then loudly.
+   - `NeedsAnswers` after round 3's answers → failed `t1_params_unsettled: <id> still needs <names> after 3 rounds`.
+   - `Invalid` after any round → `<id>:<first code>` in the rationale and the next candidate (unchanged).
+   - **Crash safety:** the compile is pure and a re-drive gives it the same request. So each round asks the same questions again,
+     `ctx.questions` finds the batch by its id (`open_batch` inserts `ON CONFLICT (id) DO NOTHING`) and returns the recorded
+     answers. No card opens twice and no answered question is asked again. A one-round run keeps its slot, answers and digest.
+   - **Waiting across the deploy** (added 2026-11-24 from the wave 18 review). Ruling 3's two cookbook bumps change the round-0
+     questions of the same slot in two cases; every other case is unchanged:
+     - `stats.ab_test` 2.1.0 with `mode: design` already given asks `mde`, `metric_type`. 2.0.0 asked `baseline_rate`, `mde`
+       (`cookbooks/stats/ab_test.md:23-26`).
+     - `stats.hypothesis_test` 1.9.0 with `layout` already given adds that layout's columns. With `layout: long` it asks
+       `arm_column`, `outcome_column`, `outcome_type`, `paired`; 1.8.2 asked `outcome_type`, `paired` (`hypothesis_test.md:18-21`).
+
+     What happens when the new image re-drives a run waiting on such a card (T1 `t1_params` round 0, or T2 `t2_params:0`,
+     `agents/planner.py:330-332`, which compiles the same cookbooks):
+     - The batch id is the slot's, so the step reopens the same batch.
+     - `open_batch` inserts the new question ids `ON CONFLICT (id) DO NOTHING` (`engine/questions.py:174`). Because a row was
+       inserted, it sends a second card for the batch (`:187-196`).
+     - The old card's rows stay in the batch, and `answers_of` returns nothing while any row is open (`:228`). So the step waits
+       until the owner answers both cards, or their rows time out.
+     - The step reads only the new items' answers (`engine/substrate_reconciler.py:841-846`). An answer to a dropped row
+       (ab_test's `baseline_rate`) is ignored, and round 1 asks `baseline_rate` again under slot `:1`.
+
+     Nothing is mis-bound: answers map by question id, and the selection records only what the new compile used. But the
+     owner gets two cards and is asked one question twice. **Precondition (the lead, no code):** deploy the orchestrator image
+     with this revision only when no T1 or T2 run is waiting on an open `t1_params` or `t2_params` question for `stats.ab_test`
+     or `stats.hypothesis_test`. Check `core.questions` for open rows whose text starts with either cookbook id
+     (`agents/intake.py:605`, `agents/planner.py:252`), and cancel those runs or let them settle first. The round-0 slot stays.
+   - **Bound:** a content test checks that every stable cookbook's `required_if` chain needs at most `T1_MAX_PARAM_ROUNDS` rounds.
+     The level of a param with no `required_if` is 0; otherwise it is 1 plus the highest level of the params its condition reads.
+     The rounds needed are the highest level plus 1. After ruling 3 this is at most 3 (`stats.ab_test`: `mode`, then `metric_type`,
+     then `sd` or `baseline_rate`).
+
+2. **A sole compatible run input binds to the requires entry** (run RPC57G, "trend of total amount by order_date per month" +
+   `01-sales.csv`). Compile stage 5 gave `C005 viz.chart: requires dataset (dataset.tabular) is unbound: no input and no earlier
+   cookbook produces`. Cause: `input_name` names a run input after its file (`agents/intake.py:223-244`, §3.1: `01-sales.csv` →
+   `f_01_sales`). Every shipped cookbook names its own `requires` entry (`viz.chart` `dataset`, `stats.hypothesis_test` `data`,
+   `stats.ab_test` `events`). Stage 5 binds run inputs by name only (`plan/compiler.py:1144-1161`, M3a §4.3 step 5). The hermetic
+   tests passed by coincidence: `tests/agents/test_intake_t1.py`'s variant requires `events` and its T2 file is `events.csv`.
+   `cli_cookbook --live` names its drop file after the requires key (Revision 21), so the goldens never met the gap either. The
+   lead's rename (`dataset.csv`, `data.csv`) bound, which confirms the cause. T2 has the same gap: `agents/planner.py:292` uses
+   `intake.input_names`. **Decision: the compiler binds.** Stage 5 binds a kept `requires` entry `name` of kind `K` by these
+   rules, in order:
+   1. the run input named `name` (unchanged; an incompatible kind is V004);
+   2. else the unique compatible `produces` entry of an earlier selected cookbook (unchanged; more than one is C005);
+   3. **new:** else, when no earlier cookbook produces a compatible output, the unique run input whose kind is compatible with `K`
+      (M3a's `_compat`) binds, with source `run.<that input's name>`. More than one compatible run input is C005, with the message
+      `<cookbook>: requires <name> (<K>) is unbound: more than one run input is compatible: <their names, sorted, comma-separated>`.
+      None is C005 as today.
+
+   Why the compiler and not intake renaming the input after the selected cookbook's entry:
+   - Renaming would make the input's name, its `_run` alias and `plan.inputs` depend on which candidate is being tried.
+   - With two cookbooks whose entries have different names (`dataset` and `data`), one file cannot carry both names.
+   - With two files, intake would have to guess which one gets the name.
+   - T2's planner, `plan_reviser` and the recompile from the record all compile the same `request.inputs`, so they get the fix
+     with no change of their own.
+
+   Determinism: rule 3 is a pure function of `request.inputs` and the catalogue, and it applies only where stage 5 returned C005
+   before. So every request that compiled before this revision compiles to the same bytes and digest. The binding is in the plan
+   (the step input's `source` is `run.f_01_sales`), so the plan gate and the console show which file feeds the step. The runtime
+   resolves by `source` (`engine/runtime.py:619-623`, `engine/schedule.py:152-157`). Ambiguity is never guessed: with two compatible
+   CSVs the result is a C005 naming both. At T1 that C005 is the `t1_none` card's plain reason (no code reaches the owner, §3.1). At
+   T2 it goes to `plan.repair`. Rule 2 comes before rule 3, which keeps M3a's link order (the selection's order is the link order):
+   `tests/plan/test_compiler.py:779-784` (TS binds ML's `predictions` while a compatible run input `events` exists) does not change.
+   M3a §4.3 step 5 needs a line pointing here (docs keeper; this file does not own M3a.md).
+   **Residuals (accepted):**
+   - A T2 request with two files and two cookbooks that each want a different file is C005, because `CookbookSelection` has no
+     binding map. Add one when a live run needs it.
+   - Stage 5 runs after stage 2, so a two-CSV T1 request is told "can't" only after its params card. The stage order is frozen
+     (M3a §4.3).
+
+3. **`stats.hypothesis_test`'s layout columns, and the param audit** (run 9P0JP9, `data.csv`, answers `paired=true`, `layout=wide`,
+   `outcome_type=continuous`). The request compiled, then the profile step failed with `profile_args: give outcome_column (long form)
+   or value_columns (wide form)`. Cause: `arm_column`, `outcome_column`, `unit_column` and `value_columns` are `default: null` with no
+   `required_if` (`cookbooks/stats/hypothesis_test.md:18-21`), so nothing ever asks for them. The profile step passes them on
+   (`:50-53`) to `dsa_kernel.design.check_layout` (`images/ds-py/dsa_kernel/design.py:44-73`), which infers the layout from which
+   columns are given and refuses at run time; the param `layout` never reaches the profiler. Run 6266A3 got past the profile only
+   because the caption named the columns and the classifier filled them. **Change, `stats.hypothesis_test` 1.9.0:**
+   - `arm_column: {type: column_ref, required_if: "params.layout == 'long'", …}`;
+   - `outcome_column: {type: column_ref, required_if: "params.layout == 'long'", …}`;
+   - `unit_column: {type: column_ref, required_if: "params.layout == 'long' and params.paired == true", …}`. The kernel already
+     refuses this case: `paired long form needs unit_column`, `design.py:69-70`;
+   - `value_columns: {type: column_list, required_if: "params.layout == 'wide'", …}`. Its description adds "the names separated
+     by commas".
+
+   Each of the four loses `default: null`, because a param needs exactly one of `required`, `required_if` and `default`
+   (`plan/cookbooks.py:118`). When its condition is false the param resolves to null, as stage 2 does today (`compiler.py:646`).
+   Every shipped golden already sets these columns: all 37 `stats.hypothesis_test` goldens were checked; each long one sets
+   `arm_column`, each wide one sets `value_columns`, and each paired long one sets `unit_column`. So the goldens do not change.
+   A one-arm long design names a column with one level, as `goldens/one_arm_continuous.yaml` and `goldens/tie_one_arm_binary.yaml`
+   do. A long file with no arm column can no longer reach the arm-less profile path at T1 unasked: the owner names the column, or
+   answers "not sure" and the run stops with that reason.
+   **Typed answers for a `column_list`:** the owner types `A, B`. The reply parser keeps text that is not JSON as a string
+   (`engine/questions.py:72-80`, `default_value`), and stage 2 refuses a string for a `column_list` with C003
+   (`compiler.py:277-279`), so the wide fix alone would end as `Invalid`. Ruling: when a `column_list` question's answer value is a
+   string, T1's and T2's answer conversion (`agents/intake.py:338-347` and `agents/planner.py:259-268`, `_answer_value`) turn it
+   into its comma-separated items, each stripped, with empty items dropped. A JSON list is kept as given. One helper in
+   `intake.py` serves both. This happens at the owner's edge: the compiler's type rule does not change.
+   **Audit of every cookbook under `cookbooks/`** for a param that a step's code or the profile needs but that is neither
+   `required` nor `required_if`, or whose null default silently changes the method:
+   - `stats.hypothesis_test` (`hypothesis_test.md:18-21`): the finding above, fixed.
+   - `stats.ab_test` 2.0.0 (`ab_test.md:23-25`): **finding.** In design mode `sd` is `default: null` and `baseline_rate` is
+     `required_if: "params.mode == 'design' and params.sd is null"`. An owner with a continuous metric is never asked for `sd`, is
+     asked for a "baseline_rate", and gets the binary design formula (`ab_test.md:171`). `stat.power_recomputed` (`:91`;
+     `skills/stats.power/checks/power.py:239`, where `metric_type` is continuous exactly when `sd` is not null) then recomputes the
+     same formula, so nothing fails. **Fix, `stats.ab_test` 2.1.0:**
+     - new `metric_type: {type: enum, values: [binary, continuous], required_if: "params.mode == 'design'", description: …}`,
+       matching `ab_design.v1`'s own `metric_type` (`skills/stats.experiment_design/templates/ab_design.v1.schema.json:8`);
+     - `baseline_rate: {type: float, min: 0, max: 1, required_if: "params.mode == 'design' and params.metric_type == 'binary'"}`;
+     - `sd: {type: float, min: 0, required_if: "params.mode == 'design' and params.metric_type == 'continuous'", …}`, which loses
+       `default: null`.
+
+     `goldens/ab_design_known_n.yaml` gains `metric_type: binary`. The deepest chain is three rounds: `mode`, then `metric_type`,
+     then `sd` or `baseline_rate`.
+   - `viz.chart` 1.0.9: no change.
+     - `y_column` and `time_grain` are `required_if` (ruling 1 asks for them).
+     - `agg` (default `sum`) and `empty_period` (default `gap`) are stated in the caption.
+     - A null `category_count` sends a requested pie to the table's `pie_declined` row, which the `MethodChoice` records.
+     - `period_start` and `period_end` are documented as optional.
+   - `eda.profile` 1.0.0: no change. A null `target`, `time_column` or `group_column` means "off" or "detect" (the profiler's
+     `none` layout, `design.py:52-53`).
+   - `db.select_engine` 1.1.1: no change. Its `elicit` gate asks for the nulls (`select_engine.md:29-35`).
+   - `math.derive_verify` 1.4.1: no change. A null `kind` is read from `claims`, which is required.
+   - `ts.forecast_univariate` 1.2.1: no change. A null `freq` or `season_length` is inferred by the diagnostics step and gated by
+     `fc.regular_frequency`.
+   - `ml.tabular_classification` 1.3.2: no change. It is T2 only, and a null `time_column` still runs `leak.temporal_split` from
+     the profile's `time_index` (M5a M5-2).
+
+   **Residuals (accepted):**
+   - In an unpaired long design with no `unit_column`, repeated units are not detected. The clustered check needs the column, and
+     only the owner knows whether rows repeat a unit; the description says so.
+   - A typed answer that parses as JSON but is not a string (a column named `2024`) is C003 for a `column_ref`. Fix it when an
+     owner meets it.
+   - (Added 2026-11-24 from the wave 18 review.) A one-column `value_columns` answer (`A`) compiles: stage 2's `column_list`
+     rule checks only that the items are strings (`plan/compiler.py:279-281`), and the param grammar has no minimum item
+     count. The run then fails at the profile step's `check_layout` with `profile_args: the wide form needs at least two
+     value_columns and neither arm_column nor outcome_column` (`images/ds-py/dsa_kernel/design.py:58-60`). That is a named
+     failure, not a silent one. Close it with a min-items rule in the param grammar when a later package changes the grammar.
+     An answer with no item left (`,`) is kept as typed, so stage 2 refuses it with C003 (`agents/intake.py:356-362`).
+
+4. **The live smoke test, scoped (not built in this revision).** `tests/live/test_t1_smoke.py`, marker `live`, never in the
+   hermetic suite (`pyproject.toml` `addopts` deselects it). It drives the deployed api on `127.0.0.1` through its public routes,
+   for one `viz.chart` and one `stats.hypothesis_test` request with `A:/DS_Agents/session-1123/01-sales.csv` and `02-a-vs-b.csv`,
+   and asserts `A:/DS_Agents/session-1123/truths.json`.
+   - **Sign-in:** `cli_console`'s recipe. Read the settings with `cli_console._settings(None)` (from `DS_AGENTS_HOME/app/.env`,
+     with the process environment over it), take `k_local = tag_key.derive(tag_key.read_tag_key(env), tag_key.LOCAL)`, and call
+     `api.auth.sign_init_data({"auth_date": <now>, "dsa_local": 1, "user": {"id": <DSA_TELEGRAM_ALLOWED_USER_ID>}}, k_local)`.
+     Then `POST /api/session` with `Authorization: tma <initData>`, a loopback `Host` and none of `auth.PROXY_HEADERS`, which
+     returns `SessionOut.token`, sent as `Authorization: Bearer` from then on. The initData, the token and the key are never
+     printed, logged, put in an assertion message or written to a file.
+   - **Flow:**
+     1. Attach the file with M7.md §7.1's upload routes.
+     2. `POST /api/runs` with `StartRunIn.uploads` and an `Idempotency-Key`; the run id is in the 202.
+     3. Poll `GET /api/runs/{run}`. For each `waiting` item of kind `questions`, `GET /api/gates/{batch}` and answer with
+        `POST /api/gates/{batch}` `{"action": "answer", "values": {<QuestionView.name>: <value>}}` from a fixed map: viz
+        `question_kind=trend`, `x_column=order_date`, `y_column=amount`, `time_grain=month`; hypothesis `truths.json`'s `answers`
+        plus `value_columns="A, B"`. A question outside the map fails the test and names the param.
+     4. For each `gate` item, approve it with the `payload_sha256` tag read from `GET /api/gates/{id}`.
+     5. Wait until `completed`, with a timeout; `failed` fails the test with the run's banners.
+   - **Asserts:**
+     - the profile step's `StepRow.inputs` is `("run.f_01_sales",)` (ruling 2);
+     - viz: `rule_id`, `chart`, `n_points`, `y_first`, `y_last`, `y_min` and `y_max` from the published `chart_data` and the
+       `select` step's `method_choice`;
+     - hypothesis: `rule_id` `cont2_paired`, test `paired_t` (never `welch_t`), and `mean_difference` 1.644167 ± 0.01 from the
+       analyze step's `result.json`.
+   - **What the deployed api lacks for it** (8fdafaa):
+     1. A file cannot be attached. `api/uploads.py` is W0g's empty stub, and `POST /api/runs` with a non-empty `uploads` answers
+        503 `unavailable`, "attached files need M5-11" (`api/routes/core.py:975-977`). Both are M7-6's (M7.md §3.4, §7.1).
+     2. A non-deliverable artifact (the hypothesis `result.json`, the `method_choice`) cannot be read. `api/routes/artifacts.py`
+        is a W0g stub; `GET /api/artifacts/{ref}` and `/download` are M7-6's (M7.md §7). The published folder
+        (`RunDetail.published_path` under `paths().workspace`) holds deliverables only (`artifacts/publisher.py:1-16`).
+
+     Everything else exists: sign-in, `GET /api/runs/{run}` (with `waiting` and `steps[].inputs`), `GET` and `POST
+     /api/gates/{id}` for a batch and a gate, and `GET /api/commands/{id}`. The test is built when M7-6 is deployed. Until then
+     the T1 acceptance stays the lead's chat-and-drop session with these two files.
+
+**Revision 29, code (one work package, `t1-rounds`, worktree from milestone/M0 8fdafaa).**
+- **Files:** `agents/intake.py` (ruling 1; ruling 3's answer helper); `agents/planner.py` (ruling 3: one call to the helper);
+  `plan/compiler.py` (ruling 2, `_stage5` only); `cookbooks/stats/hypothesis_test.md` and `cookbooks/stats/ab_test.md` (ruling 3,
+  with versions and changelog entries); `cookbooks/stats/goldens/ab_design_known_n.yaml`.
+- **Tests:**
+  - every live run above becomes a hermetic regression test on the real `cookbooks/` (`load_catalogue(<repo root>)`), which fails
+    before the change and passes after;
+  - the rounds rules: slots, the re-ask guard, the cap, a re-drive opening no new batch id, and a two-round recompile from the
+    record giving the same digest;
+  - the binding rules: the sole input, two inputs as C005 naming both, name before position, an earlier producer before position,
+    and the same digest twice;
+  - the content bound on `required_if` chains;
+  - the test edits the new required params force (`tests/content/test_wave1.py`, `tests/plan/test_compiler_m5.py`,
+    `tests/engine/test_t1_flow.py`'s real-tree `local_only` test).
+- **Deploy:** the orchestrator image picks it up at its next build. A run waiting on a round-0 card keeps its batch. Deploy only
+  when no T1 or T2 run is waiting on an open params question for `stats.ab_test` or `stats.hypothesis_test`, whose round-0
+  questions change (ruling 1, **Waiting across the deploy**).

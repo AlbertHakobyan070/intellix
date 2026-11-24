@@ -3119,3 +3119,360 @@ Only this file was written. There was no network, no Docker and no git write. No
   - the fix round's 641 passes;
   - the order in which scikit-learn's `RepeatedStratifiedKFold.split` yields repeats: sklearn is not installed in the shared
     venv, and the network is off. So the docs say "the first repeat" and do not name a library call.
+
+## Revision 15 (2026-11-24, the lead, from the live owner session): checks rounds on the live stack, and the "(budget)" card
+
+**Evidence.** The owner's session of 2026-11-24 ran on `dsa/core:m7-251ca85` (`milestone/M0` 8fdafaa). No T1 run with a file
+has completed live. Two runs failed the same way:
+- J2RWES (`viz.chart`, file `dataset.csv`);
+- 6266A3 (`stats.hypothesis_test`, file `data.csv`).
+
+In both, intake, profile and select passed. The code step then failed `acceptance_failed` ("the submit failed its checks after
+2 fix rounds"):
+- Every pack (kernel) check was `error` `checks_kernel_unavailable`, in every round.
+- The in-process checks passed.
+- In 6266A3:
+  - `stat.method_matches_choice` and `stat.prereg_followed` passed;
+  - `stat.effect_ci_present` and `stat.assumptions_logged` were `error`;
+  - `stat.power_reported` was also `error`. It showed as a warn because it is `on_fail: warn` (hypothesis_test.md:88).
+- Budget events:
+  - Each analyst execute reserved `sandbox_seconds` 114 in J2RWES (the step's allowance is 120, chart.md:86) and 196 in
+    6266A3 (allowance 200, hypothesis_test.md:89).
+  - A `budget.warning_80` event (scope step) read 119.06 of 120.
+- J2RWES's retry/skip/abort card read "Step viz.chart.plot failed (budget)".
+
+The lead's reading was that each execute reserves what is left, so the checks kernel can never reserve its own time. The
+architect checked that reading against the code first:
+- It is wrong for these two runs (ruling 1).
+- It is right as a latent class for other steps (ruling 2).
+- The card's label is wrong (ruling 3).
+
+This revision only appends. Where it differs from §3, Revision 5 or Revision 11 Part A, it wins. It amends the prompt text at
+M3a.md:1287 (ruling 3). No CONSENSUS decision changes. ADR-0008 §3 needs one dated follow-up line (ruling 2, consequences).
+File:line references are to 8fdafaa unless a commit is named.
+
+### Ruling 1: why every kernel check failed live; a round that cannot run ends the attempt
+
+**Facts: the lead's reading does not fit the record.**
+- Reservations are sequential:
+  - The runtime runs one check at a time (runtime.py:2366), one round per pack check (checks/runner.py:112).
+  - An execute's reservation is settled in its own `on_commit` (sandbox_tools.py:524-546) before the next call is issued.
+- 119.06 is the warning's amount *after the move*: the open reservation of 114 plus about 5.06 already committed
+  (pg_ledger.py:20, :190-193).
+- Suppose 119.06 had been committed when a checks round issued:
+  - `left` would be 0.94, and the small profile has 2 CPUs (sandboxd/contract.py:70);
+  - so `t = min(150, 0.94 // 2) = 0` (sandbox_tools.py:488-493), which raises `CapExceeded` inside the journal transaction
+    (substrate_reconciler.py:636; read only);
+  - `CapExceeded` is a `BudgetExceeded`, which the runner does not catch (checks/runner.py:29-31, :66);
+  - `drive()` would then end the attempt `budget` (runtime.py:1272-1274), not `acceptance_failed`.
+- The analyst's later executes still reserved 114 each. So the checks rounds between them were charged almost nothing: they
+  never ran.
+
+**Facts: what happened.**
+- The live sandboxd is `m4-a997665`. DECISIONS L-149 says "the live sandboxd (m4-a997665) stays compatible", and L-150 to
+  L-153 say "sandboxd stays m4-a997665".
+- At a997665, `ExecuteRequest.session` is `^run_[0-9A-HJKMNP-TV-Z]{26}:[a-z][a-z0-9_.]*:[1-9][0-9]*$`
+  (a997665:src/ds_agents/sandboxd/contract.py:141). It has no `:checks` suffix.
+- The suffix came in 8cdbce9 (M5-2k part 1). That is the only commit to that file between a997665 and 8fdafaa.
+- The refusal chain:
+  1. `SandboxChecks`, live since L-150, sends `<run>:<step>:<attempt>:checks` (check_tools.py:187).
+  2. The old sandboxd's guard turns the `ValidationError` into `422 bad_request` (a997665:src/ds_agents/sandboxd/app.py:1292-1296).
+  3. The client raises `SandboxRefused` (sandboxd/client.py:60).
+  4. The thunk returns `{"data": {"refused": "bad_request"}}` (check_tools.py:210-211).
+  5. `on_commit` releases the reservation (sandbox_tools.py:529-532), which is why no CPU was charged.
+  6. `_parse` makes every check `checks_kernel_unavailable` (check_tools.py:220-221).
+  7. With `on_fail: retry`, the analyst gets fix rounds it cannot win (runtime.py:2366-2380).
+- L-149's compatibility note held only until the first `:checks` session was sent.
+- The kernel side is exposed the same way:
+  - The ds-py image carries `kernel_agent`, whose `_SESSION` must take `:checks` (kernel_agent/session.py:47), and
+    `dsa_kernel/checks.py` (images/ds-py/Dockerfile:22-23).
+  - L-148 records ds-py as not rebuilt after an `images/ds-py` change.
+  - Not verified: the ds-py digest that the live plans pin. Checking it needs Docker, so it is the lead's.
+
+**Facts: why the hermetic suite missed it.**
+- The T1 flows replace the kernel round with `PassingKernel` (tests/engine/test_t1_flow.py:223-238).
+- `FakeSandboxd` accepts any session.
+- The M5-2k rig gives its step 6,000 CPU-s (tests/tools/test_check_tools.py:358).
+- No test runs the orchestrator against the contract of the sandboxd that is actually deployed.
+
+**Facts: the class.** Every round-level failure becomes a per-check `error` (check_tools.py:180-183, :217-229, :251-253). A
+round-level failure is one where the platform could not run the round, or the round wrote no valid `checks.json`.
+- With `on_fail: retry`, a per-check `error` gives the analyst a fix round.
+- So a platform failure is shown to the analyst and the owner as the analyst's acceptance failure.
+- It spends `MAX_FIX_ROUNDS` (runtime.py:211) and then a retry, and it is never named as what it is.
+
+**Ruling 1a: deploy precondition (the lead; no code).** An orchestrator that sends `:checks` sessions serves runs only when
+both of these hold:
+- sandboxd runs an image built at or after 8cdbce9;
+- the ds-py image the plans pin is rebuilt at or after 8cdbce9 (the kernel agent and `dsa_kernel.checks`) and re-pinned.
+
+A re-pin changes the digest of plans compiled after it. Recorded plans keep their pin, so their digests do not change.
+
+**Ruling 1b: a round-level failure ends the attempt.** `SandboxChecks.run` returns per-check results only when the round
+produced them. Every round-level failure ends the attempt:
+- It raises `runtime.AttemptEnded("failed", <failure>, <message>)` from `check_tools.py`. This is the N5 seam
+  (runtime.py:323-334), which `drive()` maps at :1269-1271.
+- It is never raised from the runner. `AttemptEnded` is not in `_CAUGHT` (runner.py:66), so it passes through.
+
+| outcome of the round | before (Revision 5, Revision 11) | after: failure, message |
+| --- | --- | --- |
+| `prepare_kernel` raises `ToolAttemptEnd(f, m)` | every check `checks_kernel_unavailable` | `f`, `checks_kernel_unavailable: <m>` |
+| `prepare_kernel` returns a `skip` | the same | `error`, `checks_kernel_unavailable: <the skip text>` |
+| a refused body `unavailable`, `disk_low` or `not_found` | the same | `transient`, `checks_kernel_unavailable: sandbox_error <code>` |
+| a refused body with any other code (live: `bad_request`) | the same | `error`, `checks_kernel_unavailable: sandbox_error <code>` |
+| a response `lost` | `checks_kernel_unavailable` | `transient`, `checks_kernel_unavailable: sandbox_error lost` |
+| a response `interrupted` | `checks_output_invalid` | `transient`, `checks_kernel_unavailable: sandbox_error interrupted` |
+| a response `timeout` or `oom` | `checks_kernel_unavailable`, no step-up | `timeout` or `oom`, `checks_kernel_unavailable: <status>` |
+| a `SandboxProtocolError` from `prepare_kernel` or the `checks.kernel` call (a create or execute 200 whose body fails its model, a queued kernel with no reason, a staged item with no `size_bytes`), or its `RecordedCallError` on a re-drive; added 2026-11-24 from the wave 18 review (check_tools.py:87-92, :209-210, :228, :245-246) | the runner's per-check `error`, `SandboxProtocolError` (runner.py:66) | `error`, `checks_kernel_unavailable: sandbox_error protocol`. A `RecordedCallError` of any other recorded type propagates unchanged |
+| a response `error`, a missing or repeated `DSA_CHECKS` line, a line that disagrees with `checks.json`, or an unreadable or invalid blob | `checks_output_invalid` | `error`, `checks_output_invalid: <status error, line, checks.json or result>` |
+
+What stays as it is:
+- `checks_args_missing` and `checks_payload_too_large` stay per-check. They are decided before any call, from the entries and
+  the analyst's outputs.
+- An exception inside one check stays that check's `error`, with its type name (§3 step 3).
+- `CHECK_ERROR_CODES` is unchanged. The runner still writes two of the codes itself (runner.py:111, :121).
+- No `after_exec` runs (Revision 11).
+
+Other rules of the mapping:
+- The split of refused codes mirrors `after_exec` (sandbox_tools.py:598-603).
+- A message holds only a fixed code and sandboxd's code or status, never check text.
+- Revision 5's "no profile step-up" now holds through the retry policy: an `oom` round retries only on a step whose
+  `retry.on` lists `oom`, and none of the six cookbooks below does.
+
+Why:
+- In the live runs, two runs and four fix rounds were spent on a version skew the analyst could not see. The owner was told
+  his runs failed their checks.
+- An attempt that ends `error` goes straight to `on_exhausted` (schedule.py:325), with the code in its message.
+- An attempt that ends `transient` takes the step's one retry.
+
+Invariants kept:
+- Plans are data: no plan field and no cookbook changes, so digests are equal.
+- Deterministic: every row of the table reads the journaled body (and the CAS blob it names). A re-drive therefore reaches the
+  same `AttemptEnded` and issues no call (`calls.sandbox` replays, check_tools.py:214). Completed calls are never re-issued.
+- Method choices are untouched.
+- Nothing degrades silently: the failure and its code are in `step.failed` and on the card.
+- Stricter, not weaker: a warn-only pack check whose round cannot run now ends the attempt. It used to ship with a warning
+  (6266A3's `stat.power_reported`).
+
+### Ruling 2: a checks round is charged to the run, not to the step's allowance
+
+**Facts.**
+- A round uses the analyst's execute hooks (check_tools.py:185; Revision 11). So it is:
+  - clamped by `min(run_left, step_left)`;
+  - reserved against the step cap (sandbox_tools.py:485-496).
+- Its own bound is `min(86400, CHECK_WALL_S × n + 30)` seconds (check_tools.py:175). Here n = 1, which gives 150 s and up to
+  300 CPU-s on small.
+- A step's `sandbox_cpu_s` is the cookbook's sizing of the analyst's own cells. No cookbook was re-sized for checks; for
+  example, chart.md:86's 120 comes from before M5-2k.
+- So the lead's class is real, although it did not cause these runs. An analyst cell can spend the allowance legitimately: a
+  fit, or `tune`, which is sized to spend it (tabular_classification.md:145). The checks round then gets one of two outcomes:
+  - `t < 1`, so `CapExceeded` and the attempt ends `budget`;
+  - a short `t`, so the round times out.
+- (Corrected 2026-11-24 from the wave 18 review; this bullet said these steps compile to 0.) A `tool` step that authors no
+  `sandbox_cpu_s` compiles to 0 (compiler.py:1392). An agent step granted `sandbox.exec*` that authors none fails C008, `budget
+  lacks sandbox_cpu_s (above 0, for a sandbox.exec* grant)` (compiler.py:1396-1399); an authored 0 is C008 too (:1418-1419).
+  In `ml.tabular_classification` 1.3.2 (stable), `split`, `features`, `evaluate` and `explain` are granted `sandbox.exec`
+  (tabular_classification.md:73, :103, :157, :180) and author none (:81, :108, :167, :185). So the cookbook fails C008 at every
+  compile. It has no goldens (`cookbooks/ml/goldens/` does not exist), so no test compiled it. A compiled agent step never has a
+  zero allowance; its `step_left` reaches 0 only when its own cells spend it (`tune`, above). **Content item for the lead:**
+  author `sandbox_cpu_s` on those four steps and add a golden. This ruling does not size them.
+
+**Ruling.** In `_ExecHooks` (tools/sandbox_tools.py), a call whose `spec.name` is `checks.kernel`:
+- is clamped by `left = run_left` only;
+- reserves with `step_id=None` and no step caps;
+- commits, including the `estimated` commit, with `step_id=None`;
+- releases by key, as before;
+- raises `CapExceeded` with scope `run`.
+
+Each hook decides this from `spec.name`, with no state carried across a re-drive. Every other call is unchanged.
+`Budget.sandbox_cpu_s` still bounds a step's own cells (`sandbox.exec`, `profiler.profile`). The `core.sandbox_executions`
+row keeps the step's `step_id`, and the journal names the call `checks.kernel`, so the cost can still be traced to the step.
+
+**Why this and not the two options the lead named.**
+- A slice held back from the step allowance:
+  - It needs a CPU cost per round that nobody has measured, because no checks round has run live.
+  - It would re-size six cookbooks on a guess.
+  - The zero-allowance steps would still need content changes.
+- A separate per-step checks allowance as a ledger kind would touch all of these, for the same effect:
+  - `budget/kinds.d`;
+  - `BUDGET_KINDS` (engine/state.py:66);
+  - `RunState.budget_left`;
+  - the event models' `kind` Literal (events/models.py:311);
+  - the scheduler's estimate.
+- Charging the round to the run is one condition in one class.
+
+**Invariants kept.**
+- Plans are data, and compilation is deterministic: no field, cookbook or digest changes.
+- Crash-safe:
+  - The reservation keys are the same `(call_key, issue)`.
+  - A committed call replays without its hooks.
+  - An `issued` call is released by `on_reissue` before the new issue reserves (sandbox_tools.py:502-504).
+  - So a re-drive never holds two reservations.
+- Caps stay honest:
+  - Each round is bounded by `(CHECK_WALL_S + 30) × cpus` CPU-s.
+  - The run, day and month caps, which the owner sets, bound the total.
+- Nothing degrades silently:
+  - A run near its cap gives `budget.warning_80` with scope `run`.
+  - A run-scope `CapExceeded` ends the attempt `budget`.
+  - A step that the budget then leaves out gets ruling 3's prompt.
+
+**Consequences.**
+- In ADR-0008 §3's per-step verdict, a step's `cpu_s` now means its own cells. Checks rounds count only in the run's total.
+  The lead records this as a dated line in ADR-0008; this file cannot.
+- M8's estimator selects per-step executions by journal name.
+- The scheduler's `_estimate` (schedule.py:109-114) does not foresee checks spend.
+
+**Re-derived allowances.**
+- Pack-check counts come from the shipped front matter, read with the repository's `PLATFORM_CHECKS`. "At most" counts each
+  `when` guard as true.
+- The analyst's `sandbox_cpu_s` stays as authored for every step below.
+
+| cookbook.step | pack checks | `sandbox_cpu_s` | `wall_s` (eta p90) |
+| --- | --- | --- | --- |
+| `viz.chart.plot` | 6 always; at most 10 for one question kind (trend) | 120, unchanged | 150 (150) |
+| `stats.hypothesis_test.analyze` | 3 | 200, unchanged | 150 (140) |
+| `math.derive_verify.verify` | 1 | 200, unchanged | 240 |
+| `eda.profile.profile` / `.describe` | 2 / 0 | 90 / 120, unchanged | 90 / 150 |
+| `stats.ab_test.profile` / `.design` / `.analyze` | 5 / 1 / 4 | 90 / 120 / 200, unchanged | 90 / 200 / 150 |
+| `ml.tabular_classification` profile, split, features, baselines, tune, evaluate, explain | 4, 2, 2, 3, 2, 6, 2 | profile 0 (a tool step, none authored); split, features, evaluate, explain none authored, so C008 (the cookbook does not compile); baselines 1800; tune `tune_budget_minutes × 60` | 600 to 1200 |
+
+- This ruling changes no cookbook's `sandbox_cpu_s`. `ml.tabular_classification` needs its four missing ones authored before it
+  compiles at all (the content item above).
+- Run caps still hold under the default parameters:
+  - T1 `sandbox_seconds` is 600 (budget/kinds.d/M1.json:27). The steps' allowances sum to 210 for viz.chart, 290 for
+    hypothesis_test, 200 for derive_verify, 210 for eda.profile and 410 for ab_test.
+  - At T2 (3,600), `ml.tabular_classification`'s authored allowances sum to 2,700 at the default `tune_budget_minutes: 15`,
+    before its four missing ones are authored.
+  - The remainder pays for the checks. Measuring their cost is L3.
+
+**Not changed: the step's `wall_s`.**
+- Checks rounds still count toward the step's `wall_s` through `call_seconds` (substrate_reconciler.py:850, which no package
+  may edit).
+- After L3, the lead re-derives `wall_s ≥ eta.p90 + (1 + the fix rounds the step can take) × n × w`, where:
+  - n is the number of pack checks the step runs;
+  - w is the measured p90 of one round's journaled seconds (its `sandbox.kernel` plus its `checks.kernel`).
+- Steps at risk now:
+  - `viz.chart.plot`: no headroom (150 against p90 150);
+  - `stats.hypothesis_test.analyze`: 10 s of headroom.
+- A wall overrun ends the attempt `budget` with the wall named. It is never silent.
+
+### Ruling 3: the "(budget)" card names the wrong failure
+
+**Facts.**
+- The prompt is built from `failure` (schedule.py:576-579).
+- How J2RWES reached it:
+  1. Attempt 1 failed `acceptance_failed`, and `retry.on` includes it (chart.md:87; plan/ir.py:252-254). So the step was
+     retryable (schedule.py:322-326) and became a candidate.
+  2. `start()` leaves a candidate out when the run's `budget_left` cannot hold the step's whole estimate: `usd`,
+     `tool_calls` and `sandbox_cpu_s` (schedule.py:109-114).
+  3. With nothing running, `start()` calls `exhausted(sid, "budget", next_attempt, budget=True)` (schedule.py:659).
+- The numbers make this likely. viz.chart's T1 run cap is $0.40 (chart.md:90-91) and the plot's estimate is $0.20. One
+  attempt with two fix rounds that spends more than $0.20 leaves the retry out. The same holds for hypothesis_test ($0.25
+  against $0.20, hypothesis_test.md:89, :94).
+- So the label is wrong. The step failed `acceptance_failed`; what did not fit is its retry.
+- The lead can confirm this on J2RWES. The question's slot ends `:viz.chart.plot:2:budget:ask_owner` (attempt 2, budget
+  slot), and the plot has no attempt 2.
+- tests/engine/test_schedule.py:866-868 pins "failed (budget)" for a step that never started, so the wrong label was frozen in
+  a test.
+
+**Ruling.** `AskOwner.failure` stays `budget`, because the slot and the exempt-retry rule read it. Only the prompt changes,
+and only for `budget=True`:
+- If the latest attempt in `cur(S)` failed: `Step {sid} failed ({that attempt's failure}), and a retry needs more {kinds}
+  than the run has left. Retry, skip or abort?`
+- Otherwise: `Step {sid} cannot start: it needs more {kinds} than the run has left. Retry, skip or abort?`
+
+`{kinds}` is built as follows:
+- It lists the kinds whose `spent + estimate > budget_left` at that point of `start()`, in `BUDGET_KINDS` order.
+- Each kind is named in words:
+  - `llm_usd` is `model spend`;
+  - `tool_calls` is `tool calls`;
+  - `sandbox_seconds` is `sandbox CPU time`.
+- The names are joined with ` and `.
+
+The `budget=False` prompt is unchanged. This amends the comment at M3a.md:1287 and actions.py:116; the M3a doc line is a
+docs-sync item.
+
+**Invariants kept.**
+- The schedule stays pure: the prompt comes from state and plan only.
+- Question ids come from the slot, which is unchanged.
+- A question already open keeps its text.
+- The owner's wider wish for plain cards and Mini App forms is not this revision's.
+
+### Acceptance (package `chk`, worktree `m5/checkbudget`)
+
+Hermetic tests. Each must fail on 8fdafaa and pass after the change:
+- **R1, 6266A3 end to end** (pg).
+  - Set-up:
+    - The shipped stats cookbooks.
+    - The real `SandboxChecks`, not `PassingKernel`.
+    - A sandboxd fake that answers every `:checks` execute `422 bad_request`, with the body a997665's guard sends.
+  - Expected:
+    - The analyze attempt ends `failed` with failure `error`, and its message starts `checks_kernel_unavailable: sandbox_error
+      bad_request`.
+    - The analyst gets no fix-round turn.
+    - There is no attempt 2.
+    - One question exists, with the prompt `Step stats.hypothesis_test.analyze failed (error). Retry, skip or abort?`.
+    - The `checks.kernel` call's ledger rows have `step_id` NULL and no commit.
+- **R2, J2RWES card** (pure).
+  - Set-up: the real `viz.chart` compiled from a shipped golden; plot attempt 1 failed `acceptance_failed`; the run's
+    `llm_usd` left below the plot's estimate; nothing running.
+  - Expected: one `AskOwner` with failure `budget` and the prompt `Step viz.chart.plot failed (acceptance_failed), and a retry
+    needs more model spend than the run has left. Retry, skip or abort?`.
+- **R3, J2RWES budget.**
+  - Set-up: the real compiled `viz.chart.plot` budget (120), with the step's remaining allowance at 0.94.
+  - Expected: a checks round runs. It reserves at run scope with `step_id` None and no step caps, and sends `timeout_s` 150.
+  - Before the change it raises `CapExceeded` with scope step.
+- **R4, zero step allowance (a synthetic guard).**
+  - Set-up: a hand-built step budget with `sandbox_cpu_s` 0 and `step_left` 0. No compiled plan has this budget (ruling 2's
+    corrected fact: C008). It stands for a step whose own cells spent their allowance (tests/tools/test_check_tools.py:699).
+  - Expected: a checks round runs, where before it raised `CapExceeded`.
+  - An analyst `sandbox.exec` with no step allowance still raises `CapExceeded` with scope step.
+- **R5, the mapping.**
+  - Each row of ruling 1b's table raises its `AttemptEnded`.
+  - A re-drive raises the same and issues no call.
+  - `checks_args_missing` and `checks_payload_too_large` stay per-check.
+- **R6, the budget-left prompt.** A step that never started and is left out by the budget gets the `cannot start` prompt.
+
+Live, by the lead after ruling 1a's deploy:
+- **L1.** A T1 `viz.chart` run with a CSV completes. Every pack check of `plot` has a kernel status, with no
+  `checks_kernel_unavailable`.
+- **L2.** The same for `stats.hypothesis_test`.
+- **L3.** Read each `checks.kernel` execute's `duration_ms` and `cpu_s` (`core.sandbox_executions` joined to `core.journal`
+  by name), together with the round's journaled seconds. Then re-derive `wall_s` by ruling 2's formula.
+
+### Verified in this revision
+
+Only this file was written. There was no network, no Docker, no database and no git write. No pytest ran.
+
+**Read in 8fdafaa** (the worktree `wt_chk`):
+- tools/check_tools.py, in full.
+- tools/sandbox_tools.py :1-40, :280-606.
+- engine/runtime.py: :323-334, :1255-1300, :1625-1660, :2355-2380, :2624-2740.
+- checks/runner.py :1-130.
+- engine/schedule.py: :109-114, :300-340, :465-490, :530-590, :620-670.
+- budget/pg_ledger.py :80-200.
+- budget/kinds.d/M1.json.
+- plan/policy.py :25-95.
+- plan/ir.py :244-264.
+- the compiler's budget defaults (:1388-1420).
+- sandboxd/contract.py: `KernelCreate`, `SandboxError`, `PROFILES`, `Health`.
+- sandboxd/app.py :960-1060, :1089-1110.
+- sandboxd/client.py :40-62.
+- kernel_agent/session.py :47.
+- images/ds-py/Dockerfile.
+- the front matter of the six cookbooks.
+
+**Read at a997665:** sandboxd/contract.py's session pattern (:141) and app.py's guard (:1284-1300).
+
+**Git:** `git log 8fdafaa -- src/ds_agents/sandboxd/contract.py` lists 8cdbce9, then 136cd0b, then ccf3dac. Only 8cdbce9 is
+after a997665.
+
+**Read in docs:** DECISIONS L-148 to L-153, this file's §3 and Revisions 5 and 11, ADR-0008 §3 "Caps", and M3a.md:1287.
+
+**Counted:** pack checks per step, by a script over the shipped front matter with the repository's `PLATFORM_CHECKS`.
+
+**Not verified:**
+- the live database: the lead read the runs, and their figures are quoted;
+- the live ds-py pin, and whether its kernel agent takes `:checks`;
+- the J2RWES question's slot (ruling 3 says how to check it);
+- any per-round CPU or wall cost, since no round has run live.
