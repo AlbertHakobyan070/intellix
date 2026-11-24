@@ -1,9 +1,9 @@
 ---
 id: ml.tabular_classification
-version: 1.3.2
+version: 1.3.3
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
-status: stable
+status: draft
 tier_min: T2
 desk: analyst.ml
 match:
@@ -21,7 +21,7 @@ params:
   calibrate: {type: bool, default: true}
   explain: {type: bool, default: true}
   tune: {type: bool, default: true}
-  tune_budget_minutes: {type: int, default: 15, min: 1, max: 240}
+  tune_budget_minutes: {type: int, default: 8, min: 1, max: 9}
   forecast_horizon: {type: duration, default: null, description: "label look-ahead; the embargo when time_column is set"}
   fairness_columns: {type: column_list, default: [], description: "protected attributes to slice the evaluation by"}
 requires:
@@ -78,7 +78,7 @@ steps:
       - {check: leak.split_disjoint, args: {key: $params.group_column}, on_fail: gate}
       - {check: schema.scheme_matches_choice, args: {output: split_spec, choice: cv_choice}, on_fail: gate}
       - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: false}
-    budget: {usd: 0.25, tokens: 100000, wall_s: 600, tool_calls: 15}
+    budget: {usd: 0.25, tokens: 100000, wall_s: 180, tool_calls: 15, sandbox_cpu_s: 120}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: replan
     eta_prior: {p50_s: 90, p90_s: 240}
@@ -105,7 +105,7 @@ steps:
     acceptance:
       - {check: leak.preprocessing_in_pipeline, on_fail: gate}
       - {check: leak.feature_after_label, args: {label_time_column: $params.label_time_column}, on_fail: gate}
-    budget: {usd: 0.30, tokens: 120000, wall_s: 900, tool_calls: 20}
+    budget: {usd: 0.30, tokens: 120000, wall_s: 290, tool_calls: 20, sandbox_cpu_s: 210}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: replan
     eta_prior: {p50_s: 150, p90_s: 400}
@@ -124,7 +124,7 @@ steps:
       - {check: model.cv_fold_std_reported, on_fail: retry}
       - {check: model.implausible_score, args: {metric: $params.metric, max_vs_dummy_gain: 0.6}, on_fail: gate}
       - {check: repro.seeded, on_fail: warn}
-    budget: {usd: 0.40, tokens: 120000, wall_s: 1200, tool_calls: 20, sandbox_cpu_s: 1800}
+    budget: {usd: 0.40, tokens: 120000, wall_s: 490, tool_calls: 20, sandbox_cpu_s: 600}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: replan
     eta_prior: {p50_s: 240, p90_s: 700}
@@ -142,7 +142,7 @@ steps:
     acceptance:
       - {check: model.tuning_nested, on_fail: retry}
       - {check: model.beats_baseline_with_margin, args: {baseline: gradient_boosting_default, margin: fold_std}, on_fail: warn}
-    budget: {usd: 0.50, tokens: 120000, wall_s: $params.tune_budget_minutes * 60 + 300, tool_calls: 15, sandbox_cpu_s: $params.tune_budget_minutes * 60}
+    budget: {usd: 0.50, tokens: 120000, wall_s: $params.tune_budget_minutes * 60 + 300, tool_calls: 15, sandbox_cpu_s: $params.tune_budget_minutes * 120}
     retry: {max_attempts: 1, on: [transient], fresh_context: true}
     on_exhausted: degrade:use_best_baseline
     eta_prior: {p50_s: 600, p90_s: 1500}
@@ -164,7 +164,7 @@ steps:
       - {check: model.train_test_gap, args: {max_relative_gap: 0.15}, on_fail: warn}
       - {check: model.slice_metrics, args: {columns: $params.fairness_columns}, on_fail: warn}
       - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: true}
-    budget: {usd: 0.30, tokens: 100000, wall_s: 600, tool_calls: 15}
+    budget: {usd: 0.30, tokens: 100000, wall_s: 290, tool_calls: 15, sandbox_cpu_s: 180}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: replan
     eta_prior: {p50_s: 150, p90_s: 400}
@@ -182,7 +182,7 @@ steps:
     acceptance:
       - {check: model.explanation_on_validation_data, on_fail: retry}
       - {check: model.correlated_features_caveat, on_fail: warn}
-    budget: {usd: 0.25, tokens: 80000, wall_s: 600, tool_calls: 10}
+    budget: {usd: 0.25, tokens: 80000, wall_s: 250, tool_calls: 10, sandbox_cpu_s: 240}
     retry: {max_attempts: 1, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: skip
     eta_prior: {p50_s: 120, p90_s: 360}
@@ -198,7 +198,7 @@ steps:
       - {check: report.numbers_traced, on_fail: retry}
       - {check: report.limitations_present, on_fail: retry}
       - {check: report.prereg_adherence, on_fail: gate}
-    budget: {usd: 0.20, tokens: 60000, wall_s: 300, tool_calls: 6}
+    budget: {usd: 0.20, tokens: 60000, wall_s: 180, tool_calls: 6}
     retry: {max_attempts: 2, on: [acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
     eta_prior: {p50_s: 90, p90_s: 240}
@@ -222,6 +222,7 @@ changelog:
   - {version: 1.3.0, date: 2026-11-01, note: "table-driven CV and model-family choice, holdout fingerprint in the pre-registration, leakage checks as hard gates, critic rubric"}
   - {version: 1.3.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
   - {version: 1.3.2, date: 2026-11-23, note: "validation floor (M5b section 7): split's leak.temporal_split and leak.split_disjoint gate and read the staged rows and holdout_keys, schema.scheme_matches_choice gates scheme drift, leak.feature_after_label stays on features only, leak.preprocessing_in_pipeline gates; split always writes purged_keys (zero rows when nothing is purged), and under the small row holdout_keys takes the fold form (key, fold), checked fold by fold"}
+  - {version: 1.3.3, date: 2026-11-24, note: "budgets compile at T2: split, features, evaluate and explain author the sandbox_cpu_s their sandbox.exec grant needs (C008), and the step walls and CPU are resized to the T2 caps (V011: every wall at or above its eta prior, tune's CPU pays 2 CPUs of the small profile, tune_budget_minutes max 9 so the longest path fits 0.85 x 3600); back to draft: it never compiled and still does not (V009, V010: the ML-b skill packs, checks and schemas are absent), it has no goldens and its budgets are unmeasured - stable again after ML-b, the goldens and one measured live run (L-154)"}
 ---
 
 # Tabular classification
@@ -272,7 +273,8 @@ with zero rows under that column when nothing is purged. The platform then runs
 `leak.temporal_split` and `leak.split_disjoint` over the staged rows and those
 keys, and `schema.scheme_matches_choice` against the table's choice. A failing
 check gates the run rather than warning: there is no useful model on a leaky
-split.
+split. Those checks are paid from split's own `sandbox_cpu_s`: leave at least
+60 CPU-seconds of it unspent for them.
 
 ### `family_select`
 
@@ -308,7 +310,9 @@ Optuna with a wall-clock budget, searching **inside** the training folds (nested
 Varma & Simon 2006). Early stopping on an inner validation split. The tuned
 model must beat the default boosting baseline by more than one fold SD to be
 preferred; otherwise the simpler model is kept (the check warns, the analyst
-records the choice).
+records the choice). Run the study on the small profile with Optuna
+`timeout = tune_budget_minutes * 60`; a larger profile divides the cell time by
+its CPU count.
 
 ### `evaluate`
 
