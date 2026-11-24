@@ -257,7 +257,7 @@ def _item(catalogue: Catalogue, run_id: str, slot: str, q: ParamQuestion):
 
 
 def _answer_value(q: ParamQuestion, answer) -> Json:
-    from ds_agents.agents.intake import NOT_SURE
+    from ds_agents.agents.intake import NOT_SURE, typed_answer
     from ds_agents.engine.questions import default_value
     if answer.option == NOT_SURE or answer.value == NOT_SURE or (answer.option is None and answer.value is None):
         raise _Unanswered(f"{q.cookbook}.{q.param}:not_sure")
@@ -265,7 +265,7 @@ def _answer_value(q: ParamQuestion, answer) -> Json:
         return answer.option == "true"
     if q.options:
         return answer.option
-    return answer.value if answer.value is not None else default_value((), str(answer.option))
+    return typed_answer(q, answer.value if answer.value is not None else default_value((), str(answer.option)))
 
 
 async def plan_t2(ctx: StepContext, *, request: RunRequest, classification: Classification, catalogue: Catalogue,

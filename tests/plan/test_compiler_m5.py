@@ -695,7 +695,7 @@ def real_catalogue() -> Catalogue:
 
 
 def hypothesis_request(**extra) -> CompileRequest:
-    params = {"paired": False, "layout": "long", "outcome_type": "continuous"}
+    params = {"paired": False, "layout": "long", "outcome_type": "continuous", "arm_column": "arm", "outcome_column": "y"}
     return make_request(select(("stats.hypothesis_test", params), tier="T1"), inputs=(run_input("data"),), **extra)
 
 

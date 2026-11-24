@@ -1,6 +1,6 @@
 ---
 id: stats.ab_test
-version: 2.0.0
+version: 2.1.0
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
@@ -21,8 +21,9 @@ params:
   sided: {type: enum, values: [two, one_greater, one_less], default: two}
   power: {type: float, default: 0.8, min: 0.5, max: 0.99}
   mde: {type: float, min: 0, required_if: "params.mode == 'design'", description: "absolute minimum detectable effect on the metric scale"}
-  baseline_rate: {type: float, min: 0, required_if: "params.mode == 'design' and params.sd is null"}
-  sd: {type: float, default: null, min: 0, description: "design mode, continuous metric: the per-unit standard deviation the design assumes; it must be above 0 (sd 0 is refused at the check)"}
+  metric_type: {type: enum, values: [binary, continuous], required_if: "params.mode == 'design'", description: "design mode: the primary metric's scale; binary uses baseline_rate, continuous uses sd"}
+  baseline_rate: {type: float, min: 0, max: 1, required_if: "params.mode == 'design' and params.metric_type == 'binary'"}
+  sd: {type: float, min: 0, required_if: "params.mode == 'design' and params.metric_type == 'continuous'", description: "design mode, continuous metric: the per-unit standard deviation the design assumes; it must be above 0 (sd 0 is refused at the check)"}
   planned_ratios: {type: "list[float]", default: null, description: "planned allocation per arm; null = equal"}
   guardrails: {type: column_list, default: []}
   stop_rule: {type: enum, values: [fixed_horizon], default: fixed_horizon}
@@ -143,6 +144,7 @@ changelog:
   - {version: 1.2.0, date: 2026-11-01, note: "pre-registration block, outcome-blind profiling, table-driven method choice, CUPED and sequential options"}
   - {version: 1.2.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
   - {version: 2.0.0, date: 2026-11-23, note: "M5-7 part 2: the hypothesis_test shape, one executor per mode (T1 allows exactly one: the srm and memo agent steps are gone; srm, the unit key, the arms and the stop rule are acceptance entries of the profile step, and the memo is an output of the executor); unit_column is required only to analyse and guards the randomisation unit (dq.unique_key); time_column and planned_days feed stat.stop_rule_respected; bayesian is dropped (its pack stats.bayesian_ab does not exist) and so is the effect_plot output; the family's p-values are Holm-adjusted in result.family; the pre-registered family is the selected test; every step has a sandbox_cpu_s budget; six goldens; sequential_msprt is dropped (no always-valid estimator row in test_selector.csv, so the option silenced the peeking guard while the analysis stayed fixed-horizon); covariate_for_cuped is dropped: a design has no data to estimate rho, and the analysis has no adjusted estimator (M5b Revision 13 C5); the effect is treatment minus control_arm; the primary decision rests on its Holm-adjusted p; power: p2 = baseline - mde for one_less; the design sizes the primary at its Holm threshold alpha / (1 + guardrails) and the MDE is stated there; family[0] must repeat result.p, estimate and method_used; dq.arms_present caps the arms at 2 (k-arm experiments are outside v2); stat.power_recomputed reads the registered design from the params (guardrails, alpha, power, sided, mde, baseline_rate, the new sd and planned_ratios) and fails a spec that disagrees (C4); a v2 design is an equal allocation: spec ratio 1, unequal planned_ratios is ratios_need_arm_names (addendum A3); stat.effect_orientation recomputes the estimate as treatment minus control_arm from the rows (C7); stat.effect_ci_present knows sided: a one-sided p with the two-sided 1 - alpha interval; with no test on the primary, family[0] carries p and p_adjusted null"}
+  - {version: 2.1.0, date: 2026-11-24, note: "M4b Revision 29 ruling 3 (param audit): a design declares metric_type (binary or continuous, as ab_design.v1's metric_type); baseline_rate is required_if a binary design and is at most 1, sd is required_if a continuous design (it was default null, so a continuous metric was asked for a baseline_rate and got the binary formula)"}
 ---
 
 # A/B test

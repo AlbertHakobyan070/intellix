@@ -462,20 +462,21 @@ async def test_a_not_sure_typed_for_a_free_text_param_fails_too(catalogue):
     assert result.status == "failed" and result.error.message.startswith("t1_params_unanswered")
 
 
-async def test_needs_answers_after_the_answers_fails_t1_params_unanswered(catalogue, monkeypatch):
+async def test_a_round_that_asks_an_answered_param_again_fails_t1_params_unsettled(catalogue, monkeypatch):
+    """Revision 29 ruling 1: a re-asked param is a compiler defect, refused before its card opens."""
     program, ctx = await stub(Fake(classify=[classify_reply(HYP)]), catalogue, answer=answers(rows=5, paired="true"))
     real = intake.compile_plan
     calls = []
 
     def compile_(request, cat, context):
         calls.append(request.answers)
-        if request.answers:                                                    # the second compile asks again
+        if request.answers:                                                    # the second compile asks rows again
             return NeedsAnswers(questions=(ParamQuestion(cookbook=HYP, param="rows", type="int"),))
         return real(request, cat, context)
 
     monkeypatch.setattr(intake, "compile_plan", compile_)
     result = await program.run_step(ctx)
-    assert result.status == "failed" and result.error.message.startswith("t1_params_unanswered")
+    assert result.status == "failed" and result.error.message == f"t1_params_unsettled: {HYP}.rows was asked again"
     assert len(calls) == 2 and len(ctx.batches) == 1
 
 
@@ -544,7 +545,8 @@ async def test_no_v_code_ever_fails_the_run(catalogue):
     def answer(batch):
         yield from (pick("cancel") if "I can't" in batch.items[0].text else answers(rows=5, paired="true"))(batch)
 
-    program, ctx = await stub(Fake(classify=[classify_reply(AB, ASKS, params={AB: AB_PARAMS})]), catalogue, answer=answer)
+    program, ctx = await stub(Fake(classify=[classify_reply(AB, ASKS, params={AB: AB_PARAMS})]), catalogue, answer=answer,
+                              request={"text": "compare"})                     # no file: a sole CSV binds (Revision 29 ruling 2)
     result = await program.run_step(ctx)
     assert result.status == "succeeded" and len(ctx.batches) == 2              # ASKS' params card, then the t1_none card
     assert ctx.batches[-1].batch_id == batch_id(RUN, f"{STEP_ID}:1:t1_none")
@@ -725,3 +727,180 @@ async def test_the_compile_reads_the_pin_files_current_images_and_the_engines_sn
     assert request.images == {"ds-py": IMAGE} and request.engines.roles == SNAPSHOT.roles
     assert (request.revision, request.parent_revision, request.reason, request.goal) == (2, 1, "t1", "compare the two groups")
     assert request.data_policy == "cloud_ok" and [i.name for i in request.inputs] == ["f_2024_sales"]
+
+
+# --- Revision 29: the live runs (docs/contracts/M4b.md, Revision 29 rulings 1 to 3) -----------------------------------------
+
+VIZ = "viz.chart"
+SALES = {"ref": f"art://demo/sha256/{SHA}", "file_name": "01-sales.csv", "media_type": "text/csv", "size_bytes": 120}
+AVB = {"ref": f"art://demo/sha256/{SHA}", "file_name": "02-a-vs-b.csv", "media_type": "text/csv", "size_bytes": 120}
+VIZ_ANSWERS = {"question_kind": "trend", "x_column": "order_date", "y_column": "amount", "time_grain": "month"}
+VIZ_REQUEST = {"text": "plot sales by month", "files": [SALES]}
+
+
+@pytest.fixture(scope="module")
+def real():
+    """The shipped content tree (its known loader gaps are tests/content/test_wave1.py's LOADER_GAPS)."""
+    return load_catalogue(Path(__file__).parents[2])
+
+
+def slot(cookbook: str, r: int = 0) -> str:
+    return f"{STEP_ID}:1:t1_params:{cookbook}" + (f":{r}" if r else "")
+
+
+def profile_of(plan, cookbook: str):
+    return next(s for s in plan.steps if s.id == f"{cookbook}.profile")
+
+
+async def viz_run(real, **values):
+    """43BEYV: "plot sales by month" with 01-sales.csv, no params from the classifier, the owner's answers by name."""
+    program, ctx = await stub(Fake(classify=[classify_reply(VIZ)]), real, request=VIZ_REQUEST,
+                              answer=answers(**{**VIZ_ANSWERS, **values}))
+    return ctx, await program.run_step(ctx)
+
+
+async def test_43beyv_a_chained_required_if_is_asked_in_a_second_round(real, monkeypatch):
+    ctx, result = await viz_run(real)
+    assert result.status == "succeeded", result.error
+    assert [b.batch_id for b in ctx.batches] == [batch_id(RUN, slot(VIZ)), batch_id(RUN, slot(VIZ, 1))]
+    assert [{name_of(i) for i in b.items} for b in ctx.batches] == [{"question_kind", "x_column"}, {"time_grain", "y_column"}]
+    assert {i.question_id for i in ctx.batches[1].items} == {question_id(RUN, f"{slot(VIZ, 1)}:{p}")
+                                                             for p in ("time_grain", "y_column")}
+    selection = PlannerSelection.model_validate(stored(ctx, result, "selection"))
+    assert {k: selection.cookbooks[0].params[k] for k in VIZ_ANSWERS} == VIZ_ANSWERS
+    plan = (await Recorder(monkeypatch).run(result)).plan
+    assert [i.source for i in profile_of(plan, VIZ).inputs] == ["run.f_01_sales"]
+
+
+async def test_rpc57g_a_sole_csv_binds_to_the_cookbooks_requires_entry(real, monkeypatch):
+    program, ctx = await stub(Fake(classify=[classify_reply(VIZ, params={VIZ: VIZ_ANSWERS})]), real, answer=pick("cancel"),
+                              request={"text": "trend of total amount by order_date per month", "files": [SALES]})
+    result = await program.run_step(ctx)
+    assert ctx.batches == [], [b.items[0].text for b in ctx.batches]
+    assert result.status == "succeeded"
+    assert f"t1:{VIZ}" in PlannerSelection.model_validate(stored(ctx, result, "selection")).rationale
+    plan = (await Recorder(monkeypatch).run(result)).plan
+    assert [i.source for i in profile_of(plan, VIZ).inputs] == ["run.f_01_sales"]
+
+
+async def test_9p0jp9_a_wide_layout_asks_value_columns_and_a_typed_list_reaches_the_profile(real, monkeypatch):
+    pytest.importorskip("pandas")
+    first = {"paired": "true", "layout": "wide", "outcome_type": "continuous"}
+
+    def answer(batch):
+        if {name_of(i) for i in batch.items} == {"value_columns"}:
+            return [QuestionAnswer(i.question_id, "answered", None, "A, B") for i in batch.items]   # the reply parser's text
+        return list(answers(**first)(batch))
+
+    program, ctx = await stub(Fake(classify=[classify_reply(HYP)]), real, answer=answer,
+                              request={"text": "is the difference real", "files": [AVB]})
+    result = await program.run_step(ctx)
+    assert [{name_of(i) for i in b.items} for b in ctx.batches] == [set(first), {"value_columns"}]
+    assert result.status == "succeeded", result.error
+    args = profile_of((await Recorder(monkeypatch).run(result)).plan, HYP).args
+    assert list(args["value_columns"]) == ["A", "B"]                          # the frozen plan holds a list as a tuple
+    assert (args["arm_column"], args["outcome_column"], args["unit_column"]) == (None, None, None)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "design_9p0jp9", Path(__file__).parents[2] / "images" / "ds-py" / "dsa_kernel" / "design.py")
+    design = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(design)
+    assert design.check_layout(args) == "wide"
+
+
+async def test_two_csvs_are_never_guessed_and_the_t1_none_card_names_both(real):
+    program, ctx = await stub(Fake(classify=[classify_reply(VIZ, params={VIZ: VIZ_ANSWERS})]), real, answer=pick("cancel"),
+                              request={"text": "plot it", "files": [SALES, AVB]})
+    result = await program.run_step(ctx)
+    (batch,) = ctx.batches
+    assert batch.batch_id == batch_id(RUN, f"{STEP_ID}:1:t1_none") and result.status == "succeeded"
+    text = batch.items[0].text
+    assert "f_01_sales" in text and "f_02_a_vs_b" in text and "C005" not in text
+
+
+async def test_with_two_csvs_the_next_candidates_rationale_records_viz_c005(real):
+    design = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.1}
+    program, ctx = await stub(Fake(classify=[classify_reply(VIZ, AB, params={VIZ: VIZ_ANSWERS, AB: design})]), real,
+                              answer=pick("cancel"), request={"text": "plot it", "files": [SALES, AVB]})
+    result = await program.run_step(ctx)
+    assert result.status == "succeeded" and ctx.batches == [], result.error
+    assert f"{VIZ}:C005" in PlannerSelection.model_validate(stored(ctx, result, "selection")).rationale
+
+
+# --- Revision 29: the rounds rules ------------------------------------------------------------------------------------------
+
+async def test_the_rounds_are_capped_at_three(real, monkeypatch):
+    asked = ["question_kind", "x_column", "y_column", "time_grain"]
+    calls = []
+
+    def compile_(request, cat, context):                                       # each compile asks one new param
+        calls.append(dict(request.answers.get(VIZ, {})))
+        return NeedsAnswers(questions=(ParamQuestion(cookbook=VIZ, param=asked[len(calls) - 1], type="string"),))
+
+    monkeypatch.setattr(intake, "compile_plan", compile_)
+    assert intake.T1_MAX_PARAM_ROUNDS == 3
+    ctx, result = await viz_run(real)
+    assert [b.batch_id for b in ctx.batches] == [batch_id(RUN, slot(VIZ, r)) for r in range(3)]
+    assert result.status == "failed"
+    assert result.error.message == f"t1_params_unsettled: {VIZ} still needs time_grain after 3 rounds"
+    assert calls[-1] == {k: VIZ_ANSWERS[k] for k in asked[:3]}                 # the answers build up over the rounds
+
+
+async def test_a_re_drive_opens_the_same_batch_ids(real):
+    first, _ = await viz_run(real)
+    second, _ = await viz_run(real)
+    assert len(first.batches) == 2
+    assert [b.batch_id for b in first.batches] == [b.batch_id for b in second.batches]
+    assert [[i.question_id for i in b.items] for b in first.batches] == [[i.question_id for i in b.items] for b in second.batches]
+
+
+async def test_a_two_round_selection_recompiled_from_the_record_gives_the_same_digest(real, monkeypatch):
+    ctx, result = await viz_run(real)
+    assert len(ctx.batches) == 2
+    plan = (await Recorder(monkeypatch).run(result)).plan
+    selection = PlannerSelection.model_validate(stored(ctx, result, "selection"))
+    again = compile_plan(CompileRequest(
+        run_id=RUN, project="demo", revision=2, parent_revision=1, reason="t1", goal=VIZ_REQUEST["text"],
+        data_policy="cloud_ok", prompts=prompt_digests(Path(intake.__file__).parent / "charters"),
+        selection=selection, inputs=plan.inputs, images={"ds-py": IMAGE}, engines=SNAPSHOT), real, CONTEXT)
+    assert isinstance(again, Compiled) and plan_digest(again.plan) == plan_digest(plan)
+
+
+async def test_a_not_sure_in_round_one_still_fails_t1_params_unanswered(real):
+    ctx, result = await viz_run(real, y_column="not_sure")
+    assert len(ctx.batches) == 2 and result.status == "failed"
+    assert result.error.message == f"t1_params_unanswered: {VIZ}.y_column was not answered"
+
+
+def test_typed_answer_splits_a_typed_column_list_and_keeps_everything_else():
+    from ds_agents.agents.intake import typed_answer
+    cols = ParamQuestion(cookbook=HYP, param="value_columns", type="column_list")
+    assert typed_answer(cols, "A, B") == ["A", "B"] and typed_answer(cols, " A,, B ,") == ["A", "B"]
+    assert typed_answer(cols, ["A", "B"]) == ["A", "B"]
+    assert typed_answer(ParamQuestion(cookbook=HYP, param="arm_column", type="column_ref"), "x") == "x"
+
+
+def test_typed_answer_keeps_a_column_list_with_no_item_as_its_text():
+    from ds_agents.agents.intake import typed_answer
+    cols = ParamQuestion(cookbook=HYP, param="value_columns", type="column_list")
+    assert typed_answer(cols, ",") == "," and typed_answer(cols, " , ") == " , " and typed_answer(cols, "") == ""
+
+
+@pytest.mark.parametrize("typed", [",", " , "])
+async def test_a_typed_column_list_with_no_item_never_compiles_and_the_t1_none_card_names_c003(real, typed):
+    first = {"paired": "true", "layout": "wide", "outcome_type": "continuous"}
+
+    def answer(batch):
+        if batch.batch_id == batch_id(RUN, f"{STEP_ID}:1:t1_none"):
+            return pick("cancel")(batch)
+        if {name_of(i) for i in batch.items} == {"value_columns"}:
+            return [QuestionAnswer(i.question_id, "answered", None, typed) for i in batch.items]
+        return list(answers(**first)(batch))
+
+    program, ctx = await stub(Fake(classify=[classify_reply(HYP)]), real, answer=answer,
+                              request={"text": "is the difference real", "files": [AVB]})
+    result = await program.run_step(ctx)
+    assert [b.batch_id for b in ctx.batches] == [batch_id(RUN, slot(HYP)), batch_id(RUN, slot(HYP, 1)),
+                                                 batch_id(RUN, f"{STEP_ID}:1:t1_none")]
+    assert "a list of strings is expected" in ctx.batches[-1].items[0].text
+    assert result.status == "succeeded" and [o.name for o in result.outputs] == ["classification"]   # no plan is proposed

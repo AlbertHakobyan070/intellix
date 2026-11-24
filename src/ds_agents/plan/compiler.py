@@ -31,6 +31,8 @@ Contract:
   them that found any; stage 9 collects all of its violations.
 - A pydantic error while the IR is built is a compiler bug: it propagates and is never turned into a violation. The one
   exception is the pre-registration, whose `ValidationError` is C009.
+- Stage 5 binds a kept `requires` entry to the run input of its name, else the unique compatible earlier output, else (M4b
+  Revision 29 ruling 2) the unique compatible run input; two or more compatible run inputs are C005 naming them, sorted.
 - V004 (an incompatible artifact kind at link time) is built here, because a built plan keeps no kind on an input and
   `validate_plan` cannot see it.
 
@@ -1155,10 +1157,17 @@ def _stage5(run: _Run) -> list[PlanViolation]:
                     if _compat(produced.kind, entry.kind):
                         step = next(s for s in reversed(earlier.surviving) if any(o.name == produced.name for o in s.outputs))
                         candidates.append(f"{earlier.id}.{step.id}.{produced.name}")
-            if len(candidates) != 1:
-                what = ("no input and no earlier cookbook produces" if not candidates
-                        else "more than one earlier output is compatible: " + ", ".join(candidates))
+            if not candidates:                                  # M4b Revision 29 ruling 2: the sole compatible run input
+                compatible = sorted(i.name for i in run.request.inputs if _compat(i.kind, entry.kind))
+                if len(compatible) == 1:
+                    sources[(cb.id, name)] = f"run.{compatible[0]}"
+                    continue
+                what = ("no input and no earlier cookbook produces" if not compatible
+                        else "more than one run input is compatible: " + ", ".join(compatible))
                 found.append(_v("C005", None, f"{cb.id}: requires {name} ({entry.kind}) is unbound: {what}"))
+            elif len(candidates) != 1:
+                found.append(_v("C005", None, f"{cb.id}: requires {name} ({entry.kind}) is unbound: more than one earlier output "
+                                "is compatible: " + ", ".join(candidates)))
             else:
                 sources[(cb.id, name)] = candidates[0]
     if found:
