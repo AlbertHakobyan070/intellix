@@ -63,7 +63,7 @@ def _gate(name: str, kind: str, body, *, default_action="reject", deadline=None,
     payload = GatePayload(kind=kind, title=f"T {name}", prompt=prompt or f"Prompt of {name}", run_id=GRUN, revision=3,
                           step_id=step_id, body=body)
     card = gate_card(42, gate_id(GRUN, f"m5:{name}"), payload, payload_sha256(payload), chat_key=K_CHAT,
-                     default_action=default_action, deadline_at=deadline)
+                     default_action=default_action, deadline_at=deadline, console=False)
     return payload, card
 
 

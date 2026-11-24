@@ -299,7 +299,8 @@ async def _settled_card(conn: AsyncConnection, row: GateRow, status: str, decide
         cur = await conn.execute("SELECT 1 FROM core.outbox WHERE gate_id = %s AND kind = 'tg.send' LIMIT 1", (row.gate_id,))
         if await cur.fetchone() is None:
             return
-    edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, status, decided_by, note=note)
+    edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, status, decided_by, note=note,
+                                        console=gate_cards.console_configured())
     await enqueue_tg(conn, edit, dedupe_key=f"{row.run_id}:notice:{seq}", run_id=row.run_id, gate_id=row.gate_id)
 
 
@@ -348,7 +349,8 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
                            data={"service": "gateway_cards", "reason": "gate_card_no_chat"})
     else:
         card = gate_cards.gate_card(chat.chat_id, gate_id, payload, sha, chat_key=chat_key(), default_action=default_action,
-                                    deadline_at=row.deadline_at, reply_to_message_id=chat.message_id)
+                                    deadline_at=row.deadline_at, reply_to_message_id=chat.message_id,
+                                    console=gate_cards.console_configured())
         await enqueue_tg(conn, card, dedupe_key=f"{run_id}:gate:{seq}", run_id=run_id, gate_id=gate_id)
     return row
 
@@ -972,12 +974,14 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
         if row.gate_id not in keep:
             hidden.append(row.gate_id)
             if chat is not None:
-                edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, "hidden", "")
+                edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, "hidden", "",
+                                                    console=gate_cards.console_configured())
                 await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{row.gate_id}:{plan.revision}", run_id=run_id,
                                  gate_id=row.gate_id)
         elif chat is not None and await _is_hidden(conn, run_id, row.gate_id):
             edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, chat_key=chat_key(),
-                                                 default_action=row.default_action, deadline_at=row.deadline_at)
+                                                 default_action=row.default_action, deadline_at=row.deadline_at,
+                                                 console=gate_cards.console_configured())
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:{plan.revision}", run_id=run_id,
                              gate_id=row.gate_id)
     cur = await conn.execute("SELECT id, batch_id, step_id FROM core.questions WHERE run_id = %s AND status = 'open' "
@@ -988,7 +992,8 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
             if chat is not None:
                 items = [QuestionItem(qid, text) for (text,) in await (await conn.execute(
                     "SELECT question FROM core.questions WHERE id = %s", (qid,))).fetchall()]
-                edit = gate_cards.question_hidden_edit(batch, items, run_id=run_id, revision=plan.revision, step_id=q_step)
+                edit = gate_cards.question_hidden_edit(batch, items, run_id=run_id, revision=plan.revision, step_id=q_step,
+                                                       console=gate_cards.console_configured())
                 await enqueue_tg(conn, edit,
                                  dedupe_key=f"{run_id}:hide:{qid}:{plan.revision}", run_id=run_id)
         elif chat is not None and await _is_hidden(conn, run_id, qid):

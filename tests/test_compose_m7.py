@@ -322,8 +322,9 @@ def test_m7_adds_two_services_and_one_network_and_no_volume():
         assert SERVICES[name]["networks"] == ["dsa_core"], name
     assert [n for n, spec in SERVICES.items() if any("docker.sock" in v for v in spec.get("volumes", []))] == ["sandboxd"]
     assert {n for n, spec in SERVICES.items() if "profiles" in spec} == {"egress", "cloudflared"}
-    # no other service gained one of M7's settings: the console URL (the owner's hostname) reaches the api and the gateway only
-    assert holders("DS_WEBAPP_PUBLIC_URL") == {"api", "gateway"}
+    # no other service gained one of M7's settings: the console URL (the owner's hostname) reaches the api, the gateway and
+    # the orchestrator only (M7 §32.5, §32.12 ruling 9: the engine builds the plain cards when the console is configured)
+    assert holders("DS_WEBAPP_PUBLIC_URL") == {"api", "gateway", "orchestrator"}
     for name in set(api_env_names()) - {"DSA_TAG_KEY", "DSA_TELEGRAM_ALLOWED_USER_ID", "DS_WEBAPP_PUBLIC_URL"}:
         assert holders(name) == {"api"}, name
 

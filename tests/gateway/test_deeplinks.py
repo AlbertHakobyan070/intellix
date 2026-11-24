@@ -97,6 +97,17 @@ def link(route_quoted: str) -> list[dict]:
     return [{"text": "Open in console", "web_app": {"url": PREFIX + route_quoted}}]
 
 
+FORM = {"gate": "Review in the form", "question": "Answer in the form"}       # M7 §32.5: the first row, named per kind
+
+
+def linked(kind: str, route_quoted: str) -> list[list[dict]]:
+    """The keyboard of a card with the one CANCEL row: a gate or question card's form row first (M7 §32.5), else the
+    `[Open in console]` row last."""
+    if kind in FORM:
+        return [[{"text": FORM[kind], "web_app": {"url": PREFIX + route_quoted}}], [CANCEL_JSON]]
+    return [[CANCEL_JSON], link(route_quoted)]
+
+
 def keyboard(params: dict) -> list[list[dict]]:
     return (params.get("reply_markup") or {}).get("inline_keyboard", [])
 
@@ -126,7 +137,7 @@ async def test_a_tracked_send_gets_one_last_web_app_row_and_its_stored_row_and_s
     before = admin.execute(STORED, (row,)).fetchone()
     assert await consumer.run_once() == 1
     (params,) = api.calls_to("sendMessage")
-    assert keyboard(params) == [[CANCEL_JSON], link(route)]                   # the card's own rows first, then the one row
+    assert keyboard(params) == linked(track.kind, route)                     # the one row: first for a gate or question card
     assert admin.execute(STORED, (row,)).fetchone() == before                # payload bytes and the dedupe key (M7-D11)
     assert json.loads(before[2]) == message.model_dump(mode="json", exclude_none=True)
     ((_, message_id),) = api.messages
@@ -177,7 +188,7 @@ async def test_a_redelivery_after_a_crash_builds_the_same_keyboard_from_the_same
     assert await consumer.recover() == 1
     await consumer.run_once()
     first, second = api.calls_to("sendMessage")
-    assert keyboard(first) == keyboard(second) == [[CANCEL_JSON], link(f"%2Frun%2F{RUN}%2Fgate%2F{BATCH}")]
+    assert keyboard(first) == keyboard(second) == linked("question", f"%2Frun%2F{RUN}%2Fgate%2F{BATCH}")
     assert admin.execute(STORED, (row,)).fetchone() == before
 
 
@@ -209,13 +220,13 @@ async def test_an_edit_of_a_tracked_card_gets_the_row_with_the_run_and_step_of_i
     consumer = OutboxConsumer(pool, bot, owner_id=OWNER_ID, gate=ChatGate(), console_url=URL)
     await consumer.run_once()
     (params,) = api.calls_to("editMessageText")
-    assert keyboard(params) == [[CANCEL_JSON], link(route)]
+    assert keyboard(params) == linked(track.kind, route)
     assert admin.execute(STORED, (row,)).fetchone() == before
     assert tracked_sha(admin, message_id) == card_sha("second", ((CANCEL,),))  # the edit's own sha, undecorated
     admin.execute("UPDATE core.outbox SET status = 'in_flight', lease_until = now() + interval '2 minutes' WHERE id = %s", (row,))
     assert await consumer.recover() == 1                                     # the same edit again: the same keyboard
     await consumer.run_once()
-    assert [keyboard(p) for p in api.calls_to("editMessageText")] == [[[CANCEL_JSON], link(route)]] * 2
+    assert [keyboard(p) for p in api.calls_to("editMessageText")] == [linked(track.kind, route)] * 2
 
 
 async def test_an_edit_of_a_notice_a_progress_card_or_an_untracked_message_gets_no_link(consumer, pool, bot, enqueue, admin,

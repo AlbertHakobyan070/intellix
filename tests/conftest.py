@@ -19,7 +19,7 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(llm, "_sleep", sleeps.append)
     for name in ("ANTHROPIC_API_KEY", "FREELLMAPI_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY",
                  "OPENROUTER_API_KEY", "GROQ_API_KEY", "RAG_API_TOKEN", "NOETRIX_BASE_URL",
-                 "ANTHROPIC_BASE_URL", "FREELLMAPI_BASE_URL"):
+                 "ANTHROPIC_BASE_URL", "FREELLMAPI_BASE_URL", "DS_WEBAPP_PUBLIC_URL"):
         monkeypatch.delenv(name, raising=False)
     yield sleeps
     llm._quota_out.clear()
