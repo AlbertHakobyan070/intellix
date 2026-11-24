@@ -1,9 +1,9 @@
 ---
 id: db.select_engine
-version: 1.1.1
+version: 1.1.2
 title: Database engine selection — workload and data shape to an engine, a modelling style and an ADR
 area: db
-status: stable
+status: draft
 tier_min: T1
 desk: data_engineer.db_design
 match:
@@ -97,6 +97,7 @@ goldens: [goldens/db_oltp_relational.yaml, goldens/db_local_analytics.yaml, gold
 changelog:
   - {version: 1.1.0, date: 2026-11-01, note: "table-driven selection with why_not, ADR template, tie resolution through method.select or the owner"}
   - {version: 1.1.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
+  - {version: 1.1.2, date: 2026-11-24, note: "back to draft: at T1 it does not compile (V012: two executor steps, select and adr; V011: a 540 s longest path against 0.85 x the 300 s T1 cap) and its goldens are absent; stable again when it compiles at its tier_min (L-154)"}
 ---
 
 # Database engine selection
