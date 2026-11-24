@@ -8672,3 +8672,39 @@ Only this file, M7.md and M4b.md were written; no network, Docker, `uv` or git w
 `plan/content.py:60-82`, `cookbooks/stats/hypothesis_test.md:14-66`, `cookbooks/eda/profile.md`; every
 `skills/*/tables/*.csv` header, and the `out.*` values of the five columns listed with the shared venv's python; a grep of
 lint codes over `src`, `tests`, `docs`, `skills`, `cookbooks`.
+
+### Revision 21, addendum A (2026-11-24, the architect, after wave 21's UX-1 build and review)
+
+M7 §32.14 holds the rulings and the integration brief; this addendum amends only the rules above. Line numbers are of the
+worktree `wt_ux1` (UX-1's uncommitted diff on d7c6558).
+
+**L015 stays enforced at load, unchanged.** "An issue of either leaves the cookbook out of the catalogue" stands: a
+lint-only L015 would let a `stable` cookbook reach the catalogue, the owner's form and the recipes with no plain text, which
+is the defect ADR-0018 exists to remove, and the test fixtures that are `stable` (or flipped to it) exist to exercise
+exactly that path. The fixtures gain the keys instead (M7 §32.14, UX-1).
+
+**L016 (i), amended.**
+- **Token columns:** `out.test`, `out.fallback`, `out.effect_size`, `out.ci_method`, `out.options` **and each table's pick
+  column `out.chart`, `out.engine`, `out.scheme`, `out.function`** (`chart_choice.csv`, `db_selection.csv`,
+  `cv_scheme.csv`, `mde_method.csv`; the frozen list missed them, so a `viz.chart` text could name `pie`, `hexbin` or
+  `strip` unflagged). Other `out.*` columns are not tokens.
+- **Own-key exemption:** a `value_labels` entry is not checked against a token equal to its own key (`requested_chart`'s
+  `pie: "Pie"` names the owner's request, not the table's pick). Every other text, and that entry against other tokens, is
+  checked as before.
+- **Normalisation** of text and token, in this order: NFKC; every character of Unicode category `Pd` made `-`; lowercase;
+  every run of `_`, `-` and whitespace made one space. **Apostrophes** (U+0027, U+2019): a token occurs when it occurs in
+  either of two forms of the normalised text: (a) every apostrophe deleted ("Cliff's delta" -> "cliffs delta", the token
+  `cliffs_delta`), or (b) every
+  apostrophe followed by `s` at a word end deleted with the `s` ("Welch's t-test" -> "welch t test"). Boundaries as frozen.
+  Still one issue per (text, token).
+- **No line and column:** an L016 (i) issue carries the cookbook's path and names the text by its front-matter key
+  (`params.layout.explain.plain`); `LoadedCookbook` keeps no YAML marks, and adding them is not worth a model field.
+
+**L016 (ii), readings confirmed** (as `_literal_pattern`, cookbooks.py:739-750): a `.` bounds a number on the right when no
+digit follows it ("at 0.05." is caught); a string default is matched case-insensitively, bounded by characters that are not
+letters or digits. Rule (ii) is not extended to number words ("fifty"): `math.derive_verify`'s "fifty digits" would become a
+false positive against `n_points`' max 50.
+
+**Fixtures added** (`tests/fixtures/plan/explain/` or inline in `tests/plan/test_explain_lint.py`): "Welch's t-test",
+"Welch’s t test", "Brunner–Munzel test" (en dash) and "Cliff’s delta" each give L016 (i); `viz.chart` with a text "draws a pie chart" gives
+L016 (i) on `pie`; `value_labels: {pie: "Pie chart"}` gives none, `{bar: "Pie chart"}` gives one on `pie`.
