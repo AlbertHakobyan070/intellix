@@ -5,6 +5,7 @@ title: Tabular classification with a locked pre-registration (compile fixture)
 area: ml
 status: stable
 tier_min: T2
+explain: {plain: "Knobs only.", technical: "Knobs only, for tests."}
 desk: analyst.modelling
 match:
   intents: [classify]
@@ -12,11 +13,11 @@ match:
   data_kinds: [tabular]
   question_kinds: [predictive]
 params:
-  target: {type: column_ref, required: true}
-  confirm: {type: bool, default: true}
-  export: {type: bool, default: false}
-  cv_folds: {type: int, min: 2, max: 10, default: 5}
-  family: {type: enum, values: [linear, tree], default: linear}
+  target: {type: column_ref, required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  confirm: {type: bool, default: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  export: {type: bool, default: false, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  cv_folds: {type: int, min: 2, max: 10, default: 5, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  family: {type: enum, values: [linear, tree], default: linear, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
 requires:
   - {name: events, kind: dataset.tabular, contract: tabular.v1}
 produces:

@@ -5,6 +5,7 @@ title: Univariate forecast with a backtest (compile fixture)
 area: ts
 status: stable
 tier_min: T2
+explain: {plain: "Knobs only.", technical: "Knobs only, for tests."}
 desk: analyst.forecasting
 match:
   intents: [forecast]
@@ -12,11 +13,11 @@ match:
   data_kinds: [tabular.timeseries]
   question_kinds: [predictive]
 params:
-  horizon: {type: int, min: 1, default: 7}
-  freq: {type: duration, default: $project.freq}
-  lags: {type: int, min: 1, default: 2}
-  use_argus: {type: bool, default: false}
-  series_col: {type: column_ref, default: value}
+  horizon: {type: int, min: 1, default: 7, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  freq: {type: duration, default: $project.freq, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  lags: {type: int, min: 1, default: 2, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  use_argus: {type: bool, default: false, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
+  series_col: {type: column_ref, default: value, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}
 requires:
   - {name: series, kind: dataset.tabular, contract: tabular.v1}
 produces:

@@ -14,11 +14,21 @@ Contract:
   defaults from `checks.models.PLATFORM_CHECK_DEFAULTS` (M5a 6.4; Revision 16, M5-2 ruling 5).
 - `schema_ids` are the SCHEMA_ID stems of `contracts/*.json` and `contracts/schemas/*.json`, plus the kept packs' schema ids.
 - A cookbook is not checked against the packs here: its `skills`, tables, rubrics and contracts are the compiler's to resolve.
+  One exception, L016 rule (i) (M5a Revision 21), needs the tables: a cookbook whose display texts (`cookbooks.explain_texts`)
+  name a method token of a kept table its `tables.evaluate` steps evaluate (the values of `out.test`, `out.fallback`,
+  `out.effect_size`, `out.ci_method`, the pick columns `out.chart`, `out.engine`, `out.scheme`, `out.function`, and each member
+  of an `out.options` set; not `*`, `none`, `tie` or empty) is left out with one L016 per (text, token). Text and token are
+  normalised alike (Revision 21 addendum A): NFKC, every `Pd` character made `-`, lowercase, every run of `_`, `-` and
+  whitespace made one space. A token occurs when no letter or digit touches it in either form of the text: (a) every
+  apostrophe (U+0027, U+2019) deleted, or (b) every apostrophe followed by `s` at a word end deleted with the `s`. A
+  `value_labels` entry is not checked against a token equal to its own key. The issue has no line: it names the text by its
+  front-matter key.
 
 Reads the content tree; no other I/O. Imports no `engine` module (`engine/runtime.py` imports this one)."""
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,7 +36,7 @@ from pathlib import Path
 from ds_agents.checks.models import PLATFORM_CHECK_DEFAULTS, PLATFORM_CHECK_IDS
 
 from .content import ContentError, ContentIssue, new_issue
-from .cookbooks import LoadedCookbook, load_cookbook
+from .cookbooks import LoadedCookbook, explain_texts, load_cookbook
 from .ir import SCHEMA_ID
 from .skills import CheckInfo, LoadedPack, _load_pack_with_tables
 from .tables import DecisionTable
@@ -54,6 +64,60 @@ def _children(directory: Path) -> list[Path]:
 
 def _also(packs: list[str], pack: str) -> str:
     return ", ".join(other for other in packs if other != pack)
+
+
+_TOKEN_COLUMNS = ("out.test", "out.fallback", "out.effect_size", "out.ci_method", "out.options",
+                  "out.chart", "out.engine", "out.scheme", "out.function")
+_NOT_TOKENS = frozenset({"", "*", "none", "tie"})
+_APOSTROPHE = "['\u2019]"                                  # U+0027 and U+2019
+
+
+def _normal(text: str) -> str:
+    """NFKC, every `Pd` character made `-`, lowercase, every run of `_`, `-` and whitespace made one space (M5a Revision 21
+    addendum A, L016 rule i)."""
+    text = "".join("-" if unicodedata.category(c) == "Pd" else c for c in unicodedata.normalize("NFKC", text))
+    return re.sub(r"[_\-\s]+", " ", text.lower())
+
+
+def _forms(text: str) -> tuple[str, str]:
+    """The two forms a token is looked for in: (a) every apostrophe deleted, (b) every apostrophe-s at a word end deleted."""
+    normal = _normal(text)
+    return re.sub(_APOSTROPHE, "", normal), re.sub(rf"{_APOSTROPHE}s(?![^\W_])", "", normal)
+
+
+def _method_tokens_named(loaded: LoadedCookbook, tables: Mapping[str, DecisionTable]) -> list[ContentIssue]:
+    """L016 (i): one issue per (display text, token) where a text names a method token of a table the cookbook's
+    `tables.evaluate` steps evaluate. A table the catalogue does not hold is skipped: the compiler reports it."""
+    tokens: dict[str, str] = {}                                 # token -> the first table (step order) that holds it
+    for step in loaded.spec.steps:
+        if step.tool != "tables.evaluate" or not isinstance(step.args.get("table"), str):
+            continue
+        table = tables.get(step.args["table"].rsplit("/", 1)[-1])
+        if table is None or table.path != step.args["table"]:
+            continue
+        for row in table.rows:
+            for column in _TOKEN_COLUMNS:
+                cell = row.get(column, "").strip()
+                if column == "out.options" and cell.startswith("{") and cell.endswith("}"):
+                    values = [value.strip() for value in cell[1:-1].split(",")]
+                else:
+                    values = [cell]
+                for value in values:
+                    if value not in _NOT_TOKENS:
+                        tokens.setdefault(value, table.key)
+    own_key = {f"params.{name}.value_labels.{value}": value
+               for name, param in loaded.spec.params.items() for value in (param.value_labels or {})}
+    found = []
+    for where, text in explain_texts(loaded.spec):
+        forms = _forms(text)
+        for token, table_key in tokens.items():
+            if token == own_key.get(where):
+                continue
+            pattern = rf"(?<![^\W_]){re.escape(_normal(token))}(?![^\W_])"
+            if any(re.search(pattern, form) for form in forms):
+                message = f"{where} names the method token {token!r} of {table_key}; a table picks the method, the text does not"
+                found.append(new_issue("L016", loaded.path, message))
+    return found
 
 
 def load_catalogue(root: Path) -> Catalogue:
@@ -118,6 +182,10 @@ def load_catalogue(root: Path) -> Catalogue:
             continue
         kept[pack_name] = pack
         tables.update(pack_tables[pack_name])
+    for cookbook_id, loaded in list(cookbooks.items()):
+        if found := _method_tokens_named(loaded, tables):
+            issues.extend(found)
+            del cookbooks[cookbook_id]
     json_files = [entry.name for entry in _children(root / "contracts") if entry.is_file() and entry.name.endswith(".json")]
     if (root / "contracts" / "schemas").is_dir():       # the repo keeps its pydantic-generated schemas here (ADR-0007)
         json_files += [e.name for e in _children(root / "contracts" / "schemas") if e.is_file() and e.name.endswith(".json")]

@@ -67,7 +67,8 @@ def build_tree(root: Path) -> Path:
     ab = cooks / "stats" / "ab_test.md"
     ab.write_text(ab.read_text(encoding="utf-8").replace("tier_min: T2", "tier_min: T1"), encoding="utf-8")
     base = (cooks / "db" / "select_engine.md").read_text(encoding="utf-8")
-    paired = "  paired: {type: bool, required: true}\n  latency:"
+    paired = ('  paired: {type: bool, required: true, label: "Knob", explain: {plain: "A knob.", technical: "A test knob."}}\n'
+              "  latency:")
 
     def variant(cookbook_id: str, area: str, name: str, *, status: str = "stable", requires: bool = False) -> None:
         text = (base.replace("id: db.select_engine", f"id: {cookbook_id}").replace("area: db", f"area: {area}")

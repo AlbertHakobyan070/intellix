@@ -1,20 +1,33 @@
 ---
 id: math.derive_verify
-version: 1.4.1
+version: 1.4.2
 title: Derive and verify — a derivation is written by the analyst and judged by sympy and mpmath
 area: math
 status: stable
 tier_min: T1
 desk: analyst.maths
+explain:
+  plain: "Checks a mathematical result such as a derivative, an integral, a limit or a solved equation. The answer is never simply trusted: it is worked out again and tested with numbers, and you get a verdict for each claim."
+  technical: "The analyst writes the derivation; each claim is parsed into sympy and re-derived or its difference simplified, then evaluated with mpmath at fifty digits at seeded points inside the stated domain. A claim that cannot be parsed is unverifiable and one the two tiers cannot settle is inconclusive; neither is ever a pass."
 match:
   intents: [derive_verify, verify_derivation, symbolic_math]
   keywords: [derive, derivation, derivative, antiderivative, integral, limit, series expansion, taylor, differential equation, ode, identity, inequality, prove, verify, check my]
   data_kinds: [none]
   question_kinds: [derivation, method]
 params:
-  claims: {type: json, required: true, description: "a list of 1 to 8 claim objects (skills/math.verify/SKILL.md section 2), written at the plan step and shown at the plan gate"}
-  kind: {type: enum, values: [derivative, antiderivative, definite_integral, limit, series, ode, identity, inequality], default: null, description: "the claim kind when the request is one claim; null means it is read from the request"}
-  n_points: {type: int, min: 5, max: 50, default: 12, description: "sample points per claim for the numeric tier (endpoints and midpoint included)"}
+  claims: {type: json, required: true, description: "a list of 1 to 8 claim objects (skills/math.verify/SKILL.md section 2), written at the plan step and shown at the plan gate",
+    label: "Claims to check",
+    explain: {plain: "The results to check, such as a derivative or a limit. The crew writes them out from your request at the planning step, and you see them before anything runs.",
+      technical: "A list of one to eight claim objects (skills/math.verify/SKILL.md section 2), written at the plan step and shown at the plan gate; each is judged by the symbolic tier and the numeric tier."}}
+  kind: {type: enum, values: [derivative, antiderivative, definite_integral, limit, series, ode, identity, inequality], default: null, description: "the claim kind when the request is one claim; null means it is read from the request",
+    label: "Kind of claim (optional)",
+    explain: {plain: "What kind of result you want checked, when your request is a single one. Leave it empty and it is read from your request.",
+      technical: "The claim kind of a one-claim request, which decides how the claim is re-derived and compared. Empty: the kind is read from the request."},
+    value_labels: {derivative: "Derivative", antiderivative: "Antiderivative (indefinite integral)", definite_integral: "Definite integral", limit: "Limit", series: "Series expansion", ode: "Solution of a differential equation", identity: "Identity (two expressions are equal)", inequality: "Inequality on an interval"}}
+  n_points: {type: int, min: 5, max: 50, default: 12, description: "sample points per claim for the numeric tier (endpoints and midpoint included)",
+    label: "Number of numeric test points",
+    explain: {plain: "How many points each claim is also checked at with numbers, as a second check next to the algebra. More points take longer.",
+      technical: "Seeded sample points per claim for the numeric tier (mpmath at fifty digits inside the stated domain), endpoints and midpoint included."}}
 requires: []
 produces:
   - {name: result, kind: result.json, schema: math_verify_result.v1}
@@ -51,6 +64,7 @@ knowledge:
   argus: never
 goldens: [goldens/known_truth_all_kinds.yaml, goldens/trap_wrong_derivative.yaml, goldens/trap_antiderivative_constant.yaml, goldens/trap_domain_log.yaml, goldens/trap_unparseable.yaml, goldens/trap_removable_singularity.yaml, goldens/trap_wide_interval.yaml, goldens/trap_antiderivative_jump.yaml, goldens/trap_series_extra_terms.yaml, goldens/trap_inequality_no_domain.yaml, goldens/trap_bound_rounding.yaml, goldens/trap_diff_not_an_answer.yaml, goldens/trap_antiderivative_jump_no_domain.yaml, goldens/trap_parameter_domain.yaml, goldens/trap_never_raises.yaml, goldens/trap_closed_grammar.yaml, goldens/trap_ode_initial_condition_pi.yaml, goldens/trap_limit_series_param_domain.yaml, goldens/trap_ode_param_domain.yaml, goldens/trap_strict_inequality_tiny_gap.yaml, goldens/trap_huge_integer.yaml, goldens/trap_param_interior_pole.yaml, goldens/trap_exp_tower_domain.yaml, goldens/trap_huge_bound.yaml]
 changelog:
+  - {version: 1.4.2, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
   - {version: 1.4.1, date: 2026-11-17, note: "the acceptance entry of math.verdicts_consistent passes n_points and claims as args from the plan's params, and the math.verify registry binds them through args, so the check reads the values the plan gate froze (M5a Revision 16, M5-2 ruling 2 (b))"}
   - {version: 1.4.0, date: 2026-11-10, note: "closing fix (M4b Revision 16): a finite domain bound above 1e15 in magnitude is refused by name (domain_bound_too_large, unverifiable) instead of building a huge number; limitations state the 8-claim cap is enforced by the cell only and that the pack's verify module is not in the kernel image until M5-2k (draft, not in M4b's live set); stale 1.2.0 note corrected"}
   - {version: 1.3.0, date: 2026-11-10, note: "review fixes round 2 (M4b Revision 16): the antiderivative continuity check runs per parameter point (a parameter no longer hides a jump); exp, sinh and cosh of a constant above 1e4 are refused before they are sized, and an OverflowError inside sympy is unproved, never a crash; a parse_timeout row has its own check branch; the default var counts as a variable of an identity only when the claim uses it, and an inequality must name its variable in var (an unused var is unverifiable); a MemoryError in a tier is inconclusive (numeric_resource) or unproved, never a crash; a claim cap of 8 and underscore digit separators in a literal's exponent are bounded; analyst.maths charter"}

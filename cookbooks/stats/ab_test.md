@@ -1,34 +1,92 @@
 ---
 id: stats.ab_test
-version: 2.1.0
+version: 2.1.1
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
 tier_min: T1
 desk: analyst.statistics
+explain:
+  plain: "Plans a randomised experiment (how many units, for how long), or analyses a finished one: whether the change made a difference, how big it is, and a range of plausible values. The analysis plan is fixed before the results are seen."
+  technical: "Design: the control arm's sample size at alpha divided by one plus the number of guardrails (Holm's strictest step), equal arms, and a duration rounded up to whole weeks. Analysis: an outcome-blind profile with the row, unit-key, two-arm, SRM and stop-rule guards, then test_selector.csv picks the test; the effect and its interval come first, under a pre-registration locked before the outcomes are read."
 match:
   intents: [ab_test, experiment_analysis, experiment_design, uplift]
   keywords: [a/b, ab test, variant, control, treatment, lift, conversion, experiment, mde, srm, holdout]
   data_kinds: [tabular.events, tabular.assignments]
   question_kinds: [empirical]
 params:
-  mode: {type: enum, values: [design, analyze], required: true, description: "design a test (sample size, MDE, duration) or analyse a finished one"}
-  unit_column: {type: column_ref, required_if: "params.mode == 'analyze'", description: "the randomisation unit (user, session, device); dq.unique_key gates when it repeats"}
-  arm_column: {type: column_ref, required_if: "params.mode == 'analyze'"}
-  metric: {type: column_ref, required_if: "params.mode == 'analyze'", description: "the primary metric; binary or continuous per unit"}
-  control_arm: {type: string, required_if: "params.mode == 'analyze'"}
-  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2}
-  sided: {type: enum, values: [two, one_greater, one_less], default: two}
-  power: {type: float, default: 0.8, min: 0.5, max: 0.99}
-  mde: {type: float, min: 0, required_if: "params.mode == 'design'", description: "absolute minimum detectable effect on the metric scale"}
-  metric_type: {type: enum, values: [binary, continuous], required_if: "params.mode == 'design'", description: "design mode: the primary metric's scale; binary uses baseline_rate, continuous uses sd"}
-  baseline_rate: {type: float, min: 0, max: 1, required_if: "params.mode == 'design' and params.metric_type == 'binary'"}
-  sd: {type: float, min: 0, required_if: "params.mode == 'design' and params.metric_type == 'continuous'", description: "design mode, continuous metric: the per-unit standard deviation the design assumes; it must be above 0 (sd 0 is refused at the check)"}
-  planned_ratios: {type: "list[float]", default: null, description: "planned allocation per arm; null = equal"}
-  guardrails: {type: column_list, default: []}
-  stop_rule: {type: enum, values: [fixed_horizon], default: fixed_horizon}
-  time_column: {type: column_ref, default: null, description: "the column that holds the day (an integer day index or a date) of each row; stat.stop_rule_respected reads it"}
-  planned_days: {type: int, default: null, min: 1, max: 365, description: "the planned length of a fixed-horizon test in days; null leaves the horizon unverified (a warning)"}
+  mode: {type: enum, values: [design, analyze], required: true, description: "design a test (sample size, MDE, duration) or analyse a finished one",
+    label: "What to do",
+    explain: {plain: "Plan a new experiment (how many units and how long), or analyse one that has finished.",
+      technical: "design: the per-arm sample size from the baseline rate or standard deviation, the MDE, sidedness and power at alpha over one plus the number of guardrails, then a duration rounded up to whole weeks; analyze: the outcome-blind profile and guards, a table-chosen test, the effect and its interval."},
+    value_labels: {design: "Plan a new experiment", analyze: "Analyse a finished experiment"}}
+  unit_column: {type: column_ref, required_if: "params.mode == 'analyze'", description: "the randomisation unit (user, session, device); dq.unique_key gates when it repeats",
+    label: "Randomised unit column",
+    explain: {plain: "The column that identifies what was randomly assigned, such as a user or a device. Each one should appear once; if one repeats, the run stops and asks you.",
+      technical: "The randomisation unit; dq.unique_key gates when a unit appears more than once (sessions analysed where users were randomised inflate significance)."}}
+  arm_column: {type: column_ref, required_if: "params.mode == 'analyze'",
+    label: "Group column",
+    explain: {plain: "The column that says which version each unit saw, for example the control or the new version.",
+      technical: "The arm label column; dq.arms_present requires exactly two arms, one of them the control arm."}}
+  metric: {type: column_ref, required_if: "params.mode == 'analyze'", description: "the primary metric; binary or continuous per unit",
+    label: "Main metric column",
+    explain: {plain: "The column with the result you care about most, one value per unit: a yes or no, or a number.",
+      technical: "The primary metric, binary or continuous per unit; it is the pre-registration's primary metric and the effect is computed on it, treatment minus control."}}
+  control_arm: {type: string, required_if: "params.mode == 'analyze'",
+    label: "Control group name",
+    explain: {plain: "The value in the group column that marks the control: the version without the change.",
+      technical: "The control arm's label; the effect is treatment minus control, and dq.arms_present stops the run when it is not one of the two arms."}}
+  alpha: {type: float, default: 0.05, min: 0.001, max: 0.2,
+    label: "Significance level",
+    explain: {plain: "The false-alarm rate you accept: how often the test would report a difference when there is none. A smaller value is stricter and needs more data.",
+      technical: "The type I error rate, locked in the pre-registration. With guardrails, the decision uses the primary's Holm-adjusted p over the family of the primary and the guardrails, and the design sizes the primary at Holm's strictest threshold, this level divided by one plus the number of guardrails."}}
+  sided: {type: enum, values: [two, one_greater, one_less], default: two,
+    label: "Which direction counts",
+    explain: {plain: "Whether a change in either direction counts, or only an increase, or only a decrease. Decide before you see any results.",
+      technical: "The alternative hypothesis on treatment minus control, locked in the pre-registration and used by the design's critical value; a one-sided test reports a one-sided p."},
+    value_labels: {two: "Either direction", one_greater: "Only an increase", one_less: "Only a decrease"}}
+  power: {type: float, default: 0.8, min: 0.5, max: 0.99,
+    label: "Target power",
+    explain: {plain: "Design only: how likely the planned experiment is to detect the smallest effect you care about, if it is real. Higher needs more units; an analysis does not use it yet.",
+      technical: "The design's target power at the MDE, checked by stat.power_recomputed. An analysis does not read it yet (no step, check or pre-registration field binds it): the MDE beside a null result is stated at the stats.power pack's default power; power computed from the observed effect is never reported."}}
+  mde: {type: float, min: 0, required_if: "params.mode == 'design'", description: "absolute minimum detectable effect on the metric scale",
+    label: "Smallest effect worth detecting",
+    explain: {plain: "Design only: the smallest change in the metric that would matter to you, in the metric's own units (for a rate, as a difference of fractions). The plan sizes the experiment to detect it.",
+      technical: "The absolute minimum detectable effect on the metric scale; the sample size grows roughly with one over its square (exactly so for a continuous metric)."}}
+  metric_type: {type: enum, values: [binary, continuous], required_if: "params.mode == 'design'", description: "design mode: the primary metric's scale; binary uses baseline_rate, continuous uses sd",
+    label: "Kind of metric",
+    explain: {plain: "Design only: whether the metric is a yes-or-no outcome, like a purchase, or a number, like revenue.",
+      technical: "The variance term of the design: binary uses the baseline rate, continuous uses the standard deviation."},
+    value_labels: {binary: "Yes or no (a rate)", continuous: "A number (an average)"}}
+  baseline_rate: {type: float, min: 0, max: 1, required_if: "params.mode == 'design' and params.metric_type == 'binary'",
+    label: "Current rate",
+    explain: {plain: "Design only, yes-or-no metric: how often the outcome happens today, as a fraction between zero and one.",
+      technical: "The control arm's proportion in the design's binomial variance; the treatment proportion is it plus or minus the MDE, by the sidedness."}}
+  sd: {type: float, min: 0, required_if: "params.mode == 'design' and params.metric_type == 'continuous'", description: "design mode, continuous metric: the per-unit standard deviation the design assumes; it must be above 0 (sd 0 is refused at the check)",
+    label: "Standard deviation",
+    explain: {plain: "Design only, number metric: how much the metric varies from unit to unit, in its own units. It must be above zero.",
+      technical: "The per-unit standard deviation the design assumes, in the variance term sd squared times one plus one over the ratio; a value of zero is refused at the check."}}
+  planned_ratios: {type: "list[float]", default: null, description: "planned allocation per arm; null = equal",
+    label: "Planned split between groups (optional)",
+    explain: {plain: "Leave it empty: the groups are planned and checked as an equal split. An unequal split is not supported yet.",
+      technical: "The planned allocation per arm, checked by stat.srm's sample ratio mismatch test and by the design. v2 supports equal allocation only: unequal entries are refused in both modes (ratios_need_arm_names), because a list cannot name the arms."}}
+  guardrails: {type: column_list, default: [],
+    label: "Guardrail metric columns",
+    explain: {plain: "Other metrics that must not get worse, such as refunds or page load time. Each one makes the main test a little stricter.",
+      technical: "Secondary metrics tested as guardrails; Holm's step-down correction runs over the primary and the guardrails, and the design sizes the primary at alpha divided by one plus their number, so the sample size grows with them."}}
+  stop_rule: {type: enum, values: [fixed_horizon], default: fixed_horizon,
+    label: "When the experiment stops",
+    explain: {plain: "The experiment runs for its planned length and is analysed once at the end. Stopping early at a good-looking result is not allowed.",
+      technical: "Fixed-horizon stopping, locked in the pre-registration; stat.stop_rule_respected gates when the planned days were not run. No sequential design is offered."},
+    value_labels: {fixed_horizon: "Run the planned days, then analyse once"}}
+  time_column: {type: column_ref, default: null, description: "the column that holds the day (an integer day index or a date) of each row; stat.stop_rule_respected reads it",
+    label: "Day column (optional)",
+    explain: {plain: "The column that says on which day each row happened, as a day number or a date. It lets the run check that the experiment ran for the planned days.",
+      technical: "Read by stat.stop_rule_respected to count the days run against planned_days; empty leaves the horizon unverified."}}
+  planned_days: {type: int, default: null, min: 1, max: 365, description: "the planned length of a fixed-horizon test in days; null leaves the horizon unverified (a warning)",
+    label: "Planned length in days (optional)",
+    explain: {plain: "How many days the experiment was planned to run. Leave it empty and the run cannot confirm that it ran its full length, and it warns you.",
+      technical: "The fixed horizon in days; with the day column, stat.stop_rule_respected gates an experiment that stopped early. Empty leaves the horizon unverified, a warning."}}
 requires:
   - {name: events, kind: dataset.tabular, contract: tabular.v1, when: "params.mode == 'analyze'"}
 produces:
@@ -145,6 +203,7 @@ changelog:
   - {version: 1.2.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
   - {version: 2.0.0, date: 2026-11-23, note: "M5-7 part 2: the hypothesis_test shape, one executor per mode (T1 allows exactly one: the srm and memo agent steps are gone; srm, the unit key, the arms and the stop rule are acceptance entries of the profile step, and the memo is an output of the executor); unit_column is required only to analyse and guards the randomisation unit (dq.unique_key); time_column and planned_days feed stat.stop_rule_respected; bayesian is dropped (its pack stats.bayesian_ab does not exist) and so is the effect_plot output; the family's p-values are Holm-adjusted in result.family; the pre-registered family is the selected test; every step has a sandbox_cpu_s budget; six goldens; sequential_msprt is dropped (no always-valid estimator row in test_selector.csv, so the option silenced the peeking guard while the analysis stayed fixed-horizon); covariate_for_cuped is dropped: a design has no data to estimate rho, and the analysis has no adjusted estimator (M5b Revision 13 C5); the effect is treatment minus control_arm; the primary decision rests on its Holm-adjusted p; power: p2 = baseline - mde for one_less; the design sizes the primary at its Holm threshold alpha / (1 + guardrails) and the MDE is stated there; family[0] must repeat result.p, estimate and method_used; dq.arms_present caps the arms at 2 (k-arm experiments are outside v2); stat.power_recomputed reads the registered design from the params (guardrails, alpha, power, sided, mde, baseline_rate, the new sd and planned_ratios) and fails a spec that disagrees (C4); a v2 design is an equal allocation: spec ratio 1, unequal planned_ratios is ratios_need_arm_names (addendum A3); stat.effect_orientation recomputes the estimate as treatment minus control_arm from the rows (C7); stat.effect_ci_present knows sided: a one-sided p with the two-sided 1 - alpha interval; with no test on the primary, family[0] carries p and p_adjusted null"}
   - {version: 2.1.0, date: 2026-11-24, note: "M4b Revision 29 ruling 3 (param audit): a design declares metric_type (binary or continuous, as ab_design.v1's metric_type); baseline_rate is required_if a binary design and is at most 1, sd is required_if a continuous design (it was default null, so a continuous metric was asked for a baseline_rate and got the binary formula)"}
+  - {version: 2.1.1, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
 ---
 
 # A/B test

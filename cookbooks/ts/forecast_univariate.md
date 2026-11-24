@@ -1,27 +1,62 @@
 ---
 id: ts.forecast_univariate
-version: 1.2.1
+version: 1.2.2
 title: Univariate forecasting — diagnostics, rolling-origin backtest, statistical baselines, selection, intervals
 area: ts
 status: stable
 tier_min: T1
 desk: analyst.time_series
+explain:
+  plain: "Forecasts one series ahead, with a range showing how uncertain each value is. Several models compete on the past as they would have been used, and simple methods are kept unless something beats them."
+  technical: "Diagnostics (frequency, gaps, STL, ADF with KPSS), a pre-registered rolling-origin backtest with an expanding window, StatsForecast baselines against Theta, MSTL and ensemble candidates on the same origins, selection by the pre-registered metric, and prediction intervals whose coverage is checked on the backtest."
 match:
   intents: [forecast, predict_future_values, demand_forecast, sales_forecast]
   keywords: [forecast, next month, next quarter, horizon, seasonal, trend, time series, arima, ets, demand]
   data_kinds: [timeseries.univariate, tabular.with_time_index]
   question_kinds: [empirical]
 params:
-  time_column: {type: column_ref, required: true}
-  value_column: {type: column_ref, required: true}
-  horizon: {type: int, min: 1, required: true, description: "steps ahead at the series' frequency"}
-  freq: {type: string, default: null, description: "pandas offset alias; inferred when null"}
-  season_length: {type: int, min: 1, default: null, description: "inferred from freq and STL when null"}
-  metric: {type: enum, values: [mase, rmsse, smape, mae, rmse], default: mase}
-  interval_levels: {type: "list[float]", default: [0.8, 0.95]}
-  n_backtest_windows: {type: int, min: 3, default: null, description: "rolling origins; default = min(8, floor(n / (2*horizon)))"}
-  allow_foundation_models: {type: bool, default: false, description: "add zero-shot Chronos-2 / TimesFM candidates via Darts (ts.forecast_foundation)"}
-  transform: {type: enum, values: [none, log, box_cox_auto], default: box_cox_auto}
+  time_column: {type: column_ref, required: true,
+    label: "Time column",
+    explain: {plain: "The column with the date or time of each value.",
+      technical: "The time index; the diagnostics infer its frequency, fill gaps explicitly and count missing and duplicated timestamps."}}
+  value_column: {type: column_ref, required: true,
+    label: "Value to forecast",
+    explain: {plain: "The column with the numbers you want to forecast, such as daily sales.",
+      technical: "The univariate target series; no exogenous drivers are used."}}
+  horizon: {type: int, min: 1, required: true, description: "steps ahead at the series' frequency",
+    label: "How far ahead",
+    explain: {plain: "How many steps ahead to forecast, counted in the series' own time step: days for a daily series, months for a monthly one.",
+      technical: "The forecast horizon h in steps of the inferred frequency; each backtest origin forecasts h steps and the origins step by h."}}
+  freq: {type: string, default: null, description: "pandas offset alias; inferred when null",
+    label: "Time step (optional)",
+    explain: {plain: "The spacing of the series, such as daily or monthly. Leave it empty and it is worked out from the dates.",
+      technical: "A pandas offset alias; inferred from the time column when empty."}}
+  season_length: {type: int, min: 1, default: null, description: "inferred from freq and STL when null",
+    label: "Season length (optional)",
+    explain: {plain: "How many steps make one repeating cycle, such as seven for a daily series with a weekly pattern. Leave it empty and it is worked out.",
+      technical: "The seasonal period used by the seasonal baselines; inferred from the frequency and the STL decomposition when empty."}}
+  metric: {type: enum, values: [mase, rmsse, smape, mae, rmse], default: mase,
+    label: "Accuracy measure",
+    explain: {plain: "How forecast errors are scored when the models compete. It is fixed before any model is tried.",
+      technical: "The pre-registered backtest metric used for selection. A scaled error compares with the in-sample seasonal naive error, so below one beats it; sMAPE is a percentage; MAE and RMSE are in the series' units."},
+    value_labels: {mase: "Error relative to a naive forecast (MASE)", rmsse: "Squared error relative to a naive forecast (RMSSE)", smape: "Percentage error, symmetric (sMAPE)", mae: "Average absolute error (MAE)", rmse: "Root mean squared error (RMSE)"}}
+  interval_levels: {type: "list[float]", default: [0.8, 0.95],
+    label: "Uncertainty range levels",
+    explain: {plain: "How wide the uncertainty ranges are: each level is the share of future values its range should contain.",
+      technical: "Nominal coverage levels of the prediction intervals; fc.interval_coverage compares them with the empirical coverage on the backtest windows (a warning)."}}
+  n_backtest_windows: {type: int, min: 3, default: null, description: "rolling origins; default = min(8, floor(n / (2*horizon)))",
+    label: "Number of backtest windows (optional)",
+    explain: {plain: "How many past cut-off points the models are tested from. Leave it empty for a number based on the length of the series.",
+      technical: "Rolling origins with an expanding window, stepping by the horizon; when empty, the smaller of eight and the floor of n over twice the horizon. A short series whose default falls below the form's minimum stops the run at a gate (fc.backtest_windows_min)."}}
+  allow_foundation_models: {type: bool, default: false, description: "add zero-shot Chronos-2 / TimesFM candidates via Darts (ts.forecast_foundation)",
+    label: "Also try pretrained models",
+    explain: {plain: "Also let large pretrained forecasting models compete. They are tested on the same past windows and are chosen only if they win under the rule fixed before the run.",
+      technical: "Adds zero-shot Chronos-2 and TimesFM candidates through Darts' foundation-model wrappers (ts.forecast_foundation), evaluated on exactly the baselines' origins."}}
+  transform: {type: enum, values: [none, log, box_cox_auto], default: box_cox_auto,
+    label: "Transform before fitting",
+    explain: {plain: "Whether the values are reshaped before the models are fitted, which helps when the ups and downs grow with the level of the series. The logarithm needs every value above zero, and the choice made from the data may need it too.",
+      technical: "A variance-stabilising transform: none, the logarithm, or Box-Cox with its lambda estimated from the data (Guerrero); the logarithm and Box-Cox at lambda at or below zero need strictly positive values."},
+    value_labels: {none: "No transform", log: "Logarithm", box_cox_auto: "Chosen from the data (Box-Cox)"}}
 requires:
   - {name: series, kind: dataset.tabular, contract: tabular.v1}
 produces:
@@ -160,6 +195,7 @@ goldens: [goldens/ts_ar1_seasonal_known_future.yaml, goldens/ts_nonstationary_tr
 changelog:
   - {version: 1.2.0, date: 2026-11-01, note: "pre-registered backtest and selection rule, foundation-model option behind a flag, interval coverage check"}
   - {version: 1.2.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
+  - {version: 1.2.2, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
 ---
 
 # Univariate forecasting
