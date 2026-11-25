@@ -1,4 +1,5 @@
-"""Tests for fe.leakage: leak.target_in_features (Goodman-Kruskal lambda over a column's levels, and the copy rule)."""
+"""Tests for fe.leakage: leak.target_in_features (Goodman-Kruskal lambda over a column's levels, and the copy rule) and
+leak.suspicious_correlation (single-feature AUC or |Spearman rho| against MIN_ASSOC, M5b Revision 17.5)."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from leakage_checks import target_in_features  # noqa: E402
+from leakage_checks import MIN_ASSOC, suspicious_correlation, target_in_features  # noqa: E402
 
 
 def _flagged(res: dict) -> dict[str, str]:
@@ -341,3 +342,123 @@ def test_many_valued_iso_date_the_auc_screened_is_assessed() -> None:
     df["signup"] = [(base + pd.Timedelta(days=i % 500)).strftime("%Y-%m-%d") for i in range(len(df))]
     res = target_in_features(_csv(df)[["id", "signup", "target"]], "target")
     assert res["status"] == "pass" and res["details"]["not_assessed"] == ["id"]
+
+
+# leak.suspicious_correlation (M5b Revision 17.5)
+
+
+def _overlap(d: int, n: int = 200) -> pd.DataFrame:
+    """n negatives at 0..n-1 and n positives at n-d+i+0.5: d(d-1)/2 discordant pairs, AUC = 1 - d(d-1) / (2 n^2)."""
+    rng = np.random.default_rng(d)
+    x = np.concatenate([np.arange(n, dtype=float), n - d + np.arange(n) + 0.5])
+    df = pd.DataFrame({"score": x, "target": [0] * n + [1] * n, "noise": rng.normal(size=2 * n)})
+    return df.sample(frac=1.0, random_state=d).reset_index(drop=True)
+
+
+def _assoc(res: dict) -> dict[str, float]:
+    return {f["column"]: f["value"] for f in res["details"]["flagged"]}
+
+
+def test_min_assoc_is_the_frozen_constant() -> None:
+    assert MIN_ASSOC == 0.98
+
+
+def test_auc_0985_fails_and_target_in_features_lets_it_through() -> None:
+    df = _overlap(35)                                                   # AUC 1 - 1190 / 80000 = 0.985125
+    assert target_in_features(df, "target")["status"] == "pass"          # under MIN_AUC 0.99 and lambda < 0.95: this screen's job
+    res = suspicious_correlation(df, target="target")
+    assert res["status"] == "fail" and res["check_id"] == "leak.suspicious_correlation"
+    assert res["details"]["flagged"] == [{"column": "score", "measure": "auc", "value": pytest.approx(0.985125)}]
+    assert "score" in res["message"]
+    json.dumps(res, allow_nan=False)
+
+
+def test_auc_097_passes() -> None:
+    df = _overlap(49)                                                   # AUC 1 - 2352 / 80000 = 0.9706
+    res = suspicious_correlation(df, target="target")
+    assert res["status"] == "pass" and res["details"]["flagged"] == []
+    assert res["details"]["max_assoc"] == pytest.approx(0.9706) and res["details"]["max_assoc_column"] == "score"
+
+
+def test_trap_9_label_echo_at_q_003_passes_both_screens() -> None:
+    df = _base(9)
+    pos, neg = np.flatnonzero(df["target"] == 1), np.flatnonzero(df["target"] == 0)
+    echo = df["target"].to_numpy().copy()
+    echo[pos[: round(0.03 * len(pos))]] = 0
+    echo[neg[: round(0.03 * len(neg))]] = 1
+    df["prior_status"] = echo                                           # single-feature AUC 1 - q = 0.97
+    assert target_in_features(df, "target")["status"] == "pass"
+    res = suspicious_correlation(df, target="target")
+    assert res["status"] == "pass" and res["details"]["max_assoc"] == pytest.approx(0.97, abs=1e-3)
+
+
+def test_a_column_target_in_features_flags_is_reported_there_not_twice() -> None:
+    df = _overlap(35)
+    df["same"] = df["target"]
+    res = suspicious_correlation(df, target="target")
+    assert res["details"]["already_flagged"] == ["same"]
+    assert [f["column"] for f in res["details"]["flagged"]] == ["score"]
+
+
+def test_multiclass_one_vs_rest_auc_fails() -> None:
+    df = _overlap(35)
+    rng = np.random.default_rng(3)
+    df["target"] = np.where(df["target"] == 1, "b", np.where(rng.random(len(df)) < 0.5, "a", "c"))
+    assert target_in_features(df, "target")["status"] == "pass"
+    res = suspicious_correlation(df, target="target")
+    assert res["status"] == "fail" and _assoc(res) == {"score": pytest.approx(0.985125)}
+
+
+def test_continuous_target_spearman_rho() -> None:
+    rng = np.random.default_rng(5)
+    y = np.arange(300, dtype=float)
+    df = pd.DataFrame({"y": y, "near": y + rng.normal(0, 5, 300), "neg": -(y + rng.normal(0, 5, 300)),
+                       "far": y + rng.normal(0, 60, 300), "text": ["t"] * 300})
+    assert target_in_features(df, "y")["status"] == "pass"                # under MIN_RANK_COPY 0.999: this screen's job
+    res = suspicious_correlation(df, target="y")
+    assert res["status"] == "fail" and res["details"]["target_kind"] == "continuous"
+    flagged = _assoc(res)
+    assert set(flagged) == {"near", "neg"} and all(MIN_ASSOC <= v < 0.999 for v in flagged.values())
+    assert {f["measure"] for f in res["details"]["flagged"]} == {"rho"}
+    assert res["details"]["not_assessed"] == ["text"]
+
+
+def test_continuous_target_weak_rho_passes() -> None:
+    rng = np.random.default_rng(6)
+    y = np.arange(300, dtype=float)
+    res = suspicious_correlation(pd.DataFrame({"y": y, "far": y + rng.normal(0, 60, 300)}), target="y")
+    assert res["status"] == "pass" and res["details"]["max_assoc"] < MIN_ASSOC
+
+
+def test_suspicious_correlation_named_errors() -> None:
+    res = suspicious_correlation(pd.DataFrame({"y": [1] * 100, "x": range(100)}), target="y")
+    assert res["status"] == "error" and res["details"]["error"] == "target_constant" and res["message"] == "target_constant"
+    assert res["check_id"] == "leak.suspicious_correlation"
+    res = suspicious_correlation(pd.DataFrame({"y": [0, 1] * 50}), target="label")
+    assert res["status"] == "error" and res["details"]["error"] == "target_missing"
+    assert suspicious_correlation([0, 1], target="y")["details"]["error"] == "target_missing"
+
+
+def test_suspicious_correlation_nothing_assessed_is_warn() -> None:
+    df = pd.DataFrame({"target": [0, 1] * 100, "city": [f"c{i}" for i in range(200)]})
+    res = suspicious_correlation(df, target="target")
+    assert res["status"] == "warn" and res["details"]["reason"] == "nothing_assessed"
+    assert res["details"]["not_assessed"] == ["city"]
+
+
+def test_suspicious_correlation_message_never_prints_a_cell_value() -> None:
+    df = _overlap(35)
+    df["target"] = df["target"].map({0: "SENTINEL-NO-4411", 1: "SENTINEL-YES-4411"})
+    res = suspicious_correlation(df, target="target")
+    assert res["status"] == "fail" and "SENTINEL" not in json.dumps(res)
+
+
+def test_auc_exactly_min_assoc_fails_both_orientations() -> None:
+    neg = np.arange(100, dtype=float)
+    pos = 100.5 + np.arange(50)
+    pos[:4] = [66.5, 66.501, 66.502, 98.503]   # 33 + 33 + 33 + 1 = 100 discordant of 5000 pairs: AUC exactly 0.98
+    for sign in (1, -1):
+        df = pd.DataFrame({"x": sign * np.concatenate([neg, pos]), "target": [0] * 100 + [1] * 50})
+        res = suspicious_correlation(df, target="target")
+        assert res["details"]["already_flagged"] == [] and res["details"]["max_assoc"] == MIN_ASSOC
+        assert res["status"] == "fail"

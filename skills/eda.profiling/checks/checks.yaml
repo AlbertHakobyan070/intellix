@@ -23,3 +23,9 @@ dq.arms_present:
   on_fail_default: abort
   blocking_default: true
   citation: "Kohavi, Tang & Xu 2020 ch. 3 (an experiment needs a control and a treatment)"
+dq.target_present:
+  entry: dq_checks:target_present
+  binds: {rows: "$dataset.dataset", target: "$args.target", min_class_count: "$args.min_class_count"}
+  on_fail_default: abort
+  blocking_default: true
+  citation: "Kuhn & Johnson 2013, Applied Predictive Modeling ch. 16 (severe class imbalance)"
