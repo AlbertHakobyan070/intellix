@@ -1168,7 +1168,8 @@ async def test_ask_owner_opens_one_batch_with_the_settings_timeout(rh):
     a = await applied(rh, request={"reply_to": {"chat_id": 7, "message_id": 8}})
     await rh.sql("UPDATE core.settings SET value = '120' WHERE key = 'questions.timeout_s'")
     qid = question_id(a.run, "1:s.two:1:ask_owner")
-    action = AskOwner(question_id=qid, step_id="s.two", step_title="s.two", revision=1, attempt=1, failure="error", prompt="Retry, skip or abort?")
+    action = AskOwner(question_id=qid, step_id="s.two", step_title="s.two", revision=1, attempt=1, failure="error",
+                      prompt="Retry, skip or abort?")
     await a.apply(action)
     await a.apply(action)
     ((batch, left),) = await rh.sql(
