@@ -1,0 +1,13 @@
+# Check registry of the ml.explainability pack (COOKBOOKS.md section 6.3; M5b Revision 17 section 17.5 and 17.11 finding 3).
+model.explanation_on_validation_data:
+  entry: explain_checks:explanation_on_validation_data
+  binds: {explanations: "$artifact.explanations"}
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Hastie, Tibshirani & Friedman 2009 ESL section 7.2 (the test set in a vault); Strobl et al. 2008 BMC Bioinformatics 9:307"
+model.correlated_features_caveat:
+  entry: explain_checks:correlated_features_caveat
+  binds: {explanations: "$artifact.explanations", rows: "$dataset.dataset"}
+  on_fail_default: warn
+  blocking_default: false
+  citation: "Strobl et al. 2008 BMC Bioinformatics 9:307; Hooker, Mentch & Zhou 2021 Statistics and Computing 31:82 (permutation under correlated features)"

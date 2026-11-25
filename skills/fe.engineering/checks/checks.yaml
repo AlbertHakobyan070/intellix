@@ -1,0 +1,12 @@
+# Check registry of the fe.engineering pack (COOKBOOKS.md section 6.3; M5b Revision 17 section 17.5, as 17.11 Q3 rules it).
+leak.preprocessing_in_pipeline:
+  entry: pipeline_checks:preprocessing_in_pipeline
+  binds:
+    report: "$artifact.feature_report"
+    rows: "$dataset.dataset"
+    split_spec: "$artifact.split_spec"
+    holdout_keys: "$dataset.holdout_keys"
+    purged_keys: "$dataset.purged_keys"
+  on_fail_default: gate
+  blocking_default: true          # M5b Revision 17.1: a leak.* entry with false compiles to warn, which C012 refuses
+  citation: "Hastie, Tibshirani & Friedman 2009 ESL section 7.10.2; Kaufman, Rosset, Perlich & Stitelman 2012 ACM TKDD 6(4):15; Ambroise & McLachlan 2002 PNAS 99:6562"
