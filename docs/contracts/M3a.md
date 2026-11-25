@@ -262,11 +262,20 @@ class ParamSpec(Frozen):
     description: str | None = None
     required: bool = False
     required_if: str | None = None     # condition over params only
+    forbidden_if: str | None = None    # condition over params only (note of 2026-11-26 below); not in the "exactly one of" rule
     default: Json = None               # presence matters: model_fields_set tells "default: null" from no default
     values: tuple[str, ...] | None = None   # enum only, and required for enum
     min: float | None = None           # int and float, and the elements of list[int] / list[float]
     max: float | None = None
     # exactly one of: required true | required_if | default present
+    # Note (2026-11-26, the lead): `forbidden_if` is a condition over params in the language and evaluation of
+    # `required_if` (evaluated over the merged params). When it holds and the request (the selection or the answers) gives
+    # the param a non-null value, the compiler refuses with C003 "<cookbook>: param '<name>' is set, which <condition>
+    # forbids": it names the param, never a value. A null or absent value passes, and a default is not a value the request
+    # gives. It combines with required, required_if or default. A param whose required_if and forbidden_if can both hold for
+    # the same params is L004 at load, checked by enumerating the params both conditions read (absent, null and each value)
+    # when every one is an enum or a bool, up to 4096 assignments; over any other param the overlap is not checked at load
+    # (the limit). It is part of the front matter, so it enters the cookbook digest (2.8) only of a cookbook that declares it.
 
 class RequiresSpec(Frozen):
     name: str                          # NAME

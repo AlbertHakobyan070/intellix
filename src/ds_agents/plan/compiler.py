@@ -673,6 +673,11 @@ def _stage2(run: _Run) -> list[PlanViolation] | list[ParamQuestion]:
                 code = "C004" if layer.get(name) == "project" else "C003"
                 return [_v(code, None, f"{cb.id}: param {name!r}: {problem}")]
             final[name] = normal
+        for name in sorted(final):                                    # after every value is valid: blame the right param
+            pspec = spec.params[name]
+            if pspec.forbidden_if is not None and final[name] is not None and layer.get(name) in ("given", "answer") \
+                    and evaluate(parse(pspec.forbidden_if), {"params": raw}):
+                return [_v("C003", None, f"{cb.id}: param {name!r} is set, which {pspec.forbidden_if} forbids")]
         cb.params = {name: final.get(name) for name in spec.params if name in final or name not in missing}
         cb.ctx = {"params": cb.params, "run": {"tier": run.tier}, "prefs": settings}
         missing_by_cb[cb.id] = missing

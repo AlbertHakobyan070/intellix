@@ -3518,6 +3518,13 @@ Wave 25 closed the open root fix above; the lead ruled on its two blockers (B1, 
 `stats.power` 1.3.0 and `stats.experiment_design` 1.1.1 (Design step 1 reads `# Design params`; a pack's front matter has no changelog field, so its change is recorded here). The golden
 `stats/goldens/ab_design_known_n.yaml` moves `version_min` from 2.2.0 to 2.3.0: its `stat.power_recomputed: pass` needs the
 `metric_type` binding. No other golden moves.
+Note (2026-11-26, the lead): `stats.ab_test` 2.3.1 declares `forbidden_if` (M3a 2.4 note of that date) on `baseline_rate`
+(`params.metric_type != 'binary'`) and on `sd` (`params.metric_type != 'continuous'`): the compiler refuses a baseline the
+metric type does not use with C003; `stat.power_recomputed`'s `spec_invalid` (reason `metric_type`) stays the backstop. No
+golden moves (`ab_design_known_n.yaml`'s `version_min` 2.3.0 still holds). Known asymmetry, left for the lead: analyze mode
+uses neither param, yet an analyze request that sends `baseline_rate` or `sd` compiles (the value is unused) unless it also
+sends a `metric_type` the condition reads as forbidding it; adding `params.mode == 'analyze' or` to both conditions would refuse
+both in analyze mode.
 
 **`# Design params` (`engine/runtime.py`).** A step that binds `stat.power_recomputed` gets a `# Design params` section in its
 contract, right after `# Budget`: one line of text, then that check's bound args as sorted JSON on one line. These are the
