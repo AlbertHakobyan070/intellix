@@ -265,6 +265,14 @@ def test_the_explanations_are_display_only_the_compiled_plan_is_unchanged():
     ("stats/hypothesis_test.md", "compares within-unit differences over complete units"),
     ("stats/hypothesis_test.md", "one column per arm, compared second minus first"),  # with two arms only
     ("stats/hypothesis_test.md", "the outcome column's name in the long layout"),   # an empty name keeps the default
+    # Wave 24 (L-155 follow-up): the target power is wired, and the body fixes
+    ("stats/hypothesis_test.md", "For now the run uses its standard setting whatever you enter here."),
+    ("stats/hypothesis_test.md", "No step, check or pre-registration field binds it yet"),
+    ("stats/ab_test.md", "An analysis does not read it yet"),
+    ("stats/ab_test.md", "an analysis does not use it yet"),
+    ("stats/ab_test.md", "from the expected traffic"),                              # no param held the traffic
+    ("eda/profile.md", "reports column names and lambda only"),                     # the screen has four rules
+    ("viz/chart.md", "variable on the x axis"),                                     # a sorted comparison is vertical
 ])
 def test_a_reviewed_misstatement_is_gone(rel, phrase):
     assert phrase not in (ROOT / "cookbooks" / rel).read_text(encoding="utf-8")
@@ -285,10 +293,11 @@ def test_a_reviewed_misstatement_is_gone(rel, phrase):
     ("viz/chart.md", "is kept only for parts of a whole with two to five slices"),
     ("eda/profile.md", "(lambda, AUC, equal share or Spearman's rho), never a cell value"),
     ("eda/profile.md", "a non-monotone numeric leak inside a bin"),
-    ("stats/hypothesis_test.md", "For now the run uses its standard setting whatever you enter here."),
-    ("stats/hypothesis_test.md", "No step, check or pre-registration field binds it yet"),
-    ("stats/ab_test.md", "An analysis does not read it yet"),
-    ("stats/ab_test.md", "an analysis does not use it yet"),
+    # Wave 24 (L-155 follow-up): the target power is locked and checked, and the design reads the daily traffic
+    ("stats/hypothesis_test.md", "locked in the pre-registration as target_power"),
+    ("stats/ab_test.md", "locked in the pre-registration as target_power"),
+    ("stats/ab_test.md", "duration_days = 7 ceil(n_total / (7 daily_units))"),
+    ("skills/stats.experiment_design/SKILL.md", "duration_days = 7 ceil(n_total / (7 daily_units))"),
     ("stats/ab_test.md", "and a duration rounded up to whole weeks"),
     ("ts/forecast_univariate.md", "the smaller of eight and the floor of n over twice the horizon"),
     ("ts/forecast_univariate.md", "A short series whose default falls below the form's minimum stops the run"),
@@ -296,4 +305,5 @@ def test_a_reviewed_misstatement_is_gone(rel, phrase):
     ("stats/hypothesis_test.md", "Left empty, it keeps the generic default label"),
 ])
 def test_a_reviewed_condition_is_stated(rel, phrase):
-    assert phrase in (ROOT / "cookbooks" / rel).read_text(encoding="utf-8")
+    path = ROOT / rel if rel.startswith("skills/") else ROOT / "cookbooks" / rel
+    assert phrase in path.read_text(encoding="utf-8")

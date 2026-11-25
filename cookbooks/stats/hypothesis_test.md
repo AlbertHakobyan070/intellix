@@ -1,6 +1,6 @@
 ---
 id: stats.hypothesis_test
-version: 1.9.1
+version: 1.10.0
 title: Hypothesis test — compare groups with a table-chosen method, the effect and its interval first
 area: stats
 status: stable
@@ -59,8 +59,8 @@ params:
       technical: "The two-sided significance level, locked in the pre-registration; the confidence interval has level one minus alpha."}}
   target_power: {type: float, default: 0.8, min: 0.5, max: 0.99, description: "the power the minimum detectable effect is stated at",
     label: "Target power",
-    explain: {plain: "Meant to set how reliably the study should detect a difference, for the statement of the smallest difference it could find. For now the run uses its standard setting whatever you enter here.",
-      technical: "Intended as the power at which the minimum detectable effect is stated. No step, check or pre-registration field binds it yet, so the executor states the MDE at the stats.power pack's default power, whatever is set here; power computed from the observed effect is never reported."}}
+    explain: {plain: "How sure you want to be of catching a real difference. The report states the smallest difference this sample could find with that chance; a higher value makes that difference larger.",
+      technical: "The power at which the minimum detectable effect at the achieved n is stated: locked in the pre-registration as target_power, and stat.power_reported fails an MDE stated at another power. Power computed from the observed effect is never reported."}}
 requires:
   - {name: data, kind: dataset.tabular, contract: tabular.v1}
 produces:
@@ -75,6 +75,7 @@ preregistration:
   baselines: []
   mde_baseline_rate: pooled
   null_value: $params.null_value                      # a locked field (the schema has none per hypothesis): one-arm designs test against it, never a value chosen after the data
+  target_power: $params.target_power                  # a locked field: the MDE is stated at it (stat.power_reported)
   outcome_blind_profile: true
 skills: [stats.test_selection, stats.power]
 steps:
@@ -123,7 +124,7 @@ steps:
       - {check: stat.method_matches_choice, args: {choice: $steps.select.method, null_value: $params.null_value}, on_fail: retry}
       - {check: stat.effect_ci_present, args: {choice: $steps.select.method, alpha: $params.alpha, null_value: $params.null_value}, on_fail: retry}
       - {check: stat.assumptions_logged, args: {unit_column: $params.unit_column, choice: $steps.select.method}, on_fail: retry}
-      - {check: stat.power_reported, args: {alpha: $params.alpha}, on_fail: warn}
+      - {check: stat.power_reported, args: {alpha: $params.alpha, power: $params.target_power}, on_fail: warn}
     budget: {usd: 0.20, tokens: 80000, wall_s: 150, tool_calls: 12, sandbox_cpu_s: 200}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
@@ -175,6 +176,7 @@ goldens:
   - goldens/shift_invariant_skew.yaml
   - goldens/revenue_int30_shifted.yaml
 changelog:
+  - {version: 1.10.0, date: 2026-11-25, note: "L-155 follow-up: target_power is wired: locked in the pre-registration as target_power and bound to stat.power_reported, which fails an MDE stated at another power (it was bound by no step, and its texts said so); its texts say what now reads it"}
   - {version: 1.8.1, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
   - {version: 1.8.2, date: 2026-11-11, note: "B9 live, second run (L-97): step 2 no longer says to use the pack's estimators, which the kernel cannot import; the statistics desk states the formulas (Brunner-Munzel interval for Cliff's delta, Mee's score interval, Bonett's g*s interval). The show sentence points at the analyst rules' two shapes: a table passed with n= always raises"}
   - {version: 1.9.0, date: 2026-11-24, note: "M4b Revision 29 ruling 3 (live run 9P0JP9): arm_column and outcome_column are required_if the long layout, unit_column required_if the long paired layout, value_columns required_if the wide layout (each was default null, so nothing asked for them and the profile refused at run time); a typed value_columns answer is split at its commas"}
@@ -224,7 +226,8 @@ The executor writes two files, collected in the same `sandbox.exec` call that wr
 6. **p-values** are written only as `p = x` or `p < b` (plain or e-notation such as `2.1e-8`), and the bare letter `p` names nothing else. A report of a run with no test carries no p statement of any form (`p = x`, `p value of x`, `p-value was x`, `p ≈ x`), and none about its absence either: `stat.assumptions_logged` flags every such phrase. A permutation p is `(b + 1)/(m + 1)` per tail for `m` random draws, never 0 (Phipson & Smyth 2010), and over all arrangements the count at least as extreme, the observed one included, over their number, with no `+ 1`.
 7. **Print the interval's level** (`ci_level`) in a cell, and the dispersion `phi` and its degrees of freedom for quasi-Poisson. Every interval prints `1 - alpha` exactly (`$params.alpha` binds it), `ord2_paired`'s Newcombe score interval included, with two exceptions. `clopper_pearson_conditional_ci` prints its nominal level, exactly `1 - alpha`: only its actual coverage is at least nominal, never below it (Clopper & Pearson 1934). An order-statistic interval (`exact_order_statistic_ci`, or the median interval of a resolved tie's `sign_test` or `median_order_statistic_ci_only`) prints its **achieved coverage**, with at least 4 decimals: the narrowest interval that reaches `1 - alpha`; where none does (n small: the best coverage of the median is 1 - 2 * 0.5^n for the smallest arm n), the best one, with a limitation line containing `coverage` that says no interval reaches the target (Conover 1999 sec. 3.4; result.n is required). A printed level that is not the achieved coverage fails `stat.effect_ci_present` as `ci_level_not_achieved_coverage`, and `details.ci_level_expected` carries the level to print (rounded to 6 decimals); every other wrong level fails as `ci_level_not_1_minus_alpha`.
 8. **Report `out.report`'s diagnostics** as context. They never change the test: a Levene- or Shapiro-gated switch inflates error rates. A diagnostic's p goes in `result.json` under `<diagnostic>_p`, never under `p`. An interval that inverts its test (`welch_t_interval`, `t_interval_on_mean_difference`, `score_interval_uncorrected`) excludes the null exactly when p < alpha, so a disagreement is no limitation to mention: it proves the p or the interval wrong, and `stat.effect_ci_present` fails it (`ci_disagrees_with_p`; Fagerland, Lydersen & Laake 2015; Newcombe 1998). A limitation line naming a disagreement is for an interval that does not invert the test (a bootstrap or order-statistic interval). A `contk_small_skew` run carries a limitation line containing `equal spreads` (Kruskal-Wallis answers a location question only when the spreads are alike; Fagerland & Sandvik 2009) and prints `variance_ratio` and `iqr_by_group`; `stat.assumptions_logged` blocks without it.
-9. **Power is the minimum detectable effect** at the achieved n and alpha (pack `stats.power`, SKILL section 1), written as `result.json["mde"]` and quoted next to the interval. Never observed or post-hoc power (Hoenig & Heisey 2001).
+9. **Power is the minimum detectable effect** at the achieved n and alpha, stated at the pre-registration's `target_power`
+   (pack `stats.power`, SKILL section 1; `stat.power_reported` fails another power), written as `result.json["mde"]` and quoted next to the interval. Never observed or post-hoc power (Hoenig & Heisey 2001).
 10. **`result.json`** (`hypothesis_result.v1`): `method_used` (a table literal or `none`), `effect_size` (the choice's, exactly), `estimate`, `ci`, `ci_method` (the choice's; required whenever `method_used` is not `none`), `ci_not_estimable`, `ci_level`, `p` (in (0, 1]; a permutation p is never 0), `not_run_reason`, `fallback_reason`, `primary_statistic`, `fallback_statistic`, `constant_value`, `null_value`, `companion_effect`, `arm_totals` (counts), `<diagnostic>_p`, `mean_difference` (second minus first, when the design has two arms and a numeric outcome), `n` per arm, `mde` (at alpha `$params.alpha`; with `value: null` and `approximation: not computed for <method_used>` when the pack computes none, and none for `ord2_paired`), `unit_of_analysis`, `limitations` (at least one when a test ran). The MDE for a proportion test uses the pre-registration's `mde_baseline_rate`: the pooled rate.
 11. **`report.md`** has the headings `## Result` (the estimate with its CI first, never a bare p-value), `## Diagnostics` and `## Assumptions and limitations`. The last has a non-empty line starting `Unit of analysis:` naming what one row is and, when no `unit_column` was given, saying that rows are assumed `independent`, and at least one `- ` limitation bullet. The first line of `## Result` is the estimate with its interval (`CI` or `confidence interval` followed by the two bounds, or `not estimable`; Cumming 2014 Psychol Sci 25:7), never a bare p (`p = x`, `p > x`, `p-value ...`, `P = x`), and a report of a run with no test, or of an estimate-only tie option, carries no p statement of any form and no verdict about significance. A first line that puts a p before the CI, or says `CI not reported`, fails. `stat.assumptions_logged` blocks (retry) on all of this (a repeated unit the profiler could not see would make the interval too narrow; Kish 1965). Numbers in `report.md` are copied from cell output (`skills/stats.test_selection/templates/hypothesis_report.md`).
 

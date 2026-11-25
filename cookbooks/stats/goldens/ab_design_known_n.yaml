@@ -1,9 +1,10 @@
-# A design for a 2 pp lift on a 10 % baseline, two-sided alpha 0.05, power 0.8: n per arm 3839 (stat.power_recomputed).
+# A design for a 2 pp lift on a 10 % baseline, two-sided alpha 0.05, power 0.8: n per arm 3839; at 1000 new units a day, 14 days
+# (stat.power_recomputed).
 golden: stats.ab_test/ab_design_known_n
 cookbook: stats.ab_test
-version_min: 2.0.0
+version_min: 2.2.0
 mode: hermetic
-params: {mode: design, mde: 0.02, metric_type: binary, baseline_rate: 0.10}
+params: {mode: design, mde: 0.02, metric_type: binary, baseline_rate: 0.10, daily_units: 1000}
 inputs: {}
 owner_answers: {}
 expect:

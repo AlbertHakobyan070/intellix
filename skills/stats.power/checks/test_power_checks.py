@@ -63,15 +63,27 @@ def test_bad_inputs_raise():
 
 def test_power_reported():
     ok = {"mde": {"value": 0.5, "scale": "sd_units", "alpha": 0.05, "power": 0.8, "n": {"n1": 5, "n2": 5}}}
-    assert power_reported(ok, 0.05)["status"] == "pass"
-    assert power_reported({}, 0.05)["status"] == "fail"
-    assert power_reported({**ok, "observed_power": 0.6}, 0.05)["status"] == "fail"  # the Hoenig & Heisey fallacy
-    assert power_reported({"method_used": "none"}, 0.05)["status"] == "pass"
+    assert power_reported(ok, 0.05, 0.8)["status"] == "pass"
+    assert power_reported({}, 0.05, 0.8)["status"] == "fail"
+    assert power_reported({**ok, "observed_power": 0.6}, 0.05, 0.8)["status"] == "fail"  # the Hoenig & Heisey fallacy
+    assert power_reported({"method_used": "none"}, 0.05, 0.8)["status"] == "pass"
+
+
+def test_power_reported_expects_the_mde_at_the_registered_target_power():
+    """Wave 24: the plan locks target_power and binds it; an MDE stated at any other power fails and names it."""
+    ok = {"mde": {"value": 0.5, "scale": "sd_units", "alpha": 0.05, "power": 0.9, "n": {"n1": 5, "n2": 5}}}
+    assert power_reported(ok, 0.05, 0.9)["status"] == "pass"
+    res = power_reported(ok, 0.05, 0.8)
+    assert res["status"] == "fail" and "power (the registered target power is 0.8)" in res["message"], res
+    assert power_reported({"mde": {**ok["mde"], "power": "0.9"}}, 0.05, 0.9)["status"] == "fail"
+    assert power_reported({"method_used": "none"}, 0.05, 0.9)["status"] == "pass"         # no test ran: no power owed
 
 
 # --- stat.power_recomputed (M5-7): the design spec's n per arm, recomputed from its own inputs ------------------------------
 
 from power import power_recomputed as _raw_power_recomputed  # noqa: E402
+
+TRAFFIC = 10**7                       # units per day: every spec here fits in one week, so only the duration tests vary it
 
 
 def registered(spec) -> dict:
@@ -82,7 +94,7 @@ def registered(spec) -> dict:
     return {"guardrails": list(guards) if isinstance(guards, list) and all(isinstance(g, str) for g in guards) else [],
             "alpha": s.get("alpha"), "power": s.get("power"), "sided": s.get("sided"), "mde": s.get("mde"),
             "baseline_rate": None if cont else s.get("baseline_rate"), "sd": s.get("sd") if cont else None,
-            "planned_ratios": None}
+            "planned_ratios": None, "daily_units": s.get("daily_units", TRAFFIC)}
 
 
 def power_recomputed(spec, **kw):
@@ -94,7 +106,7 @@ def power_recomputed(spec, **kw):
     return _raw_power_recomputed(spec, **{**registered(spec), **kw})
 
 SPEC = {"metric_type": "binary", "baseline_rate": 0.10, "mde": 0.02, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0,
-        "n_per_arm": 3839}
+        "n_per_arm": 3839, "duration_days": 7, "daily_units": TRAFFIC}
 
 
 def test_power_recomputed_matches_the_closed_form_and_rejects_a_3_percent_error():
@@ -108,7 +120,8 @@ def test_power_recomputed_matches_the_closed_form_and_rejects_a_3_percent_error(
 def test_power_recomputed_one_sided_ratio_and_continuous():
     one = power_recomputed({**SPEC, "sided": "one_greater", "n_per_arm": 3024})
     assert one["status"] == "pass" and one["details"]["n_control"] == 3024            # z_{0.95} = 1.6449
-    cont = {"metric_type": "continuous", "sd": 2.0, "mde": 0.5, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0}
+    cont = {"metric_type": "continuous", "sd": 2.0, "mde": 0.5, "alpha": 0.05, "power": 0.8, "sided": "two", "ratio": 1.0,
+            "duration_days": 7, "daily_units": TRAFFIC}
     n = math.ceil((stats.norm.ppf(0.975) + stats.norm.ppf(0.8)) ** 2 * 2 * 4.0 / 0.25)
     assert power_recomputed({**cont, "n_per_arm": n})["status"] == "pass" and n == 252
     assert power_recomputed({**cont, "n_per_arm": 200})["status"] == "fail"
@@ -117,7 +130,7 @@ def test_power_recomputed_one_sided_ratio_and_continuous():
 
 
 def test_power_recomputed_invalid_specs_are_errors():
-    for bad in (None, {}, {**SPEC, "baseline_rate": 0.99}, {**SPEC, "mde": 0}, {**SPEC, "sided": "three"},
+    for bad in (None, {"daily_units": TRAFFIC}, {**SPEC, "baseline_rate": 0.99}, {**SPEC, "mde": 0}, {**SPEC, "sided": "three"},
                 {**SPEC, "n_per_arm": 0}, {**SPEC, "baseline_rate": None},
                 {**SPEC, "alpha": 1.2}, {**SPEC, "metric_type": "ordinal"}, {k: v for k, v in SPEC.items() if k != "mde"}):
         res = power_recomputed(bad)
@@ -154,7 +167,7 @@ def test_power_recomputed_sizes_the_primary_at_its_holm_threshold():
 def test_power_reported_expects_the_mde_at_the_primarys_holm_threshold():
     family = [{"metric": m, "p": 0.5, "p_adjusted": 0.5} for m in ("converted", "g1", "g2", "g3")]
     mde = {"value": 0.02, "scale": "risk_difference", "power": 0.8, "n": {"n1": 3839, "n2": 3839}}
-    at = lambda a, **kw: power_reported({"method_used": "two_proportion_z", "mde": {**mde, "alpha": a}, **kw}, 0.05)  # noqa: E731
+    at = lambda a, **kw: power_reported({"method_used": "two_proportion_z", "mde": {**mde, "alpha": a}, **kw}, 0.05, 0.8)  # noqa: E731
     assert at(0.0125, family=family)["status"] == "pass"
     assert at(0.05, family=family)["status"] == "fail"
     assert at(0.05)["status"] == "pass" and at(0.05, family=family[:1])["status"] == "pass"
@@ -175,6 +188,8 @@ def test_c4_each_disagreement_with_the_registered_params_fails_and_names_its_fie
         ("metric_type", SPEC, {"sd": 2.0}),                             # sd registered: the design is continuous
         ("sd", {**SPEC, "metric_type": "continuous", "sd": 2.5}, {"sd": 2.0, "baseline_rate": None}),
         ("guardrails", {**SPEC, "guardrails": ["g1"]}, {}),
+        ("daily_units", {**SPEC, "daily_units": 999}, {}),
+        ("daily_units", {k: v for k, v in SPEC.items() if k != "daily_units"}, {}),     # the spec records its traffic
     ):
         res = _raw_power_recomputed({**spec, "n_total": 7678}, **{**ARGS, **kw})
         assert res["status"] == "fail" and res["message"].startswith("spec_disagrees_with_params"), field
@@ -248,3 +263,45 @@ def test_n_control_keeps_the_unequal_allocation_arithmetic_for_m5b_13_item_9():
             assert _n_control("binary", 0.10, None, 0.02, 0.05, 0.8, sided, ratio, 1) == want, (sided, ratio)
     for ratio, want in {0.5: 377, 1.0: 252, 2.0: 189}.items():
         assert _n_control("continuous", None, 2.0, 0.5, 0.05, 0.8, "two", ratio, 1) == want, ratio
+
+
+# --- wave 24: the duration is n_total over the registered daily_units, rounded up to whole weeks -----------------------------
+
+
+def test_the_duration_is_recomputed_from_daily_units_in_whole_weeks():
+    spec = {**SPEC, "n_total": 7678}
+    at = lambda s, traffic: _raw_power_recomputed({**s, "daily_units": traffic}, **{**ARGS, "daily_units": traffic})  # noqa: E731
+    for traffic, days in ((1000, 14), (7678, 7), (1097, 7), (1096, 14), (100, 77), (1, 7679)):
+        res = at({**spec, "duration_days": days}, traffic)
+        assert res["status"] == "pass" and res["details"]["duration_days_expected"] == days, (traffic, res)
+    for wrong in (8, 7.5, 21, None, True, "14"):
+        res = at({**spec, "duration_days": wrong}, 1000)
+        assert res["status"] == "fail" and res["message"].startswith("duration_days"), (wrong, res)
+        assert res["details"]["duration_days_expected"] == 14
+    assert at({**spec, "duration_days": 14.0}, 1000)["status"] == "pass"
+    # review: the duration is the required total's, so an n_total under-reported within the 2 % tolerance buys no week
+    for total in (7600, 7525):
+        res = at({**spec, "n_total": total, "duration_days": 7}, 1096)
+        assert res["status"] == "fail" and res["details"]["duration_days_expected"] == 14, (total, res)
+        assert "n_total 7678" in res["message"], res
+
+
+def test_daily_units_that_is_not_a_positive_finite_number_is_spec_invalid():
+    for bad in (None, 0, -5, math.inf, math.nan, True, "1000", [1000]):
+        res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "daily_units": bad})
+        assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "daily_units"}, bad
+
+
+def test_a_disagreement_names_the_registered_value_so_one_fix_round_converges():
+    """Review (wave 24): params are never shown to the design step, so the failure carries the owner's values."""
+    res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "power": 0.9})
+    assert res["status"] == "fail" and res["message"].startswith("spec_disagrees_with_params: power"), res
+    assert "registered 0.9" in res["message"], res
+    assert res["details"] == {"fields": ["power"], "registered": {"power": 0.9}}, res
+    two = _raw_power_recomputed({**SPEC, "n_total": 7678, "daily_units": 1000}, **{**ARGS, "power": 0.9, "daily_units": 1234})
+    assert two["details"]["registered"] == {"power": 0.9, "daily_units": 1234}, two
+    assert "registered 1234" in two["message"] and "registered 0.9" in two["message"], two
+    guards = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "guardrails": ["g2", "g1"]})
+    assert guards["details"]["registered"] == {"guardrails": ["g1", "g2"]}, guards
+    kind = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "sd": 2.0})
+    assert kind["details"]["registered"] == {"metric_type": "continuous"}, kind

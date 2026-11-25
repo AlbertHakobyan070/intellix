@@ -185,16 +185,16 @@ def test_defect6_assumptions_logged():
 
 def test_defect7_power_reported():
     mde = {"value": 0.8, "scale": "sd_units", "alpha": 0.05, "power": 0.8, "n": {"n1": 20, "n2": 20}}
-    assert power_reported({**GOOD, "mde": mde}, A)["status"] == "pass"
-    assert power_reported({**GOOD, "mde": {**mde, "alpha": 0.2}}, A)["status"] == "fail"  # an MDE at another alpha
-    assert power_reported(GOOD, A)["status"] == "fail"
+    assert power_reported({**GOOD, "mde": mde}, A, 0.8)["status"] == "pass"
+    assert power_reported({**GOOD, "mde": {**mde, "alpha": 0.2}}, A, 0.8)["status"] == "fail"  # an MDE at another alpha
+    assert power_reported(GOOD, A, 0.8)["status"] == "fail"
     mc = {
         "method_used": "mcnemar_mid_p",
         "mde": {**mde, "value": None, "scale": "none", "n": {"pairs": 12}, "approximation": "not computed for mcnemar_mid_p"},
     }
-    assert power_reported(mc, A)["status"] == "pass"
-    assert power_reported({**mc, "method_used": "welch_t"}, A)["status"] == "fail"  # null only for its own method
-    assert power_reported({**mc, "mde": {**mc["mde"], "approximation": "skipped"}}, A)["status"] == "fail"
+    assert power_reported(mc, A, 0.8)["status"] == "pass"
+    assert power_reported({**mc, "method_used": "welch_t"}, A, 0.8)["status"] == "fail"  # null only for its own method
+    assert power_reported({**mc, "mde": {**mc["mde"], "approximation": "skipped"}}, A, 0.8)["status"] == "fail"
 
 
 def test_defect1_no_fallback_for_a_non_finite_t_on_constant_differences():

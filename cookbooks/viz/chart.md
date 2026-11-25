@@ -1,6 +1,6 @@
 ---
 id: viz.chart
-version: 1.0.10
+version: 1.0.11
 title: Chart — a question goes to a chart type through a table; an accessible, annotated figure with the data behind it
 area: viz
 status: stable
@@ -20,7 +20,7 @@ params:
     explain: {plain: "The question the chart answers. The kind of chart follows from it, through a fixed table.",
       technical: "The question kind, the first condition of chart_choice.csv; the profile has no field that tells it, so the owner declares it."},
     value_labels: {trend: "Change over time", comparison: "Compare categories", distribution: "How one variable is spread", relationship: "How two variables move together", composition: "Parts of a whole"}}
-  x_column: {type: column_ref, required: true, description: "the time, category or numeric variable on the x axis (the only variable for a distribution)",
+  x_column: {type: column_ref, required: true, description: "the x variable: the time, category or numeric column the chart is organised by (the only variable for a distribution); a sorted comparison draws its categories down the vertical axis",
     label: "Main column (time, category or measure)",
     explain: {plain: "The column the chart is organised by: the time for a trend, the category for a comparison or for parts of a whole, the measure whose spread you want to see, or the first of two measures you want to see together.",
       technical: "The x variable: a time, category or numeric column, and for a distribution the only variable. A sorted comparison draws its categories down the vertical axis, so x is not always the horizontal axis. It is also the layout column passed to the profiler."}}
@@ -143,6 +143,7 @@ changelog:
   - {version: 1.0.8, date: 2026-11-11, note: "B9 live, second run (L-97): the plot procedure's show sentence points at the analyst rules' two shapes (an aggregate table carries an integer n per row and takes no n=; the old generic call always raised for a table); viz.charts 1.0.5 says the same"}
   - {version: 1.0.9, date: 2026-11-12, note: "B9 live, fourth run (L-100): viz.charts 1.0.6 gives the offset rule as the reference line to copy (an offset only follows a time of day, so 2025-07 keeps its month), types the result keys and names bin_count_total, never pools or swaps a pie, and gives the value-order sort as code; the desk says acceptance checks run from M5-2"}
   - {version: 1.0.10, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
+  - {version: 1.0.11, date: 2026-11-25, note: "L-155 follow-up: x_column's description no longer puts x on the x axis: a sorted comparison draws its categories down the vertical axis, as its technical text says"}
   - {version: 1.0.6, date: 2026-11-10, note: "M4b Revision 16: the plot step grants sandbox.exec (the registered tool; sandbox.exec.py was refused not_granted); skill-pack code is not importable in the kernel until M5-2k, so the charter, SKILL and cookbook state the partial-period, histogram-edge and hexbin rules in words for numpy and pandas and name viz_checks as the reference the M5 check applies to chart_data; a trailing hour-only offset (+03) and a lower-case z are dropped; golden trend_dst_offsets runs Feb 15 to Apr 15"}
   - {version: 1.0.5, date: 2026-11-10, note: "round 2: viz.partial_periods_marked and viz.chart_data_matches_source read local wall-clock dates (an offset, Z or mixed, is dropped), golden trend_dst_offsets; a hexbin without the per-cell limitation bullet fails viz.limitations_present; the smallest-group match ignores thousands separators and no longer matches the prefix of a longer number"}
   - {version: 1.0.4, date: 2026-11-10, note: "review round 4: hexbin counts must be whole, non-negative and readable and the pass message says per-cell counts are not recounted; the hexbin limitations bullet is in the SKILL procedure; partial_periods limitations widened (a one-week series) and mixed UTC offsets declared a limitation; analyst.visualisation charter with the chart rules"}
