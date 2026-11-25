@@ -413,9 +413,9 @@ async def test_a_t2_attempt_that_proposed_nothing_reads_the_setting_and_a_delete
     seen = []
     real = cli_replay._default_program
 
-    def spy(deps, gate_policy=None):
+    def spy(deps, gate_policy=None, **kw):
         seen.append(gate_policy)
-        return real(deps, gate_policy)
+        return real(deps, gate_policy, **kw)
     monkeypatch.setattr(cli_replay, "_default_program", spy)
     await sql(pg_dsn, "UPDATE core.settings SET value = '{\"max_usd\": 9.5, \"max_level\": \"L2\", \"confirmatory\": true, "
                       "\"report_auto_window_s\": 7}'::jsonb WHERE key = 'gates.auto_approve'")

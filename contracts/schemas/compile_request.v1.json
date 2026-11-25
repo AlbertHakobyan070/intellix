@@ -1364,6 +1364,15 @@
       "title": "Revision",
       "type": "integer"
     },
+    "rows_seen_before_lock": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "title": "Rows Seen Before Lock",
+      "type": "array"
+    },
     "run_id": {
       "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
       "title": "Run Id",

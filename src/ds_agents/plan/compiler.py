@@ -40,6 +40,8 @@ Contract:
   `PlannerSelection` whose `rationale` is `OWNER_PINNED` (intake's pinned path writes it; a gate edit and a replan recompile
   from that recorded selection, so every later revision keeps it), else `classified`. At T2 and T3 the rationale is the
   planner's text and is never read as a pin.
+- M7 §32.9 (UX-9): `CompileRequest.rows_seen_before_lock` (the caller's `artifacts.rows_viewed` fact) is copied, sorted and
+  without repeats, into the confirmatory `Preregistration` and nowhere else; at its default `()` no digest moves.
 - M7 §32.7: `late_choices(plan, catalogue)` lists, for each `tables.evaluate` step stage 4 left to run time (its inputs hold a
   reference), `(step id, table key, candidates)`: every row, in table order, whose conditions on the step's literal inputs do
   not fail (nulls left out, as stage 4 passes them); a condition whose path meets a reference can match. Each candidate is
@@ -96,6 +98,7 @@ from .ir import (
     InputBinding,
     Json,
     MethodChoice,
+    NameStr,
     Origin,
     OwnerAsk,
     Pins,
@@ -166,6 +169,7 @@ class CompileRequest(Frozen):
     engines: EnginesSnapshot                                # the resolved snapshot the run pins
     allow_draft: bool = False
     prompts: dict[str, Sha256Str] = {}                      # M5a 4.2: prompt name -> sha256, the caller's prompt_digests(...)
+    rows_seen_before_lock: tuple[NameStr, ...] = ()        # M7 §32.9: artifacts.rows_viewed's fact, copied into the prereg
 
     @model_validator(mode="after")
     def _the_rules(self) -> CompileRequest:
@@ -1258,7 +1262,8 @@ def _build_prereg(run: _Run, cb: _Cb) -> tuple[Preregistration | None, list[str]
         return None, [], [_v("C009", None, f"{cb.id}: a late reference in {names}, which are not strings")]
     try:
         hypotheses = tuple(Hypothesis(**h) for h in authored.pop("hypotheses", []))
-        prereg = Preregistration(**authored, hypotheses=hypotheses, locked=extras)
+        prereg = Preregistration(**authored, hypotheses=hypotheses, locked=extras,
+                                 rows_seen_before_lock=tuple(sorted(set(run.request.rows_seen_before_lock))))
     except (ValidationError, TypeError) as error:
         first = error.errors()[0] if isinstance(error, ValidationError) else None
         why = f"{'.'.join(str(p) for p in first['loc'])}: {first['msg']}" if first else str(error)

@@ -4,7 +4,10 @@
 parses no table: with `duckdb`, `pandas` and `pyarrow` unimportable a `cloud_ok` preview still answers from its fixture
 `TablePreviewDoc`, and the module imports none of them nor `csv`. Each bound of the document (head and tail, `n_rows`, the
 masked cells) refuses it as `no_preview`. `flags` is `render.data_card.data_card` of the profile served, the filtered one under
-`redacted`, and None when no profile is served. `profile_of` is the profile lookup UX-3 reads."""
+`redacted`, and None when no profile is served. `profile_of` is the profile lookup UX-3 reads. Section 32.9 (UX-9): with an
+open confirmatory binding of the blob (a non-terminal run, of any project, whose unrejected plan revision has a pre-registration
+and the blob among its inputs, and no lock) the rows are withheld `before_lock` for an alias and an identity alike, and served
+once the plan is locked; `viewed` is awaited with the run owning the served document before rows are returned."""
 from __future__ import annotations
 
 import ast
@@ -15,6 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from ds_agents.api.models import TablePreview, TablePreviewDoc
 from ds_agents.artifacts import preview, registry
@@ -40,9 +44,12 @@ def world(pg_dsn, tmp_path, monkeypatch):
         w.admin.close()
 
 
-async def answer(pg_conn, world: World, ref: str, effective: str = "cloud_ok") -> TablePreview:
+async def answer(pg_conn, world: World, ref: str, effective: str = "cloud_ok", views: list | None = None) -> TablePreview:
     row = await registry.resolve(pg_conn, "art://" + ref)
-    fields = await preview.table_preview(pg_conn, LocalCas(world.cas_root), ref=ref, row=row, effective=effective)
+
+    async def viewed(run_id: str, project_id: str, sha256: str, n: int) -> None:
+        (views if views is not None else []).append((run_id, project_id, sha256, n))
+    fields = await preview.table_preview(pg_conn, LocalCas(world.cas_root), ref=ref, row=row, effective=effective, viewed=viewed)
     return TablePreview.model_validate(fields)
 
 
@@ -160,3 +167,66 @@ async def test_a_9_mib_document_is_no_preview_and_no_log_record_holds_its_bytes(
                       "rows": [["***", SENTINEL]] + [["***", "1"]] * 10}).encode() + b" " * (9 * 1024 * 1024)
     shown = await answer(pg_conn, world, table(world, world.run(1, "demo"), doc=big))
     assert shown.withheld == "no_preview" and SENTINEL not in caplog.text and SHA not in caplog.text
+
+
+# --- section 32.9: blind before the lock (UX-9) ------------------------------------------------------------------------------
+
+
+def plan(world: World, run: str, sha256: str, *, prereg: bool = True, status: str = "gated", locked: bool = False) -> None:
+    """A plan revision 2 of `run` binding `sha256` as its input `data`; a pre-registration object or a JSON null."""
+    ir = {"preregistration": {"primary_metric": "m"} if prereg else None,
+          "inputs": [{"name": "data", "kind": "dataset.tabular", "sha256": sha256, "alias": f"art://demo/{run}/_run/data"}]}
+    world.x("INSERT INTO core.plan_revisions (run_id, revision, digest, ir, reason, status, locked_at) "
+            "VALUES (%s, 2, %s, %s, 't1', %s, CASE WHEN %s THEN now() END)", (run, "d" * 64, Jsonb(ir), status, locked))
+
+
+async def test_rows_are_withheld_before_the_lock_for_an_alias_and_an_identity_and_served_after(pg_conn, world):
+    owner = world.run(1, "demo")
+    ref = table(world, owner, doc=preview_doc(SHA))
+    other = world.run(2, "demo")                                   # another run binds the blob, its plan at the gate
+    plan(world, other, SHA)
+    views: list = []
+    for shown_ref in (ref, f"demo/sha256/{SHA}"):
+        shown = await answer(pg_conn, world, shown_ref, views=views)
+        assert (shown.withheld, shown.head, shown.tail) == ("before_lock", (), ())
+        assert [c.name for c in shown.columns] == ["email", "amount"] and shown.n_rows == 50 and shown.flags is not None
+    assert views == []
+    world.x("UPDATE core.plan_revisions SET status = 'approved', locked_at = now() WHERE run_id = %s", (other,))
+    shown = await answer(pg_conn, world, ref, views=views)
+    assert shown.withheld is None and len(shown.head) == 3 and views == [(owner, "demo", SHA, 3)]
+
+
+@pytest.mark.parametrize("prereg, status, run_status", [(False, "gated", "running"), (True, "rejected", "running"),
+                                                        (True, "approved", "completed"), (True, "superseded", "running")],
+                         ids=["exploratory", "rejected", "terminal", "superseded"])
+async def test_no_open_confirmatory_binding_serves_the_rows(pg_conn, world, prereg, status, run_status):
+    ref = table(world, world.run(1, "demo"), doc=preview_doc(SHA))
+    other = world.run(2, "demo")
+    plan(world, other, SHA, prereg=prereg, status=status)
+    world.x("UPDATE core.runs SET status = %s WHERE id = %s", (run_status, other))
+    assert (await answer(pg_conn, world, ref)).withheld is None
+
+
+async def test_a_binding_in_another_project_withholds_the_rows_too(pg_conn, world):
+    world.project("far")
+    ref = table(world, world.run(1, "demo"), doc=preview_doc(SHA))
+    plan(world, world.run(2, "far"), SHA, status="approved")
+    assert (await answer(pg_conn, world, ref)).withheld == "before_lock"
+
+
+@pytest.mark.parametrize("later, withheld", [(None, "before_lock"), ("exploratory", None), ("gated", "before_lock"),
+                                             ("terminal", None)])
+async def test_a_run_that_has_not_planned_yet_binds_the_blob_its_request_names(pg_conn, world, later, withheld):
+    # wave 25b review: the window between the planner's compile (the fact read) and open_plan_gate (the first gated revision)
+    ref = table(world, world.run(1, "demo"), doc=preview_doc(SHA))
+    world.project("far2")
+    other = world.run(2, "far2")                                   # another project: any project binds
+    files = [{"ref": f"art://far2/sha256/{SHA}", "file_name": "t.csv", "media_type": "text/csv", "size_bytes": 10}]
+    world.x("UPDATE core.runs SET request = %s WHERE id = %s", (Jsonb({"text": "t", "actor": "owner:1", "files": files}), other))
+    world.x("INSERT INTO core.plan_revisions (run_id, revision, digest, ir, reason, status, approved_by) "
+            "VALUES (%s, 1, %s, '{}', 'intake', 'approved', 'auto:intake')", (other, "e" * 64))
+    if later in ("exploratory", "gated"):
+        plan(world, other, SHA, prereg=later == "gated")
+    if later == "terminal":
+        world.x("UPDATE core.runs SET status = 'failed' WHERE id = %s", (other,))
+    assert (await answer(pg_conn, world, ref)).withheld == withheld

@@ -25,7 +25,9 @@ Contract:
 - ``t2_support(deps, t1, gate_policy, *, method_choice_timeout_s)`` builds intake's ``T2Support`` (production and ``dsa replay
   --audit``): ``method_select`` rebound to ``select_method`` with that timeout in ``runtime`` and as ``PlannerDeps.select``,
   ``PlannerDeps(charters_dir=<the package's charters>, gate_policy=..., images=_current_images, params_timeout_s=
-  t1.params_timeout_s)`` and ``policy=t1.policy``. The T2 policy lives in ``PlannerDeps`` only: ``RuntimeDeps`` has no
+  t1.params_timeout_s, rows_seen=t1.rows_seen)`` and ``policy=t1.policy``. ``serve``'s ``T1Support.rows_seen`` is M7 section
+  32.9's ``artifacts.rows_viewed.rows_seen_before_lock`` on its own pool connection per read (``_rows_seen``). The T2 policy
+  lives in ``PlannerDeps`` only: ``RuntimeDeps`` has no
   ``gate_policy`` field.
 - ``serve`` loads the engines config, launches a ``ReconcilerSubstrate`` over a ``LocalCas`` (``SchemaNotReady`` exits 2), builds
   its program (``_default_program``: ``PlanProgram`` over ``production_deps``, with revisions of the intake step going to an
@@ -393,7 +395,7 @@ def t2_support(deps: RuntimeDeps, t1: T1Support, gate_policy: GatePolicy, *,
 
     select = functools.partial(select_method, timeout_s=method_choice_timeout_s)
     planner = PlannerDeps(charters_dir=_charters(), gate_policy=gate_policy, select=select, images=_current_images,
-                          params_timeout_s=t1.params_timeout_s)
+                          params_timeout_s=t1.params_timeout_s, rows_seen=t1.rows_seen)
     return T2Support(planner=planner, runtime=dataclasses.replace(deps, method_select=select), policy=t1.policy)
 
 
@@ -445,7 +447,17 @@ def t1_support(catalogue: Catalogue, *, params_timeout_s: int | None = None, non
 async def _t1_support(pool: AsyncConnectionPool, catalogue: Catalogue) -> T1Support:
     asked = await _setting_int(pool, "questions.timeout_s")
     none = await _setting_int(pool, "t1.none_timeout_s")
-    return t1_support(catalogue, params_timeout_s=asked, none_timeout_s=none)
+    return dataclasses.replace(t1_support(catalogue, params_timeout_s=asked, none_timeout_s=none), rows_seen=_rows_seen(pool))
+
+
+def _rows_seen(pool: AsyncConnectionPool):
+    """M7 section 32.9's fact for intake's and the T2 planner's compiles, read on its own connection right before each one."""
+    from ds_agents.artifacts.rows_viewed import rows_seen_before_lock
+
+    async def read(run_id, inputs):
+        async with pool.connection() as conn:
+            return await rows_seen_before_lock(conn, run_id=run_id, inputs=inputs)
+    return read
 
 
 async def _default_program(pool: AsyncConnectionPool, blobs: BlobStore | None = None) -> RunProgram:

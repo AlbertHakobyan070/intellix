@@ -105,6 +105,8 @@ VALID = {
                        "flags": ["missing_dimension"], "verdict_sha256": sha("v")},
     "plan.deviation": {"revision": 2, "gate_id": GATE, "field": "hypotheses.H1.family", "locked": "welch_t",
                        "proposed": "mann_whitney_u", "reason": "heavy tails", "acknowledged_by": "owner:1"},
+    # M7 Revision 14 (docs/contracts/M7.md section 32.9; UX-9)
+    "data.rows_viewed": {"project_id": "demo", "sha256": sha("t"), "n_rows_shown": 20},
 }
 KINDS = list(VALID)
 
@@ -168,6 +170,8 @@ def test_a_missing_required_field_is_refused_and_a_defaulted_one_is_not(kind):
     ("call.reissued_uncommitted", {"call_key": "z" * 64}),
     ("llm.call", {"usd": -0.1}), ("llm.call", {"usd": float("nan")}), ("llm.call", {"extra": []}), ("llm.call", {"ok": "maybe"}),
     ("llm.call", {"prompt_tokens": -1}), ("llm.call", {"issue": 0}), ("llm.call", {"call_key": "abc"}),
+    ("data.rows_viewed", {"n_rows_shown": 0}), ("data.rows_viewed", {"sha256": "abc"}),
+    ("data.rows_viewed", {"project_id": "Demo Project"}),
 ])
 def test_a_value_outside_the_contracts_type_is_refused(kind, change):
     with pytest.raises(ValidationError):

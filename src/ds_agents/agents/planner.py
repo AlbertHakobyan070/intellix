@@ -15,6 +15,8 @@ Contract:
     `plan.repair` call (`calls.suspect`) skips the pass: the review is an `unreviewed` verdict with the finding
     `injection_suspect` and `service.degraded {critic, unreviewed_plan}` (Revision 3), so injected text cannot open an
     auto-approving gate. The plan-stage `critic.verdict` is appended through `calls.later` (the caller's finish writes it).
+    The pass gets `hidden=critic.hidden_columns(plan, catalogue)`, so under `redacted` a column param reads as its alias (M7
+    §32.15 B.3). Each compile's `rows_seen_before_lock` is `deps.rows_seen`, read right before it (M7 §32.9).
   - What reaches the model: the request text and each file's name and kind (never rows), the classification's model-written
     `params` and `signals` and any candidate or missing-param entry that is not a catalogue id or a declared param, each as a
     `DataPart` (`request`, `attachment:<n>`, `classification`), so `calls.llm` wraps and scans them; the user message holds only
@@ -44,7 +46,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from ds_agents import llm
-from ds_agents.agents.critic import ACTOR, PLAN_RUBRIC, review_plan
+from ds_agents.agents.critic import ACTOR, PLAN_RUBRIC, hidden_columns, review_plan
 from ds_agents.agents.prompts import prompt_digests
 from ds_agents.checks.models import CriticFinding, CriticVerdict
 from ds_agents.engine.protocol import StepKindUnavailable
@@ -108,12 +110,14 @@ class PlannerOutcome:
 @dataclass(frozen=True)
 class PlannerDeps:
     """What `plan_t2` needs besides the call seam: the charters folder, the T2 policy (`gates.auto_approve`, M5b §4), the method
-    selector (`select_method` bound to its timeout), the pin file's image ids and the params questions' timeout."""
+    selector (`select_method` bound to its timeout), the pin file's image ids, the params questions' timeout and `rows_seen`,
+    `T1Support.rows_seen`'s reader of M7 section 32.9's fact, awaited immediately before each compile (None: no fact, replay)."""
     charters_dir: Path
     gate_policy: GatePolicy
     select: MethodSelector
     images: Callable[[], Mapping[str, str]]
     params_timeout_s: int = 14400
+    rows_seen: Callable[[str, Sequence[RunInput]], Awaitable[tuple[str, ...]]] | None = None
 
 
 # --- what the model sees ------------------------------------------------------------------------------------------------------
@@ -322,13 +326,14 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
     choices: dict[str, MethodChoice] = {}
     spent = rounds = 0
 
-    def build(selection: PlannerSelection) -> CompileRequest:
+    async def build(selection: PlannerSelection) -> CompileRequest:
         wanted = {c.id for c in selection.cookbooks}
+        seen = () if deps.rows_seen is None else await deps.rows_seen(run.run_id, inputs)    # M7 §32.9, right before the compile
         return CompileRequest(
             run_id=run.run_id, project=run.project_id, revision=2, parent_revision=1, reason="t2", goal=request.text,
             data_policy=run.data_policy, selection=selection, answers={k: v for k, v in answers.items() if k in wanted},
             choices=tuple(sorted(choices.values(), key=lambda c: c.choice_id)), inputs=inputs, images=dict(deps.images()),
-            engines=engines, prompts=digests)
+            engines=engines, prompts=digests, rows_seen_before_lock=seen)
 
     async def ask_params(questions: Sequence[ParamQuestion], round_: int) -> None:
         slot = f"{ctx.step.id}:{ctx.attempt}:t2_params:{round_}"
@@ -340,7 +345,7 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
     async def settle(selection: PlannerSelection) -> tuple[Compiled, PlannerSelection] | PlannerOutcome:
         nonlocal spent, rounds
         while True:
-            result = compile_plan(build(selection), catalogue, policy)
+            result = compile_plan(await build(selection), catalogue, policy)
             if isinstance(result, Compiled):
                 return result, selection
             if isinstance(result, NeedsAnswers):
@@ -380,7 +385,8 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
             banner = ServiceDegraded(service="critic", reason="unreviewed_plan", detail="injection_suspect")
             calls.later("service.degraded", banner.model_dump(mode="json"), "warn", actor=ACTOR)
         else:
-            verdict, sha = await review_plan(plan, ctx=ctx, calls=calls, charters_dir=deps.charters_dir)
+            verdict, sha = await review_plan(plan, ctx=ctx, calls=calls, charters_dir=deps.charters_dir,
+                                             hidden=hidden_columns(plan, catalogue))      # M7 §32.15 B.3
         event = CriticVerdictEvent(revision=plan.revision, attempt=ctx.attempt, stage="plan", status=verdict.status,
                                    score=verdict.score, rubric=PLAN_RUBRIC, flags=_flags(verdict.findings), verdict_sha256=sha)
         calls.later("critic.verdict", event.model_dump(mode="json"), "info" if verdict.status == "pass" else "warn", actor=ACTOR)
@@ -509,7 +515,8 @@ def repair(parent: PlanRevision, failures: Sequence[ReplanFailure], *, selection
                 reason=f"replan:{failure.step_id}:{failure.failure}", goal=parent.goal,
                 success_criteria=parent.success_criteria, data_policy=parent.data_policy, selection=selection,
                 answers={c: dict(v) for c, v in parent.params.items()}, choices=(*kept, override), inputs=parent.inputs,
-                images=dict(parent.pins.images), engines=engines, prompts=dict(parent.pins.prompts))
+                images=dict(parent.pins.images), engines=engines, prompts=dict(parent.pins.prompts),
+                rows_seen_before_lock=() if parent.preregistration is None else parent.preregistration.rows_seen_before_lock)
             result = compile_plan(request, catalogue, context.model_copy(update={"gate_policy": parent.policy}))
             return result.plan if isinstance(result, Compiled) else None
     return None

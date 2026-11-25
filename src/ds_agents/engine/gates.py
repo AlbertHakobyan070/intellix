@@ -356,7 +356,8 @@ async def open_gate(conn: AsyncConnection, *, run_id: str, gate_id: str, gate_ki
         await append_event(conn, run_id, "service.degraded", actor=ORCHESTRATOR, level="warn",
                            data={"service": "gateway_cards", "reason": "gate_card_no_chat"})
     else:
-        card = gate_cards.gate_card(chat.chat_id, gate_id, payload, sha, chat_key=chat_key(), default_action=default_action,
+        shown = gate_cards.chat_payload(payload, await questions._policy(conn, run_id))       # M7 §32.15 B.3
+        card = gate_cards.gate_card(chat.chat_id, gate_id, shown, sha, chat_key=chat_key(), default_action=default_action,
                                     deadline_at=row.deadline_at, reply_to_message_id=chat.message_id,
                                     console=gate_cards.console_configured())
         await enqueue_tg(conn, card, dedupe_key=f"{run_id}:gate:{seq}", run_id=run_id, gate_id=gate_id)
@@ -987,7 +988,8 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
                 await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{row.gate_id}:{plan.revision}", run_id=run_id,
                                  gate_id=row.gate_id)
         elif chat is not None and await _is_hidden(conn, run_id, row.gate_id):
-            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, chat_key=chat_key(),
+            shown = gate_cards.chat_payload(row.payload, await questions._policy(conn, run_id))   # M7 §32.15 B.3
+            edit = gate_cards.gate_restored_edit(row.gate_id, shown, row.payload_sha256, chat_key=chat_key(),
                                                  default_action=row.default_action, deadline_at=row.deadline_at,
                                                  console=gate_cards.console_configured())
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:{plan.revision}", run_id=run_id,
@@ -1061,7 +1063,8 @@ async def reopen_kept(conn: AsyncConnection, run_id: str, seq: int) -> int:
     count = 0
     for row in gates_:
         if await _is_hidden(conn, run_id, row.gate_id, _KEPT):
-            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, chat_key=chat_key(),
+            shown = gate_cards.chat_payload(row.payload, await questions._policy(conn, run_id))   # M7 §32.15 B.3
+            edit = gate_cards.gate_restored_edit(row.gate_id, shown, row.payload_sha256, chat_key=chat_key(),
                                                  default_action=row.default_action, deadline_at=row.deadline_at,
                                                  console=gate_cards.console_configured())
             await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:resumed:{seq}", run_id=run_id,

@@ -12,7 +12,9 @@ Contract:
   `none`). `content_url` (only for `INLINE` media types), `download_url`, `html` (notebook and report: `render_markdown`
   of the text, a notebook as its Markdown cells and fenced code and text outputs) and `verify` (the `<name>_verify` sibling
   as `ReportVerify`) are set only when `policy.download_allowed(kind, effective, **blob_flags)` admits the object; else
-  all four are null and named in `withheld`, and `card.identity` too under `local_only`.
+  all four are null and named in `withheld`, and `card.identity` too under `local_only`. Under `redacted` intake's recorded
+  selection (`<run>/intake.t0/selection`, `planner_selection.v1`) is never admitted, by card or download: its params hold
+  flagged columns' real names as stored (§32.15 B.3).
 - Signed URLs (section 7.4): `exp` is the database's clock plus `SIGNED_S`, `sig` is `sign(k_download, ref, exp, inline,
   session)` with `k_download = tag_key.derive(config.tag_key, tag_key.DOWNLOAD)` and `session` the signing request's
   `Owner.token_sha256`. The URL names no session; each one signed adds 1 to `downloads_signed`.
@@ -23,7 +25,10 @@ Contract:
   for `inline=1` and an `INLINE` media type), `filename*=UTF-8''<name>`, `X-Content-Type-Options: nosniff`,
   `DOWNLOAD_CSP` in place of `server.CSP` and `Access-Control-Allow-Origin: https://web.telegram.org`. A media type
   outside `INLINE` is sent as `application/octet-stream`, whatever was registered.
-- `GET .../preview` is `artifacts.preview.table_preview`'s answer, validated as `TablePreview` (section 7.3).
+- `GET .../preview` is `artifacts.preview.table_preview`'s answer, validated as `TablePreview` (sections 7.3, 32.8, 32.9).
+  When it serves rows, the route first runs `core.record_rows_viewed(run, project, sha256, n, owner)` (migration 0072: the
+  api's one write beyond section 1.4's list, §32.12 ruling 1) on the request's connection and commits, so a viewed row is
+  always recorded; a failed write or commit is 500 `internal` (logged by the error's type only) and no row leaves.
 - `POST .../send` (no body, `Idempotency-Key`): an identity that is not `local_only` is 400 naming `ref` and writes
   nothing (§16.35); an alias is `core._write` of `send_artifact`, `SendArtifact(ref="art://" + alias)`, the run's id in the
   `run_id` column. The handler (engine/console_commands.py) judges what may be sent.
@@ -42,12 +47,14 @@ from dataclasses import asdict
 from typing import Any, Literal
 from urllib.parse import quote
 
+import psycopg
 from aiohttp import web
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from pydantic import Field, ValidationError
 
 from ds_agents import tag_key
+from ds_agents.agents.intake import STEP_ID as INTAKE_STEP
 from ds_agents.api import DEPS, ApiDeps, auth, policy
 from ds_agents.api.models import ArtifactCard, ArtifactView, DataPolicy, TablePreview
 from ds_agents.api.render import render_markdown
@@ -79,6 +86,8 @@ _NEWEST = ("SELECT * FROM core.artifacts WHERE project_id = %s AND sha256 = %s "
            "ORDER BY created_at DESC, alias DESC LIMIT 1")                       # an identity shows its newest binding
 _EPOCH = "SELECT floor(extract(epoch FROM now()))::bigint"
 _LIVE = "SELECT token_sha256 FROM core.sessions WHERE user_id = %s AND NOT revoked AND expires_at > now()"
+_RECORD = "SELECT core.record_rows_viewed(%s, %s, %s, %s, %s)"                  # section 32.9; migration 0072
+_SELECTION = (INTAKE_STEP, "selection")                                        # §32.15 B.3: intake's recorded PlannerSelection
 
 
 def sign(key: bytes, ref: str, exp: int, inline: bool, session: str) -> str:
@@ -119,6 +128,9 @@ async def _found(conn: AsyncConnection, ref: str,
 async def _allowed(conn: AsyncConnection, row: registry.ArtifactRow, effective: DataPolicy) -> bool:
     if effective == "local_only":
         return False                                                     # nothing is read for it
+    alias = registry.parse_ref(row.alias)
+    if effective == "redacted" and (alias.step, alias.name) == _SELECTION:
+        return False                                                     # §32.15 B.3: real column names, fail closed
     flags = await policy.blob_flags(conn, project_id=row.project_id, sha256=row.sha256)
     return policy.download_allowed(row.kind, effective, **asdict(flags))
 
@@ -258,9 +270,20 @@ async def download(request: web.Request) -> web.StreamResponse:
 async def preview(request: web.Request) -> web.Response:
     ref, parsed = _ref(request)
     core._query(request, core._NoQuery)
+    owner = request["owner"].user_id
     async with request.app[DEPS].pool.connection() as conn:
         row, effective = await _found(conn, ref, parsed)
-        fields = await table_preview(conn, LocalCas(paths().cas), ref=ref, row=row, effective=effective)
+
+        async def viewed(run_id: str, project_id: str, sha256: str, n: int) -> None:
+            """Section 32.9: the view is committed before any row is answered; a failure lets no row out."""
+            try:
+                await conn.execute(_RECORD, (run_id, project_id, sha256, n, owner))
+                await conn.commit()
+            except psycopg.Error as err:
+                log.error("rows viewed were not recorded: error=%s", type(err).__name__)
+                raise ApiFailure("internal", "internal error") from None
+
+        fields = await table_preview(conn, LocalCas(paths().cas), ref=ref, row=row, effective=effective, viewed=viewed)
     return core._json(TablePreview.model_validate(fields))
 
 

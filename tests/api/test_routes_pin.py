@@ -28,6 +28,7 @@ from ds_agents.api import policy, uploads
 from ds_agents.api.models import CompilePreviewOut, DryRunOut
 from ds_agents.api.routes import catalogue as routes_catalogue
 from ds_agents.api.routes import core
+from ds_agents.artifacts import rows_viewed
 from ds_agents.budget.kinds import load_ledger_kinds
 from ds_agents.cli_cookbook import IMAGE, _context, _snapshot
 from ds_agents.payloads import Ingest, StartRun
@@ -190,7 +191,7 @@ async def test_a_preview_with_uploads_binds_the_real_files_and_lists_the_late_ch
         seen.append(request)
         return real(request, *args)
     monkeypatch.setattr(routes_catalogue, "compile_plan", spy)
-    db = Db({uploads._INGEST: [("done", ingest())]})
+    db = Db({uploads._INGEST: [("done", ingest())], rows_viewed._SEEN: []})
     status, body = await preview(db, HYP, {"params": TWO_ARMS, "project_id": "demo", "uploads": [UPLOAD]})
     out = CompilePreviewOut.model_validate(body)
     assert status == 200 and out.status == "compiled", body
@@ -199,7 +200,19 @@ async def test_a_preview_with_uploads_binds_the_real_files_and_lists_the_late_ch
     assert out.choices == ()
     ((late),) = out.late_choices
     assert (late.step_id, late.table) == (f"{HYP}.select", "test_selector.csv") and late.candidates
-    assert db.queries() == [uploads._INGEST]                                        # reads only: nothing is written
+    assert db.queries() == [uploads._INGEST, rows_viewed._SEEN]                     # reads only: nothing is written
+    assert seen[0].rows_seen_before_lock == ()
+
+
+async def test_a_preview_with_uploads_whose_rows_were_viewed_carries_the_fact(catalogue, monkeypatch):
+    # M7 section 32.9: the compile preview reads the fact with no run (any view of the blob counts)
+    seen = []
+    real = routes_catalogue.compile_plan
+    monkeypatch.setattr(routes_catalogue, "compile_plan", lambda request, *a: seen.append(request) or real(request, *a))
+    db = Db({uploads._INGEST: [("done", ingest())], rows_viewed._SEEN: [(SHA,)]})
+    status, _ = await preview(db, HYP, {"params": TWO_ARMS, "project_id": "demo", "uploads": [UPLOAD]})
+    assert status == 200 and seen[0].rows_seen_before_lock == ("sales",)
+    assert db.calls[-1] == (rows_viewed._SEEN, ([SHA], None))
 
 
 async def test_a_preview_without_uploads_is_todays_and_shows_a_compile_time_choice(catalogue):
@@ -214,7 +227,7 @@ async def test_a_preview_without_uploads_is_todays_and_shows_a_compile_time_choi
 
 
 async def test_uploads_that_cannot_bind_are_invalid_with_the_text_intake_would_fail_with(catalogue):
-    db = Db({uploads._INGEST: [("done", ingest("application/pdf", "notes.pdf"))]})
+    db = Db({uploads._INGEST: [("done", ingest("application/pdf", "notes.pdf"))], rows_viewed._SEEN: []})
     _, body = await preview(db, HYP, {"params": TWO_ARMS, "project_id": "demo", "uploads": [UPLOAD]})
     out = CompilePreviewOut.model_validate(body)
     assert out.status == "invalid" and out.digest is None and out.steps == () and out.late_choices == ()
@@ -230,7 +243,7 @@ async def test_preview_uploads_keep_the_run_files_refusals(catalogue):
 
 async def test_the_preview_and_the_pinned_runs_first_plan_agree(catalogue, monkeypatch):
     """§32.7's agreement test: steps, compile-time choices (choice_id, rule_id) and late slots (step_id, table)."""
-    _, body = await preview(Db({uploads._INGEST: [("done", ingest())]}), HYP,
+    _, body = await preview(Db({uploads._INGEST: [("done", ingest())], rows_viewed._SEEN: []}), HYP,
                             {"params": TWO_ARMS, "project_id": "demo", "uploads": [UPLOAD]})
     out = CompilePreviewOut.model_validate(body)
     context = _context()
