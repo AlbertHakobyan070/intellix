@@ -142,9 +142,8 @@ def test_the_alias_the_check_maps_back_is_data_policys():
         assert restated(g) == column_alias(g) == "col_" + hashlib.sha256(g.encode("utf-8")).hexdigest()[:8], g
 
 
-def test_a_binary_design_that_also_sets_sd_is_shown_its_metric_type():
-    shown, _ = _shown({"mode": "design", "metric_type": "binary", "baseline_rate": 0.10, "sd": 0.3, "mde": 0.02,
-                       "daily_units": 1000})
+def test_a_binary_design_is_shown_its_metric_type():           # with sd set too it no longer compiles (forbidden_if, 2.3.1)
+    shown, _ = _shown({"mode": "design", "metric_type": "binary", "baseline_rate": 0.10, "mde": 0.02, "daily_units": 1000})
     assert shown.get("metric_type") == "binary"
 
 

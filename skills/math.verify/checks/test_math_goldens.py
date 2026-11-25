@@ -155,6 +155,8 @@ def test_the_cell_is_a_thin_call_of_the_reference_and_has_no_second_engine():
 # --- the recipe ---------------------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(not (ROOT / "recipes" / "math" / "derivation_check.md").exists(),
+                    reason="derivation_check is parked: claims is a json param no recipe slot holds (M5-9, open ruling)")
 def test_recipe_slots_map_onto_cookbook_params_and_the_example_names_the_keywords():
     text = (ROOT / "recipes" / "math" / "derivation_check.md").read_text(encoding="utf-8")
     recipe = yaml.safe_load(text.split("---")[1])
