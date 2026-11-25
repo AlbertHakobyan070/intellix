@@ -356,7 +356,8 @@ def _request(cookbook: LoadedCookbook, golden: Golden, data: Mapping[str, bytes]
     answers = {cookbook.spec.id: dict(golden.owner_answers)} if golden.owner_answers else {}
     return CompileRequest(
         run_id=RUN_ID, project=PROJECT, goal=f"cookbook test {golden.golden}", data_policy="local_only",
-        selection=PlannerSelection(tier="T1", cookbooks=(CookbookSelection(id=cookbook.spec.id, params=golden.params),),
+        selection=PlannerSelection(tier=cookbook.spec.tier_min,           # M5b Revision 17 F3: the cookbook's own floor
+                                   cookbooks=(CookbookSelection(id=cookbook.spec.id, params=golden.params),),
                                    rationale=f"cookbook-test:{cookbook.spec.id}"),
         answers=answers, inputs=inputs, images={"ds-py": IMAGE}, engines=snapshot,
         allow_draft=True)                                       # a draft is what this proves
