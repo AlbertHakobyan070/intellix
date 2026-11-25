@@ -5009,3 +5009,432 @@ Only tmp/w29_ts/ was written: the scripts, the probe copy and this draft. There 
   - the oracle test's 99 % figure, which is an expectation; t3 pins it;
   - whether `degrade:baselines_only` leaves select runnable with only `candidate_backtest` unbound. That was read in
     runtime.py and schedule.py, not run; t0's test pins it.
+
+### 18.13 The methodologist's answers (2026-11-26)
+
+**Status: accepted, 2026-11-26, the lead.** Q1-Q9 and the changes to 18.3-18.8 at the end of this section are ruled as written and bind t1, t2 and t4; where they differ from 18.3-18.8, this section wins. That includes Q5's rename (`dq.outlier_share` becomes `fc.outlier_share`, a robust seasonal remainder) and Q9 (`fc.rolling_origin_used` leaves `candidates`, where `fc.same_windows_as_baselines` covers it). The tmp/w30_q paths are the methodologist's working files outside the repository.
+
+**Verdict on Revision 18: fix.** The structure is right: checks recompute from staged rows, coverage is out-of-sample, the
+1-SE rule is shared and the per-origin transform is traced. But five rules as frozen would fail on the cookbook's own goldens
+or traps. The measured failing cases are below, and every number comes from a script in tmp/w30_q/ (outputs `*_out.txt`):
+- the gate's false-pass rate (C1);
+- golden 1's seed dependence (C2);
+- the per-step miscoverage of pooled conformal (C3);
+- the coverage warning's false-alarm rate (C4);
+- the Hampel rule's 100 % false warning on a random walk (C5).
+
+The fixes are small, and none weakens a guarantee.
+
+**Method and limits of the numbers.** Monte Carlo in the shared venv: numpy 2.5.4, pandas 3.1.0, scipy 1.18.1, no
+statsmodels.
+- Benchmarks are exact. `ets_auto`, `arima_auto` and `theta` are numpy proxies (tmp/w30_q/models.py):
+  - SES or Holt by AICc;
+  - ARIMA(p,1,0) with drift, p ≤ 2, by AICc;
+  - SES with half the OLS slope (Hyndman & Billah 2003);
+  - for m ≥ 2, classical decomposition around each.
+- The oracle is the process's true conditional mean.
+- Processes, as §18.8 names them:
+  - golden 1: n 144, MS, m 12, sin seasonal amplitude 10, AR(1) φ 0.7, σ 1, level 100;
+  - trap 11: random walk, drift 0.5, σ 1, n 120, h 12;
+  - golden 3: daily random walk, n 400, m 7, h 14.
+- The proxies stand in for, but are not, the statsmodels fits. The rates are properties of the rules on these processes.
+- Citations marked *(mem)* are from memory and unverified, because the network was off.
+
+#### Q1. `fc.beats_seasonal_naive`: the benchmark set {naive, seasonal_naive, drift}, at two SE, not one
+
+**Ruling.**
+- **The benchmarks.** `BENCHMARKS = ("naive", "seasonal_naive", "drift")`. These are FPP3 §5.2's simple methods less the
+  mean; the mean method is never competitive on a trending or seasonal series.
+- **The multiplier.** `BEAT_SE = 2.0`, a named module constant in forecasting_checks.py.
+- **The rule.** Over the `ok` models of both backtests (`candidates` null when degraded):
+  - `best` is the lowest mean score. A tie for best that includes a benchmark is a fail, so the check needs no
+    `complexity_order`.
+  - The check passes iff `best ∉ BENCHMARKS` and, for every benchmark b, `mean(d_b) > BEAT_SE · sd(d_b, ddof 1)/√W + tol`,
+    with `d_b = s_b − s_best` over the W origins and `tol = 1e-9·max(1, |mean(d_b)|)`.
+- **Errors.**
+  - A benchmark that is absent or not `ok` is `error` `backtest_invalid` (fc.baselines_present already retries it, so
+    this is defensive).
+  - `metric` differing from the backtests' metric is `backtest_invalid`.
+- **The fail message:** "no model beats the simple benchmarks (naive, seasonal naive, drift) by more than two standard
+  errors of the paired per-origin differences at this horizon".
+- **`details`:** `best`, `W`, and per benchmark `{mean_diff, se, margin_in_se}`.
+- **The gate's options.** "Continue" forecasts with `model_choice` exactly as locked; the cookbook offers no benchmark swap,
+  which would be a deviation event. When the 1-SE choice is a benchmark, which is the usual fail case, that forecast is the
+  benchmark with intervals, as the cookbook intends.
+- **The alternative** (a strict mean against seasonal naive alone) is rejected. It passes on **99.8 %** of trap 11 seeds.
+
+**Why 2, not 1** (gate_out.txt, 500 seeds; oracle_out.txt and g1trend_out.txt, 2,000 seeds):
+
+| process | P(pass) at 1 SE | P(pass) at 2 SE | what pass means |
+|---|---|---|---|
+| trap 11 (m = 1) | **0.098** | 0.016 | false claim of structure |
+| trap 11 (analyst picks m = 12) | 0.074 | 0.008 | false claim |
+| golden 3 (RW, m 7, W 8) | 0.062 | 0.010 | false claim |
+| golden 1 as drafted, oracle | 0.966 | 0.750 | true structure |
+| golden 1 **plus drift 0.5**, oracle | 1.000 | 1.000 | true structure |
+| golden 1 plus drift 0.5, numpy proxies (300 seeds) | 1.000 | 1.000 | true structure |
+
+- **Why not 1 SE.** The 1-SE rule is a selection heuristic (Breiman et al. 1984; Hastie, Tibshirani & Friedman 2009 §7.10),
+  not a test. With four candidates it claims structure in 6-10 % of pure random walks, on the very process trap 11 exists to
+  catch.
+- **What 2 SE approximates.** `mean(d)/SE > 2` is about a one-sided paired t-test at 5 % with origins as units (Diebold &
+  Mariano 1995): t₀.₉₅ is 2.13 at 4 df and 1.89 at 7 df. Measured, it keeps false claims at 1-1.6 %.
+- **The cost** is gates on weakly forecastable series. The cookbook's own thesis (simple methods are kept unless something
+  beats them, Makridakis et al. 2020) makes that the cheap error.
+- **Consistency with selection.** The selection rule stays 1-SE, as pre-registered.
+  - A pass implies that the 1-SE choice is not a benchmark.
+  - A fail with a non-benchmark choice (a margin in (1, 2] SE) is possible, and the card states the margin.
+  - t2 pins both directions.
+- **Doc debt (L5).** EVALUATION §4 row 11 and cookbook :316-319 both become "no forecastable structure beyond the simple
+  benchmarks (naive, seasonal naive, drift)".
+
+#### Q2. Conformal intervals: step-normalised pooled scores; the LOO number is descriptive; the interval method is pre-registered
+
+**Ruling: the score (`conformal_recipe: step_normalised_pooled`).**
+- Origin i's error at step k is `e_ik = y − ŷ` on the **original scale**. It is missing when the staged value is a gap.
+- `a_i` is origin i's MASE scale (§18.3, lag m, its training window). `b_ik = |e_ik| / a_i`.
+- For a calibration set C, each calibration score is normalised by the **other** calibration origins at the same step:
+  `r_ik = b_ik / s_k^(C∖{i})`, where `s_k^(S) = mean_{i'∈S, present} b_i'k`.
+- `N` is the number of present scores in C. The rank is `ρ = ⌈(N+1)ℓ⌉`, computed exactly with `fractions.Fraction(str(ℓ))`
+  (C10). `q_ℓ` is the ρ-th smallest score, or +∞ when ρ > N.
+- A zero or undefined `s_k` is `error` `metric_undefined`. Every C has at least 2 origins, because W ≥ 3.
+
+**Ruling: the deliverable.**
+- C is all W origins, and `a_F` is the full history's MASE scale.
+- The bounds are `ŷ_k ± q_ℓ · s_k^(C) · a_F`. Symmetric original-scale intervals keep scores comparable across origins whose
+  Box-Cox λ differ.
+- When ρ > N the bounds are written as −∞/+∞ (parquet keeps infinities). Check (i)'s finiteness is relaxed exactly for
+  those levels, and the level is `uncalibratable` (a `fail`, warn class).
+- **The check recomputes the bounds** and fails on any `|Δ| > 1e-9·max(1, |x|)`. This arithmetic trace is the check's main
+  content for conformal intervals.
+
+**Ruling: the LOO coverage.**
+- For origin j, `C = all ∖ {j}`. Origin j's point is covered when `b_jk ≤ q_ℓ · s_k^(C)`. `checks.coverage[ℓ]` is the mean
+  over present (j, k), recomputed.
+- It is **descriptive for conformal**: rule (iv)'s band is **not applied** to `interval_method: conformal`.
+- It is `uncalibratable` when the LOO ρ exceeds its N, even if the deliverable's ρ does not.
+
+**Ruling: the interval method is pre-registered and replaces "widen by conformal scaling".**
+- `interval_method` is `model` iff the chosen model's backtest record has intervals at every level and origin, and every
+  level is inside rule (iv)'s band (Q2 band below). Otherwise it is `conformal`.
+- The check recomputes the expected method; a mismatch is `fail`.
+- This closes the analyst's "or conformalised … when the model has none" fork. The report says which method ran and why.
+
+**Ruling: the band for model intervals (C4).**
+- Pass iff `|cov_ℓ − ℓ| ≤ max(tolerance, Z_BAND·√(ℓ(1−ℓ)/W))`, with `Z_BAND = 1.645`.
+- Origins are the units: the errors within one origin are serially dependent, so W·h is not the sample size.
+- Model intervals on a transformed scale are back-transformed bound by bound. A monotone map keeps quantiles (FPP3 §5.6
+  *(mem)*).
+
+**Why** (conf_sim3/conf_sim4 outputs, 1,000 seeds). The deliverable's **true future coverage** at nominal 80 %:
+
+| process (forecaster) | pooled raw (draft): all / step 1 / step h | normalised (ruled): all / step 1 / step h |
+|---|---|---|
+| golden 1 (oracle) | 0.800 / 0.899 / 0.801 | 0.820 / 0.805 / 0.837 |
+| trap 11 (drift) | 0.811 / **0.989** / **0.653** | 0.847 / 0.840 / 0.834 |
+| golden 3 (naive, m 7) | 0.791 / **0.998** / **0.632** | 0.798 / 0.794 / 0.792 (D) |
+| σ rising 0.5→2 (drift) | **0.718** / 0.974 / 0.552 | 0.810 / 0.805 / 0.805 |
+| log random walk (drift) | — | 0.786 / 0.796 / 0.778 (D without the a_i step: 0.709) |
+
+- **Pooling raw errors** is marginally valid over a uniformly random step. It is a two-layer exchangeability argument (Dunn,
+  Wasserman & Ramdas 2023 *(mem)*). But on any random walk it gives 99 % intervals at step 1 and 63-65 % at step h, and the
+  deliverable is read step by step.
+- **Normalising** each score by the other origins' error at that step (normalised nonconformity: Papadopoulos, Gammerman &
+  Vovk 2008; Lei et al. 2018 *(mem)*), after the per-origin MASE scale, flattens the steps. It costs 0-5 points of
+  over-coverage.
+- **Self-normalising** each score by a mean that includes itself (variant C) under-covers: 0.76 at 80 % and 0.89 at 95 %. So
+  the "other origins" exclusion is load-bearing, and t2 pins it.
+- **The LOO estimate is close to a tautology.** Its sd across seeds is 0.015-0.05. Under rising σ it read 0.796 while the
+  true future coverage was 0.718. Forward chaining (calibrate on origins < j) is informative but noisy: sd 0.08-0.13, and it
+  falsely flags 17-55 % of runs at ±0.1.
+- **W ≤ 8 origins cannot certify conformal calibration.** So the check traces the arithmetic, and the report must name
+  exchangeability across origins as the assumption (rubric dimension 5 or 7).
+- **The band.** With exact Gaussian model intervals (perfectly calibrated), ±0.1 warns on **38.6 %** of trap 11 runs at 80 %
+  and 14.3 % on golden 1. At `Z_BAND` 1.645 that drops to 2.6 % and 0.0 % (at 95 %: 3.7 % and 0.2 %). Its power against
+  σ rising 0.5→2 is low (20 % at 80 %, 36 % at 95 %); that is a named limit.
+
+**Conformal ranks at the cookbook's counts** (ranks_out.txt; cells are rank, or ∞, at 80 % and 95 %):
+- **Finite ranks.** A rank exists iff N ≥ ⌈ℓ/(1−ℓ)⌉: 4 at 80 %, 9 at 90 %, 19 at 95 %, 99 at 99 %.
+- **Per-step LOO** (N = W−1 ≤ 7) is infinite at 95 % for every W, and at 80 % for W ≤ 4. So per-step calibration is
+  impossible here, as the draft says.
+- **Pooled N:** LOO uses N = (W−1)·h and the deliverable N = W·h. For example:
+  - W 3, h ≤ 9: 95 % LOO is ∞;
+  - W 4, h 6: LOO ∞, deliverable rank 24 of 24;
+  - W 6, h 12: LOO 49 of 60 at 80 % and 58 of 60 at 95 %; deliverable 59 of 72 and 70 of 72;
+  - W 8, h 14: LOO 95 of 98 and deliverable 108 of 112 at 95 %;
+  - h = 1 is ∞ at 95 % for every W ≤ 8.
+
+#### Q3. K for `fitdf: model`, and `L − K < 1`
+
+**Ruling: K by model.**
+- `naive`, `seasonal_naive`, `drift`: 0. The drift constant is not counted, as an ARIMA constant is not; drift is
+  ARIMA(0,1,0) with a constant.
+- `arima_auto`: `p + q + P + Q`. The constant and the differencing orders are not counted.
+- `ets_auto`: the number of estimated smoothing parameters among α, β, γ, φ. Initial states are not counted.
+  ETS(A,N,N) ≡ ARIMA(0,1,1) gives 1, which agrees with the ARMA count.
+- `theta`: 1 (α; Theta is SES with drift, Hyndman & Billah 2003).
+- `mstl_ets`: its ETS's count on the adjusted series. STL is not counted, a named residual.
+- `ensemble_mean`: the largest K among its members. This leans towards warning.
+- Zero-shot models: 0.
+
+**Ruling: K is derived, not trusted.**
+- `ts_forecast_checks.v1` gains `model_spec`:
+  - `{kind: ets, error, trend, damped, seasonal}`;
+  - `{kind: arima, p, d, q, P, D, Q, m, constant}`;
+  - or `null` for every other model.
+- The check derives K from the spec. `n_params ≠ K(spec)` is `fail`.
+
+**Ruling: the lags.**
+- `L = 2m` if m ≥ 2, else 10, capped at `⌊0.2·T_n⌋`. `T_n` is the number of non-null residuals (Hyndman's rule; FPP3 §5.4
+  *(mem)*).
+- `df = L − K`. **`df < 1` is `error` `lags_too_few`.** Lags are never raised past T/5, because the χ² approximation is the
+  reason for the cap. `details` give `L`, `K` and `T_n`.
+- `fitdf` other than `model` is `forecast_checks_invalid`.
+
+**Ruling: the statistic.**
+- `ē` is the mean of the present residuals.
+- `r_k = Σ_{both present}(e_t−ē)(e_{t+k}−ē) / Σ_present(e_t−ē)²`.
+- `Q = T_n(T_n+2) Σ_{k=1..L} r_k²/(T_n−k)` (Ljung & Box 1978).
+- The df correction is derived for ARMA (Box & Pierce 1970). For ETS and Theta it is applied through their ARIMA
+  equivalents, a named approximation.
+
+**Ljung-Box lag and df table** (ranks_out.txt; "—" is `lags_too_few`):
+
+| m | T_n | L | df at K = 0 / 2 / 4 / 6 |
+|---|---|---|---|
+| 1 | 30 | 6 | 6 / 4 / 2 / — |
+| 1 | ≥ 50 | 10 | 10 / 8 / 6 / 4 |
+| 4 | 24 | 4 | 4 / 2 / — / — |
+| 7 | 28 | 5 | 5 / 3 / 1 / — |
+| 7 | ≥ 70 | 14 | 14 / 12 / 10 / 8 |
+| 12 | 24 | 4 | 4 / 2 / — / — |
+| 12 | 48 | 9 | 9 / 7 / 5 / 3 |
+| 12 | ≥ 120 | 24 | 24 / 22 / 20 / 18 |
+| 24 | 168 | 33 | 33 / 31 / 29 / 27 |
+| 52 | 104 | 20 | 20 / 18 / 16 / 14 |
+| 365 | 730 | 146 | 146 / 144 / 142 / 140 |
+
+`lags_too_few` is real near the minimum history. For example, m 12 with T_n 24 and a SARIMA with p+q+P+Q ≥ 4 has no df left.
+
+#### Q4. Transforms
+
+**Ruling: the Guerrero grid (`guerrero_grid`), with two corrections (C6).**
+- **End-aligned subseries.** Take `R = max(m, 2)` and `n_sub = ⌊n/R⌋` complete subseries **counted back from the window's
+  end**, dropping the oldest incomplete part. This is forecast::BoxCox.lambda's `guer.cv` *(mem)*; the draft starts at the
+  window's start.
+- **Gaps.** Each subseries's mean and sd (ddof 1) are taken over present values. A subseries with fewer than 2 present
+  values is dropped.
+- **Fallbacks.**
+  - Fewer than 2 subseries left gives `too_few_subseries`.
+  - Any value ≤ 0 gives `non_positive_values`.
+  - Both have `kind: none` and `lambda: null`.
+- **The grid.** `numpy.round(numpy.arange(-90, 201)/100, 2)`, the bounds of feasts::guerrero *(mem)*.
+- **Acceptance is tolerant.** The analyst's λ must be a grid value with `CV(λ_a) ≤ CV_min·(1 + 1e-9)`. Exact argmin equality
+  breaks when two grid points nearly tie and the analyst evaluates the same formula in another order.
+- **The full-history λ is verified too.** `fc.residual_autocorrelation` checks that `checks.transform` equals this recipe on
+  the whole series: the refit's λ, or `log`/`none` as locked. A mismatch is `fail`. The draft traces λ per origin only.
+
+**Ruling: the back-transform.**
+- Point forecasts are back-transformed as the **median** (the plain inverse, no bias adjustment) for every metric.
+- The median is the optimal point under absolute loss (Gneiting 2011), which is the default MASE and MAE. It is
+  reproducible by the check; a bias adjustment would need σ_h, which the check does not have.
+- With `rmse` or `rmsse`, the report names it as a limitation.
+- The Box-Cox inverse requires `λ·w + 1 > 0`. Otherwise that model's origin is `status: failed`, with failure
+  `box_cox_inverse_undefined`, never clipped.
+
+**Ruling: non-positive values.** `box_cox_auto` with a value ≤ 0 falls back per origin, named, as the draft says. `log` with a
+value ≤ 0 is the owner's choice and gates at diagnostics (E1), as the draft says.
+
+#### Q5. Outliers: a robust seasonal remainder, renamed `fc.outlier_share` (C5)
+
+**Ruling: the rule, on the grid in time order (gaps are NaN).**
+- **The scan's season and window.** `m_scan = m` if m ≥ 2 and `n_obs − 2⌊w/2⌋ ≥ 3m`, else 1. The window `w` is 7 when
+  `m_scan = 1`, else `m` (odd) or `m + 1` (even).
+- **Trend.** `trend_t` is the median of the **w − 1 neighbours, excluding t itself**, over present values. It needs the full
+  window inside the grid and at least `⌈(w−1)/2⌉` present neighbours; otherwise t is unscored.
+- **Remainder.** `d_t = y_t − trend_t`. When `m_scan ≥ 2`, subtract the median of the scored `d` at the same position
+  `t mod m`, counted from the grid start. The result is `r_t`.
+- **Flag.** A point is flagged when `|r − median(r)| > HAMPEL_T · 1.4826 · MAD(r)`, with `HAMPEL_T = 3.0`. The MAD is global
+  over the scored points (Rousseeuw & Croux 1993 for 1.4826).
+- **The decision.** `share = n_flagged / n_scored ≤ max_share` (0.05); otherwise `fail`, which is warn class.
+- **Errors.** `MAD = 0` or `n_scored = 0` is `error` `metric_undefined`.
+- **`details`:** `n_scored`, `n_flagged`, `m_scan`, `w`. Never positions or values.
+- **The schema.** `ts_diagnostics.v1`'s `outliers.method` becomes const `remainder_mad`.
+
+**Ruling: the id.** It is renamed **`fc.outlier_share`**:
+- COOKBOOKS §6.1 lists `dq.outlier_share` as a generic data-quality id;
+- L014 gives an id one pack;
+- a seasonal-remainder rule is not a tabular column rule.
+
+The cookbook's diagnostics entry is renamed (E1). COOKBOOKS §6.1 is unchanged (L5).
+
+**Why** (hampel_out.txt, hampel2_out.txt, 300 seeds; P(share > 0.05)):
+
+| series | draft Hampel(max(3, m)): clean / 6 % spikes at 6σ | ruled: clean / spikes at 4σ / 6σ |
+|---|---|---|
+| golden 1 with drift | 0.00 / **0.00** (flags none) | 0.02 / 0.55 / 0.96 |
+| trap 11 | **1.00** (14.6 % flagged when clean) | 0.00 / 0.83 / 0.98 |
+| golden 3 | 0.33 / 0.98 | 0.00 / 0.92 / 1.00 |
+| hourly, m 24, t₅ noise | 0.00 / 0.00 | 0.00 / 0.90 / 1.00 |
+
+The two artefacts of the draft:
+- **The centre point.** A window's median is often the centre point itself, so its deviation is 0. That point mass shrinks
+  the MAD, which is why a random walk always warns.
+- **The seasonal swing.** Inside the window it inflates the MAD, so seasonal spikes are never flagged.
+
+The leave-centre-out trend and edge-safe scoring remove both. t1's planted-spike test plants spikes of at least 6σ (0.96-1.00
+measured), not 4σ.
+
+#### Q6. Seasonality and history
+
+**Ruling: the candidates.**
+- `SEASONAL_PERIODS` stays as §18.3 has it.
+- **An inferred m must fit the history:** `n_obs ≥ min_seasons·m` (C8). fc.regular_frequency gains `min_seasons:
+  $args`, and E1 gives it `min_seasons: 2`.
+  - Failing case: 500 daily points with the analyst's m = 365. fc.minimum_history gates (it needs 730), although m = 7 fits.
+  - An inferred m outside the fitting set is `fail`.
+- **The owner's m.** An owner-set m = 365 does count as "two seasons" in fc.minimum_history. That is the owner's choice, and
+  a two-year minimum for annual seasonality is correct (Hyndman & Kostenko 2007).
+- **Multiple seasonality.** The locked m is the primary period. `mstl_ets` may add further periods from
+  `SEASONAL_PERIODS(freq)` with `n_train ≥ 2·period`, listed in its `family`. This is a named residual: only m is locked.
+
+**Ruling: m > 24.** With `M_DIRECT_MAX = 24` and m above it:
+- `ets_auto` and `arima_auto` run through `STLForecast(period=m)`, with the model fitted to the seasonally adjusted series
+  and the seasonal part forecast seasonal-naively. `arima_auto`'s seasonal orders are 0.
+- This follows FPP3 §12.1 for weekly, daily and sub-daily data, and forecast::ets ignores seasonality above 24 *(mem)*.
+- `seasonal_naive` is unchanged.
+
+**Ruling: origin 1's minimum training length (C7).** `e_min = max(h, 2m, m + 8)`.
+- `2m`: two seasons, the Hyndman & Kostenko 2007 rule above. statsmodels' heuristic seasonal initialisation also refuses
+  fewer than two full cycles *(mem)*.
+- `m + 8`: the largest AICc parameter count in E6's grid is `m + 6` (seasonal damped ETS: α, β, γ, φ, ℓ₀, b₀, m − 1
+  seasonal states, and σ²), and AICc needs `n ≥ k + 2`.
+- For m = 1 this gives `max(h, 9)`.
+
+**Ruling: the default window count.** The default becomes `W = min(8, ⌊n/(2h)⌋, ⌊(n − e_min)/h⌋)`.
+- **Failing case:** n 40, m 12, h 4. The draft's default W 5 leaves e₁ = 20 < 24 and gates, while W 4 leaves e₁ = 24.
+- **The goldens' W are unchanged:** golden 1 W 6, golden 3 W 8, trap 11 W 5.
+- **The edits.** The pre-registration's `n_windows_default` text, `ts_backtest_spec.v1`'s `n_windows_rule` const and
+  fc.backtest_spec_matches change with it, as cookbook 2.1.0, the lead's E-edit.
+- **An owner's W.** A requested W with `e₁ < e_min` still gates at fc.backtest_windows_min. Its message states the history
+  needed: `e_min + W·h`.
+
+**Ruling: off-grid stamps.** A monthly or quarterly series stamped mid-period (for example on the 15th) is `freq_invalid`. The
+message says "stamp each value at the start (MS/QS) or end (ME/QE) of its period". This is a named limit of the grid rule,
+because pandas has no round-trippable alias for it.
+
+#### Q7. Duplicated timestamps
+
+**Ruling: any duplicated time fails, and the entry gates.**
+- `details` give `n_duplicated` (times that occur more than once) and `n_duplicate_rows`. No values, no times.
+- **No analyst aggregation rule, not even for exact duplicate rows.** Sum, mean or last depends on whether the series is a
+  flow or a stock (Silvestrini & Veredas 2008). Two equal sales rows can be two real sales. That knowledge is the owner's,
+  and an analyst's choice would be an unlocked fork.
+- The fail message names the choice the owner has to make.
+
+#### Q8. statsmodels 0.15.0 instead of StatsForecast
+
+**Ruling: yes, the intent is kept**, provided the search spaces are frozen in SKILL.md and each model's `family` names them.
+`family` reads, for example, "statsmodels ETSModel, AICc over the 15-model grid", so no report claims StatsForecast.
+
+**`ets_auto`.**
+- error ∈ {add, mul}; trend ∈ {none, add, add damped}; seasonal ∈ {none, add, mul}.
+- A multiplicative error or season is used only when every window value is > 0.
+- ETS(A, ·, M) is excluded, forecast::ets's restricted set (Hyndman, Koehler, Ord & Snyder 2008 *(mem)*). There is no
+  multiplicative trend.
+- A season needs 2 ≤ m ≤ 24 and `n_train ≥ 2m`.
+- The grid holds at most 15 models. Selection is by AICc on each origin's window, and ties go to the earliest in the
+  enumeration order.
+
+**`arima_auto`.**
+- d ∈ {0, 1, 2} by repeated KPSS at 5 % (Hyndman & Khandakar 2008).
+- D ∈ {0, 1}: D = 1 iff the STL seasonal strength is ≥ 0.64 (feasts' `unitroot_nsdiffs` *(mem)*).
+- p, q ∈ {0, 1, 2}, and P, Q ∈ {0, 1} when 2 ≤ m ≤ 24.
+- A constant when d + D ≤ 1.
+- That is at most 36 models, by AICc, with ties to the earliest.
+
+**Failures.**
+- A fit that fails or does not converge leaves the AICc table and is counted in `family`.
+- If every fit fails, the model is `status: failed` with its reason. Since it is required, fc.baselines_present retries;
+  this is named, never silent.
+
+**Why the intent holds.**
+- AutoETS and AutoARIMA mean "the AICc-best model in the class, refitted per origin". The stepwise search is a speed heuristic
+  that can miss that optimum (Hyndman & Khandakar 2008). An exhaustive bounded grid finds the optimum inside its bounds.
+- The narrower bounds (auto.arima's maxima are p, q ≤ 5 and P, Q ≤ 2) are the named difference. The CPU fit is unmeasured
+  (§18.7).
+
+**The sMAPE term.** It is 0 when y = ŷ = 0. That is a convention: Hyndman & Koehler 2006 note that sMAPE is undefined there.
+The report names it whenever any term hit it, with the count in `details`.
+
+#### Q9. Drop `fc.rolling_origin_used` from candidates
+
+**Ruling: accepted (E3).**
+- The baselines' entry (abort) ties their origins to the spec, and `fc.same_windows_as_baselines` ties the candidates'
+  origins to the baselines'. Equality is transitive, so the second entry adds no evidence.
+- Neither check can see what a model was trained on (no refit), so neither is a leakage control.
+- A candidate on the wrong windows is an analyst protocol error. It should retry and then `degrade:baselines_only`, which is
+  named and bannered; an abort is wrong for it.
+- No second id is needed.
+
+#### Changes to 18.3-18.8 (each with its failing case)
+
+- **C1.** `fc.beats_seasonal_naive` uses `BEAT_SE = 2` (Q1).
+  - Failing case: on trap 11's process, 9.8 % of runs claim structure at 1 SE (1.6 % at 2 SE).
+  - Trap 11's twin fixture must beat every benchmark by more than **2** SE.
+- **C2. Golden 1 adds `drift 0.5`** (§18.8; the knob exists).
+  - Failing case: at the drafted params the oracle passes 96.6 % at 1 SE, under §18.8's own 99 % claim, and 75 % at 2 SE.
+    The numpy proxies pass 39.8 % at 1 SE.
+  - With drift 0.5: oracle 100 % of 2,000 seeds at 1, 1.5 and 2 SE, proxies 100 % of 300 seeds, and golden 1's
+    `n_windows` stays 6.
+  - The oracle test asserts at least 99 % of 200 seeds at `BEAT_SE`.
+- **C3.** Conformal intervals use Q2's step-normalised score (the draft's pooling of raw errors goes).
+  - The check recomputes the deliverable bounds, rule (iv) is not applied to conformal, and `interval_method` follows the
+    pre-registered rule.
+  - Failing case: trap 11's process with the drift forecaster has 80 % intervals covering 98.9 % at step 1 and 65.3 % at
+    step 12.
+- **C4.** The band for model intervals is `max(tolerance, 1.645·√(ℓ(1−ℓ)/W))`.
+  - Failing case: on trap 11's process, perfectly calibrated Gaussian intervals warn on 38.6 % of runs at ±0.1.
+- **C5.** `dq.outlier_share` becomes `fc.outlier_share`, with Q5's remainder rule.
+  - Failing case: the drafted Hampel warns on 100 % of clean trap 11 series (14.6 % flagged) and flags 0 % of 8σ spikes on
+    golden 1.
+- **C6.** Guerrero is end-aligned with tolerant argmin acceptance, and the full-history λ is verified at forecast.
+  - Failing case: two grid λ whose CV differ by 1 ulp fail an analyst whose arithmetic is correct.
+  - Second failing case: a full-history λ chosen freely passes today.
+- **C7.** `e_min = max(h, 2m, m + 8)` and the default `W` formula change as in Q6.
+  - Failing case: n 40, m 12, h 4 gates, although W 4 fits.
+- **C8.** An inferred m must satisfy `n_obs ≥ min_seasons·m`.
+  - Failing case: 500 daily points with m 365. This is an analyst error caught by a gate, which joins L4.
+  - I now **support L4's split**: a retry-class `fc.diagnostics_traced` for the arithmetic and analyst-choice conditions,
+    with `fc.regular_frequency` kept for the owner-facing gap, duplicate and grid rules.
+- **C9.** `ensemble_mean`'s members are pre-registered as exactly `[ets_auto, arima_auto, theta]`. If any is not `ok`, the
+  ensemble is `failed`; members are never re-picked.
+  - Failing case: "the top baselines" picked on the backtest that then scores them is a fork.
+  - On trap 11 it raised the 1-SE false-pass rate from 9.0 % to 10.5 % (400 seeds; at 2 SE both are about 1 %, within
+    noise). The effect is small, but the fork is real.
+- **C10.** Conformal ranks use exact rationals, `Fraction(str(ℓ))`.
+  - Failing case: ℓ 0.035 at N 199 gives 8 in floats and 7 exactly. There are 197 mismatches over 999 three-decimal levels
+    × N ≤ 1,000, and none at 0.8, 0.9, 0.95 or 0.99.
+- **C11.** `ts_forecast_checks.v1` gains `model_spec`, and K is derived from it (Q3).
+  - Failing case: an analyst stating K = 0 for a SARIMA(2,1,1)(1,1,1) turns a warn into a pass.
+- **C12. Golden 1's `expect.checks` leaves out the three warn-class statistical ids.**
+  - The ids are `fc.residual_autocorrelation` (a 5 % test by construction), `fc.interval_coverage` (0-0.2 % measured on golden 1) and
+    `fc.outlier_share` (2 % measured).
+  - Asserting `pass` on one seed is the seed-dependent truth §7 forbids.
+  - Their rates are pinned in the generator's oracle test instead.
+- **C13. Doc and text.**
+  - EVALUATION §4 row 11 and cookbook :316-319 change as in Q1.
+  - The cookbook's "widen by conformal scaling" (:333) becomes "intervals are model-based when their backtest coverage is
+    inside the band at every level, else step-normalised conformal; the report says which".
+  - `ts_diagnostics.v1` `outliers.method` becomes `remainder_mad`.
+  - No new error code is needed: `metric_undefined`, `forecast_checks_invalid` and `lags_too_few` are already in §18.3's
+    list.
+
+**Unchanged, confirmed.**
+- §18.3's grid order, scores, gap handling and origin formula; the 1-SE selection rule as pre-registered; the sMAPE
+  convention; Q7's gate; Q9's drop.
+- §18.7: these rulings add no step and no entry, and C5 is a rename.
+
+**Scripts** (tmp/w30_q/): ranks.py, models.py, gate_sim.py, oracle_sim.py, g1trend.py, conf_sim.py, conf_sim2.py,
+conf_sim3.py, conf_sim4.py, hampel_sim.py, hampel_sim2.py, last.py, each with its `*_out.txt`. No pytest was run, because the
+task named no test paths.
