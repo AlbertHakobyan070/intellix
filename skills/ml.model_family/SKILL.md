@@ -39,6 +39,7 @@ columns so the six inputs resolve and a later row can use them.
 |---|---|---|---|---|
 | `text_high_card` | text and a high-cardinality categorical | `tfidf_logistic` | `hist_gradient_boosting` | `tfidf_and_target_encoder` |
 | `text` | at least one text column | `tfidf_logistic` | `hist_gradient_boosting` | `tfidf_onehot` |
+| `small_high_card` | fewer than 1000 rows and a high-cardinality categorical | `logistic_regression_l2` | `random_forest` | `target_encoder_cross_fitted` |
 | `high_card` | a high-cardinality categorical | `hist_gradient_boosting` | `logistic_regression_l2` | `target_encoder_cross_fitted` |
 | `small` | fewer than 1000 rows | `logistic_regression_l2` | `random_forest` | `onehot` |
 | `large` | at least 100 000 rows | `hist_gradient_boosting` | `logistic_regression_l2` | `native_categorical_hgb_onehot_linear` |

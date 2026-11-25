@@ -375,6 +375,8 @@ class ChildKernel:
             datasets = {}
             for param, binding in entry.binds.items():
                 if binding.startswith("$dataset."):
+                    if binds[param] is None:                             # resolved to null (M5b 18 F1, F8): a null kwarg
+                        continue
                     name = binding[len("$dataset."):]
                     data = await ctx.blobs.get_bytes(binds[param]["sha256"])
                     kind = binds[param]["kind"]

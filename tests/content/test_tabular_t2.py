@@ -36,7 +36,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 
 from ds_agents import cli_cookbook as cc  # noqa: E402
-from ds_agents.checks.binds import BindError, resolve_binds  # noqa: E402
+from ds_agents.checks.binds import resolve_binds  # noqa: E402
 from ds_agents.plan.catalogue import load_catalogue  # noqa: E402
 from ds_agents.plan.compiler import Compiled, Invalid, compile_plan  # noqa: E402
 from ds_agents.plan.ir import CheckSpec  # noqa: E402
@@ -313,8 +313,6 @@ def test_the_profile_step_refuses_a_continuous_target() -> None:
     assert names.index("dq.target_categorical") == names.index("dq.target_present") + 1
 
 
-@pytest.mark.xfail(strict=True, raises=BindError, reason="lane t0: model.holdout_fingerprint_match's scored_keys and "
-                   "train_keys binds become optional; until then the split entry raises BindError on every run")
 async def test_the_split_fingerprint_entry_binds_and_passes_on_trap_8s_split() -> None:
     entry = load_catalogue(ROOT).checks["model.holdout_fingerprint_match"].entry
     cookbook = next(a for a in _steps()["split"]["acceptance"] if a["check"] == "model.holdout_fingerprint_match")

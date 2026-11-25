@@ -64,7 +64,7 @@ stated the planner asks before the lock.
    `fold_assignment_digest` (the inner CV assignment of the training rows) is the
    same function with `form: "cv_folds"`; at M5 only its format is checked.
    `model.holdout_fingerprint_match` recomputes both at `split` (a mismatch
-   retries the step) and, at `evaluate`, compares the recomputation with the
+   retries the step) and, at `score`, compares the recomputation with the
    pre-registered fingerprint, requires the scored rows (`scored_keys`) to be the
    holdout (every row once in the fold form) and the training rows (`train_keys`,
    the same one-column format) to miss the holdout and the purge (zero rows in the

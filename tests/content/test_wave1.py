@@ -184,7 +184,7 @@ def test_the_floor_is_present() -> None:
                         problems.append(f"{s['id']}: no {need}")
                 if any(i.get("name") == "cv_choice" for i in s.get("inputs") or []):
                     m = ids.get("schema.scheme_matches_choice")
-                    want = {"output": "split_spec", "choice": "cv_choice"}
+                    want = {"output": "split_spec", "choice": "$steps.cv_select.cv_choice"}
                     if m is None or m.get("on_fail") != "gate" or m.get("args") != want:
                         problems.append(f"{s['id']}: no schema.scheme_matches_choice")
             if ("leak.split_disjoint" in ids or "leak.temporal_split" in ids) and not _profile_input_ok(spec, s):

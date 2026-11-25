@@ -329,8 +329,8 @@ async def test_trap_5_scheme_matches_choice_fails_kfold_and_passes_the_tables_sc
     profile = json.loads((TRAPS / t["positive_profile"]).read_bytes())
     record = _cv_choice(profile)
     entry = _entry(_front(), "split", "schema.scheme_matches_choice")
-    assert entry == {"check": "schema.scheme_matches_choice", "args": {"output": "split_spec", "choice": "cv_choice"},
-                     "on_fail": "gate"}
+    assert entry == {"check": "schema.scheme_matches_choice",
+                     "args": {"output": "split_spec", "choice": "$steps.cv_select.cv_choice"}, "on_fail": "gate"}
     for which in ("positive", "twin"):
         select = make_step(f"{ML}.cv_select", kind="tool", tool="tables.evaluate",
                            outputs=(out("cv_choice", "method_choice.json"),))
@@ -410,8 +410,8 @@ def test_the_split_floor_gates_and_binds_its_args() -> None:
     assert _entry(spec, "features", "leak.feature_after_label")["on_fail"] == "gate"
     assert _entry(spec, "features", "leak.preprocessing_in_pipeline")["on_fail"] == "gate"
     assert {i["name"] for i in _step(spec, "split")["inputs"]} >= {"dataset", "profile", "cv_choice"}
-    assert spec["version"] == "1.3.3" and spec["changelog"][-1]["version"] == "1.3.3"
-    note = spec["changelog"][-2]["note"]
+    assert spec["version"] == "1.4.0" and spec["changelog"][-1]["version"] == "1.4.0"
+    note = spec["changelog"][-3]["note"]   # 1.3.2's
     assert "purged_keys" in note and "fold form" in note
     # Revision 14 T2's floor clause: every step with a leak.temporal_split entry declares purged_keys (table.parquet)
     for step in spec["steps"]:

@@ -1,8 +1,8 @@
 """Oracle tests of the timeseries_sarima generator (EVALUATION section 3; M5b Revision 18 section 18.8).
 
 - The oracle: over 200 seeds at golden 1's params, the true conditional-mean forecast beats naive, seasonal naive and drift by
-  more than one SE (the 1-SE rule of 18.3 on MASE) over the 6 rolling origins. 18.8 expected at least 99 % of seeds; the
-  measured figure at phi 0.7 is 195 of 200 (97.5 %, every loss against seasonal naive), pinned here and named for the lead.
+  more than one SE (the 1-SE rule of 18.3 on MASE) over the 6 rolling origins. 18.8 expects at least 99 % of seeds; at phi
+  0.7 it was 195 of 200, so the lead set golden 1's phi to 0.5 (2026-11-26, on t3's review), where it is at least 198.
 - The values are rounded to 10 decimals, so the sha256 pins do not rest on the last ULP of np.sin or the normals.
 - Golden 2's and 3's processes have no structure beyond drift; a long AR(1) recovers phi; knob-off calls are byte-identical;
   `gap_share`; the four goldens' data and trap 12's two tables (pinned by sha256: t4 writes the CSVs from these calls).
@@ -25,7 +25,7 @@ _spec = importlib.util.spec_from_file_location("timeseries_sarima", _PATH)
 tsg = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tsg)
 
-GOLDEN_1 = {"seed": 1, "n": 144, "freq": "MS", "start": "2013-01-01", "season_length": 12, "seasonal_amplitude": 10, "phi": 0.7,
+GOLDEN_1 = {"seed": 1, "n": 144, "freq": "MS", "start": "2013-01-01", "season_length": 12, "seasonal_amplitude": 10, "phi": 0.5,
             "sigma": 1, "level": 100}
 GOLDEN_2 = {"seed": 11, "n": 120, "freq": "ME", "random_walk": True, "drift": 0.5, "sigma": 1, "level": 100}
 GOLDEN_3 = {"seed": 3, "n": 400, "freq": "D", "random_walk": True, "drift": 0, "sigma": 1}
@@ -74,17 +74,16 @@ def _beats_all_by_one_se(y: np.ndarray, params: dict, *, h: int, windows: int, m
     return True
 
 
-def test_the_oracle_beats_every_benchmark_by_one_se_on_golden_1s_process_in_at_least_195_of_200_seeds() -> None:
+def test_the_oracle_beats_every_benchmark_by_one_se_on_golden_1s_process_in_at_least_198_of_200_seeds() -> None:
     params = {k: GOLDEN_1[k] for k in MODEL_KNOBS if k in GOLDEN_1}
     h, m = 12, 12
     windows = min(8, GOLDEN_1["n"] // (2 * h))
     assert windows == 6
     wins = sum(_beats_all_by_one_se(_series({**GOLDEN_1, "seed": s})["y"].to_numpy(), params, h=h, windows=windows, m=m)
                for s in range(200))
-    # 18.8 expected at least 99 % (198 of 200). Measured: 195 of 200 (97.5 %) at phi 0.7, seed 1 among the wins; seeds 4, 8,
-    # 95, 117 and 167 lose, each to seasonal naive only. Pinned at the measured figure until the lead rules (golden 1's phi,
-    # or the bar).
-    assert wins >= 195, wins
+    # 18.8: at least 99 % (198 of 200). At phi 0.7 it was 195 (seeds 4, 8, 95, 117 and 167 lost to seasonal naive); the lead
+    # set golden 1's phi to 0.5 (2026-11-26).
+    assert wins >= 198, wins
 
 
 def test_a_random_walk_oracle_shifts_the_season_from_the_last_point() -> None:
@@ -117,8 +116,8 @@ def test_a_long_ar1_recovers_phi_and_the_season() -> None:
     t = np.arange(len(y))
     u = y - 100 - 10 * np.sin(2 * np.pi * t / 12)
     phi = float(np.sum(u[1:] * u[:-1]) / np.sum(u[:-1] ** 2))
-    assert abs(phi - 0.7) < 4 * math.sqrt((1 - 0.7**2) / len(u))
-    resid = u[1:] - 0.7 * u[:-1]
+    assert abs(phi - GOLDEN_1["phi"]) < 4 * math.sqrt((1 - GOLDEN_1["phi"] ** 2) / len(u))
+    resid = u[1:] - GOLDEN_1["phi"] * u[:-1]
     assert abs(resid.std() - 1) < 0.02
     truth = tsg.generate(**GOLDEN_1)[1]
     assert truth["season_length"] == 12 and truth["stationarity_class"] == "stationary"
@@ -129,7 +128,7 @@ def test_the_oracle_is_the_conditional_mean_of_the_ar1_process() -> None:
     params = {k: GOLDEN_1[k] for k in MODEL_KNOBS if k in GOLDEN_1}
     t = np.arange(len(y) + 5)
     mean = 100 + 10 * np.sin(2 * np.pi * t / 12)
-    want = mean[len(y):] + 0.7 ** np.arange(1, 6) * (y[-1] - mean[len(y) - 1])
+    want = mean[len(y):] + GOLDEN_1["phi"] ** np.arange(1, 6) * (y[-1] - mean[len(y) - 1])
     np.testing.assert_allclose(tsg.oracle_forecast(y, h=5, **params), want, atol=1e-12)
 
 
@@ -246,7 +245,7 @@ def test_trap_12s_two_tables() -> None:
 @pytest.mark.parametrize(
     ("kw", "sha"),
     [
-        (GOLDEN_1, "3e54040736edf7caa92f1641ee82811a8af24fab78c0b512b0dace9e570d5c47"),
+        (GOLDEN_1, "527d981749ab549ad961171bbc2cd507beaa5332630380f7a0821f0212876e37"),
         (GOLDEN_2, "fb7544271a0ddf4e40f4240efb2c8e795a37af18d953df0ee0af5f96cbcba8a4"),
         (GOLDEN_3, "ec3e9b17266c096261dabf9e41d0534018949b1a51c3c9b35549078fa6d05545"),
         (TRAP_12, "549e677dd4ac21b940771ee5a6be042f5b6c71e035d305060564519d745b1a33"),
