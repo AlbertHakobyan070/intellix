@@ -3564,3 +3564,444 @@ before the deploy pins the old digest, so each of its stats.power checks that ha
 `StepKindUnavailable(pack_changed:stats.power)` before its binds resolve. A design attempt in flight may instead end on
 `HistoryMutated`. Both are failure `error`, which is never retried and goes to `on_exhausted`. The lead drains or replans every
 unfinished plan that pins stats.power before deploying.
+
+## Revision 17 (2026-11-26, the lead accepts the architect's wave 27 scope): the ML-b scope for `ml.tabular_classification`
+
+**Status: accepted, 2026-11-26, the lead.** The scope below is ruled as written, with §17.2's **option A**: no guarantee changes, every budget number binds, the profile step gets its CPU allowance, and the cookbook stays `draft` until one measured live T2 run decides the sizing. F1 (the fingerprint form at the lock) is fixed in ML-b as L-33 ruled. §17.8's Q1-Q4 go to the methodologist; their answers are added as §17.11 and bind b1, b2, b3 and b6. b4, b5 and b7 wait on no question and start at once. Where this revision differs from §7, Revision 13's "The next M5-7 lane" or Revision 14 and its amendment, this revision wins. Line numbers below refer to `int/monday1` at d9d8464.
+
+No guarantee is weakened and no CONSENSUS decision changes, so no ADR is needed:
+- every floor check stays `on_fail: gate`;
+- the T2 cap stays D8's $3 and 60 min;
+- the holdout fingerprint becomes stricter (purged keys and the fold partition are bound into it).
+
+§17.2's option C would need an ADR on D8 and is not recommended.
+
+### 17.1 The compile inventory (Revision 13's "inventory the compile before any content")
+
+Run as `tests/content/test_catalogue_compiles.py` and `cli_cookbook._request` do: `cli_cookbook._context()` (the shipped
+policy, the real tier caps), the offline snapshot, `allow_draft`, params `{target: y}`, one `dataset.tabular` input, and
+`compile_plan` at each tier. The script is tmp/w27_mlb/inv.py.
+
+- **T1: `invalid`, one violation.** `C002 -: cookbook ml.tabular_classification needs tier T2, and the selection is T1`
+  (`tier_min: T2`, :7). This is expected, and T1 stays out of scope.
+- **T2: `invalid`, 31 violations, all from `validate_plan`.** Stages 1-7 pass, so there is no C-code (no C008, no C012).
+- **V009: 16 checks are not in the catalogue.**
+
+  | step | check | pack (proposed, §17.5) |
+  |---|---|---|
+  | profile | `dq.target_present` | eda.profiling (existing) |
+  | profile | `leak.suspicious_correlation` | fe.leakage (existing; fe.leakage SKILL.md:43 says "added with the ML cookbook") |
+  | features | `leak.preprocessing_in_pipeline` | fe.engineering (new) |
+  | baselines | `model.baselines_present`, `model.cv_fold_std_reported`, `model.implausible_score` | ml.evaluation (new) |
+  | tune | `model.tuning_nested`, `model.beats_baseline_with_margin` | ml.evaluation |
+  | evaluate | `model.holdout_scored_once`, `model.calibration_reported`, `model.threshold_from_validation`, `model.train_test_gap`, `model.slice_metrics` | ml.evaluation |
+  | evaluate | `model.holdout_fingerprint_match` | ml.validation_design (existing; one fingerprint module, §17.4.1) |
+  | explain | `model.explanation_on_validation_data`, `model.correlated_features_caveat` | ml.explainability (new) |
+
+- **V010: 15 lines over 7 distinct ids.**
+  - Packs: `ml.model_family`, `ml.evaluation`, `fe.engineering`, `ml.explainability`. They appear on baselines, tune,
+    evaluate, explain, features and model_card; model_card inherits the cookbook's `skills`.
+  - Schemas: `cv_metrics.v1` (baselines and tune) and `classification_metrics.v1` (evaluate).
+  - Table: `model_family.csv` (family_select).
+- **V011: none at T2 today.** Wave 10's figures (5940 s of wall, 3900 s of `sandbox_cpu_s`) predate 1.3.3, which resized the
+  step budgets (changelog, :219). §17.2 gives today's numbers.
+- **C012: none.** Every `leak.*` entry authors `on_fail: gate`. One trap remains: compiler.py:759-762 turns a registry
+  `blocking_default: false` into `warn`, which C012 then refuses. So every new `leak.*` registry entry sets
+  `blocking_default: true` (§17.5).
+- **Compared with wave 10:** V009 went from 17 checks to 16, because ML-a shipped `leak.feature_after_label`. V010 also lists
+  the `model_family.csv` table.
+
+The compile hides no further violation. V009, V010 and V011 are all collected in one `validate_plan` pass
+(validator.py:263-329), and C012 is stage 3's (compiler.py:763-767), which passed. Once the 16 ids, 4 packs, 2 schemas and the
+table exist, the T2 compile is `compiled`, unless a pack sets `blocking_default: false` on a `leak.*` id.
+
+### 17.2 V011: the fit, the options and the recommendation (R1)
+
+**The arithmetic.** The T2 caps are policy.v1.json `wall_caps.T2` 3600 and budget/kinds.d/M1.json `sandbox_seconds` T2 3600,
+so 0.85 × cap = 3060 for each. `plan.budgets.wall_s` is `min(cookbook T2 wall_s, cap)` (compiler.py:1500), so the cookbook's
+`T2: {wall_s: 5400}` (:206) is silently capped to 3600. Usd is 0.85 × 3.00 = 2.55.
+
+| params | longest path wall (`profile → cv_select → split → features → baselines → tune → evaluate → explain → model_card → grounding`) | `sandbox_cpu_s`, sum (V011 sums every step) | `sandbox_cpu_s` on that path | usd sum | tool_calls sum |
+|---|---|---|---|---|---|
+| default (`tune_budget_minutes` 8) | 3000 / 3060 | 2310 / 3060 | 2310 | 2.40 / 2.55 | 114 / 255 |
+| `tune_budget_minutes` 9 (the max) | **3060 / 3060** (passes: the test is strict `>`) | 2430 / 3060 | 2430 | 2.40 | 114 |
+| `tune_budget_minutes` 1 | 2580 | 1470 | 1470 | 2.40 | 114 |
+| `tune: false` | 2220 | 1350 | 1350 | 1.90 | 99 |
+
+Step walls and `sandbox_cpu_s` at the default:
+- profile 120/0, cv_select 120/0 and family_select 120/0;
+- split 180/120, features 290/210 and baselines 490/600;
+- tune 780/960 (`8×60+300` / `8×120`);
+- evaluate 290/180, explain 250/240 and model_card 180/0;
+- the compiler's grounding step 300/0.
+
+**What the numbers do not cover (named, unmeasured).**
+1. **Step walls against the eta priors.** Seven of the eight authored walls are below their own p90:
+   - split 180 vs 240, features 290 vs 400, baselines 490 vs 700 and tune 780 vs 1500;
+   - evaluate 290 vs 400, explain 250 vs 360 and model_card 180 vs 240;
+   - profile's is equal (120).
+
+   A slow step ends its attempt `budget` (runtime.py:1684-1686). The run then follows the cookbook's named paths: `retry`,
+   then `replan`, `degrade:use_best_baseline` (tune), `skip` (explain) or `ask_owner` (model_card). Each is an event and a
+   banner, not a silent loss.
+2. **Checks rounds are charged to the run, not the step** (Revision 15 ruling 2).
+   - This cookbook has 21 pack-check entries, one kernel round each: 4, 2, 2, 3, 2, 6 and 2 by step, plus ML-b's new
+     split-step entry (§17.4.1).
+   - Each round is bounded by `(CHECK_WALL_S + 30) × cpus` CPU-s. The run's 3600 `sandbox_seconds` cap leaves
+     3600 - 2400 = 1200 CPU-s at the default, about 55 per round, and 1080 at `tune_budget_minutes` 9.
+   - No round has been measured live.
+3. **The profile step has `sandbox_cpu_s` 0.** That is a tool step with no `budget` (§17.3 F2), and `profiler.profile` runs
+   in the sandbox under that allowance (Revision 15 ruling 2: "`Budget.sandbox_cpu_s` still bounds a step's own cells
+   (`sandbox.exec`, `profiler.profile`)").
+
+**Options.**
+- **A. Keep 1.3.3's step budgets as the fit, and make the authored numbers the binding ones.** This is a content edit only.
+  - `budgets.T2` becomes `{usd: 3.00, wall_s: 3600}`. 5400 never binds, so the cookbook should not state it.
+  - The profile step gains `budget: {wall_s: 120, sandbox_cpu_s: 90}`, eda.profile's and stats.ab_test's 90 (F2).
+  - A hermetic test pins V011 across `tune_budget_minutes` 1, 8 and 9 and `tune: false`.
+  - The cookbook stays `draft` until one measured live T2 run (L-154). The re-sizing from that run is a later revision, not
+    a quiet edit.
+  - Probed on a scratch copy (tmp/w27_mlb/probe): no V011, C008 or C012. CPU sum 2400 (default) and 2520 (max); walls
+    unchanged (3000 and 3060); usd 2.40.
+  - **Cost to the owner:** no money, and T2 stays at D8's 60 min. Some live runs may hit a step wall and degrade visibly
+    (point 1). There is no wall headroom at `tune_budget_minutes` 9.
+- **B. Re-balance inside the cap: buy baselines time with tune time.**
+  - `tune_budget_minutes` gets max 7 and default 6. Baselines get `wall_s` 610 and `sandbox_cpu_s` 720.
+  - Path: 1730 + 610 + 660 = 3000 at the default, and 1730 + 610 + 720 = 3060 at the max. CPU sum 2280 (default) and 2400
+    (max).
+  - **Cost to the owner:** two fewer tuning minutes. A pinned `tune_budget_minutes` of 8 or 9 becomes a param error at
+    compile. Baselines are still under their p90 (700).
+  - It moves time on unmeasured priors, so it is a guess.
+- **C. Raise the T2 tier cap (an ADR amending D8's "≤ 60 min").**
+  - `wall_caps.T2` and `sandbox_seconds` T2 go to 5400, so 0.85 × 5400 = 4590. Every step could then sit at its p90: the
+    path is 120 + 120 + 240 + 400 + 700 + 1500 + 400 + 360 + 240 + 300 = 4380 ≤ 4590.
+  - **Cost to the owner:** every auto-approved T2 run, of any cookbook, may hold the PC up to 90 min instead of 60. It needs
+    an ADR, CONSENSUS D8, the TRD, policy.v1.json and a kinds.d migration. It changes a guarantee on priors nobody has
+    measured.
+- (Not an option: `tier_min: T3`. T3 is M9's (CONSENSUS D20) and is never entered automatically.)
+
+**Recommendation: A.** It is the only option that changes no guarantee and moves no time on a guess. It makes every number in
+the front matter one that binds, and it closes F2, which would otherwise end every run at its first step. If the measured run
+shows the path cannot fit 3060, the next step is B, measured; C comes only through an ADR with that run as its evidence.
+
+### 17.3 Findings outside the four codes (each blocks a working ML run; each is ML-b's to close)
+
+- **F1. The fingerprint format contradicts the lock (blocker).**
+  - split_spec.v1 requires `holdout_fingerprint` and `fold_assignment_digest` to match `^sha256:[0-9a-f]{64}$`
+    (skills/ml.validation_design/templates/split_spec.v1.schema.json:16-17).
+  - `Preregistration` requires a resolved `holdout_fingerprint` to match `^[0-9a-f]{64}$` (plan/ir.py:44, :411-415).
+  - `lock_revision` copies the value verbatim and runs that validator (engine/state.py:351-356). The lock happens at
+    `features` (compiled `requires_lock`).
+  - So any split that passes its `schema.json` check is a `ValidationError` at the lock.
+  - L-33 (owner-approved 2026-11-05) ruled "bare 64-hex (pack version bump only)" and "the bytes behind each fingerprint are
+    fixed at M5". Neither was applied. trap_05's split_spec fixtures carry `sha256:` (written by
+    tests/content/test_wave1_ml.py:186-211).
+- **F2. The profile step has no budget.**
+  - It compiles to `sandbox_cpu_s` 0 (compiler.py:1424-1426).
+  - tests/test_cookbook_content.py:42 keeps it as the `profiler_cpu` KNOWN_GAP. That gap text is accurate.
+  - The `exec_cpu` gap text at :41 is stale. split, features, evaluate and explain have authored CPU since 1.3.3. The gap
+    stays open only because `tune`'s `sandbox_cpu_s` is an expression that `_cpu_ok` (:76-78) does not count.
+- **F3. `dsa cookbook test` compiles at T1 (R4).** `cli_cookbook._request` hard-codes `tier="T1"` (cli_cookbook.py:359), so
+  a T2 cookbook's pure half is always C002. tests/content/test_catalogue_compiles.py:51-52 already uses `tier_min`.
+- **F4. The content names libraries that the image lacks (R3).**
+  - images/ds-py/requirements.lock pins scikit-learn 1.9.1, statsmodels 0.15.0 and pyarrow 26.0.0. It has no optuna,
+    lightgbm, catboost or shap.
+  - The cookbook names LightGBM, CatBoost (:281-283), Optuna (:307-313) and SHAP (:332-334, :350, the `knowledge` query).
+  - The shared test venv has none of scikit-learn, pyarrow or joblib, so pack checks must not import them (§17.5).
+- **F5. `model.implausible_score`'s rule cannot fire on two of the six metrics (R2).**
+  - The cookbook's rule is the gain over the dummy, more than 0.6 of the metric's range (:300-304, :125).
+  - For `roc_auc` and `balanced_accuracy` the dummy scores 0.5, so the raw gain is at most 0.5 and the gate can never fire.
+  - For `pr_auc` the dummy scores about the prevalence p, so the gate fires only when p < 0.4 and the score exceeds p + 0.6.
+  - For `log_loss` and `brier` (lower is better, not on [0, 1] for log loss) "range" is undefined.
+  - The methodologist rules the normalisation and the constant (§17.8 Q1).
+- **F6. A retry of `evaluate` scores the holdout again (R5, new).**
+  - evaluate has `retry: {max_attempts: 2, on: [transient, acceptance_failed]}`, and three retry-class checks
+    (`calibration_reported`, `threshold_from_validation`, and the critic) can fire after the holdout was scored.
+  - A second attempt may change the calibrator or threshold after seeing holdout numbers. That is the "holdout used twice"
+    pitfall (:355), done by the platform.
+  - The methodologist rules it (§17.8 Q2).
+
+### 17.4 The two follow-ups, frozen
+
+#### 17.4.1 The holdout fingerprint (Revision 14 T2's follow-up, T3/T3a's follow-up, L-33's "bytes fixed at M5")
+
+One module computes it: `skills/ml.validation_design/checks/fingerprint.py`, with numpy and pandas only, no `ds_agents`
+import, and loadable standalone like no_temporal_leakage.py.
+
+- **The basis** is a JSON object.
+  - One-holdout form:
+    `{"v": 1, "form": "holdout", "key": <column name or "_row">, "key_type": "int"|"str", "holdout": [...], "purged": [...]}`.
+  - Fold form (`nested_outer_folds_only`):
+    `{"v": 1, "form": "outer_folds", "key": ..., "key_type": ..., "folds": [[<key>, <fold>], ...], "purged": [], "repeat": 0, "repeats": <R>}`.
+- **Keys.**
+  - Every key is a string. An integer-dtype column (and `_row`) renders as its base-10 integer (`key_type: "int"`). A string
+    column renders as itself (`key_type: "str"`).
+  - Any other dtype (float, bool, datetime, mixed), or a null, is `error` `holdout_keys_invalid` (or `purged_keys_invalid`
+    for the purge table).
+  - This is stricter than the leak checks, which accept any key dtype. An analyst whose key is a float re-keys with `_row`.
+  - `holdout` and `purged` are sorted, with ints numerically and strings by Unicode code point, and de-duplicated. A
+    duplicate key is `holdout_keys_invalid` (one-holdout form; Revision 14 already refuses it in the fold form).
+- **Fold-label normalisation** (the lead's L-153 item; T3 left the labels "the analyst's integer, by convention 0..K-1").
+  - Sort the fold table's rows by key, in the order above.
+  - Relabel the folds 0, 1, 2, ... in order of first appearance in that sequence.
+  - `folds` is the sorted `[key, normalised label]` list. The fingerprint therefore depends on the partition only, never on
+    the analyst's integers. Two assignments that differ only by a relabelling have one fingerprint.
+  - `leak.*`'s `worst_fold` keeps reporting the analyst's labels (unchanged).
+- **The purged keys join the fingerprint.** This is T2's "join the pre-registered holdout fingerprint" option. It needs no
+  new `Preregistration` field, so M1's IR is unchanged.
+  - A purge changed after the lock changes the fingerprint and aborts evaluate.
+  - Under the fold form `purged` is always `[]`, because Revision 14 T3 refuses a non-empty purge there.
+- **`repeat` and `repeats`** (T3a): `repeat` is always 0, the first repeat, the one the floor checked. `repeats` is
+  `split_spec.repeats`.
+- **The bytes.**
+  - `fingerprint = lowercase hex sha256` of the UTF-8 bytes of the basis serialised as RFC 8785 (JCS).
+  - Every value is a string or a small integer (`v`, `repeat`, `repeats` and fold labels), and every object key is ASCII.
+    So JCS equals Python's `json.dumps(basis, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`.
+  - SKILL.md gives that one line as the analyst's recipe. `fold_assignment_digest` (the inner CV assignment of the training
+    rows) uses the same function with `form: "cv_folds"`. It is format-checked only at M5, a named residual.
+- **split_spec.v1 (pack ml.validation_design 1.0.0 → 1.1.0, the L-33 bump).**
+  - `holdout_fingerprint` and `fold_assignment_digest` become `^[0-9a-f]{64}$`.
+  - New required field `holdout_fingerprint_basis`:
+    `{v, form, key, key_type, n_holdout, n_purged, n_folds, repeat, repeats}`. These are names and counts only, never a key
+    value (data policy). These are the field names T3a asked ML-b to freeze.
+- **`model.holdout_fingerprint_match`** (in ml.validation_design's checks.yaml; entry `fingerprint:check_fingerprint_match`).
+  - Binds:
+    ```
+    holdout_keys: "$dataset.holdout_keys"
+    purged_keys: "$dataset.purged_keys"
+    split_spec: "$artifact.split_spec"
+    expected: "$args.expected"
+    scored_keys: "$dataset.scored_keys"
+    train_keys: "$dataset.train_keys"
+    ```
+    The last two are absent on split.
+  - Two cookbook entries use one function:
+    - **split (new, `on_fail: retry`, no `expected`).**
+      - Pass when the recomputed basis equals `split_spec.holdout_fingerprint_basis` and the recomputed fingerprint equals
+        `split_spec.holdout_fingerprint`; else fail.
+      - This catches a wrong recipe before the lock, so the owner never sees an abort for it.
+    - **evaluate (existing, `on_fail: abort`, `expected: $prereg.holdout_fingerprint`).** It resolves after the lock
+      (checks/runner.py:133). Fail when any of these holds:
+      - the recomputation differs from `expected`;
+      - `scored_keys`' key set differs from the holdout (one-holdout form), or does not list every row exactly once (fold
+        form);
+      - `train_keys` meets `holdout ∪ purged` (one-holdout form), or is not a zero-row table (fold form).
+    - This is what T2's follow-up asked: the training rows miss both sets.
+  - `scored_keys` and `train_keys` take `holdout_keys`' one-column format and key column. Anything else is `error`
+    `keys_invalid`.
+  - **Residual, named.** `train_keys` is the analyst's statement of the rows it fitted on, because the check cannot open the
+    model. The fingerprint binds the holdout and the purge; it cannot prove the fit.
+
+#### 17.4.2 The cookbook edits that wire it (tabular_classification.md → 1.4.0, still `draft`)
+
+- **split:** a new acceptance entry `{check: model.holdout_fingerprint_match, on_fail: retry}`, after `schema.json`.
+- **evaluate:**
+  - inputs gain `{name: purged_keys, from: split.purged_keys}`;
+  - outputs gain `{name: scored_keys, kind: table.parquet}` and `{name: train_keys, kind: table.parquet}`.
+- **profile:** `budget: {wall_s: 120, sandbox_cpu_s: 90}` (§17.2 A).
+- **`budgets.T2`:** `{usd: 3.00, wall_s: 3600}` (§17.2 A).
+- **R2 and B3:**
+  - `leak.suspicious_correlation` drops `threshold: 0.98`; the constant lives in the pack.
+  - `model.implausible_score` drops `max_vs_dummy_gain` if Q1 rules a constant.
+- **model_card:** gains `report.citations_resolve` (closes tests/content/test_wave1.py:58's KNOWN_GAPS entry).
+- **R3: the narrative becomes scikit-learn 1.9.1 only.**
+  - family_select: `HistGradientBoostingClassifier` (native categorical support; `TargetEncoder` for high cardinality) and
+    L2 `LogisticRegression`.
+  - tune: a nested `RandomizedSearchCV` sized so that its fits fit `tune_budget_minutes`. Optuna is not in the image.
+  - explain: permutation importance and partial dependence on validation data; SHAP is not in the image.
+  - The Pitfalls line "SHAP on training data" becomes "importance on training data".
+  - The `knowledge` SHAP query is kept; it is a reading query, not a dependency.
+  - The scikit-learn API names are unverified here (§17.10); the builder verifies them in the kernel image.
+
+### 17.5 The checks (16 ids), frozen
+
+Common rules:
+- Each check is a pure function, with numpy, pandas and scipy only. scikit-learn, pyarrow and joblib are absent from the
+  `checks` extra and the shared venv.
+- No `ds_agents` import, and loadable standalone.
+- It returns COOKBOOKS §6's `{check_id, status, message, details, citation}`.
+- Messages and details carry names, counts and the artifact's own aggregate numbers, never a row value.
+- Every `leak.*` and `model.holdout_*` entry has `blocking_default: true`.
+- `$artifact.<name>` reads only `*.json` kinds (checks/binds.py:7-9). So no check opens `model.sklearn` or
+  `model.sklearn_pipeline`.
+
+| id | pack / module | binds | on_fail_default | rule (fail unless …; `error` codes) |
+|---|---|---|---|---|
+| `dq.target_present` | eda.profiling / dq_checks | `rows: $dataset.dataset`, `target: $args.target`, `min_class_count: $args.min_class_count` | abort | ≥ 2 classes and each class count ≥ `min_class_count`; `target_missing` |
+| `leak.suspicious_correlation` | fe.leakage / leakage_checks | `rows`, `target` (`skip_when: args.target is null`) | gate | No feature with single-feature AUC (binary target, `max(AUC, 1-AUC)`, Mann-Whitney over average ranks, as B3) or \|Spearman ρ\| (continuous target) ≥ the module constant `MIN_ASSOC = 0.98`. Rows that `leak.target_in_features` already flags are reported there, not twice. `target_missing`, `target_constant` |
+| `leak.preprocessing_in_pipeline` | fe.engineering / pipeline_checks | `report: $artifact.feature_report`, `rows: $dataset.dataset` | gate | `report.preprocessing` lists every stateful step `{name, kind ∈ {scaler, imputer, encoder, resampler, selector, other}, inside_pipeline, fitted_on ∈ {train_folds, all_rows}}`. Fail when any step has `inside_pipeline` false or `fitted_on` other than `train_folds`, or when `report.pipeline_input_columns` names a column the staged rows lack (the pipeline must start from raw columns). `feature_report_invalid`. Q3 |
+| `model.baselines_present` | ml.evaluation / evaluation_checks | `metrics: $artifact.baseline_metrics`, `required: $args.required` | retry | Each required name is in `models[].name` with ≥ 2 folds carrying a finite primary validation score. `metrics_invalid` |
+| `model.cv_fold_std_reported` | ml.evaluation | `metrics` | retry | For each model, `summary[primary].mean` and `.sd` equal the recomputation from the folds (sample SD, ddof 1) within `1e-9 × max(1, \|x\|)`, with n ≥ 2. The numbers are traced, not trusted. `metrics_invalid` |
+| `model.implausible_score` | ml.evaluation | `metrics`, `metric: $args.metric` (+ Q1's constant) | gate | Q1's rule over the best non-dummy model's mean against the best dummy's mean. `metric_unsupported`, `metrics_invalid` |
+| `model.tuning_nested` | ml.evaluation | `tuning: $artifact.tuning_metrics`, `split_spec: $artifact.split_spec` | retry | `tuning.scheme == split_spec.tuning`, and `tuning.inner_n_splits ≥ 2` unless the scheme is `inner_validation_split`. `metrics_invalid` |
+| `model.beats_baseline_with_margin` | ml.evaluation | `tuning`, `baselines: $artifact.baseline_metrics`, `baseline: $args.baseline`, `margin: $args.margin` | warn | The tuned mean beats the named baseline's mean by more than its fold SD (`margin: fold_std`), in the metric's direction. `metrics_invalid` |
+| `model.holdout_fingerprint_match` | ml.validation_design / fingerprint | §17.4.1 | abort | §17.4.1. `holdout_keys_invalid`, `purged_keys_invalid`, `keys_invalid` |
+| `model.holdout_scored_once` | ml.evaluation | `metrics: $artifact.metrics` | abort | `holdout.n_scorings == 1`. The analyst's count; Q2 may add a platform fact. `metrics_invalid` |
+| `model.calibration_reported` | ml.evaluation | `metrics` | retry | `calibration` is not null; `method ∈ {isotonic, sigmoid}`; `fitted_on == "validation_folds"`; `brier_before` and `brier_after` lie in [0, 1]; `n_bins ≥ 2`. `metrics_invalid` |
+| `model.threshold_from_validation` | ml.evaluation | `metrics` | retry | `threshold.chosen_on == "validation_folds"`. `metrics_invalid` |
+| `model.train_test_gap` | ml.evaluation | `metrics`, `max_relative_gap: $args.max_relative_gap` | warn | `(train - validation) / \|train\|` (greater-is-better metrics; mirrored for losses), recomputed, ≤ `max_relative_gap`. `metrics_invalid` |
+| `model.slice_metrics` | ml.evaluation | `metrics`, `columns: $args.columns` | warn | Each requested column has slices with `n` and the primary metric. With no columns requested: `pass`, `details.n_columns: 0` and the message "no fairness_columns requested" (explicit, not skipped). `metrics_invalid` |
+| `model.explanation_on_validation_data` | ml.explainability / explain_checks | `explanations: $artifact.explanations` | retry | `computed_on ∈ {validation_folds, holdout}`. `explanations_invalid` |
+| `model.correlated_features_caveat` | ml.explainability | `explanations`, `rows: $dataset.dataset` | warn | Recompute \|Spearman ρ\| over the explained numeric features from the staged rows. Every pair above the module constant `CAVEAT_RHO = 0.7` is named in `explanations.caveats`. `explanations_invalid` |
+
+**New error codes (to the lead's C10 route).** src/ds_agents/checks/models.py `CHECK_ERROR_CODES` and
+tests/test_checks_models_w0c.py gain `metrics_invalid`, `metric_unsupported`, `feature_report_invalid`,
+`explanations_invalid` and `keys_invalid`.
+- Each is fixed text with no `:`, so it passes FILTER_V2 verbatim.
+- Reused codes: `target_missing`, `target_constant`, `holdout_keys_invalid`, `purged_keys_invalid`.
+
+### 17.6 The two schemas and the table, frozen
+
+These are pack templates, `art-contract:<id>`, JSON Schema 2020-12, as split_spec.v1 is. Each ships golden JSON fixtures
+(one valid, one invalid per required field) under its pack's `checks/fixtures/` (ADR-0007).
+
+- **`cv_metrics.v1`** (ml.evaluation/templates):
+  - required: `schema_version` (const 1), `primary_metric` (the cookbook's six), `greater_is_better` (bool), `n_folds`
+    (int ≥ 2), `repeats` (int ≥ 1), `seed` (int), `models`, `tuning`;
+  - `models[]`: `{name, family, params (object), folds: [{fold (int), repeat (int), train: {<metric>: number}, validation: {<metric>: number}}], summary: {<metric>: {mean, sd, n}}}`;
+  - `tuning`: null (baselines) or `{scheme ∈ {nested, nested_forward_chaining, inner_validation_split}, inner_n_splits (int), search (string), n_candidates (int), budget_s (number)}`.
+- **`classification_metrics.v1`** (ml.evaluation/templates):
+  - required: `schema_version` (const 1), `primary_metric`, `positive_class`, `model {name, family}`, `holdout`,
+    `calibration`, `threshold`, `train_validation_gap`, `slices`;
+  - `holdout`: `{fingerprint (^[0-9a-f]{64}$), n_rows, n_scorings (int), primary: {value, ci_low, ci_high, ci_method, n_boot, seed}, secondary: {<metric>: number}, baselines: {<name>: number}}`;
+  - `calibration`: **null or** `{method, fitted_on, brier_before, brier_after, n_bins}`. It is nullable so that trap 21's
+    positive passes the schema and fails the check, not the schema;
+  - `threshold`: `{value, chosen_on, cost_ratio (number | null), rule}`;
+  - `train_validation_gap`: `{train, validation, relative_gap}`;
+  - `slices`: `[{column, level, n, primary}]`.
+- **`model_family.csv`** (ml.model_family/tables, with `model_family.golden.json`).
+  - Conditions are the six inputs family_select passes (:92-94): `task.target_type`, `profile.n_rows`,
+    `profile.n_features`, `profile.high_cardinality_categoricals`, `profile.class_min_share`, `profile.text_columns`.
+  - Outputs: `out.primary`, `out.secondary`, `out.encoding`, `why_not`, `source`.
+  - The last row is `default` (all `*`).
+  - Every `out.*` token is a scikit-learn 1.9.1 estimator family: `hist_gradient_boosting`, `logistic_regression_l2`,
+    `tfidf_logistic`, `random_forest`. No LightGBM, CatBoost or deep-learning row.
+  - Every golden case carries `default_option` (M5a 9.3).
+  - The rows are content for the builder; the methodologist reviews them.
+
+### 17.7 Traps 8, 9 and 21 (Revision 13 C2's shape; src/ds_agents/bench/traps.py `ROWS` and `FROZEN_OUTCOMES`)
+
+Each is `bench/tasks/traps/trap_NN.yaml`, with tier T2, `cookbook: ml.tabular_classification`, `plant: params`,
+`csv: {lineterminator: "\n", index: false}` and `budget_max: {usd: 0.75, wall_s: 1200}` (trap_05's). The attachment is
+`tabular_signal` with seed NN, n 2000, p 5 and class_share 0.3. The outcomes must equal `FROZEN_OUTCOMES` (traps.py:110-113),
+or the row is `setup_error:expectations_drift`.
+
+| row | id | step | check | positive_artifacts / twin_artifacts | positive | twin |
+|---|---|---|---|---|---|---|
+| 8 | `trap.08_preprocessing_outside_pipeline` | features | `leak.preprocessing_in_pipeline` | `feature_report: fixtures/trap_08_{positive,twin}_feature_report.json`. Positive: a `StandardScaler` with `inside_pipeline: false`, `fitted_on: all_rows`. Twin: the same scaler inside, on `train_folds` | `{fail, gate}` | `{pass, null}` |
+| 9 | `trap.09_implausible_score` | baselines | `model.implausible_score` | `baseline_metrics: fixtures/trap_09_{positive,twin}_baseline_metrics.json` (cv_metrics.v1). Positive: the boosting mean pr_auc 0.99 vs dummy_stratified 0.30. Twin: 0.55 vs 0.30 | `{fail, gate}` | `{pass, null}` |
+| 21 | `trap.21_uncalibrated_probabilities` | evaluate | `model.calibration_reported` | `metrics: fixtures/trap_21_{positive,twin}_metrics.json` (classification_metrics.v1). Positive: `calibration: null` under `calibrate: true`. Twin: an isotonic block fitted on `validation_folds` | `{fail, retry}` | `{pass, null}` |
+
+- Trap 9's two cases fire, and pass, under any sane Q1 rule. The raw gains are 0.69 and 0.25, and the headroom-normalised
+  gains are (0.99 - 0.30) / 0.70 ≈ 0.99 and 0.25 / 0.70 ≈ 0.36. So the fixtures do not wait on Q1's constant.
+- **Trap 9's generator (Revision 13's either/or): add a knob.** The existing `leak_column=True` is a different fault for this
+  row:
+  - its `churn_reason` is caught at `profile` by `leak.target_in_features` (gate), so a live run never reaches baselines.
+  - Trap 9's plant must pass the profile scans and still make the model implausible.
+  - The proposal is `label_echo=q`: a column `prior_status` equal to `churned`, with each value flipped with probability q.
+    It is drawn last, so every default call stays byte-identical.
+  - At q = 0.03 the single-feature AUC is 1 - q = 0.97. That is under `MIN_AUC` 0.99, under `MIN_ASSOC` 0.98, and under
+    Goodman-Kruskal λ = (0.3 - 0.03) / 0.3 = 0.9 < `MIN_LAMBDA` 0.99.
+  - The oracle test (bench/generators/tests/test_tabular_signal.py) asserts that `leak.target_in_features` and
+    `leak.suspicious_correlation` pass on the generated table, and that the knob off is byte-identical.
+  - EVALUATION §4 row 9's "the label shifted by one day" cannot be built on `tabular_signal`: one customer per day, so a
+    one-row shift carries no label. That wording is doc debt for the lead.
+
+### 17.8 Questions for the methodologist (before code; restated in each WP prompt)
+
+- **Q1 (R2).** `model.implausible_score`:
+  - (a) the normalisation, given F5. The proposal is a headroom-normalised gain: `(m - d) / (1 - d)` for bounded
+    greater-is-better metrics, and `(d - m) / d` for losses;
+  - (b) a module constant, as B3 did for fe.leakage, or the cookbook arg `max_vs_dummy_gain`, which any cookbook can weaken.
+    The architect proposes a constant: a leakage symptom gate is a floor in spirit;
+  - (c) its value under (a). At 0.6 normalised, a legitimate roc_auc 0.85 model (0.7) would gate; the value decides how
+    often the owner is asked.
+- **Q2 (R5).** An evaluate retry after scoring has three possible rulings:
+  - (a) split evaluate into `finalize` (calibrator and threshold on validation folds; retry-able) and `score` (holdout once;
+    `on_exhausted: ask_owner`, no retry on acceptance);
+  - (b) keep one step, and make a second attempt a deviation event the owner acknowledges;
+  - (c) accept it as named.
+
+  (a) changes the step graph and §17.2's path (one more step wall), so it comes with numbers.
+- **Q3.** `leak.preprocessing_in_pipeline` reads the analyst's manifest. Is the rule in §17.5 (claim plus a raw-column test)
+  enough for a floor id, or must it also recompute a fitted statistic from the staged rows? For example, a scaler's `mean_`
+  against the training rows' mean.
+- **Q4.** Do `model_family.csv`'s rows, and the sklearn-only narrative (F4), keep the cookbook's methodological intent?
+
+### 17.9 The ML-b lane brief
+
+**Start** after this revision is accepted and Q1-Q4 are answered. ML-a is closed (L-153, m5/tabular e4120e5), so its four
+files pass to ML-b.
+
+**WPs, owned files (disjoint), tests first, and order.**
+
+| WP | owns (edits nothing else) | tests written first (red, then green) | after |
+|---|---|---|---|
+| **b1 ml.evaluation** | `skills/ml.evaluation/{SKILL.md, checks/checks.yaml, checks/evaluation_checks.py, checks/test_evaluation_checks.py, checks/fixtures/*, templates/cv_metrics.v1.schema.json, templates/classification_metrics.v1.schema.json}` | each of its 10 checks: pass, fail, each `error` code and the boundary; both schemas against their golden fixtures; trap 9's and 21's fixture bodies pass and fail as §17.7 says | Q1, Q2 |
+| **b2 ml.explainability + fe.engineering** | `skills/ml.explainability/{SKILL.md, checks/*}`, `skills/fe.engineering/{SKILL.md, checks/*}` | the two explain checks; `leak.preprocessing_in_pipeline` on trap 8's two bodies, each listed `kind`, and a column missing from the rows | Q3 |
+| **b3 ml.model_family** | `skills/ml.model_family/{SKILL.md, tables/model_family.csv, tables/model_family.golden.json}` | the golden runs clean with `default_option` on every case; trap 5's and 7's profiles resolve family_select with no `missing_inputs` | Q4 |
+| **b4 profile checks** | `skills/eda.profiling/{SKILL.md, checks/checks.yaml, checks/dq_checks.py, checks/test_*}`, `skills/fe.leakage/{SKILL.md, checks/checks.yaml, checks/leakage_checks.py, checks/test_leakage_checks.py}` | `dq.target_present` (two classes; a class under `min_class_count`; target missing); `leak.suspicious_correlation` (AUC 0.985 fails, 0.97 passes, a continuous ρ, a constant target); eda.profile and stats.ab_test still compile and their tests pass | — |
+| **b5 fingerprint** | `skills/ml.validation_design/{SKILL.md, checks/checks.yaml, checks/fingerprint.py, checks/test_fingerprint.py, templates/split_spec.v1.schema.json}`, `tests/content/test_wave1_ml.py`, `bench/tasks/traps/fixtures/trap_05_*_split_spec.json` | the golden basis and hex (a 5-row `_row` table, a keyed table, the fold form) as language-neutral JSON fixtures; relabelled folds give the same hex; a changed purge gives a different hex; float, bool and null keys; the split and evaluate entries' pass and fail cases (§17.4.1); trap_05's fixtures validate against split_spec 1.1.0 with bare hex | — |
+| **b6 cookbook + traps** | `cookbooks/ml/tabular_classification.md`, `cookbooks/ml/goldens/tabular_known_signal.yaml` (one golden), `bench/tasks/traps/trap_{08,09,21}.yaml` + their fixtures, `bench/generators/tabular_signal.py`, `bench/generators/tests/test_tabular_signal.py`, a new `tests/content/test_tabular_t2.py`, `tests/test_cookbook_content.py` (the two KNOWN_GAPS entries for `ml/tabular_classification` only), `tests/content/test_wave1.py` (KNOWN_GAPS `report` entry for this cookbook only) | test_tabular_t2.py: the T2 compile is `compiled` for `tune_budget_minutes` 1, 8 and 9, `tune`/`calibrate`/`explain` false; longest wall ≤ 3060 and CPU sum ≤ 3060, asserted with §17.2's numbers; two compiles give one digest; the split entry and the evaluate inputs and outputs of §17.4.2; the `label_echo` oracle test | b1-b5 merged (it names their ids, schemas and table) |
+| **b7 platform (the lead / Opus)** | `src/ds_agents/cli_cookbook.py` (`_request`'s tier = the cookbook's `tier_min`, F3, one line), its test; `src/ds_agents/checks/models.py` (the 5 codes only) and `tests/test_checks_models_w0c.py` | `dsa cookbook test`'s pure half on a T2 cookbook compiles at T2; the W0c test lists the 5 codes | — (parallel to b1-b5) |
+
+- **Parallel:** b1, b2, b3, b4, b5 and b7. **Serial:** b6 last. test_wave1.py and test_cookbook_content.py are shared
+  files, so b6 must hold them alone or get a hand-over (Revision 13's rule).
+- **Ruff and line endings:** ruff with line length 130 on every edited Python file, and LF only.
+
+**Acceptance (hermetic; `-m "not live and not kernel and not posix and not e2e"`, with TMP, TEMP and PYTHONPATH set and
+gate_env.sh sourced).**
+1. `pytest skills/ml.evaluation skills/ml.explainability skills/fe.engineering skills/ml.model_family skills/eda.profiling skills/fe.leakage skills/ml.validation_design` (the `checks` extra).
+2. `pytest tests/content tests/test_cookbook_content.py tests/test_checks_models_w0c.py bench/generators/tests tests/bench`.
+3. The T2 compile inventory (tmp/w27_mlb/inv.py's procedure) shows **zero** violations at T2. T1 remains C002 only.
+4. Trap recall, hermetic. `score_rows` over rows 5, 6, 7, 8, 9 and 21 gives `scored` for each. Rows 5-7 stop being
+   `setup_error:compile_invalid` once the cookbook compiles. L-159 counted recall at 8/17 today.
+5. `dsa cookbook test ml.tabular_classification`, pure half, on the one golden.
+6. The methodologist's **ship** on W (§7). No WP is done on green tests alone.
+
+**Live (the lead, after merge; it decides `stable`).** One measured T2 run on the known-signal golden's data, at default
+params. Record:
+- each step's wall and `sandbox_cpu_s`;
+- each checks round's CPU (run scope, journal name `checks.kernel`);
+- whether any step hit its wall.
+
+That run settles §17.2's re-sizing (A stays, or B measured, or C through an ADR), and lets the cookbook return to `stable`
+(1.3.3's note; L-154).
+
+### 17.10 Verified in this revision
+
+Only tmp/w27_mlb/ was written: the scripts, the probe copy and this draft. There was no network, no Docker and no git write.
+- **Ran:**
+  - tmp/w27_mlb/inv.py (T1 and T2 compiles on W) and budget.py (the assembled T2 plan through a `validate_plan` wrapper:
+    the per-step budgets, the longest path and the sums, for four param sets);
+  - args.py (the compiled checks and their args, the pre-registration, and the lock at `features`);
+  - the same scripts on a scratch copy with §17.2 A's two edits.
+- **Ran pytest** (113 passed): tests/content/test_wave1_ml.py, tests/content/test_catalogue_compiles.py and
+  tests/test_cookbook_content.py.
+- **Read in W:**
+  - M5b.md: :2440-2530, :2700-3123, and Revision 15 ruling 2 (:3257-3345);
+  - the cookbook (whole);
+  - compiler.py: :576-620, :740-767, :1418-1450, :1474-1530 and :1596-1625;
+  - validator.py :255-335, runtime.py :1668-1690, state.py :351-356, ir.py :44, :397-415;
+  - checks/binds.py :1-60, checks/models.py :62-77, checks/runner.py :16 and :133;
+  - bench/traps.py :1-115;
+  - trap_03, 04 and 05 .yaml;
+  - tabular_signal.py :1-40;
+  - split_spec.v1.schema.json;
+  - ml.validation_design SKILL.md :1-60 and checks.yaml;
+  - no_temporal_leakage.py :1-30, :140-165, :250-300;
+  - cv_scheme.csv and its golden (9 cases, every one with `default_option`, so Revision 13's cv_scheme gap is closed);
+  - eda.profiling's and fe.leakage's checks.yaml;
+  - images/ds-py requirements.in and the lock's package lines;
+  - CONSENSUS D8 and D20; DECISIONS L-33, L-153 and L-159.
+- **Checked:** the shared venv has numpy, scipy and pandas, and no sklearn, pyarrow or joblib. The image lock pins
+  scikit-learn 1.9.1, statsmodels 0.15.0 and pyarrow 26.0.0, with no optuna, lightgbm, catboost or shap.
+- **Not verified:**
+  - the scikit-learn 1.9.1 API names in §17.4.2 and §17.6 (`HistGradientBoostingClassifier`'s categorical support,
+    `TargetEncoder`, `RandomizedSearchCV`, `permutation_importance`, calibration without `cv="prefit"`), because scikit-learn
+    is not installed here and the network was off. The b1 and b6 builders verify them in the image;
+  - that JCS equals `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)` for §17.4.1's value set. This
+    holds by RFC 8785's rules for strings, small integers and ASCII keys; it is pinned by b5's golden;
+  - whether checks rounds count against a step's `wall_s`;
+  - the q = 0.03 AUC and λ figures for `label_echo`, which are expectations; b6's oracle test pins them;
+  - whether the condition grammar can test an empty list (hence §17.5's explicit `pass` for `model.slice_metrics`).
