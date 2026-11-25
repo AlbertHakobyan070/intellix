@@ -3025,7 +3025,8 @@ def pack_digest_of_directory(directory: Path) -> str:
 
 def test_the_shipped_packs_that_load_have_the_checks_tables_and_schemas_of_their_files():
     ml = load_pack(ROOT / "skills" / "ml.validation_design", root=ROOT)
-    assert [c.id for c in ml.checks] == ["leak.feature_after_label", "leak.split_disjoint", "leak.temporal_split"]
+    assert [c.id for c in ml.checks] == ["leak.feature_after_label", "leak.split_disjoint", "leak.temporal_split",
+                                          "model.holdout_fingerprint_match"]
     assert (ml.tables, ml.schema_ids) == (("cv_scheme.csv",), ("split_spec.v1",))
     db = load_pack(ROOT / "skills" / "db.selection", root=ROOT)
     assert (db.checks, db.tables, db.schema_ids) == ((), ("db_selection.csv",), ())

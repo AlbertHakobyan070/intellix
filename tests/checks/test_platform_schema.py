@@ -22,8 +22,10 @@ TEMPLATE = ROOT / f"skills/{PACK}/templates/split_spec.v1.schema.json"
 SKILL = (f"---\nname: {PACK}\nversion: 1.0.0\ndescription: A test copy of the validation design pack's template.\n"
          "provides:\n  templates: [templates/split_spec.v1.schema.json]\n---\n\n# ml.validation_design\n")
 SPEC = {"schema_version": 1, "method_choice": {}, "scheme": "stratified_kfold", "n_splits": 5, "repeats": 1, "tuning": "nested",
-        "holdout": "stratified_random_20pct", "holdout_fingerprint": "sha256:" + "a" * 64,
-        "fold_assignment_digest": "sha256:" + "b" * 64, "checks": [], "seed": 7}
+        "holdout": "stratified_random_20pct", "holdout_fingerprint": "a" * 64,
+        "holdout_fingerprint_basis": {"v": 1, "form": "holdout", "key": "_row", "key_type": "int", "n_holdout": 20, "n_purged": 0,
+                                      "n_folds": None, "repeat": None, "repeats": None},
+        "fold_assignment_digest": "b" * 64, "checks": [], "seed": 7}
 ARGS = {"output": "split_spec", "schema": "split_spec.v1"}
 
 

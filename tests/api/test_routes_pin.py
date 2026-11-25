@@ -148,13 +148,23 @@ async def test_an_ambiguous_alias_is_400_naming_the_param_and_writes_nothing(mou
     assert core.SQL_INSERT not in db.queries() and core.SQL_DEDUPE not in db.queries()
 
 
-@pytest.mark.parametrize("policy_", ["cloud_ok", "local_only"])
-async def test_nothing_is_mapped_unless_the_project_is_redacted(mounted, policy_):
+@pytest.mark.parametrize(("policy_", "binders"), [("cloud_ok", []), ("cloud_ok", [("cloud_ok",)]), ("local_only", [])])
+async def test_nothing_is_mapped_unless_the_project_or_a_run_binding_the_file_is_redacted(mounted, policy_, binders):
     alias = column_alias(FLAGGED)
-    db = Db(upload_reads(policy_))
+    db = Db(upload_reads(policy_, **{policy._BINDERS: binders}))
     body = {"text": "go", "project_id": "demo", "uploads": [UPLOAD], "cookbook": HYP, "params": {"arm_column": alias}}
     assert (await start(db, body))[0] == 202
     assert db.calls[-1][1][2].obj["params"] == {"arm_column": alias} and mounted["calls"] == []
+
+
+async def test_an_alias_is_mapped_in_a_cloud_ok_project_when_a_redacted_run_binds_the_file(mounted):
+    """M7 §32.11 (2026-11-26): GET /api/uploads/{id} aliases a file's columns under file.ref's judge (the strictest of the
+    project and every run binding the file), so the start maps them back under that same judge, not the project's alone."""
+    alias = column_alias(FLAGGED)
+    db = Db(upload_reads("cloud_ok", **{policy._BINDERS: [("redacted",)]}))
+    body = {"text": "go", "project_id": "demo", "uploads": [UPLOAD], "cookbook": HYP, "params": {"arm_column": alias}}
+    assert (await start(db, body))[0] == 202
+    assert db.calls[-1][1][2].obj["params"] == {"arm_column": FLAGGED} and mounted["calls"] == [("demo", SHA)]
 
 
 # --- POST /api/requests/dry_run (§32.6) ---------------------------------------------------------------------------------------

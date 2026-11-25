@@ -1206,12 +1206,23 @@ async def start_run(request: web.Request) -> web.Response:
 
 async def _start_params(conn: AsyncConnection, body: StartRunIn, catalogue: Catalogue,
                         files: tuple[RunFile, ...]) -> dict[str, Json]:
-    """§32.4 on `POST /api/runs`: under the project's `redacted`, each alias in a column-type param of the pinned cookbook
-    mapped back over the profiles of the named uploads, as the gate POST maps a batch's values."""
+    """§32.4 on `POST /api/runs`: under `redacted`, each alias in a column-type param of the pinned cookbook mapped back over
+    the profiles of the named uploads, as the gate POST maps a batch's values. `redacted` is the project's, or (§32.11,
+    2026-11-26) a file's under file.ref's judge, the strictest of the project and every run binding it, which is how
+    `GET /api/uploads/{id}` aliased the columns the console shows."""
     specs = catalogue.cookbooks[body.cookbook].spec.params
     wanted = {name for name, value in body.params.items()
               if name in specs and specs[name].type in COLUMN_TYPES and _maybe_alias(value)}
-    if not wanted or await _effective(conn, body.project_id, what="project") != "redacted":
+    if not wanted:
+        return body.params
+    redacted = (judged := await _effective(conn, body.project_id, what="project")) == "redacted"
+    for f in files if judged == "cloud_ok" else ():                      # a stricter project already decided
+        try:
+            redacted = redacted or await policy.effective_policy(
+                conn, project_id=body.project_id, sha256=f.ref.rsplit("/", 1)[-1]) == "redacted"
+        except policy.NotBound:                                          # nothing binds the hash: the project's policy decides
+            continue
+    if not redacted:
         return body.params
     mapped = await _unaliaser(conn, body.project_id, _file_inputs(files))
     return {name: mapped(f"params.{name}", value) if name in wanted else value for name, value in body.params.items()}
