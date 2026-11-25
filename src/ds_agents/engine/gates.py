@@ -14,9 +14,9 @@ Contract:
 - A card's buttons carry `gate_cards.chat_tag(chat_key(), payload_sha256)` (docs/contracts/M7.md §16 item 31; C10-1): `chat_key()`
   is k_chat, `tag_key.derive(tag_key.read_tag_key(), tag_key.CHAT)`, read from the process environment on first use (never at
   import) and cached for the process life once a read succeeds; an unset or malformed `DSA_TAG_KEY` raises `TagKeyError` on every
-  call (no default, no plain prefix, no card without buttons), which rolls the caller's transaction back. Only `open_gate` and
-  `hide_underived` read it, where they build a card with buttons; a run with no chat, `schedule()` and `derived_ids` never do. The
-  cached value is in no log, repr, event or row; only the tests forget it.
+  call (no default, no plain prefix, no card without buttons), which rolls the caller's transaction back. Only `open_gate`,
+  `hide_underived` and `reopen_kept` read it, where they build a card with buttons; a run with no chat, `schedule()` and
+  `derived_ids` never do. The cached value is in no log, repr, event or row; only the tests forget it.
   A cancelled gate's card shows `questions.shown_reason` (the reason under `cloud_ok` only: the lead's security fix of 2026-11-17,
   round 5, ruling 1), cut to 100 characters; the `gate.cancelled` event keeps `reason[:140]`.
 - Only the owner decides (`telegram:<id>` or `console:<id>`; `cli` and `system` are `invalid_payload`). A `confirm_l4` gate
@@ -25,6 +25,13 @@ Contract:
 - "Before the first approval" is when no revision of the run has `approved_by` set. Approving then starts the run (`run.started`);
   rejecting then cancels it (`plan_rejected`); an edit then moves the pending approval to the new revision.
 - Blocking is branch-local: no gate sets the run's status once a revision is approved (M3a-D47).
+- Kept cards (M3a-D29; L-154, L-155): a resumable cancel keeps the run's open gates and questions for `/continue`, so
+  `lifecycle.set_status` calls `close_kept` when a run becomes `cancelled` with `resumable` and `reopen_kept` when it goes back
+  to `created`; every other end calls `cancel_all`. `close_kept` edits each open gate whose card was sent, and each batch with
+  an open question, to a closed form with `KEPT_NOTE` and no buttons, keyed `<run_id>:hide:<id>:cancelled:<seq>` (`seq` is the
+  `run.cancelled` event's; `<id>` a gate id or the batch's first question id, as `hide_underived` keys them): at most once per
+  cancel, and a card that is already hidden is left as it is. `reopen_kept` gives back the buttons of exactly the cards whose
+  last hide or unhide edit is such a key, keyed `<run_id>:unhide:<id>:resumed:<seq>` (`run.resumed`'s). Neither changes a row.
 """
 from __future__ import annotations
 
@@ -84,9 +91,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "REPLAN_AUTO_GROWTH", "apply_lock_revision",
-    "auto_ok", "cancel_all",
-    "cancel_owned", "chat_key", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived", "open_gate",
-    "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "run_gate_step", "scheduler_payload"]
+    "KEPT_NOTE", "auto_ok", "cancel_all",
+    "cancel_owned", "chat_key", "close_kept", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived",
+    "open_gate", "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "reopen_kept", "run_gate_step",
+    "scheduler_payload"]
 
 ORCHESTRATOR = "service:orchestrator"
 AUTO_APPROVER = "auto:gates.auto_approve"
@@ -948,11 +956,11 @@ def derived_ids(plan: PlanRevision, state: RunState, capacity: Capacity = DEFAUL
             | frozenset(a.question_id for a in actions if isinstance(a, AskOwner)))
 
 
-async def _is_hidden(conn: AsyncConnection, run_id: str, ident: str) -> bool:
-    """Whether the last card edit sent for this gate or question was its "no longer needed" one."""
+async def _is_hidden(conn: AsyncConnection, run_id: str, ident: str, by: str = "") -> bool:
+    """Whether the last card edit sent for this gate or question was a hiding one (with `by`, one whose key goes on with `by`)."""
     hide, unhide = f"{run_id}:hide:{ident}:", f"{run_id}:unhide:{ident}:"
     cur = await conn.execute("SELECT starts_with(dedupe_key, %s) FROM core.outbox WHERE starts_with(dedupe_key, %s) "
-                             "OR starts_with(dedupe_key, %s) ORDER BY id DESC LIMIT 1", (hide, hide, unhide))
+                             "OR starts_with(dedupe_key, %s) ORDER BY id DESC LIMIT 1", (hide + by, hide, unhide))
     row = await cur.fetchone()
     return row is not None and row[0]
 
@@ -999,6 +1007,71 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
         elif chat is not None and await _is_hidden(conn, run_id, qid):
             await questions.restore_card(conn, run_id, batch, f"{run_id}:unhide:{qid}:{plan.revision}")
     return tuple(hidden)
+
+
+KEPT_NOTE = "Run cancelled; /continue brings this back"
+_KEPT = "cancelled:"
+_KEPT_GATES = (f"SELECT {_COLUMNS} FROM core.gates g WHERE run_id = %s AND status = 'open' AND EXISTS "
+               "(SELECT 1 FROM core.outbox o WHERE o.gate_id = g.id AND o.kind = 'tg.send') ORDER BY id")
+_KEPT_BATCHES = ("SELECT batch_id, id, question, ask, step_id FROM core.questions WHERE batch_id IN "
+                 "(SELECT batch_id FROM core.questions WHERE run_id = %s AND status = 'open') ORDER BY batch_id, id")
+
+
+_Batch = tuple[str, str, str | None, list[QuestionItem]]              # batch id, its first question id, step, items
+
+
+async def _kept(conn: AsyncConnection, run_id: str) -> tuple[list[GateRow], list[_Batch]]:
+    """The run's open gates that have a card, and its batches with an open question: (batch, first question id, step, items)."""
+    gates_ = [_row(values) for values in await (await conn.execute(_KEPT_GATES, (run_id,))).fetchall()]
+    batches: dict[str, _Batch] = {}
+    for batch, qid, text, ask, step_id in await (await conn.execute(_KEPT_BATCHES, (run_id,))).fetchall():
+        batches.setdefault(batch, (batch, qid, step_id, []))[3].append(QuestionItem(qid, text, ask=questions.ask_of(ask)))
+    return gates_, list(batches.values())
+
+
+async def close_kept(conn: AsyncConnection, run_id: str, seq: int) -> int:
+    """A resumable cancel (`seq`: its `run.cancelled`): close the cards of the open gates and questions it keeps; the number."""
+    if await questions.chat_of(conn, run_id) is None:
+        return 0
+    gates_, batches = await _kept(conn, run_id)
+    console = gate_cards.console_configured()
+    count = 0
+    for row in gates_:
+        if not await _is_hidden(conn, run_id, row.gate_id):
+            edit = gate_cards.gate_settled_edit(row.gate_id, row.payload, "cancelled", "", note=KEPT_NOTE, console=console)
+            await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{row.gate_id}:{_KEPT}{seq}", run_id=run_id,
+                             gate_id=row.gate_id)
+            count += 1
+    if batches:
+        revision = (await (await conn.execute("SELECT current_revision FROM core.runs WHERE id = %s", (run_id,))).fetchone())[0]
+    for batch, first, step_id, items in batches:
+        if not await _is_hidden(conn, run_id, first):
+            edit = gate_cards.question_hidden_edit(batch, items, note=KEPT_NOTE, run_id=run_id, revision=revision,
+                                                   step_id=step_id, console=console)
+            await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:hide:{first}:{_KEPT}{seq}", run_id=run_id)
+            count += 1
+    return count
+
+
+async def reopen_kept(conn: AsyncConnection, run_id: str, seq: int) -> int:
+    """`/continue` (`seq`: its `run.resumed`): give back the buttons of the cards `close_kept` closed; the number."""
+    if await questions.chat_of(conn, run_id) is None:
+        return 0
+    gates_, batches = await _kept(conn, run_id)
+    count = 0
+    for row in gates_:
+        if await _is_hidden(conn, run_id, row.gate_id, _KEPT):
+            edit = gate_cards.gate_restored_edit(row.gate_id, row.payload, row.payload_sha256, chat_key=chat_key(),
+                                                 default_action=row.default_action, deadline_at=row.deadline_at,
+                                                 console=gate_cards.console_configured())
+            await enqueue_tg(conn, edit, dedupe_key=f"{run_id}:unhide:{row.gate_id}:resumed:{seq}", run_id=run_id,
+                             gate_id=row.gate_id)
+            count += 1
+    for batch, first, _step, _items in batches:
+        if await _is_hidden(conn, run_id, first, _KEPT):
+            await questions.restore_card(conn, run_id, batch, f"{run_id}:unhide:{first}:resumed:{seq}")
+            count += 1
+    return count
 
 
 register_handler("gate_decision", handle_gate_decision, GateDecisionCommand)

@@ -627,6 +627,43 @@ async def test_pg_home_health_names_services_and_the_orchestrators_probes(pg, pg
     assert health[0].age_s is None and 0 <= health[1].age_s < 60 and health[4].age_s >= 600 and health[3].age_s > 0
 
 
+
+def test_the_waiting_reads_skip_every_terminal_run():
+    """L-154, L-155: a resumable cancel keeps its open gates and questions for /continue (M3a-D29), so the waiting list (Home and
+    a run's page) reads only the items of a run that is not terminal; the `pg` test below proves it on rows."""
+    for sql in (core._WAITING_GATES, core._WAITING_BATCHES):
+        assert f"r.status NOT IN {core._TERMINAL}" in sql
+
+
+def test_a_terminal_runs_card_never_needs_you():
+    """`needs_you` and `waiting` share one predicate (M7 section 3.3): a terminal run's card counts 0, so Home's Recent list never
+    labels a cancelled run 'waiting for your approval' while its Waiting list is empty (review of L-155)."""
+    assert f"CASE WHEN r.status IN {core._TERMINAL} THEN 0 ELSE" in core._CARDS
+
+
+async def test_pg_waiting_never_lists_an_item_of_a_terminal_run(pg, pg_dsn):
+    pg.project()
+    live = pg.run(1, age_s=10)
+    ended = [pg.run(n, status=s, age_s=10 + n) for n, s in ((2, "cancelled"), (3, "failed"), (4, "completed"))]
+    shown, _ = pg.gate(1, live, age_s=30)
+    pg.question(1, 1, live, "Step viz.chart.plot failed (error). Retry, skip or abort?", options=("retry", "skip", "abort"),
+                age_s=40)
+    for n, run in enumerate(ended, start=2):                     # the rows a cancel `now` left open (4 such rows live)
+        pg.gate(n, run, plan_gate(run), age_s=50)
+        pg.question(n, n, run, "Step viz.chart.plot failed (error). Retry, skip or abort?", options=("retry", "skip", "abort"),
+                    age_s=50)
+    async with pg_deps(pg_dsn) as deps, client_for(deps) as client:
+        home = HomeView.model_validate((await get(client, "/api/home"))[1])
+        assert [(w.object, w.id, w.run_id) for w in home.waiting] == [("questions", batch_id(1), live), ("gate", shown, live)]
+        for run in ended:
+            detail = RunDetail.model_validate((await get(client, f"/api/runs/{run}"))[1])
+            assert detail.waiting == () and detail.run.needs_you == 0 and detail.run.status_label != "waiting for your approval"
+        assert {c.run_id: c.needs_you for c in home.recent} == dict.fromkeys(ended, 0)
+        pg.x("UPDATE core.runs SET status = 'created', finished_at = NULL WHERE id = %s", (ended[0],))   # /continue
+        home = HomeView.model_validate((await get(client, "/api/home"))[1])
+        assert {w.run_id for w in home.waiting} == {live, ended[0]} and len(home.waiting) == 4
+
+
 # --- pg: GET /api/runs (keyset) ------------------------------------------------------------------------------------------------
 
 
@@ -1706,7 +1743,7 @@ async def test_pg_a_redacted_fixtures_failure_text_is_in_no_event_no_run_detail_
         HomeView.model_validate(got["/api/home"])
         detail = RunDetail.model_validate(got[f"/api/runs/{run}"])
         assert (detail.run.status, detail.run.data_policy, detail.withheld) == ("failed", "redacted", ())
-        assert [w.id for w in detail.waiting] == [*(gate for gate, _ in fixture["gates"].values()), fixture["batch"]]
+        assert detail.waiting == () and detail.run.needs_you == 0        # a failed run's open rows wait for no one (L-155)
         step = StepDetail.model_validate(got[f"/api/runs/{run}/steps/{STEP_B}"])
         events = {e.kind: e for e in step.events}
         assert len(events) == 7

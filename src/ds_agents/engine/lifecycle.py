@@ -4,6 +4,11 @@ Contract:
 - Everything runs in the caller's transaction (the pump's, one per command); nothing here commits. ``ALLOWED`` is the only
   transition table. ``set_status`` enforces it under the run row's lock (``FOR NO KEY UPDATE``, M1 §5.6), so it serialises with
   every fenced transaction of the run, and appends the event that reports the change in the same transaction.
+- Every end of a run goes through ``set_status``, so it settles the run's open gates and questions there (L-154, L-155): a
+  ``cancelled`` with ``resumable`` keeps them open for ``/continue`` (M3a-D29) and only closes their cards
+  (``gates.close_kept``, keyed by the ``run.cancelled`` event), ``cancelled → created`` gives those cards back
+  (``gates.reopen_kept``), and any other terminal status cancels them (``gates.cancel_all``, a no-op where the driver already
+  did, M3a §6.5).
 - Events carry an event actor (``event_actor``): ``telegram:<id>`` and ``console:<id>`` become ``owner:<id>``, ``cli`` becomes
   ``owner:cli``, ``system`` stays ``system``; anything else raises ``ValueError``. The functions here take the event actor,
   except ``create_run``, which maps ``request.actor`` itself.
@@ -168,7 +173,15 @@ async def set_status(conn: AsyncConnection, run_id: str, to: RunStatus, *, kind:
         f"UPDATE core.runs SET status = %s, updated_at = now(), finished_at = CASE WHEN %s THEN now() ELSE NULL END "
         f"WHERE id = %s RETURNING {_COLUMNS}", (to, to in TERMINAL, run_id))
     row = _row(await cur.fetchone())
-    return replace(row, last_seq=await append_event(conn, run_id, kind, actor=actor, data=_data(data)))
+    seq = await append_event(conn, run_id, kind, actor=actor, data=_data(data))
+    from ds_agents.engine import gates  # gates imports this module
+    if to == "cancelled" and data.resumable:                   # kept open for /continue (M3a-D29): only their cards close
+        await gates.close_kept(conn, run_id, seq)
+    elif to in TERMINAL:
+        await gates.cancel_all(conn, run_id, data.reason or to)
+    elif current.status == "cancelled":                        # /continue: back to created
+        await gates.reopen_kept(conn, run_id, seq)
+    return replace(row, last_seq=seq)
 
 
 async def create_run(conn: AsyncConnection, *, run_id: str, project_id: str, request: RunRequest, origin: str,
