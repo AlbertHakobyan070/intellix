@@ -6,3 +6,10 @@ leak.target_in_features:
   blocking_default: true
   skip_when: "args.target is null"
   citation: "Goodman & Kruskal 1954, JASA 49:732 (lambda); Kaufman, Rosset, Perlich & Stitelman 2012, ACM TKDD 6(4):15 (leakage); Kapoor & Narayanan 2023, Patterns 4(9):100804"
+leak.suspicious_correlation:
+  entry: leakage_checks:suspicious_correlation
+  binds: {rows: "$dataset.dataset", target: "$args.target"}
+  on_fail_default: gate
+  blocking_default: true          # M5b Revision 17.1: a leak.* entry with false compiles to warn, which C012 refuses
+  skip_when: "args.target is null"
+  citation: "Hanley & McNeil 1982, Radiology 143:29 (AUC as Mann-Whitney); Spearman 1904, Am J Psychol 15:72 (rank correlation); Kaufman, Rosset, Perlich & Stitelman 2012, ACM TKDD 6(4):15 (leakage)"

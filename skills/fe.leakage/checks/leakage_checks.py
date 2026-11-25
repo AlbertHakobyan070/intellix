@@ -1,4 +1,5 @@
-"""leak.target_in_features: a feature that (almost) determines the target is a leak candidate (COOKBOOKS 6.2 result dict).
+"""leak.target_in_features and leak.suspicious_correlation: a feature that (almost) determines the target is a leak candidate
+(COOKBOOKS 6.2 result dict).
 
 Contract: `target_in_features(rows, target)` is pure (numpy/pandas only, no I/O) and returns
 `{check_id, status, message, details, citation}`. Rows whose target is null are left out (their count is not part of n).
@@ -37,7 +38,20 @@ Contract: `target_in_features(rows, target)` is pure (numpy/pandas only, no I/O)
 
 - `warn` (`details.reason == "nothing_assessed"`): no flag and every feature column is not assessed.
 
-Residuals (leak.suspicious_correlation's job for the numeric ones): a non-monotone numeric leak that neither the bins nor the AUC
+`suspicious_correlation(rows, *, target)` (M5b Revision 17.5; pure, numpy/pandas only) runs `target_in_features` first. Its
+errors are this check's errors (`target_missing`, `target_constant`, ...), and the columns it flags are listed in
+`details.already_flagged` and not screened again (reported there, not twice). Every other numeric, bool or datetime column is
+screened on the rows with a non-null target:
+- a categorical target (the rule above): max(AUC, 1 - AUC), the Mann-Whitney statistic over average ranks on the column's
+  non-null rows, on the two classes, or on each class against the rest when there are more than two (the largest counts; a view
+  with fewer than MIN_ROWS_PER_LEVEL non-null rows on a side is not computed);
+- a continuous target: |Spearman rho| on at least MIN_ROWS_PER_LEVEL pairwise non-null rows.
+`fail` (a gate) when a column reaches the module constant MIN_ASSOC; `warn` (`details.reason == "nothing_assessed"`) when no
+screened column could be assessed (text columns, too few rows per class, a constant column under a continuous target); else
+`pass`. Details carry names and the rows' own aggregates (`max_assoc`, `max_assoc_column`), never a cell value.
+
+Residuals of target_in_features (suspicious_correlation catches a numeric near-separator from AUC MIN_ASSOC and a monotone
+transform of a continuous target from |rho| MIN_ASSOC): a non-monotone numeric leak that neither the bins nor the AUC
 separate; high-cardinality text or id columns without nulls (not assessed); a continuous target's non-monotone transform; a
 post-outcome date as text in a non-ISO format (e.g. 03/15/2024) with no nulls (not assessed); a coarsened copy of a continuous
 target (quantile bands, numeric or text); a numeric copy stored as text ("$1,234.50") against a continuous target; a
@@ -54,8 +68,8 @@ import numpy as np
 import pandas as pd
 
 __all__ = [
-    "MAX_LEVELS", "MAX_NUMERIC_BINS", "MIN_AUC", "MIN_LAMBDA", "MIN_LEVEL_ROWS", "MIN_RANK_COPY", "MIN_ROWS_PER_LEVEL",
-    "target_in_features",
+    "MAX_LEVELS", "MAX_NUMERIC_BINS", "MIN_ASSOC", "MIN_AUC", "MIN_LAMBDA", "MIN_LEVEL_ROWS", "MIN_RANK_COPY",
+    "MIN_ROWS_PER_LEVEL", "suspicious_correlation", "target_in_features",
 ]
 
 MIN_LAMBDA = 0.95
@@ -72,6 +86,12 @@ CHECK_ID = "leak.target_in_features"
 CITATION = (
     "Goodman & Kruskal 1954, JASA 49:732 (lambda); Kaufman, Rosset, Perlich & Stitelman 2012, ACM TKDD 6(4):15 (leakage); "
     "Kapoor & Narayanan 2023, Patterns 4(9):100804"
+)
+MIN_ASSOC = 0.98   # leak.suspicious_correlation (M5b Revision 17.5): a constant, so no cookbook can weaken it
+CORR_CHECK_ID = "leak.suspicious_correlation"
+CORR_CITATION = (
+    "Hanley & McNeil 1982, Radiology 143:29 (AUC as Mann-Whitney); Spearman 1904, Am J Psychol 15:72 (rank correlation); "
+    "Kaufman, Rosset, Perlich & Stitelman 2012, ACM TKDD 6(4):15 (leakage)"
 )
 MAX_MESSAGE = 300
 MAX_NAMED = 5
@@ -251,3 +271,68 @@ def target_in_features(rows: pd.DataFrame, target: str) -> dict[str, Any]:
         + skipped,
         details,
     )
+
+
+def _numeric_x(series: pd.Series) -> pd.Series | None:
+    """A numeric, bool or datetime column as floats (null as NaN), or None when the column is none of these."""
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return pd.Series(series.astype("int64").to_numpy(), index=series.index).where(series.notna()).astype("float64")
+    if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
+        return series.astype("float64")
+    return None
+
+
+def suspicious_correlation(rows: pd.DataFrame, *, target: str) -> dict[str, Any]:
+    def result(status: str, message: str, details: dict[str, Any]) -> dict[str, Any]:
+        return {"check_id": CORR_CHECK_ID, "status": status, "message": message[:MAX_MESSAGE], "details": details,
+                "citation": CORR_CITATION}
+
+    screened = target_in_features(rows, target)
+    if screened["status"] == "error":
+        code = screened["details"]["error"]
+        return result("error", code, {"error": code})
+    already = [f["column"] for f in screened["details"]["flagged"]]
+    categorical = screened["details"]["target_kind"] == "categorical"
+    sub = rows.loc[rows[target].notna()].reset_index(drop=True)
+    n = len(sub)
+    y = sub[target]
+    if categorical:
+        classes, uniques = pd.factorize(y)
+        views = [classes] if len(uniques) == 2 else [(classes == c).astype(np.int64) for c in range(len(uniques))]
+    candidates = [c for c in sub.columns if c != target and str(c) not in already]
+    flagged: list[dict[str, Any]] = []
+    not_assessed: list[str] = []
+    best: tuple[float, str | None] = (0.0, None)
+    for col in candidates:
+        x = _numeric_x(sub[col])
+        value: float | None = None
+        if x is not None and categorical:
+            ranks = x.rank().to_numpy()   # average ranks over the non-null rows (Mann-Whitney)
+            aucs = [a for v in views for a in [_auc(x, v, ranks)] if a is not None]
+            value = max(aucs) if aucs else None
+        elif x is not None:
+            pair = pd.DataFrame({"a": x.to_numpy(), "b": y.astype("float64").to_numpy()}).dropna()
+            rho = pair["a"].corr(pair["b"], method="spearman") if len(pair) >= MIN_ROWS_PER_LEVEL else float("nan")
+            value = None if np.isnan(rho) else abs(float(rho))
+        if value is None:
+            not_assessed.append(str(col))
+            continue
+        if best[1] is None or value > best[0]:
+            best = (value, str(col))
+        if value >= MIN_ASSOC:
+            flagged.append({"column": str(col), "measure": "auc" if categorical else "rho", "value": value})
+    measure = "single-feature AUC" if categorical else "|Spearman rho|"
+    details: dict[str, Any] = {
+        "n": int(n), "target_kind": "categorical" if categorical else "continuous", "min_assoc": MIN_ASSOC,
+        "flagged": flagged, "already_flagged": already, "not_assessed": not_assessed,
+        "max_assoc": best[0] if best[1] is not None else None, "max_assoc_column": best[1],
+    }
+    tail = f"{len(already)} column(s) reported by leak.target_in_features; {len(not_assessed)} column(s) not assessed"
+    if flagged:
+        names = ", ".join(_name(f["column"]) for f in flagged[:MAX_NAMED])
+        more = f" +{len(flagged) - MAX_NAMED} more" if len(flagged) > MAX_NAMED else ""
+        return result("fail", f"Columns with {measure} >= {MIN_ASSOC} on {n} rows: {names}{more}; {tail}", details)
+    if candidates and len(not_assessed) == len(candidates):
+        details["reason"] = "nothing_assessed"
+        return result("warn", f"No column could be assessed on {n} rows; {tail}", details)
+    return result("pass", f"No column reached {measure} >= {MIN_ASSOC} on {n} rows; {tail}", details)

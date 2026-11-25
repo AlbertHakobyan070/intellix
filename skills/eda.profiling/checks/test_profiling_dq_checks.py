@@ -1,4 +1,5 @@
-"""Tests for eda.profiling's data-quality checks dq.rows_min, dq.unique_key and dq.arms_present (stats.ab_test's profile step)."""
+"""Tests for eda.profiling's data-quality checks dq.rows_min, dq.unique_key and dq.arms_present (stats.ab_test's profile step)
+and dq.target_present (ml.tabular_classification's profile step, M5b Revision 17.5)."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dq_checks import arms_present, rows_min, unique_key  # noqa: E402
+from dq_checks import arms_present, rows_min, target_present, unique_key  # noqa: E402
 
 SENTINEL = "SENTINEL-KEY-9137"
 
@@ -64,3 +65,45 @@ def test_arms_present_refuses_more_than_max_arms() -> None:
     assert res["details"]["max_arms"] == 2
     assert arms_present(counts, min_arms=2, control_arm="A")["status"] == "pass"           # no ceiling unless asked
     assert arms_present({"A": 3000, "B": 3000}, min_arms=2, max_arms=2, control_arm="A")["status"] == "pass"
+
+
+def test_target_present_two_classes_pass() -> None:
+    frame = pd.DataFrame({"y": ["no"] * 70 + ["yes"] * 30 + [None] * 5, "x": range(105)})
+    res = target_present(frame, target="y", min_class_count=20)
+    assert res["status"] == "pass"
+    d = res["details"]
+    assert d["n"] == 100 and d["n_null"] == 5 and d["n_classes"] == 2
+    assert d["smallest_class_count"] == 30 and d["n_classes_under"] == 0 and d["min_class_count"] == 20
+    json.dumps(res, allow_nan=False)
+
+
+def test_target_present_class_under_min_class_count_fails_without_naming_it() -> None:
+    frame = pd.DataFrame({"y": ["no"] * 90 + [SENTINEL] * 19})
+    res = target_present(frame, target="y", min_class_count=20)
+    assert res["status"] == "fail"
+    assert res["details"]["n_classes_under"] == 1 and res["details"]["smallest_class_count"] == 19
+    assert SENTINEL not in res["message"] and SENTINEL not in json.dumps(res["details"])
+    assert target_present(frame, target="y", min_class_count=19)["status"] == "pass"     # the boundary is inclusive
+
+
+def test_target_present_one_class_or_no_rows_fails() -> None:
+    assert target_present(pd.DataFrame({"y": [1] * 50}), target="y", min_class_count=20)["status"] == "fail"
+    res = target_present(pd.DataFrame({"y": [None] * 50}), target="y", min_class_count=20)
+    assert res["status"] == "fail" and res["details"]["n_classes"] == 0
+
+
+def test_target_present_target_missing_and_spec_invalid_are_named_errors() -> None:
+    frame = pd.DataFrame({"y": [0, 1] * 30})
+    res = target_present(frame, target="label", min_class_count=20)
+    assert res["status"] == "error" and res["details"]["error"] == "target_missing" and res["message"] == "target_missing"
+    assert target_present([0, 1], target="y", min_class_count=20)["details"]["error"] == "target_missing"
+    for bad in (0, 1.5, True, None, "20"):
+        res = target_present(frame, target="y", min_class_count=bad)
+        assert res["status"] == "error" and res["details"]["error"] == "spec_invalid"
+
+
+def test_target_present_counts_observed_classes_only() -> None:
+    y = pd.Categorical(["a", "b"] * 100, categories=["a", "b", "z"])     # "z" is a category with no rows
+    res = target_present(pd.DataFrame({"y": y}), target="y", min_class_count=20)
+    assert res["status"] == "pass"
+    assert res["details"]["n_classes"] == 2 and res["details"]["smallest_class_count"] == 100
