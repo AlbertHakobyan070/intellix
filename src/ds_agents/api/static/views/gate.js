@@ -32,15 +32,17 @@
 //   first change until the answers are sent (or the screen is left or painted anew), the client's closing confirmation
 //   is on (Bot API 6.2).
 // - Edit (a plan with cookbooks) replaces the plan's body with the same typed fields over each cookbook's params
-//   (GET /api/cookbooks/{id}, read once; a refusal is a problem panel with "Try again"): each kept as planned until it is
-//   changed, the cookbook's default named. It sends `changes: {params: {<cookbook>: {<param>: value}}}` with the changed
-//   ones only (engine/gates.py's edit rule), and the feedback when given.
+//   (GET /api/cookbooks/{id}, read once; a refusal is a problem panel with "Try again"), the cookbook's default named. A
+//   param with a planned value (GateView.payload.body.params[<cookbook>][<param>], section 32.16 C.9) starts at it, with
+//   the line "Planned: <value>"; one without (or every param while `withheld` names "body.params", local_only) offers
+//   "Keep as planned" (a radio, a text box's placeholder). It sends `changes: {params: {<cookbook>: {<param>: value}}}`
+//   with only the values that differ from the planned one (engine/gates.py's edit rule), and the feedback when given.
 // - A write: one Idempotency-Key per owner action, reused for that action's retries; the answer is 202 with a command, which
 //   is polled (GET /api/commands/{id}) until it is done or rejected, then the gate is read again. A 409 shows its message and
 //   reads the gate again, which then shows its new state: decided, hidden, or open with a new tag to decide with (L7; R7-1).
 import { ApiError, api, newKey } from "../api.js";
-import { clearMainButton, clearSecondaryButton, fmtDuration, fmtTime, fmtUsd, h, namedState, problemPanel, routeHref,
-  setMainButton, setSecondaryButton, skeleton, toast } from "./common.js";
+import { clearMainButton, clearSecondaryButton, control, fmtDuration, fmtTime, fmtUsd, h, namedState, problemPanel, routeHref,
+  setMainButton, setSecondaryButton, skeleton, toast, typed } from "./common.js";
 
 const PRIMARY = { plan: "Approve plan", argus_plan: "Approve plan", approve_l2: "Approve action", approve_l3: "Approve action",
   confirm_l4: "Confirm", deviation: "Approve deviation", method_choice: "Choose method", report: "Approve report",
@@ -55,28 +57,11 @@ const NOT_SURE_LABEL = "I don't know: stop the run here";    // its label (secti
 const STOPS = new Set([NOT_SURE, "abort"]);                  // the answers that stop the run (section 32.2's option table)
 const KEEP = "Keep as planned";
 
-// GateActionIn's typed value (see the header). Nested integers are only checked for being finite: JSON.parse cannot tell
-// 1e20 from 100000000000000000000. (ponytail: a bare top-level integer is the case the chat's parser decides.)
-const finite = (v) => (typeof v === "number" ? Number.isFinite(v)
-  : Array.isArray(v) ? v.every(finite) : v && typeof v === "object" ? Object.values(v).every(finite) : true);
-
-const INTEGERS = /(?<![\d.eE+-])-?\d{16,}(?![\d.eE])/g;       // integer literals that may be past 2^53, anywhere in the text
-
-export function typed(text) {
-  const t = text.trim();
-  try {
-    if ((t.match(INTEGERS) ?? []).some((n) => !Number.isSafeInteger(Number(n)))) return t;
-    const v = JSON.parse(t);
-    return finite(v) ? v : t;
-  } catch {
-    return t;
-  }
-}
-
 // GateActionIn's body: the action first, then its fields.
 const act = (action, rest) => ({ action, ...rest });
 
 const show = (v) => (v === null || v === undefined ? "n/a" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function callout(kind, kicker, title, ...nodes) {
   const box = h("div", "callout");
@@ -230,92 +215,6 @@ function field(label, control, hint) {
 
 // ---- the form's parts (see the header) ---------------------------------------------------------------------------------
 const titled = (node, source) => { if (source) node.title = source; return node; };   // the value's served field
-
-function range(min, max, int) {
-  const words = min !== null && max !== null ? `From ${min} to ${max}` : min !== null ? `At least ${min}` : max !== null
-    ? `At most ${max}` : "";
-  return [words, int ? "a whole number" : ""].filter(Boolean).join(", ");
-}
-
-// One native control: radios for `choices` ({value, label, source}), a select of `columns` (multiple unless column_ref), a
-// number, date or text box. `value` is the initial value (undefined: none). The answer's read() is the value to send, or
-// undefined while the control is empty or invalid; bad() is true while what is typed is invalid. `changed` runs on a change.
-function control({ name, label, type, min = null, max = null, choices = [], columns = null, value, model }, changed) {
-  const box = h("div", "gate-control");
-  if (choices.length) {
-    let chosen = choices.findIndex((c) => c.value === value);
-    choices.forEach((c, i) => {
-      const row = h("label", "gate-opt");
-      const radio = h("input");
-      radio.type = "radio";
-      radio.name = name;
-      radio.value = c.value === undefined ? "" : String(c.value);
-      radio.checked = i === chosen;
-      radio.addEventListener("change", () => { chosen = i; changed(); });
-      row.append(radio, titled(h("span", "", c.label), c.source));
-      box.append(row);
-    });
-    return { node: box, read: () => (chosen < 0 ? undefined : choices[chosen].value), bad: () => false };
-  }
-  if (columns) {
-    const select = h("select", "input");
-    select.name = name;
-    select.setAttribute("aria-label", label);
-    select.multiple = type !== "column_ref";
-    const given = new Set([].concat(value ?? []));
-    const inputs = new Set(columns.map((c) => c.input)).size;
-    if (!select.multiple) {
-      const none = h("option", "", "Choose a column");
-      none.value = "";
-      select.append(none);
-    }
-    for (const c of columns) {
-      const option = h("option", "", `${c.label}${inputs > 1 ? ` (${c.input})` : ""} · ${c.dtype}`);
-      option.value = c.value;
-      option.title = "FieldView.columns[]: label, input, dtype";
-      option.selected = given.has(c.value);
-      select.append(option);
-    }
-    if (select.multiple) select.size = Math.min(columns.length, 8);
-    select.addEventListener("change", changed);
-    box.append(select);
-    if (select.multiple) box.append(h("span", "hint meta", "Pick one or more"));   // an open list box, not a dropdown
-    const read = () => {
-      if (!select.multiple) return select.value || undefined;
-      const picked = [...select.selectedOptions].map((o) => o.value);
-      return picked.length ? picked : undefined;
-    };
-    return { node: box, read, bad: () => false };
-  }
-  const input = h("input", "input");
-  input.name = name;
-  input.setAttribute("aria-label", label);
-  input.autocomplete = "off";
-  const number = type === "int" || type === "float";
-  input.type = number ? "number" : type === "date" ? "date" : "text";
-  const raw = number || ["date", "string", "column_ref"].includes(type);        // sent as the control holds it, not typed()
-  if (number) {
-    input.step = type === "int" ? "1" : "any";
-    input.inputMode = type === "int" ? "numeric" : "decimal";
-    const safe = type === "int" ? Number.MAX_SAFE_INTEGER : null;  // an int past 2^53 would be rounded by Number(): refused
-    if ((min ?? safe) !== null) input.min = String(min ?? -safe);
-    if ((max ?? safe) !== null) input.max = String(max ?? safe);
-  }
-  if (value !== undefined) input.value = typeof value === "string" ? value : JSON.stringify(value);
-  input.addEventListener("input", () => {
-    input.setAttribute("aria-invalid", String(!input.validity.valid));
-    changed();
-  });
-  box.append(input);
-  const hint = number ? range(min, max, type === "int") : raw ? "" : "A number, true or false, or text";
-  if (hint) box.append(titled(h("span", "hint meta", hint), number ? `${model}.min, max` : null));
-  const read = () => {
-    const text = input.value.trim();
-    if (!text || !input.validity.valid) return undefined;
-    return number ? Number(text) : raw ? text : typed(text);
-  };
-  return { node: box, read, bad: () => !input.validity.valid, input };
-}
 
 // The Technical toggle, closed: [text, served field] lines, an empty text left out.
 function technical(lines) {
@@ -550,13 +449,14 @@ export async function mount(el, { params, signal }) {
     cancel.addEventListener("click", () => { editing = false; paint(); });
     row.append(cancel);
     box.append(slot, why, row);
-    const reads = [];                                            // [cookbook, param, control]
+    const planned = view.withheld.includes("body.params") ? {} : view.payload.body.params ?? {};   // section 32.16 C.9
+    const reads = [];                         // [cookbook, param, control, what the untouched control reads, or undefined]
     const changes = () => {
       const params = {};
-      for (const [cookbook, name, c] of reads) {
+      for (const [cookbook, name, c, base] of reads) {
         if (c.bad()) return null;
         const v = c.read();
-        if (v !== undefined) (params[cookbook] ??= {})[name] = v;
+        if (v !== undefined && (base === undefined || !same(v, base))) (params[cookbook] ??= {})[name] = v;
       }
       return Object.keys(params).length ? params : null;
     };
@@ -584,17 +484,24 @@ export async function mount(el, { params, signal }) {
             : p.type === "enum"
               ? (p.values ?? []).map((v) => ({ value: v, label: p.value_labels?.[v] ?? v, source: `${model}.value_labels` }))
               : [];
-          const c = control({ name: id, label, type: p.type, min: p.min ?? null, max: p.max ?? null, model, value: undefined,
-            choices: values.length ? [{ value: undefined, label: KEEP }, ...values] : [] }, changed);
-          if (c.input) c.input.placeholder = KEEP;
+          const was = planned[d.card.cookbook_id]?.[p.name] ?? undefined;
+          const c = control({ name: id, label, type: p.type, min: p.min ?? null, max: p.max ?? null, model, value: was,
+            choices: values.length && was === undefined ? [{ value: undefined, label: KEEP }, ...values] : values }, changed);
+          if (c.input && was === undefined) c.input.placeholder = KEEP;
           set.append(c.node);
+          if (was !== undefined) {
+            const named = values.find((v) => v.value === was)?.label ?? show(was);
+            set.append(titled(h("p", "meta gate-planned", `Planned: ${named}`), "GateView.payload.body.params"));
+          }
           if ("default" in p) {
             set.append(titled(h("p", "meta gate-default", `Cookbook default: ${p.default === null ? "none" : show(p.default)}`),
               `${model}.default`));
           }
           set.append(technical([[p.explain?.technical, `${model}.explain.technical`], [p.description, `${model}.description`],
             [`Parameter: ${id}`, "CookbookCard.cookbook_id, CookbookDetail.params[].name"]]));
-          reads.push([d.card.cookbook_id, p.name, c]);
+          // the planned value as its control reads it (a text box types what it shows: "42" reads 42), so an untouched
+          // control sends nothing
+          reads.push([d.card.cookbook_id, p.name, c, was === undefined ? undefined : c.read()]);
           slot.append(set);
         }
       }

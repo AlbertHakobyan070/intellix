@@ -50,13 +50,17 @@ SHA = "ab" * 32
 CHART = "viz.chart"
 EXPIRES = "2026-11-27T09:00:00Z"
 ALIAS = "col_1a2b3c4d"
+HIDDEN = "personal-data column (name hidden)"
+COLS = [{"input": "sales", "value": "month", "label": "month", "dtype": "datetime"},      # UploadOut.columns (redacted)
+        {"input": "sales", "value": "revenue", "label": "revenue", "dtype": "float"},
+        {"input": "sales", "value": ALIAS, "label": HIDDEN, "dtype": "string"}]
 
 
 def upload_out(uid: str = UP, name: str = "sales.csv", *, ref: str | None = f"art://sales-2026/sha256/{SHA}", **changes: Any):
     base = {"upload_id": uid, "file_name": name, "size_bytes": 2048, "received": 2048, "status": "finished",
             "expires_at": EXPIRES, "command_id": 9,
             "file": {"ref": ref, "file_name": name, "media_type": "text/csv", "size_bytes": 2048},
-            "withheld": [] if ref else ["file.ref"]}
+            "withheld": [] if ref else ["file.ref"], "columns": COLS, "columns_state": "listed"}
     return UploadOut.model_validate({**base, **changes}).model_dump(mode="json")
 
 
@@ -356,7 +360,7 @@ def test_a_401_is_the_expired_panel(lab):
 # --- New, pinned: the params, the preview, Start --------------------------------------------------------------------------------
 
 
-def test_the_params_are_section_32_3s_controls_and_columns_are_typed(lab):
+def test_the_params_are_section_32_3s_controls_and_columns_are_the_uploads(lab):
     api = Fake()
     view = pinned_view(lab, api)
     page = view.page
@@ -367,11 +371,12 @@ def test_the_params_are_section_32_3s_controls_and_columns_are_typed(lab):
     assert tech.get_attribute("open") is None
     for text in ("The first condition of chart_choice.csv.", "the question kind", "Parameter: viz.chart.question_kind"):
         assert text in tech.text_content()
-    for name in ("x_column", "group_columns"):
-        col = page.locator(f"#view fieldset[data-name={name}]")
-        assert col.locator("select").count() == 0 and col.locator("input[type=text]").count() == 1
-        assert col.locator("[data-code=columns_unlisted]").count() == 1
-    assert "separated by commas" in page.locator("#view fieldset[data-name=group_columns]").text_content()
+    x = page.locator("#view fieldset[data-name=x_column] select")             # GET /api/uploads/{id}'s columns, no rows
+    assert x.get_attribute("multiple") is None and x.input_value() == ""
+    assert x.locator("option").all_text_contents() == ["Choose a column", "month · datetime", "revenue · float",
+                                                       f"{HIDDEN} · string"]
+    assert page.locator("#view fieldset[data-name=group_columns] select").get_attribute("multiple") is not None
+    assert page.locator("#view [data-code=columns_unlisted]").count() == 0
     assert view.texts("#view fieldset[data-name=paired] .gate-opt span") == ["Yes", "No"]
     assert page.locator("#view fieldset[data-name=paired] input").nth(1).is_checked()
     count = page.locator("#view fieldset[data-name=category_count] input")
@@ -383,6 +388,29 @@ def test_the_params_are_section_32_3s_controls_and_columns_are_typed(lab):
     view.clean()
 
 
+@pytest.mark.parametrize(("state", "says"), [("not_profiled", "not profiled yet"), ("withheld:local_only", "open it on the PC")])
+def test_columns_absent_or_withheld_give_a_text_box_and_the_named_columns_unlisted_state(lab, state, says):
+    """A staged upload has no profile, and under local_only the api lists no column: each column param is a text box (a list
+    separated by commas) with the named state `columns_unlisted` saying why, and what is typed is sent as names."""
+    api = Fake()
+    api.uploads[UP] = upload_out(columns=[], columns_state=state)
+    view = pinned_view(lab, api)
+    page = view.page
+    for name in ("x_column", "group_columns"):
+        col = page.locator(f"#view fieldset[data-name={name}]")
+        assert col.locator("select").count() == 0 and col.locator("input[type=text]").count() == 1
+        assert says in col.locator("[data-code=columns_unlisted]").text_content()
+    assert "separated by commas" in page.locator("#view fieldset[data-name=group_columns]").text_content()
+    page.locator("#view fieldset[data-name=x_column] input").fill("month")
+    page.locator("#view fieldset[data-name=group_columns] input").fill("region, plan")
+    view.until(lambda: any(b["params"].get("group_columns") for p, b in api.posts if p.endswith("/compile_preview")),
+               "a preview of the typed names")
+    (*_, (_, body)) = [p for p in api.posts if p[0].endswith("/compile_preview")]
+    assert body["params"] == {"x_column": "month", "group_columns": ["region", "plan"]}
+    assert [p for p, _ in api.seen if p.startswith("/api/artifacts/")] == []
+    view.clean()
+
+
 @pytest.mark.parametrize("ref", [f"art://sales-2026/sha256/{SHA}", None], ids=["ref", "withheld"])
 def test_a_pinned_new_never_reads_the_rows_route(lab, ref):
     """The table preview serves rows under cloud_ok and records `data.rows_viewed` before it answers (section 32.9): New,
@@ -390,9 +418,9 @@ def test_a_pinned_new_never_reads_the_rows_route(lab, ref):
     api = Fake()
     api.uploads[UP] = upload_out(ref=ref)
     view = pinned_view(lab, api)
-    view.page.locator("#view fieldset[data-name=x_column] input").fill("revenue")
+    view.page.locator("#view fieldset[data-name=x_column] select").select_option("revenue")
     view.until(lambda: len([p for p in api.posts if p[0].endswith("/compile_preview")]) >= 2, "a preview of the change")
-    assert [p for p, _ in api.seen if p.startswith("/api/artifacts/")] == []
+    assert [p for p, _ in api.seen if p.startswith("/api/artifacts/")] == [] and api.gets[f"/api/uploads/{UP}"] == 1
     view.clean()
 
 
@@ -436,7 +464,8 @@ def test_only_start_writes_and_it_sends_the_pin_the_changed_params_and_opens_the
     view = pinned_view(lab, api)
     page = view.page
     page.locator("#view fieldset[data-name=question_kind] input").nth(1).check()
-    page.locator("#view fieldset[data-name=x_column] input").fill(ALIAS)
+    page.locator("#view fieldset[data-name=x_column] select").select_option(ALIAS)      # the alias, as the api lists it
+    page.locator("#view fieldset[data-name=group_columns] select").select_option(["month", "revenue"])
     page.locator("#view fieldset[data-name=alpha] input").fill("0.01")
     view.until(lambda: len([p for p in api.posts if p[0].endswith("/compile_preview")]) >= 2, "a preview of the change")
     assert api.writes == []                                                              # reads only, until Start
@@ -446,7 +475,8 @@ def test_only_start_writes_and_it_sends_the_pin_the_changed_params_and_opens_the
     (method, path, body, key), = api.writes
     assert (method, path) == ("POST", "/api/runs") and re.fullmatch(r"[A-Za-z0-9_-]{16,64}", key)
     assert body == {"text": "Plot this for me", "project_id": "sales-2026", "uploads": [UP], "cookbook": CHART,
-                    "params": {"question_kind": "comparison", "x_column": ALIAS, "alpha": 0.01}}
+                    "params": {"question_kind": "comparison", "x_column": ALIAS, "group_columns": ["month", "revenue"],
+                               "alpha": 0.01}}
     view.clean()
 
 

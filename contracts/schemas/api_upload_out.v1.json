@@ -1,5 +1,35 @@
 {
   "$defs": {
+    "ColumnChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "dtype": {
+          "title": "Dtype",
+          "type": "string"
+        },
+        "input": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Input",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "input",
+        "value",
+        "label",
+        "dtype"
+      ],
+      "title": "ColumnChoice",
+      "type": "object"
+    },
     "UploadFile": {
       "additionalProperties": false,
       "properties": {
@@ -43,6 +73,31 @@
       "default": 8388608,
       "title": "Chunk Bytes",
       "type": "integer"
+    },
+    "columns": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ColumnChoice"
+      },
+      "title": "Columns",
+      "type": "array"
+    },
+    "columns_state": {
+      "anyOf": [
+        {
+          "enum": [
+            "listed",
+            "not_profiled",
+            "withheld:local_only"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Columns State"
     },
     "command_id": {
       "anyOf": [

@@ -349,7 +349,8 @@ EXAMPLES: dict[str, dict] = {
          "numeric": {"q25": 10.0, "q50": 20.5, "q75": 31.0, "mean": 21.2, "std": 9.9, "min": 0.5, "max": None}}]},
     "UploadOut": {"upload_id": UPLOAD, "file_name": "sales 2026.csv", "size_bytes": 1048576, "received": 1048576,
                   "status": "finished", "expires_at": T1, "command_id": 18, "withheld": ["file.ref"],
-                  "file": {"ref": None, "file_name": "sales 2026.csv", "media_type": "text/csv", "size_bytes": 1048576}},
+                  "file": {"ref": None, "file_name": "sales 2026.csv", "media_type": "text/csv", "size_bytes": 1048576},
+                  "columns_state": "withheld:local_only"},
     "RecipeList": {"recipes": [RECIPE]},
     "RecipeView": RECIPE | {"body_html": "<h2>When to use</h2>"},
 }

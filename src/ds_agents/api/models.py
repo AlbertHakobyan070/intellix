@@ -738,6 +738,9 @@ class UploadOut(Frozen):
                                              # console shows the ref's hex (L8 compares it); a new run names the upload by
                                              # upload_id (StartRunIn.uploads), never by this ref (S3-1)
     withheld: tuple[str, ...] = ()           # "file.ref" (§4; C6-1)
+    columns: tuple[ColumnChoice, ...] = ()   # §32.11 (2026-11-26): the upload's profiled columns as §32.3 lists them (an
+                                             # alias under redacted); read from its profile, never its rows; no event
+    columns_state: Literal["listed", "not_profiled", "withheld:local_only"] | None = None   # None while open
 
 
 class RecipeEntry(Frozen):
