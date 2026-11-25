@@ -7,7 +7,7 @@ stat.power_reported:
   citation: "Hoenig & Heisey 2001 Am Stat 55:19; Goodman & Berlin 1994"
 stat.power_recomputed:
   entry: power:power_recomputed
-  binds: {spec: "$artifact.design_spec", guardrails: "$args.guardrails", alpha: "$args.alpha", power: "$args.power", sided: "$args.sided", mde: "$args.mde", baseline_rate: "$args.baseline_rate", sd: "$args.sd", planned_ratios: "$args.planned_ratios", daily_units: "$args.daily_units"}   # each $params.<n> (M5b Revision 13 C4, addendum A3; wave 24)
+  binds: {spec: "$artifact.design_spec", guardrails: "$args.guardrails", metric_type: "$args.metric_type", alpha: "$args.alpha", power: "$args.power", sided: "$args.sided", mde: "$args.mde", baseline_rate: "$args.baseline_rate", sd: "$args.sd", planned_ratios: "$args.planned_ratios", daily_units: "$args.daily_units"}   # each $params.<n> (M5b Revision 13 C4, addendum A3; Revision 16 and its addendum A)
   args: {tolerance: 0.02}
   on_fail_default: retry
   blocking_default: true

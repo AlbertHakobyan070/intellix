@@ -92,6 +92,7 @@ def registered(spec) -> dict:
     guards = s.get("guardrails")
     cont = s.get("metric_type") == "continuous"
     return {"guardrails": list(guards) if isinstance(guards, list) and all(isinstance(g, str) for g in guards) else [],
+            "metric_type": s.get("metric_type"),
             "alpha": s.get("alpha"), "power": s.get("power"), "sided": s.get("sided"), "mde": s.get("mde"),
             "baseline_rate": None if cont else s.get("baseline_rate"), "sd": s.get("sd") if cont else None,
             "planned_ratios": None, "daily_units": s.get("daily_units", TRAFFIC)}
@@ -185,8 +186,8 @@ def test_c4_each_disagreement_with_the_registered_params_fails_and_names_its_fie
         ("sided", {**SPEC, "sided": "one_greater"}, {}),
         ("mde", {**SPEC, "mde": 0.03}, {}),
         ("baseline_rate", {**SPEC, "baseline_rate": 0.2}, {}),
-        ("metric_type", SPEC, {"sd": 2.0}),                             # sd registered: the design is continuous
-        ("sd", {**SPEC, "metric_type": "continuous", "sd": 2.5}, {"sd": 2.0, "baseline_rate": None}),
+        ("metric_type", SPEC, {"metric_type": "continuous", "sd": 2.0, "baseline_rate": None}),
+        ("sd", {**SPEC, "metric_type": "continuous", "sd": 2.5}, {"metric_type": "continuous", "sd": 2.0, "baseline_rate": None}),
         ("guardrails", {**SPEC, "guardrails": ["g1"]}, {}),
         ("daily_units", {**SPEC, "daily_units": 999}, {}),
         ("daily_units", {k: v for k, v in SPEC.items() if k != "daily_units"}, {}),     # the spec records its traffic
@@ -218,7 +219,7 @@ def test_c4_a_duplicate_registered_guardrail_is_family_invalid():
 def test_rv13_sd_0_compiles_but_is_refused_at_the_check():
     # review round 2: ParamSpec has no exclusive minimum, so sd 0 is refused here, by name
     cont = {**SPEC, "metric_type": "continuous", "sd": 0.0, "mde": 0.5, "n_total": 7678}
-    res = _raw_power_recomputed(cont, **{**ARGS, "mde": 0.5, "sd": 0.0, "baseline_rate": None})
+    res = _raw_power_recomputed(cont, **{**ARGS, "metric_type": "continuous", "mde": 0.5, "sd": 0.0, "baseline_rate": None})
     assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "sd"}, res
     assert "Residual (named)" not in " ".join(_raw_power_recomputed.__doc__.split())    # addendum A3 binds the ratio
 
@@ -293,7 +294,8 @@ def test_daily_units_that_is_not_a_positive_finite_number_is_spec_invalid():
 
 
 def test_a_disagreement_names_the_registered_value_so_one_fix_round_converges():
-    """Review (wave 24): params are never shown to the design step, so the failure carries the owner's values."""
+    """Review (wave 24): the failure carries the owner's values (a local_only executor reads them; M5b Revision 16 shows every
+    design step its bound args in `# Design params`)."""
     res = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "power": 0.9})
     assert res["status"] == "fail" and res["message"].startswith("spec_disagrees_with_params: power"), res
     assert "registered 0.9" in res["message"], res
@@ -303,5 +305,40 @@ def test_a_disagreement_names_the_registered_value_so_one_fix_round_converges():
     assert "registered 1234" in two["message"] and "registered 0.9" in two["message"], two
     guards = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "guardrails": ["g2", "g1"]})
     assert guards["details"]["registered"] == {"guardrails": ["g1", "g2"]}, guards
-    kind = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "sd": 2.0})
+    kind = _raw_power_recomputed({**SPEC, "n_total": 7678}, **{**ARGS, "metric_type": "continuous", "sd": 2.0,
+                                                                  "baseline_rate": None})
     assert kind["details"]["registered"] == {"metric_type": "continuous"}, kind
+
+
+# --- M5b Revision 16 addendum A (wave 25b): metric_type is bound, and a guardrail's column alias maps back ------------------
+
+
+def test_b2_the_registered_metric_type_decides_the_formula_and_contradicting_params_are_spec_invalid():
+    spec = {**SPEC, "n_total": 7678}
+    cont = {**spec, "metric_type": "continuous", "sd": 2.0, "mde": 0.5, "n_per_arm": 252, "n_total": 504}
+    reg_cont = {**ARGS, "metric_type": "continuous", "sd": 2.0, "mde": 0.5, "baseline_rate": None}
+    assert _raw_power_recomputed(cont, **reg_cont)["status"] == "pass"
+    for kw in ({"sd": 0.3},                                             # a binary design with sd set
+               {"metric_type": "continuous", "sd": 2.0},                # a continuous one with baseline_rate set
+               {"metric_type": None}, {"metric_type": "ordinal"}):
+        res = _raw_power_recomputed(spec, **{**ARGS, **kw})
+        assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "metric_type"}, (kw, res)
+    with pytest.raises(TypeError):                                      # a binder that leaves metric_type out fails loudly
+        _raw_power_recomputed(spec, **{k: v for k, v in ARGS.items() if k != "metric_type"})
+
+
+def test_b1_a_spec_guardrail_written_as_its_column_alias_maps_back_to_the_registered_name():
+    from power import column_alias
+
+    guards = ["refund_rate", "latency_ms"]
+    spec = {**SPEC, "n_per_arm": 5453, "n_total": 10906, "guardrails": [column_alias(g) for g in guards]}
+    reg = {**ARGS, "guardrails": ["refund_rate", "latency_ms", "g3"]}
+    four = {**spec, "guardrails": [*spec["guardrails"], "g3"]}
+    res = _raw_power_recomputed(four, **reg)
+    assert res["status"] == "pass" and res["details"]["family_size"] == 4, res
+    mixed = {**four, "guardrails": ["refund_rate", column_alias("latency_ms"), "g3"]}
+    assert _raw_power_recomputed(mixed, **reg)["status"] == "pass"
+    for unknown in ([*four["guardrails"][:2], "col_deadbeef"], [*four["guardrails"][:2], column_alias("g4")]):
+        res = _raw_power_recomputed({**four, "guardrails": unknown}, **reg)
+        assert res["status"] == "fail" and res["message"].startswith("spec_disagrees_with_params"), res
+        assert res["details"]["fields"] == ["guardrails"], res

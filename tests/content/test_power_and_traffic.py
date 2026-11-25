@@ -1,16 +1,21 @@
-"""The owner's target power and daily traffic reach the checks (DECISIONS L-155 follow-up, wave 24).
+"""The owner's target power, daily traffic and metric type reach the checks (DECISIONS L-155 follow-up, wave 24; M5b Revision 16
+and its addendum A).
 
 Hermetic, on the real `cookbooks/` and `skills/`:
 - `stats.hypothesis_test`'s `target_power` and `stats.ab_test`'s `power` (analyze mode) are locked in the pre-registration as
-  `target_power` (the analyst reads it there: params are never shown) and bound to `stat.power_reported`, which fails an MDE
-  stated at another power;
+  `target_power` (the analyst reads it there: an analysis step is shown no `plan.params`) and bound to `stat.power_reported`,
+  which fails an MDE stated at another power;
 - `stats.ab_test`'s `daily_units` is required to design, bound to `stat.power_recomputed`, which recomputes the duration as
-  n_total over it rounded up to whole weeks.
+  n_total over it rounded up to whole weeks; the design step is shown that check's bound args in its contract's
+  `# Design params` section (the runtime adds it), and a failure's message names the registered values (it reaches only a
+  `local_only` executor: a pack check's message is fixed text under `cloud_ok` and `redacted`);
+- the design binds `metric_type`, which picks the check's formula; a binary design with `sd` set is `spec_invalid`.
 """
 from __future__ import annotations
 
 import json
 
+import pytest
 import yaml
 
 from ds_agents.plan.compiler import Compiled
@@ -73,8 +78,8 @@ def test_ab_design_needs_daily_units_and_the_check_recomputes_the_duration():
 
 
 def test_a_design_at_the_owners_power_names_it_when_the_spec_uses_another():
-    """Review (wave 24): a design step sees no params and no pre-registration, so the check's failure carries the registered
-    values; an executor that wrote the pack's old default 0.8 learns 0.9 and the traffic in one fix round."""
+    """Review (wave 24): the check's failure carries the registered values, so a `local_only` executor that wrote the pack's old
+    default 0.8 learns 0.9 and the traffic in one fix round (every design step also reads them in `# Design params`)."""
     g = yaml.safe_load((AB_GOLDENS / "ab_design_known_n.yaml").read_text(encoding="utf-8"))
     compiled = _compile(AB, "T1", {**g["params"], "power": 0.9, "daily_units": 1234}, {})
     assert isinstance(compiled, Compiled), compiled
@@ -94,3 +99,37 @@ def test_the_design_spec_records_its_traffic_and_the_owner_is_told_it_is_not_dai
     assert "daily_units" in schema["required"] and schema["properties"]["daily_units"]["type"] == "integer"
     text = " ".join((AB_GOLDENS.parent / "ab_test.md").read_text(encoding="utf-8").split())
     assert "A user who comes back counts once, so this is not your daily visits or daily active users." in text
+
+
+def test_the_design_binds_its_metric_type_and_a_contradicting_baseline_is_spec_invalid():
+    """M5b Revision 16 addendum A (B2): the check reads the registered metric_type, never `sd is not None`."""
+    recomputed = _pack("stats.power", "power").power_recomputed
+    cont = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0, "daily_units": 100}, {})
+    assert isinstance(cont, Compiled), cont
+    assert _step_check(cont, "design", "stat.power_recomputed").args["metric_type"] == "continuous"
+    both = _compile(AB, "T1", {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10, "sd": 0.3,
+                               "daily_units": 1000}, {})
+    assert isinstance(both, Compiled), both                     # the compiler allows an unused sd; the check refuses it
+    args = _step_check(both, "design", "stat.power_recomputed").args
+    assert args["metric_type"] == "binary"
+    spec = {"metric_type": "binary", "baseline_rate": 0.10, "mde": 0.02, "alpha": 0.05, "power": 0.8, "sided": "two",
+            "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678, "duration_days": 14, "daily_units": 1000}
+    res = recomputed(spec, **args)
+    assert res["status"] == "error" and res["details"] == {"error": "spec_invalid", "reason": "metric_type"}, res
+
+
+# --- review of wave 25b: blockers outside this lane, pinned until their owners land them ------------------------------------
+
+
+def test_the_design_steps_pack_text_reads_the_registered_design_params():
+    """The design step's prompt carries this pack's SKILL.md; its Design section must read `# Design params`, not choose."""
+    text = (SKILLS / "stats.experiment_design" / "SKILL.md").read_text(encoding="utf-8")
+    design = " ".join(text.split("## Design", 1)[1].split("## Analyze", 1)[0].split())
+    assert "# Design params" in design and "metric_type" in design and "Fix the primary metric" not in design
+
+
+@pytest.mark.xfail(strict=True, reason="blocker: ParamSpec has no forbidden_if (the check is the backstop)")
+def test_the_compiler_refuses_a_baseline_the_metric_type_does_not_use():
+    both = _compile(AB, "T1", {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10, "sd": 0.3,
+                               "daily_units": 1000}, {})
+    assert not isinstance(both, Compiled) and "sd" in str(both), both

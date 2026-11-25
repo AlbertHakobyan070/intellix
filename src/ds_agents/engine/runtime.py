@@ -82,7 +82,10 @@ Contract:
   passes. Each decision is a `DeviationRef` built on `checks.models`' `deviation_paths` and `overlay`; its result text is data.
   `pinned_text` reads a pinned prompt once, checks its digest and returns the text it digested, and every pinned name of a step
   is checked before any model call. The pre-registration sections reach every step checked against them, neutralised and
-  scanned; `# Required outputs` leaves out the runtime's `claims` and `checks`; a continuation keeps the deviation decisions.
+  scanned; a step that binds `stat.power_recomputed` is shown that check's bound args as `# Design params` (M5b Revision 16: a
+  design has no pre-registration), a column arg by its `column_alias` under `redacted`, and scanned as the pre-registration is
+  (S2, source `design_params`); `# Required outputs` leaves out the runtime's `claims` and `checks`; a continuation keeps the
+  deviation decisions.
 - What the checks read (M5a Revision 16: M5-2 rulings 11 and 15, M5-2's S7): `resolve_refs(..., max_bytes=)` raises `RefTooLarge`
   before it decodes a longer blob (a tool step passes none); each check gets `tool_results`, the `(tool, sha256)` of every ok
   durable tool call of the attempt in call order, fresh or replayed (a tool step's own call is not one); an evidence bundle counts
@@ -180,6 +183,7 @@ from ds_agents.plan.tables import resolved
 from ds_agents.policy.data_policy import (
     FILTER_V1,
     blind_cause,
+    column_alias,
     flagged_columns,
     flagged_labels,
     show_limits,
@@ -289,6 +293,7 @@ _NOT_A_CHECK_RESULT = "[withheld: not_a_check_result]"                 # FILTER_
 _TIE_FIELDS = ("table", "digest", "rule_id", "alternatives", "why_not", "source", "options", "missing_inputs", "choice_id",
                "inputs")                                               # S6: what a selector's record keeps of the tie
 _PREREG_CHECKS = ("stat.prereg_followed", "report.prereg_adherence")   # ruling 11: the checks a step is held to its block by
+_DESIGN_CHECKS = {"stat.power_recomputed": frozenset({"guardrails"})}  # M5b Revision 16: shown its bound args; their column args
 _LOCAL_REASON = "reason withheld: data_policy local_only"             # 7.5: a deviation card's reason under local_only
 _OWNER = re.compile(r"owner:[0-9]+")                                   # N7: only the owner approves a deviation
 
@@ -953,11 +958,34 @@ def _prereg_sections(plan: PlanRevision, step: Step) -> str | None:
     return "\n\n".join(sections)
 
 
+def _design_params(plan: PlanRevision, step: Step) -> str | None:
+    """`# Design params` for a step that binds a `_DESIGN_CHECKS` check (M5b Revision 16): the check's bound args, the registered
+    design the compiler resolved from the cookbook's params, as sorted JSON on one line. They are part of the step, so the step
+    key covers them, and no other `plan.params` value is shown. Under `redacted` each name of a column arg is its
+    `column_alias`, as the gate fields show it. None when the step binds no such check."""
+    for check in step.checks:
+        columns = _DESIGN_CHECKS.get(check.id)
+        if columns is None:
+            continue
+        shown = _plain(check.args)
+        if plan.data_policy == "redacted":
+            for name in columns & shown.keys():
+                value = shown[name]
+                if isinstance(value, str):
+                    shown[name] = column_alias(value)
+                elif isinstance(value, list):
+                    shown[name] = [column_alias(v) if isinstance(v, str) else v for v in value]
+        return (f"# Design params\nThe registered design: {check.id} checks your spec against these values.\n"
+                + json.dumps(shown, sort_keys=True))
+    return None
+
+
 def build_contract(*, plan: PlanRevision, step: Step, section: str | None, inputs: Sequence[_InputSummary],
                    grounding: str | None, blind: bool = False) -> str:
     """The first user message: goal, the cookbook's procedure, inputs, `BLIND_TEXT` for a blind step (M4a Revision 17), outputs
     (the runtime's `claims` and `checks` left out, M5-1 ruling 25), checks, budget, the pre-registration sections
-    (`_prereg_sections`, neutralised: S2), and grounding. `plan.params` is never shown."""
+    (`_prereg_sections`, neutralised: S2), and grounding. `plan.params` is never shown; a step that binds `stat.power_recomputed`
+    gets that check's bound args after the budget (`_design_params`, M5b Revision 16), scrubbed and neutralised."""
     out = [f"# Goal\n{plan.goal}", f"# Step\n{step.id}: {step.title}"]
     if section:
         out.append(f"# Procedure\n{section}")
@@ -983,6 +1011,9 @@ def build_contract(*, plan: PlanRevision, step: Step, section: str | None, input
         out.append("# Checks\n" + "\n".join(checks))
     b = step.budget
     out.append(f"# Budget\nusd {b.usd}, tokens {b.tokens}, wall_s {b.wall_s}, tool_calls {b.tool_calls}")
+    design = _design_params(plan, step)
+    if design is not None:
+        out.append(_neutral(scrub_text(design)))     # owner-set values, never rows; scrubbed and neutralised as the prereg is
     prereg = _prereg_sections(plan, step)
     if prereg is not None:
         out.append(_neutral(scrub_text(prereg)))     # S2: a locked value can be a step's output; scrubbed, then neutralised
@@ -1606,6 +1637,9 @@ class _Attempt:
         prereg = _prereg_sections(self.plan, step)          # S2: scanned raw, as the contract carries them neutralised
         if prereg is not None:
             self.suspect(prereg, "prereg", max(self.seq, 1), source="prereg")
+        design = _design_params(self.plan, step)           # S2 too: a guardrail is a free-form string the planner chose
+        if design is not None:
+            self.suspect(design, "design_params", max(self.seq, 1), source="design_params")
         self.history = History(self.system, self.contract)
         while True:
             await self.stop_rule(self.seq + 1)

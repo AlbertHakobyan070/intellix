@@ -3509,3 +3509,51 @@ analyze only. `runtime.build_contract` shows the design step no `plan.params`. S
 traffic reach the design executor only through a `stat.power_recomputed` failure message, which now names them. The
 next wave shows the design step its registered design params. Params are values the owner set, never rows, so
 `data_policy` is not touched.
+
+### Revision 16, addendum A (2026-11-26, the lead, wave 25b): the design step is shown its registered design
+
+Wave 25 closed the open root fix above; the lead ruled on its two blockers (B1, B2). This addendum records the result.
+
+**Versions.** `stats.ab_test` 2.3.0 (wave 25's text-only 2.2.1 was never released and is folded into it); skill packs
+`stats.power` 1.3.0 and `stats.experiment_design` 1.1.1 (Design step 1 reads `# Design params`; a pack's front matter has no changelog field, so its change is recorded here). The golden
+`stats/goldens/ab_design_known_n.yaml` moves `version_min` from 2.2.0 to 2.3.0: its `stat.power_recomputed: pass` needs the
+`metric_type` binding. No other golden moves.
+
+**`# Design params` (`engine/runtime.py`).** A step that binds `stat.power_recomputed` gets a `# Design params` section in its
+contract, right after `# Budget`: one line of text, then that check's bound args as sorted JSON on one line. These are the
+values the compiler resolved from the cookbook's params, and the values the check compares the spec against. They are part of
+the step, so the step key covers them. No other `plan.params` value is shown. The section is scrubbed and neutralised as the
+pre-registration sections are. A step that binds no such check has no section.
+
+**Redacted aliases.** Under `redacted`, each name in a column arg (`guardrails`) is shown as `data_policy.column_alias(name)`
+(`col_` + the first 8 hex digits of the UTF-8 name's SHA-256), as the gate fields show it.
+
+**S2 scan.** The raw section is scanned for injection patterns before the first turn, like the pre-registration. A hit is a
+`security.injection_suspect` event with `source` and `tool` both `design_params`, and the sha256 of the raw section. A
+guardrail is a free-form string the planner chose.
+
+**B1 (`stats.power` `power_recomputed`).** Before the guardrails comparison (step 2), the check reads a spec guardrail equal
+to `column_alias(g)` of a registered guardrail `g` as `g`. This holds under every policy. The kernel cannot import
+`ds_agents`, so `power.py` restates `column_alias`; a test imports both and pins them equal. Any other name is compared as
+written, so an unknown alias still fails `spec_disagrees_with_params` (field `guardrails`).
+
+**B2 (`metric_type` is bound).** Signature, replacing Revision 16's:
+`power_recomputed(spec, *, guardrails, metric_type, alpha, power, sided, mde, baseline_rate, sd, planned_ratios, daily_units,
+tolerance=0.02)`, with the new bind `metric_type: $args.metric_type`. `stats.ab_test` binds `metric_type: $params.metric_type`,
+so `# Design params` shows it. The registered `metric_type`, not `sd is not None`, picks the formula. Step 1 returns `error`
+(`spec_invalid`, reason `metric_type`) when the metric type is neither `binary` nor `continuous`, when a binary design has `sd`
+set, or when a continuous design has `baseline_rate` set (or no `sd`). The compiler accepts these designs, because `sd` and
+`baseline_rate` are `required_if`, never forbidden; the check refuses them. Step 2 compares the spec's `metric_type` with the
+arg. Design step 1 of `stats.ab_test` names the metric type and its baseline: `baseline_rate` for binary, `sd` for continuous.
+`stats.ab_test` is the only cookbook that binds `power_recomputed`. `power_reported`'s signature is unchanged.
+
+**Check messages.** A `spec_disagrees_with_params` message still names the registered values. It reaches only a `local_only`
+executor: under `cloud_ok` and `redacted`, the `checks.run` filter shows a pack check's message as fixed text. Every design step
+reads the registered values in `# Design params`.
+
+**Re-drive at deploy.** The contract of a design step changes, and the `stats.power` pack's digest moves. A plan compiled
+before the deploy pins the old digest, so each of its stats.power checks that has not run yet (`stat.power_recomputed`, and
+`stat.power_reported` in `stats.ab_test` analyze and `stats.hypothesis_test` plans) raises
+`StepKindUnavailable(pack_changed:stats.power)` before its binds resolve. A design attempt in flight may instead end on
+`HistoryMutated`. Both are failure `error`, which is never retried and goes to `on_exhausted`. The lead drains or replans every
+unfinished plan that pins stats.power before deploying.
