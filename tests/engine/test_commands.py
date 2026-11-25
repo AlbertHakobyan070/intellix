@@ -381,6 +381,25 @@ async def test_a_rejection_notice_is_prefixed_and_has_no_run_when_none_was_found
     assert conn.executed[0][1][:3] == ("cmd:6", "tg.send", None) and conn.executed[0][1][4].obj["text"] == "⚠️ No run to cancel."
 
 
+@pytest.mark.parametrize("pin", [{}, {"cookbook": "stats.hypothesis_test", "params": {"alpha": 0.05, "paired": False}}])
+async def test_start_run_copies_the_pin_into_the_run_request_as_it_copies_files(monkeypatch, pin):
+    """M7 §32.6: `_start_run` copies `cookbook` and `params` into `RunRequest`; an unpinned request dumps as before."""
+    created = []
+
+    async def create_run(conn, **kw):
+        created.append(kw)
+        return row_of("created"), True
+    monkeypatch.setattr(commands.lifecycle, "create_run", create_run)
+    payload = {"text": "compare the groups", "project_id": "sales", **pin}
+    ctx = PumpContext("unused", None, lambda: "free-proxy")
+    await commands._start_run(ctx, RecordingConn(), command("start_run", payload=payload, actor="console:7"))
+    (kw,) = created
+    request = kw["request"]
+    assert (request.cookbook, request.params) == (pin.get("cookbook"), pin.get("params", {}))
+    dumped = request.model_dump(mode="json")
+    assert ("cookbook" in dumped, "params" in dumped) == (bool(pin), bool(pin))
+
+
 @pytest.mark.parametrize("code", ["applied", "already"])
 async def test_an_ok_start_run_gets_no_notice(code):
     conn = RecordingConn()

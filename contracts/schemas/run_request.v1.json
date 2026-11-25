@@ -1,5 +1,36 @@
 {
   "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "RunFile": {
       "additionalProperties": false,
       "properties": {
@@ -80,6 +111,19 @@
       "default": null,
       "title": "Command Id"
     },
+    "cookbook": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cookbook"
+    },
     "files": {
       "default": [],
       "items": {
@@ -87,6 +131,16 @@
       },
       "title": "Files",
       "type": "array"
+    },
+    "params": {
+      "default": {},
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "$ref": "#/$defs/Json"
+        }
+      },
+      "title": "Params",
+      "type": "object"
     },
     "reply_to": {
       "anyOf": [

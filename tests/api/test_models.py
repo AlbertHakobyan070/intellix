@@ -118,11 +118,34 @@ def amended_by_32_3(classes: dict[str, tuple]) -> dict[str, tuple]:
     return out
 
 
+def amended_by_32_6_and_32_7(classes: dict[str, tuple]) -> dict[str, tuple]:
+    """M7 sections 32.6 and 32.7 (Revision 14, UX-7): `StartRunIn` and `DryRunIn` gain 32.6's fields last; 32.7's
+    `CompilePreviewIn` is written out whole, its new `LateChoice` stands before `CompilePreviewOut`, which gains its fields
+    last."""
+    text = (ROOT / "docs" / "contracts" / "M7.md").read_text(encoding="utf-8")
+    _, pin = declarations(re.findall(r"```python\n(.*?)```", text[text.index("### 32.6 "):text.index("### 32.7 ")],
+                                     flags=re.DOTALL)[0])
+    _, preview = declarations(re.findall(r"```python\n(.*?)```", text[text.index("### 32.7 "):text.index("### 32.8 ")],
+                                         flags=re.DOTALL)[0])
+    assert list(preview) == ["CompilePreviewIn", "LateChoice", "CompilePreviewOut"]
+    out: dict[str, tuple] = {}
+    for name, value in classes.items():
+        if name in ("StartRunIn", "DryRunIn"):
+            value = (value[0], value[1] + pin[name][1])
+        elif name == "CompilePreviewIn":
+            value = preview[name]
+        elif name == "CompilePreviewOut":
+            out["LateChoice"] = preview["LateChoice"]
+            value = (value[0], value[1] + preview[name][1])
+        out[name] = value
+    return out
+
+
 def contract_declarations() -> tuple[dict[str, str], dict[str, tuple]]:
-    """M7 section 3.3's block as sections 32.3 and 32.8 amend it, then M8 section 4.2's, whose trailing
+    """M7 section 3.3's block as sections 32.3, 32.6, 32.7 and 32.8 amend it, then M8 section 4.2's, whose trailing
     `# <Class> gains (additive): ...` comments add a field."""
     aliases, classes = declarations(contract_block())
-    classes = amended_by_32_8(amended_by_32_3(classes))
+    classes = amended_by_32_8(amended_by_32_6_and_32_7(amended_by_32_3(classes)))
     m8_block = contract_block("M8.md", "### 4.2 `OpsView` additions", "### 4.3 ")
     m8_aliases, m8_classes = declarations(m8_block)
     aliases, classes = aliases | m8_aliases, classes | m8_classes
@@ -440,6 +463,19 @@ def test_start_run_in_refuses_a_21st_upload_and_takes_uploads_without_a_project(
     refused(m.StartRunIn, text="go", project_id="Sales 2026")
 
 
+def test_start_run_in_takes_params_only_with_a_cookbook_and_the_refusal_names_params():
+    pinned = m.StartRunIn(text="go", cookbook="stats.hypothesis_test", params={"alpha": 0.05})
+    assert (pinned.cookbook, pinned.params) == ("stats.hypothesis_test", {"alpha": 0.05})
+    assert m.StartRunIn(text="go").params == {} and m.StartRunIn(text="go").cookbook is None
+    with pytest.raises(ValidationError) as err:
+        m.StartRunIn(text="go", params={"alpha": 0.05})
+    assert [e["loc"] for e in err.value.errors()] == [("params",)]                 # the route's 400 names `params`
+    refused(m.StartRunIn, text="go", cookbook="Not An Id")
+    refused(m.StartRunIn, text="go", cookbook="stats.hypothesis_test", params={"Bad-Name": 1})
+    assert m.DryRunIn(text="go", cookbook="stats.hypothesis_test").cookbook == "stats.hypothesis_test"
+    refused(m.CompilePreviewIn, uploads=tuple(f"up_{n:026d}" for n in range(21)))
+
+
 @pytest.mark.parametrize("text", ["", "   \n", "x" * 4097])
 def test_start_run_in_keeps_start_runs_text_rule(text):
     refused(m.StartRunIn, text=text)
@@ -494,7 +530,7 @@ def test_small_request_bodies():
     assert m.DryRunIn(text="x", attachments=20).project_id is None and m.DryRunIn(text="x").attachments == 0
     refused(m.DryRunIn, text="x", attachments=21)
     refused(m.DryRunIn, text="x", attachments=-1)
-    assert m.CompilePreviewIn().model_dump() == {"params": {}, "tier": "T1", "project_id": None}
+    assert m.CompilePreviewIn().model_dump() == {"params": {}, "tier": "T1", "project_id": None, "uploads": ()}
     assert m.SettingIn(key="budget.daily_usd", value=5).value == 5
     refused(m.SettingIn, key="engines.profile", value="local")
     refused(m.SettingIn, key="budget.daily_usd", value=float("inf"))

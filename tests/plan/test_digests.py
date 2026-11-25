@@ -70,7 +70,7 @@ def test_payload_excludes_what_must_not_reach_the_digest():
     payload = plan_payload(build(BASE))
     assert set(payload) <= DIGEST_FIELDS
     assert DIGEST_FIELDS == {"schema_v", "tier", "data_policy", "pins", "params", "inputs", "budgets", "policy",
-                             "preregistration", "choices", "steps"}
+                             "preregistration", "choices", "steps", "selection"}      # selection: M7 §32.6
     text = json.dumps(payload)
     for excluded in (BASE["run_id"], BASE["project"], BASE["reason"], BASE["goal"], BASE["success_criteria"][0],
                      BASE["inputs"][0]["alias"], "parent_revision", '"revision"', "run_id", '"alias"'):

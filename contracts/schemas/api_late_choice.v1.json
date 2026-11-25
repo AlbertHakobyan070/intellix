@@ -1,0 +1,30 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "candidates": {
+      "items": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "step_id": {
+      "title": "Step Id",
+      "type": "string"
+    },
+    "table": {
+      "title": "Table",
+      "type": "string"
+    }
+  },
+  "required": [
+    "step_id",
+    "table",
+    "candidates"
+  ],
+  "title": "LateChoice",
+  "type": "object"
+}

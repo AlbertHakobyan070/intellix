@@ -165,7 +165,7 @@ def digest(value: Json) -> str:
 
 
 DIGEST_FIELDS = frozenset({"schema_v", "tier", "data_policy", "pins", "params", "inputs", "budgets", "policy",
-                           "preregistration", "choices", "steps"})
+                           "preregistration", "choices", "steps", "selection"})       # selection: M7 §32.6
 
 
 def plan_payload(plan: PlanRevision) -> dict:

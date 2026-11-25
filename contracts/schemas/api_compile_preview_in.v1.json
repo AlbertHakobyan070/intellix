@@ -65,6 +65,16 @@
       ],
       "title": "Tier",
       "type": "string"
+    },
+    "uploads": {
+      "default": [],
+      "items": {
+        "pattern": "^up_[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Uploads",
+      "type": "array"
     }
   },
   "title": "CompilePreviewIn",

@@ -11,7 +11,10 @@ Contract:
   last in its class (`RunCard.eta_owner_wait`, `OpsView.metrics`), so every M7 body still validates.
 - Each model has `contracts/schemas/api_<snake name>.v1.json`; each answer model has a golden
   `contracts/golden/api_<snake name>.v1.json`. Both are written and compared by `tests/api/test_models.py` (ADR-0007).
-- The validators are the block's rules and nothing more: `StartRunIn.text` (StartRun's rule), `GateActionIn` (its validator
+- Sections 32.6 and 32.7 (UX-7) add `StartRunIn.cookbook` and `.params`, `DryRunIn.cookbook` and `CompilePreviewIn.uploads`
+  last in their classes, `LateChoice` before `CompilePreviewOut`, and `CompilePreviewOut.choices` and `.late_choices` last.
+- The validators are the block's rules and nothing more: `StartRunIn.text` (StartRun's rule), `StartRunIn.params` (only with
+  `cookbook`, refused at the field so the route's 400 names `params`), `GateActionIn` (its validator
   comment), `ProjectIn` (at least one field), `UploadIn.file_name` and `TablePreviewDoc`'s bounds (`services.profiler`'s
   `preview_bounds`, which its kernel-side model shares). `TablePreview.flags` is `render.data_card.DataCard`. What needs the
   database or
@@ -24,16 +27,30 @@ from __future__ import annotations
 import unicodedata
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, field_validator, model_validator
+from pydantic import AwareDatetime, Field, ValidationInfo, field_validator, model_validator
 
 from ds_agents.payloads import CommandResult
-from ds_agents.plan.ir import Frozen, GateIdStr, Json, NameStr, NonNegInt, PosInt, ProjectIdStr, RunIdStr, Sha256Str, Tier
+from ds_agents.plan.ir import (
+    CookbookIdStr,
+    Frozen,
+    GateIdStr,
+    Json,
+    MethodChoice,
+    NameStr,
+    NonNegInt,
+    PosInt,
+    ProjectIdStr,
+    RunIdStr,
+    Sha256Str,
+    Tier,
+)
 from ds_agents.render.data_card import DataCard
 from ds_agents.services.profiler import preview_bounds
 
 __all__ = [
     "Accepted", "ApiError", "ApiErrorBody", "Appearance", "ArtifactCard", "ArtifactView", "AttemptRow", "BatchIdStr",
     "CallRow", "CancelIn", "CellRow", "CheckCounts", "CheckRow", "ColumnChoice", "ColumnView", "CommandView", "CompilePreviewIn",
+    "LateChoice",
     "CompilePreviewOut", "CookbookCard", "CookbookDetail", "CookbookList", "DataPolicy", "DryRunIn", "DryRunOut",
     "EnginesView", "ErrorCode", "Estimate", "EventPage", "EventView", "EvidenceView", "FieldView", "ForkIn", "GateActionIn",
     "GateKind",
@@ -395,6 +412,15 @@ class StartRunIn(Frozen):
                                              # its ingest done; the api builds each RunFile from that ingest command
                                              # once M5-11 merges, until then non-empty is 503 (§3.4; S3-1; R3-2). Needing
                                              # project_id is M7-6's route check, not a model validator (R3-6)
+    cookbook: CookbookIdStr | None = None    # pinned: intake skips classification
+    params: dict[NameStr, Json] = {}         # only with cookbook (validator: params without cookbook is refused)
+
+    @field_validator("params")
+    @classmethod
+    def _only_with_a_cookbook(cls, value: dict[str, Json], info: ValidationInfo) -> dict[str, Json]:
+        if value and info.data.get("cookbook") is None:          # cookbook is declared first; a bad one is its own error
+            raise ValueError("params are given only with cookbook")
+        return value
 
     @model_validator(mode="after")
     def _non_blank(self) -> StartRunIn:                # StartRun's rule (payloads.py), so a refusal is a 400 naming the field
@@ -453,6 +479,7 @@ class DryRunIn(Frozen):
     text: str
     project_id: ProjectIdStr | None = None
     attachments: int = Field(default=0, ge=0, le=20)
+    cookbook: CookbookIdStr | None = None    # pinned: DryRunOut.cookbooks is (cookbook,), confidence null, no rules run
 
 
 class Estimate(Frozen):
@@ -530,6 +557,14 @@ class CompilePreviewIn(Frozen):
     params: dict[str, Json] = {}
     tier: Tier = "T1"
     project_id: ProjectIdStr | None = None
+    uploads: tuple[UploadIdStr, ...] = Field(default=(), max_length=20)   # needs project_id, as StartRunIn's
+
+
+class LateChoice(Frozen):
+    step_id: str                             # the tables.evaluate step whose inputs hold a reference
+    table: str                               # the table's key
+    candidates: tuple[dict[str, str], ...]   # every row that can still match: {"rule_id", "out.test" or the table's
+                                             # first out column, "why_not"}, in table order
 
 
 class CompilePreviewOut(Frozen):
@@ -537,6 +572,8 @@ class CompilePreviewOut(Frozen):
     digest: Sha256Str | None
     steps: tuple[StepRow, ...]
     messages: tuple[str, ...]
+    choices: tuple[MethodChoice, ...] = ()   # the compiled plan's compile-time choices (PlanRevision.choices)
+    late_choices: tuple[LateChoice, ...] = ()
 
 
 class EvidenceView(Frozen):

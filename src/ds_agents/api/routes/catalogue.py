@@ -25,6 +25,12 @@ Contract:
   shows the plan of a run with its files attached. Tier `T0` is 400 naming `tier` (the compiler plans T1 to T3). Pure: no
   statement, no command, no run, no model call. `compiled` gives the digest and the steps (state `pending`, no hashes);
   the other outcomes give the compiler's questions, choices or violations as `messages`, with no digest and no steps.
+  M7 §32.7 (UX-7): `compiled` also gives the plan's compile-time `choices` and its `late_choices`
+  (`plan.compiler.late_choices`: the rows a run-time choice can still pick, none picked). With `uploads` the route builds the
+  `RunFile`s with `api.uploads.run_files` (its refusals unchanged: 400 naming `project_id` or `uploads.<i>`, 409 while one is
+  stored; reads only) and binds the requires entries to them as intake would (`core._file_inputs`: names by
+  `intake.input_names`, kinds by `kind_for`, the real sha256) instead of the placeholders; a C005 is then the message
+  `cookbook_unbindable: <its message>`, the text intake fails a pinned run with.
 - `GET /api/evidence/{ref}` -> `EvidenceView`. `ref` is an alias `{project}/{run}/{step}/{name}` or an identity
   `{project}/sha256/{hex}` (section 3.1). An alias is read from `core.artifacts` and judged by `policy.effective_policy` of
   its project and run; an identity is judged by the project and every run binding it, then shows its newest binding
@@ -53,6 +59,7 @@ from ds_agents.api.models import (
     CookbookDetail,
     CookbookList,
     EvidenceView,
+    LateChoice,
     OutputRef,
     ProjectCard,
     ProjectDetail,
@@ -68,9 +75,9 @@ from ds_agents.cli_cookbook import IMAGE, PROJECT, RUN_ID, _context, _snapshot
 from ds_agents.config import paths
 from ds_agents.engine.console_commands import SQL_PROJECT
 from ds_agents.knowledge.evidence import EvidenceBundle
-from ds_agents.payloads import SetProject
+from ds_agents.payloads import RunFile, SetProject
 from ds_agents.plan.catalogue import Catalogue
-from ds_agents.plan.compiler import Compiled, CompileRequest, Invalid, NeedsAnswers, compile_plan
+from ds_agents.plan.compiler import Compiled, CompileRequest, Invalid, NeedsAnswers, compile_plan, late_choices
 from ds_agents.plan.content import ContentError, normalise_text
 from ds_agents.plan.cookbooks import LoadedCookbook, front_matter_end
 from ds_agents.plan.ir import ALIAS, COOKBOOK_ID, PROJECT_ID, RunInput
@@ -191,11 +198,16 @@ async def cookbook(request: web.Request) -> web.Response:
     return core._json(CookbookDetail(card=_card(loaded), params=params, steps=tuple(front["steps"]), body_html=body_html))
 
 
-def _preview(loaded: LoadedCookbook, catalogue: Catalogue, body: CompilePreviewIn) -> CompilePreviewOut:
+def _preview(loaded: LoadedCookbook, catalogue: Catalogue, body: CompilePreviewIn,
+             files: tuple[RunFile, ...] = ()) -> CompilePreviewOut:
     project = body.project_id or PROJECT
     context = _context()
-    inputs = tuple(RunInput(name=r.name, kind=r.kind, sha256=_ZERO, alias=f"art://{project}/{RUN_ID}/_run/{r.name}")
-                   for r in loaded.spec.requires)
+    if files:                                                            # §32.7: bound as intake binds them
+        inputs = tuple(RunInput(name=i["name"], kind=i["kind"], sha256=i["sha256"],
+                                alias=f"art://{project}/{RUN_ID}/_run/{i['name']}") for i in core._file_inputs(files))
+    else:
+        inputs = tuple(RunInput(name=r.name, kind=r.kind, sha256=_ZERO, alias=f"art://{project}/{RUN_ID}/_run/{r.name}")
+                       for r in loaded.spec.requires)
     request = CompileRequest(
         run_id=RUN_ID, project=project, goal=f"compile preview {loaded.spec.id}", data_policy="local_only",
         selection=PlannerSelection(tier=body.tier, cookbooks=(CookbookSelection(id=loaded.spec.id, params=body.params),),
@@ -212,11 +224,15 @@ def _preview(loaded: LoadedCookbook, catalogue: Catalogue, body: CompilePreviewI
             outputs=tuple(OutputRef(name=o.name, ref=f"{project}/{RUN_ID}/{s.id}/{o.name}", kind=o.kind, sha256=None)
                           for o in s.outputs)) for s in result.plan.steps)
         messages = tuple(f"{w.code}: {w.message}" for w in result.warnings)
-        return CompilePreviewOut(status="compiled", digest=result.digest, steps=steps, messages=messages)
+        late = tuple(LateChoice(step_id=step_id, table=table, candidates=candidates)
+                     for step_id, table, candidates in late_choices(result.plan, catalogue))
+        return CompilePreviewOut(status="compiled", digest=result.digest, steps=steps, messages=messages,
+                                 choices=result.plan.choices, late_choices=late)
     if isinstance(result, NeedsAnswers):
         messages = tuple(f"{q.cookbook}.{q.param}: needs an answer ({q.type})" for q in result.questions)
     elif isinstance(result, Invalid):
-        messages = tuple(f"{v.code}: {v.message}" for v in result.violations)
+        messages = tuple(f"cookbook_unbindable: {v.message}" if files and v.code == "C005" else f"{v.code}: {v.message}"
+                         for v in result.violations)
     else:                                                                # NeedsChoice (T2, T3)
         messages = tuple(f"{c.choice_id}: needs a choice" for c in result.choices)
     return CompilePreviewOut(status=result.status, digest=None, steps=(), messages=messages)
@@ -230,7 +246,14 @@ async def compile_preview(request: web.Request) -> web.Response:
     if body.tier == "T0":
         raise core._fields(["tier"])
     loaded, catalogue = await _cookbook(request)
-    return core._json(await asyncio.to_thread(_preview, loaded, catalogue, body))
+    files: tuple[RunFile, ...] = ()
+    if body.uploads:                                                     # §32.7: the owner's own uploads, as start_run reads them
+        from ds_agents.api.uploads import run_files  # here: api.uploads imports api.routes.core
+        async with request.app[DEPS].pool.connection() as conn:
+            files, refusal, _ = await run_files(conn, request["owner"].user_id, body.project_id, body.uploads)
+        if refusal is not None:
+            raise refusal
+    return core._json(await asyncio.to_thread(_preview, loaded, catalogue, body, files))
 
 
 # --- evidence (sections 3.1, 4) --------------------------------------------------------------------------------------------
