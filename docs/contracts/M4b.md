@@ -2598,6 +2598,10 @@ tunnel; every number on the card is a profile field or a count over its columns.
    plan whose steps are all tool steps (M3a.md, V012 and M3a-D10, same date). Classification never offers a cookbook whose
    `match` intents and keywords are both empty: `t1_catalogue_block`, `t1_candidates` and the T2 catalogue block skip it,
    and a pin still binds it.
+   *Note (2026-11-26, the lead).* A staged upload (`Ingest.staged`, M7 §32.11's note of this date: a file attached in the
+   console's New-run form, its request to follow in the run New starts) is stored and makes no run, whatever its media
+   type: no data card run. Its message is `Saved <file_name>.` (C6-1). `staged` is valid only for `source: "upload"` and
+   never with a caption, and is left out of the payload when false, so every other ingest is unchanged.
 
 2. **The data card, one function** (UX-5, `render/data_card.py`, M7 §32.8's models; the chat card, the api's
    `TablePreview.flags` and the console all call it). For a column `c` of a `DataProfile` `p` (services/profiler.py:89-152):

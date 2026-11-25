@@ -26,6 +26,12 @@ Contract:
 - §32.15 B.3 (UX-9): under `redacted`, `GET /api/runs/{run}/plan` (its `ir` and its `gate` alike) and `GET /api/gates/gate_...`
   of a plan gate show the names `_hidden_names` reads (the flagged columns of the revision's inputs, as the gate fields alias
   them) as their `column_alias`; the stored plan and payload keep the real names.
+- §32.16 C.9 (UX-8): a plan gate, from `GET /api/gates/gate_...` and in `GET /api/runs/{run}/plan` alike (`_plan_gate_view`),
+  adds `body.params`, its revision's `ir.params` (the plan Edit's current values; the gate route reads them with the inputs
+  by `_GATE_INPUTS`), through `plan_ir_view` (the aliases above under `redacted`); under `local_only` nothing more is read
+  and `body.params` is named in `withheld`. The stored payload, its digest
+  and its tag do not change. A question's `default_label` for a default with no stored option (a required typed param's
+  `not_sure`) is `gate_cards.option_label`'s, the fixed sentence, never the raw id.
 - M7-D10: `GateView.payload_sha256` is the hex of `HMAC_SHA256(k_gate, <the row's payload_sha256 as ASCII>)` with
   `k_gate = tag_key.derive(config.tag_key, tag_key.GATE)`, under every policy on one code path (`_tag`); no answer
   holds a gate's plain digest.
@@ -161,7 +167,7 @@ from ds_agents.config import paths
 from ds_agents.engine.program import ParamAsk, QuestionAsk, QuestionItem, StepFailedAsk
 from ds_agents.engine.questions import COLUMN_TYPES
 from ds_agents.events.listen import EventRow
-from ds_agents.gateway.gate_cards import failure_sentence, item_name
+from ds_agents.gateway.gate_cards import failure_sentence, item_name, option_label
 from ds_agents.health.status import ComponentHealth, read_health
 from ds_agents.ids import run_id_for_command
 from ds_agents.payloads import (
@@ -702,7 +708,7 @@ SELECT q.id, q.run_id, q.step_id, q.question, q.options, q.default_option, q.con
 # §32.3-§32.4: the inputs of the run's current plan revision; of a gate's own revision, with the run's project
 _RUN_INPUTS = ("SELECT p.ir -> 'inputs' FROM core.runs r JOIN core.plan_revisions p ON p.run_id = r.id "
                "AND p.revision = r.current_revision WHERE r.id = %s")
-_GATE_INPUTS = ("SELECT p.ir -> 'inputs', r.project_id FROM core.gates g JOIN core.runs r ON r.id = g.run_id "
+_GATE_INPUTS = ("SELECT p.ir -> 'inputs', r.project_id, p.ir -> 'params' FROM core.gates g JOIN core.runs r ON r.id = g.run_id "
                 "JOIN core.plan_revisions p ON p.run_id = g.run_id AND p.revision = g.revision WHERE g.id = %s")
 _BATCH_ASKS = ("SELECT q.id, q.question, q.ask, r.project_id FROM core.questions q JOIN core.runs r ON r.id = q.run_id "
                "WHERE q.batch_id = %s ORDER BY q.id")
@@ -730,6 +736,19 @@ def _gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy, names: frozense
         gate_id=gate_id, run_id=run_id, kind=kind, status=status, hidden=hidden, payload=shown,
         payload_sha256=_tag(deps, digest), default_action=default_action,
         deadline_at=deadline_at, created_at=created_at, decided_by=decided_by, decided_at=decided_at, withheld=withheld)
+
+
+def _plan_gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy, names: frozenset[str], params: Json) -> GateView:
+    """A plan gate's `_gate_view` with §32.16 C.9's `body.params`, its revision's `ir.params` (None: not read, none shown)
+    through `plan_ir_view` with `names`; under `local_only` none, and `body.params` named in `withheld`."""
+    view = _gate_view(row, deps, effective, names)
+    if effective == "local_only":
+        return view.model_copy(update={"withheld": (*view.withheld, "body.params")})
+    body = view.payload.get("body")
+    if params is None or not isinstance(body, dict):
+        return view
+    shown = policy.plan_ir_view({"params": params}, effective, hidden=names)["params"]
+    return view.model_copy(update={"payload": {**view.payload, "body": {**body, "params": shown}}})
 
 
 async def _profiled_columns(conn: AsyncConnection, project_id: str, inputs: Json,
@@ -809,7 +828,8 @@ def _field(ask: ParamAsk | StepFailedAsk | None, options: list[dict[str, str]], 
         return None
     labels = {o["id"]: o["label"] for o in options}
     common = {"values": tuple(ValueChoice(value=o["id"], label=o["label"]) for o in options), "default": default,
-              "default_label": None if default is None else labels.get(default, default)}
+              "default_label": None if default is None else labels[default] if default in labels
+              else option_label(QuestionItem("", "", ask=ask), default)}                  # §32.16 C.9: not_sure's sentence
     if isinstance(ask, StepFailedAsk):
         technical = ask.failure + (" short of " + " and ".join(ask.short_of) if ask.short_of else "")
         return FieldView(kind="step_failed", label=ask.step_title, plain=failure_sentence(ask.failure, ask.short_of),
@@ -839,12 +859,15 @@ async def gate(request: web.Request) -> web.Response:
             if row is None:
                 raise _not_found("gate")
             effective = await _effective(conn, row[12], row[1], "gate")
-            names: frozenset[str] = frozenset()
-            if row[2] == "plan" and effective == "redacted":                # §32.15 B.3: the gate revision's inputs
-                found = await (await conn.execute(_GATE_INPUTS, (given,))).fetchone()
-                if found is not None:                                       # no revision row: no inputs, no names to alias
-                    names = await _hidden_names(conn, row[12], found[0], effective)
-            return _json(_gate_view(row, deps, effective, names))
+            if row[2] != "plan":
+                return _json(_gate_view(row, deps, effective))
+            if effective == "local_only":                                   # §32.16 C.9: the params withheld, unread
+                return _json(_plan_gate_view(row, deps, effective, frozenset(), None))
+            found = await (await conn.execute(_GATE_INPUTS, (given,))).fetchone()   # the gate revision's inputs and params
+            if found is None:                                               # no revision row: no names, no params to show
+                return _json(_plan_gate_view(row, deps, effective, frozenset(), None))
+            names = await _hidden_names(conn, row[12], found[0], effective)  # §32.15 B.3: empty unless redacted
+            return _json(_plan_gate_view(row, deps, effective, names, found[2]))
         rows = await (await conn.execute(_BATCH_ITEMS, (given,))).fetchall()
         if not rows:
             raise _not_found("gate")
@@ -887,7 +910,7 @@ async def plan_view(request: web.Request) -> web.Response:
     return _json(PlanView(
         revision=revision, parent_revision=parent_revision, digest=None if local else digest, status=status, reason=reason,
         created_at=created_at, approved_by=approved_by, locked_at=locked_at, steps=steps,
-        gate=None if gate_row is None else _gate_view(gate_row, deps, effective, hidden),
+        gate=None if gate_row is None else _plan_gate_view(gate_row, deps, effective, hidden, ir.get("params")),
         ir=policy.plan_ir_view(ir, effective, hidden=hidden),
         withheld=("digest", "ir", "steps[*].outputs[*].sha256") if local else ()))
 

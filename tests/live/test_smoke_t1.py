@@ -135,7 +135,8 @@ def _command(console: httpx.Client, command_id: int, what: str) -> dict[str, Any
 
 def _upload(console: httpx.Client, path: Path, project: str) -> tuple[str, dict[str, Any]]:
     data = path.read_bytes()
-    body = {"file_name": path.name, "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "project_id": project}
+    body = {"file_name": path.name, "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "project_id": project,
+            "staged": True}                         # its start_run follows: no data card run (M7 section 32, 2026-11-26)
     out = _expect(console.post("/api/uploads", json=body, headers={"Idempotency-Key": _key()}), 201, "POST /api/uploads")
     uid, chunk = out["upload_id"], out["chunk_bytes"]
     for offset in range(out["received"], len(data), chunk):

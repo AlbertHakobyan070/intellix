@@ -699,6 +699,9 @@ class UploadIn(Frozen):
     project_id: ProjectIdStr | None = None   # None: core.settings projects.default
     request: Annotated[str, Field(max_length=1024)] | None = None   # the ingest caption: it starts a run (New never
                                              # sends one: its files go into its own run, §6.5; R3-2)
+    staged: bool = Field(default=False, exclude_if=lambda v: not v)   # §32 (2026-11-26): New's attachment, its request to
+                                             # follow: Ingest.staged, no data card run; never with request. Left out of the
+                                             # stored request when false, so an unstaged upload's <id>.json is unchanged
 
     @field_validator("file_name")
     @classmethod
@@ -706,6 +709,12 @@ class UploadIn(Frozen):
         if value.startswith(".") or any(c in "/\\" or unicodedata.category(c) == "Cc" for c in value):
             raise ValueError('file_name holds no "/", "\\", control character or leading "."')
         return value
+
+    @model_validator(mode="after")
+    def _staged_alone(self) -> UploadIn:
+        if self.staged and self.request is not None:
+            raise ValueError("a staged upload takes no request: its run follows from New")
+        return self
 
 
 class UploadFile(Frozen):                    # RunFile's four fields (payloads.py:315-319), with a ref §4 may withhold:

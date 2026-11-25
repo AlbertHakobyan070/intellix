@@ -27,6 +27,9 @@ Contract:
   and a reconcile nudge. Its message is ``Saved <file_name> (<sha256[:12]>). Profiling it now: the data card follows.`` for
   ``telegram`` and the same without the hash for ``upload`` (C6-1). Another media type with no caption keeps the two
   messages above.
+- A staged upload (``Ingest.staged``; M7 section 32, the lead's note of 2026-11-26; M4b Revision 30 item 1's note) is a file
+  attached in the console's New-run form, its request to follow in the run New starts: it is stored as above and makes no
+  run, whatever its media type (no data card run), and its message is ``Saved <file_name>.``: the name only (C6-1).
 """
 from __future__ import annotations
 
@@ -112,6 +115,8 @@ async def handle_ingest(ctx: PumpContext, conn: AsyncConnection, row: CommandRow
         return _refuse("not_found", f"{cmd.file_name} is not in the inbox any more; send it again.")
     if sha256 != cmd.sha256 or size != cmd.size_bytes:
         return _refuse("invalid_payload", f"{cmd.file_name} does not match what was sent; send it again.")
+    if cmd.staged:                                                          # New's attachment: its run follows (M7 section 32)
+        return Applied(CommandResult(ok=True, code="applied", message=cut_chars(f"Saved {cmd.file_name}.", 500)))
     saved_only = not cmd.caption.strip() and cmd.media_type not in SUPPORTED
     card = not cmd.caption.strip() and not saved_only                       # M4b Revision 30 item 1: the data card run
     if cmd.source == "upload" and saved_only:                               # M7 section 7.2: the name only, never a hash (C6-1)

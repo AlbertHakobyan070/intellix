@@ -2,8 +2,10 @@
 
 `GET /api/gates/gate_...` of a plan gate shows each flagged column of its revision's inputs (the names the gate fields alias,
 `core._hidden_names`) as its `column_alias` in `body.preregistration` and `body.diff`; the plan route passes the same set to
-its `gate` as to its `ir`. Other policies read nothing more and show the payload as stored. Hermetic: test_routes_core's `Db`
-cans every statement and `preview.profile_of` is test_routes_gates' fake."""
+its `gate` as to its `ir`. Other policies read no profile. §32.16 C.9 (UX-8): the gate's `body.params` is its revision's current
+params (the plan Edit's values), read with the inputs (`core._GATE_INPUTS`), aliased as above under `redacted`, and
+withheld unread under `local_only`; the stored payload and its tag do not change. Hermetic: test_routes_core's `Db` cans
+every statement and `preview.profile_of` is test_routes_gates' fake."""
 from __future__ import annotations
 
 import json
@@ -17,6 +19,7 @@ from tests.api.test_routes_core import GATE_DIGEST, RUN, Db, gate_id, get
 from tests.api.test_routes_gates import FLAGGED, INPUT, profiles, watch  # noqa: F401  (fixtures, used by name)
 
 STEP = "stats.ab_test.analyze"
+PARAMS = {"stats.ab_test": {"alpha": 0.05, "metric": FLAGGED}}                 # the gate revision's ir.params
 
 
 def gate_row(run_policy: str) -> tuple:
@@ -31,7 +34,7 @@ def gate_row(run_policy: str) -> tuple:
 
 def answers(policy_: str) -> dict:
     return {core._GATE_ROW: [gate_row(policy_)], policy._PROJECT: [(policy_,)], policy._RUN: [(policy_,)],
-            core._GATE_INPUTS: [([INPUT], "demo")]}
+            core._GATE_INPUTS: [([INPUT], "demo", PARAMS)]}
 
 
 async def test_a_plan_gate_under_redacted_shows_the_flagged_column_as_its_alias(profiles):  # noqa: F811
@@ -42,14 +45,25 @@ async def test_a_plan_gate_under_redacted_shows_the_flagged_column_as_its_alias(
     assert status == 200 and FLAGGED not in json.dumps(body)
     assert body["payload"]["body"]["preregistration"]["primary_metric"] == alias
     assert body["payload"]["body"]["diff"] == [f'param stats.ab_test.metric: "converted" -> "{alias}"']
+    assert body["payload"]["body"]["params"] == {"stats.ab_test": {"alpha": 0.05, "metric": alias}}
     assert core._GATE_INPUTS in db.queries()
 
 
-async def test_a_plan_gate_under_cloud_ok_is_shown_as_stored_and_reads_no_inputs(profiles):  # noqa: F811
+async def test_a_plan_gate_under_cloud_ok_is_shown_as_stored_with_its_params_and_reads_no_profile(profiles):  # noqa: F811
     db = Db(answers("cloud_ok"))
     async with client_for(make_deps(db)) as client:
         status, body = await get(client, f"/api/gates/{gate_id(1)}")
-    assert status == 200 and body["payload"] == gate_row("cloud_ok")[5]
+    stored = gate_row("cloud_ok")[5]
+    assert status == 200 and body["payload"] == {**stored, "body": {**stored["body"], "params": PARAMS}}
+    assert body["withheld"] == [] and profiles["calls"] == []
+    assert "params" not in stored["body"]                                    # the stored payload (and its digest) unchanged
+
+
+async def test_a_plan_gate_under_local_only_withholds_its_params_unread(profiles):  # noqa: F811
+    db = Db(answers("local_only"))
+    async with client_for(make_deps(db)) as client:
+        status, body = await get(client, f"/api/gates/{gate_id(1)}")
+    assert status == 200 and "params" not in body["payload"]["body"] and "body.params" in body["withheld"]
     assert core._GATE_INPUTS not in db.queries() and profiles["calls"] == []
 
 

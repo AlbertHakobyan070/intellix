@@ -165,6 +165,16 @@ async def test_a_draft_param_without_label_or_explain_is_named_by_its_param_and_
     assert field.param == "db.draft_one.rows" and field.columns_state is None
 
 
+async def test_a_required_typed_param_names_its_not_sure_default_by_the_fixed_sentence():
+    """§32.16 C.9 (UX-8): a free-typed item with no default of its own (no options, `not_sure` its default, intake._item)
+    answers the stored sentence as `default_label`, never the raw sentinel."""
+    alpha = {"kind": "param", "cookbook": HYP, "version": "1.9.1", "cookbook_digest": "d" * 64, "param": "alpha", "type": "float",
+             "min": 0.0, "max": 0.5, "label": "Significance level"}
+    view, _ = await batch_view(Db(reads([row(1, f"{HYP}.alpha: Significance level", alpha, default="not_sure")])))
+    field = view.items[0].field
+    assert (field.values, field.default, field.default_label) == ((), "not_sure", NOT_SURE)
+
+
 async def test_columns_under_cloud_ok_are_listed_as_written_in_profile_order(profiles):
     db = Db(reads([row(1, "arm_column: Group column", column_ask())], "cloud_ok", [INPUT]))
     view, _ = await batch_view(db)

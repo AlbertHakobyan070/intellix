@@ -294,9 +294,16 @@ class Ingest(CommandPayload):              # command_ingest.v1.json (regenerated
     caption: str = Field(default="", max_length=1024)       # "drop": the request, 1..1024 characters after strip
     # M5b §5: "T2" from a "/plan " caption
     tier: Tier | None = Field(default=None, exclude_if=lambda v: v is None)
+    # M7 section 32 (the lead, 2026-11-26): a file attached in the New-run form, its request to follow in the run New starts:
+    # stored only, no data card run. Left out of the dump when false (as `tier`), so every existing payload stays byte-equal
+    staged: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @model_validator(mode="after")
     def _of_its_source(self) -> Ingest:
+        if self.staged and self.source != "upload":
+            raise ValueError(f"a {self.source} ingest is never staged: only an upload is")
+        if self.staged and self.caption:
+            raise ValueError("a staged upload has no caption: its request follows in the run")
         if self.source == "upload":        # M7 §7.2: the caption is 0..1024 characters, telegram's rule (R4-4)
             if re.fullmatch(UPLOAD_PATH, self.inbox_path) is None:
                 raise ValueError("an upload ingest's inbox_path is uploads/<upload id>/<name>")
