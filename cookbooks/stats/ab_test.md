@@ -1,6 +1,6 @@
 ---
 id: stats.ab_test
-version: 2.1.1
+version: 2.2.0
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
@@ -18,7 +18,7 @@ params:
   mode: {type: enum, values: [design, analyze], required: true, description: "design a test (sample size, MDE, duration) or analyse a finished one",
     label: "What to do",
     explain: {plain: "Plan a new experiment (how many units and how long), or analyse one that has finished.",
-      technical: "design: the per-arm sample size from the baseline rate or standard deviation, the MDE, sidedness and power at alpha over one plus the number of guardrails, then a duration rounded up to whole weeks; analyze: the outcome-blind profile and guards, a table-chosen test, the effect and its interval."},
+      technical: "design: the per-arm sample size from the baseline rate or standard deviation, the MDE, sidedness and power at alpha over one plus the number of guardrails, then a duration from the daily units, rounded up to whole weeks; analyze: the outcome-blind profile and guards, a table-chosen test, the effect and its interval."},
     value_labels: {design: "Plan a new experiment", analyze: "Analyse a finished experiment"}}
   unit_column: {type: column_ref, required_if: "params.mode == 'analyze'", description: "the randomisation unit (user, session, device); dq.unique_key gates when it repeats",
     label: "Randomised unit column",
@@ -47,8 +47,8 @@ params:
     value_labels: {two: "Either direction", one_greater: "Only an increase", one_less: "Only a decrease"}}
   power: {type: float, default: 0.8, min: 0.5, max: 0.99,
     label: "Target power",
-    explain: {plain: "Design only: how likely the planned experiment is to detect the smallest effect you care about, if it is real. Higher needs more units; an analysis does not use it yet.",
-      technical: "The design's target power at the MDE, checked by stat.power_recomputed. An analysis does not read it yet (no step, check or pre-registration field binds it): the MDE beside a null result is stated at the stats.power pack's default power; power computed from the observed effect is never reported."}}
+    explain: {plain: "How likely the experiment is to detect the smallest effect you care about, if it is real. A plan is sized for it, and higher needs more units; an analysis states the smallest effect its sample could detect with this chance.",
+      technical: "The target power at the MDE: the design is sized for it and stat.power_recomputed checks it. In an analysis it is locked in the pre-registration as target_power, and stat.power_reported fails an MDE at the achieved n stated at another power; power computed from the observed effect is never reported."}}
   mde: {type: float, min: 0, required_if: "params.mode == 'design'", description: "absolute minimum detectable effect on the metric scale",
     label: "Smallest effect worth detecting",
     explain: {plain: "Design only: the smallest change in the metric that would matter to you, in the metric's own units (for a rate, as a difference of fractions). The plan sizes the experiment to detect it.",
@@ -66,6 +66,10 @@ params:
     label: "Standard deviation",
     explain: {plain: "Design only, number metric: how much the metric varies from unit to unit, in its own units. It must be above zero.",
       technical: "The per-unit standard deviation the design assumes, in the variance term sd squared times one plus one over the ratio; a value of zero is refused at the check."}}
+  daily_units: {type: int, min: 1, required_if: "params.mode == 'design'", description: "design mode: the new randomisation units that enter the experiment per day, all arms together; the duration is n_total over it, rounded up to whole weeks",
+    label: "New units per day",
+    explain: {plain: "Design only: how many new units, such as users, would enter the experiment each day, all groups together. A user who comes back counts once, so this is not your daily visits or daily active users. The plan turns the sample size into days with it, rounded up to whole weeks.",
+      technical: "The arrival rate of new randomisation units over all arms; a returning unit counts once, on its first day. The duration is n_total over it, rounded up to whole weekly cycles, and stat.power_recomputed recomputes it."}}
   planned_ratios: {type: "list[float]", default: null, description: "planned allocation per arm; null = equal",
     label: "Planned split between groups (optional)",
     explain: {plain: "Leave it empty: the groups are planned and checked as an equal split. An unequal split is not supported yet.",
@@ -103,6 +107,7 @@ preregistration:
   stop_rule: $params.stop_rule
   baselines: [naive_difference]
   outcome_blind_profile: true
+  target_power: $params.power                         # a locked field: the analysis states its MDE at it (stat.power_reported)
 skills: [stats.test_selection, stats.power, stats.experiment_design, eda.profiling]
 steps:
   - id: profile
@@ -147,7 +152,7 @@ steps:
     tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
-      - {check: stat.power_recomputed, args: {tolerance: 0.02, guardrails: $params.guardrails, alpha: $params.alpha, power: $params.power, sided: $params.sided, mde: $params.mde, baseline_rate: $params.baseline_rate, sd: $params.sd, planned_ratios: $params.planned_ratios}, on_fail: retry}
+      - {check: stat.power_recomputed, args: {tolerance: 0.02, guardrails: $params.guardrails, alpha: $params.alpha, power: $params.power, sided: $params.sided, mde: $params.mde, baseline_rate: $params.baseline_rate, sd: $params.sd, planned_ratios: $params.planned_ratios, daily_units: $params.daily_units}, on_fail: retry}
       - {check: repro.seeded, on_fail: warn}
       - {check: report.numbers_traced, on_fail: retry}
       - {check: report.citations_resolve, on_fail: retry}
@@ -176,7 +181,7 @@ steps:
       - {check: stat.effect_ci_present, args: {choice: $steps.select.method, alpha: $params.alpha, null_value: null, sided: $params.sided}, on_fail: retry}
       - {check: stat.effect_orientation, args: {arm_column: $params.arm_column, metric: $params.metric, control_arm: $params.control_arm}, on_fail: retry}
       - {check: stat.multiplicity_applied, args: {family: [$params.metric, $params.guardrails], method: holm}, on_fail: retry}
-      - {check: stat.power_reported, args: {alpha: $params.alpha}, on_fail: warn}
+      - {check: stat.power_reported, args: {alpha: $params.alpha, power: $params.power}, on_fail: warn}
       - {check: repro.seeded, on_fail: warn}
       - {check: report.numbers_traced, on_fail: retry}
       - {check: report.citations_resolve, on_fail: retry}
@@ -204,6 +209,7 @@ changelog:
   - {version: 2.0.0, date: 2026-11-23, note: "M5-7 part 2: the hypothesis_test shape, one executor per mode (T1 allows exactly one: the srm and memo agent steps are gone; srm, the unit key, the arms and the stop rule are acceptance entries of the profile step, and the memo is an output of the executor); unit_column is required only to analyse and guards the randomisation unit (dq.unique_key); time_column and planned_days feed stat.stop_rule_respected; bayesian is dropped (its pack stats.bayesian_ab does not exist) and so is the effect_plot output; the family's p-values are Holm-adjusted in result.family; the pre-registered family is the selected test; every step has a sandbox_cpu_s budget; six goldens; sequential_msprt is dropped (no always-valid estimator row in test_selector.csv, so the option silenced the peeking guard while the analysis stayed fixed-horizon); covariate_for_cuped is dropped: a design has no data to estimate rho, and the analysis has no adjusted estimator (M5b Revision 13 C5); the effect is treatment minus control_arm; the primary decision rests on its Holm-adjusted p; power: p2 = baseline - mde for one_less; the design sizes the primary at its Holm threshold alpha / (1 + guardrails) and the MDE is stated there; family[0] must repeat result.p, estimate and method_used; dq.arms_present caps the arms at 2 (k-arm experiments are outside v2); stat.power_recomputed reads the registered design from the params (guardrails, alpha, power, sided, mde, baseline_rate, the new sd and planned_ratios) and fails a spec that disagrees (C4); a v2 design is an equal allocation: spec ratio 1, unequal planned_ratios is ratios_need_arm_names (addendum A3); stat.effect_orientation recomputes the estimate as treatment minus control_arm from the rows (C7); stat.effect_ci_present knows sided: a one-sided p with the two-sided 1 - alpha interval; with no test on the primary, family[0] carries p and p_adjusted null"}
   - {version: 2.1.0, date: 2026-11-24, note: "M4b Revision 29 ruling 3 (param audit): a design declares metric_type (binary or continuous, as ab_design.v1's metric_type); baseline_rate is required_if a binary design and is at most 1, sd is required_if a continuous design (it was default null, so a continuous metric was asked for a baseline_rate and got the binary formula)"}
   - {version: 2.1.1, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
+  - {version: 2.2.0, date: 2026-11-25, note: "L-155 follow-up: the analysis's power is wired: locked in the pre-registration as target_power and bound to stat.power_reported, which fails an MDE stated at another power (it was bound by no step, and its texts said so); a design declares daily_units (required_if design), the new units a day over all arms, and stat.power_recomputed recomputes duration_days as 7 ceil(n_total / (7 daily_units)) (the design converted n into days from a traffic no param held); the design spec records daily_units (ab_design.v1) and the duration is the required n_total's; a spec that disagrees with the params is told their registered values (the design step is shown no params); the daily_units plain text says it is not daily visits or daily active users; the power texts say what now reads it"}
 ---
 
 # A/B test
@@ -233,7 +239,9 @@ designs, outside v1), or for more than one primary metric (pick one; the others 
    (Kohavi, Tang & Xu 2020, ch. 17). v2 sizes an equal allocation: the spec's `ratio` is 1, and `planned_ratios` with unequal
    entries is `error` (`ratios_need_arm_names`, as `stat.srm`; unequal allocation is M5b §13 item 9).
    `stat.power_recomputed` recomputes the control arm's n and fails a spec more than 2 % away.
-2. Convert n into a duration from the expected traffic, rounded **up to whole weekly cycles** so weekday effects are balanced.
+2. Convert the total n into days at `daily_units` new units a day, all arms together (a returning unit counts once), rounded
+   **up to whole weekly cycles** so weekday effects are balanced: `duration_days = 7 ceil(n_total / (7 daily_units))`, which
+   `stat.power_recomputed` recomputes from the spec's `n_total`.
 3. Write `design_spec` (`ab_design.v1`) and the memo; the spec becomes the pre-registration when the analysis run starts.
 
 ### `profile` (mode = analyze, outcome-blind)
@@ -264,7 +272,8 @@ the plan gate with its `why_not`; the owner may pick an alternative on a tie, wh
    Holm-adjusted p, not its raw p. When no test ran on the primary (`method_used: none`), its row carries `p` and `p_adjusted`
    null and the guardrails are Holm-adjusted with the primary's p taken as 1.
 3. Report the MDE the achieved sample had at the primary's Holm threshold alpha / m (m = 1 + the number of guardrails, the
-   length of `result.family`) and the pre-registered power, so a null result is read against it.
+   length of `result.family`) and the pre-registered `target_power` (`stat.power_reported` fails another power), so a null
+   result is read against it.
 4. Exploratory cuts (segments, secondary metrics) go in a separate, labelled block without corrections and without decisions
    resting on them.
 5. Seed every resampling step. Write `result` with every number, the `MethodChoice`, the `prereg` echo and the artifact

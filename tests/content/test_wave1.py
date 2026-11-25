@@ -445,7 +445,8 @@ def test_ab_test_compiles_to_one_digest(tier: str, mode: str) -> None:
         params, steps = AB_PARAMS, ["profile", "select", "analyze"]
         inputs = {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
     else:
-        params, inputs, steps = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10}, {}, ["design"]
+        params, inputs, steps = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10,
+                                    "daily_units": 1000}, {}, ["design"]
     results = [_compile(AB, tier, params, inputs) for _ in range(3)]
     assert all(isinstance(r, Compiled) for r in results), results[0]
     assert len({r.digest for r in results}) == 1
@@ -496,12 +497,14 @@ def test_each_ab_check_golden_expectation_holds_when_the_pack_function_runs_on_i
     assert seen == 5
     g = yaml.safe_load((AB_GOLDENS / "ab_design_known_n.yaml").read_text(encoding="utf-8"))
     spec = {"metric_type": "binary", "baseline_rate": g["params"]["baseline_rate"], "mde": g["params"]["mde"], "alpha": 0.05,
-            "power": 0.8, "sided": "two", "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678}
+            "power": 0.8, "sided": "two", "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678, "duration_days": 14,
+            "daily_units": 1000}
     compiled = _compile(AB, "T1", g["params"], {})
     args = _step_check(compiled, "design", "stat.power_recomputed").args          # the golden's params, as the plan binds them
-    assert {k: args[k] for k in ("guardrails", "alpha", "power", "sided", "mde", "baseline_rate", "sd", "planned_ratios")} == {
+    keys = ("guardrails", "alpha", "power", "sided", "mde", "baseline_rate", "sd", "planned_ratios", "daily_units")
+    assert {k: args[k] for k in keys} == {
         "guardrails": (), "alpha": 0.05, "power": 0.8, "sided": "two", "mde": 0.02, "baseline_rate": 0.10, "sd": None,
-        "planned_ratios": None}
+        "planned_ratios": None, "daily_units": 1000}
     res = _pack("stats.power", "power").power_recomputed(spec, **args)
     assert res["status"] == g["expect"]["checks"]["stat.power_recomputed"] and res["details"]["n_control"] == 3839
     # M5b Revision 13 C4: a spec that leaves out the registered guardrails is sized at the wrong m and fails
@@ -786,7 +789,8 @@ def test_covariate_for_cuped_is_refused_with_c003_in_both_modes(mode: str) -> No
     if mode == "analyze":
         params, inputs = AB_PARAMS, {"events": (AB_GOLDENS / "data" / "ab_known_lift.csv").read_bytes()}
     else:
-        params, inputs = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10}, {}
+        params, inputs = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10,
+                                    "daily_units": 1000}, {}
     assert isinstance(_compile(AB, "T1", params, inputs), Compiled)
     got = _compile(AB, "T1", {**params, "covariate_for_cuped": "pre_spend"}, inputs)
     assert not isinstance(got, Compiled) and "C003" in {v.code for v in got.violations}, got
@@ -799,7 +803,7 @@ def test_covariate_for_cuped_is_refused_with_c003_in_both_modes(mode: str) -> No
 
 def test_a_continuous_design_takes_sd_from_the_params_and_needs_no_baseline_rate() -> None:
     """C4: sd is a design param; baseline_rate is required only when sd is null."""
-    got = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0}, {})
+    got = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0, "daily_units": 100}, {})
     assert isinstance(got, Compiled), got
     args = _step_check(got, "design", "stat.power_recomputed").args
     assert args["sd"] == 2.0 and args["baseline_rate"] is None and args["tolerance"] == 0.02

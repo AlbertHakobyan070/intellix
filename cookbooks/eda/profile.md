@@ -1,6 +1,6 @@
 ---
 id: eda.profile
-version: 1.0.1
+version: 1.0.2
 title: "Data profile: schema, missingness, cardinality, time and entity structure, target type, leakage candidates, PII flags"
 area: eda
 status: stable
@@ -77,6 +77,7 @@ goldens: [goldens/known_customers.yaml, goldens/no_target.yaml, goldens/trap04_t
 changelog:
   - {version: 1.0.0, date: 2026-11-23, note: "first version: an outcome-blind profile step (the platform's profiler, with the PII and leakage-screen checks) and one describe executor that writes the profile report and the summary every number of it traces to"}
   - {version: 1.0.1, date: 2026-11-24, note: "plain and technical explanations and plain labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
+  - {version: 1.0.2, date: 2026-11-25, note: "L-155 follow-up: the profile procedure says the leakage screen reports the statistic of the rule that flagged each column (lambda, AUC, equal share or Spearman's rho), not lambda only, as leak.target_in_features does"}
 ---
 
 # Data profile
@@ -104,7 +105,8 @@ column as detected. No layout column is passed (the `none` layout), so the profi
 checks run on it. `dq.pii_scan` restates the profiler's PII flags as a warning. `leak.target_in_features` screens the staged rows
 for a column that determines the target and is a gate; it is skipped when `target` is null. The step reads only the dataset
 and writes the profile. The profiler itself is outcome-blind; the leakage screen, a platform check on the staged rows, is the
-only place the target meets other columns, and it reports column names and lambda only.
+only place the target meets other columns, and it reports column names and the statistic of the rule that flagged each one
+(lambda, AUC, equal share or Spearman's rho), never a cell value.
 
 ### `describe`
 

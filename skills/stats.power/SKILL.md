@@ -1,6 +1,6 @@
 ---
 name: stats.power
-version: 1.1.0
+version: 1.2.0
 description: State a finished analysis's power as the minimum detectable effect at the achieved n and alpha, never as observed or post-hoc power; size a planned test from the MDE the owner cares about.
 provides:
   tables: [tables/mde_method.csv]
@@ -20,7 +20,9 @@ procedure is `stats.ab_test`'s `design` step; its formulas are in `stats.experim
 
 The question a null or weak result must be read against is "what effect could this sample have seen?", not "how likely was
 this result?". Answer it with the **minimum detectable effect**: the smallest true effect the achieved n detects with the
-target power (default 0.8) at the planned alpha (default 0.05, two-sided).
+target power at the planned alpha (two-sided). The target power is the pre-registration's locked `target_power` (the
+`target_power` param of `stats.hypothesis_test`, the `power` param of `stats.ab_test`); pass it as `power=` to the `mde_*`
+function and write it as `mde.power`.
 
 `tables/mde_method.csv` maps the chosen test (`method.test`, and for one row the selector's `method.rule_id`) to the function, its scale, whether it is an approximation and its inputs; the rows, in words:
 
@@ -44,10 +46,10 @@ not excluded."
 - **Observed, achieved or post-hoc power.** It is a monotone function of the p-value, so a non-significant result always has
   low "observed power" and the number adds no information (Hoenig & Heisey 2001; Goodman & Berlin 1994). `stat.power_reported`
   also requires `mde.alpha` to equal the plan's alpha (divided by m, the length of `result.family`, when the result carries a
-  family under Holm: the primary's threshold), and fails a result carrying `observed_power`, `post_hoc_power`, `posthoc_power` or `achieved_power`.
+  family under Holm: the primary's threshold) and `mde.power` to equal the locked `target_power`, and fails a result carrying `observed_power`, `post_hoc_power`, `posthoc_power` or `achieved_power`.
 - **"Adequately powered" without the effect it was powered for.** Power belongs to an effect size; state both.
 - **An MDE computed from the estimate.** Use the pre-registered or the owner's smallest effect of interest where one exists,
-  else the MDE at 0.8; never the observed effect.
+  else the MDE at the target power; never the observed effect.
 
 ## 3. Interpretation language
 

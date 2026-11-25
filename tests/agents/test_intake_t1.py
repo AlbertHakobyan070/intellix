@@ -821,7 +821,7 @@ async def test_two_csvs_are_never_guessed_and_the_t1_none_card_names_both(real):
 
 
 async def test_with_two_csvs_the_next_candidates_rationale_records_viz_c005(real):
-    design = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.1}
+    design = {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.1, "daily_units": 1000}
     program, ctx = await stub(Fake(classify=[classify_reply(VIZ, AB, params={VIZ: VIZ_ANSWERS, AB: design})]), real,
                               answer=pick("cancel"), request={"text": "plot it", "files": [SALES, AVB]})
     result = await program.run_step(ctx)
