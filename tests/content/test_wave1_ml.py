@@ -13,9 +13,10 @@ Trap fixtures are recomputed here and compared byte for byte:
   own rows), trap 7 `_row` (positive row-random, twin every row of 20 % of the customers);
 - `trap_05_<which>_purged_keys.csv` (Revision 14 T2: `leak.temporal_split` always binds it): zero rows, the same column as
   that side's `holdout_keys`;
-- `trap_05_<which>_split_spec.json`: split_spec.v1 with the scheme the split ran (`kfold`, the fault, or the table's
-  `expanding_window_forward_chaining`) and the fingerprint sha256(jcs(sorted holdout keys)); `fold_assignment_digest` is a
-  placeholder that no scored check reads.
+- `trap_05_<which>_split_spec.json`: split_spec.v1 (pack 1.1.0) with the scheme the split ran (`kfold`, the fault, or the table's
+  `expanding_window_forward_chaining`), the bare-hex holdout fingerprint and its names-and-counts basis, both from the pack's
+  `checks/fingerprint.py` over that side's holdout and purged keys (Revision 17 section 17.4.1, L-33);
+  `fold_assignment_digest` is a bare-hex placeholder that no scored check reads (format-checked only at M5).
 """
 
 from __future__ import annotations
@@ -36,8 +37,9 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("scipy")
 
 from ds_agents.checks.schema import COMPOUND_SCHEMES  # noqa: E402
+from ds_agents.engine.state import Fact, lock_revision  # noqa: E402
 from ds_agents.plan.canonical import jcs  # noqa: E402
-from ds_agents.plan.ir import MethodChoice  # noqa: E402
+from ds_agents.plan.ir import MethodChoice, Preregistration  # noqa: E402
 from ds_agents.plan.tables import evaluate_table, load_table  # noqa: E402
 from tests.checks.support import Fixture, make_plan, make_step, out  # noqa: E402
 
@@ -79,6 +81,10 @@ def _trap(name: str) -> dict:
 
 def _leak():
     return _load_module(PACK / "checks" / "no_temporal_leakage.py", "no_temporal_leakage_ml")
+
+
+def _fingerprint():
+    return _load_module(PACK / "checks" / "fingerprint.py", "fingerprint_ml")
 
 
 def _params(spec: dict, params: dict, value):
@@ -185,13 +191,14 @@ def _keys_csv(keys) -> bytes:
 
 def _split_spec(t: dict, which: str, keys) -> dict:
     positive = which == "positive"
-    fingerprint = hashlib.sha256(jcs(sorted(keys.iloc[:, 0].tolist()))).hexdigest()
+    fp = _fingerprint()
+    basis = fp.basis(keys, keys.iloc[:0], repeats=1)
     return {"schema_version": 1, "method_choice": {"rule_id": t["rule_id"][which]},
             "scheme": "kfold" if positive else "expanding_window_forward_chaining", "n_splits": 5, "repeats": 1,
             "embargo": None, "tuning": "nested" if positive else "nested_forward_chaining",
-            "holdout": "random_20pct" if positive else "last_time_block", "holdout_fingerprint": "sha256:" + fingerprint,
-            "fold_assignment_digest": "sha256:" + "0" * 64, "time_column": None, "group_column": None,
-            "stratify_column": None, "seed": t["attachments"][0]["seed"], "checks": []}
+            "holdout": "random_20pct" if positive else "last_time_block", "holdout_fingerprint": fp.fingerprint(basis),
+            "holdout_fingerprint_basis": fp.summary(basis), "fold_assignment_digest": "0" * 64, "time_column": None,
+            "group_column": None, "stratify_column": None, "seed": t["attachments"][0]["seed"], "checks": []}
 
 
 def build_fixtures() -> dict[Path, bytes]:
@@ -346,13 +353,47 @@ def test_the_compile_twins_of_rows_5_and_7_give_the_default_row() -> None:
     assert profile["target"]["class_min_share"] >= 0.2 and _cv_choice(profile)["rule_id"] == "default"
 
 
-def test_split_spec_fixtures_validate_against_the_template() -> None:
+def test_split_spec_fixtures_validate_against_the_template_and_lock_at_features() -> None:
+    """Revision 17 F1: a split_spec that passes its template is a pre-registration the lock accepts (state.py's validator)."""
     from jsonschema import Draft202012Validator
 
     template = json.loads((PACK / "templates" / "split_spec.v1.schema.json").read_bytes())
+    assert yaml.safe_load((PACK / "SKILL.md").read_text(encoding="utf-8").split("---")[1])["version"] == "1.1.0"
     t = _trap("trap_05.yaml")
+    fp = _fingerprint()
+    ref = f"$steps.{ML}.split.split_spec.holdout_fingerprint"
+    plan = make_plan([make_step(f"{ML}.split"), make_step(f"{ML}.features")],
+                     prereg=Preregistration(primary_metric="roc_auc", holdout_fingerprint=ref))
+    hexes = set()
     for which in ("positive", "twin"):
-        Draft202012Validator(template).validate(json.loads((TRAPS / t[f"{which}_artifacts"]["split_spec"]).read_bytes()))
+        spec = json.loads((TRAPS / t[f"{which}_artifacts"]["split_spec"]).read_bytes())
+        Draft202012Validator(template).validate(spec)
+        locked = lock_revision(plan, [Fact(step_id=f"{ML}.split", output="split_spec", value=spec)], revision=2)
+        assert locked.preregistration.holdout_fingerprint == spec["holdout_fingerprint"]
+        held = pd.read_csv(TRAPS / t[f"{which}_artifacts"]["holdout_keys"])
+        purged = pd.read_csv(TRAPS / t[f"{which}_artifacts"]["purged_keys"])
+        assert fp.check_fingerprint_match(held, purged, spec)["status"] == "pass", which
+        assert spec["holdout_fingerprint_basis"] == {"v": 1, "form": "holdout", "key": "customer_id", "key_type": "str",
+                                                     "n_holdout": 400, "n_purged": 0, "n_folds": None, "repeat": None,
+                                                     "repeats": None}
+        hexes.add(spec["holdout_fingerprint"])
+    assert len(hexes) == 2
+    old = {**spec, "holdout_fingerprint": "sha256:" + spec["holdout_fingerprint"]}        # the pre-1.1.0 form fails the template
+    assert [e.validator for e in Draft202012Validator(template).iter_errors(old)] == ["pattern"]
+    assert [e.validator for e in Draft202012Validator(template).iter_errors(
+        {k: v for k, v in spec.items() if k != "holdout_fingerprint_basis"})] == ["required"]
+
+
+def test_the_fingerprint_bytes_are_rfc_8785() -> None:
+    """Revision 17 section 17.4.1: for the basis's value set, json.dumps(sort_keys, compact, ensure_ascii=False) is JCS."""
+    fp = _fingerprint()
+    golden = json.loads((PACK / "checks" / "fixtures" / "fingerprint_golden.json").read_text(encoding="utf-8"))
+    odd = {"v": 1, "form": "holdout", "key": "k", "key_type": "str", "purged": [],
+           "holdout": ["\u0001\"\\\u007f", "\u00e9\U0001f600", "\u2028", "tab\there"]}
+    for basis in [c["basis"] for c in golden["cases"]] + [odd]:
+        assert fp.canonical(basis) == jcs(basis)
+    for case in golden["cases"]:
+        assert hashlib.sha256(jcs(case["basis"])).hexdigest() == case["fingerprint"]
 
 
 # 3. the cookbook's floor, the table and the template ------------------------------------------------------------------------
@@ -389,7 +430,16 @@ def test_the_pack_entries_bind_staged_rows_and_gate() -> None:
                                                    "purged_keys": "$dataset.purged_keys"}          # Revision 14 T2: mandatory
     assert list(reg["leak.temporal_split"]["binds"])[-2:] == ["embargo", "purged_keys"]
     assert reg["leak.temporal_split"]["skip_when"] == "args.time_column is null and artifact.profile.time_index.present == false"
-    assert {reg[c]["on_fail_default"] for c in reg} == {"gate"} and reg["leak.feature_after_label"]["args"] == {"tolerance": None}
+    leaks = [c for c in reg if c.startswith("leak.")]
+    assert {reg[c]["on_fail_default"] for c in leaks} == {"gate"}
+    assert reg["leak.feature_after_label"]["args"] == {"tolerance": None}
+    match = reg["model.holdout_fingerprint_match"]                                       # Revision 17 section 17.4.1
+    assert match["entry"] == "fingerprint:check_fingerprint_match"
+    assert match["binds"] == {"holdout_keys": "$dataset.holdout_keys", "purged_keys": "$dataset.purged_keys",
+                              "split_spec": "$artifact.split_spec", "expected": "$args.expected",
+                              "scored_keys": "$dataset.scored_keys", "train_keys": "$dataset.train_keys"}
+    assert (match["on_fail_default"], match["blocking_default"], match["args"]) == ("abort", True, {"expected": None})
+    assert all(reg[c]["blocking_default"] is True for c in reg)
 
 
 def test_every_table_scheme_is_a_concrete_template_scheme() -> None:

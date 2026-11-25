@@ -1,10 +1,10 @@
 ---
 name: ml.validation_design
-version: 1.0.0
+version: 1.1.0
 description: Choose the cross-validation and holdout scheme from the data profile (time, entities, imbalance, size), fingerprint the holdout before training, nest tuning, and run the leakage checks before any model is fitted.
 provides:
   tables: [tables/cv_scheme.csv]
-  checks: [checks/no_temporal_leakage.py]
+  checks: [checks/no_temporal_leakage.py, checks/fingerprint.py]
   rubrics: [rubrics/validation.v1.md]
   templates: [templates/split_spec.v1.schema.json]
 loads_for: [ml.tabular_classification, ml.tabular_regression, ml.imbalanced_classification, ts.forecast_ml, nlp.text_classification, dl.train_finetune]
@@ -38,10 +38,38 @@ stated the planner asks before the lock.
    everything: a time index always yields forward chaining with an embargo at
    least as long as the horizon (Bergmeir & Benítez 2012; López de Prado 2018).
 2. **Cut the holdout first**, before any feature engineering that looks at the
-   outcome. Compute the **holdout fingerprint**: `sha256` over the sorted holdout
-   keys (row ids, entity ids or the time block boundaries) and write it into the
-   pre-registration. Training never touches those keys; the grounding pass verifies
-   the fingerprint of the rows the final metric was computed on.
+   outcome. Compute the **holdout fingerprint** (`checks/fingerprint.py`; M5b
+   Revision 17 §17.4.1) over the `holdout_keys` and `purged_keys` tables of step 3
+   and write it, bare lowercase hex, into `split_spec.holdout_fingerprint`; the
+   lock at `features` copies it into the pre-registration. The **basis** is a JSON
+   object:
+   - one holdout: `{"v": 1, "form": "holdout", "key": <column or "_row">,
+     "key_type": "int"|"str", "holdout": [...], "purged": [...]}`;
+   - the fold form: `{"v": 1, "form": "outer_folds", "key": ..., "key_type": ...,
+     "folds": [[<key>, <fold>], ...], "purged": [], "repeat": 0,
+     "repeats": <split_spec.repeats>}`.
+
+   Every key is a string: an integer column (and `_row`) as its base-10 integer,
+   a string column as itself. A float, bool, datetime or mixed key column, or a
+   null key, is refused (re-key with `_row`). `holdout` and `purged` are sorted
+   (integers numerically, strings by code point) and de-duplicated; a repeated
+   holdout key is refused. In the fold form the rows are sorted by key and the
+   folds relabelled 0, 1, ... by first appearance, so only the partition counts.
+   The fingerprint is
+   `hashlib.sha256(json.dumps(basis, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()`
+   (RFC 8785 for these values). Write its names and counts beside it as
+   `split_spec.holdout_fingerprint_basis`: `{v, form, key, key_type, n_holdout,
+   n_purged, n_folds, repeat, repeats}` (`n_holdout` counts the fold table's rows
+   in the fold form; the last three are null for one holdout), never a key value.
+   `fold_assignment_digest` (the inner CV assignment of the training rows) is the
+   same function with `form: "cv_folds"`; at M5 only its format is checked.
+   `model.holdout_fingerprint_match` recomputes both at `split` (a mismatch
+   retries the step) and, at `evaluate`, compares the recomputation with the
+   pre-registered fingerprint, requires the scored rows (`scored_keys`) to be the
+   holdout (every row once in the fold form) and the training rows (`train_keys`,
+   the same one-column format) to miss the holdout and the purge (zero rows in the
+   fold form); any of these aborts the run. A purge changed after the lock changes
+   the fingerprint.
 3. **Write the holdout keys** as a one-column table (`holdout_keys`): the row-key
    column, or `_row` with 0-based row positions when the data has no key. Under the
    `small` row (`nested_outer_folds_only`) there is no separate holdout: write the
@@ -49,8 +77,8 @@ stated the planner asks before the lock.
    every row in exactly one outer fold; the checks then run once per fold, that
    fold against all other rows. Under repeated folds, write the first repeat's
    assignment (fold 0..K-1); the other repeats reuse the same splitter with other
-   seeds. The floor checks that repeat only, and the `sha256_of_fold_assignment`
-   fingerprint (step 2) is taken over this table: record it as the first repeat's.
+   seeds. The floor checks that repeat only, and the holdout fingerprint (step 2,
+   the fold form) is taken over this table: record it as the first repeat's.
    Always write `purged_keys` too: the rows you purged before the holdout (the
    embargo window), in the one-column format under `holdout_keys`' key column
    (`_row` only when `holdout_keys` uses `_row`), or a table with zero rows and that
@@ -84,8 +112,8 @@ stated the planner asks before the lock.
    `Pipeline`); target encoding uses an inner split. Oversampling before the split
    is leakage.
 6. **Emit `split_spec.v1`** (`templates/split_spec.v1.schema.json`): the scheme, the
-   fold assignment digest, the holdout fingerprint, the embargo and the checks'
-   results. Every later model step cites it.
+   fold assignment digest, the holdout fingerprint and its basis (step 2), the
+   embargo and the checks' results. Every later model step cites it.
 
 ## 3. What to report
 

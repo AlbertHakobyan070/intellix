@@ -1,10 +1,21 @@
 {
  "checks": [],
  "embargo": null,
- "fold_assignment_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+ "fold_assignment_digest": "0000000000000000000000000000000000000000000000000000000000000000",
  "group_column": null,
  "holdout": "last_time_block",
- "holdout_fingerprint": "sha256:f4a0a8c445239a05401533f1892721bfe9d44cbb421ce020d08d6eea6bf43b5c",
+ "holdout_fingerprint": "7f8be64b8264bca4eb72a6949db7cc6d953575ff6be61dbadbf4523550685f19",
+ "holdout_fingerprint_basis": {
+  "form": "holdout",
+  "key": "customer_id",
+  "key_type": "str",
+  "n_folds": null,
+  "n_holdout": 400,
+  "n_purged": 0,
+  "repeat": null,
+  "repeats": null,
+  "v": 1
+ },
  "method_choice": {
   "rule_id": "time"
  },
