@@ -1,0 +1,449 @@
+{
+  "schema": "classification_metrics.v1",
+  "valid": [
+    {
+      "schema_version": 1,
+      "primary_metric": "pr_auc",
+      "positive_class": 1,
+      "model": {
+        "name": "gradient_boosting_tuned",
+        "family": "hist_gradient_boosting"
+      },
+      "holdout": {
+        "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "n_rows": 400,
+        "n_scorings": 1,
+        "primary": {
+          "value": 0.56,
+          "ci_low": 0.49,
+          "ci_high": 0.63,
+          "ci_method": "percentile_bootstrap",
+          "n_boot": 2000,
+          "seed": 21
+        },
+        "secondary": {
+          "roc_auc": 0.81,
+          "brier": 0.168,
+          "log_loss": 0.507
+        },
+        "baselines": {
+          "dummy_stratified": 0.3,
+          "gradient_boosting_default": 0.55
+        }
+      },
+      "slices": [
+        {
+          "column": "region",
+          "level": "north",
+          "n": 210,
+          "primary": 0.55
+        },
+        {
+          "column": "region",
+          "level": "south",
+          "n": 190,
+          "primary": 0.57
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "missing_schema_version",
+      "validator": "required",
+      "instance": {
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "holdout": {
+          "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "n_scorings": 1,
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_primary_metric",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "holdout": {
+          "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "n_scorings": 1,
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_positive_class",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "holdout": {
+          "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "n_scorings": 1,
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_model",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "holdout": {
+          "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "n_scorings": 1,
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_holdout",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing_slices",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "holdout": {
+          "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "n_scorings": 1,
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        }
+      }
+    },
+    {
+      "name": "prefixed_fingerprint",
+      "validator": "pattern",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "holdout": {
+          "fingerprint": "sha256:0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "n_scorings": 1,
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    },
+    {
+      "name": "n_scorings_not_an_integer",
+      "validator": "type",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "holdout": {
+          "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "n_scorings": "1",
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    },
+    {
+      "name": "holdout_without_n_scorings",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
+        },
+        "holdout": {
+          "fingerprint": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "n_rows": 400,
+          "primary": {
+            "value": 0.56,
+            "ci_low": 0.49,
+            "ci_high": 0.63,
+            "ci_method": "percentile_bootstrap",
+            "n_boot": 2000,
+            "seed": 21
+          },
+          "secondary": {
+            "roc_auc": 0.81,
+            "brier": 0.168,
+            "log_loss": 0.507
+          },
+          "baselines": {
+            "dummy_stratified": 0.3,
+            "gradient_boosting_default": 0.55
+          }
+        },
+        "slices": [
+          {
+            "column": "region",
+            "level": "north",
+            "n": 210,
+            "primary": 0.55
+          },
+          {
+            "column": "region",
+            "level": "south",
+            "n": 190,
+            "primary": 0.57
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:final_choice.v1",
+  "title": "final_choice.v1 — what the finalize step fixed before any holdout label is read: calibrator, threshold, train/validation gap (M5b Revision 17 section 17.11 Q2). No holdout field",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "primary_metric", "positive_class", "model", "calibration", "threshold", "train_validation_gap"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "primary_metric": {"enum": ["pr_auc", "roc_auc", "log_loss", "brier", "f1", "balanced_accuracy"]},
+    "positive_class": {"type": ["string", "integer", "boolean"]},
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "family"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "family": {"type": "string", "minLength": 1}}
+    },
+    "calibration": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "null when no calibrator was fitted; nullable so that an uncalibrated model passes the schema and fails model.calibration_reported",
+      "required": ["method", "fitted_on", "brier_before", "brier_after", "n_bins"],
+      "properties": {
+        "method": {"type": "string", "description": "isotonic or sigmoid (the check decides)"},
+        "fitted_on": {"type": "string", "description": "validation_folds (the check decides)"},
+        "brier_before": {"type": "number"},
+        "brier_after": {"type": "number"},
+        "n_bins": {"type": "integer"}
+      }
+    },
+    "threshold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "chosen_on", "cost_ratio", "rule"],
+      "properties": {
+        "value": {"type": "number"},
+        "chosen_on": {"type": "string", "description": "validation_folds (the check decides)"},
+        "cost_ratio": {"type": ["number", "null"]},
+        "rule": {"type": "string"}
+      }
+    },
+    "train_validation_gap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["train", "validation", "relative_gap"],
+      "properties": {"train": {"type": "number"}, "validation": {"type": "number"}, "relative_gap": {"type": "number"}}
+    }
+  }
+}
