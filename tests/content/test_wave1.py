@@ -3,8 +3,7 @@ and the eda.profile cookbook.
 
 Hermetic: files and the pure half of `dsa cookbook test` only. Failures that belong to other work packages' files are listed in
 KNOWN_GAPS (as in tests/test_cookbook_content.py): each is asserted still failing with exactly the recorded problems, so a fix
-forces the entry out. Front matter is read from every cookbooks/**/*.md directly, so a cookbook the loader refuses
-(ts.forecast_univariate) is covered too.
+forces the entry out. Front matter is read from every cookbooks/**/*.md directly, so a cookbook the loader refuses is covered too.
 """
 
 from __future__ import annotations
@@ -38,12 +37,7 @@ WAVE1_PRESENT = ("eda.profile", "stats.ab_test", "ml.tabular_classification", "t
 REPORT_CHECKS = ("report.numbers_traced", "report.citations_resolve", "report.limitations_present")
 
 # Failures in files this work package does not own (cookbook id or the loader -> what is wrong).
-LOADER_GAPS = [
-    ("cookbooks/ts/forecast_univariate.md", "L007"),
-    ("cookbooks/ts/forecast_univariate.md", "L007"),
-    ("cookbooks/ts/forecast_univariate.md", "L007"),
-    ("cookbooks/ts/forecast_univariate.md", "L008"),
-]
+LOADER_GAPS: list[tuple[str, str]] = []
 KNOWN_GAPS: dict[str, dict[str, list[str]]] = {
     "floor": {
         "stats.hypothesis_test": ["no stat.srm"],
@@ -51,12 +45,8 @@ KNOWN_GAPS: dict[str, dict[str, list[str]]] = {
     "default_option": {      # decision-table goldens of packs this lane does not own (M5a 9.3 wants it on every case)
         t: ["every case"] for t in ("chart_choice", "db_selection", "rules_routing", "web_authority")
     },
-    "tools": {
-        "ts.forecast_univariate": ["backtest_design:ts.backtest_spec", "select:ts.select_by_backtest"],
-    },
     "report": {
         "ml.tabular_classification": ["model_card: report.citations_resolve"],
-        "ts.forecast_univariate": ["report: report.citations_resolve"],
     },
 }
 
@@ -271,6 +261,120 @@ def test_eda_profile_compiles_to_one_digest(tier: str, params: dict) -> None:
     assert len({r.digest for r in results}) == 1
     mine = [s.id for s in results[0].plan.steps if s.id.startswith("eda.profile.")]
     assert mine == ["eda.profile.profile", "eda.profile.describe"]
+
+
+TS = "ts.forecast_univariate"
+TS_INPUTS = {"series": b"date,sales\n" + b"".join(f"2024-01-{d:02d},{d}\n".encode() for d in range(1, 29))}
+TS_PARAMS = {"time_column": "date", "value_column": "sales", "horizon": 7}
+# What still stops the compile at its tier_min: no ts.diagnostics / ts.forecasting pack (V009 checks, V010 skills, schemas and
+# the forecast.v1 rubric). Draft until it compiles (L-154); landing the pack empties this set and forces the status to change.
+TS_COMPILE_GAPS = {"V009", "V010"}
+TS_ORDER = ("naive", "seasonal_naive", "drift", "ets_auto", "arima_auto", "theta", "mstl_ets", "ensemble_mean", "chronos2",
+            "timesfm")
+
+
+def _ts_plan(monkeypatch: pytest.MonkeyPatch, **params):
+    """The T2 plan with only the missing pack's violations dropped (every other validator rule still applies)."""
+    from ds_agents.plan import compiler
+
+    real = compiler.validate_plan
+    monkeypatch.setattr(compiler, "validate_plan",
+                        lambda *a, **k: [v for v in real(*a, **k) if v.code not in TS_COMPILE_GAPS])
+    result = _compile(TS, "T2", dict(TS_PARAMS, **params), TS_INPUTS)
+    assert isinstance(result, Compiled), result
+    return result.plan, {s.id.removeprefix(TS + "."): s for s in result.plan.steps}
+
+
+def _args(step, check: str) -> dict:
+    return next(c.args for c in step.checks if c.id == check)
+
+
+def test_ts_forecast_loads_with_its_steps_rewritten_and_stays_draft() -> None:
+    """B-83: the catalogue keeps the cookbook (no L007, no L008), with M5b section 7's agent steps and no `$diagnostics`."""
+    cat = load_catalogue(ROOT)
+    spec = cat.cookbooks[TS].spec
+    assert spec.status == "draft" and spec.tier_min == "T2"                                 # no single-step path (COOKBOOKS 2)
+    steps = {s.id: s for s in spec.steps}
+    assert steps["backtest_design"].kind == steps["select"].kind == "agent_task"           # M5b section 7, Revision 3
+    assert [o.name for o in steps["select"].outputs] == ["model_choice"]                    # M5a section 4.2
+    assert {p.name for p in spec.produces} <= {o.name for s in spec.steps for o in s.outputs}
+    text = (COOKBOOKS / "ts" / "forecast_univariate.md").read_text(encoding="utf-8")
+    assert "$diagnostics." not in text
+
+
+def test_ts_forecast_every_param_is_bound() -> None:
+    """Review: no param is silently ignored; each is read by a step arg, a check arg, the pre-registration or a condition."""
+    front = (COOKBOOKS / "ts" / "forecast_univariate.md").read_text(encoding="utf-8").split("\n---\n", 1)[0]
+    body = front.split("\nsteps:\n", 1)[1]                                                  # past the params' own text
+    pre = front.split("\npreregistration:\n", 1)[1].split("\nskills:", 1)[0]
+    spec = load_catalogue(ROOT).cookbooks[TS].spec
+    unbound = [n for n in spec.params if not re.search(rf"(?<![A-Za-z_])\$?params\.{n}\b", body + pre)]
+    assert unbound == []
+
+
+def test_ts_forecast_compiles_at_its_tier_min_but_for_the_missing_pack() -> None:
+    results = [_compile(TS, "T2", TS_PARAMS, TS_INPUTS) for _ in range(2)]
+    assert results[0] == results[1]                                                          # deterministic
+    assert {v.code for v in results[0].violations} == TS_COMPILE_GAPS, results[0]
+
+
+def test_ts_forecast_profile_binds_the_columns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review: time_column and value_column reach the plan through the platform profiler, which every series reader takes."""
+    plan, steps = _ts_plan(monkeypatch)
+    assert steps["profile"].kind == "tool" and steps["profile"].tool == "profiler.profile"
+    assert {k: steps["profile"].args[k] for k in ("target", "time_column")} == {"target": "sales", "time_column": "date"}
+    for sid in ("diagnostics", "baselines", "candidates", "forecast"):
+        assert "profile" in {i.name for i in steps[sid].inputs}, sid
+    assert _args(steps["diagnostics"], "fc.regular_frequency") == {
+        "max_gap_share": 0.02, "time_column": "date", "value_column": "sales", "freq": None, "season_length": None}
+
+
+def test_ts_forecast_backtest_design_sees_the_owner_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review: horizon=7 and n_backtest_windows=5 reach backtest_design (its check's args and its locked pre-registration)."""
+    from ds_agents.engine import runtime
+
+    plan, steps = _ts_plan(monkeypatch, n_backtest_windows=5)
+    design = steps["backtest_design"]
+    assert design.confirmatory and design.requires_lock
+    assert _args(design, "fc.backtest_spec_matches") == {"scheme": "rolling_origin_expanding", "horizon": 7, "step": 7,
+                                                         "n_windows_requested": 5, "default_max": 8, "min": 3}
+    backtest = plan.preregistration.locked["backtest"]
+    assert backtest["n_windows_requested"] == 5 and backtest["step"] == 7 and backtest["min"] == 3
+    text = runtime.build_contract(plan=plan, step=design, section=None, inputs=(), grounding=None)
+    assert '"n_windows_requested": 5' in text and '"horizon": 7' in text
+
+
+def test_ts_forecast_select_is_held_to_the_preregistered_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    plan, steps = _ts_plan(monkeypatch)
+    assert plan.preregistration.locked["complexity_order"] == TS_ORDER
+    rule = next(c for c in steps["select"].checks if c.id == "fc.selection_rule_followed")
+    assert rule.on_fail == "gate"
+    assert rule.args == {"metric": "mase", "rule": "simplest_within_one_se", "complexity_order": TS_ORDER}
+    assert steps["select"].confirmatory
+
+
+def test_ts_forecast_season_length_is_locked_and_the_owner_value_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    plan, steps = _ts_plan(monkeypatch, season_length=12, freq="MS", transform="log")
+    assert plan.preregistration.locked["season_length"] == "$steps." + TS + ".diagnostics.diagnostics.season_length"
+    assert plan.preregistration.locked["transform"] == "log"
+    args = _args(steps["diagnostics"], "fc.regular_frequency")
+    assert args["season_length"] == 12 and args["freq"] == "MS"
+
+
+def test_ts_forecast_residual_and_coverage_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    plan, steps = _ts_plan(monkeypatch)
+    assert _args(steps["forecast"], "fc.residual_autocorrelation") == {
+        "test": "ljung_box", "season_length": "$steps." + TS + ".diagnostics.diagnostics.season_length", "seasons": 2,
+        "nonseasonal_lags": 10, "max_lag_share": 0.2, "fitdf": "model", "alpha": 0.05}  # FPP3 5.4: 10 lags when m = 1, cap T/5
+    assert _args(steps["forecast"], "fc.interval_coverage")["calibration"] == "disjoint_origins"
+
+
+def test_ts_forecast_procedure_keeps_the_backtest_out_of_sample() -> None:
+    sections = load_catalogue(ROOT).cookbooks[TS].sections
+    for sid in ("baselines", "candidates"):
+        assert "estimated on each origin's training window only" in " ".join(sections[sid].split()), sid
+    forecast = " ".join(sections["forecast"].split())
+    assert "calibrated on origins 1 to k-1" in forecast and "10 lags" in forecast
 
 
 def _profile_check(compiled: Compiled, check: str):
