@@ -558,6 +558,18 @@
           ],
           "default": null
         },
+        "forbidden_if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forbidden If"
+        },
         "label": {
           "anyOf": [
             {

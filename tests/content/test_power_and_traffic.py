@@ -9,13 +9,13 @@ Hermetic, on the real `cookbooks/` and `skills/`:
   n_total over it rounded up to whole weeks; the design step is shown that check's bound args in its contract's
   `# Design params` section (the runtime adds it), and a failure's message names the registered values (it reaches only a
   `local_only` executor: a pack check's message is fixed text under `cloud_ok` and `redacted`);
-- the design binds `metric_type`, which picks the check's formula; a binary design with `sd` set is `spec_invalid`.
+- the design binds `metric_type`, which picks the check's formula; the compiler refuses a baseline the metric type does not
+  use (`forbidden_if`, 2.3.1), and the check, the backstop, finds a binary design with `sd` set `spec_invalid`.
 """
 from __future__ import annotations
 
 import json
 
-import pytest
 import yaml
 
 from ds_agents.plan.compiler import Compiled
@@ -107,10 +107,10 @@ def test_the_design_binds_its_metric_type_and_a_contradicting_baseline_is_spec_i
     cont = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0, "daily_units": 100}, {})
     assert isinstance(cont, Compiled), cont
     assert _step_check(cont, "design", "stat.power_recomputed").args["metric_type"] == "continuous"
-    both = _compile(AB, "T1", {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10, "sd": 0.3,
-                               "daily_units": 1000}, {})
-    assert isinstance(both, Compiled), both                     # the compiler allows an unused sd; the check refuses it
-    args = _step_check(both, "design", "stat.power_recomputed").args
+    binary = _compile(AB, "T1", {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10,
+                                 "daily_units": 1000}, {})
+    assert isinstance(binary, Compiled), binary
+    args = {**_step_check(binary, "design", "stat.power_recomputed").args, "sd": 0.3}   # the compiler refuses an unused sd
     assert args["metric_type"] == "binary"
     spec = {"metric_type": "binary", "baseline_rate": 0.10, "mde": 0.02, "alpha": 0.05, "power": 0.8, "sided": "two",
             "ratio": 1.0, "n_per_arm": 3839, "n_total": 7678, "duration_days": 14, "daily_units": 1000}
@@ -128,8 +128,23 @@ def test_the_design_steps_pack_text_reads_the_registered_design_params():
     assert "# Design params" in design and "metric_type" in design and "Fix the primary metric" not in design
 
 
-@pytest.mark.xfail(strict=True, reason="blocker: ParamSpec has no forbidden_if (the check is the backstop)")
 def test_the_compiler_refuses_a_baseline_the_metric_type_does_not_use():
     both = _compile(AB, "T1", {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10, "sd": 0.3,
                                "daily_units": 1000}, {})
     assert not isinstance(both, Compiled) and "sd" in str(both), both
+    assert [v.code for v in both.violations] == ["C003"] and "param 'sd' is set" in both.violations[0].message
+    rate = _compile(AB, "T1", {"mode": "design", "mde": 0.5, "metric_type": "continuous", "sd": 2.0, "baseline_rate": 0.1,
+                               "daily_units": 100}, {})
+    assert [v.code for v in rate.violations] == ["C003"] and "param 'baseline_rate' is set" in rate.violations[0].message
+    unset = _compile(AB, "T1", {"mode": "design", "mde": 0.02, "metric_type": "binary", "baseline_rate": 0.10, "sd": None,
+                                "daily_units": 1000}, {})
+    assert isinstance(unset, Compiled), unset                   # a null passes
+
+
+def test_a_wrong_metric_type_is_reported_and_not_the_baseline_it_needs():
+    """baseline_rate sorts before metric_type; the forbidden_if pass runs after every value is valid."""
+    wrong = _compile(AB, "T1", {"mode": "design", "mde": 0.02, "metric_type": "Binary", "baseline_rate": 0.10,
+                                "daily_units": 1000}, {})
+    assert [v.code for v in wrong.violations] == ["C003"], wrong
+    message = wrong.violations[0].message
+    assert "param 'metric_type'" in message and "baseline_rate' is set" not in message, message

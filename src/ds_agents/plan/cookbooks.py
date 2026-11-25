@@ -16,6 +16,9 @@ Contract:
   digested with the rest of the file. L015: a `stable` cookbook has `explain` and each of its params `label` and `explain`.
   L016 (ii): a param's label and explain texts hold no literal of its own default, min or max; (iii): `value_labels` has
   exactly the keys of `values`. L016 rule (i), the method tokens of the cookbook's tables, is plan/catalogue.py's.
+- A param's `forbidden_if` (the lead, 2026-11-26) is a condition over params, like `required_if`, and outside the "exactly one
+  of" rule. L004: a param whose `required_if` and `forbidden_if` can both hold, checked by enumerating the params both read
+  when each is an enum or a bool (at most MAX_OVERLAP_CASES assignments); a condition over any other param is not checked.
 - The digest is `digest({"front_matter": <parsed YAML>, "body": <text after the closing fence line>})`. The text is normalised
   first (content.normalise_text), so line ends and the order, spacing and comments of the YAML do not change it.
 - `LoadedCookbook.sections` maps each step id to the text of its `### ` heading section in `## Procedure`.
@@ -24,6 +27,8 @@ Reads one file; no other I/O."""
 from __future__ import annotations
 
 import fnmatch
+import itertools
+import math
 import re
 from collections.abc import Collection, Iterator
 from pathlib import Path
@@ -33,7 +38,7 @@ from pydantic import ConfigDict, Field, StrictBool, StrictFloat, StrictInt, Vali
 from pydantic_core import InitErrorDetails
 
 from .canonical import CanonicalizationError, digest
-from .conditions import ConditionSyntaxError, parse, paths
+from .conditions import ConditionSyntaxError, evaluate, parse, paths
 from .content import (
     ContentError,
     ContentIssue,
@@ -121,6 +126,7 @@ class ParamSpec(Frozen):
     description: str | None = None
     required: Flag = False
     required_if: str | None = None                      # condition over params only
+    forbidden_if: str | None = None                     # condition over params only; not part of the "exactly one of" rule
     default: Json = None                                # presence matters: model_fields_set tells "default: null" from no default
     values: tuple[str, ...] | None = None               # enum only, and required for enum
     min: Real | None = None                             # int and float, and the elements of list[int] / list[float]
@@ -490,7 +496,8 @@ Loc = tuple[str | int, ...]
 
 # where a front-matter string sits, by its path with list indexes (and the user-named keys of params, budgets, eta_priors) as "*"
 _CONDITIONS = {
-    ("params", "*", "required_if"): "params", ("requires", "*", "when"): "compile", ("produces", "*", "when"): "compile",
+    ("params", "*", "required_if"): "params", ("params", "*", "forbidden_if"): "forbidden",
+    ("requires", "*", "when"): "compile", ("produces", "*", "when"): "compile",
     ("preregistration", "confirmatory_when"): "compile", ("steps", "*", "when"): "step",
     ("steps", "*", "skills", "*", "when"): "compile", ("steps", "*", "acceptance", "*", "when"): "compile",
 }
@@ -501,9 +508,9 @@ _PREFIX_PLACES = {
     ("preregistration",): "prereg", ("steps", "*", "args"): "args", ("steps", "*", "acceptance", "*", "args"): "args",
     ("steps", "*", "budget"): "budget", ("budgets",): "literal",
 }
-_KINDS = {"params": "a `required_if`", "compile": "a compile-time", "step": "a step"}
+_KINDS = {"params": "a `required_if`", "forbidden": "a `forbidden_if`", "compile": "a compile-time", "step": "a step"}
 _ROOTS_OF = {
-    "params": ("params",), "compile": ("params", "run", "prefs"),
+    "params": ("params",), "forbidden": ("params",), "compile": ("params", "run", "prefs"),
     "step": ("params", "run", "prefs", "steps", "inputs", "profile"),
 }
 _LATE = ("steps", "inputs", "profile")
@@ -529,7 +536,8 @@ def _strings(value: Json, loc: Loc = ()) -> Iterator[tuple[Loc, str]]:
 
 
 def _condition_problems(text: str, kind: str, declared: Collection[str]) -> tuple[list[str], tuple[str, ...]]:
-    """L006 problems of a condition, and the paths it reads. `kind`: params (required_if), compile or step (late allowed)."""
+    """L006 problems of a condition, and the paths it reads. `kind`: params (required_if), forbidden (forbidden_if), compile or
+    step (late allowed)."""
     try:
         found = paths(parse(text))
     except ConditionSyntaxError as error:
@@ -660,7 +668,45 @@ def _cross_checks(spec: CookbookSpec, data: dict, rel: str, marks: Marks) -> lis
     for key, eta in spec.eta_priors.items():
         _eta_check(eta, ("eta_priors", key), add)
     _explain_checks(spec, data, add)
+    _forbidden_checks(spec, add)
     return found
+
+
+_ABSENT = object()
+MAX_OVERLAP_CASES = 4096       # the most assignments the overlap check enumerates; a larger product is not checked
+
+
+def _domain(param: ParamSpec | None) -> tuple | None:
+    """The values a param can take at compile time, absent and null included, or None when they cannot be listed."""
+    if param is None or param.type not in ("enum", "bool"):
+        return None
+    return (_ABSENT, None, *(param.values or ())) if param.type == "enum" else (_ABSENT, None, True, False)
+
+
+def _forbidden_checks(spec: CookbookSpec, add) -> None:
+    """L004: a param whose `required_if` and `forbidden_if` can both hold for the same params. Checked by enumeration, so only
+    when both conditions parse and read only `params.<name>` paths of enum or bool params, at most MAX_OVERLAP_CASES
+    assignments; otherwise not checked at load (the compiler then refuses such params with C003, as either rule says)."""
+    for name, param in spec.params.items():
+        if param.required_if is None or param.forbidden_if is None:
+            continue
+        try:
+            required, forbidden = parse(param.required_if), parse(param.forbidden_if)
+        except ConditionSyntaxError:
+            continue                                                     # L006 already
+        found = (*paths(required), *paths(forbidden))
+        if any(p.count(".") != 1 or not p.startswith("params.") for p in found):
+            continue                                                     # a nested path or another root (L006): not listed
+        read = sorted({p.split(".", 1)[1] for p in found})
+        domains = [_domain(spec.params.get(other)) for other in read]
+        if any(d is None for d in domains) or math.prod(len(d) for d in domains) > MAX_OVERLAP_CASES:
+            continue
+        for values in itertools.product(*domains):
+            params = {key: value for key, value in zip(read, values, strict=True) if value is not _ABSENT}
+            if evaluate(required, {"params": params}) and evaluate(forbidden, {"params": params}):
+                add("L004", ("params", name, "forbidden_if"), f"param {name!r}: its `required_if` and `forbidden_if` can both "
+                    f"hold (for example with params {params})")
+                break
 
 
 def _profile_checks(spec: CookbookSpec, reads: list[Loc], add) -> None:

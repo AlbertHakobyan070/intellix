@@ -1,6 +1,6 @@
 ---
 id: stats.ab_test
-version: 2.3.0
+version: 2.3.1
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
@@ -59,10 +59,12 @@ params:
       technical: "The variance term of the design: binary uses the baseline rate, continuous uses the standard deviation."},
     value_labels: {binary: "Yes or no (a rate)", continuous: "A number (an average)"}}
   baseline_rate: {type: float, min: 0, max: 1, required_if: "params.mode == 'design' and params.metric_type == 'binary'",
+    forbidden_if: "params.metric_type != 'binary'",
     label: "Current rate",
     explain: {plain: "Design only, yes-or-no metric: how often the outcome happens today, as a fraction between zero and one.",
       technical: "The control arm's proportion in the design's binomial variance; the treatment proportion is it plus or minus the MDE, by the sidedness."}}
-  sd: {type: float, min: 0, required_if: "params.mode == 'design' and params.metric_type == 'continuous'", description: "design mode, continuous metric: the per-unit standard deviation the design assumes; it must be above 0 (sd 0 is refused at the check)",
+  sd: {type: float, min: 0, required_if: "params.mode == 'design' and params.metric_type == 'continuous'",
+    forbidden_if: "params.metric_type != 'continuous'", description: "design mode, continuous metric: the per-unit standard deviation the design assumes; it must be above 0 (sd 0 is refused at the check)",
     label: "Standard deviation",
     explain: {plain: "Design only, number metric: how much the metric varies from unit to unit, in its own units. It must be above zero.",
       technical: "The per-unit standard deviation the design assumes, in the variance term sd squared times one plus one over the ratio; a value of zero is refused at the check."}}
@@ -211,6 +213,7 @@ changelog:
   - {version: 2.1.1, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
   - {version: 2.2.0, date: 2026-11-25, note: "L-155 follow-up: the analysis's power is wired: locked in the pre-registration as target_power and bound to stat.power_reported, which fails an MDE stated at another power (it was bound by no step, and its texts said so); a design declares daily_units (required_if design), the new units a day over all arms, and stat.power_recomputed recomputes duration_days as 7 ceil(n_total / (7 daily_units)) (the design converted n into days from a traffic no param held); the design spec records daily_units (ab_design.v1) and the duration is the required n_total's; a spec that disagrees with the params is told their registered values (the design step is shown no params); the daily_units plain text says it is not daily visits or daily active users; the power texts say what now reads it"}
   - {version: 2.3.0, date: 2026-11-26, note: "M5b Revision 16's open root fix and its addendum A (wave 25b): the design step is shown its registered design, the args stat.power_recomputed is bound to, in the contract's # Design params section (the runtime adds it; under redacted a guardrail shows its column alias, which the check maps back), and the design procedure tells the executor to read it there; stat.power_recomputed binds the metric_type param, which picks its formula (it derived continuous from sd set), so a binary design with sd set, or a continuous one with baseline_rate set, is spec_invalid (reason metric_type); step 1 names the metric type and its baseline"}
+  - {version: 2.3.1, date: 2026-11-26, note: "the lead's forbidden_if ruling (M3a 2.4 note of 2026-11-26): baseline_rate declares forbidden_if metric_type != 'binary' and sd forbidden_if metric_type != 'continuous', so the compiler refuses a baseline the metric type does not use (C003, naming the param) where stat.power_recomputed's spec_invalid (reason metric_type) was the only guard; the check stays the backstop"}
 ---
 
 # A/B test
