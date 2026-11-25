@@ -48,6 +48,9 @@ def test_the_observed_statuses_come_from_the_plan_and_the_pack_function(observer
     assert observer(_task(15), "twin") == {"choice:select": ("paired_t", "compile_choice")}
 
 
+@pytest.mark.xfail(strict=True, reason="ML-b b6 (M5b 17.9): with the ml packs merged the ML rows compile and row 5's "
+                   "schema.scheme_matches_choice errors (its cv_choice fixture is not a tables.evaluate record); b6 makes rows "
+                   "5-7 score and removes this marker")
 def test_the_ml_rows_are_setup_errors_until_the_cookbook_compiles(observer: t.Observer) -> None:
     for row in (5, 6, 7):
         (outcome,) = t.score_rows({row: _task(row)}, rows=[row], held_out=frozenset(), cut=frozenset(), known=observer.known,

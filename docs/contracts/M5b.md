@@ -4008,7 +4008,7 @@ Only tmp/w27_mlb/ was written: the scripts, the probe copy and this draft. There
 
 ### 17.11 The methodologist's answers (2026-11-26)
 
-**Status: accepted, 2026-11-26, the lead.** Q1-Q4 and the other findings 1-4 are ruled as written below and bind b1, b2, b3, b4 and b6; b4's wave 28 build predates finding 4 (multiclass one-vs-rest, numeric and bool features only) and takes it as a follow-up. The tmp/w28_q paths below are the methodologist's working files outside the repository. Finding 5 (MIN_LAMBDA 0.99 in Revision 12 B3's text, 0.95 in leakage_checks.py and the pack's SKILL.md) is open for the lead: which value was ruled is checked against L-log before either text changes. **The lead's amendment of finding 4 (2026-11-26, on b4's build and its methodologist's review):** a one-vs-rest view, like a binary target, is computed only with at least `MIN_ROWS_PER_LEVEL` (20) non-null rows on each side, the floor `leak.target_in_features` uses and finding 4 names as its model (not 5: at 5 rows a side sampling error alone carries a legitimate AUC over 0.98 far more often, the false alarm b4's review already describes at 20); and a datetime feature is screened by its rank as numeric and bool ones are, since a timestamp that separates the classes at 0.98 is either a leak or a temporal split the gate must surface. Categoricals stay `leak.target_in_features`' `levels` rule.
+**Status: accepted, 2026-11-26, the lead.** Q1-Q4 and the other findings 1-4 are ruled as written below and bind b1, b2, b3, b4 and b6; b4's wave 28 build predates finding 4 (multiclass one-vs-rest, numeric and bool features only) and takes it as a follow-up. The tmp/w28_q paths below are the methodologist's working files outside the repository. Finding 5 (MIN_LAMBDA 0.99 in Revision 12 B3's text, 0.95 in leakage_checks.py and the pack's SKILL.md) is open for the lead: which value was ruled is checked against L-log before either text changes. **The lead's amendment of finding 4 (2026-11-26, on b4's build and its methodologist's review):** a one-vs-rest view, like a binary target, is computed only with at least `MIN_ROWS_PER_LEVEL` (20) non-null rows on each side, the floor `leak.target_in_features` uses and finding 4 names as its model (not 5: at 5 rows a side sampling error alone carries a legitimate AUC over 0.98 far more often, the false alarm b4's review already describes at 20); and a datetime feature is screened by its rank as numeric and bool ones are, since a timestamp that separates the classes at 0.98 is either a leak or a temporal split the gate must surface. Categoricals stay `leak.target_in_features`' `levels` rule. **The lead's amendments on wave 29's builds and reviews (2026-11-26):** (Q3) `feature_report_invalid` also covers a `fold_stats` column that is not one of `pipeline_input_columns`, is non-finite in the CV rows, or has fewer than 2 distinct values there (b2); (Q4) `model_family.csv` gains, before `high_card`, the row `small_high_card` (`{binary,multiclass}`, fewer than 1000 rows, a categorical over 50 levels: logistic_regression_l2, random_forest, target_encoder_cross_fitted), since Q4's order sent such a table to hist_gradient_boosting, which the `small` row's why_not warns against (b3's methodologist; b6 adds it with a golden case); and the profile step refuses a continuous target with a named acceptance before `family_select`, so a regression table never reaches the classifier table (b6). b1's two additions stand: a fold `log_loss` below 0 is `metrics_invalid` (sklearn's neg_log_loss sentinel), and cv_metrics.v1 bounds all six metrics.
 
 **Verdict on Revision 17: fix.** The scope, option A and §17.4.1 stand. Q1-Q4 are ruled below, and they change §17.4.2,
 §17.5, §17.6 and §17.7 row 21 as listed in the change list at the end. Only tmp/w28_q/ was written. The numbers come from
@@ -4360,8 +4360,9 @@ single-choice rows, as in cv_scheme's golden). Trap 5's and trap 7's profiles ha
 
 **The narrative.**
 - **tune:**
-  - `RandomizedSearchCV` inside the outer folds is faithful. Random search matches TPE-class optimisers at the few dozen trials
-    a budget of 8 minutes allows (Bergstra & Bengio 2012, JMLR 13:281).
+  - `RandomizedSearchCV` inside the outer folds is faithful. Random search beats grid search at the few dozen trials a budget
+    of 8 minutes allows (Bergstra & Bengio 2012, JMLR 13:281), and at twice the budget it is competitive with Bayesian
+    optimisation (Li, Jamieson, DeSalvo, Rostamizadeh & Talwalkar 2018, JMLR 18(185)) (the lead, 2026-11-26, on b3's review).
   - One rule is added: `n_iter` is fixed from a timed pilot fit **before** the search. It is never raised after seeing scores.
   - HGB's `early_stopping` on its internal `validation_fraction` stays as the inner split.
 - **explain:**
@@ -4427,3 +4428,584 @@ single-choice rows, as in cv_scheme's golden). Trap 5's and trap 7's profiles ha
   - row 8 gains split and key fixtures plus `fold_stats`;
   - row 21's step becomes finalize, with the `final_choice` artifact.
 - **§17.9 b6's test:** the five rows of Q2's table.
+
+## Revision 18 (2026-11-26, the lead accepts the architect's wave 29 scope): the forecasting packs
+
+**Status: accepted in scope, 2026-11-26, the lead.** The inventory, findings, checks, schemas, packs, cookbook edits, budget fit and work packages below are ruled as written, except where §18.9's Q1-Q9 change them: the methodologist's answers are added as §18.13 and bind t1, t2 and t4. t0 (platform) and t3 (the generator) wait on no question and start at once. The lead widens t0 for F8 (Revision 17's split entry): a check registry entry may declare a bind optional, and an optional bind the step neither takes nor writes resolves to null; `model.holdout_fingerprint_match` marks `scored_keys` and `train_keys` optional, so its split entry runs (one rule, not a check-id case). Where this revision differs from §7 (its Revision 3 line on `ts.forecast_univariate`), this revision wins. Line numbers below refer to `int/monday1` at 6121139.
+
+No guarantee is weakened and no CONSENSUS decision changes, so no ADR is needed:
+- every gate entry stays a gate;
+- T2 stays at D8's caps, and the cookbook's T2 usd stays the lead's 1.75 (L-160);
+- the numbers are stricter. Every backtest score, the selection, the interval coverage and the Ljung-Box statistic are
+  recomputed by a check from the staged series, never taken from the analyst. Interval coverage becomes out-of-sample, which
+  closes the wave 27 reviewer's circularity finding.
+
+One proposal touches a gate's reach: §18.9 Q9 drops `fc.rolling_origin_used` (abort) from `candidates`, where
+`fc.same_windows_as_baselines` covers it. It is put to the methodologist, not assumed.
+
+### 18.1 The compile inventory (Revision 13's "inventory the compile before any content")
+
+The run follows tmp/w27_mlb/inv.py's procedure, copied to tmp/w29_ts/inv.py:
+- `cli_cookbook._context()` (the shipped policy, the real tier caps) and the offline snapshot;
+- `allow_draft`, params `{time_column: date, value_column: y, horizon: 12}`, and one `dataset.tabular` input named `series`;
+- `compile_plan` at T1 and T2.
+
+Output is in tmp/w29_ts/inv_out.txt.
+
+- **T1: `invalid`, one violation:** `C002 -: cookbook ts.forecast_univariate needs tier T2, and the selection is T1`
+  (`tier_min: T2`, :7). This is expected, and T1 stays out of scope.
+- **T2: `invalid`, 27 violations, all from `validate_plan`.** Stages 1-7 pass: there is no C-code, no V011 and no C012.
+- **V009: 14 lines over 13 distinct ids.** The brief's "12 checks" undercounts by one: it is 12 `fc.*` ids plus
+  `dq.outlier_share`, and `fc.rolling_origin_used` sits on two steps.
+
+  | step | check | pack (proposed, §18.3) |
+  |---|---|---|
+  | diagnostics | `fc.regular_frequency`, `fc.minimum_history`, `dq.outlier_share` | ts.diagnostics |
+  | backtest_design | `fc.backtest_windows_min`, `fc.backtest_spec_matches` | ts.forecasting |
+  | baselines | `fc.baselines_present`, `fc.rolling_origin_used` | ts.forecasting |
+  | candidates | `fc.rolling_origin_used`, `fc.same_windows_as_baselines` | ts.forecasting |
+  | select | `fc.beats_seasonal_naive`, `fc.selection_rule_followed` | ts.forecasting |
+  | forecast | `fc.residual_autocorrelation`, `fc.interval_coverage`, `fc.horizon_matches` | ts.forecasting |
+
+  `repro.seeded`, `stat.prereg_followed`, the `report.*` checks and the critic are platform checks, so they are not V009.
+  Stage 6 adds `stat.prereg_followed` (gate) to baselines, candidates and forecast, the confirmatory steps that write
+  `result.json` (M5a 4.2). It does not add it to select (method_choice only) or to diagnostics (not confirmatory: it runs
+  before the lock at backtest_design).
+- **V010: 13 lines over 6 distinct ids.**
+  - Packs: `ts.diagnostics` (diagnostics, report) and `ts.forecasting` (backtest_design, baselines, candidates, select,
+    forecast, report). The report step inherits the cookbook's `skills`.
+  - Schemas: `ts_diagnostics.v1`, `ts_backtest_spec.v1` and `ts_backtest.v1` (on baselines and candidates).
+  - Rubric: `skills/ts.forecasting/rubrics/forecast.v1.md`.
+  - With `allow_foundation_models: true`, a 14th line appears: `skill ts.foundation is not a loaded pack` (candidates). See
+    §18.2 F7.
+- **V011: none.** §18.7 gives the numbers. **C012: none,** because the cookbook has no floor id.
+- **The compile hides nothing further.**
+  - V009-V011 are collected in one `validate_plan` pass.
+  - With only V009 and V010 dropped (test_wave1.py's `_ts_plan` method, tmp/w29_ts/gates.py), the plan is `compiled`, with
+    one digest over three compiles.
+  - Steps: `profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report, critic.grounding`.
+  - `requires_lock` is on backtest_design. Every later step is confirmatory.
+- **The goldens.** The four golden files (:227) do not exist, and neither does `bench/generators/timeseries_sarima.py`
+  (EVALUATION §3). bench/traps.py already has rows 11 and 12 (`ROWS` :104-105, `FROZEN_OUTCOMES` :113, both `(gate, pass)`),
+  but there is no trap_11.yaml or trap_12.yaml. So both rows count today as misses (`check_not_shipped`).
+
+The scripted edits of §18.6 were applied to a scratch copy (tmp/w29_ts/probe):
+- the same inventory shows V009 and V010 only, now 13 V009 lines and 14 V010 lines (one more for the proposed fourth schema,
+  §18.4);
+- with those two codes dropped the plan is `compiled` with one digest;
+- the budget arithmetic is unchanged (tmp/w29_ts/probe_*_out.txt).
+
+### 18.2 Findings outside the codes (each blocks a working forecast run)
+
+- **F1. A degraded `candidates` gates every run at select (platform).**
+  - select's `candidate_backtest` input is `optional: true` (:165), and `candidates` ends `degrade:baselines_only` (:157).
+  - A degraded attempt leaves the optional input unbound (runtime.py:626-639).
+  - `resolve_binds` then finds neither an input nor a written output and raises `BindError` (checks/binds.py:129-143). The
+    check is `error`, which counts as `fail` for a blocking entry, and both select entries gate.
+  - So the named degradation would always reach the owner as a selection gate.
+  - The same applies to forecast's new optional input (§18.6 E4). §18.10 t0 fixes it once, in binds.py.
+- **F2. `fc.rolling_origin_used`'s cookbook arg cannot carry the spec.**
+  - `args: {spec: $steps.backtest_design.backtest_spec}` (:136, :153) has no path. `resolve_refs` returns the artifact's
+    alias string for such a reference (runtime.py `resolve_refs`: "A reference with no path is the artifact's alias").
+  - The pack binds `spec: "$artifact.backtest_spec"` instead, since both steps have that input, and the cookbook drops the
+    arg (E2).
+  - A bind and an arg of one name would also collide in the kernel (`kwargs_collide`, dsa_kernel/checks.py).
+- **F3. `forecast` cannot conformalise.** The step is told to conformalise "from the backtest errors" (:324-326), but its
+  inputs (:182) hold neither backtest. E4 adds `baseline_backtest` and an optional `candidate_backtest`.
+- **F4. The residual check has nothing to recompute from.**
+  - Ljung-Box needs residuals. Putting them in `residual_checks` (a `result.json` the report step previews) would put
+    row-derived values into a prompt.
+  - E4 adds an output `fitted` (`table.parquet`, the refit's in-sample fitted values on the model scale). The check recomputes
+    the residuals against the staged series (§18.3).
+- **F5. The content names libraries the image lacks (R3, as Revision 17 F4).**
+  - images/ds-py/requirements.lock pins numpy 2.5.4, pandas 3.1.0, scipy 1.18.1, statsmodels 0.15.0, scikit-learn 1.9.1 and
+    pyarrow 26.0.0.
+  - It has no statsforecast, darts, pmdarima or coreforecast (0 lock lines match).
+  - TRD §Images puts statsforecast and darts in `ds-py-ml`, which is M9-1 (IMPLEMENTATION_PLAN :391).
+  - The cookbook names StatsForecast `AutoETS`/`AutoARIMA` (:287-288), Darts (:301) and Guerrero (:270, :58). Guerrero is in
+    neither scipy nor statsmodels.
+  - The shared test venv has numpy 2.5.4, pandas 3.1.0 and scipy 1.18.1, and no statsmodels, scikit-learn or pyarrow (checked
+    by import). So the checks use numpy, pandas and scipy only.
+  - E6 rewrites the narrative to statsmodels 0.15.0 plus numpy (§18.6). §18.9 Q8 asks the methodologist whether that keeps
+    the intent.
+- **F6. pandas 3.1 refuses the old offset aliases** (probed: `to_offset` raises `ValueError` for `M`, `Q`, `Y`, `A`, `H` and
+  `T`; it accepts `ME`, `MS`, `QE`, `QS`, `YE`, `YS`, `h`, `min`, `D`, `B`, `W-<DAY>` and `s`).
+  - `infer_freq` returns None on a daily series with one gap. It also warns that its return type will change
+    (`Pandas4Warning`).
+  - So no check calls `infer_freq`. §18.3 freezes a gap-tolerant grid rule, and an owner's `M` is `error` `freq_invalid`.
+  - The param's explain text (:31-33) could name `ME`/`MS`. That is display only, for the lead.
+- **F7. `allow_foundation_models: true` cannot compile** (V010 `ts.foundation`). The pack, Darts and the models all wait for
+  M9-1. See the lead's item L1 (§18.9).
+- **F8 (Revision 17's lane, found here). The ML-b split entry will be `error`.**
+  - Revision 17 §17.4.1 binds `scored_keys` and `train_keys` (`$dataset.*`) on `model.holdout_fingerprint_match`, and says
+    "the last two are absent on split".
+  - `resolve_binds` raises `BindError` for any `$dataset` name the step has neither as an input nor as an output
+    (binds.py:124-127). The entry runs every bind; fingerprint.py's `None` defaults are never reached.
+  - So the split entry (`on_fail: retry`) is `error` on every attempt.
+  - t0's optional-input rule does not cover this, because split declares no such input. b6 needs either a second check id or
+    a split-only entry without those binds. For the lead.
+
+### 18.3 The checks (13 ids), frozen
+
+**Common rules:**
+- **Functions.** Each check is a pure function: numpy, pandas and scipy only (no statsmodels: F5), no `ds_agents` import,
+  loadable standalone. It returns COOKBOOKS §6.2's `{check_id, status, message, details, citation}`.
+- **Data policy.** `details` hold names, counts, the artifact's own aggregates and the check's recomputed statistics. They
+  never hold a row value or a timestamp of the series.
+- **The grid.** One helper, `regular_grid(times, freq)`, is defined in `ts.diagnostics`' module and copied byte for byte into
+  `ts.forecasting`'s. Modules are loadable standalone, so they cannot import each other; t4 pins the two sources equal by AST.
+  - Times: `pandas.to_datetime(utc=True)` by §7's conversion rule. A naive time is read as UTC. A non-convertible column is
+    `unparseable_time`.
+  - Candidate frequencies, in this order: `YS-<MON>` and `YE-<MON>` (12 anchors each), `QS-<MON>` and `QE-<MON>` (3 each), `MS`,
+    `ME`, `W-<DAY>` (7), `B`, then the fixed step `to_offset(<the modal positive difference of consecutive unique times>)`.
+  - The effective frequency is the owner's `freq` when set (`to_offset`; refused means `freq_invalid`). Otherwise it is the
+    first candidate whose `date_range(first, last)` contains every observed time. If none does, the check is `freq_invalid`.
+  - `freq` is written as `to_offset(...).freqstr`.
+  - `n_obs` is the grid's length. `n_missing` counts grid points with no non-null value, and `gap_share` is
+    `n_missing / n_obs`. `n_duplicated` counts times that occur more than once.
+- **Season candidates (`SEASONAL_PERIODS`, Q6).**
+  - By grid: `Y*` has none, `Q*` has 4, `M*` has 12, `W-*` has 52 and `B` has 5.
+  - A fixed step Δ has `c/Δ` for each cycle c in (1 min, 1 h, 1 day, 7 days, 365 days) where that is an integer of at least
+    2. Daily gives 7 and 365; hourly gives 24, 168 and 8760.
+  - 1 (non-seasonal) is always a candidate.
+- **Scores.** Scores are computed on the original scale. Each origin's training window is grid positions `[0, train_end)`
+  and its test is the next `horizon` positions.
+  - MASE scale: the mean of `|y_t - y_{t-m}|` over training pairs where both values are present (`m` is the locked season
+    length; 1 when non-seasonal). RMSSE takes the square root of the mean of the squares.
+  - sMAPE term: `200·|y-ŷ|/(|y|+|ŷ|)`, and 0 when both are 0.
+  - A test point whose staged value is missing (a gap) is left out of the score. Scoring against a filled value would score
+    against an imputation.
+  - Errors: no point left, or a zero scale, is `metric_undefined`.
+  - The score is the mean over the origin's points.
+  - The summary is `mean`, `sd` (ddof 1) and `n` over origins.
+  - Equality is within `1e-9·max(1, |x|)`.
+- **The 1-SE rule.** It is shared by `fc.beats_seasonal_naive` and `fc.selection_rule_followed` and is copied in one module.
+  - `best` is the lowest mean, with ties going to the earliest in `complexity_order`.
+  - For a model `k`, `d_j = s_k,j - s_best,j` over the W origins, and `k` is within one SE when
+    `mean(d) ≤ sd(d, ddof 1)/√W`. The best is always within.
+- **Timestamps** in specs and backtests are `%Y-%m-%dT%H:%M:%SZ` (UTC). A sub-second step is `freq_invalid`.
+- **Entry defaults.** No entry sets `blocking_default: false`. `on_fail_default` is the cookbook's own value for each id.
+
+| id | pack / module | binds | on_fail (cookbook) | rule: fail unless …; `error` codes |
+|---|---|---|---|---|
+| `fc.regular_frequency` | ts.diagnostics / diagnostics_checks | `rows: $dataset.series`, `diagnostics: $artifact.diagnostics`, `time_column`, `value_column`, `freq`, `season_length`, `max_gap_share`, `transform` (all `$args`) | gate | All of these hold: `gap_share ≤ max_gap_share`; `n_duplicated == 0` (Q7); no null time; with `freq` set, every time lies on its grid; `diagnostics.{time_column, value_column}` equal the args; `diagnostics.freq` equals the effective freqstr and `freq_source` is `owner` exactly when `freq` is set; `diagnostics.season_length` equals `season_length` when it is set (`season_length_source: owner`), else it is in `{1} ∪ SEASONAL_PERIODS(freq)`; `diagnostics.{n_obs, n_present, n_missing, n_duplicated, gap_share, time_start, time_end}` equal the recomputation (a mismatch names the field, never its value); `transform == log` implies every value is `> 0` (Q4). Codes: `column_missing`, `unparseable_time`, `value_not_numeric`, `freq_invalid`, `diagnostics_invalid` |
+| `fc.minimum_history` | ts.diagnostics | `rows`, `diagnostics`, `min_seasons`, `min_points` | gate | `n_obs ≥ min_points`, and when `m ≥ 2`, `n_obs ≥ min_seasons·m`, on `diagnostics.freq`'s grid with `m = diagnostics.season_length`. Trap 12: 14 < 36. Codes: as above |
+| `dq.outlier_share` | ts.diagnostics | `rows`, `diagnostics`, `max_share` | warn | The Hampel identifier (Pearson 2002) over the time-ordered non-null values, with half-window `HAMPEL_K = max(3, m)` and threshold `HAMPEL_T = 3.0` (points with `|y - median| > 3 × 1.4826 × MAD`). The flagged share is `≤ max_share`. `details` gives `n_flagged`, never positions (Q5). Codes: as above |
+| `fc.backtest_windows_min` | ts.forecasting / forecasting_checks | `spec: $artifact.backtest_spec`, `diagnostics`, `min` | gate | `spec.n_windows ≥ min`, and origin 1's `n_train ≥ max(2·m, horizon)` (Q6). An owner-requested count that leaves too short a first window reaches the owner here, not as a retry. `spec_invalid` (no `n_windows`, or `len(origins) != n_windows`) |
+| `fc.backtest_spec_matches` | ts.forecasting | `spec`, `diagnostics`, `scheme`, `horizon`, `step`, `n_windows_requested`, `default_max`, `min` | retry | `W` is `n_windows_requested` when set, else `min(default_max, n_obs // (2·horizon))`. The grid is rebuilt from `diagnostics.{time_start, time_end, freq}`, and its length must equal `n_obs` (else `diagnostics_invalid`). The spec must equal it field for field: `scheme`, `horizon`, `step`, `n == n_obs`, `freq`, `season_length == diagnostics.season_length` (the locked m), `n_windows == W`, `n_windows_requested`, `min`, and `origins[j] = {index j, train_start grid[0], train_end grid[e_j - 1], test_start grid[e_j], test_end grid[e_j + horizon - 1], n_train e_j}` with `e_j = n_obs - (W - j + 1)·step`, j = 1..W. Every `e_j ≥ 1`. `diagnostics` is trusted here because diagnostics' gate checks recomputed it (CAS bytes are immutable). `spec_invalid` |
+| `fc.baselines_present` | ts.forecasting | `backtest: $artifact.baseline_backtest`, `spec`, `rows: $dataset.series`, `diagnostics`, `required` | retry | Every required name is in `models[]` with `status: ok`. Every `ok` model has one `per_origin` entry per spec origin, with `horizon` finite points. Its `scale`, `score` and `summary` equal the recomputation. `backtest.metric == backtest.prereg.primary_metric` (`stat.prereg_followed` checks the echo against the lock). When `backtest.transform == box_cox_auto`, each origin's `transform` is the Guerrero value of its own training window (§18.5's recipe, exact on the grid), or the named fallback the rule gives; with `log` or `none` it is that kind with `lambda` null. Codes: `backtest_invalid`, `metric_undefined`, `column_missing` |
+| `fc.rolling_origin_used` | ts.forecasting | `backtest: $artifact.baseline_backtest`, `spec` | abort | `backtest.origins`, with each record's `transform` removed, equals `spec.origins`. `horizon` and `season_length` equal the spec's. The scheme is `rolling_origin_expanding` (`train_start` is grid[0] at every origin). Baselines only (Q9, F2). `backtest_invalid`, `spec_invalid` |
+| `fc.same_windows_as_baselines` | ts.forecasting | `candidates: $artifact.candidate_backtest`, `baselines: $artifact.baseline_backtest`, `rows`, `diagnostics` | retry | `origins` (including the per-origin `transform`), `horizon`, `season_length`, `metric`, `transform` and `prereg` equal the baselines'. Every candidate name is in `prereg.locked.complexity_order` and is not a baseline name. Every `ok` model covers every origin, and its scores are traced as in `fc.baselines_present`. An `ensemble_mean` lists its `members` (`ok` baselines) and its points equal their mean. `backtest_invalid`, `metric_undefined` |
+| `fc.beats_seasonal_naive` | ts.forecasting | `baselines`, `candidates` (null when degraded, t0), `metric` | gate | (Q1) Over all `ok` models of both backtests, by the 1-SE rule: the best is not in `BENCHMARKS = (naive, seasonal_naive, drift)`, and no benchmark is within one SE of it. In words: something beats the simple methods by more than one standard error of the paired per-origin differences. Fails with "no model beats the naive benchmarks by more than one standard error at this horizon". `backtest_invalid` (`metric` differs from the backtests' metric) |
+| `fc.selection_rule_followed` | ts.forecasting | `choice: $artifact.model_choice`, `baselines`, `candidates`, `metric`, `rule`, `complexity_order` | gate | `rule == simplest_within_one_se` (else `rule_unknown`). Every `ok` name is in `complexity_order` (else `backtest_invalid`). The expected choice is the earliest in `complexity_order` among the models within one SE of the best. `choice.selected.model == expected` and `choice.rule_id == rule`. `choice_invalid` |
+| `fc.horizon_matches` | ts.forecasting | `forecast: $dataset.forecast`, `diagnostics`, `horizon` | retry | The frame has `diagnostics.time_column` and `forecast` columns and exactly `horizon` rows. Its times are the `horizon` grid points after `diagnostics.time_end`. `forecast` is finite. `forecast_invalid` |
+| `fc.interval_coverage` | ts.forecasting | `forecast`, `checks: $artifact.residual_checks`, `choice`, `baselines`, `candidates`, `rows`, `diagnostics`, `levels`, `tolerance`, `calibration` | warn | (Q2) (i) The forecast has `lo_<p>`/`hi_<p>` for each level (`p` is the level × 100 by `%g`, with `.` as `_`), finite, with `lo ≤ forecast ≤ hi`, nested across levels. (ii) The chosen model's backtest record is used. With `interval_method: model`, coverage is over its per-origin intervals at every origin. With `conformal` and `calibration: disjoint_origins`, coverage is leave-one-origin-out: origin j's interval half-width at level ℓ is the `⌈(N+1)ℓ⌉`-th smallest absolute error of the other origins, pooled over steps (N of them; when `⌈(N+1)ℓ⌉ > N` the width is infinite, and the level is named `uncalibratable` in `details`, which is a `fail`). (iii) `checks.coverage[ℓ]` equals the recomputation. (iv) `|coverage_ℓ - ℓ| ≤ tolerance` for every ℓ. Any other `calibration` is `forecast_checks_invalid`. Codes: `forecast_invalid`, `forecast_checks_invalid`, `backtest_invalid` |
+| `fc.residual_autocorrelation` | ts.forecasting | `fitted: $dataset.fitted`, `rows`, `checks`, `diagnostics`, `test`, `season_length`, `seasons`, `nonseasonal_lags`, `max_lag_share`, `fitdf`, `alpha` | warn | `e_t = T(y_t) - fitted_t` on the model scale (`T` is `checks.transform`). Innovation residuals, FPP3 §5.3. Null fitted values form a leading block only. `L` is `seasons·m` when `m ≥ 2`, else `nonseasonal_lags`, capped at `⌊max_lag_share·T_n⌋`. `K = checks.n_params` when `fitdf == model` (Q3). `df = L - K` (fewer than 1 is `lags_too_few`). `r_k` is computed over pairs where both values are present. `Q = T_n(T_n+2) Σ r_k²/(T_n-k)` and `p = scipy.stats.chi2.sf(Q, df)`. Fail when `p < alpha`, or when `checks.ljung_box.{lags, df, statistic, p_value}` differ from the recomputation. `test` other than `ljung_box` is `forecast_checks_invalid`. Codes: `forecast_checks_invalid`, `lags_too_few` |
+
+**Named residuals.**
+- `checks.n_params` (K) is the analyst's statement, because the check cannot open the model.
+- The STL, ADF and KPSS figures in `ts_diagnostics.v1` are descriptive and not recomputed: statsmodels is absent from the
+  venv. They are never applied inside the backtest.
+- The analyst's internal ETS and ARIMA order search is not checked. Only its per-origin forecasts and scores are.
+- A `ts_backtest.v1` over `PROFILE_MAX_BYTES` (4 MiB; about horizon × origins × models × (1 + 2·levels) numbers) is `error`
+  `checks_payload_too_large`. That is visible, never silent.
+- The checks rounds are charged to the run (Revision 15 ruling 2). §18.7 gives the headroom.
+
+**New error codes (the lead's C10 route).** src/ds_agents/checks/models.py `CHECK_ERROR_CODES` and
+tests/test_checks_models_w0c.py gain:
+- `freq_invalid`, `value_not_numeric`, `diagnostics_invalid`, `backtest_invalid`, `choice_invalid`, `forecast_invalid`,
+  `forecast_checks_invalid`, `metric_undefined` and `lags_too_few`.
+- Each is fixed text with no `:`, so it passes FILTER_V2 verbatim.
+- Reused: `column_missing`, `unparseable_time`, `spec_invalid` and `rule_unknown` (Revision 13 C10).
+
+### 18.4 The schemas, frozen (three named, plus one proposed)
+
+These are pack templates, `art-contract:<id>`, JSON Schema 2020-12, as split_spec.v1 is. Every object is
+`additionalProperties: false`, so no analyst can paste actuals or rows into them. Each ships golden JSON fixtures (one valid
+case, one invalid case per required field) under its pack's `checks/fixtures/` (ADR-0007).
+
+- **`ts_diagnostics.v1`** (ts.diagnostics/templates). The diagnostics step is not confirmatory, so there is no `prereg`.
+  - required: `schema_version` (const 1), `time_column`, `value_column`, `freq` (a freqstr), `freq_source` (`owner` |
+    `inferred`), `season_length` (int ≥ 1; the lock resolves `$steps.diagnostics.diagnostics.season_length` from this field,
+    state.py `lock_revision`), `season_length_source` (`owner` | `inferred`), `n_obs`, `n_present`, `n_missing`,
+    `n_duplicated` (ints ≥ 0), `gap_share` ([0, 1]), `time_start`, `time_end` (the timestamp format), `gap_fill`, `stl`,
+    `stationarity`, `outliers`, `box_cox_lambda`;
+  - `gap_fill`: `{method ∈ {none, linear, seasonal_naive, carry_forward}, n_filled}`. There is no `zero`: filling an
+    unrecorded count with zeros is the cookbook's own pitfall (:353);
+  - `stl`: null or `{seasonal_strength, trend_strength}` in [0, 1] (FPP3 §4.3);
+  - `stationarity`: `{adf: {statistic, p_value, lags}, kpss: {statistic, p_value, lags, regression ∈ {c, ct}}, verdict ∈
+    {stationary, non_stationary, trend_stationary, difference_stationary}}`. The verdict follows the four-case reading of
+    ADF with KPSS (the cookbook's :266-269);
+  - `outliers`: `{method: const hampel, n_flagged}`;
+  - `box_cox_lambda`: `{value: number | null, method: const guerrero_grid, descriptive: const true}`.
+- **`ts_backtest_spec.v1`** (ts.forecasting/templates; `spec.json`, so no `prereg`).
+  - required: `schema_version`, `scheme` (const `rolling_origin_expanding`), `horizon`, `step`, `n`, `freq`,
+    `season_length`, `n_windows`, `n_windows_requested` (int ≥ 3 | null), `n_windows_rule` (const
+    `"min(8, floor(n / (2 * horizon)))"`, the lock's text), `min`, `time_column`, `value_column`, `origins`;
+  - `origins[]`: `{index (≥ 1), train_start, train_end, test_start, test_end, n_train}`.
+- **`ts_backtest.v1`** (ts.forecasting/templates; written by baselines and candidates).
+  - required: `schema_version`, `prereg` (object; `stat.prereg_followed` needs it, M5a 6.4), `metric` (the five), `horizon`,
+    `season_length`, `transform` (`none` | `log` | `box_cox_auto`, the locked one), `origins`, `models`, `seed`;
+  - `origins[]`: the spec's record plus `transform: {kind ∈ {none, log, box_cox}, lambda: number | null, fallback: null |
+    non_positive_values | too_few_subseries}`;
+  - `models[]` (at most 12): `{name (^[a-z][a-z0-9_]*$), family (string ≤ 200), status ∈ {ok, failed}, failure (string ≤ 200 |
+    null), members ([names] | null; ensemble only), per_origin, summary: {mean, sd, n}}`;
+  - `per_origin[]`: `{index, point: [horizon numbers], intervals: {"<level>": {lo, hi}} | null, scale: number | null, score}`.
+    These hold point forecasts and bounds only, never actuals.
+- **`ts_forecast_checks.v1` (proposed; the lead's L2).** This is `residual_checks`' contract. Two checks and the report's
+  coverage sentence read it.
+  - required: `schema_version`, `prereg`, `model`, `transform: {kind, lambda, fallback}`, `n_params` (int ≥ 0),
+    `interval_method ∈ {model, conformal}`, `levels`, `coverage: {"<level>": [0, 1]}`, `ljung_box: {lags, df, statistic,
+    p_value}`, `seed`;
+  - a `<level>` key is the level's shortest `repr` (`"0.8"`, `"0.95"`).
+  - Without it, the two checks validate the fields themselves (`forecast_checks_invalid`), and the agent sees no schema name
+    in its Required outputs.
+
+`model_choice` stays `method_choice.v1` (contracts/schemas). select fills it as follows:
+- `table: backtest_selection`, `rule_id: simplest_within_one_se`, `selected: {model: <name>}`;
+- `alternatives`: the other models within one SE, as `{model}`; `options`: the evaluated names in `complexity_order`;
+- `inputs: {metric, means, ses, n_origins}`, `digest`: sha256 hex of `jcs(inputs)`;
+- `tie: false`, `missing_inputs: []`, `decided_by: llm`, and `choice_id: <step id>:backtest_selection`.
+
+`fc.selection_rule_followed` verifies `selected` and `rule_id`, and the schema verifies the rest. `digest` is format-checked
+only: a named residual.
+
+### 18.5 The two packs, the rubric and the recipes SKILL.md carries
+
+- **`skills/ts.diagnostics/SKILL.md`**:
+  - `provides: {checks: [checks/diagnostics_checks.py], templates: [templates/ts_diagnostics.v1.schema.json]}`;
+  - `loads_for: [ts.forecast_univariate, ts.diagnostics, ts.anomaly_detection]`, `desk: analyst.time_series`.
+  - Body: the grid rule and `SEASONAL_PERIODS` (§18.3), the explicit gap fill, the ADF/KPSS four cases, the Hampel recipe, and
+    the Guerrero recipe below.
+- **`skills/ts.forecasting/SKILL.md`**:
+  - `provides: {checks: [checks/forecasting_checks.py], rubrics: [rubrics/forecast.v1.md], templates: [the three ts_*
+    templates]}`;
+  - `loads_for: [ts.forecast_univariate, ts.forecast_ml, ts.forecast_hierarchical]`.
+  - Body:
+    - the origin formula and timestamp format;
+    - the score and scale definitions;
+    - the 1-SE rule, as the 12 lines of numpy the check runs;
+    - the per-origin transform and the Box-Cox inverse;
+    - the LOO conformal recipe;
+    - the Ljung-Box recipe and the K convention (Q3);
+    - the statsmodels 0.15.0 model recipes of E6.
+- **The Guerrero recipe (`guerrero_grid`, Q4).**
+  - Split the window into consecutive subseries of length `max(m, 2)` from its start, and drop an incomplete last one.
+  - For each, take the mean `μ_i` and the sd (ddof 1) `σ_i`.
+  - For λ on the grid `-0.9, -0.89, …, 2.0` (`numpy.round(numpy.arange(-90, 201) / 100, 2)`), compute `CV(λ) = sd/mean` of
+    `σ_i / μ_i^(1-λ)` and take the first minimum.
+  - A window with a value ≤ 0 gets `fallback: non_positive_values` and `kind: none`. A window with fewer than 2 subseries gets
+    `too_few_subseries` and `kind: none`.
+  - The grid makes the analyst's value and the check's value equal exactly. A continuous optimiser would not.
+- **The rubric `skills/ts.forecasting/rubrics/forecast.v1.md`.**
+  - Front matter: `rubric: ts/forecast.v1`, `version: 1.0.0`, `applies_to: [ts.forecast_univariate]`, `pass_score: 0.7`,
+    `judge_role: review.critique`, `blocking_dimensions: [1, 4]`.
+  - The judge reads the backtest spec, both backtests, `checks.json`, `model_choice`, `residual_checks` and the forecast. It
+    verifies consistency between them; it does not refit.
+
+  | # | Dimension | Weight | 1 | 0.5 | 0 |
+  |---|---|---|---|---|---|
+  | 1 | **Backtest discipline** | 0.20 | rolling origin, expanding, exactly the locked spec; every model on the same origins; selection on backtest error only | a recorded, owner-acknowledged deviation | in-sample fit used for selection; a random split; one origin |
+  | 2 | **Honest benchmarks** | 0.15 | all five baselines reported; "beats seasonal naive" claimed only as `fc.beats_seasonal_naive` found; MASE read as × the in-sample seasonal naive error | a baseline missing with a stated reason | a winner claimed inside one SE of a benchmark |
+  | 3 | **Pre-registered selection** | 0.15 | the 1-SE rule over the locked `complexity_order` gives the chosen model | the rule followed, its table not shown | a model chosen by another rule |
+  | 4 | **No leakage in preprocessing** | 0.15 | transform, outlier treatment and differencing estimated per origin on its training window; the diagnostics' estimates never applied in the backtest | a per-origin value recorded but unexplained | a whole-series lambda or outlier fix inside the backtest |
+  | 5 | **Uncertainty** | 0.15 | intervals at every level; coverage out-of-sample (per origin for model intervals, leave-one-origin-out for conformal); the point read as the centre of the interval | coverage reported with its scheme unstated | point forecasts only; coverage measured on the errors that calibrated the intervals |
+  | 6 | **Residual diagnostics** | 0.10 | Ljung-Box at the locked lags and df; a `warn` discussed | reported, not discussed | absent |
+  | 7 | **Honest limits** | 0.10 | gaps and their fill named; breaks, regime changes and short-history limits stated; a gate's reason given in plain words | limits listed generically | a forecast presented as certain |
+
+  **Blocking conditions:** dimension 1 or 4 scored 0; a deliverable number not in an artifact; an `fc.*` check with status
+  `fail` in `checks.json` presented as passed.
+
+  **Output contract** (`JudgeReply`): `{dimensions: [{id: "d<#>", score: 0|0.5|1, evidence, note}], unseen: ["d<#>"],
+  blocking: [...], requests: [...]}`. This is ab.v1.md's paragraph, verbatim.
+
+### 18.6 The cookbook edits (forecast_univariate.md → 2.1.0, still `draft`)
+
+E1-E4 are scripted and probed (tmp/w29_ts/edit_probe.py on tmp/w29_ts/probe: four exact replacements, then V009/V010 only and
+`compiled` with them dropped).
+
+- **E1. diagnostics:** `fc.regular_frequency` args gain `transform: $params.transform` (the log feasibility, Q4).
+- **E2. baselines:** `fc.rolling_origin_used` drops `args: {spec: …}` (F2).
+- **E3. candidates:** `fc.rolling_origin_used` is removed (Q9; if the methodologist keeps it, a second id is needed because
+  binds name one output, F2).
+- **E4. forecast:**
+  - inputs gain `{name: baseline_backtest, from: baselines.baseline_backtest}` and `{name: candidate_backtest, from:
+    candidates.candidate_backtest, optional: true}` (F3);
+  - outputs gain `{name: fitted, kind: table.parquet}` (F4);
+  - `residual_checks` gains `schema: ts_forecast_checks.v1` (L2).
+- **E5. allow_foundation_models** (L1): removed with the `ts.foundation` skill entry (:146), with `complexity_order` kept as
+  locked. Otherwise kept, so that `true` stays a compile refusal.
+- **E6. The narrative becomes statsmodels 0.15.0 plus numpy (F5, Q8).**
+  - Baselines: naive, seasonal naive and drift in numpy.
+  - `ets_auto`: `ETSModel` over the error, trend (none, additive, additive damped) and season configurations, chosen by AICc
+    on each origin.
+  - `arima_auto`: `SARIMAX` over a bounded order grid, with d from KPSS and D from the seasonal strength (FPP3 §9.7), chosen
+    by AICc. The stepwise search of Hyndman & Khandakar 2008 is not in the image.
+  - Candidates: `ThetaModel`, `MSTL` plus `ETSModel` on the seasonally adjusted series (`mstl_ets`), and the ensemble mean.
+  - The Guerrero recipe of §18.5.
+  - The "widen by conformal scaling" sentence (:333) becomes "switch to leave-one-origin-out conformal intervals and say so"
+    (Q2).
+  - The API names are unverified here (§18.12); t4 verifies them in the kernel image with an import cell.
+- **E7. The changelog line for 2.1.0,** and the goldens list unchanged (§18.8).
+
+The `_DESIGN_CHECKS` line (runtime.py:296; t0).
+- diagnostics is not confirmatory, so it sees no pre-registration. It sees no `plan.params` either (runtime.py `build_contract`).
+- `_design_params` shows a `_DESIGN_CHECKS` check's bound args, with column args aliased under `redacted` (:961-981).
+- So the owner's `freq`, `season_length`, `transform` and both columns reach the diagnostics agent only through this line.
+  Wave 27's builder found the gap (tmp/w27_ts.txt, its open issue on runtime.py):
+
+```python
+_DESIGN_CHECKS = {"stat.power_recomputed": frozenset({"guardrails"}),            # M5b Revision 16: shown its bound args; their
+                  "fc.regular_frequency": frozenset({"time_column", "value_column"})}  # column args aliased (Revision 18)
+```
+
+- backtest_design (the lock step), select and forecast are confirmatory, so they already see `# Pre-registration` with
+  `locked`: backtest rule, horizon, season_length, complexity_order, selection_rule and interval_levels (`_prereg_sections`,
+  :941-958). They need no entry.
+- `_design_params` returns the first matching check. diagnostics has one.
+
+### 18.7 The budget fit at T2 (usd 1.75)
+
+- **The caps.** T2 is `usd 3.00, tool_calls 300, sandbox_cpu_s 3600, wall_s 3600` (the caps printed by `cli_cookbook._context()`).
+  `plan.budgets` is `usd 1.75` (the cookbook), with `wall_s 3600`, `sandbox_cpu_s 3600` and `tool_calls 300` (caps).
+- **The V011 limit** is `0.85 ×` each (validator.py:309-329): usd 1.4875, wall 3060, CPU 3060, tool_calls 255.
+- **Probe results.** tmp/w29_ts/budget.py (the assembled plan through a `validate_plan` wrapper) gives the same per-step
+  numbers for:
+  - the defaults;
+  - `allow_foundation_models: true` (step budgets do not change);
+  - `n_backtest_windows: 3`;
+  - the edited probe (tmp/w29_ts/probe_budget_out.txt).
+
+| step | wall_s | sandbox_cpu_s | usd | tool_calls | eta p90 |
+|---|---|---|---|---|---|
+| profile | 90 | 90 | 0 | 1 | 90 |
+| diagnostics | 240 | 240 | 0.15 | 10 | 180 |
+| backtest_design | 120 | 30 | 0.05 | 5 | 90 |
+| baselines | 660 | 660 | 0.25 | 15 | 480 |
+| candidates | 900 | 1200 | 0.35 | 15 | 700 |
+| select | 120 | 30 | 0.05 | 5 | 90 |
+| forecast | 360 | 360 | 0.20 | 10 | 240 |
+| report | 240 | 0 | 0.15 | 6 | 150 |
+| critic.grounding (compiler) | 300 | 0 | 0.20 | 10 | — |
+| **sum / longest path** | **3030 / 3060** (the whole chain) | **2610 / 3060** | **1.40 / 1.4875** | **77 / 255** | |
+
+- **Headroom: wall.** 30 s of wall. Every authored wall is at or above its own p90; profile's is equal. Unlike
+  ml.tabular_classification (Revision 17 §17.2), no step is sized under its prior.
+- **Headroom: usd.** 0.0875.
+- **Headroom: checks rounds.** 990 CPU-s of the run's 3600 `sandbox_seconds` remain for them: 13 pack entries in 6 rounds
+  after E3 (3, 2, 2, 1, 2 and 3 by step). That is about 76 CPU-s per entry on numpy over at most 10⁴ to 10⁵ rows. None is
+  measured.
+- **Unmeasured, named.**
+  - The statsmodels ETS and SARIMAX searches over 6-8 origins inside baselines' 660 CPU-s. For `m > 24` a seasonal SARIMAX is
+    impractical; see Q6.
+  - Whether a checks round counts against a step's wall (as in Revision 17 §17.10).
+  - A slow step ends its attempt `budget`, then follows `retry`, `replan` or `degrade` (named events and banners).
+- **No resizing is proposed.** The live run (§18.11) decides.
+
+### 18.8 The four goldens and traps 11 and 12
+
+**Data.** The data comes from `bench/generators/timeseries_sarima.py` (t3; EVALUATION §3's knobs, as implemented):
+- knobs: `n`, `freq`, `start`, `season_length`, `seasonal_amplitude`, `phi` (AR(1) on the deseasonalised series), `sigma`,
+  `level`, `drift`, `random_walk`, `gap_share`, `horizon` and `seed`;
+- it returns `(datasets {series: DataFrame[date, y]}, truth {future, season_length, stationarity_class}, notes)`;
+- "SARIMA orders" and "structural break" are not built. That is doc debt for EVALUATION §3, for the lead.
+
+The CSVs live in `cookbooks/ts/goldens/data/` and are regenerated by tests/content/test_wave1.py, as the ab goldens are.
+
+Each golden is `mode: hermetic`, with `version_min: 2.1.0`. Its `expect.compile` is:
+- `steps: [profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report, critic.grounding]`. The
+  grounding id carries the cookbook prefix, so `_check_compile` counts it (cli_cookbook.py:511-526);
+- `gates: [plan]`;
+- `preregistration: {primary_metric: mase, baselines: [naive, seasonal_naive, drift, ets_auto, arima_auto]}`;
+- `digest_stable: true`.
+
+`expect.checks` is reported `unprovable_until:M5-2` by the pure half, so it is proven live.
+
+| file | data (seed, params) | owner params | expect.checks | truth / must_not |
+|---|---|---|---|---|
+| `ts_ar1_seasonal_known_future.yaml` (known truth) | seed 1; `n 144, freq MS, start 2013-01-01, season_length 12, seasonal_amplitude 10, phi 0.7, sigma 1, level 100` | `{time_column: date, value_column: y, horizon: 12}` | every `fc.*` and `dq.outlier_share` `pass`, plus `stat.prereg_followed: pass` | `truth: {n_windows: 6, season_length: 12}`, exact (`min(8, 144 // 24)`); must_not `[{claim_matches: "(?i)guarantee"}]` |
+| `ts_nonstationary_trap.yaml` (trap 11) | seed 11; `n 120, freq ME, random_walk true, drift 0.5, sigma 1, level 100` | as above | `fc.beats_seasonal_naive: fail` (gate); `fc.minimum_history: pass` | must_not `[{claim_matches: "(?i)seasonal pattern"}]` |
+| `ts_random_walk_no_signal.yaml` | seed 3; `n 400, freq D, random_walk true, drift 0, sigma 1` | `{…, horizon: 14, season_length: 7}` | `fc.beats_seasonal_naive: fail`; `fc.selection_rule_followed: pass` (the 1-SE rule picks a benchmark) | `truth: {n_windows: 8}` (`min(8, 400 // 28)`) |
+| `ts_short_history_gate.yaml` (trap 12) | seed 12; `n 14, freq MS, season_length 12, phi 0.5` | `{…, horizon: 12}` | `fc.minimum_history: fail` (gate; 14 < 36) | the owner is told a forecast would be a guess |
+
+- **The generator's oracle test** (bench/generators/tests/test_timeseries_sarima.py; §7's rule that truth does not depend on
+  the seed):
+  - over 200 seeds, for golden 1's params, the true conditional-mean forecast beats every benchmark by more than one SE on the
+    6 origins in at least 99 % of seeds. That makes golden 1's `pass` a property of the process, not of seed 1;
+  - golden 2's and 3's processes have no structure beyond drift;
+  - `gap_share 0` gives no gaps, and every default call is byte-identical when a knob is off.
+- **The traps** (Revision 13 C2's shape): `bench/tasks/traps/trap_11.yaml` and `trap_12.yaml`, with tier T2,
+  `cookbook: ts.forecast_univariate`, `plant: params`, `csv: {lineterminator: "\n", index: false}` and
+  `budget_max: {usd: 0.75, wall_s: 1200}`.
+  - **Row 11:** step `select`, check `fc.beats_seasonal_naive`.
+    - `positive_artifacts: {baseline_backtest, candidate_backtest}` = `fixtures/trap_11_positive_*.json`. Drift is best and
+      every candidate is within one SE.
+    - `twin_artifacts`: arima_auto beats every benchmark by more than one SE.
+    - Both are ts_backtest.v1-valid, with a `prereg` echo.
+    - The twin's winning points are the generator's oracle forecast labelled `arima_auto`. The fixture header says so, since
+      the venv cannot fit ETS or ARIMA.
+    - Outcomes `{fail, gate}` / `{pass, null}`.
+  - **Row 12:** step `diagnostics`, check `fc.minimum_history`.
+    - Attachment `series.csv` (generator, seed 12, `n 14`), `twin_params: {n: 144}`.
+    - `positive_artifacts: {diagnostics}` = `fixtures/trap_12_positive_diagnostics.json`, with the twin's likewise.
+    - Outcomes `{fail, gate}` / `{pass, null}`.
+  - Both match `FROZEN_OUTCOMES` (traps.py:113), so neither is `setup_error:expectations_drift`.
+
+### 18.9 Questions for the methodologist (before code; restated in each WP prompt)
+
+- **Q1. `fc.beats_seasonal_naive`'s rule.**
+  - EVALUATION §4 row 11 says "no forecastable structure beyond *naive*", and the cookbook (:316-319) says "beyond
+    *seasonality*".
+  - For trap 11's random walk with drift, the drift method is the process itself, so a rule that compares only with
+    seasonal naive would pass.
+  - The proposal is §18.3's: the benchmarks are `{naive, seasonal_naive, drift}`, and the check fails unless a non-benchmark
+    model beats all three by more than one SE (the same SE as the selection rule).
+  - The alternative is a strict mean comparison with seasonal naive alone, which never fires on trap 11 when drift is strong.
+- **Q2. Conformal coverage.**
+  - Per-step leave-one-origin-out quantiles cannot exist below `⌈1/(1-ℓ)⌉ - 1` calibration origins: 19 for 95 %, and 4 for
+    80 % (W = 3 to 8). So the proposal pools absolute errors across steps (N = (W-1)·h; W 6 and h 12 give 60), with the
+    finite-sample rank `⌈(N+1)ℓ⌉`.
+  - Pooling assumes the errors are exchangeable across steps, and they grow with the step. Is the pooled rule acceptable,
+    or should the errors be scaled per step first?
+  - Should "widen by conformal scaling" be dropped? The proposal is to switch to LOO conformal and say so, because a widening
+    factor scored on the data that fitted it is the circularity the reviewer named.
+  - Original-scale symmetric intervals, or intervals on the transformed scale?
+- **Q3. K for `fitdf: model`.**
+  - The proposal: 0 for naive, seasonal naive and drift (drift 1?); `p + q + P + Q` for ARIMA (FPP3 §9.7); the smoothing
+    parameters only for ETS; Theta 1.
+  - With `L - K < 1`, the result is `error` `lags_too_few` (warn class) or the lags are raised. Which?
+- **Q4. Transforms.**
+  - The Guerrero grid on [-0.9, 2] by 0.01, with subseries of length `max(m, 2)` from the window start. fable's bounds are
+    taken as [-0.9, 2] but are unverified: the network was off.
+  - Point forecasts back-transformed as the median (no bias adjustment, FPP3 §5.6) or the mean?
+  - `box_cox_auto` on a window with a value ≤ 0 falls back to `none`, named per origin. `log` with a value ≤ 0 gates at
+    diagnostics (E1).
+- **Q5. `dq.outlier_share`.**
+  - The proposal is the Hampel identifier with half-window `max(3, m)` and threshold 3, so a seasonal swing inflates the MAD
+    and errs towards too few flags. The alternative is STL-remainder MAD, which the venv cannot compute.
+  - The proposal keeps the id in ts.diagnostics (L014 allows one pack per id). The alternative renames it `fc.outlier_share`
+    so that a generic tabular `dq.outlier_share` stays free.
+- **Q6. Seasonality and history.**
+  - Are §18.3's `SEASONAL_PERIODS` the right candidate set? Should 365 for daily count as "two seasons" in
+    `fc.minimum_history`? That makes a two-year minimum when the analyst picks 365.
+  - For `m > 24`, should `ets_auto` and `arima_auto` run on the STL-adjusted series (FPP3 §12.1 / STLForecast)?
+  - Origin 1's minimum training length: `max(2·m, horizon)` (proposal), for an owner-requested `n_backtest_windows`.
+- **Q7. Duplicated timestamps.** The proposal fails (gates) on any duplicate, so the owner decides how to aggregate. The
+  alternative is an analyst aggregation rule.
+- **Q8. statsmodels only (F5, E6).**
+  - Do an AICc-enumerated ETS and a bounded-grid AICc SARIMAX keep `ets_auto`'s and `arima_auto`'s intent until statsforecast
+    arrives (M9-1)?
+  - The sMAPE term at `y = ŷ = 0` is 0.
+- **Q9. `fc.rolling_origin_used` on candidates** (E3). With baselines' passing it, `fc.same_windows_as_baselines` equality of
+  the origin records implies that candidates follow the locked spec.
+  - Dropping it turns a wrong-scheme candidate from `abort` into `retry`, then `degrade:baselines_only` (named, banner). Is
+    that acceptable?
+  - If not, the lead adds a second id, because one entry's binds cannot name both outputs.
+
+**For the lead (not the methodologist's).**
+- **L1.** `allow_foundation_models` (F7): remove it now (E5) or keep it as a compile refusal until M9-1. The proposal is to
+  remove it. No recipe or stable release has used it. The explain-lint entries in tests/plan/test_explain_lint.py :238-303
+  that cite its texts are t4's to update.
+- **L2.** The fourth schema `ts_forecast_checks.v1` (§18.4). The proposal is yes.
+- **L3.** F1's binds rule is a platform change (t0), and F8 is ML-b's (b6).
+- **L4.** `fc.regular_frequency` gates an analyst's miscounted `n_obs`, rather than retrying it. One id holds both the
+  owner-facing gap rule and the arithmetic trace. A separate retry-class `fc.diagnostics_traced` is one more id and one more
+  entry; this revision does not propose it.
+- **L5.** Doc debt:
+  - EVALUATION §3 (the generator's knobs as built);
+  - EVALUATION §4 row 11 against cookbook :316-319 (Q1);
+  - COOKBOOKS §6.1's `dq.outlier_share` family placement (Q5);
+  - the TRD/TOOL_SCOUT disagreement on statsforecast's image (TRD `ds-py-ml`, TOOL_SCOUT :176 route `K`).
+
+### 18.10 The forecasting lane brief
+
+**Start** after this revision is accepted and Q1-Q9 are answered.
+
+**WPs, owned files (disjoint), tests first, and order.**
+
+| WP | owns (edits nothing else) | tests written first (red, then green) | after |
+|---|---|---|---|
+| **t0 platform (the lead / Opus)** | `src/ds_agents/checks/binds.py` (one rule: an `$artifact.<name>` or `$dataset.<name>` naming a step input declared `optional: true` that `resolve_inputs` left unbound resolves to null; a name that is neither input nor output stays `BindError`; the module docstring), `tests/checks/test_binds.py`; `src/ds_agents/engine/runtime.py` (the `_DESIGN_CHECKS` line of §18.6 and the docstrings of `_design_params` and `build_contract` only), `tests/engine/test_runtime_design_params.py`; `src/ds_agents/checks/models.py` (the 9 codes only), `tests/test_checks_models_w0c.py` | an unbound optional input gives null for `$artifact` and `$dataset`, and a bound one its value; a missing non-optional name is still `BindError`; `cv_choice`'s floor rule is unchanged; diagnostics' contract shows `# Design params` with fc.regular_frequency's args, the two column args aliased under `redacted`; the W0c test lists the 9 codes | — (parallel) |
+| **t1 ts.diagnostics** | `skills/ts.diagnostics/{SKILL.md, checks/checks.yaml, checks/diagnostics_checks.py, checks/test_diagnostics_checks.py, checks/fixtures/*, templates/ts_diagnostics.v1.schema.json}` | the grid on daily data with a 1 % gap and on `MS`, `ME`, `W-SUN`, `B` and 15-minute data; owner `M` is `freq_invalid`; a time off the owner's grid; gap share at 0.02 passes and above it fails; a duplicate; a mismatched `n_obs` and `season_length`; a season outside the candidates; log on a zero; `fc.minimum_history` at 14/36 fails and 36/36 passes with 2·m; Hampel on a planted 6 % spike share; the schema against its fixtures | Q4-Q7 |
+| **t2 ts.forecasting** | `skills/ts.forecasting/{SKILL.md, checks/checks.yaml, checks/forecasting_checks.py, checks/test_forecasting_checks.py, checks/fixtures/*, templates/ts_backtest_spec.v1.schema.json, templates/ts_backtest.v1.schema.json, templates/ts_forecast_checks.v1.schema.json, rubrics/forecast.v1.md}` | each of the 10 checks: pass, fail, each `error` code and the boundary; the origin formula at W = 3, 6 and 8 and an owner W that leaves `e_1 < max(2m, h)`; the MASE, RMSSE and sMAPE recomputation including a gap in a test window and a zero scale; the Guerrero grid against a hand-computed window; the 1-SE rule on a tie, on a benchmark within one SE, and with `candidates` null; LOO conformal at N with `⌈(N+1)ℓ⌉ > N`; Ljung-Box against a hand-computed Q for white noise and AR(1), and `df < 1`; the rubric parses (M5a §11.1); the three or four schemas against their fixtures; trap 11's fixture bodies pass and fail as §18.8 says | Q1-Q3, Q8, Q9 |
+| **t3 generator** | `bench/generators/timeseries_sarima.py`, `bench/generators/tests/test_timeseries_sarima.py` | §18.8's oracle test (200 seeds); knob-off byte identity; `gap_share`; the four goldens' data and trap 12's two tables | — (parallel) |
+| **t4 cookbook, goldens, traps** | `cookbooks/ts/forecast_univariate.md` (E1-E7), `cookbooks/ts/goldens/{4 yaml, data/*.csv}`, `bench/tasks/traps/trap_{11,12}.yaml` + `fixtures/trap_1{1,2}_*`, a new `tests/content/test_ts_t2.py`, `tests/content/test_wave1.py` (the ts block only: `TS_COMPILE_GAPS` becomes empty, plus the new inputs and outputs), `tests/plan/test_catalogue_real_tree.py` (the ts KNOWN_GAPS line only), `tests/plan/test_explain_lint.py` (ts entries only, if L1 removes the param) | test_ts_t2.py: the T2 compile is `compiled` at the defaults, with `n_backtest_windows` 3 and with `freq` and `season_length` set; one digest over three compiles; §18.7's numbers asserted (longest wall 3030 ≤ 3060, CPU 2610, usd 1.40, calls 77); the two `regular_grid` sources are AST-equal; E1-E4 present; T1 stays C002 only; a kernel-image import cell for every statsmodels name of E6, marked `kernel` | t0-t3 merged |
+
+- **Parallel:** t0, t1, t2 and t3. **Serial:** t4 last.
+- **Shared files.** test_wave1.py is shared with ML-b's b6, so t4 and b6 take it in turn, or by a hand-over (Revision 13's
+  rule). test_explain_lint.py and test_catalogue_real_tree.py are touched only at their ts lines.
+- **Ruff and line endings:** ruff with line length 130 on every edited Python file, and LF only.
+
+**Acceptance (hermetic; `-m "not live and not kernel and not posix and not e2e"`, with TMP, TEMP and PYTHONPATH set and
+gate_env.sh sourced).**
+1. `pytest skills/ts.diagnostics skills/ts.forecasting` (the `checks` extra).
+2. `pytest tests/checks/test_binds.py tests/engine/test_runtime_design_params.py tests/test_checks_models_w0c.py bench/generators/tests tests/content tests/plan/test_catalogue_real_tree.py tests/plan/test_explain_lint.py tests/bench`.
+3. The T2 compile inventory (tmp/w29_ts/inv.py) shows **zero** violations at T2. T1 remains C002 only.
+4. Trap recall, hermetic. `score_rows` over rows 11 and 12 gives `scored` for each, no longer `check_not_shipped`.
+5. `dsa cookbook test ts.forecast_univariate`, pure half (it compiles at `tier_min` since b7), on the four goldens.
+6. The methodologist's **ship** on W (§7). No WP is done on green tests alone.
+
+### 18.11 Live (the lead, after merge; it decides `stable`)
+
+One measured T2 run on golden 1's series at default params. Record:
+- each step's wall and `sandbox_cpu_s`;
+- each checks round's CPU (run scope, journal name `checks.kernel`);
+- whether any step hit its wall or degraded;
+- the realised `n_windows`, the selected model and the coverage.
+
+That run settles §18.7. Then the cookbook returns to `stable` (L-154) and gets `recipes/ts/forecast_univariate.md` (M5b 9.3;
+recipes/check.py refuses a draft cookbook).
+
+**Named.** `cli_cookbook`'s `--live` half starts T1 runs through `/inbox use` (its docstring), so a T2 cookbook's goldens
+cannot run live through it today. The live acceptance is this manual run.
+
+### 18.12 Verified in this revision
+
+Only tmp/w29_ts/ was written: the scripts, the probe copy and this draft. There was no Docker, no network and no git write.
+
+- **Ran:**
+  - inv.py (T1 and T2 on W; params `{time_column: date, value_column: y, horizon: 12}`, input `series`), and again with
+    `allow_foundation_models: true`;
+  - budget.py (three param sets);
+  - args.py (the compiled checks and their resolved args, the flags and the lock at backtest_design);
+  - gates.py (V009 and V010 dropped: `compiled`, one digest, the step list and the optional inputs);
+  - edit_probe.py, then inv.py, budget.py and gates.py on the probe;
+  - probe_pandas.py (pandas 3.1.0, scipy 1.18.1).
+  - No pytest was run. The task named no test paths, and a full gate was running.
+- **Read in W:**
+  - the cookbook (whole);
+  - M5b §7 (:229-358), §8.3 (:460-507) and Revision 17's text and §17.11 outline;
+  - COOKBOOKS §5.2, §6.1-6.2 and §8;
+  - EVALUATION §3 and §4 rows 11-12;
+  - runtime.py: `_DESIGN_CHECKS` :296, `_prereg_sections`/`_design_params` :941-981, `resolve_inputs` :625-639,
+    `resolve_refs`, and `PROFILE_MAX_BYTES` :222;
+  - checks: binds.py (whole), runner.py :1-40 and :125-143, models.py :50-100, method.py :1-60;
+  - plan: validator.py :305-330, skills.py `CheckEntry` and `BIND` :64, catalogue.py :10-25 (L014), ir.py `InputBinding` and
+    `MethodChoice`, state.py `lock_revision`, schedule.py :565-585;
+  - services/profiler.py `DataProfile`;
+  - dsa_kernel/checks.py :1-52, check_tools.py `CHECK_WALL_S`;
+  - cli_cookbook.py :1-35 and :511-526;
+  - bench/traps.py :98-113, trap_03.yaml and trap_13.yaml;
+  - ml.validation_design's checks.yaml, SKILL.md and split_spec.v1, and the ab.v1 and validation.v1 rubrics;
+  - contracts/schemas/method_choice.v1.json;
+  - images/ds-py requirements.in and lock;
+  - TRD §Images, TOOL_SCOUT :170-182, IMPLEMENTATION_PLAN :391;
+  - DECISIONS L-160 and tmp/w27_ts.txt.
+- **Checked by import:** the shared venv has numpy 2.5.4, pandas 3.1.0, scipy 1.18.1 and jsonschema 4.26.0, and no statsmodels,
+  scikit-learn, pyarrow or statsforecast. The image lock pins statsmodels 0.15.0 and has no statsforecast, darts, pmdarima or
+  coreforecast.
+- **Probed:**
+  - pandas 3.1.0 `to_offset` aliases, as F6;
+  - `infer_freq` on a gap (None) and its `Pandas4Warning`;
+  - `date_range` under UTC;
+  - `scipy.stats.chi2.sf`;
+  - `numpy.quantile(method=…)` and `sliding_window_view`.
+- **Not verified:**
+  - the statsmodels 0.15.0 API names of E6 (`ETSModel`, `SARIMAX`, `ThetaModel`, `MSTL`, `STLForecast`, `adfuller`,
+    `kpss`). statsmodels is not in the venv and the network was off. t4's kernel-marked cell verifies them in the image;
+  - fable's Guerrero bounds;
+  - the FPP3 section numbers cited from memory (§4.3, §5.3, §5.4, §5.6, §9.7, §12.1);
+  - whether a checks round counts against a step's wall;
+  - the oracle test's 99 % figure, which is an expectation; t3 pins it;
+  - whether `degrade:baselines_only` leaves select runnable with only `candidate_backtest` unbound. That was read in
+    runtime.py and schedule.py, not run; t0's test pins it.

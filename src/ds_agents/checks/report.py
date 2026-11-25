@@ -138,6 +138,7 @@ _LONGER: Mapping[str, tuple[str, ...]] = MappingProxyType({   # a name that a lo
                    "postgresql_plus_duckdb_replica"),
     "duckdb": ("postgresql_plus_duckdb_replica",),
     "star_schema": ("wide_denormalized_or_star_schema",),
+    "onehot": ("native_categorical_hgb_onehot_linear", "tfidf_onehot"),        # ml.model_family's out.encoding names
     "group_kfold": ("stratified_group_kfold",),
     "stratified_kfold": ("stratified_kfold_if_classification_else_kfold",),
     "last_time_block": ("last_time_block_per_entity",),
