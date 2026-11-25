@@ -1,6 +1,6 @@
 ---
 name: stats.power
-version: 1.2.0
+version: 1.3.0
 description: State a finished analysis's power as the minimum detectable effect at the achieved n and alpha, never as observed or post-hoc power; size a planned test from the MDE the owner cares about.
 provides:
   tables: [tables/mde_method.csv]

@@ -1,6 +1,6 @@
 ---
 id: stats.ab_test
-version: 2.2.0
+version: 2.3.0
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
@@ -152,7 +152,7 @@ steps:
     tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
-      - {check: stat.power_recomputed, args: {tolerance: 0.02, guardrails: $params.guardrails, alpha: $params.alpha, power: $params.power, sided: $params.sided, mde: $params.mde, baseline_rate: $params.baseline_rate, sd: $params.sd, planned_ratios: $params.planned_ratios, daily_units: $params.daily_units}, on_fail: retry}
+      - {check: stat.power_recomputed, args: {tolerance: 0.02, guardrails: $params.guardrails, metric_type: $params.metric_type, alpha: $params.alpha, power: $params.power, sided: $params.sided, mde: $params.mde, baseline_rate: $params.baseline_rate, sd: $params.sd, planned_ratios: $params.planned_ratios, daily_units: $params.daily_units}, on_fail: retry}
       - {check: repro.seeded, on_fail: warn}
       - {check: report.numbers_traced, on_fail: retry}
       - {check: report.citations_resolve, on_fail: retry}
@@ -210,6 +210,7 @@ changelog:
   - {version: 2.1.0, date: 2026-11-24, note: "M4b Revision 29 ruling 3 (param audit): a design declares metric_type (binary or continuous, as ab_design.v1's metric_type); baseline_rate is required_if a binary design and is at most 1, sd is required_if a continuous design (it was default null, so a continuous metric was asked for a baseline_rate and got the binary formula)"}
   - {version: 2.1.1, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
   - {version: 2.2.0, date: 2026-11-25, note: "L-155 follow-up: the analysis's power is wired: locked in the pre-registration as target_power and bound to stat.power_reported, which fails an MDE stated at another power (it was bound by no step, and its texts said so); a design declares daily_units (required_if design), the new units a day over all arms, and stat.power_recomputed recomputes duration_days as 7 ceil(n_total / (7 daily_units)) (the design converted n into days from a traffic no param held); the design spec records daily_units (ab_design.v1) and the duration is the required n_total's; a spec that disagrees with the params is told their registered values (the design step is shown no params); the daily_units plain text says it is not daily visits or daily active users; the power texts say what now reads it"}
+  - {version: 2.3.0, date: 2026-11-26, note: "M5b Revision 16's open root fix and its addendum A (wave 25b): the design step is shown its registered design, the args stat.power_recomputed is bound to, in the contract's # Design params section (the runtime adds it; under redacted a guardrail shows its column alias, which the check maps back), and the design procedure tells the executor to read it there; stat.power_recomputed binds the metric_type param, which picks its formula (it derived continuous from sd set), so a binary design with sd set, or a continuous one with baseline_rate set, is spec_invalid (reason metric_type); step 1 names the metric type and its baseline"}
 ---
 
 # A/B test
@@ -231,8 +232,9 @@ designs, outside v1), or for more than one primary metric (pick one; the others 
 
 ### `design` (mode = design)
 
-1. Fix the primary metric and its baseline (`baseline_rate`, or `sd` for a continuous metric), the absolute MDE, alpha, sidedness and
-   power: the spec repeats these params and the guardrails, and `stat.power_recomputed` fails a spec that disagrees. The control arm's n is
+1. Read the registered design in your contract's `# Design params` section, the values `stat.power_recomputed` is bound to: the
+   `metric_type` and its baseline (`baseline_rate` for a binary metric, `sd` for a continuous one), the absolute `mde`, `alpha`,
+   `sided`, `power`, `guardrails` and `daily_units`. The spec repeats them, and `stat.power_recomputed` fails a spec that disagrees; under `redacted` a guardrail is shown, and written in the spec, as its `col_` alias. The control arm's n is
    `(z(1 - alpha/(s m)) + z(power))^2 * V / mde^2` with s = 2 for a two-sided test and m = 1 + the number of guardrails: alpha / m
    is the primary's Holm threshold (Holm 1979), so the spec lists its `guardrails`; for a binary metric
    `V = p1 (1 - p1) + p2 (1 - p2) / ratio` with `p2 = baseline - mde` for `one_less` and `baseline + mde` otherwise, for a continuous metric `V = sd^2 (1 + 1/ratio)`

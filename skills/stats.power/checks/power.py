@@ -11,6 +11,7 @@ Each ``mde_*`` returns ``{"value", "scale", "alpha", "power", "n", ["approximati
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -165,6 +166,12 @@ def power_reported(result: Mapping[str, Any], alpha: float, power: float) -> dic
 _SIDED = ("two", "one_greater", "one_less")
 
 
+def column_alias(name: str) -> str:
+    """``data_policy.column_alias`` restated (the kernel cannot import ``ds_agents``): ``col_`` and the first 8 hex digits of
+    the UTF-8 name's SHA-256. A test that imports both pins them equal (M5b Revision 16 addendum A, B1)."""
+    return "col_" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
+
+
 def _n_control(
     kind: str, p1: float | None, sd: float | None, mde: float, alpha: float, power: float, sided: str, ratio: float, m: int
 ) -> int:
@@ -180,24 +187,29 @@ def _n_control(
 
 
 def power_recomputed(
-    spec: Any, *, guardrails: Any, alpha: Any, power: Any, sided: Any, mde: Any, baseline_rate: Any, sd: Any,
+    spec: Any, *, guardrails: Any, metric_type: Any, alpha: Any, power: Any, sided: Any, mde: Any, baseline_rate: Any, sd: Any,
     planned_ratios: Any, daily_units: Any, tolerance: float = 0.02,
 ) -> dict[str, Any]:
-    """``stat.power_recomputed`` (M5b Revision 13 C4 and its addendum A3): the registered design is the compiled params (the
-    keyword args); the spec is the executor's copy. In order:
+    """``stat.power_recomputed`` (M5b Revision 13 C4 and its addendum A3, Revision 16 and its addendum A): the registered design
+    is the compiled params (the keyword args); the spec is the executor's copy. In order:
     1. ``guardrails`` not a list (or tuple) of distinct names is ``error`` (``family_invalid``); ``planned_ratios`` that is not
        null and not a list (or tuple) of two positive finite numbers is ``error`` (``spec_invalid``, reason ``planned_ratios``:
        v2 has two arms), and one whose two entries differ is ``error`` (``ratios_need_arm_names``, as ``stat.srm``: a list
        cannot name arms, so a v2 design is an equal allocation); ``daily_units`` that is not a positive finite number is
-       ``error`` (``spec_invalid``, reason ``daily_units``); a spec that is not an object, or a spec ``guardrails`` that is
-       not a list of names, is ``error`` (``spec_invalid``).
+       ``error`` (``spec_invalid``, reason ``daily_units``); ``metric_type`` other than ``binary`` or ``continuous``, a binary
+       design with ``sd`` set, or a continuous one with ``baseline_rate`` set (or without ``sd``) is ``error``
+       (``spec_invalid``, reason ``metric_type``: the registered metric type, never ``sd``, picks the formula); a spec that is
+       not an object, or a spec ``guardrails`` that is not a list of names, is ``error`` (``spec_invalid``). A spec guardrail
+       equal to ``column_alias(g)`` of a registered guardrail ``g`` is read as ``g``, under every policy (a ``redacted``
+       design step is shown, and writes, the alias); any other name is compared as written.
     2. ``fail`` (``spec_disagrees_with_params``, the fields in ``details.fields`` and their registered values in the message and
-       in ``details.registered``: the design step is shown no params, so a fix round learns them here) when the spec's ``alpha``,
-       ``power``, ``sided``, ``mde`` or ``daily_units`` differs from its arg (numbers by more than 1e-12; a spec without
-       ``daily_units`` differs), the spec's ``ratio`` differs from 1 by more than 1e-12,
-       ``set(spec.guardrails or [])`` is not ``set(guardrails)``,
-       ``metric_type`` is not ``continuous`` exactly when ``sd`` is not null, or (continuous) ``spec.sd`` differs from ``sd`` /
-       (binary) ``spec.baseline_rate`` differs from ``baseline_rate``.
+       in ``details.registered``) when the spec's ``alpha``, ``power``, ``sided``, ``mde`` or ``daily_units`` differs from its
+       arg (numbers by more than 1e-12; a spec without ``daily_units`` differs), the spec's ``ratio`` differs from 1 by more
+       than 1e-12, ``set(spec.guardrails or [])`` (aliases mapped back) is not ``set(guardrails)``, the spec's
+       ``metric_type`` is not ``metric_type``, or (continuous) ``spec.sd`` differs from ``sd`` / (binary)
+       ``spec.baseline_rate`` differs from ``baseline_rate``. The design step is shown these bound args in its contract's
+       ``# Design params`` section; the registered values in this message reach only a ``local_only`` executor (a pack
+       check's message is fixed text under ``cloud_ok`` and ``redacted``).
     3. Recompute the control arm's n and pass when the spec's ``n_per_arm`` is within ``tolerance`` (relative) of it.
        n = (z_{1-alpha/(s m)} + z_power)^2 * V / mde^2 with s = 2 for ``two`` and 1 otherwise, and m = 1 + len(guardrails):
        alpha / m is the primary's Holm threshold when it carries the effect and the guardrails are null (Holm 1979);
@@ -236,30 +248,36 @@ def power_recomputed(
             return out("error", "ratios_need_arm_names", {"error": "ratios_need_arm_names"})
     if not (_number(daily_units) and math.isfinite(daily_units) and daily_units > 0):
         return bad("daily_units")
+    continuous = metric_type == "continuous"
+    if metric_type not in ("binary", "continuous") or (sd is not None) != continuous or (
+            continuous and baseline_rate is not None):
+        return bad("metric_type")
     if not isinstance(spec, Mapping):
         return bad("spec")
     guards = spec.get("guardrails") or []
     if not isinstance(guards, list) or not all(isinstance(g, str) for g in guards):
         return bad("guardrails")
+    aliases = {column_alias(g): g for g in guardrails}
+    guards = [aliases.get(g, g) for g in guards]                       # a redacted design writes a guardrail as its alias
     reg = {"alpha": alpha, "power": power, "sided": sided, "mde": mde, "daily_units": daily_units, "ratio": 1,
-           "guardrails": sorted(guardrails), "metric_type": "continuous" if sd is not None else "binary", "sd": sd,
+           "guardrails": sorted(guardrails), "metric_type": metric_type, "sd": sd,
            "baseline_rate": baseline_rate}
     fields = [k for k in ("alpha", "power", "sided", "mde", "daily_units") if differs(k, reg[k])]
     if _number(spec.get("ratio")) and differs("ratio", 1):                # a missing ratio stays spec_invalid (step 3)
         fields.append("ratio")
     if set(guards) != set(guardrails):
         fields.append("guardrails")
-    if (spec.get("metric_type") == "continuous") != (sd is not None):
+    if spec.get("metric_type") != metric_type:
         fields.append("metric_type")
-    elif sd is not None and differs("sd", sd):
+    elif continuous and differs("sd", sd):
         fields.append("sd")
-    elif sd is None and differs("baseline_rate", baseline_rate):
+    elif not continuous and differs("baseline_rate", baseline_rate):
         fields.append("baseline_rate")
     if fields:
         shown = ", ".join(f"{k} (registered {reg[k]!r})" for k in fields)
         details = {"fields": fields, "registered": {k: reg[k] for k in fields}}
         return out("fail", f"spec_disagrees_with_params: {shown}", details)
-    kind = spec.get("metric_type")
+    kind = metric_type
     mde, alpha, power, ratio, n_spec = (num(k) for k in ("mde", "alpha", "power", "ratio", "n_per_arm"))
     if kind not in ("binary", "continuous") or spec.get("sided") not in _SIDED:
         return bad("metric_type or sided")
