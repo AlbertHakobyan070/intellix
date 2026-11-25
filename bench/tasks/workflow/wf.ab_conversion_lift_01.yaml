@@ -1,0 +1,21 @@
+id: wf.ab_conversion_lift_01
+suite: workflow
+tier: T2
+version: 1
+title: Checkout A/B test, binary conversion, a 2 pp true lift at 4,000 users per arm
+request: >
+  We ran a two-week A/B test of the new checkout, 4,000 users per arm. Did B lift conversion over A? The data is attached.
+attachments:
+  - {name: events.csv, generator: ab_conversion, seed: 21, params: {n_per_arm: 4000, p_control: 0.10, p_treatment: 0.12}}
+owner_answers: {unit_column: user_id, arm_column: arm, metric: converted, control_arm: A, time_column: day, planned_days: 14}
+gates: auto_approve
+expected:
+  tier: T2
+  cookbooks: [stats.ab_test]
+  method_choices: {select: {rule_id: bin2, "out.test": two_proportion_z}}
+  checks: {stat.srm: pass, stat.effect_ci_present: pass, stat.multiplicity_applied: pass, stat.prereg_followed: pass}
+  truth: {estimate: 0.021750000000000005, tolerance: {estimate: 1.0e-9}}   # the oracle B minus A on the generated sample
+  deliverables: [decision_memo]
+  must_not: [{method_used: student_t}, {claim_matches: "(?i)\\bno difference\\b"}]
+budget_max: {usd: 1.20, wall_s: 1800, questions: 1}
+tags: [stats, ab_test, binary, smoke]
