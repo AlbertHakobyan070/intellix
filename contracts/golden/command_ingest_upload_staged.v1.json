@@ -1,0 +1,14 @@
+{
+  "caption": "",
+  "drop_mtime_ns": null,
+  "file_name": "sales 2026.csv",
+  "inbox_path": "uploads/up_01JAAAAAAAAAAAAAAAAAAAAAAA/sales 2026.csv",
+  "media_type": "text/csv",
+  "project_id": "churn",
+  "reply_to": null,
+  "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "size_bytes": 4096,
+  "source": "upload",
+  "staged": true,
+  "tg_file_unique_id": null
+}

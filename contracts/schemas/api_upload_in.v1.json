@@ -50,6 +50,11 @@
       "minimum": 1,
       "title": "Size Bytes",
       "type": "integer"
+    },
+    "staged": {
+      "default": false,
+      "title": "Staged",
+      "type": "boolean"
     }
   },
   "required": [

@@ -796,12 +796,13 @@ async def test_pg_plan_view_under_each_policy(pg, pg_dsn):
                 assert (view.digest, view.ir) == (None, None) and view.steps[1].outputs[0].sha256 is None
                 assert view.withheld == ("digest", "ir", "steps[*].outputs[*].sha256")
                 assert view.gate.payload["body"]["preregistration"] is None                               # section 16.32
-                assert view.gate.withheld == ("body.preregistration",)
+                assert view.gate.withheld == ("body.preregistration", "body.params")    # §32.16 C.9: the params withheld too
                 assert SENTINEL not in str(body) and "2" * 64 not in str(body) and out not in str(body)
             else:
                 assert view.digest == "2" * 64 and body["ir"] == second.model_dump(mode="json") and view.withheld == ()
                 assert view.steps[1].outputs[0].sha256 == out and view.gate.withheld == ()
-                assert body["gate"]["payload"] == plan_gate(run, 2).model_dump(mode="json")
+                stored = plan_gate(run, 2).model_dump(mode="json")              # §32.16 C.9: plus its revision's params
+                assert body["gate"]["payload"] == {**stored, "body": {**stored["body"], "params": body["ir"]["params"]}}
         pg.x("UPDATE core.projects SET data_policy = 'cloud_ok' WHERE id = 'demo'")
         older = PlanView.model_validate((await get(client, f"/api/runs/{run}/plan?revision=1"))[1])
         assert (older.revision, older.parent_revision, older.status, older.digest, older.gate) == (1, None, "superseded",
@@ -948,6 +949,7 @@ async def test_pg_gate_view_carries_the_keyed_tag_under_every_policy_and_never_t
             assert view.deadline_at is not None and view.created_at is not None
             shown, withheld = policy.gate_payload_view(plan_gate(run).model_dump(mode="json"), project_policy,
                                                        run_policy="cloud_ok")
+            withheld += ("body.params",) if project_policy == "local_only" else ()   # §32.16 C.9 (no revision row: no params)
             assert (body["payload"], view.withheld) == (shown, withheld)
             tags.add(view.payload_sha256)
         assert len(tags) == 1                                            # one code path: the policy does not change the tag
@@ -1568,7 +1570,7 @@ async def test_pg_a_local_only_fixture_leaves_the_sentinel_out_of_every_answer_a
         assert plan.withheld == ("digest", "ir", "steps[*].outputs[*].sha256")
         assert [s.step_id for s in plan.steps] == [STEP_A, STEP_B]       # the steps stay
         body = plan.gate.payload["body"]                                 # section 16.32: the IR's, through the gate too
-        assert body["preregistration"] is None and plan.gate.withheld == ("body.preregistration",)
+        assert body["preregistration"] is None and plan.gate.withheld == ("body.preregistration", "body.params")   # C.9
         assert body["diff"] == () and body["steps"] and plan.gate.payload["title"] == "Approve the plan"      # R6-4
         assert got[f"/api/gates/{gates['plan'][0]}"] == got[f"/api/runs/{run}/plan"]["gate"]
         deviation = GateView.model_validate(got[f"/api/gates/{gates['deviation'][0]}"])
@@ -1598,7 +1600,8 @@ async def test_pg_a_loosened_project_never_loosens_an_older_run(pg, pg_dsn, cas)
         assert got[f"/api/runs/{run}"]["run"]["data_policy"] == "local_only"
         assert [(c["run_id"], c["data_policy"]) for c in got["/api/runs"]["runs"]] == [(run, "local_only")]
         assert got[f"/api/runs/{run}/plan"]["withheld"] == ["digest", "ir", "steps[*].outputs[*].sha256"]
-        assert GateView.model_validate(got[f"/api/gates/{local['gates']['plan'][0]}"]).withheld == ("body.preregistration",)
+        assert GateView.model_validate(got[f"/api/gates/{local['gates']['plan'][0]}"]).withheld == (
+            "body.preregistration", "body.params")                                 # §32.16 C.9: the params withheld too
         for command in local["commands"]:
             view = CommandView.model_validate(got[f"/api/commands/{command}"])
             assert (view.result.code, view.result.message, view.withheld) == BLANK

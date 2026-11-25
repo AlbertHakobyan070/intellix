@@ -263,6 +263,63 @@ async def test_a_captioned_tabular_ingest_is_not_pinned(registry, home, tmp_path
     assert created[0]["request"].cookbook is None and created[0]["title"] == "plot it"
 
 
+# --- a staged upload (M7 section 32, the lead's note of 2026-11-26; M4b Revision 30 item 1's note) ----------------------------
+# A file attached in the New-run form is an upload with its request to follow: stored only, no data card run, its message
+# naming the file only (C6-1). `Ingest.staged` is left out of the dump when false, so every existing payload stays byte-equal.
+
+STAGED_DIR = "up_" + "0" * 25 + "8"
+
+
+def staged_upload(home, **over) -> dict:
+    (home / "uploads" / STAGED_DIR).mkdir(parents=True, exist_ok=True)
+    (home / "uploads" / STAGED_DIR / "sales.csv").write_bytes(BODY)
+    return {"inbox_path": f"uploads/{STAGED_DIR}/sales.csv", "file_name": "Sales (Jan).csv", "size_bytes": len(BODY),
+            "sha256": SHA, "media_type": "text/csv", "source": "upload", "project_id": "demo", "caption": "", "staged": True,
+            "reply_to": None, **over}
+
+
+async def test_a_staged_tabular_upload_is_stored_with_no_data_card_run_and_its_message_names_the_file_only(
+        registry, home, tmp_path, created):
+    cas = FakeCas(tmp_path, result=(SHA, len(BODY)))
+    applied = await apply(staged_upload(home), cas, actor="console:4242")
+    assert len(cas.put_files) == 1                                              # stored in the CAS, as every ingest
+    assert created == [] and applied.nudges == () and applied.result.run_id is None
+    assert (applied.result.ok, applied.result.code) == (True, "applied")
+    assert applied.result.message == "Saved Sales (Jan).csv."
+    assert SHA[:12] not in applied.result.message
+
+
+def test_staged_is_for_an_upload_only_and_never_with_a_caption(home):
+    with pytest.raises(ValueError, match="staged"):
+        Ingest.model_validate(payload(home, source="telegram", caption="", staged=True))
+    put_drop(home)
+    with pytest.raises(ValueError, match="staged"):
+        Ingest.model_validate(payload(home, staged=True))
+    with pytest.raises(ValueError, match="staged"):
+        Ingest.model_validate(staged_upload(home, caption="plot it"))         # its request follows in the run, never here
+    assert Ingest.model_validate(staged_upload(home)).staged is True
+
+
+GOLDEN = Path(__file__).resolve().parents[2] / "contracts" / "golden"
+
+
+def test_an_unstaged_ingest_dumps_no_staged_key_so_every_stored_payload_stays_byte_equal(home):
+    import json
+    for name in ("command_ingest_telegram.v1.json", "command_ingest_drop.v1.json"):
+        golden = json.loads((GOLDEN / name).read_text(encoding="utf-8"))
+        assert Ingest.model_validate(golden).model_dump(mode="json") == golden and "staged" not in golden
+    unstaged = Ingest.model_validate(staged_upload(home, staged=False)).model_dump(mode="json")
+    assert "staged" not in unstaged and Ingest.model_validate(staged_upload(home, staged=False)).staged is False
+
+
+def test_the_staged_upload_golden_validates_and_round_trips():
+    import json
+    golden = json.loads((GOLDEN / "command_ingest_upload_staged.v1.json").read_text(encoding="utf-8"))
+    ingest = Ingest.model_validate(golden)
+    assert (ingest.source, ingest.staged, ingest.caption) == ("upload", True, "")
+    assert ingest.model_dump(mode="json") == golden
+
+
 # --- refusals -----------------------------------------------------------------------------------------------------------
 
 

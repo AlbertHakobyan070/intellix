@@ -27,7 +27,8 @@ Contract:
   the upload (409 "sha256 differs: send the file again"), the hash and the project (`project_id`, else `projects.default`
   read now) go into `<id>.json`, then `<id>/` is made (`after_mkdir`) and the `.part` renamed into it (`after_rename`);
   4.4 the `ingest` command (`core.SQL_INSERT`; kind `ingest`, run null, actor `console:<owner>`, dedupe
-  `api:upload:<id>`, `Ingest(source="upload", ...)`, section 7.2) and 202 `Accepted`. A crash at any point is recovered by
+  `api:upload:<id>`, `Ingest(source="upload", ...)`, section 7.2; `staged` copied from the request, section 32's note of
+  2026-11-26) and 202 `Accepted`. A crash at any point is recovered by
   a retried finish or by `sweep`.
 - `GET /api/uploads/{id}` is `UploadOut` from the files (plus the command's id once finished). `UploadOut.file.ref` is
   null and named `file.ref` when the effective policy is `local_only`: `effective_policy(project, sha256=hex)`, by the
@@ -278,7 +279,8 @@ async def _insert(conn: AsyncConnection, deps: ApiDeps, uid: str, meta: dict[str
     request, stored, dedupe_key = meta["request"], meta["stored"], f"api:upload:{uid}"
     command = Ingest(source="upload", inbox_path=f"uploads/{uid}/{stored}", file_name=request["file_name"],
                      size_bytes=request["size_bytes"], sha256=meta["sha256"], media_type=_media_type(stored),
-                     project_id=meta["project_id"], caption=request.get("request") or "")
+                     project_id=meta["project_id"], caption=request.get("request") or "",
+                     staged=request.get("staged", False))                # New's attachment: no data card run (§32)
     actor = f"console:{deps.config.owner_id}"                            # section 3.1: the api's actor, an ingest's included
     row = await (await conn.execute(core.SQL_INSERT, ("ingest", None, Jsonb(command.model_dump(mode="json")), actor,
                                                       dedupe_key))).fetchone()
