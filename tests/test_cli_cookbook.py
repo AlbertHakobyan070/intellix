@@ -257,6 +257,21 @@ def test_a_golden_may_not_set_data_policy_and_the_compile_is_local_only(tree: Pa
     assert code == 2 and err.startswith("golden_invalid: ")
 
 
+
+def test_the_compile_is_at_the_cookbooks_tier_min(tree: Path, capsys, monkeypatch) -> None:
+    # M5b Revision 17 F3: a T2 cookbook compiled at T1 is C002 before anything else is checked
+    tiers = []
+    real = cli_cookbook.compile_plan
+    monkeypatch.setattr(cli_cookbook, "compile_plan", lambda r, c, x: tiers.append(r.selection.tier) or real(r, c, x))
+    run(capsys, ID, "--root", str(tree))
+    assert set(tiers) == {"T1"}
+    path = tree / "cookbooks" / "stats" / "mini_test.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("tier_min: T1", "tier_min: T2", 1), encoding="utf-8")
+    tiers.clear()
+    run(capsys, ID, "--root", str(tree))
+    assert set(tiers) == {"T2"}
+
+
 # --- the live half (fake runner) ----------------------------------------------------------------------------------------------
 
 
