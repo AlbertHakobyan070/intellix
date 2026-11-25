@@ -37,7 +37,7 @@ from ds_agents.engine import gates
 from ds_agents.engine.actions import CompleteRun, FailRun
 from ds_agents.engine.plan_program import PlanProgram, PlanSnapshot
 from ds_agents.engine.program import AttemptRow, QuestionAnswer
-from ds_agents.engine.questions import batch_id
+from ds_agents.engine.questions import batch_id, param_ask
 from ds_agents.engine.state import question_id
 from ds_agents.events.models import AttemptError, OutputEntry
 from ds_agents.payloads import DROP_MEDIA_TYPES
@@ -435,7 +435,8 @@ async def test_the_params_item_has_its_options_and_the_not_sure_sentinel(catalog
     (batch,) = ctx.batches
     paired = next(i for i in batch.items if name_of(i) == "paired")
     assert paired.options == ("true", "false", "not_sure") and paired.default_option == "not_sure"
-    assert paired.consequence == "not sure: the run stops"
+    assert paired.consequence == "The run stops here; nothing more is spent. Start again when you know."      # M7 §32.2
+    assert paired.ask == param_ask(catalogue.cookbooks[HYP], "paired") and paired.ask.values == ("true", "false")
     rows = next(i for i in batch.items if name_of(i) == "rows")                # free text: no options to append to
     assert rows.options == () and rows.default_option == "not_sure"
     assert result.status == "failed" and result.error.message.startswith("t1_params_unanswered")

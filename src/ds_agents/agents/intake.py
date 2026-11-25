@@ -76,7 +76,7 @@ from ds_agents.engine import gates
 from ds_agents.engine.actions import CompleteRun, FailRun, StartStep
 from ds_agents.engine.lifecycle import LIVE_ATTEMPT
 from ds_agents.engine.program import Bootstrap, QuestionAnswer, QuestionBatch, QuestionItem, RunSnapshot, StepResult
-from ds_agents.engine.questions import batch_id, default_value
+from ds_agents.engine.questions import NOT_SURE_CONSEQUENCE, batch_id, default_value, param_ask
 from ds_agents.engine.state import question_id
 from ds_agents.engine.substrate import CallSpec, RecordedCallError, _failure
 from ds_agents.engines import registry
@@ -595,18 +595,21 @@ class IntakeProgram:
                           finish=IntakeProgram._classified(ctx, cls))
 
     def _item(self, run_id: str, slot: str, q: ParamQuestion) -> QuestionItem:
-        """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`."""
+        """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`; its `ask` is the
+        parameter as the catalogue holds it now (M7 §32.2)."""
         options = ("true", "false") if q.type == "bool" else q.options
         default = None
         if q.has_default and (q.default is not None or not options):
             default = (("true" if q.default else "false") if q.type == "bool"
                        else str(q.default) if options else json.dumps(q.default, ensure_ascii=False))
-        described = self._t1.catalogue.cookbooks[q.cookbook].spec.params[q.param].description
+        loaded = self._t1.catalogue.cookbooks[q.cookbook]
+        described = loaded.spec.params[q.param].description
         text = f"{q.cookbook}.{q.param}: {q.prompt or described or f'Value for {q.param} ({q.type})'}"
+        ask = param_ask(loaded, q.param)
         if default is None:
             return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, (*options, NOT_SURE) if options else (), NOT_SURE,
-                                "not sure: the run stops")
-        return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, options, default, f"Default: {default}")
+                                NOT_SURE_CONSEQUENCE, ask)
+        return QuestionItem(question_id(run_id, f"{slot}:{q.param}"), text, options, default, f"Default: {default}", ask)
 
     async def _ask_params(self, ctx: StepContext, cookbook_id: str, r: int,
                           questions: Sequence[ParamQuestion]) -> dict[str, Json]:

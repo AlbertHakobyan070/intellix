@@ -6,6 +6,7 @@
       "answer": null,
       "consequence": "the default 0.05 is used",
       "default_option": null,
+      "field": null,
       "hidden": false,
       "name": "alpha",
       "options": [],
@@ -17,6 +18,31 @@
       "answer": "two",
       "consequence": "two tails",
       "default_option": "two",
+      "field": {
+        "columns": [],
+        "columns_state": null,
+        "default": "two",
+        "default_label": "Two tails",
+        "kind": "param",
+        "label": "Tails",
+        "max": null,
+        "min": null,
+        "note": null,
+        "param": "stats.ab_test.sided",
+        "plain": "Whether a difference in either direction counts.",
+        "technical": "sided: two-sided or one-sided alternative.",
+        "type": "enum",
+        "values": [
+          {
+            "label": "One tail",
+            "value": "one"
+          },
+          {
+            "label": "Two tails",
+            "value": "two"
+          }
+        ]
+      },
       "hidden": false,
       "name": "2",
       "options": [

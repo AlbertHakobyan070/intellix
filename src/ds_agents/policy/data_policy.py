@@ -24,6 +24,8 @@ Contract:
   M5-7p adds M5b §7.1's six ML fields: under ``redacted`` the ``target``, ``time_index`` and ``groups`` column names get
   ``columns``' alias when ``pii``-flagged, ``target.class_min_share`` is null below ``small_cell_n`` units, and a null new
   field is dropped from the output so an M4 profile filters to M4's bytes.
+- ``column_alias(name)`` (M7 §32.4) is ``col_<hash8(name)>``, the alias this filter gives a flagged column: the console lists a
+  flagged column under it and the api maps it back, so both are one function of the name.
 
 FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings; ``DataPolicyFilter()`` uses it, ``DataPolicyFilter(FILTER_V1)`` gives V1's
 outputs and ``filtered_json`` None). Every V1 rule is unchanged. The new rules dispatch only when ``rules.version >= 2``; under
@@ -76,8 +78,8 @@ from ds_agents.redact import scrub_text, secret_values
 from ds_agents.sandboxd.contract import SandboxError, ShowLimits
 
 __all__ = ["ENAME", "FILTER_V1", "FILTER_V2", "PROFILED_KINDS", "PY312_BUILTIN_EXCEPTIONS", "RULES", "DataPolicyFilter",
-           "FilterSettings", "aggregate_ok", "blind_cause", "flagged_columns", "flagged_labels", "scrub_values", "show_limits",
-           "unit_bound", "validate_profile"]
+           "FilterSettings", "aggregate_ok", "blind_cause", "column_alias", "flagged_columns", "flagged_labels", "scrub_values",
+           "show_limits", "unit_bound", "validate_profile"]
 
 # CPython 3.12's builtin exception classes, written out (never computed: the set is the version's, not the host's; Windows
 # adds the alias WindowsError, which is not in it).
@@ -236,6 +238,11 @@ def _json_loads(text: str) -> Any:
 
 def _hash8(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
+
+
+def column_alias(name: str) -> str:
+    """The alias of a flagged column under ``redacted`` (M7 §32.4): ``col_<hash8(name)>``, as the profile filter writes it."""
+    return f"col_{_hash8(name)}"
 
 
 # --- block parser (M4b §5.2) -------------------------------------------------------------------------------------------------

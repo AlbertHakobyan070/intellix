@@ -45,6 +45,21 @@ Contract:
   value, the plain digest included, is 409 (`STALE`) and nothing is written or looked up; the command carries the row's
   own digest. For a new key, a gate whose `status != 'open'` is 409 (`CLOSED`) and a hidden one 409 (`HIDDEN`); a batch
   with no open item is `CLOSED`, and one whose open items are all hidden is `HIDDEN`.
+- `GET /api/gates/<batch>`'s `QuestionView.field` (§32.3; ADR-0018 1.2) is built only from the stored row (`ask`, `options`,
+  `default_option`): no catalogue is read, so a later cookbook version changes nothing an open question shows; an `ask`-null
+  row has none. A type that takes columns (`COLUMN_TYPES`) lists the columns of the run's current plan revision's inputs of a
+  `PROFILED_KINDS` kind, input by input in name order, each in profile order from `artifacts.preview.profile_of`'s profile:
+  `local_only` lists none and reads nothing (`withheld:local_only`); no profile for any input is `not_profiled`. Under
+  `redacted` a column that any profile of its blob flags, or every column when a profile of the blob did not read back (fail
+  closed), is shown as `data_policy.column_alias(name)` with `HIDDEN_COLUMN`, and so is each such name in the `answer.value`
+  (a string or list elements) of an item of that type: the stored answer holds the real name the POST mapped back.
+- §32.4: under `redacted` only, a posted string (or list element) that begins `col_` is mapped back before the command is
+  built: on `POST /api/gates/<batch>` for a `values` item whose stored `ParamAsk.type` takes columns, over the run's current
+  plan inputs; on a gate's `edit` for a `changes.params.<cookbook>.<param>` whose type in the mounted catalogue takes columns,
+  over the inputs of the gate's own plan revision (a plan gate's revision is not the current one yet). The flagged names F
+  and the shown names A are read as the field lists them; an alias of exactly one name of F that is not in A becomes that
+  name; an alias of two names of F, or of one that is also in A, is 400 `bad_request` `column_ref_ambiguous: <field path>` and
+  nothing is written; any other value passes unchanged. A post with no such value reads nothing more than before.
 - No message of a write holds a data value, a digest, a tag or a key.
 - `GET /api/commands/{id}` shows only a command whose actor is `console:<owner id>`; any other id answers as one that
   does not exist (C6-2). An `internal_error` result's message is `""` and named unless the command's effective policy is
@@ -79,7 +94,7 @@ from aiohttp import web
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from pydantic import Field, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from ds_agents import tag_key
 from ds_agents.agents.intake import rules_classification
@@ -94,11 +109,13 @@ from ds_agents.api.models import (
     CellRow,
     CheckCounts,
     CheckRow,
+    ColumnChoice,
     CommandView,
     DataPolicy,
     DryRunIn,
     DryRunOut,
     Estimate,
+    FieldView,
     ForkIn,
     GateActionIn,
     GateView,
@@ -119,17 +136,20 @@ from ds_agents.api.models import (
     StartRunIn,
     StepDetail,
     StepRow,
+    ValueChoice,
     WaitingItem,
 )
 from ds_agents.api.server import ApiFailure
+from ds_agents.artifacts import preview
 from ds_agents.artifacts.cas import LocalCas
 from ds_agents.budget.kinds import LedgerKind, load_ledger_kinds
 from ds_agents.budget.reservation import quantity
 from ds_agents.checks.models import ChecksReport
 from ds_agents.config import paths
-from ds_agents.engine.program import QuestionItem
+from ds_agents.engine.program import ParamAsk, QuestionAsk, QuestionItem, StepFailedAsk
+from ds_agents.engine.questions import COLUMN_TYPES
 from ds_agents.events.listen import EventRow
-from ds_agents.gateway.gate_cards import item_name
+from ds_agents.gateway.gate_cards import failure_sentence, item_name
 from ds_agents.health.status import ComponentHealth, read_health
 from ds_agents.ids import run_id_for_command
 from ds_agents.payloads import (
@@ -145,10 +165,11 @@ from ds_agents.payloads import (
 from ds_agents.plan.canonical import digest as canonical_digest
 from ds_agents.plan.catalogue import Catalogue, load_catalogue
 from ds_agents.plan.content import ContentError
-from ds_agents.plan.ir import GATE_ID, RUN_ID, STEP_ID, Frozen, PlanRevision, ProjectIdStr, RunIdStr, Step, Tier
+from ds_agents.plan.ir import GATE_ID, RUN_ID, STEP_ID, Frozen, Json, PlanRevision, ProjectIdStr, RunIdStr, Step, Tier
+from ds_agents.policy.data_policy import PROFILED_KINDS, column_alias
 
-__all__ = ["CLOSED", "HIDDEN", "SQL_BATCH_STATE", "SQL_DEDUPE", "SQL_GATE_STATE", "SQL_INSERT", "SQL_SETTING", "STALE",
-           "home_view", "routes"]
+__all__ = ["CLOSED", "COLUMN_TYPES", "HIDDEN", "HIDDEN_COLUMN", "SQL_BATCH_STATE", "SQL_DEDUPE", "SQL_GATE_STATE", "SQL_INSERT",
+           "SQL_SETTING", "STALE", "home_view", "routes"]
 
 log = logging.getLogger("ds_agents.api")
 routes = web.RouteTableDef()
@@ -640,8 +661,18 @@ _PLAN_GATE = (_GATES + "WHERE g.run_id = %s AND g.revision = %s AND g.kind = 'pl
               "ORDER BY g.created_at DESC, g.id DESC LIMIT 1")               # the revision's plan gate, the newest
 _BATCH_ITEMS = """
 SELECT q.id, q.run_id, q.step_id, q.question, q.options, q.default_option, q.consequence, q.status, q.hidden_at IS NOT NULL,
-       q.answer, q.deadline_at, r.project_id
+       q.answer, q.deadline_at, r.project_id, q.ask
   FROM core.questions q JOIN core.runs r ON r.id = q.run_id WHERE q.batch_id = %s ORDER BY q.id"""
+# §32.3-§32.4: the inputs of the run's current plan revision; of a gate's own revision, with the run's project
+_RUN_INPUTS = ("SELECT p.ir -> 'inputs' FROM core.runs r JOIN core.plan_revisions p ON p.run_id = r.id "
+               "AND p.revision = r.current_revision WHERE r.id = %s")
+_GATE_INPUTS = ("SELECT p.ir -> 'inputs', r.project_id FROM core.gates g JOIN core.runs r ON r.id = g.run_id "
+                "JOIN core.plan_revisions p ON p.run_id = g.run_id AND p.revision = g.revision WHERE g.id = %s")
+_BATCH_ASKS = ("SELECT q.id, q.question, q.ask, r.project_id FROM core.questions q JOIN core.runs r ON r.id = q.run_id "
+               "WHERE q.batch_id = %s ORDER BY q.id")
+HIDDEN_COLUMN = "personal-data column (name hidden)"
+_ASK: TypeAdapter[ParamAsk | StepFailedAsk] = TypeAdapter(QuestionAsk)
+_ColumnsState = Literal["listed", "not_profiled", "withheld:local_only"]
 
 
 def _tag(deps: ApiDeps, digest: str) -> str:
@@ -663,6 +694,73 @@ def _gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy) -> GateView:
         deadline_at=deadline_at, created_at=created_at, decided_by=decided_by, decided_at=decided_at, withheld=withheld)
 
 
+async def _profiled_columns(conn: AsyncConnection, project_id: str, inputs: Json,
+                            effective: DataPolicy) -> list[tuple[str, str, str, bool]] | None:
+    """(input, column name, dtype, shown as its alias) of every profiled input, input by input, in profile order; None when
+    no input has a profile. Not for `local_only` (its columns are withheld unread)."""
+    profiled = [i for i in inputs or () if i["kind"] in PROFILED_KINDS]
+    cas = LocalCas(paths().cas) if profiled else None
+    found: list[tuple[str, str, str, bool]] | None = None
+    for item in profiled:
+        own, flagged, intact = await preview.profile_of(conn, cas, project_id=project_id, sha256=item["sha256"])
+        if own is None:
+            continue
+        found = found or []
+        found += [(item["name"], c["name"], c["dtype"], effective == "redacted" and (not intact or c["name"] in flagged))
+                  for c in own[1]["columns"]]
+    return found
+
+
+async def _run_columns(conn: AsyncConnection, run_id: str, project_id: str,
+                       effective: DataPolicy) -> tuple[tuple[ColumnChoice, ...], _ColumnsState, frozenset[str]]:
+    """§32.3's `columns` and `columns_state` of a run's question, with the names it shows as their alias (§32.4)."""
+    if effective == "local_only":
+        return (), "withheld:local_only", frozenset()
+    row = await (await conn.execute(_RUN_INPUTS, (run_id,))).fetchone()
+    found = await _profiled_columns(conn, project_id, None if row is None else row[0], effective)
+    if found is None:
+        return (), "not_profiled", frozenset()
+    return tuple(ColumnChoice(input=name, value=column_alias(column) if alias else column,
+                              label=HIDDEN_COLUMN if alias else column, dtype=dtype)
+                 for name, column, dtype, alias in found), "listed", frozenset(c for _, c, _, alias in found if alias)
+
+
+def _shown_answer(answer: Json, ask: ParamAsk | StepFailedAsk | None, hidden: frozenset[str]) -> Json:
+    """A stored answer as §32.4 shows it: a column answer's names in `hidden` (aliased under `redacted`) as their alias, the
+    way the field lists them; any other answer as stored."""
+    if not hidden or not _takes_columns(ask) or not isinstance(answer, dict):
+        return answer
+
+    def shown(value: Json) -> Json:
+        return column_alias(value) if isinstance(value, str) and value in hidden else value
+    value = answer.get("value")
+    return answer | {"value": [shown(v) for v in value] if isinstance(value, list) else shown(value)}
+
+
+def _field(ask: ParamAsk | StepFailedAsk | None, options: list[dict[str, str]], default: str | None,
+           columns: tuple[tuple[ColumnChoice, ...], _ColumnsState, frozenset[str]] | None) -> FieldView | None:
+    """§32.3's `FieldView` of a stored row; `columns` is the run's (read when a type of the batch takes them)."""
+    if ask is None:
+        return None
+    labels = {o["id"]: o["label"] for o in options}
+    common = {"values": tuple(ValueChoice(value=o["id"], label=o["label"]) for o in options), "default": default,
+              "default_label": None if default is None else labels.get(default, default)}
+    if isinstance(ask, StepFailedAsk):
+        technical = ask.failure + (" short of " + " and ".join(ask.short_of) if ask.short_of else "")
+        return FieldView(kind="step_failed", label=ask.step_title, plain=failure_sentence(ask.failure, ask.short_of),
+                         technical=technical, note=None, param=None, type="choice", min=None, max=None, columns=(),
+                         columns_state=None, **common)
+    listed, state = columns[:2] if ask.type in COLUMN_TYPES and columns is not None else ((), None)
+    return FieldView(kind="param", label=ask.label or ask.param, plain=None if ask.explain is None else ask.explain.plain,
+                     technical=None if ask.explain is None else ask.explain.technical,
+                     note="no_plain_explanation" if ask.explain is None else None, param=f"{ask.cookbook}.{ask.param}",
+                     type=ask.type, min=ask.min, max=ask.max, columns=listed, columns_state=state, **common)
+
+
+def _takes_columns(ask: ParamAsk | StepFailedAsk | None) -> bool:
+    return isinstance(ask, ParamAsk) and ask.type in COLUMN_TYPES
+
+
 @routes.get("/api/gates/{id}")
 async def gate(request: web.Request) -> web.Response:
     given = request.match_info["id"]
@@ -679,13 +777,17 @@ async def gate(request: web.Request) -> web.Response:
         rows = await (await conn.execute(_BATCH_ITEMS, (given,))).fetchall()
         if not rows:
             raise _not_found("gate")
-        await _effective(conn, rows[0][11], rows[0][1], "gate")          # a question is shown as its card shows it (section 4)
+        effective = await _effective(conn, rows[0][11], rows[0][1], "gate")   # a question is shown as its card shows it (§4)
+        asks = [None if row[12] is None else _ASK.validate_python(row[12]) for row in rows]
+        columns = await _run_columns(conn, rows[0][1], rows[0][11], effective) if any(map(_takes_columns, asks)) else None
     items = tuple(
         QuestionView(question_id=question_id, text=text, options=tuple(QuestionOption(**option) for option in options),
                      name=item_name(QuestionItem(question_id, text)) or str(position),       # AnswerCommand.values' key
-                     default_option=default_option, consequence=consequence, status=status, hidden=hidden, answer=answer)
-        for position, (question_id, _run, _step, text, options, default_option, consequence, status, hidden, answer, _due, _p)
-        in enumerate(rows, start=1))
+                     default_option=default_option, consequence=consequence, status=status, hidden=hidden,
+                     answer=_shown_answer(answer, ask, frozenset() if columns is None else columns[2]),
+                     field=_field(ask, options, default_option, columns))
+        for position, ((question_id, _run, _step, text, options, default_option, consequence, status, hidden, answer, _due, _p,
+                        _ask), ask) in enumerate(zip(rows, asks, strict=True), start=1))
     open_deadlines = [row[10] for row in rows if row[7] == "open" and not row[8] and row[10] is not None]
     return _json(QuestionBatchView(
         batch_id=given, run_id=rows[0][1], step_id=rows[0][2], items=items, deadline_at=min(open_deadlines, default=None),
@@ -1025,6 +1127,74 @@ async def fork(request: web.Request) -> web.Response:
     raise ApiFailure("unavailable", "fork has no handler yet")           # the pump never takes an unregistered kind (M7-D9)
 
 
+def _maybe_alias(value: Any) -> bool:
+    """Whether a posted value may hold a column alias: a string, or a list element, that begins `col_` (§32.4)."""
+    values = value if isinstance(value, list | tuple) else [value]                     # `Json` holds a list as a tuple
+    return any(isinstance(v, str) and v.startswith("col_") for v in values)
+
+
+async def _unaliaser(conn: AsyncConnection, project_id: str, inputs: Json):
+    """§32.4's mapping over the flagged (F) and shown (A) names of `inputs`' profiles, under `redacted`: a function of the
+    field path and the posted value."""
+    found = await _profiled_columns(conn, project_id, inputs, "redacted") or []
+    flagged = {column for _, column, _, alias in found if alias}
+    shown = {column for _, column, _, alias in found if not alias}
+
+    def one(path: str, value: Any) -> Any:
+        if not isinstance(value, str) or not value.startswith("col_"):
+            return value
+        hits = {f for f in flagged if column_alias(f) == value}
+        if len(hits) > 1 or (hits and value in shown):
+            raise ApiFailure("bad_request", f"column_ref_ambiguous: {path}")
+        return hits.pop() if hits else value
+
+    def mapped(path: str, value: Any) -> Any:
+        if isinstance(value, list | tuple):
+            return [one(f"{path}.{i}", v) for i, v in enumerate(value)]
+        return one(path, value)
+    return mapped
+
+
+async def _answer_values(conn: AsyncConnection, batch: str, run_id: str, values: dict[str, Json]) -> dict[str, Json]:
+    """A batch answer's `values` with each column alias mapped back (§32.4); the reply names are the GET's."""
+    rows = await (await conn.execute(_BATCH_ASKS, (batch,))).fetchall()
+    types = {item_name(QuestionItem(qid, text)) or str(n): (ask or {}).get("type")
+             for n, (qid, text, ask, _project) in enumerate(rows, start=1)}
+    wanted = {name for name, value in values.items() if types.get(name) in COLUMN_TYPES and _maybe_alias(value)}
+    if not wanted or await _effective(conn, rows[0][3], run_id, "gate") != "redacted":
+        return values
+    row = await (await conn.execute(_RUN_INPUTS, (run_id,))).fetchone()
+    mapped = await _unaliaser(conn, rows[0][3], None if row is None else row[0])
+    return {name: mapped(f"values.{name}", value) if name in wanted else value for name, value in values.items()}
+
+
+async def _edit_changes(conn: AsyncConnection, gate_id: str, run_id: str, changes: dict[str, Json]) -> dict[str, Json]:
+    """A plan edit's `changes` with each column alias of `params.<cookbook>.<param>` mapped back (§32.4); a shape the
+    engine refuses passes unchanged (its handler names the problem)."""
+    params = changes.get("params")
+    if not isinstance(params, dict) or not any(isinstance(v, dict) and any(map(_maybe_alias, v.values()))
+                                               for v in params.values()):
+        return changes
+    found = await (await conn.execute(_GATE_INPUTS, (gate_id,))).fetchone()
+    if found is None or await _effective(conn, found[1], run_id, "gate") != "redacted":
+        return changes
+    try:
+        catalogue = await asyncio.to_thread(_load_catalogue, paths().cookbooks.parent)
+    except ContentError:
+        raise ApiFailure("unavailable", "the cookbook catalogue is not mounted") from None
+    mapped = await _unaliaser(conn, found[1], found[0])
+
+    def typed(cookbook: str, param: str) -> str | None:
+        loaded = catalogue.cookbooks.get(cookbook)
+        spec = None if loaded is None else loaded.spec.params.get(param)
+        return None if spec is None else spec.type
+
+    return {**changes, "params": {
+        cookbook: {param: mapped(f"changes.params.{cookbook}.{param}", value)
+                   if typed(cookbook, param) in COLUMN_TYPES and _maybe_alias(value) else value for param, value in given.items()}
+        if isinstance(given, dict) else given for cookbook, given in params.items()}}
+
+
 @routes.post("/api/gates/{id}")
 async def decide(request: web.Request) -> web.Response:
     given = request.match_info["id"]
@@ -1046,8 +1216,10 @@ async def decide(request: web.Request) -> web.Response:
             if not hmac.compare_digest(_tag(deps, row_digest), body.payload_sha256):
                 raise ApiFailure("conflict", STALE)                      # before (1), under any key (M7-D10; C6-1)
             kind = "gate_decision"                                       # the row's own digest, as the chat inserts it
+            changes = body.changes if body.action != "edit" or body.changes is None else await _edit_changes(
+                conn, given, run_id, body.changes)                           # §32.4, after the tag check
             command: CommandPayload = GateDecisionCommand(gate_id=given, action=body.action, payload_sha256=row_digest,
-                                                          changes=body.changes, feedback=body.feedback, option=body.option)
+                                                          changes=changes, feedback=body.feedback, option=body.option)
         else:
             row = await (await conn.execute(SQL_BATCH_STATE, (given,))).fetchone()
             if row is None:
@@ -1055,7 +1227,10 @@ async def decide(request: web.Request) -> web.Response:
             run_id, any_open, open_shown = row
             closed, hidden = not any_open, not open_shown
             kind = "answer"
-            command = AnswerCommand(batch_id=given, question_id=body.question_id, option=body.option, values=body.values,
+            values = body.values
+            if values is not None and any(map(_maybe_alias, values.values())):
+                values = await _answer_values(conn, given, run_id, values)   # §32.4
+            command = AnswerCommand(batch_id=given, question_id=body.question_id, option=body.option, values=values,
                                     use_defaults=body.use_defaults)
         refusal = ApiFailure("conflict", CLOSED if closed else HIDDEN) if closed or hidden else None
         return await _write(request, conn, dedupe_key, kind, command, run_id, refusal)

@@ -1,0 +1,209 @@
+{
+  "$defs": {
+    "ColumnChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "dtype": {
+          "title": "Dtype",
+          "type": "string"
+        },
+        "input": {
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "title": "Input",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "input",
+        "value",
+        "label",
+        "dtype"
+      ],
+      "title": "ColumnChoice",
+      "type": "object"
+    },
+    "ValueChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "ValueChoice",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "columns": {
+      "items": {
+        "$ref": "#/$defs/ColumnChoice"
+      },
+      "title": "Columns",
+      "type": "array"
+    },
+    "columns_state": {
+      "anyOf": [
+        {
+          "enum": [
+            "listed",
+            "not_profiled",
+            "withheld:local_only"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Columns State"
+    },
+    "default": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Default"
+    },
+    "default_label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Default Label"
+    },
+    "kind": {
+      "enum": [
+        "param",
+        "step_failed"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "label": {
+      "title": "Label",
+      "type": "string"
+    },
+    "max": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Max"
+    },
+    "min": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Min"
+    },
+    "note": {
+      "anyOf": [
+        {
+          "const": "no_plain_explanation",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Note"
+    },
+    "param": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Param"
+    },
+    "plain": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Plain"
+    },
+    "technical": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Technical"
+    },
+    "type": {
+      "title": "Type",
+      "type": "string"
+    },
+    "values": {
+      "items": {
+        "$ref": "#/$defs/ValueChoice"
+      },
+      "title": "Values",
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind",
+    "label",
+    "plain",
+    "technical",
+    "note",
+    "param",
+    "type",
+    "min",
+    "max",
+    "values",
+    "default",
+    "default_label",
+    "columns",
+    "columns_state"
+  ],
+  "title": "FieldView",
+  "type": "object"
+}
