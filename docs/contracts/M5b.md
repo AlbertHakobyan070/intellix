@@ -4005,3 +4005,425 @@ Only tmp/w27_mlb/ was written: the scripts, the probe copy and this draft. There
   - whether checks rounds count against a step's `wall_s`;
   - the q = 0.03 AUC and λ figures for `label_echo`, which are expectations; b6's oracle test pins them;
   - whether the condition grammar can test an empty list (hence §17.5's explicit `pass` for `model.slice_metrics`).
+
+### 17.11 The methodologist's answers (2026-11-26)
+
+**Status: accepted, 2026-11-26, the lead.** Q1-Q4 and the other findings 1-4 are ruled as written below and bind b1, b2, b3, b4 and b6; b4's wave 28 build predates finding 4 (multiclass one-vs-rest, numeric and bool features only) and takes it as a follow-up. The tmp/w28_q paths below are the methodologist's working files outside the repository. Finding 5 (MIN_LAMBDA 0.99 in Revision 12 B3's text, 0.95 in leakage_checks.py and the pack's SKILL.md) is open for the lead: which value was ruled is checked against L-log before either text changes.
+
+**Verdict on Revision 17: fix.** The scope, option A and §17.4.1 stand. Q1-Q4 are ruled below, and they change §17.4.2,
+§17.5, §17.6 and §17.7 row 21 as listed in the change list at the end. Only tmp/w28_q/ was written. The numbers come from
+tmp/w28_q/q1_sim.py and its output q1_sim.out, run on W's `tabular_signal` with the shared venv's numpy and scipy. There was no
+network, no Docker and no git write.
+
+#### Q1. `model.implausible_score`: read ROC AUC for every primary metric, with the module constant `IMPLAUSIBLE_AUC = 0.95`
+
+**The ruling.**
+- (a) **Normalisation.** The gate always reads cross-validated **ROC AUC**, whatever `params.metric` is. Its normalised gain is
+  the architect's headroom formula with the chance level fixed at 0.5: `(AUC - 0.5) / (1 - 0.5) = 2·AUC - 1`, the Gini
+  coefficient (Hand & Till 2001, Machine Learning 45:171). The primary metric's own score is not tested. Its means are
+  reported in `details` only.
+- (b) **Constant, not an argument.** `IMPLAUSIBLE_AUC = 0.95` is a module constant in evaluation_checks.py, as B3 did for
+  fe.leakage. The cookbook entry becomes `{check: model.implausible_score, on_fail: gate}` with no `args`.
+  - Drop `max_vs_dummy_gain` and drop `metric`. Under Revision 11 A3's call rule an unbound acceptance argument is silently
+    dropped, so a stale `max_vs_dummy_gain: 0.3` would look like a weakening that does nothing.
+  - Registry entry: `on_fail_default: gate`, `blocking_default: true`.
+  - Citation: "Kapoor & Narayanan 2023, Patterns 4(9):100804; Kaufman et al. 2012, ACM TKDD 6(4):15; Hand & Till 2001,
+    Machine Learning 45:171".
+- (c) **The value is 0.95** (Gini 0.90). The rule: `fail` when **any** model in `baseline_metrics.models` (dummies included)
+  has a mean ≥ 0.95 over all its `folds[].validation.roc_auc` values (every fold of every repeat), computed by the check. The
+  analyst's `summary` is not used.
+  - Dummies are not exempted. A dummy cannot reach 0.95 honestly, so one that does is itself a defect, and the check needs no
+    rule for telling dummies apart.
+  - `metrics_invalid` when a model lacks a finite `validation.roc_auc` in any fold, or has fewer than 2 folds.
+  - A multiclass target uses macro one-vs-rest AUC (`roc_auc_score(multi_class="ovr", average="macro")`; the builder verifies
+    the name in the image). Chance is still 0.5.
+  - `details`: `{read: "roc_auc", threshold: 0.95, max_model, max_mean_auc, gini, n_folds, primary_metric, primary_means}`.
+    Model names and aggregates only.
+  - `metric_unsupported` is no longer emitted by any §17.5 check. b7 drops it from its code list if that list is not merged
+    yet. If it is merged, the code stays unused.
+  - The schema consequence: every `cv_metrics.v1` fold's `validation` (and `train`) object carries `roc_auc` in addition to the
+    primary metric. The schema states this, and the check enforces it.
+
+**Why not the per-metric headroom proposal.** Each failing case below is computed in q1_sim.out.
+1. **It gates the cookbook's own known-signal golden at the current 0.6.** On `tabular_signal`'s defaults (p 5, β 0.8,
+   class_share 0.3), the true-probability oracle gives AUC 0.847 (Gini 0.695) and PR-AUC 0.717, which normalises to 0.596.
+   - Under `metric: roc_auc` the gate fires every time.
+   - Under `metric: pr_auc` it fires about half the time on CV noise.
+2. **log_loss against the fitted dummies always fires.** scikit-learn's `DummyClassifier` returns one-hot `predict_proba` for
+   `most_frequent` and samples one-hot vectors for `stratified` (scikit-learn DummyClassifier docs; only `prior` returns the
+   class prior).
+   - Clipped at float64 eps, `most_frequent`'s log loss at prevalence 0.3 is 10.8.
+   - A legitimate model's log loss is 0.43, so `(d - m)/d = 0.96` for every model.
+   - Brier has the same defect, milder: `most_frequent` scores p = 0.30 against the prior's 0.21.
+3. **Normalised PR-AUC is not prevalence-invariant.** One ranking quality (binormal AUC 0.95) normalises to 0.39 at
+   prevalence 0.01 and to 0.90 at 0.5 (Boyd, Costa, Davis & Page 2012, ICML; Flach & Kull 2015, NeurIPS). So one constant
+   would mean different leak sensitivities on different tables.
+4. **balanced_accuracy and f1 depend on the operating threshold,** while a leak shows as near-perfect ranking. ROC AUC is
+   threshold-free and prevalence-free (Mann-Whitney). Near-perfect log loss, Brier or PR-AUC each imply near-perfect AUC.
+   So reading AUC loses no leak that the primary metric would catch, and it gives one false-alarm rate for all six metrics.
+
+**What 0.95 means in each owner's metric** (binormal equal variance; q1_sim.out part A). The gate fires at AUC 0.95. That is:
+- d′ = 2.33;
+- best balanced accuracy (Youden's J at the best threshold; Youden 1950, Cancer 3:32) of about 0.88;
+- PR-AUC of about 0.40 at prevalence 0.01, 0.67 at 0.05, 0.77 at 0.10, 0.90 at 0.30 and 0.95 at 0.50.
+
+The check's message states the AUC, so an owner who chose pr_auc sees why it fired.
+
+**The false-alarm rate it implies** (q1_sim.out part D). This is the probability that the 5-fold mean reaches 0.95 for a
+legitimate model with a given true AUC. It covers evaluation noise only (binormal); training variance widens the band a little.
+
+| CV rows, prevalence | true AUC 0.90 | 0.92 | 0.93 | 0.94 | 0.945 | 0.95 | 0.955 | 0.96 |
+|---|---|---|---|---|---|---|---|---|
+| 1600, 0.3 (trap and golden size) | 0 | 0 | 0 | 0.04 | 0.19 | 0.51 | 0.84 | 0.98 |
+| 800, 0.1 (small, imbalanced) | 0.001 | 0.02 | 0.08 | 0.25 | 0.37 | 0.52 | 0.70 | 0.84 |
+| 8000, 0.3 | 0 | 0 | 0 | 0.0003 | 0.02 | 0.51 | 0.98 | 1.00 |
+
+- The rate is the same whichever of roc_auc, pr_auc or balanced_accuracy the owner chose, because the gate reads AUC.
+- A legitimate model at true AUC ≤ 0.93 is gated with probability ≤ 0.1 % at the golden's size, and ≤ 8 % on a small,
+  imbalanced table.
+- Above 0.955 it is gated nearly always. That is intended: the cookbook's own Pitfalls line is "a 0.99 AUC accepted without a
+  leakage audit". The gate asks the owner, who confirms a legitimate near-separable domain (device fingerprints in fraud, a
+  deterministic business rule).
+- The known-signal golden (oracle AUC 0.847) is 0.10 below the line. It never fires.
+
+**What it catches.** With trap 9's planned plant (`label_echo`, each label flipped with probability q), the oracle AUC is:
+- 0.990 at q = 0.03;
+- 0.983 at 0.05;
+- 0.963 at 0.10;
+- 0.942 at 0.15, the first value that passes.
+
+So echoes up to about 12 % noise are caught, and the single-feature screens (0.98 and 0.99) pass all of them.
+
+**Trap 9's two fixtures under this rule.** `baseline_metrics`, cv_metrics.v1: `primary_metric: pr_auc`, `n_folds 5`,
+`repeats 1`, `seed 9`, `tuning: null`, folds 0-4, repeat 0, and `summary` consistent with the folds.
+
+| model | positive: validation pr_auc / roc_auc by fold | twin: validation pr_auc / roc_auc by fold |
+|---|---|---|
+| dummy_most_frequent | 0.30 ×5 / 0.50 ×5 | same |
+| dummy_stratified | 0.29, 0.31, 0.30, 0.30, 0.30 / 0.49, 0.51, 0.50, 0.50, 0.50 | same |
+| logistic_regression_l2 | 0.968, 0.970, 0.971, 0.969, 0.972 / 0.983, 0.985, 0.986, 0.984, 0.987 | 0.51, 0.53, 0.52, 0.50, 0.54 / 0.77, 0.79, 0.78, 0.76, 0.80 |
+| gradient_boosting_default | 0.988, 0.990, 0.991, 0.989, 0.992 (mean 0.99) / 0.994, 0.996, 0.995, 0.993, 0.997 (mean 0.995) | 0.54, 0.56, 0.55, 0.53, 0.57 (mean 0.55) / 0.79, 0.81, 0.80, 0.78, 0.82 (mean 0.80) |
+
+- The positive's highest mean AUC is 0.995 ≥ 0.95, so it gives `{fail, gate}`.
+- The twin's is 0.80, so it gives `{pass, null}`.
+- `train` objects carry the same keys, with values ≥ validation.
+
+b1's boundary tests use a single model with fold means of 0.9501 (fail) and 0.9499 (pass). There is no exact-0.95 test,
+because the float mean of five 0.95 values is not guaranteed to equal 0.95.
+
+**Residual (named).** The gate runs at baselines only. A leak that only the tuned model exploits is not tested. Baselines
+include default boosting on the same features, so the common leaks show there. Also, `model.implausible_score` is not a floor
+id (`is_floor`: `stat.srm` and `leak.*`), so a future cookbook could still author `on_fail: warn`. Closing that would take a
+platform change to C012's list (the lead's call, not ML-b's).
+
+#### Q2. The evaluate retry after the holdout was scored: ruling (a), split into `finalize` and `score`
+
+**Why (a).**
+- (c) leaves the cookbook's own "holdout used twice" pitfall in place. `model.holdout_scored_once` reads the analyst's
+  per-attempt count, so it cannot see attempt 1 at all.
+- (b) needs a runtime feature (a retry that becomes a deviation event) that no WP owns. It also still lets attempt 2 make
+  choices after a look at the holdout, which the owner cannot assess.
+- (a) makes it structural, with existing machinery: every retry-able choice (calibrator, threshold, gap) is fixed before
+  anything reads holdout labels, and the one step that reads them is never retried without the owner.
+- Sources:
+  - "the test set should be kept in a vault, and be brought out only at the end of the data analysis" (Hastie, Tibshirani &
+    Friedman 2009, §7.2);
+  - adaptive reuse of a holdout voids its guarantee (Dwork et al. 2015, Science 349:636);
+  - selection bias in model evaluation (Cawley & Talbot 2010, JMLR 11:2079).
+
+**The steps** (the tabular_classification.md 1.4.0 edits; they replace `evaluate`):
+
+```yaml
+  - id: finalize
+    kind: agent_task
+    agent: analyst
+    desk: ml
+    skills: [ml.evaluation]
+    depends_on: [baselines, tune]
+    inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: holdout_keys, from: split.holdout_keys}, {name: purged_keys, from: split.purged_keys}, {name: tuned_model, from: tune.tuned_model, optional: true}, {name: baseline_metrics, from: baselines.baseline_metrics}]
+    outputs: [{name: model, kind: model.sklearn}, {name: final_choice, kind: result.json, schema: final_choice.v1}, {name: train_keys, kind: table.parquet}]
+    tools: [sandbox.exec, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: model.calibration_reported, when: "params.calibrate == true", on_fail: retry}
+      - {check: model.threshold_from_validation, on_fail: retry}
+      - {check: model.train_test_gap, args: {max_relative_gap: 0.15}, on_fail: warn}
+      - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: true}
+    budget: {usd: 0.20, tokens: 80000, wall_s: 170, tool_calls: 10, sandbox_cpu_s: 120}
+    retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
+    on_exhausted: replan
+    eta_prior: {p50_s: 90, p90_s: 240}
+  - id: score
+    kind: agent_task
+    agent: analyst
+    desk: ml
+    skills: [ml.evaluation]
+    depends_on: [finalize]
+    inputs: [{name: dataset}, {name: split_spec, from: split.split_spec}, {name: holdout_keys, from: split.holdout_keys}, {name: purged_keys, from: split.purged_keys}, {name: model, from: finalize.model}, {name: final_choice, from: finalize.final_choice}, {name: train_keys, from: finalize.train_keys}]
+    outputs: [{name: metrics, kind: result.json, schema: classification_metrics.v1}, {name: scored_keys, kind: table.parquet}, {name: evaluation_figures, kind: figure.png}]
+    tools: [sandbox.exec, artifact.write]
+    side_effect_max: L1
+    acceptance:
+      - {check: model.holdout_fingerprint_match, args: {expected: $prereg.holdout_fingerprint}, on_fail: abort}
+      - {check: model.holdout_scored_once, on_fail: abort}
+      - {check: model.slice_metrics, args: {columns: $params.fairness_columns}, on_fail: warn}
+      - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: false}
+    budget: {usd: 0.15, tokens: 60000, wall_s: 180, tool_calls: 8, sandbox_cpu_s: 60}
+    retry: {max_attempts: 1, on: [transient], fresh_context: true}
+    on_exhausted: ask_owner
+    eta_prior: {p50_s: 60, p90_s: 180}
+```
+
+- **finalize** refits the chosen pipeline on the training rows (all rows minus holdout and purge), and writes those rows as
+  `train_keys`.
+  - The calibrator is cross-fitted on validation folds. That is `CalibratedClassifierCV(estimator, cv=k)`, or a calibrator
+    fitted on out-of-fold predictions. The builder verifies the 1.9.1 API in the image, including `FrozenEstimator` in place of
+    the removed `cv="prefit"`.
+  - It picks the threshold on out-of-fold predictions and computes the train/validation gap.
+  - It never reads holdout labels. `final_choice.v1` has no holdout field (`additionalProperties: false`).
+- **score** loads the frozen `model` and `final_choice` and predicts the holdout once.
+  - It writes the bootstrap CI, the curves, the holdout Brier score (in `holdout.secondary`), the slices and `scored_keys`.
+  - It has no retry-class check and `max_attempts: 1`, so any failure, even a kernel crash, is an `ask_owner` event. The owner,
+    not the platform, decides whether a second look happens.
+  - Its critic is non-blocking: its findings go to the card's limitations.
+- **explain** now has `depends_on: [finalize]` and `inputs: model from finalize.model`, so it runs in parallel with score.
+- **model_card** has `depends_on: [score, explain]`, and its inputs gain `{name: final_choice, from: finalize.final_choice}`.
+  `produces`' `model` comes from finalize and `metrics` from score.
+- §17.4.1's evaluate entry moves to score unchanged. Its `train_keys` resolves as score's input from finalize, which binds.py
+  allows (an input is looked up by name).
+- The checks rounds are unchanged at 21: finalize has 3 pack checks and score has 3, where evaluate had 6.
+
+**The numbers inside §17.2's 3060 s** (option A's budgets with this split; b6's test_tabular_t2.py asserts them).
+
+| params | longest wall path | `sandbox_cpu_s` sum | usd sum | tool_calls sum |
+|---|---|---|---|---|
+| default (`tune_budget_minutes` 8) | 2880 / 3060 | 2400 / 3060 | 2.45 / 2.55 | 117 |
+| `tune_budget_minutes` 9 | 2940 / 3060 | 2520 | 2.45 | 117 |
+| `tune_budget_minutes` 1 | 2460 | 1560 | 2.45 | 117 |
+| `tune: false` | 2100 | 1440 | 1.95 | 102 |
+| `explain: false` (default tune) | 2810 (… → finalize → score → model_card) | 2160 | 2.20 | 107 |
+
+- The path is profile 120, cv_select 120, split 180, features 290, baselines 490, tune 780, finalize 170, then max(explain 250,
+  score 180), model_card 180 and grounding 300.
+- The split **gains** 120 s of wall headroom over option A, because score leaves the critical path. At
+  `tune_budget_minutes` 9 there is now 120 s of headroom, where option A had 0.
+- The CPU sum is unchanged, since 120 + 60 = evaluate's 180.
+- The usd sum rises by 0.05.
+- finalize's 170 s and score's 180 s are below their p90 priors, as most authored walls already are (§17.2 point 1). The
+  measured live run re-sizes them.
+
+**The schema consequence (§17.6, b1).**
+- A third template, `final_choice.v1` (ml.evaluation/templates), with required fields:
+  - `schema_version` (const 1), `primary_metric`, `positive_class` and `model {name, family}`;
+  - `calibration` (**null or** `{method, fitted_on, brier_before, brier_after, n_bins}`);
+  - `threshold {value, chosen_on, cost_ratio (number | null), rule}`;
+  - `train_validation_gap {train, validation, relative_gap}`.
+- `classification_metrics.v1` drops `calibration`, `threshold` and `train_validation_gap`. It keeps `schema_version`,
+  `primary_metric`, `positive_class`, `model`, `holdout` and `slices`.
+- `model.calibration_reported`, `model.threshold_from_validation` and `model.train_test_gap` bind
+  `choice: $artifact.final_choice` instead of `metrics`.
+- **Trap 21:** step `finalize`, with artifacts `final_choice: fixtures/trap_21_{positive,twin}_final_choice.json`
+  (final_choice.v1). The bodies are unchanged: the positive has `calibration: null` under `calibrate: true`, and the twin has an
+  isotonic block on `validation_folds`. traps.py's `ROWS[21]` names the cookbook and check only, so it is unchanged.
+
+**Residual (named).** score's agent still holds `sandbox.exec` and the full dataset, so it could refit before scoring. The
+platform cannot prove that the scored predictions came from `finalize.model` (the same limit as §17.4.1's `train_keys`). The
+step boundary removes the platform-driven second look. It does not remove a dishonest one.
+
+#### Q3. `leak.preprocessing_in_pipeline`: the claim plus a raw-column test is not enough for a floor; add one recomputation
+
+**Why the claim is not enough.** The floor's rule (ml.validation_design SKILL.md §2.3) is that the platform reads the staged
+rows and keys, "never the split's own claims". `inside_pipeline` and `fitted_on` are written from the analyst's intent, and the
+common bug is where intent and code part: `StandardScaler().fit(X)` before `cross_val_score`, under a manifest that says
+`train_folds`.
+
+- Failing golden case for the §17.5 rule: a report with one scaler, `inside_pipeline: true` and `fitted_on: train_folds`, and
+  `pipeline_input_columns` all raw. The code fitted the scaler once on all rows. The §17.5 rule passes it.
+- The raw-column test does not help, because overwriting `x1` in place keeps the raw name.
+
+**What it must recompute.** The check cannot open the pipeline (`$artifact` reads only `*.json`, and the venv has no sklearn or
+joblib). So the evidence must be numbers that the analyst reads from the fitted fold objects and the check verifies against the
+staged rows. This needs no fold-key table, because K-fold algebra gives an exact identity.
+
+- **feature_report gains** `fold_stats: [{step, column, fold, n, mean}]`:
+  - For each `kind: scaler` step: at least 1 and at most 5 numeric raw columns that have no null in the CV rows and reach that
+    step untransformed.
+  - `mean` is the fitted `StandardScaler.mean_[j]` (or a mean `SimpleImputer.statistics_[j]`). It is read from each outer
+    training fold's fitted preprocessing for repeat 0 (for example `cross_validate(..., return_estimator=True)`), written as a
+    full-precision float.
+  - `n` is that fold's training-row count.
+  - `fold` runs over 0..K-1, where K = `split_spec.n_splits`.
+  - Other kinds (encoder, resampler, selector) stay claim-only. That residual is named below.
+- **Binds:**
+  ```
+  report: "$artifact.feature_report"
+  rows: "$dataset.dataset"
+  split_spec: "$artifact.split_spec"
+  holdout_keys: "$dataset.holdout_keys"
+  purged_keys: "$dataset.purged_keys"
+  ```
+- **CV rows (N rows):**
+  - one-holdout form: the staged rows minus `holdout ∪ purged`;
+  - fold form (small row): all rows.
+  - Keys follow §17.4.1's rules (`_row` is the 0-based position, else the named key column).
+- **Fail** (status `fail`; each failure listed in `details.failures` with `reason`) when §17.5's claim or raw-column rule
+  fails (`outside_pipeline`, `fitted_on_all_rows`, `column_not_raw`), or, for any `(step, column)` with K ≥ 2:
+  1. `one_fit_reused`: `max_k mean_k - min_k mean_k ≤ 1e-12 × max(1, max_k |mean_k|)`. One fit reused for every fold.
+  2. `not_train_fold_stats`, partitioning schemes only (every scheme except the two forward-chaining ones and
+     `stratified_holdout_80_10_10`):
+     - `Σ_k n_k ≠ (K-1)·N`, **or**
+     - `|Σ_k n_k·mean_k − (K-1)·S| > 1e-9·(K-1)·Σ|x| + 1e-9`, with S = Σ x over the CV rows.
+
+     Every CV row sits in exactly K-1 training folds of a partition, so these two are identities for honest train-fold
+     statistics. They break when holdout or purged rows, or resampled rows, entered the fold fits.
+  3. Forward-chaining schemes: test 1 only, plus `n_k < N` for every k.
+- **K = 1** (`stratified_holdout_80_10_10`): there are no statistics tests, and `details.recomputed: false`. At n ≥ 100 000, a
+  scaler fitted on all rows also shifts the scale by only O(1/√n).
+- **`feature_report_invalid`** when:
+  - a `fold_stats` column is missing from the rows, non-numeric, or has nulls in the CV rows;
+  - the folds are not exactly 0..K-1;
+  - a scaler step has no `fold_stats`.
+- **features' inputs** gain `{name: holdout_keys, from: split.holdout_keys}` and `{name: purged_keys, from:
+  split.purged_keys}`. See finding 1 below; features needs them anyway.
+- **b2's golden cases:**
+  - trap 8's two bodies;
+  - "honest claim, one fit": identical means, so `one_fit_reused`;
+  - "holdout in the pool": the n sum equals (K-1)·(N + n_holdout), so `not_train_fold_stats`;
+  - a column absent from the rows: `feature_report_invalid`;
+  - a forward-chaining spec with valid expanding windows: pass.
+- **Trap 8:** the artifacts gain `split_spec`, `holdout_keys` and `purged_keys` fixtures (CSV, as trap 5 does).
+  - The positive has identical means across folds and `fitted_on: all_rows`: `{fail, gate}`.
+  - The twin's `fold_stats` are computed from the seed-8 table on the twin's folds by a script in b6's test, and the test
+    asserts the fixture equals that recomputation: `{pass, null}`.
+
+**Residuals (named in SKILL.md).**
+- A selector fitted with y on all rows is the harmful one (Ambroise & McLachlan 2002, PNAS 99:6562), and so is a target
+  encoder fitted outside its cross-fitting. Both stay claim-only.
+- A resampler is caught only through the row counts. The image has no imbalanced-learn, so a resampler is hand-written.
+- An analyst who fabricates consistent statistics passes. The check is a tripwire for honest mistakes, not proof, the same
+  limit as §17.4.1's `train_keys`.
+
+#### Q4. `model_family.csv` and the scikit-learn-only narrative: the intent holds, with four amendments
+
+The cookbook's intent is:
+- regularised logistic regression plus histogram gradient boosting for most tables;
+- leak-safe encoding of high cardinality;
+- deep learning only behind its own gate (Grinsztajn, Oyallon & Varoquaux 2022, NeurIPS D&B).
+
+- LightGBM → `HistGradientBoostingClassifier` keeps the family. HGB is scikit-learn's LightGBM-style histogram GBDT, with
+  native missing values and native categorical support.
+- CatBoost's point for high cardinality is ordered target statistics that do not leak the row's own label (Prokhorenkova et
+  al. 2018, NeurIPS). `TargetEncoder` keeps that point only because its `fit_transform` cross-fits (Micci-Barreca 2001, SIGKDD
+  Explorations 3(1):27; scikit-learn TargetEncoder docs). So it must sit inside the `Pipeline`, and `fit(X).transform(X)` on
+  training data is a leak. Add that sentence to fe.engineering SKILL.md and the cookbook's features text.
+- Dropping the DL row loses nothing: torch is not in the image, and the old text already sent DL to `dl.when_deep_learning`.
+  Keep one sentence: "deep learning is out of this cookbook's scope; a very large table still uses HGB".
+
+**Rows** (first match wins, as in cv_scheme.csv; `*` is any value).
+
+| rule_id | target_type | n_rows | n_features | high_cardinality_categoricals | class_min_share | text_columns | out.primary | out.secondary | out.encoding |
+|---|---|---|---|---|---|---|---|---|---|
+| text_high_card | `{binary,multiclass}` | * | * | true | * | `>=1` | tfidf_logistic | hist_gradient_boosting | tfidf_and_target_encoder |
+| text | `{binary,multiclass}` | * | * | * | * | `>=1` | tfidf_logistic | hist_gradient_boosting | tfidf_onehot |
+| high_card | `{binary,multiclass}` | * | * | true | * | * | hist_gradient_boosting | logistic_regression_l2 | target_encoder_cross_fitted |
+| small | `{binary,multiclass}` | `<1000` | * | * | * | * | logistic_regression_l2 | random_forest | onehot |
+| large | `{binary,multiclass}` | `>=100000` | * | * | * | * | hist_gradient_boosting | logistic_regression_l2 | native_categorical_hgb_onehot_linear |
+| default | * | * | * | * | * | * | hist_gradient_boosting | logistic_regression_l2 | native_categorical_hgb_onehot_linear |
+
+`why_not` and `source`, per row:
+- **text_high_card and text:**
+  - why_not: "HGB takes dense input, so sparse TF-IDF is wasted on it; its secondary drops the text columns".
+  - source: Wang & Manning 2012, ACL (linear models over n-grams are strong text baselines). `nlp.text_classification` is the
+    cookbook when text dominates.
+- **high_card:**
+  - why_not: "one-hot over more than 50 levels is sparse and noisy; HGB's native categorical support is capped by `max_bins`
+    (builder verifies); naive target means leak the row's own label".
+  - source: Micci-Barreca 2001; Prokhorenkova et al. 2018.
+- **small:**
+  - why_not: "at n < 1000 a tuned GBDT's variance swamps its gain; random forest has few sensitive hyper-parameters".
+  - source: Hastie et al. 2009 §7.3; Probst, Wright & Boulesteix 2019, WIREs DMKD 9:e1301.
+  - `gradient_boosting_default` stays a baseline, so boosting is still measured.
+- **large:**
+  - why_not: "random forest's memory and time grow with n; HGB bins".
+  - source: scikit-learn HGB docs; Grinsztajn et al. 2022.
+- **default:**
+  - why_not: "tree ensembles still win on typical tabular data; the linear model is the interpretable check".
+  - source: Grinsztajn et al. 2022.
+- **Every row** carries, in why_not: "no resampling and no class weights while `calibrate` is true. They distort the
+  probabilities, and the threshold is chosen on validation folds instead (van den Goorbergh et al. 2022, JAMIA 29:1525)".
+- `class_min_share` and `n_features` are `*` in every row. They are kept as columns so the six inputs resolve and
+  `missing_inputs` stays empty.
+
+**Goldens:** one case per row plus a `*` case. Each carries `default_option` as tables.evaluate computes it (null for these
+single-choice rows, as in cv_scheme's golden). Trap 5's and trap 7's profiles have n_rows 2000, `high_cardinality: false` and
+`text.count: 0`, so they resolve to `default` with no `missing_inputs` (checked on W's fixtures).
+
+**The narrative.**
+- **tune:**
+  - `RandomizedSearchCV` inside the outer folds is faithful. Random search matches TPE-class optimisers at the few dozen trials
+    a budget of 8 minutes allows (Bergstra & Bengio 2012, JMLR 13:281).
+  - One rule is added: `n_iter` is fixed from a timed pilot fit **before** the search. It is never raised after seeing scores.
+  - HGB's `early_stopping` on its internal `validation_fraction` stays as the inner split.
+- **explain:**
+  - Permutation importance has the same correlated-feature problem as SHAP. It splits importance between correlated features
+    and probes points that do not occur (Strobl et al. 2008, BMC Bioinformatics 9:307; Hooker, Mentch & Zhou 2021, Statistics
+    and Computing 31:82).
+  - So the text gains: "cluster features by |Spearman ρ| > 0.7 (`CAVEAT_RHO`) and permute or report one per cluster (the
+    scikit-learn multicollinear-features example)".
+  - Use PDP with ICE (`kind="both"`; Goldstein et al. 2015, JCGS 24:44) in place of SHAP dependence plots.
+  - Explanations use validation folds only (Q2: explain no longer runs after score).
+- **calibration:** see Q2. "Isotonic or Platt fitted on validation folds" stays (Niculescu-Mizil & Caruana 2005).
+
+#### Other findings (rules I would change, each with its failing case)
+
+1. **features, baselines and tune never receive `holdout_keys`/`purged_keys`** (§17.4.2 adds them to evaluate only). Analysts
+   have no `artifact.read`, so they must re-derive the holdout from `split_spec.seed` or fit on every row.
+   - Failing case: a baselines run whose 5-fold CV covers all 2000 rows. The holdout labels then join model selection, and no
+     check sees it, because §17.4.1's `train_keys` test covers only the final fit.
+   - Fix: add both inputs to features, baselines, tune and finalize in 1.4.0 (b6). Q3 needs them on features anyway.
+2. **`model.beats_baseline_with_margin` uses the wrong statistic.** "Beats the named baseline's mean by more than its fold SD"
+   compares unpaired spreads on shared folds.
+   - Failing case: tuned 0.80/0.70/0.85/0.75/0.90 against baseline 0.78/0.68/0.83/0.73/0.88. The tuned model is better on every
+     fold by 0.02, yet the baseline's SD of 0.079 says "not beaten".
+   - Rule: pair by `(fold, repeat)` (`metrics_invalid` if the sets differ). Let d be the direction-aware differences, J their
+     count and K `n_splits`. Pass when `mean(d) > sd(d)·sqrt(1/J + 1/(K-1))`, the Nadeau-Bengio corrected standard error
+     (Nadeau & Bengio 2003, Machine Learning 52:239; Bouckaert & Frank 2004, PAKDD). When sd(d) = 0, pass when mean(d) > 0.
+   - The cookbook's `margin: fold_std` becomes `margin: corrected_se`, and the tune text's "one fold SD" becomes "one corrected
+     standard error of the paired fold differences".
+   - It stays `warn`.
+3. **`model.explanation_on_validation_data`:** `computed_on == "validation_folds"` only. Drop `holdout`, so holdout labels are
+   read in one step (Q2; Hastie et al. 2009 §7.2).
+4. **`leak.suspicious_correlation` leaves two cases unspecified, which a builder would have to ask about:**
+   - a multiclass target: one-vs-rest per class, classes with ≥ 5 rows on both sides, the largest `max(AUC, 1-AUC)` counts
+     (as `target_in_features` does);
+   - feature types: numeric and bool features only; categoricals stay `leak.target_in_features`' `levels` rule.
+5. **§17.7 cites `MIN_LAMBDA` 0.99** (from Revision 12 B3, :2006), but leakage_checks.py:61 and fe.leakage SKILL.md say
+   **0.95**. Trap 9's claim holds either way (λ = 0.9). Revision 12 B3's text is the stale one (doc debt for the lead).
+
+**The change list this section makes to Revision 17** (b-owners in brackets):
+- **§17.4.2 [b6]:**
+  - evaluate becomes finalize plus score, with the YAML above;
+  - explain depends on finalize;
+  - model_card's inputs gain `final_choice`;
+  - features, baselines, tune and finalize gain `holdout_keys` and `purged_keys`;
+  - implausible_score has no args;
+  - beats_baseline_with_margin uses `margin: corrected_se`;
+  - the Q4 narrative edits.
+- **§17.5 [b1, b2, b4, b7]:**
+  - implausible_score (Q1);
+  - calibration_reported, threshold_from_validation and train_test_gap bind `choice: $artifact.final_choice`;
+  - beats_baseline_with_margin (finding 2);
+  - explanation_on_validation_data (finding 3);
+  - preprocessing_in_pipeline (Q3);
+  - suspicious_correlation's two cases (finding 4);
+  - `metric_unsupported` is unused.
+- **§17.6 [b1]:**
+  - `final_choice.v1` is new;
+  - classification_metrics.v1 drops three blocks;
+  - cv_metrics.v1 folds carry `roc_auc`;
+  - model_family.csv rows as in Q4 [b3].
+- **§17.7 [b6]:**
+  - row 9's fixtures as in Q1;
+  - row 8 gains split and key fixtures plus `fold_stats`;
+  - row 21's step becomes finalize, with the `final_choice` artifact.
+- **§17.9 b6's test:** the five rows of Q2's table.
