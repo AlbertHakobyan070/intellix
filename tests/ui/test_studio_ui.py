@@ -583,6 +583,13 @@ GLYPHS = """() => [...document.querySelectorAll('.lab-mode .roster-tile [data-fi
           glyph?.querySelector('[data-dot]')?.style.getPropertyValue('background') ?? null];
 })"""
 SCENE_OF = "(await import('/static/studio/ui/session.js')).studioSession().scene"
+# each agent tile's figure window: its offset in the tile, its width and height (CSS px)
+WINDOWS = """() => [...document.querySelectorAll('.lab-mode .roster-tile:not([data-agent=services])')].map((t) => {
+  const [a, f] = [t.getBoundingClientRect(), t.querySelector('[data-figure]').getBoundingClientRect()];
+  return [f.left - a.left, f.top - a.top, Math.round(f.width), Math.round(f.height)];
+})"""
+BOT = json.loads(next((Path(__file__).resolve().parents[2] / "src" / "ds_agents" / "api" / "static" / "studio" / "vendor")
+                      .glob("bot@*/bot.json")).read_text(encoding="utf-8"))
 
 
 def mins(seconds: float) -> int:
@@ -601,11 +608,13 @@ def tile_fields(p: dict[str, Any]) -> dict[str, str]:
 
 def at_roster(lab, console, snap: dict[str, Any], *, size: tuple[int, int], tier: str = "high",
               scene: str | bool | None = ROSTER_SCENE, mode: str = "roster", init: tuple[str, ...] = (),
-              api: Api | None = None, **more: Any):
+              api: Api | None = None, missing: tuple[str, ...] = (), **more: Any):
     """Home at ?view=`mode` over `snap` (or `api`), reached from #/runs: scene.js answers `scene` from then on (None:
-    S3's real module; False: a 404). The fake's tier is `tier`."""
+    S3's real module; False: a 404), and each glob of `missing` a 404. The fake's tier is `tier`."""
     view = lab(api or Api(snap, home()), "/runs", size=size, init=(f"window.__sceneTier = {json.dumps(tier)};", *init), **more)
     view.until(lambda: view.page.locator(".runs-page").count() == 1, "the Runs screen")
+    for glob in missing:
+        view.page.route(glob, lambda r: r.fulfill(status=404, body=""))
     url = f"{console.local}{SCENE_JS}"
     if scene is None:
         view.page.unroute(url)
@@ -616,24 +625,34 @@ def at_roster(lab, console, snap: dict[str, Any], *, size: tuple[int, int], tier
     return view
 
 
-@pytest.mark.parametrize("size", [PHONE, harness.SMALL, WIDE], ids=["390x664", "360x640", "1280x800"])
+@pytest.mark.parametrize("size", [PHONE, harness.SMALL, (980, 800), WIDE], ids=["390x664", "360x640", "980x800", "1280x800"])
 def test_the_roster_is_eight_tiles_whose_figures_are_set_roster_rects_on_the_one_scene(lab, console, size):
-    """AGENT_STUDIO.md section 8: two columns of eight tiles at every width: the seven agents in catalogue order, never
-    sorted by state, then Services (each station's id, state and label). An agent's tile shows its name (a link to its
-    stop), state chip, activity line, run tag and ETA band, each naming its served field. At the 3D tiers the page's one
-    scene is attached under the tiles and draws each figure in its tile's window through scene.setRoster's rects in stage
-    px, sent again in the frame the tiles scroll; the cleanup sends setRoster(null) and the session attaches the scene to
+    """AGENT_STUDIO.md section 8 as amended (the owner's phone, 2026-11-25): one tile per row while the Roster itself is
+    under 600 px wide, two columns from 600 px (the grid's width, not the viewport's: from 980 px it sits between the
+    rail and the panel, 348 px wide at 980x800): the seven agents in catalogue order, never sorted by state, then
+    Services (each station's id, state and label), a full-width section under the agents in one column. An agent's tile
+    has its 88 px square figure window at its left, then its name (a link to its stop), state chip, activity line, run
+    tag and ETA band, each naming its served field. At the 3D tiers the page's one scene is attached under the tiles and
+    draws each figure in its tile's window through scene.setRoster's rects in stage px, sent again in the frame the tiles
+    scroll; the cleanup sends setRoster(null) and the session attaches the scene to
     the next view's stage. A presence delta repaints a tile, a station delta the Services tile. No horizontal scroll at
     360 px."""
-    columns = 2
     snap = busy_analyst()
     view = at_roster(lab, console, snap, size=size)
     page = view.page
     view.until(lambda: page.locator(".lab-mode .roster-tile").count() == 8, "the Roster's eight tiles")
+    width = view.get("document.querySelector('.lab-mode .roster-grid').clientWidth")
+    assert (width < 600) == (size[0] < 600 or size == (980, 800)), width             # the 980 px middle column is narrow
+    columns = 1 if width < 600 else 2
     tiles = page.evaluate(TILES)
     assert [agent for agent, _, _ in tiles] == [*AGENTS, "services"]
     assert len({x for _, x, _ in tiles}) == columns and len({y for _, _, y in tiles}) == 8 // columns
     assert [y for _, _, y in tiles] == sorted(y for _, _, y in tiles)             # row by row, in catalogue order
+    for agent, (dx, dy, width, height) in zip(AGENTS, page.evaluate(WINDOWS), strict=True):
+        assert (width, height) == (88, 88) and dx <= 1.5 and dy <= 1.5, (agent, dx, dy, width, height)
+    if columns == 1:                                                            # Services as wide as an agent's tile
+        widths = page.evaluate("() => [...document.querySelectorAll('.lab-mode .roster-tile')].map((t) => t.offsetWidth)")
+        assert len(set(widths)) == 1, widths
     agent_tiles = ".lab-mode .roster-tile:not([data-agent=services])"
     assert page.evaluate(FIELDS, agent_tiles) == [tile_fields(p) for p in snap["agents"]]
     assert page.evaluate(FIELDS, ".lab-mode .roster-tile[data-agent=services] li") == [
@@ -750,6 +769,34 @@ def test_the_roster_draws_its_figures_in_the_pages_one_webgl_context(lab, consol
     assert view.get("document.querySelectorAll('canvas').length") == 1
     assert page.evaluate(f"async () => ({SCENE_OF}).info().contexts") == 1
     view.clean()
+
+
+@pytest.mark.parametrize("quality", ["high", "medium", "no-bots"])
+def test_the_roster_draws_the_buildings_bots_in_its_tiles(lab, console, quality):
+    """Section 30.4 as amended (the owner's phone, 2026-11-25): at the medium and high tiers each tile draws the agent's
+    bot, the building's figure, from its own layer: a tile's draw holds at least the bot's triangles (bot.json's), seven
+    tiles in a few calls each. With the bot asset missing the scene is degraded studio_bots_unavailable and the tiles draw
+    the procedural figure, as the building does (the low and 2d tiers' glyphs are the test above)."""
+    console.appearance.update(studio_quality="medium" if quality == "medium" else "high")
+    missing = ("**/studio/vendor/bot@*/bot.json",) if quality == "no-bots" else ()
+    view = at_roster(lab, console, busy_analyst(), size=PHONE, scene=None, init=(COUNT,), missing=missing)
+    page = view.page
+    state = f"async () => {{ const s = {SCENE_OF}; return s ? [s.tier, s.degraded] : null; }}"
+    want = ["medium" if quality == "medium" else "high", "studio_bots_unavailable" if quality == "no-bots" else None]
+    view.until(lambda: page.evaluate(state) == want, f"S3's scene at {want}")
+    canvas = "document.querySelector('.lab-mode .roster-stage canvas') !== null"
+    view.until(lambda: view.get(canvas), "the canvas under the tiles")
+    drawn = f"async () => {{ const i = ({SCENE_OF}).info(); return [i.drawCalls, i.triangles]; }}"
+    view.until(lambda: 0 < page.evaluate(drawn)[0] <= 6 * len(AGENTS), "a frame of the tiles")
+    page.wait_for_timeout(300)                                                  # its frames, in real time
+    calls, triangles = page.evaluate(drawn)
+    assert 0 < calls <= 6 * len(AGENTS), calls
+    if quality == "no-bots":
+        assert 0 < triangles < len(AGENTS) * BOT["triangles"], triangles
+        view.clean("bot.json")
+    else:
+        assert triangles >= len(AGENTS) * BOT["triangles"], triangles
+        view.clean()
 
 
 # --- replay ---------------------------------------------------------------------------------------------------------------
@@ -946,6 +993,61 @@ def test_the_replay_controls_scrub_play_pause_speeds_ticks_and_next_gate_and_fai
     assert not gate.is_disabled() and not failure.is_disabled()
     assert [n for n in (c[0] for c in view.get("window.__scene.calls")) if n in ("setSnapshot", "applyDelta", "setStale")] == []
     view.clean("/studio/timeline")
+
+
+# the share of the stage's height where the scene draws a level (its levelAt), at the best of five columns
+LEVEL_SPAN = f"""async (sel) => {{
+  const s = {SCENE_OF};
+  const box = document.querySelector(sel).getBoundingClientRect();
+  let best = 0;
+  for (const fx of [0.3, 0.4, 0.5, 0.6, 0.7]) {{
+    let hit = 0;
+    for (let y = 1; y < box.height; y += 2) if (s.levelAt(box.width * fx, y) !== null) hit += 2;
+    best = Math.max(best, hit / box.height);
+  }}
+  return best;
+}}"""
+
+
+@pytest.mark.parametrize("size", [PHONE, WIDE], ids=["390x664", "1280x800"])
+def test_the_replay_stage_is_framed_on_the_building_after_home_and_its_zoom_moves_the_camera(lab, console, size):
+    """Section 30.3's 6.5 as amended (the owner's phone, 2026-11-25), on S3's real scene: reached from Home, whose sheet
+    was the scene's occlusion on the phone, an ended run's stage draws the building over most of its height (the
+    engine's building fit on the whole stage); Zoom in moves the camera (scale 1.5 about the centre: the building fills
+    more of it), Zoom out and Reset zoom bring it back."""
+    console.appearance.update(studio_quality="high")
+    api = Api(snapshot(), home())
+    api.details[RUN] = harness.detail(run=harness.card(status="completed", status_label="completed"))
+    view = lab(api, "/runs", size=size)
+    page = view.page
+    view.until(lambda: page.locator(".runs-page").count() == 1, "the Runs screen")
+    page.unroute(f"{console.local}{SCENE_JS}")
+    timeline = t2_timeline()
+    page.route(TIMELINE, lambda r: harness._json(r, timeline))
+    view.go("/")
+    view.ready()
+    frames = f"async () => {{ const s = {SCENE_OF}; return s ? s.info().frames : 0; }}"
+    view.until(lambda: page.evaluate(frames) > 0, "Home's scene drawing")
+    view.go(f"/run/{RUN}?tab=studio")
+    view.until(lambda: page.locator(".run-body [data-replay]").count() == 1, "the replay")
+    seen = page.evaluate(frames)
+    view.until(lambda: page.evaluate(frames) > seen + 2, "frames on Run's stage")
+    page.wait_for_timeout(700)                                                  # past the stop's glide
+    canvas = ".run-mini .lab-canvas"
+    span = page.evaluate(LEVEL_SPAN, canvas)
+    assert span >= 0.5, span
+    scale = f"async () => ({SCENE_OF}).zoom().scale"
+    group = page.get_by_role("group", name="Zoom")
+    group.get_by_role("button", name="Zoom in", exact=True).click()
+    assert page.evaluate(scale) == 1.5
+    assert page.evaluate(LEVEL_SPAN, canvas) > span
+    group.get_by_role("button", name="Zoom out", exact=True).click()
+    assert page.evaluate(scale) == 1 and page.evaluate(LEVEL_SPAN, canvas) == pytest.approx(span, abs=0.02)
+    group.get_by_role("button", name="Zoom in", exact=True).click()
+    group.get_by_role("button", name="Reset zoom", exact=True).click()
+    assert page.evaluate(scale) == 1 and page.evaluate(LEVEL_SPAN, canvas) == pytest.approx(span, abs=0.02)
+    assert view.get("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+    view.clean()
 
 
 def timeline_of(**changes: Any) -> dict[str, Any]:

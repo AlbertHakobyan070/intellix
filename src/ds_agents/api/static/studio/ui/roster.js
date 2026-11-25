@@ -2,16 +2,17 @@
 // CONSOLE_DESIGN.md sections 3.4, 5, 6, 8 and 11; S4). views/home.js mounts it over the stage for #/?view=roster.
 //
 //   mountRoster(el, {session, signal}) -> cleanup
-//     Eight tiles in two columns: the seven agents in catalogue order (never sorted by state), then Services. An
-//     agent's tile: its figure's window, its name (a link to its stop, by routeHref), its state chip
-//     (AgentPresence.state, section 3.4's icon), and of activities[0], the activity the state comes from, the activity
-//     line (the note, else the title: no note under local_only), the run tag and the ETA band. Services: each station's
-//     id, StationState.state and .label. Every value names its served field in its title; nothing of section 11. The
-//     figures: el overlays the stage, so a layer filling el has the stage's box. The session's one scene is attached to
-//     that layer, under the tiles, and scene.setRoster gets each window's rect in stage px, again whenever one moves (a
-//     scroll, a resize, a repaint); the high and medium tiers draw the figures there. At the low and 2d tiers, and with
-//     no scene, each window shows a 2D glyph (the identity dot, --c1 to --c7, and the state icon) and the layer is
-//     hidden. Above the tiles, Home's strips, which the Roster covers (views/home.js's paintStrips; CONSOLE_DESIGN.md
+//     Eight tiles: the seven agents in catalogue order (never sorted by state), then Services; one tile per row while the
+//     Roster itself is under 600 px wide (Services a full-width section under the agents), two columns from 600 px (the
+//     grid's own width, read on each resize). An agent's tile: its figure's window (88 px square, at the left), then its
+//     name (a link to its stop, by routeHref) with its state chip (AgentPresence.state, section 3.4's icon) on one row,
+//     and of activities[0], the activity the state comes from, the activity line (the note, else the title: no note under local_only), then the run tag and the ETA band. Services:
+//     each station's id, StationState.state and .label. Every value names its served field in its title; nothing of
+//     section 11. The figures: el overlays the stage, so a layer filling el has the stage's box. The session's one scene
+//     is attached to that layer, under the tiles, and scene.setRoster gets each window's rect in stage px, again whenever
+//     one moves (a scroll, a resize, a repaint); the high and medium tiers draw the agents' bots there, the building's
+//     figures. At the low and 2d tiers, and with no scene, each window shows a 2D glyph (the identity dot, --c1 to --c7,
+//     and the state icon) and the layer is hidden. Above the tiles, Home's strips, which the Roster covers (views/home.js's paintStrips; CONSOLE_DESIGN.md
 //     section 4.8 and section 5.5's banners): the stale stream, the polling reason, each snapshot.banners name and the
 //     scene's .degraded; with no scene, why (session.sceneError). The tier is read again every second (an auto tier can
 //     step down). A status colour on waiting_owner, blocked and done only (AGENT_STUDIO.md:136-138); every other state
@@ -82,7 +83,7 @@ function agentTile(agent, i) {
   const tile = css(h("article", "roster-tile"), { display: "flex", "min-width": "0", border: "1px solid var(--line)" });
   tile.dataset.agent = agent;
   tile.setAttribute("aria-label", name(agent));
-  const figure = css(h("div"), { flex: "none", width: "72px", "min-height": "88px", "align-self": "stretch" });
+  const figure = css(h("div"), { flex: "none", width: "88px", height: "88px" });
   figure.dataset.figure = "";
   figure.setAttribute("aria-hidden", "true");
   const glyph = css(h("span"), { display: "flex", "align-items": "center", "justify-content": "center", gap: "4px",
@@ -105,9 +106,12 @@ function agentTile(agent, i) {
   const eta = field("span", "num", "eta", "Activity.eta_p50_s–eta_p80_s");
   const line = css(h("span", "meta"), { display: "flex", gap: "8px" });
   line.append(tag, eta);
+  const head = css(h("div"), { display: "flex", "flex-wrap": "wrap", "align-items": "center", "column-gap": "8px",
+    "max-width": "100%" });
+  head.append(link, state);
   const info = css(h("div"), { flex: "1 1 auto", "min-width": "0", display: "flex", "flex-direction": "column",
     "align-items": "flex-start", gap: "2px", padding: "0 8px 6px", background: "var(--panel)" });
-  info.append(link, state, doing, line);
+  info.append(head, doing, line);
   tile.append(figure, info);
   return { tile, figure, glyph, icon, state, doing, tag, eta };
 }
@@ -117,7 +121,7 @@ export function mountRoster(el, { session }) {
   root.setAttribute("aria-label", "The Roster: each agent alone");
   const layer = css(h("div", "roster-stage"), FILL);                 // the scene's, under the tiles
   const grid = css(h("div", "roster-grid"), { ...FILL, overflow: "auto", display: "grid", gap: "6px", padding: "12px",
-    "grid-template-columns": "repeat(2, minmax(0, 1fr))", "align-content": "start", "align-items": "start" });
+    "align-content": "start", "align-items": "start" });
   const strips = css(h("div", "lab-strips"), { "grid-column": "1 / -1" });
   const tiles = AGENTS.map(agentTile);
   const services = css(h("article", "roster-tile"), { "min-width": "0", border: "1px solid var(--line)", padding: "0 8px 6px",
@@ -180,6 +184,7 @@ export function mountRoster(el, { session }) {
 
   function pad() {                                               // the phone's sheet covers its peek
     grid.style.setProperty("padding-bottom", wide.matches ? "12px" : "calc(var(--peek, 112px) + 12px)");
+    grid.style.setProperty("grid-template-columns", grid.clientWidth >= 600 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)");
     place();
   }
 
@@ -215,7 +220,7 @@ export function mountRoster(el, { session }) {
     sync();
   }
 
-  const resized = new ResizeObserver(place);
+  const resized = new ResizeObserver(pad);                       // the columns follow the Roster's own width
   resized.observe(grid);
   grid.addEventListener("scroll", place, { passive: true });
   wide.addEventListener("change", pad);

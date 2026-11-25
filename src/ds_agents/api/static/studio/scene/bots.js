@@ -6,10 +6,11 @@
 // - loadBots() fetches bot.json and bot.bin from the vendor folder (same origin), checks the bin's length and SHA-256 against
 //   bot.json and the typed arrays against its own counts, and resolves {asset}; or {degraded: {code, message}} (never
 //   rejects), which the scene shows as a named degradation while the procedural figures stay drawn.
-// - createBots(T, asset, {material, reduced, count, scene, liftX}) builds, per agent, one SkinnedMesh over the shared position, normal, skin and
-//   index attributes and its own colour attribute (the Main parts in the agent's colour, Grey and Black their base colours),
-//   its own clone of the bone hierarchy and one AnimationMixer. No GLTFLoader: the bones, the skeleton and the clips are made
-//   here from the JSON. The material is the scene's Lambert vertex-colour one, which carries the opening and the clip plane.
+// - createBots(T, asset, {material, reduced, count, scene, liftX, layer}) builds, per agent, one SkinnedMesh over the shared
+//   position, normal, skin and index attributes and its own colour attribute (the Main parts in the agent's colour, Grey
+//   and Black their base colours), its own clone of the bone hierarchy and one AnimationMixer, also on layer `layer` + a
+//   (a roster tile's, gl.js). No GLTFLoader: the bones, the skeleton and the clips are made here from the JSON. The
+//   material is the scene's Lambert vertex-colour one, which carries the opening and the clip plane.
 // - place(a, out, o, state) puts agent a's bot from the engine's body matrix: feet on the floor, yaw from the matrix, scaled so the model's
 //   rest height equals the procedural figure's (FIGURE_H: coat hem to crown, engine.rs draw_agent). The clip follows the state:
 //   moving (the body moved since the last placement) walks; working at its own desk (the engine's seat drop) sits; waiting_owner
@@ -66,7 +67,7 @@ export async function loadBots() {
 }
 
 /** The bots, one per agent (`count`), added to `scene`; a bot at the lift's x (`liftX`) rides, and a ride is not a walk. */
-export function createBots(T, asset, { material, reduced, count, scene, liftX }) {
+export function createBots(T, asset, { material, reduced, count, scene, liftX, layer }) {
   const { meta } = asset;
   const names = meta.bones.map((b) => b.name.replace(/[^\w-]/g, "_"));  // a track's node name has no dot
   if (new Set(names).size !== names.length) throw new RangeError("the bot's bone names are not unique after sanitising");
@@ -108,6 +109,7 @@ export function createBots(T, asset, { material, reduced, count, scene, liftX })
     const mesh = new T.SkinnedMesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.name = `bot-${a}`;
+    mesh.layers.enable(layer + a);
     const group = new T.Group();
     group.add(mesh, root);
     group.visible = false;
