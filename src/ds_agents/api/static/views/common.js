@@ -17,6 +17,10 @@
 //     is the client's MainButton (setText, onClick, offClick, show, hide, enable, disable) and the page shows no button
 //     of its own (CONSOLE_UX_BRIEF.md:104). Without `window.Telegram?.WebApp` (the local page, R4-1) it is one page
 //     button, `#main-action`, that honours `enabled`. A second tap while onClick still runs is ignored.
+//   setSecondaryButton({text, onClick, enabled = true, signal}) -> boolean / clearSecondaryButton(): the screen's one
+//     alternative action, "where available" (CONSOLE_UX_BRIEF.md:39): with the SDK at Bot API 7.10 or later it is the
+//     client's SecondaryButton, by setMainButton's rules (the signal, a second tap ignored), and the answer is true. Else
+//     nothing is set and the answer is false: the view shows that action as a page button of its own.
 //   toast(text, kind) -> element: a short notice in the kit's toast region; kind is the kit's "info", "cost", "trap", "why"
 //     or "mech". It returns the notice, which leaves by itself after 4.6 s.
 //   namedState(code, text) -> element: a named state in place of a panel (section 30.3's 6.5), its code in data-code.
@@ -149,6 +153,40 @@ export function clearMainButton() {
   if (main.button) main.button.remove();
   else if (mb) { mb.offClick(main.run); mb.hide(); }
   main = null;
+}
+
+let second = null;                             // {run, button}: the SecondaryButton's action now shown
+
+export function setSecondaryButton({ text, onClick, enabled = true, signal }) {
+  const sdk = window.Telegram?.WebApp;
+  if (signal?.aborted || !sdk?.SecondaryButton || !sdk.isVersionAtLeast?.("7.10")) return false;
+  clearSecondaryButton();
+  let busy = false;
+  const run = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await onClick();
+    } finally {
+      busy = false;
+    }
+  };
+  const sb = sdk.SecondaryButton;
+  sb.setText(text);
+  sb.onClick(run);
+  if (enabled) sb.enable(); else sb.disable();
+  sb.show();
+  const mine = { run, button: sb };
+  second = mine;
+  signal?.addEventListener("abort", () => { if (second === mine) clearSecondaryButton(); }, { once: true });
+  return true;
+}
+
+export function clearSecondaryButton() {
+  if (!second) return;
+  second.button.offClick(second.run);
+  second.button.hide();
+  second = null;
 }
 
 export function toast(text, kind = "info") {

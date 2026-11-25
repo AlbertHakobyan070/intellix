@@ -428,7 +428,8 @@ section.sec[hidden] + section.sec{border-top:0}
 .gate-opt{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-height:44px;padding:4px 0;overflow-wrap:anywhere}
 .gate-opt input{flex:none;width:20px;height:20px;accent-color:var(--accent)}
 .gate-opt .meta{flex-basis:100%;padding-left:30px}
-.gate-q .input{width:100%;margin-top:6px}
+.gate-q .input{width:100%;margin-top:6px;min-height:44px}
+select.input[multiple]{background-image:none;padding-right:10px}
 .gate-body .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin:var(--s3) 0}
 .gate-body .btn-row .btn,.art-page .btn-row .btn,.art-viewer .seg button,.dlg .dlg-f .btn{min-height:44px}
 .art-page .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin:var(--s3) 0}
