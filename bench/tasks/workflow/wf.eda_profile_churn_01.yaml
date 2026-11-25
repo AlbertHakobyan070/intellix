@@ -1,0 +1,18 @@
+id: wf.eda_profile_churn_01
+suite: workflow
+tier: T2
+version: 1
+title: Profile a clean customer table before a churn model
+request: >
+  Before we build a churn model, profile the attached customer table and tell me what is in it. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 31, params: {n: 2000, p: 5, class_share: 0.3}}
+owner_answers: {target: churned}
+gates: auto_approve
+expected:
+  tier: T2
+  cookbooks: [eda.profile]
+  checks: {leak.target_in_features: pass, dq.pii_scan: pass}
+  deliverables: [profile, profile_report]
+budget_max: {usd: 0.50, wall_s: 900, questions: 1}
+tags: [eda, profile, smoke]

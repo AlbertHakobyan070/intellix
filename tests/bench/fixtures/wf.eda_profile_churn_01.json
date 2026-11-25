@@ -1,0 +1,15 @@
+{
+ "run_id": "run_01JDBENCH0000000000000000B",
+ "status": "completed",
+ "tier": "T2",
+ "cookbooks": ["eda.profile"],
+ "method_choices": {},
+ "checks": {"leak.target_in_features": "pass", "dq.pii_scan": "pass"},
+ "result": null,
+ "report": "2,000 rows and 8 columns; churned is 30 % positive; no column determines the target and no PII was flagged.",
+ "deliverables": ["profile", "profile_report"],
+ "rubric_scores": {},
+ "cost_usd": 0.21,
+ "wall_s": 310.0,
+ "questions": 0
+}
