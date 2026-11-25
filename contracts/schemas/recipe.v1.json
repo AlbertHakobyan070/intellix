@@ -1,0 +1,273 @@
+{
+  "$defs": {
+    "Json": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/Json"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "Slot": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/Json",
+          "default": null
+        },
+        "example": {
+          "$ref": "#/$defs/Json",
+          "default": null
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "attachment",
+            "text",
+            "enum",
+            "date_range",
+            "number"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Json"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Slot",
+      "type": "object"
+    },
+    "Typical": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_usd": {
+          "minLength": 1,
+          "title": "Cost Usd",
+          "type": "string"
+        },
+        "eta": {
+          "minLength": 1,
+          "title": "Eta",
+          "type": "string"
+        },
+        "gates": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Gates",
+          "type": "array"
+        },
+        "label": {
+          "const": "rough",
+          "default": "rough",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "eta",
+        "cost_usd"
+      ],
+      "title": "Typical",
+      "type": "object"
+    },
+    "Visual": {
+      "additionalProperties": false,
+      "properties": {
+        "dag": {
+          "anyOf": [
+            {
+              "const": "auto",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dag"
+        },
+        "samples": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Samples",
+          "type": "array"
+        },
+        "studio_clip": {
+          "default": null,
+          "title": "Studio Clip",
+          "type": "null"
+        }
+      },
+      "title": "Visual",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "attach": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Attach",
+      "type": "array"
+    },
+    "cookbook": {
+      "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$",
+      "title": "Cookbook",
+      "type": "string"
+    },
+    "example_request": {
+      "minLength": 1,
+      "title": "Example Request",
+      "type": "string"
+    },
+    "fit": {
+      "enum": [
+        "great",
+        "with_care",
+        "not_a_fit"
+      ],
+      "title": "Fit",
+      "type": "string"
+    },
+    "good_for": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Good For",
+      "type": "array"
+    },
+    "id": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "not_for": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Not For",
+      "type": "array"
+    },
+    "slots": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "$ref": "#/$defs/Slot"
+        }
+      },
+      "title": "Slots",
+      "type": "object"
+    },
+    "template": {
+      "minLength": 1,
+      "title": "Template",
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "title": "Tier",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "typical": {
+      "$ref": "#/$defs/Typical"
+    },
+    "visual": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Visual"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "you_get": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "You Get",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "cookbook",
+    "tier",
+    "fit",
+    "good_for",
+    "not_for",
+    "attach",
+    "template",
+    "slots",
+    "you_get",
+    "typical",
+    "example_request"
+  ],
+  "title": "Recipe",
+  "type": "object"
+}
