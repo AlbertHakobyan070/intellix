@@ -990,8 +990,8 @@ async def hide_underived(conn: AsyncConnection, plan: PlanRevision, state: RunSt
         if qid not in keep:
             hidden.append(qid)
             if chat is not None:
-                items = [QuestionItem(qid, text) for (text,) in await (await conn.execute(
-                    "SELECT question FROM core.questions WHERE id = %s", (qid,))).fetchall()]
+                items = [QuestionItem(qid, text, ask=questions.ask_of(ask)) for (text, ask) in await (await conn.execute(
+                    "SELECT question, ask FROM core.questions WHERE id = %s", (qid,))).fetchall()]     # M7 §32.14 2.10
                 edit = gate_cards.question_hidden_edit(batch, items, run_id=run_id, revision=plan.revision, step_id=q_step,
                                                        console=gate_cards.console_configured())
                 await enqueue_tg(conn, edit,

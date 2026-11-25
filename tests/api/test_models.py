@@ -102,11 +102,27 @@ def amended_by_32_8(classes: dict[str, tuple]) -> dict[str, tuple]:
     return out
 
 
+def amended_by_32_3(classes: dict[str, tuple]) -> dict[str, tuple]:
+    """M7 section 32.3 (Revision 14) puts its block's `ValueChoice`, `ColumnChoice` and `FieldView` before section 3.3's
+    `QuestionView`, which gains the block's `field` last (every existing field unchanged)."""
+    text = (ROOT / "docs" / "contracts" / "M7.md").read_text(encoding="utf-8")
+    section = text[text.index("### 32.3 "):text.index("### 32.4 ")]
+    _, new = declarations(re.findall(r"```python\n(.*?)```", section, flags=re.DOTALL)[0])
+    assert list(new) == ["ValueChoice", "ColumnChoice", "FieldView", "QuestionView"]
+    out: dict[str, tuple] = {}
+    for name, value in classes.items():
+        if name == "QuestionView":
+            out |= {added: new[added] for added in ("ValueChoice", "ColumnChoice", "FieldView")}
+            value = (value[0], value[1] + new["QuestionView"][1])
+        out[name] = value
+    return out
+
+
 def contract_declarations() -> tuple[dict[str, str], dict[str, tuple]]:
-    """M7 section 3.3's block as section 32.8 amends it, then M8 section 4.2's, whose trailing `# <Class> gains (additive): ...`
-    comments add a field."""
+    """M7 section 3.3's block as sections 32.3 and 32.8 amend it, then M8 section 4.2's, whose trailing
+    `# <Class> gains (additive): ...` comments add a field."""
     aliases, classes = declarations(contract_block())
-    classes = amended_by_32_8(classes)
+    classes = amended_by_32_8(amended_by_32_3(classes))
     m8_block = contract_block("M8.md", "### 4.2 `OpsView` additions", "### 4.3 ")
     m8_aliases, m8_classes = declarations(m8_block)
     aliases, classes = aliases | m8_aliases, classes | m8_classes
@@ -260,7 +276,12 @@ EXAMPLES: dict[str, dict] = {
          "consequence": "the default 0.05 is used", "status": "open", "hidden": False, "answer": None},
         {"question_id": "q_tail", "name": "2", "text": "One or two tails?", "default_option": "two",
          "options": [{"id": "one", "label": "One tail"}, {"id": "two", "label": "Two tails"}],
-         "consequence": "two tails", "status": "answered", "hidden": False, "answer": "two"}]},
+         "consequence": "two tails", "status": "answered", "hidden": False, "answer": "two",
+         "field": {"kind": "param", "label": "Tails", "plain": "Whether a difference in either direction counts.",
+                   "technical": "sided: two-sided or one-sided alternative.", "note": None, "param": "stats.ab_test.sided",
+                   "type": "enum", "min": None, "max": None,
+                   "values": [{"value": "one", "label": "One tail"}, {"value": "two", "label": "Two tails"}],
+                   "default": "two", "default_label": "Two tails", "columns": [], "columns_state": None}}]},
     "PlanView": {"revision": 2, "parent_revision": 1, "digest": None, "status": "gated", "reason": "the owner's edit",
                  "created_at": T0, "approved_by": None, "locked_at": None, "steps": [LOCAL_STEP], "gate": GATE_VIEW,
                  "ir": None, "withheld": ["digest", "ir", "steps[*].outputs[*].sha256"]},

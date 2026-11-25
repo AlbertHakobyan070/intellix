@@ -2,8 +2,9 @@
 
 Contract:
 - The aliases and classes below are M7 section 3.3's code block (whose `TablePreview` and `TablePreviewDoc` section 32.8
-  replaces with its `PreviewRow`, `TablePreviewDoc`, `PreviewRowView` and `TablePreview`, in that place), then M8 section
-  4.2's block (the Ops models; `OpsBanner` is
+  replaces with its `PreviewRow`, `TablePreviewDoc`, `PreviewRowView` and `TablePreview`, in that place, and before whose
+  `QuestionView` section 32.3 puts `ValueChoice`, `ColumnChoice` and `FieldView`, `QuestionView` gaining `field` last), then
+  M8 section 4.2's block (the Ops models; `OpsBanner` is
   the module's last alias), each with the same names, in its order, with the same fields, annotations
   and defaults (`tests/api/test_models.py` compares this module with the block). Every model is a `plan.ir.Frozen` (frozen,
   `extra="forbid"`, NFC), so an unknown field is refused naming its path (section 3.1). M8 adds two defaulted fields, each
@@ -26,15 +27,16 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, Field, field_validator, model_validator
 
 from ds_agents.payloads import CommandResult
-from ds_agents.plan.ir import Frozen, GateIdStr, Json, NonNegInt, PosInt, ProjectIdStr, RunIdStr, Sha256Str, Tier
+from ds_agents.plan.ir import Frozen, GateIdStr, Json, NameStr, NonNegInt, PosInt, ProjectIdStr, RunIdStr, Sha256Str, Tier
 from ds_agents.render.data_card import DataCard
 from ds_agents.services.profiler import preview_bounds
 
 __all__ = [
     "Accepted", "ApiError", "ApiErrorBody", "Appearance", "ArtifactCard", "ArtifactView", "AttemptRow", "BatchIdStr",
-    "CallRow", "CancelIn", "CellRow", "CheckCounts", "CheckRow", "ColumnView", "CommandView", "CompilePreviewIn",
+    "CallRow", "CancelIn", "CellRow", "CheckCounts", "CheckRow", "ColumnChoice", "ColumnView", "CommandView", "CompilePreviewIn",
     "CompilePreviewOut", "CookbookCard", "CookbookDetail", "CookbookList", "DataPolicy", "DryRunIn", "DryRunOut",
-    "EnginesView", "ErrorCode", "Estimate", "EventPage", "EventView", "EvidenceView", "ForkIn", "GateActionIn", "GateKind",
+    "EnginesView", "ErrorCode", "Estimate", "EventPage", "EventView", "EvidenceView", "FieldView", "ForkIn", "GateActionIn",
+    "GateKind",
     "GateView", "HealthItem", "HomeView", "MeOut", "OpsView", "OutputRef", "PlanView", "PreviewRow", "PreviewRowView",
     "ProjectCard", "ProjectDetail",
     "OpsBanner", "OpsCache", "OpsCheck", "OpsCost", "OpsCount", "OpsCoverage", "OpsEta", "OpsEtaGate", "OpsGate",
@@ -42,7 +44,7 @@ __all__ = [
     "QuestionOption", "QuestionView", "RecipeEntry", "RecipeList",
     "RecipeView", "RunCard", "RunDetail", "RunPage", "RunStatus", "SessionOut", "SettableKey", "SettingIn", "SettingsView",
     "SideEffect", "SpendView", "StartRunIn", "StepDetail", "StepRow", "StepState", "TablePreview", "TablePreviewDoc",
-    "ThemeId", "UploadFile", "UploadIdStr", "UploadIn", "UploadOut", "WaitingItem"]
+    "ThemeId", "UploadFile", "UploadIdStr", "UploadIn", "UploadOut", "ValueChoice", "WaitingItem"]
 
 ErrorCode = Literal["expired", "missing_field", "hash_mismatch", "wrong_user", "not_found", "conflict", "busy", "budget",
                     "policy", "bad_request", "unavailable", "internal"]
@@ -250,6 +252,36 @@ class QuestionOption(Frozen):
     label: str
 
 
+class ValueChoice(Frozen):                   # §32.3
+    value: str                               # the option id the form submits
+    label: str                               # core.questions.options' label of that id
+
+
+class ColumnChoice(Frozen):                  # §32.3
+    input: NameStr                           # the run input whose profile lists the column
+    value: str                               # what the form submits: the name, or under redacted a flagged column's
+                                             # alias col_<hash8> (§32.4)
+    label: str                               # the name, or "personal-data column (name hidden)" for an alias
+    dtype: str                               # the profile's DtypeFamily
+
+
+class FieldView(Frozen):                     # §32.3: built only from the stored row (ask, options, default_option)
+    kind: Literal["param", "step_failed"]
+    label: str                               # ParamAsk.label, else ParamAsk.param; StepFailedAsk.step_title
+    plain: str | None                        # explain.plain; step_failed: FAILURE_WORDS' sentence (§32.5)
+    technical: str | None                    # explain.technical; step_failed: f"{failure}" (+ " short of " + kinds)
+    note: Literal["no_plain_explanation"] | None   # set exactly when a param ask has no explain (a draft)
+    param: str | None                        # "<cookbook>.<param>" for the Technical toggle; None for step_failed
+    type: str                                # ParamAsk.type; "choice" for step_failed
+    min: float | None
+    max: float | None
+    values: tuple[ValueChoice, ...]          # the row's options with their stored labels, in stored order
+    default: str | None                      # the row's default_option, as QuestionView.default_option
+    default_label: str | None                # the default's stored label; for a free-text default, the default itself
+    columns: tuple[ColumnChoice, ...]        # column_ref, column_list, list[column_ref] only; () otherwise
+    columns_state: Literal["listed", "not_profiled", "withheld:local_only"] | None   # None unless the type takes columns
+
+
 class QuestionView(Frozen):
     question_id: str
     name: str                                # the reply name AnswerCommand.values is keyed by: gate_cards.item_name(item),
@@ -261,6 +293,7 @@ class QuestionView(Frozen):
     status: Literal["open", "answered", "defaulted", "cancelled"]
     hidden: bool                             # core.questions.hidden_at is set (M3b §8.8; §12.1)
     answer: Json
+    field: FieldView | None = None           # §32.3: None exactly when core.questions.ask is null (the form shows `text`)
 
 
 class QuestionBatchView(Frozen):

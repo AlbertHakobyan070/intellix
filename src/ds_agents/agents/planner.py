@@ -240,20 +240,24 @@ def _rejections(selection: PlannerSelection, result: Invalid) -> tuple[str, ...]
 
 
 def _item(catalogue: Catalogue, run_id: str, slot: str, q: ParamQuestion):
-    """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`."""
+    """One params question (M4b-D4): its default as `default_option`, else the sentinel `not_sure`; its `ask` is the parameter
+    as `catalogue` holds it now (M7 §32.2)."""
     from ds_agents.agents.intake import NOT_SURE
     from ds_agents.engine.program import QuestionItem
+    from ds_agents.engine.questions import NOT_SURE_CONSEQUENCE, param_ask
     options = ("true", "false") if q.type == "bool" else q.options
     default = None
     if q.has_default and (q.default is not None or not options):
         default = (("true" if q.default else "false") if q.type == "bool"
                    else str(q.default) if options else json.dumps(q.default, ensure_ascii=False))
-    described = catalogue.cookbooks[q.cookbook].spec.params[q.param].description
+    loaded = catalogue.cookbooks[q.cookbook]
+    described = loaded.spec.params[q.param].description
     text = f"{q.cookbook}.{q.param}: {q.prompt or described or f'Value for {q.param} ({q.type})'}"
     qid = question_id(run_id, f"{slot}:{q.cookbook}.{q.param}")
+    ask = param_ask(loaded, q.param)
     if default is None:
-        return QuestionItem(qid, text, (*options, NOT_SURE) if options else (), NOT_SURE, "not sure: the run stops")
-    return QuestionItem(qid, text, options, default, f"Default: {default}")
+        return QuestionItem(qid, text, (*options, NOT_SURE) if options else (), NOT_SURE, NOT_SURE_CONSEQUENCE, ask)
+    return QuestionItem(qid, text, options, default, f"Default: {default}", ask)
 
 
 def _answer_value(q: ParamQuestion, answer) -> Json:

@@ -1,0 +1,30 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "dtype": {
+      "title": "Dtype",
+      "type": "string"
+    },
+    "input": {
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Input",
+      "type": "string"
+    },
+    "label": {
+      "title": "Label",
+      "type": "string"
+    },
+    "value": {
+      "title": "Value",
+      "type": "string"
+    }
+  },
+  "required": [
+    "input",
+    "value",
+    "label",
+    "dtype"
+  ],
+  "title": "ColumnChoice",
+  "type": "object"
+}
