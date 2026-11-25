@@ -210,6 +210,25 @@ def test_start_run_text_is_non_blank_and_bounded():
             p.StartRun(text="a", **bad)
 
 
+def test_a_pin_rides_on_start_run_and_run_request_and_an_unpinned_one_dumps_as_before():
+    """M7 §32.6: `cookbook` and `params` are left out of the dump at their defaults, so an unpinned payload is byte-equal."""
+    plain_start = p.StartRun(text="go", project_id="chat")
+    assert plain_start.model_dump(mode="json") == {"reply_to": None, "text": "go", "tier": None, "project_id": "chat",
+                                                   "attachments": []}
+    plain_request = p.RunRequest(text="go", actor="console:1")
+    assert set(plain_request.model_dump(mode="json")) == {"text", "attachments", "files", "tier_forced", "reply_to", "actor",
+                                                           "command_id"}
+    start = p.StartRun(text="go", cookbook="stats.hypothesis_test", params={"alpha": 0.05})
+    request = p.RunRequest(text="go", actor="console:1", cookbook="stats.hypothesis_test", params={"alpha": 0.05})
+    for model in (start, request):
+        dumped = model.model_dump(mode="json")
+        assert (dumped["cookbook"], dumped["params"]) == ("stats.hypothesis_test", {"alpha": 0.05})
+        assert type(model).model_validate(dumped) == model
+    for bad in ({"cookbook": "Not An Id"}, {"params": {"Bad-Name": 1}}):
+        with pytest.raises(ValidationError):
+            p.StartRun(text="a", **bad)
+
+
 def test_cancel_and_continue_defaults():
     assert p.Cancel().mode == "drain" and p.Cancel().run_ref is None
     assert p.Cancel(mode="now").mode == "now"

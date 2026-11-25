@@ -10,6 +10,9 @@ Contract:
 - Model validators check field formats, ranges and the sort/uniqueness rules the contract marks, nothing more. Plan-level rules
   (acyclic, ids unique, every input bound, ...) are the validator codes V001-V016 of M3.
 - A choose `OwnerAsk` may be late-bound (`options_from`, M5-6b): its options are read at run time from an input.
+- `PlanRevision.selection` (M7 §32.6) records how the cookbooks were chosen: `classified` (the default, left out of the digest
+  at its default) or `owner_pinned` (the owner pinned the cookbook; inside the digest, a recorded choice, D7). It is left out
+  of a dump at its default, so an unpinned plan's stored IR and every golden that dumps one stay byte-equal.
 - The condition AST (`Cond`, section 2.6) lives here because `Step.when` needs it; `ds_agents.plan.conditions` re-exports it
   and adds the parser, the renderer and the evaluator.
 
@@ -497,6 +500,8 @@ class PlanRevision(Frozen):
     preregistration: Preregistration | None
     choices: tuple[MethodChoice, ...] = ()              # sorted by choice_id, unique
     steps: tuple[Step, ...]                             # plan order (a scheduling tie-break, M3); order is meaningful
+    # M7 §32.6: how the cookbooks were chosen; left out of a dump at its default, so an unpinned plan dumps as before
+    selection: Literal["classified", "owner_pinned"] = Field(default="classified", exclude_if=lambda v: v == "classified")
 
     @model_validator(mode="after")
     def _revision_and_sorted_collections(self) -> PlanRevision:

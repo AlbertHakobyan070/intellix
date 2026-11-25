@@ -1325,6 +1325,15 @@
           "title": "Schema V",
           "type": "integer"
         },
+        "selection": {
+          "default": "classified",
+          "enum": [
+            "classified",
+            "owner_pinned"
+          ],
+          "title": "Selection",
+          "type": "string"
+        },
         "steps": {
           "items": {
             "$ref": "#/$defs/Step"

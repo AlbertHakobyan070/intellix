@@ -17,6 +17,7 @@ Contract:
 - ``start_run`` (docs/contracts/M5b.md §4, Revisions 5 and 6) copies ``StartRun.files`` into ``RunRequest.files``; a file whose
   ``ref`` names another project than the run's resolved one is refused ``invalid_payload`` naming the field path
   (``files.<i>.ref``), never the value, and no run is created. A ``StartRun`` without files gives the request it gave before.
+  It copies the owner's pin (``cookbook``, ``params``; docs/contracts/M7.md §32.6) the same way: without one, the same request.
 """
 from __future__ import annotations
 
@@ -261,7 +262,8 @@ async def _start_run(ctx: PumpContext, conn: AsyncConnection, row: CommandRow) -
             return Applied(CommandResult(ok=False, code="invalid_payload", message=f"files.{i}.ref names another project"))
     run_id = run_id_for_command(row.id, row.created_ms)
     request = RunRequest(text=payload.text, attachments=payload.attachments, files=payload.files, tier_forced=payload.tier,
-                         reply_to=payload.reply_to, actor=row.actor, command_id=row.id)
+                         reply_to=payload.reply_to, actor=row.actor, command_id=row.id,
+                         cookbook=payload.cookbook, params=payload.params)          # M7 §32.6: the owner's pin
     try:
         run, inserted = await lifecycle.create_run(
             conn, run_id=run_id, project_id=project_id, request=request, origin=origin_of(row.actor),

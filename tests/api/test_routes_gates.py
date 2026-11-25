@@ -204,8 +204,39 @@ async def test_columns_of_inputs_with_no_profile_are_not_profiled(profiles):
     assert (view.items[0].field.columns, view.items[0].field.columns_state) == ((), "not_profiled")
     assert profiles["calls"] == [("demo", "6" * 64)]
     no_plan = await batch_view(Db(reads([row(1, "arm_column: Group column", column_ask())], "cloud_ok", None) | {
-        core._RUN_INPUTS: []}))                                                                   # no current revision yet
+        core._RUN_INPUTS: [], core._RUN_FILES: [(None,)]}))                  # no current revision yet, a request with no file
     assert no_plan[0].items[0].field.columns_state == "not_profiled"
+
+
+# --- B.6: before the plan binds inputs, the request's files (§32.3 amended) ---------------------------------------------------
+
+FILE = {"ref": f"art://demo/sha256/{SHA}", "file_name": "sales.csv", "media_type": "text/csv", "size_bytes": 120}
+PDF = {"ref": f"art://demo/sha256/{'8' * 64}", "file_name": "notes.pdf", "media_type": "application/pdf", "size_bytes": 9}
+
+
+@pytest.mark.parametrize("revision", [[([],)], []])                         # revision 1 binds no inputs; or no row at all
+async def test_a_question_asked_before_the_plan_binds_inputs_lists_the_columns_of_the_requests_files(profiles, revision):
+    answers = reads([row(1, "arm_column: Group column", column_ask())], "redacted") | {
+        core._RUN_INPUTS: revision, core._RUN_FILES: [([PDF, FILE],)]}
+    view, body = await batch_view(Db(answers))
+    field = view.items[0].field
+    assert field.columns_state == "listed"
+    assert [(c.input, c.value, c.label) for c in field.columns] == [
+        ("sales", "arm", "arm"), ("sales", column_alias(FLAGGED), HIDDEN_LABEL), ("sales", "revenue", "revenue")]
+    assert profiles["calls"] == [("demo", SHA)] and FLAGGED not in json.dumps(body)        # the PDF is no profiled kind
+
+
+async def test_an_alias_posted_before_the_plan_binds_inputs_maps_over_the_requests_files(profiles):
+    db = answer_db("redacted", [])
+    db.answers[core._RUN_FILES] = [([FILE],)]
+    assert (await answered(db, {"arm_column": column_alias(FLAGGED)}))[0] == 202
+    assert db.calls[-1][1][2].obj["values"] == {"arm_column": FLAGGED}
+
+
+async def test_inputs_of_the_current_revision_win_over_the_requests_files(profiles):
+    db = Db(reads([row(1, "arm_column: Group column", column_ask())], "cloud_ok", [INPUT]))
+    await batch_view(db)
+    assert core._RUN_FILES not in db.queries()
 
 
 def answered_row(value, ask: dict | None = None) -> tuple:

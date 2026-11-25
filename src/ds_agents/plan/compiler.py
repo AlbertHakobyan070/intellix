@@ -36,6 +36,14 @@ Contract:
   Revision 29 ruling 2) the unique compatible run input; two or more compatible run inputs are C005 naming them, sorted.
 - V004 (an incompatible artifact kind at link time) is built here, because a built plan keeps no kind on an input and
   `validate_plan` cannot see it.
+- M7 §32.6 (UX-7): the plan records `selection: owner_pinned` exactly when `CompileRequest.selection` is a T1
+  `PlannerSelection` whose `rationale` is `OWNER_PINNED` (intake's pinned path writes it; a gate edit and a replan recompile
+  from that recorded selection, so every later revision keeps it), else `classified`. At T2 and T3 the rationale is the
+  planner's text and is never read as a pin.
+- M7 §32.7: `late_choices(plan, catalogue)` lists, for each `tables.evaluate` step stage 4 left to run time (its inputs hold a
+  reference), `(step id, table key, candidates)`: every row, in table order, whose conditions on the step's literal inputs do
+  not fail (nulls left out, as stage 4 passes them); a condition whose path meets a reference can match. Each candidate is
+  `{"rule_id", "out.test" (else the table's first out column), "why_not"}`. No row is picked and no profile is read.
 
 Pure. It reads no file: the catalogue was loaded by the caller."""
 from __future__ import annotations
@@ -106,8 +114,10 @@ from .selection import PlannerSelection
 from .tables import evaluate_table, next_alternative, parse_cell, resolved
 from .validator import PlanViolation, engines_pin, validate_plan
 
-__all__ = ["CompileRequest", "CompileResult", "Compiled", "Invalid", "NeedsAnswers", "NeedsChoice", "ParamQuestion",
-           "compile_plan"]
+__all__ = ["OWNER_PINNED", "CompileRequest", "CompileResult", "Compiled", "Invalid", "NeedsAnswers", "NeedsChoice",
+           "ParamQuestion", "compile_plan", "late_choices"]
+
+OWNER_PINNED = "owner_pinned"           # M7 §32.6: a T1 selection's rationale when the owner pinned the cookbook
 
 _TIER_RANK = {"T1": 1, "T2": 2, "T3": 3}
 _AGENT_RUN = ("agent_task", "knowledge", "map", "reduce", "free")
@@ -1536,7 +1546,40 @@ def _assemble(run: _Run, budgets: Budget) -> PlanRevision:
         parent_revision=request.parent_revision, reason=request.reason, tier=run.tier, goal=request.goal,
         success_criteria=request.success_criteria, data_policy=request.data_policy, pins=pins,
         params={cb.id: cb.params for cb in run.cbs}, inputs=inputs, budgets=budgets, policy=run.context.gate_policy,
-        preregistration=run.prereg, choices=tuple(sorted(run.choices, key=lambda c: c.choice_id)), steps=tuple(steps))
+        preregistration=run.prereg, choices=tuple(sorted(run.choices, key=lambda c: c.choice_id)), steps=tuple(steps),
+        selection="owner_pinned" if run.tier == "T1" and request.selection.rationale == OWNER_PINNED else "classified")
+
+
+# --- late choices (M7 §32.7) ------------------------------------------------------------------------------------------------
+
+
+def _can_match(cell: Any, inputs: Any, path: str) -> bool:
+    """Whether a condition cell can still match at run time: a reference on its path can be anything; a literal is tested."""
+    node = inputs
+    for part in path.split("."):
+        if not isinstance(node, Mapping):
+            return _has_reference(node) or cell.matches(False, None)
+        if part not in node:
+            return cell.matches(False, None)
+        node = node[part]
+    return _has_reference(node) or cell.matches(True, node)
+
+
+def late_choices(plan: PlanRevision, catalogue: Catalogue) -> tuple[tuple[str, str, tuple[dict[str, str], ...]], ...]:
+    """`(step id, table key, candidates)` of each `tables.evaluate` step whose choice is made at run time (module docstring)."""
+    found = []
+    for s in plan.steps:
+        name = s.args.get("table") if s.tool == "tables.evaluate" else None
+        table = catalogue.tables.get(name) if isinstance(name, str) else None
+        inputs = s.args.get("inputs", {})
+        if table is None or not _has_reference(inputs):
+            continue
+        given = _drop_nulls(inputs)
+        out = f"out.{'test' if 'test' in table.outputs else table.outputs[0]}"
+        found.append((s.id, table.key, tuple(
+            {"rule_id": row["rule_id"], out: row[out], "why_not": row["why_not"]} for row in table.rows
+            if all(_can_match(parse_cell(row[column]), given, column) for column in table.conditions))))
+    return tuple(found)
 
 
 # --- the entry point -------------------------------------------------------------------------------------------------------

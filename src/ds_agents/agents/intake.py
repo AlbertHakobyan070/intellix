@@ -26,6 +26,16 @@ Contract:
   `t1_none:ask`) or `cancel`. A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0),
   `run.classified`, `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted
   card. `schedule` then waits for the gate (§3.3).
+  A pinned request (`RunRequest.cookbook`, M7 §32.6; ADR-0018 3.2) skips classification: no rules and no model call; its
+  `Classification` is T1, forced, the pin as its one candidate and no params (under `redacted` a param may hold a flagged
+  column's real name, M7 §32.4, and `run.classified` is shown by the events api), `signals` `{"selection": "owner_pinned"}`.
+  A pin that is not a `stable`, `tier_min` T1 cookbook of `T1Support.catalogue` (§32.12 ruling 3) fails the step `error`
+  `cookbook_unbindable: <cookbook> is not a stable T1 cookbook` before any compile. Its one selection is
+  `PlannerSelection(tier="T1", cookbooks=(CookbookSelection(id=cookbook, params=RunRequest.params),), rationale=OWNER_PINNED)`,
+  compiled and asked for params as above, recorded with that rationale (so the plan records `selection: owner_pinned`).
+  An `Invalid` pinned compile fails the step `error`: with a C005, `cookbook_unbindable: <the first C005's message>`, else
+  `<code>: <message>` of the first violation; it never falls back to classification or to the `t1_none` card.
+  Without `T1Support` a pin fails `tier_unavailable:T1`, as a T1 request does.
   The T1 `CompileRequest` pins the prompts (M5b Revision 10 item 5): `prompts=prompt_digests(T1Support.charters_dir)`, None
   meaning the package's `agents/charters`, the folder `RuntimeDeps` reads, so a charter changed after compile fails the step
   `prompt_changed:<name>`.
@@ -90,7 +100,7 @@ from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import DROP_MEDIA_TYPES, RunFile, RunRequest, cut_chars
 from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest, step_key
 from ds_agents.plan.catalogue import Catalogue
-from ds_agents.plan.compiler import Compiled, CompileRequest, NeedsAnswers, ParamQuestion, compile_plan
+from ds_agents.plan.compiler import OWNER_PINNED, Compiled, CompileRequest, Invalid, NeedsAnswers, ParamQuestion, compile_plan
 from ds_agents.plan.ir import ArtifactContract, Budget, GatePolicy, Pins, PlanRevision, RetryPolicy, RunInput, Step
 from ds_agents.plan.selection import Classification, CookbookCandidate, CookbookSelection, PlannerSelection, t1_selection
 
@@ -468,7 +478,11 @@ class IntakeProgram:
         engines = await self._engines(ctx)
         try:
             forced = run.request.get("tier_forced")
-            if forced == "T1" and self._t1 is not None:               # M4b-D3: classify still runs, the tier stays forced
+            pinned = run.request.get("cookbook")
+            if pinned is not None:                                    # M7 §32.6: the owner's pin; nothing is classified
+                cls = Classification(tier="T1", confidence=1.0, forced=True, signals={"selection": OWNER_PINNED},
+                                     cookbook_candidates=(CookbookCandidate(id=pinned, score=1.0),))   # no params: §32.4
+            elif forced == "T1" and self._t1 is not None:             # M4b-D3: classify still runs, the tier stays forced
                 found = await self._classify(ctx, engines, text, attachments)
                 cls = found.model_copy(update={"tier": "T1", "confidence": 1.0, "forced": True})
             elif forced == "T2" and self._t2 is not None:             # M5b §4 (/plan): as T1's forced rule
@@ -558,9 +572,18 @@ class IntakeProgram:
                                   inputs=inputs, images=images, engines=engines, prompts=prompts)
 
         rejected: list[tuple[str, str, str]] = []                     # (cookbook id, first violation code, its message)
-        for cookbook_id in t1_candidates(cls, t1.catalogue):
-            own = cls.model_copy(update={"cookbook_candidates": tuple(c for c in cls.cookbook_candidates if c.id == cookbook_id)})
-            given = t1_selection(own, t1.catalogue)
+        pinned = run.request.get("cookbook")
+        if pinned is not None:                                        # M7 §32.6: the one selection, never a fallback
+            if pinned not in {spec.id for spec in _t1_specs(t1.catalogue)}:    # §32.12 ruling 3, as the api checks it
+                return self._failed(ctx, cls, f"cookbook_unbindable: {pinned} is not a stable T1 cookbook")
+            params = dict(run.request.get("params") or {})
+            selections = [(pinned, PlannerSelection(
+                tier="T1", cookbooks=(CookbookSelection(id=pinned, params=params),), rationale=OWNER_PINNED))]
+        else:
+            selections = ((cookbook_id, t1_selection(cls.model_copy(update={"cookbook_candidates": tuple(
+                c for c in cls.cookbook_candidates if c.id == cookbook_id)}), t1.catalogue))
+                for cookbook_id in t1_candidates(cls, t1.catalogue))
+        for cookbook_id, given in selections:
             result = compile_plan(request(given), t1.catalogue, t1.policy)
             answered: dict[str, Json] = {}
             for r in range(T1_MAX_PARAM_ROUNDS):                      # Revision 29 ruling 1: a chained required_if asks later
@@ -578,11 +601,14 @@ class IntakeProgram:
                 names = ", ".join(q.param for q in result.questions)
                 return self._failed(ctx, cls,
                                     f"t1_params_unsettled: {cookbook_id} still needs {names} after {T1_MAX_PARAM_ROUNDS} rounds")
+            if not isinstance(result, Compiled) and pinned is not None:
+                return self._pin_failed(ctx, cls, result)
             if not isinstance(result, Compiled):                      # Invalid: the next candidate; the owner sees no code
                 first = result.violations[0]
                 rejected.append((cookbook_id, first.code, first.message))
                 continue
-            rationale = "; ".join([f"t1:{cookbook_id}", *(f"{i}:{code}" for i, code, _ in rejected)])
+            rationale = OWNER_PINNED if pinned is not None else "; ".join(
+                [f"t1:{cookbook_id}", *(f"{i}:{code}" for i, code, _ in rejected)])
             recorded = PlannerSelection(
                 tier="T1", rationale=rationale,
                 cookbooks=(CookbookSelection(id=cookbook_id, params={**given.cookbooks[0].params, **answered}),))
@@ -590,8 +616,17 @@ class IntakeProgram:
         return await self._t1_none(ctx, cls, rejected)
 
     @staticmethod
+    def _pin_failed(ctx: StepContext, cls: Classification, result: Invalid) -> StepResult:
+        """M7 §32.6: a pinned compile that is `Invalid` ends the step; a C005 is `cookbook_unbindable`."""
+        unbound = next((v for v in result.violations if v.code == "C005"), None)
+        first = result.violations[0]
+        message = f"cookbook_unbindable: {unbound.message}" if unbound is not None else f"{first.code}: {first.message}"
+        return IntakeProgram._failed(ctx, cls, message)
+
+    @staticmethod
     def _failed(ctx: StepContext, cls: Classification, message: str) -> StepResult:
-        return StepResult("failed", error=AttemptError(failure="error", message=message[:1000]),
+        # AttemptError.message's bound is 500
+        return StepResult("failed", error=AttemptError(failure="error", message=cut_chars(message, 500)),
                           finish=IntakeProgram._classified(ctx, cls))
 
     def _item(self, run_id: str, slot: str, q: ParamQuestion) -> QuestionItem:
@@ -730,7 +765,7 @@ class IntakeProgram:
             await classified(conn, seq)
             await events(conn, seq)
 
-        return StepResult(status, error=AttemptError(failure=failure, message=message[:1000]),  # type: ignore[arg-type]
+        return StepResult(status, error=AttemptError(failure=failure, message=cut_chars(message, 500)),  # type: ignore[arg-type]
                           finish=finish)
 
     async def _t2_none(self, ctx: StepContext, cls: Classification, calls: AttemptCalls, outcome: PlannerOutcome,
