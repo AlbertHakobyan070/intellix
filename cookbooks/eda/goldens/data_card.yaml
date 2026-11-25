@@ -1,0 +1,16 @@
+# The data card run of a table sent without a request (ADR-0018 2.1): one profile step, no agent step, no param, and only
+# the platform's plan gate, which the T1 rule auto-approves. The profile is the one deliverable.
+golden: eda.data_card/known_customers
+cookbook: eda.data_card
+version_min: 1.0.0
+mode: hermetic
+params: {}
+inputs:
+  data: {path: cookbooks/eda/goldens/data/known_customers.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile]
+    gates: [plan]
+  deliverables: [profile]
+budget_max: {usd: 0, wall_s: 120}

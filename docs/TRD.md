@@ -731,7 +731,7 @@ The sketch omits what the contract adds (`docs/contracts/M1.md` §2.3; M1-D5, M1
 | `V009` | Every check id exists in the check registry. |
 | `V010` | Every skill and schema id resolves. |
 | `V011` | Budgets fit (the stage 7 rule). |
-| `V012` | T1 plans have exactly one executor step (plus profile, checks and critic-if-warned). |
+| `V012` | T1 plans have exactly one executor step (plus profile, checks and critic-if-warned), or only tool steps (eda.data_card; M3a V012 note of 2026-11-26). |
 | `V013` | `free` steps carry a `review` gate. |
 | `V014` | Every deliverable output is reachable. |
 | `V015` | Every role a step can call has an engine that satisfies the data policy: under `local_only` the profile must bind a `locality: local` engine for it, else the compile fails with "no local engine for role X". |

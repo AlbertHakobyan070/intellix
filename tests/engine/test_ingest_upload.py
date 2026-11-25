@@ -70,8 +70,21 @@ async def test_a_captioned_upload_puts_the_file_into_the_cas_and_starts_its_run_
     assert (tmp_path / "cas" / "sha256" / SHA[:2] / SHA[2:4] / SHA).read_bytes() == BODY
 
 
-async def test_an_upload_without_a_caption_is_stored_starts_no_run_and_its_message_holds_no_hash(env, tmp_path):
+async def test_a_tabular_upload_without_a_caption_starts_its_data_card_run_in_the_commands_project(env, tmp_path):
+    """M4b Revision 30 item 1 (UX-6): a CSV with no request is profiled; the message holds no hash (C6-1)."""
     cid = env.add("ingest", payload(), actor="console:4242", key=f"api:upload:{UPLOAD}")
+    assert await env.pump().run_once() == 1
+    status, result, *_ = env.settled(cid)
+    assert (status, result["ok"], result["code"]) == ("done", True, "applied")
+    [(run_id, project_id, title, request)] = env.sql("SELECT id, project_id, title, request FROM core.runs")
+    assert (run_id, project_id, title) == (result["run_id"], "demo", "Data card: Sales (Jan).csv")
+    assert (request["cookbook"], request["tier_forced"], request["text"]) == ("eda.data_card", "T1", "Data card")
+    assert result["message"] == "Saved Sales (Jan).csv. Profiling it now: the data card follows."
+    assert re.search(r"[0-9a-f]{12}", result["message"]) is None
+
+
+async def test_a_non_tabular_upload_without_a_caption_is_stored_starts_no_run_and_its_message_holds_no_hash(env, tmp_path):
+    cid = env.add("ingest", payload() | {"media_type": "text/plain"}, actor="console:4242", key=f"api:upload:{UPLOAD}")
     assert await env.pump().run_once() == 1
     status, result, *_ = env.settled(cid)
     assert (status, result["ok"], result["code"], result["run_id"]) == ("done", True, "applied", None)

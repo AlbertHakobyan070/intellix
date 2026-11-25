@@ -328,11 +328,11 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
     if Decimal(longest) > wall_limit:
         add("V011", None, f"wall_s: the longest path needs {longest}, above 0.85 x budget = {format(wall_limit, 'f')}")
 
-    # V012 T1 executor
+    # V012 T1 executor: at most one, and none only when every step is a tool step (M4b Revision 30 item 1, the data card)
     if plan.tier == "T1":
         executors = [s.id for s in steps if s.kind in _EXECUTORS]
-        if len(executors) != 1:
-            add("V012", None, f"T1 needs exactly one executor step, found {len(executors)}")
+        if len(executors) > 1 or (not executors and any(s.kind != "tool" for s in steps)):
+            add("V012", None, f"T1 needs one executor step, or only tool steps, found {len(executors)} executors")
 
     # V014 deliverable
     if not any(o.deliverable for s in steps for o in s.outputs):
