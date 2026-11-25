@@ -1533,7 +1533,8 @@ def _assemble(run: _Run, budgets: Budget) -> PlanRevision:
     for choice in run.choices:
         used_tables.add(choice.table)
     used_packs.update(catalogue.tables[t].pack for t in used_tables if t in catalogue.tables)
-    sandboxed = any(fnmatch.fnmatchcase(g.name, "sandbox.exec*") for s in steps for g in s.tools)
+    sandboxed = any(fnmatch.fnmatchcase(g.name, "sandbox.exec*") for s in steps for g in s.tools) or any(
+        s.tool == "profiler.profile" for s in steps)                  # the profiler's tool step runs in ds-py too (eda.data_card)
     images = tuple(sorted((n, dg) for n, dg in request.images.items() if n == "ds-py" and sandboxed))
     inputs = tuple(sorted(request.inputs, key=lambda i: i.name))
     seed = int(digest({"goal": request.goal, "inputs": [[i.name, i.sha256] for i in inputs],

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import shutil
 
+from ds_agents.engine.gates import AUTO_APPROVER
 from ds_agents.services import profiler as pf
 from tests.engine.test_t1_flow import ROOT, Llm, engines_file, kprofile, stack  # noqa: F401  (engines_file, stack: fixtures)
 from tests.tools.test_sandbox_tools import IMAGE_DIGEST
@@ -22,23 +23,26 @@ def with_eda(home) -> None:
     shutil.copytree(ROOT / "cookbooks" / "eda", home / "cookbooks" / "eda")
 
 
-def serve_profile(s, csv: str) -> None:
-    """The profile cell's two files, as the real kernel module writes them for this table."""
+async def serve_profile(s, csv: str) -> None:
+    """The profile cell's two files, as the real kernel module writes them for this table, in the CAS as sandboxd puts them."""
     src, out, prev = s.home / "profile_in.csv", s.home / "profile_out.json", s.home / "preview_out.json"
     src.write_bytes(csv.encode())
     args = pf.ProfileArgs(dataset="data").model_dump(mode="json")
     kprofile.profile(src, out=out, preview_out=prev, sample_rows=200, args={**args, "image_digest": IMAGE_DIGEST})
-    s.sd.files["profile.json"], s.sd.files["table_preview.json"] = out.read_bytes(), prev.read_bytes()
+    for path, body in (("profile.json", out.read_bytes()), ("table_preview.json", prev.read_bytes())):
+        await s.cas.put_bytes(body)
+        s.sd.files[path] = body
 
 
 async def test_a_bare_csv_runs_the_data_card_to_completed_with_no_gate_no_question_and_no_model_call(stack):  # noqa: F811
     s = await stack("real", llm_=Llm([]), edit=with_eda)
-    serve_profile(s, CSV)
+    await serve_profile(s, CSV)
     result = await s.ingest("data.csv", CSV, "")
     assert result["status"] == "done", result
     run = result["run_id"]
     assert (await s.until_status(run, "completed"))[1] == "T1"
     assert s.llm.calls == []                                                     # no classification, no model call
-    assert await s.sql("SELECT kind FROM core.gates WHERE run_id = %s", (run,)) == []
+    assert await s.sql("SELECT kind, decided_by FROM core.gates WHERE run_id = %s",           # the real rules: auto, no card
+                       (run,)) == [("plan", AUTO_APPROVER)]
     assert await s.sql("SELECT id FROM core.questions WHERE run_id = %s", (run,)) == []
     assert json.loads(await s.artifact(run, "eda.data_card.profile", "profile"))["n_rows"] == 4

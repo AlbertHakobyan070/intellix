@@ -684,10 +684,10 @@ def test_v019_a_sandbox_grant_needs_image_ds_py_pinned():
     w = world()
     assert of(w, "V019") == []
     no_image = w.plan_(pins=w.plan.pins.model_copy(update={"images": ()}))
-    assert [v.step for v in of(no_image, "V019")] == ["demo.analyse"]
+    assert sorted(v.step for v in of(no_image, "V019")) == ["demo.analyse", "demo.profile"]   # profiler.profile runs in ds-py
     other = w.plan_(pins=w.plan.pins.model_copy(update={"images": (("ds-r", IMAGE),)}))
-    assert len(of(other, "V019")) == 1
-    assert of(no_image.step("demo.analyse", tools=()), "V019") == []
+    assert len(of(other, "V019")) == 2                                      # demo.analyse and demo.profile
+    assert [v.step for v in of(no_image.step("demo.analyse", tools=()), "V019")] == ["demo.profile"]
 
 
 # --- V020 --------------------------------------------------------------------------------------------------------------------

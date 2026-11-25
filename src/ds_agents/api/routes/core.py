@@ -841,8 +841,9 @@ async def gate(request: web.Request) -> web.Response:
             effective = await _effective(conn, row[12], row[1], "gate")
             names: frozenset[str] = frozenset()
             if row[2] == "plan" and effective == "redacted":                # §32.15 B.3: the gate revision's inputs
-                (inputs, _project) = await (await conn.execute(_GATE_INPUTS, (given,))).fetchone()
-                names = await _hidden_names(conn, row[12], inputs, effective)
+                found = await (await conn.execute(_GATE_INPUTS, (given,))).fetchone()
+                if found is not None:                                       # no revision row: no inputs, no names to alias
+                    names = await _hidden_names(conn, row[12], found[0], effective)
             return _json(_gate_view(row, deps, effective, names))
         rows = await (await conn.execute(_BATCH_ITEMS, (given,))).fetchall()
         if not rows:

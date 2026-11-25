@@ -1124,7 +1124,7 @@ def test_pins_list_what_the_plan_uses_sorted_and_once():
 
 def test_pins_leave_out_an_image_nothing_uses_and_a_missing_image_fails_v019():
     assert compiled(db_request("T1")).plan.pins.images == ()
-    assert codes(compile_(ab_request(images={}))) == ["V019", "V019"]
+    assert codes(compile_(ab_request(images={}))) == ["V019", "V019", "V019"]       # two sandbox grants and the profile step
 
 
 def test_a_pack_is_pinned_for_its_check_rubric_and_table_even_when_no_step_lists_it():

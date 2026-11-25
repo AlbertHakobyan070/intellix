@@ -291,7 +291,7 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
                 add("V013", step.id, f"a free step is limited to L2, not {step.side_effect_max}")
 
         # V019 sandbox image
-        sandboxed = any(fnmatch.fnmatchcase(g.name, "sandbox.exec*") for g in step.tools)
+        sandboxed = any(fnmatch.fnmatchcase(g.name, "sandbox.exec*") for g in step.tools) or step.tool == "profiler.profile"
         if sandboxed and not any(n == "ds-py" for n, _ in plan.pins.images):
             add("V019", step.id, "a sandbox.exec grant runs in image ds-py, which plan.pins.images does not hold")
 

@@ -119,7 +119,7 @@ async def test_pg_an_upload_into_the_runs_project_is_forwarded_as_recorded_and_t
         assert written(world) == []
         pump = world.env.pump()
         try:
-            assert await pump.run_once() == 1                         # the ingest: stored, no run (no caption)
+            assert await pump.run_once() == 1                         # the ingest: stored, and its data card run (ADR-0018 2.1)
             status, accepted = await post(client, {"text": "plot sales by month", "project_id": "demo", "uploads": [uid]},
                                           "files-action-00010")       # the same key, once applied (R3-2)
             assert (status, accepted["kind"]) == (202, "start_run")
@@ -133,9 +133,12 @@ async def test_pg_an_upload_into_the_runs_project_is_forwarded_as_recorded_and_t
                        media_type="text/csv", size_bytes=len(DATA))
     command = StartRun(text="plot sales by month", project_id="demo", files=(expected,))
     assert written(world) == [(command.model_dump(mode="json"),)]
-    [(run_id, project_id, files)] = world.admin.execute("SELECT id, project_id, request -> 'files' FROM core.runs "
-                                                        "WHERE project_id = 'demo'").fetchall()
-    assert (run_id, project_id, files) == (accepted["run_id"], "demo", [expected.model_dump(mode="json")])
+    rows = world.admin.execute("SELECT id, request ->> 'cookbook', request -> 'files' FROM core.runs "
+                               "WHERE project_id = 'demo' ORDER BY id").fetchall()
+    [card] = [r for r in rows if r[1] == "eda.data_card"]                   # the no-request upload's data card run (UX-6)
+    [(run_id, _cookbook, files)] = [r for r in rows if r[0] != card[0]]
+    shown = [expected.model_dump(mode="json")]
+    assert (run_id, files, card[2]) == (accepted["run_id"], shown, shown)
 
 
 @pytest.mark.pg
