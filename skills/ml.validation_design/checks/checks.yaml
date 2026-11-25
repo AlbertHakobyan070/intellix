@@ -1,4 +1,4 @@
-# Check registry of the ml.validation_design pack (COOKBOOKS.md §6.3; M5b section 7, Revisions 3-6 and 14).
+# Check registry of the ml.validation_design pack (COOKBOOKS.md §6.3; M5b section 7, Revisions 3-6, 14 and 17).
 leak.temporal_split:
   entry: no_temporal_leakage:check_no_temporal_leakage
   binds:
@@ -34,3 +34,16 @@ leak.feature_after_label:
   blocking_default: true
   skip_when: "args.label_time_column is null"
   citation: "Kapoor & Narayanan 2023"
+model.holdout_fingerprint_match:                       # M5b Revision 17 section 17.4.1 (L-33): one function, two cookbook entries
+  entry: fingerprint:check_fingerprint_match
+  binds:
+    holdout_keys: "$dataset.holdout_keys"
+    purged_keys: "$dataset.purged_keys"
+    split_spec: "$artifact.split_spec"
+    expected: "$args.expected"                         # split: null (basis and hex against split_spec); evaluate: $prereg
+    scored_keys: "$dataset.scored_keys"                # evaluate only
+    train_keys: "$dataset.train_keys"                  # evaluate only
+  args: {expected: null}
+  on_fail_default: abort
+  blocking_default: true
+  citation: "Kapoor & Narayanan 2023; Cawley & Talbot 2010; RFC 8785"
