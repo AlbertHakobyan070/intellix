@@ -13,6 +13,9 @@ Contract:
 - `PlanRevision.selection` (M7 §32.6) records how the cookbooks were chosen: `classified` (the default, left out of the digest
   at its default) or `owner_pinned` (the owner pinned the cookbook; inside the digest, a recorded choice, D7). It is left out
   of a dump at its default, so an unpinned plan's stored IR and every golden that dumps one stay byte-equal.
+- `Preregistration.rows_seen_before_lock` (M7 §32.9, M4b Revision 30 item 4) is the sorted names of the run's inputs whose rows
+  the owner viewed before the lock: a fact about the owner, not an analysis choice. Left out of a dump (and so of the digest)
+  at its default `()`, so every stored IR and digest without it is unchanged.
 - The condition AST (`Cond`, section 2.6) lives here because `Step.when` needs it; `ds_agents.plan.conditions` re-exports it
   and adds the parser, the renderer and the evaluator.
 
@@ -395,6 +398,7 @@ class Preregistration(Frozen):
     exploratory_allowed: bool = True
     outcome_blind_profile: bool = True
     locked: dict[str, Json] = {}                        # every other key a cookbook's block locks; in the digest (D7)
+    rows_seen_before_lock: tuple[NameStr, ...] = Field(default=(), exclude_if=lambda v: v == ())   # M7 §32.9: a fact, sorted
 
     @field_validator("hypotheses")
     @classmethod

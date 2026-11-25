@@ -277,13 +277,17 @@ def kind_for(media_type: str) -> str:
 class T1Support:
     """What the T1 path needs (the orchestrator wires it): the content catalogue, the policy context the compiler reads, the pin
     file's current image ids (read when a compile starts), the two question timeouts (`questions.timeout_s`,
-    `t1.none_timeout_s`), and the charters folder the compile pins (None: the package's `agents/charters`)."""
+    `t1.none_timeout_s`), the charters folder the compile pins (None: the package's `agents/charters`), and `rows_seen`, the
+    reader of M7 section 32.9's fact (`(run_id, inputs) -> names`, `artifacts.rows_viewed.rows_seen_before_lock` on its own
+    connection), awaited immediately before each compile; None only where no database is wired (`dsa replay --audit`), and
+    then the compile records no fact."""
     catalogue: Catalogue
     policy: PolicyContext
     images: Callable[[], Mapping[str, str]]
     params_timeout_s: int = 14400
     none_timeout_s: int = 3600
     charters_dir: Path | None = None
+    rows_seen: Callable[[str, Sequence[RunInput]], Awaitable[tuple[str, ...]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -566,10 +570,12 @@ class IntakeProgram:
         images = dict(t1.images())
         prompts = prompt_digests(t1.charters_dir or Path(__file__).parent / "charters")     # M5b Revision 10 item 5
 
-        def request(selection: PlannerSelection, answers: dict[str, dict[str, Json]] | None = None) -> CompileRequest:
+        async def request(selection: PlannerSelection, answers: dict[str, dict[str, Json]] | None = None) -> CompileRequest:
+            # M7 section 32.9: read right before each compile, so a view while a params question waited is in the fact
+            seen = () if t1.rows_seen is None else await t1.rows_seen(run.run_id, inputs)
             return CompileRequest(run_id=run.run_id, project=run.project_id, revision=2, parent_revision=1, reason="t1",
                                   goal=text, data_policy=run.data_policy, selection=selection, answers=answers or {},
-                                  inputs=inputs, images=images, engines=engines, prompts=prompts)
+                                  inputs=inputs, images=images, engines=engines, prompts=prompts, rows_seen_before_lock=seen)
 
         rejected: list[tuple[str, str, str]] = []                     # (cookbook id, first violation code, its message)
         pinned = run.request.get("cookbook")
@@ -584,7 +590,7 @@ class IntakeProgram:
                 c for c in cls.cookbook_candidates if c.id == cookbook_id)}), t1.catalogue))
                 for cookbook_id in t1_candidates(cls, t1.catalogue))
         for cookbook_id, given in selections:
-            result = compile_plan(request(given), t1.catalogue, t1.policy)
+            result = compile_plan(await request(given), t1.catalogue, t1.policy)
             answered: dict[str, Json] = {}
             for r in range(T1_MAX_PARAM_ROUNDS):                      # Revision 29 ruling 1: a chained required_if asks later
                 if not isinstance(result, NeedsAnswers):
@@ -596,7 +602,7 @@ class IntakeProgram:
                     answered = {**answered, **await self._ask_params(ctx, cookbook_id, r, result.questions)}
                 except _Unanswered as unanswered:
                     return self._failed(ctx, cls, str(unanswered))
-                result = compile_plan(request(given, {cookbook_id: answered}), t1.catalogue, t1.policy)
+                result = compile_plan(await request(given, {cookbook_id: answered}), t1.catalogue, t1.policy)
             if isinstance(result, NeedsAnswers):
                 names = ", ".join(q.param for q in result.questions)
                 return self._failed(ctx, cls,

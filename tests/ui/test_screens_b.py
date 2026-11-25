@@ -1265,6 +1265,7 @@ def test_a_table_shows_its_rows_and_its_columns_with_masked_cells(lab, tmp_path,
         ("redacted", "not shown under this project"),
         ("not_profiled", "no profile yet"),
         ("no_preview", "No preview was written"),
+        ("before_lock", "Rows are hidden until the plan is approved, so the choices stay blind."),
         ("unsupported:text/x", "No viewer"),
     ],
 )

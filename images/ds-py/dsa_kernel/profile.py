@@ -12,6 +12,17 @@ Contract:
 - ``dtype`` is a ``DtypeFamily`` from the pandas dtype and, for object columns, the type of the first non-null value (the host
   venv has no pyarrow; a pyarrow-typed Parquet column arrives as the same pandas dtypes). ``pii`` is ``pii.scan``'s entity types
   per column, sorted, read from the first ``sample_rows`` non-null strings; never a value.
+- A phone number stored as a number (M7 section 32.15's audit, UX-9): the string scan never reads a numeric column, so an
+  ``int`` or ``float`` column (not a wide value column) whose name holds ``phone``, ``mobile``, ``msisdn`` or ``whatsapp``, or
+  the whole word ``tel``, ``cell`` or ``fax`` (``PHONE_NAME``, on the lower-cased name), and at least ``PHONE_SHARE`` (90%)
+  of whose non-null values are whole numbers of 7 to 15 digits (E.164's longest; ``PHONE_DIGITS``), gets ``PHONE_NUMBER`` in
+  ``pii`` and ``numeric`` null (its quantiles would be phone numbers). A share, not every value, so a sentinel (0, -1, 999)
+  in an export does not unflag it. A ``string`` column gets the same rule, a value phone-shaped when it is 7 to 15 digits
+  once spaces, ``+``, ``-`` and parentheses are dropped, so one text sentinel (``unknown``, ``-``) that makes a phone column
+  text does not unflag it either (the string scan may not read bare national digits as a phone). Both are needed: a name
+  alone (``phone_calls`` counts, ``phone_model``) or a shape alone (epoch seconds, IDs) flags nothing. Limit: a phone column
+  with no phone-like name is still only found by the preview's emitted-cell scan; one with more than 10% short, fractional
+  or non-digit values is not flagged. Version 1.2.0 is the first with this rule.
 - ``numeric`` and ``n_unique`` are null, and ``role`` is the fixed "numeric", for the wide layout's value columns (each would be a
   per-arm statistic, M4b-D18); ``numeric`` is also null for a column with an infinite or
   overflowing statistic. ``std`` is null below two values.
@@ -50,7 +61,7 @@ import pandas as pd
 
 from dsa_kernel import design, pii
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 PROFILER = f"dsa_kernel.profile {__version__}"
 PROFILE_MAX_COLUMNS = 2000
 PREVIEW_HEAD = PREVIEW_TAIL = 10    # the owner's answer (M7 section 32.1); the model's cap is 25 and 25
@@ -66,6 +77,10 @@ MULTICLASS_MAX_LEVELS = 20          # methodologist review (M5b §7.1): max mult
 TIME_PATTERN = re.compile(          # methodologist review (M5b §7.1): an ISO 8601 date, or date and time, in full
     r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 _GROUP_NAME = re.compile(r"(?:id|.*_id|.*_key)")
+PHONE_NAME = re.compile(r"phone|mobile|msisdn|whatsapp|(?<![a-z])(?:tel|cell|fax)(?![a-z])")    # UX-9, module docstring
+PHONE_DIGITS = (7, 15)              # a whole number of 7 to 15 digits (E.164 allows at most 15)
+PHONE_SHARE = 0.9                   # the share of non-null values that must be phone-shaped (a sentinel does not unflag)
+PHONE_ENTITY = "PHONE_NUMBER"       # presidio's entity type
 
 
 def _file_sha256(path: Path) -> tuple[str, bytes]:
@@ -132,6 +147,19 @@ def _numeric_summary(s: pd.Series) -> dict[str, Any] | None:
     return out if all(x is None or np.isfinite(x) for x in out.values()) else None
 
 
+def _phone_like(name: str, family: str, s: pd.Series) -> bool:
+    """A column named like a phone, ``PHONE_SHARE`` of whose non-null values are phone-shaped (``PHONE_DIGITS``; module
+    docstring): a whole number, or a text of digits once spaces, ``+``, ``-`` and parentheses are dropped."""
+    if PHONE_NAME.search(name.lower()) is None:
+        return False
+    low, high = PHONE_DIGITS
+    if family == "string":
+        digits = s.dropna().astype(str).str.replace(r"[\s+\-()]", "", regex=True)
+        return bool(len(digits)) and bool(digits.str.fullmatch(rf"[0-9]{{{low},{high}}}").mean() >= PHONE_SHARE)
+    v = s.dropna().astype(float)
+    return bool(len(v)) and bool(((v % 1 == 0) & (v.abs() >= 10.0 ** (low - 1)) & (v.abs() < 10.0 ** high)).mean() >= PHONE_SHARE)
+
+
 def _role(family: str, s: pd.Series, n: int, unique: int | None) -> str:
     if family == "bool":
         return "bool"
@@ -156,10 +184,12 @@ def _columns(frame: pd.DataFrame, wide: set[str], sample_rows: int) -> list[dict
         family = _family(s)
         n, unique = int(s.notna().sum()), _n_unique(s)
         arm = name in wide                      # a wide value column is one arm's outcome: no summary, count or role from it
-        numeric = family in ("int", "float") and not arm
+        phone = family in ("int", "float", "string") and not arm and _phone_like(str(name), family, s)
+        numeric = family in ("int", "float") and not arm and not phone
+        entities = flagged.get(str(name), set()) | ({PHONE_ENTITY} if phone else set())
         out.append({"name": str(name)[:256], "dtype": family, "role": "numeric" if arm else _role(family, s, n, unique),
                     "n_non_null": n, "n_null": int(len(s) - n), "n_unique": None if arm or unique is None else unique,
-                    "numeric": _numeric_summary(s) if numeric else None, "pii": sorted(flagged.get(str(name), ()))})
+                    "numeric": _numeric_summary(s) if numeric else None, "pii": sorted(entities)})
     return out
 
 

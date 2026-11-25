@@ -32,6 +32,8 @@ Contract:
   `prereg_projection(overlay(prereg, deviations))` minus `unlocked`; none carrying a member fails. A failure's `details` lists
   each path that differs (expected and found), is missing (expected) or is extra (found), by output and path (S3); the message
   names the paths, an extra one (a key the cell wrote) as `json.dumps`. The platform check reads the blobs and calls it.
+  `rows_seen_before_lock` (M4b Revision 30 item 4, UX-9) is a fact about the owner, not an analysis choice: it is dropped from
+  both sides before the comparison, so a result need not echo it and one that echoes any value is not an extra path.
 - `deviation_refs(gates, *, run_id, step_id, attempt)` builds the checked attempt's approved `DeviationRef`s, in call order,
   from its deviation gates as `core.gates` stores them, `(gate id, GatePayload, GateDecision | None)`: a gate counts when its id
   is `gate_id(run_id, f"{step_id}:{attempt}:{seq}:deviation")` for a call seq up to `MAX_SEQ`, its decision is `approve` by a
@@ -223,6 +225,7 @@ async def method_matches_choice(inputs: PlatformInputs) -> CheckResult:
 
 
 _ABSENT = object()
+_OWNER_FACTS = frozenset({"rows_seen_before_lock"})            # never compared with a result (M4b Revision 30 item 4)
 
 
 def _by_id(value: Any) -> dict[str, dict[str, Any]] | None:
@@ -276,7 +279,7 @@ def prereg_followed(prereg: Preregistration | None, deviations: Sequence[Deviati
         locked = overlay(prereg, deviations)
     except DeviationError as error:                               # its message never holds a proposed value
         return _followed("error", "an approved deviation cannot be applied", reason="deviation_error", error=str(error))
-    unlocked = unlocked_paths(prereg)
+    unlocked = unlocked_paths(prereg) | _OWNER_FACTS
     expected = drop_paths(prereg_projection(locked), unlocked)
     members: list[tuple[str, Any]] = []
     for label, data in zip(labels, results, strict=True):

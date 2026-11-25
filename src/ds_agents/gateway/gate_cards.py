@@ -51,6 +51,15 @@ Contract:
   `option_label` is §32.2's table (`not_sure`, a bool's Yes/No, an enum's `value_labels`, a failed step's three answers, else the
   id); `FAILURE_WORDS` is the fixed sentence of each `Failure`, `budget`'s naming the `short_of` kinds by `_KIND_WORDS` (a copy
   of `engine/schedule.py`'s, pinned by a parity test), or "budget" when the ask names none.
+- M7 §32.15 B.3 in Telegram (UX-9, wave 25b): `chat_payload(payload, data_policy)` is the payload a gate card of a run under
+  `data_policy` renders (the caller reads the run's policy; the builders stay pure). `cloud_ok`, or a kind other than `plan`:
+  the payload itself. Otherwise each `body.diff` line `param <id>: <old> -> <new>` (`engine.gates.plan_diff`'s) either side of
+  which holds a string, or which does not parse back, is `param <id> changed`, with no values: it reads no profile and no
+  catalogue, so it fails closed (every column type's value is a string or a list of strings; a string enum is masked too), and
+  a number or bool line keeps its values. The plan review's `critic_notes` (a judge's finding quotes what it read, a real
+  column name under `local_only` or one the critic saw unaliased) become one line `<n> review notes withheld: data_policy
+  <policy>` (none: none); `critic_status` and its line stay. Any other policy is a `ValueError`. The payload hash and the tag
+  are the stored payload's, unchanged.
 - A reply to a tracked card of kind `gate` or `question` (`on_card_reply`) is parsed by `parse_assignments` (one `name=value` per
   line, the value JSON-decoded, else a string). A gate reply is an `edit` of the plan's parameters; a question reply is `values`.
   It keeps working with the console configured, unadvertised.
@@ -102,7 +111,7 @@ if TYPE_CHECKING:
     from ds_agents.plan.ir import Json
 
 __all__ = ["FAILURE_WORDS", "UNREVIEWED_PLAN",
-           "AssignmentSyntax", "GateCardRow", "QuestionCardRow", "TrackedCard", "chat_tag", "console_configured",
+           "AssignmentSyntax", "GateCardRow", "QuestionCardRow", "TrackedCard", "chat_payload", "chat_tag", "console_configured",
            "failure_sentence", "gate_card", "gate_restored_edit", "gate_settled_edit", "item_name",
            "on_card_reply", "option_label", "parse_assignments", "question_card", "question_hidden_edit",
            "question_settled_edit", "read_gate_row", "read_question_row", "read_tracked_card", "register", "run_header"]
@@ -275,6 +284,46 @@ def _prereg_lines(raw: Any, step_ids: Sequence[str]) -> list[str]:
         producers.add(max(owners, key=len))
     lines.append(f"Locks after {', '.join(sorted(producers))}." if producers else "Locks when you approve.")
     return lines
+
+
+_PARAM_LINE = re.compile(r"param (\S+?): (.*)", re.S)               # engine.gates.plan_diff's param line
+_POLICIES = ("cloud_ok", "redacted", "local_only")
+
+
+def _holds_text(value: Any) -> bool:
+    if isinstance(value, str):
+        return True
+    if isinstance(value, dict):
+        return any(_holds_text(v) for v in value.values())
+    return isinstance(value, list) and any(_holds_text(v) for v in value)
+
+
+def _masked(line: str) -> str:
+    """A diff line as a run that is not `cloud_ok` shows it (module docstring, B.3)."""
+    if (m := _PARAM_LINE.fullmatch(line)) is None:
+        return line
+    decoder = json.JSONDecoder()
+    try:
+        old, end = decoder.raw_decode(m[2])
+        if m[2][end:end + 4] != " -> ":
+            raise ValueError("no arrow")
+        new = json.loads(m[2][end + 4:])
+    except ValueError:                             # json.JSONDecodeError is one; fail closed
+        return f"param {m[1]} changed"
+    return f"param {m[1]} changed" if _holds_text(old) or _holds_text(new) else line
+
+
+def chat_payload(payload: GatePayload, data_policy: str) -> GatePayload:
+    """The payload a gate card of a run under `data_policy` renders: a column-typed param's diff line has no values and the
+    review notes are withheld unless the run is `cloud_ok` (module docstring, M7 §32.15 B.3)."""
+    if data_policy not in _POLICIES:
+        raise ValueError(f"unknown data_policy {data_policy!r}")
+    if data_policy == "cloud_ok" or payload.body.kind != "plan":
+        return payload
+    notes = payload.body.critic_notes           # a judge's finding quotes what it read: real names under local_only (review)
+    body = payload.body.model_copy(update={"diff": tuple(_masked(line) for line in payload.body.diff), "critic_notes": (
+        f"{len(notes)} review note{'s' if len(notes) != 1 else ''} withheld: data_policy {data_policy}",) if notes else ()})
+    return payload.model_copy(update={"body": body})
 
 
 def _body_lines(payload: GatePayload) -> list[str]:

@@ -4,8 +4,9 @@ Contract:
 - `revise(conn, run_id, parent, changes, *, catalogue, policy, blobs)` compiles the parent's recorded `selection` (the intake
   step's output, found by its alias) at `parent.revision + 1`, with `answers = {c: {**parent.params[c], **changes["params"][c]}}`
   for each cookbook `c` of the parent, so the owner's earlier answers survive an edit. The engines snapshot, the images and the
-  inputs are the parent's own pins; the reason is `edit`. It is pure besides the two reads (the artifact row, the CAS), so
-  compiling twice gives one digest.
+  inputs are the parent's own pins; the reason is `edit`. It is pure besides the three reads (the artifact row, the CAS and
+  M7 section 32.9's `rows_seen_before_lock` over the parent's inputs, passed as `CompileRequest.rows_seen_before_lock`), so
+  compiling twice with no view between gives one digest.
 - M5 (M5a §13 M5-6): the edit keeps the parent's `Pins.prompts` (M5-D3), compiles under `PolicyContext.gate_policy =
   parent.policy` (a run's policy never changes mid-run; `policy`'s own `gate_policy` is not read), and passes every parent
   choice whose `decided_by` is not `table` (a resolved tie, an owner's rule override, a replan record: each has `chosen` None
@@ -23,6 +24,7 @@ import functools
 import json
 from typing import TYPE_CHECKING
 
+from ds_agents.artifacts.rows_viewed import rows_seen_before_lock
 from ds_agents.engine.gates import PlanReviserError
 from ds_agents.engines.schema import EnginesSnapshot
 from ds_agents.plan.compiler import CompileRequest, CompileResult, compile_plan
@@ -76,7 +78,8 @@ async def revise(conn: AsyncConnection, run_id: str, parent: PlanRevision, chang
         run_id=parent.run_id, project=parent.project, revision=parent.revision + 1, parent_revision=parent.revision,
         reason="edit", goal=parent.goal, success_criteria=parent.success_criteria, data_policy=parent.data_policy,
         selection=selection, answers=answers, inputs=parent.inputs, images=dict(parent.pins.images), engines=engines,
-        choices=tuple(c for c in parent.choices if c.decided_by != "table"), prompts=dict(parent.pins.prompts))
+        choices=tuple(c for c in parent.choices if c.decided_by != "table"), prompts=dict(parent.pins.prompts),
+        rows_seen_before_lock=await rows_seen_before_lock(conn, run_id=run_id, inputs=parent.inputs))
     return compile_plan(request, catalogue, policy.model_copy(update={"gate_policy": parent.policy}))
 
 

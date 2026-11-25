@@ -30,7 +30,8 @@ Contract:
   `RunFile`s with `api.uploads.run_files` (its refusals unchanged: 400 naming `project_id` or `uploads.<i>`, 409 while one is
   stored; reads only) and binds the requires entries to them as intake would (`core._file_inputs`: names by
   `intake.input_names`, kinds by `kind_for`, the real sha256) instead of the placeholders; a C005 is then the message
-  `cookbook_unbindable: <its message>`, the text intake fails a pinned run with.
+  `cookbook_unbindable: <its message>`, the text intake fails a pinned run with. M7 §32.9 (UX-9): with uploads the
+  request's `rows_seen_before_lock` is `artifacts.rows_viewed.rows_seen_before_lock` over them with no run (one more read).
 - `GET /api/evidence/{ref}` -> `EvidenceView`. `ref` is an alias `{project}/{run}/{step}/{name}` or an identity
   `{project}/sha256/{hex}` (section 3.1). An alias is read from `core.artifacts` and judged by `policy.effective_policy` of
   its project and run; an identity is judged by the project and every run binding it, then shows its newest binding
@@ -71,6 +72,7 @@ from ds_agents.api.routes import core
 from ds_agents.api.routes.admin import POLICY_MESSAGE
 from ds_agents.api.server import ApiFailure
 from ds_agents.artifacts.cas import LocalCas
+from ds_agents.artifacts.rows_viewed import rows_seen_before_lock
 from ds_agents.cli_cookbook import IMAGE, PROJECT, RUN_ID, _context, _snapshot
 from ds_agents.config import paths
 from ds_agents.engine.console_commands import SQL_PROJECT
@@ -198,13 +200,18 @@ async def cookbook(request: web.Request) -> web.Response:
     return core._json(CookbookDetail(card=_card(loaded), params=params, steps=tuple(front["steps"]), body_html=body_html))
 
 
+def _file_run_inputs(project: str, files: tuple[RunFile, ...]) -> tuple[RunInput, ...]:
+    """§32.7: the uploads bound as intake binds them."""
+    return tuple(RunInput(name=i["name"], kind=i["kind"], sha256=i["sha256"], alias=f"art://{project}/{RUN_ID}/_run/{i['name']}")
+                 for i in core._file_inputs(files))
+
+
 def _preview(loaded: LoadedCookbook, catalogue: Catalogue, body: CompilePreviewIn,
-             files: tuple[RunFile, ...] = ()) -> CompilePreviewOut:
+             files: tuple[RunFile, ...] = (), seen: tuple[str, ...] = ()) -> CompilePreviewOut:
     project = body.project_id or PROJECT
     context = _context()
     if files:                                                            # §32.7: bound as intake binds them
-        inputs = tuple(RunInput(name=i["name"], kind=i["kind"], sha256=i["sha256"],
-                                alias=f"art://{project}/{RUN_ID}/_run/{i['name']}") for i in core._file_inputs(files))
+        inputs = _file_run_inputs(project, files)
     else:
         inputs = tuple(RunInput(name=r.name, kind=r.kind, sha256=_ZERO, alias=f"art://{project}/{RUN_ID}/_run/{r.name}")
                        for r in loaded.spec.requires)
@@ -212,7 +219,8 @@ def _preview(loaded: LoadedCookbook, catalogue: Catalogue, body: CompilePreviewI
         run_id=RUN_ID, project=project, goal=f"compile preview {loaded.spec.id}", data_policy="local_only",
         selection=PlannerSelection(tier=body.tier, cookbooks=(CookbookSelection(id=loaded.spec.id, params=body.params),),
                                    rationale=f"compile-preview:{loaded.spec.id}"),
-        inputs=inputs, images={"ds-py": IMAGE}, engines=_snapshot(context), allow_draft=True)
+        inputs=inputs, images={"ds-py": IMAGE}, engines=_snapshot(context), allow_draft=True,
+        rows_seen_before_lock=seen)                                      # §32.9: the uploads' fact, with no run
     result = compile_plan(request, catalogue, context)
     if isinstance(result, Compiled):
         depths = core._depths(result.plan.steps)
@@ -247,13 +255,16 @@ async def compile_preview(request: web.Request) -> web.Response:
         raise core._fields(["tier"])
     loaded, catalogue = await _cookbook(request)
     files: tuple[RunFile, ...] = ()
+    seen: tuple[str, ...] = ()
     if body.uploads:                                                     # §32.7: the owner's own uploads, as start_run reads them
         from ds_agents.api.uploads import run_files  # here: api.uploads imports api.routes.core
         async with request.app[DEPS].pool.connection() as conn:
             files, refusal, _ = await run_files(conn, request["owner"].user_id, body.project_id, body.uploads)
+            if refusal is None and files:                                # §32.9: any view of the uploads counts (no run)
+                seen = await rows_seen_before_lock(conn, run_id=None, inputs=_file_run_inputs(body.project_id or PROJECT, files))
         if refusal is not None:
             raise refusal
-    return core._json(await asyncio.to_thread(_preview, loaded, catalogue, body, files))
+    return core._json(await asyncio.to_thread(_preview, loaded, catalogue, body, files, seen))
 
 
 # --- evidence (sections 3.1, 4) --------------------------------------------------------------------------------------------

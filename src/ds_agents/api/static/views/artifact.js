@@ -119,7 +119,8 @@ function tableViewer(box, view, signal) {
   const paint = (p) => {
     if (p.withheld) {
       const why = { redacted: "Rows are not shown under this project's data policy.", local_only: "This table is local_only.",
-        not_profiled: "This table has no profile yet, so it has no preview.", no_preview: "No preview was written for this table." }[p.withheld]
+        not_profiled: "This table has no profile yet, so it has no preview.", no_preview: "No preview was written for this table.",
+        before_lock: "Rows are hidden until the plan is approved, so the choices stay blind." }[p.withheld]
         ?? `No viewer for ${p.withheld}.`;
       const out = [namedState("withheld", why)];
       if (p.withheld === "redacted" || p.withheld === "local_only") out.unshift(banner([`rows (${p.withheld})`]));

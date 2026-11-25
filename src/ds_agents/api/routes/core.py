@@ -23,6 +23,9 @@ Contract:
   `core.runs.data_policy` as `run_policy`; C7-2), `plan_ir_view`, `check_detail` and `cell_view`. What a policy withholds
   is null and named in `withheld` in section 4's spelling (ruling 21 for `StepDetail`). What `local_only` withholds of a
   cell or a check is not read from the CAS at all.
+- §32.15 B.3 (UX-9): under `redacted`, `GET /api/runs/{run}/plan` (its `ir` and its `gate` alike) and `GET /api/gates/gate_...`
+  of a plan gate show the names `_hidden_names` reads (the flagged columns of the revision's inputs, as the gate fields alias
+  them) as their `column_alias`; the stored plan and payload keep the real names.
 - M7-D10: `GateView.payload_sha256` is the hex of `HMAC_SHA256(k_gate, <the row's payload_sha256 as ASCII>)` with
   `k_gate = tag_key.derive(config.tag_key, tag_key.GATE)`, under every policy on one code path (`_tag`); no answer
   holds a gate's plain digest.
@@ -716,12 +719,13 @@ def _tag(deps: ApiDeps, digest: str) -> str:
     return hmac.new(k_gate, digest.encode("ascii"), "sha256").hexdigest()
 
 
-def _gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy) -> GateView:
+def _gate_view(row: tuple, deps: ApiDeps, effective: DataPolicy, names: frozenset[str] = frozenset()) -> GateView:
     """A `_GATE_COLUMNS` row (with the run's project and its own policy) as section 4 shows it: the tag, never the plain
-    digest (M7-D10; C6-1)."""
+    digest (M7-D10; C6-1); a plan gate's names in `names` as their alias under `redacted` (§32.15 B.3)."""
     (gate_id, run_id, kind, status, hidden, payload, digest, default_action, deadline_at, created_at, decided_by, decided_at,
      _project_id, run_policy) = row
-    shown, withheld = policy.gate_payload_view(payload, effective, run_policy=run_policy)     # the run's own copy (C7-2)
+    shown, withheld = policy.gate_payload_view(payload, effective, run_policy=run_policy,     # the run's own copy (C7-2)
+                                               hidden=names)
     return GateView(
         gate_id=gate_id, run_id=run_id, kind=kind, status=status, hidden=hidden, payload=shown,
         payload_sha256=_tag(deps, digest), default_action=default_action,
@@ -743,6 +747,15 @@ async def _profiled_columns(conn: AsyncConnection, project_id: str, inputs: Json
         found += [(item["name"], c["name"], c["dtype"], effective == "redacted" and (not intact or c["name"] in flagged))
                   for c in own[1]["columns"]]
     return found
+
+
+async def _hidden_names(conn: AsyncConnection, project_id: str, inputs: Json, effective: DataPolicy) -> frozenset[str]:
+    """§32.15 B.3: under `redacted`, the column names of `inputs`' profiles that the gate fields show as their alias (the plan
+    api's alias set); empty, with nothing read, under any other policy."""
+    if effective != "redacted":
+        return frozenset()
+    listed = await _profiled_columns(conn, project_id, inputs, effective) or []
+    return frozenset(column for _, column, _, alias in listed if alias)
 
 
 def _file_inputs(files: Iterable[RunFile]) -> list[dict[str, str]]:
@@ -825,7 +838,12 @@ async def gate(request: web.Request) -> web.Response:
             row = await (await conn.execute(_GATE_ROW, (given,))).fetchone()
             if row is None:
                 raise _not_found("gate")
-            return _json(_gate_view(row, deps, await _effective(conn, row[12], row[1], "gate")))
+            effective = await _effective(conn, row[12], row[1], "gate")
+            names: frozenset[str] = frozenset()
+            if row[2] == "plan" and effective == "redacted":                # §32.15 B.3: the gate revision's inputs
+                (inputs, _project) = await (await conn.execute(_GATE_INPUTS, (given,))).fetchone()
+                names = await _hidden_names(conn, row[12], inputs, effective)
+            return _json(_gate_view(row, deps, effective, names))
         rows = await (await conn.execute(_BATCH_ITEMS, (given,))).fetchall()
         if not rows:
             raise _not_found("gate")
@@ -863,11 +881,13 @@ async def plan_view(request: web.Request) -> web.Response:
         revision, parent_revision, digest, ir, reason, status, created_at, approved_by, locked_at = found
         steps = await _step_rows(conn, PlanRevision.model_validate(ir), row[3], effective)
         gate_row = await (await conn.execute(_PLAN_GATE, (run_id, revision))).fetchone()
+        hidden = await _hidden_names(conn, row[3], ir.get("inputs"), effective)      # §32.15 B.3: in `ir` and `gate` alike
     local = effective == "local_only"
     return _json(PlanView(
         revision=revision, parent_revision=parent_revision, digest=None if local else digest, status=status, reason=reason,
         created_at=created_at, approved_by=approved_by, locked_at=locked_at, steps=steps,
-        gate=None if gate_row is None else _gate_view(gate_row, deps, effective), ir=policy.plan_ir_view(ir, effective),
+        gate=None if gate_row is None else _gate_view(gate_row, deps, effective, hidden),
+        ir=policy.plan_ir_view(ir, effective, hidden=hidden),
         withheld=("digest", "ir", "steps[*].outputs[*].sha256") if local else ()))
 
 

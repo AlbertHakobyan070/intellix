@@ -545,7 +545,7 @@ def test_the_profile_is_deterministic_and_validates_as_the_filters_copy(tmp_path
     assert (tmp_path / "profile.json").read_bytes() == a
     validate_profile(first)
     assert first["sha256"] == hashlib.sha256((FIX / "trap15.csv").read_bytes()).hexdigest() and first["media_type"] == "text/csv"
-    assert first["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.1.0" and first["image_digest"] == DIGEST
+    assert first["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.2.0" and first["image_digest"] == DIGEST
     assert re.search(r'^__version__ = "(\d+\.\d+\.\d+)"$', (ROOT / "images/ds-py/dsa_kernel/profile.py").read_text(), re.M)   # the CLI's regex
 
 
@@ -666,8 +666,9 @@ def test_the_cell_rule_and_the_64_character_cut(tmp_path):
 
 
 def test_a_late_email_and_an_int64_phone_column_are_both_masked(tmp_path, monkeypatch):
-    # ADR-0018 2.4's golden: `notes` is null in the first 12,000 rows and holds an email in row 12,339, out of the profile's sample;
-    # `phone` is read as int64, which the profile's scan skips. Only the scan of the emitted cells finds them.
+    # ADR-0018 2.4's golden: `notes` is null in the first 12,000 rows and holds an email in row 12,339, out of the profile's sample:
+    # only the scan of the emitted cells finds it. `phone` is read as int64, which the string scan skips; since UX-9 the profile
+    # flags it by its name and the shape of its values (PHONE_NUMBER, no numeric summary), and the emitted scan finds it too.
     class DigitPhones(fake_pii.FakePII):
         """fake_pii's patterns plus a bare run of 11 digits as PHONE_NUMBER, so an int64 phone cell can be detected."""
 
@@ -683,7 +684,8 @@ def test_a_late_email_and_an_int64_phone_column_are_both_masked(tmp_path, monkey
         rows.append(f"{k},{note},{15550100000 + k}\n")
     profile, doc = run_preview(tmp_path, "id,notes,phone\n" + "".join(rows))
     by_name = {c["name"]: c for c in profile["columns"]}
-    assert by_name["notes"]["pii"] == [] and by_name["phone"]["pii"] == [] and by_name["phone"]["dtype"] == "int"
+    assert by_name["notes"]["pii"] == [] and by_name["phone"]["pii"] == ["PHONE_NUMBER"] and by_name["phone"]["dtype"] == "int"
+    assert by_name["phone"]["numeric"] is None and by_name["id"]["numeric"] is not None
     assert profile["n_rows"] == 12340 and doc["masked"] == ["notes", "phone"]
     assert [r["n"] for r in doc["tail"]][-2] == 12339
     for row in doc["head"] + doc["tail"]:
@@ -750,7 +752,7 @@ def world(make, monkeypatch):  # noqa: F811
 
     async def sample_rows(conn):
         return state["rows"]
-    pf.configure(sample_rows=sample_rows, pins=lambda: pins((IMAGE_DIGEST, "1.1.0")))
+    pf.configure(sample_rows=sample_rows, pins=lambda: pins((IMAGE_DIGEST, "1.2.0")))
     w.state = state
     yield w
     pf.reset()
@@ -803,7 +805,7 @@ async def test_the_tool_returns_the_profile_as_text_writes_it_under_the_declared
     assert result.status == "succeeded" and [o.name for o in result.outputs] == ["profile"]
     body = profiler_body(rig)
     assert body["text"] == raw.decode() and body["written"][0]["sha256"] == hashlib.sha256(raw).hexdigest()
-    assert body["data"]["expected"] == {"input": "events", "sha256": sha, "image_digest": IMAGE_DIGEST, "profiler": "dsa_kernel.profile 1.1.0"}
+    assert body["data"]["expected"] == {"input": "events", "sha256": sha, "image_digest": IMAGE_DIGEST, "profiler": "dsa_kernel.profile 1.2.0"}
     (request,) = world.sd.requests
     assert request["code"] == body["data"]["code"] and request["collect"] == [{"path": "profile.json", "max_bytes": st.COLLECT_ASK_BYTES}]
     assert request["inputs"] == [["events", sha]] and request["cell_id"] == body["data"]["lineage"]["profile"]["cells"][0]
@@ -1135,3 +1137,84 @@ async def test_a_preview_that_was_not_collected_ends_preview_invalid(world, tmp_
 @pytest.mark.pg
 async def test_the_setting_is_read_from_core_settings(pg_conn):
     assert await pf._pg_sample_rows(pg_conn) == 200
+
+
+# --- a phone-like integer column (UX-9; M7 section 32.15's audit item): flagged by name and by value shape ---------------------
+
+
+@pytest.mark.parametrize("name", ["phone", "Phone Number", "mobile_no", "msisdn", "tel", "cell", "contact_phone", "fax"])
+def test_an_integer_column_named_like_a_phone_with_phone_shaped_values_is_flagged_without_a_numeric_summary(tmp_path, name):
+    rows = "".join(f"{k},{37491000000 + k * 7919}\n" for k in range(1, 41))
+    p = run_profile(tmp_path, write(tmp_path, f"id,{name}\n" + rows))
+    column = next(c for c in p["columns"] if c["name"] == name)
+    assert (column["dtype"], column["pii"], column["numeric"]) == ("int", ["PHONE_NUMBER"], None)
+    assert column["n_unique"] == 40 and next(c for c in p["columns"] if c["name"] == "id")["pii"] == []
+
+
+def test_a_phone_column_with_gaps_reads_as_float_and_is_flagged_too(tmp_path):
+    rows = "".join(f"{k},{'' if k % 5 == 0 else 15550100000 + k}\n" for k in range(1, 31))
+    column = next(c for c in run_profile(tmp_path, write(tmp_path, "id,phone\n" + rows))["columns"] if c["name"] == "phone")
+    assert (column["dtype"], column["pii"], column["numeric"]) == ("float", ["PHONE_NUMBER"], None)
+
+
+@pytest.mark.parametrize(("header", "values"), [
+    ("phone_calls", [3, 0, 12, 7]),                                       # a phone name, counts: not phone-shaped
+    ("created", [1732492800 + k for k in range(4)]),                       # epoch seconds: phone-shaped, no phone name
+    ("phone", [15550100000, 15550100001, 42, 15550100003]),               # 1 of 4 short: below PHONE_SHARE
+    ("phone", [1.5e10, 1.5e10 + 0.5, 1.5e10, 1.5e10]),                    # a fraction is no phone number
+    ("telemetry", [15550100000 + k for k in range(4)]),                   # "tel" inside a word is not the name
+])
+def test_a_name_or_a_shape_alone_flags_nothing(tmp_path, header, values):
+    rows = "".join(f"{k},{v}\n" for k, v in enumerate(values))
+    column = next(c for c in run_profile(tmp_path, write(tmp_path, f"id,{header}\n" + rows))["columns"] if c["name"] == header)
+    assert column["pii"] == [] and column["numeric"] is not None
+
+
+def test_a_file_with_no_phone_column_keeps_every_summary(tmp_path):
+    # the rule touches only a column it flags: every other column keeps its summary and an empty pii
+    text = "id,amount,phone_calls\n" + "".join(f"{k},{k * 3},{k % 4}\n" for k in range(1, 30))
+    first = run_profile(tmp_path, write(tmp_path, text))
+    assert all(c["pii"] == [] and c["numeric"] is not None for c in first["columns"])
+
+
+@pytest.mark.parametrize("sentinel", [0, -1, 999])
+def test_a_phone_column_with_one_sentinel_value_is_still_flagged(tmp_path, sentinel):
+    # exports often hold a 0, -1 or 999 for "no number": 39 phones and one sentinel (97.5% phone-shaped) is still a phone
+    # column, so neither its name nor a quantile (q50 of an odd count is one exact phone number) reaches redacted
+    values = [37491000000 + k * 7919 for k in range(39)] + [sentinel]
+    rows = "".join(f"{k},{v}\n" for k, v in enumerate(values))
+    column = next(c for c in run_profile(tmp_path, write(tmp_path, "id,phone\n" + rows))["columns"] if c["name"] == "phone")
+    assert (column["dtype"], column["pii"], column["numeric"]) == ("int", ["PHONE_NUMBER"], None)
+
+
+def test_the_profiler_version_names_the_phone_flag():
+    # the phone flag changes what a profile says: 1.2.0 tells its profiles from 1.1.0's in the pin's `profiler_version`
+    assert kprofile.__version__ == "1.2.0" and kprofile.PROFILER == "dsa_kernel.profile 1.2.0"
+
+
+@pytest.mark.parametrize("sentinel", ["unknown", "-", "none", "no number"])
+def test_a_phone_column_with_one_text_sentinel_reads_as_text_and_is_still_flagged(tmp_path, sentinel):
+    # wave 25b review: one textual sentinel makes the column text, which the string scan may not read as phones (bare
+    # national digits); the name and shape rule also covers a text column, its share over the whole non-null values
+    values = [str(37491000000 + k * 7919) for k in range(39)] + [sentinel]
+    rows = "".join(f"{k},{v}\n" for k, v in enumerate(values))
+    column = next(c for c in run_profile(tmp_path, write(tmp_path, "id,phone\n" + rows))["columns"] if c["name"] == "phone")
+    assert (column["dtype"], column["pii"]) == ("string", ["PHONE_NUMBER"])
+
+
+def test_a_text_phone_column_in_a_written_format_is_flagged(tmp_path):
+    values = [f"(091) {100000 + k * 37}" for k in range(20)] + [f"091-{200000 + k}" for k in range(20)]
+    rows = "".join(f"{k},{v}\n" for k, v in enumerate(values))
+    column = next(c for c in run_profile(tmp_path, write(tmp_path, "id,mobile\n" + rows))["columns"] if c["name"] == "mobile")
+    assert column["pii"] == ["PHONE_NUMBER"]
+
+
+@pytest.mark.parametrize(("header", "values"), [
+    ("phone_model", ["iPhone 15", "Pixel 8", "Galaxy S21", "iPhone 15"]),     # a phone name, no phone-shaped text
+    ("order_ref", [str(37491000000 + k) for k in range(10)] + ["unknown"]),  # phone-shaped text, no phone name
+    ("phone", ["37491000000", "short", "37491000001", "x"]),                  # half phone-shaped: below PHONE_SHARE
+])
+def test_a_text_column_needs_the_name_and_the_shape_too(tmp_path, header, values):
+    rows = "".join(f"{k},{v}\n" for k, v in enumerate(values))
+    column = next(c for c in run_profile(tmp_path, write(tmp_path, f"id,{header}\n" + rows))["columns"] if c["name"] == header)
+    assert column["dtype"] == "string" and column["pii"] == []

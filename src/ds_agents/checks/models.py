@@ -75,7 +75,8 @@ CHECK_ERROR_CODES: frozenset[str] = frozenset({
     "rule_unknown", "column_missing", "metric_not_numeric",
     "holdout_keys_invalid", "split_side_empty", "purged_keys_invalid"})                 # ml.validation_design, M5b Rev 14 T4
 
-PREREG_PLAN_ONLY = ("exploratory_allowed", "outcome_blind_profile")   # plan-level facts no cell echoes
+PREREG_PLAN_ONLY = ("exploratory_allowed", "outcome_blind_profile",   # plan-level facts no cell echoes and no deviation
+                    "rows_seen_before_lock")                          # overlays (M7 §32.9: the owner's fact; wave 25b)
 
 
 def prereg_projection(p: Preregistration) -> dict[str, Json]:

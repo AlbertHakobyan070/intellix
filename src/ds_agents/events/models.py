@@ -22,6 +22,8 @@ Contract:
   entries are sandboxd's (``sandboxd.contract``; its ``InvalidEntry`` is the contract's ``InvalidValue``).
 - M4b Revision 28: ``service.degraded`` gains optional ``path`` (at most 300 chars, relative to the published folder), set by
   the publisher with ``publish_conflict`` only; emitters that dump the model now write ``path: null``.
+- M7 Revision 14 (docs/contracts/M7.md section 32.9; UX-9) adds ``data.rows_viewed`` (``RowsViewed``), written only by the
+  database function ``core.record_rows_viewed`` when the api's preview route serves rows.
 """
 from __future__ import annotations
 
@@ -44,6 +46,7 @@ from ds_agents.plan.ir import (
     NonNegFloat,
     NonNegInt,
     PosInt,
+    ProjectIdStr,
     ResourceClass,
     Sha256Str,
     SideEffect,
@@ -58,7 +61,7 @@ __all__ = [
     "EVENT_MODELS", "ArtifactPublished", "ArtifactRegistered", "AttemptError", "BudgetExhausted", "BudgetReserved",
     "BudgetWarning80", "CallReissuedUncommitted", "CheckEvent", "GateCancelled", "GateDecided", "GateExpired", "GateOpened",
     "CriticVerdictEvent", "InjectionSuspect", "LlmCall", "OutputEntry", "PlanDeviationEvent", "PlanRevisionEvent",
-    "QuestionAsked", "QuestionSettled", "RunClaimed",
+    "QuestionAsked", "QuestionSettled", "RowsViewed", "RunClaimed",
     "RunFenced", "RunPlanned", "SandboxCpuUnattributed", "SandboxKernelStarted", "SandboxMeasurementInvalid", "SandboxOOM",
     "SandboxQueued", "SandboxTimeout", "ServiceDegraded", "ServiceRecovered", "StepContinued", "StepDegraded", "StepEnded",
     "StepProgress", "StepQueued", "StepQuotaWait", "StepReadyEvent", "StepRetry", "StepSkipped", "StepSlotAcquired",
@@ -451,6 +454,15 @@ class PlanDeviationEvent(Frozen):       # plan.deviation; level warn
         return value
 
 
+# --- M7 Revision 14 (docs/contracts/M7.md section 32.9): rows the owner viewed before a plan's lock ----------------------------
+
+
+class RowsViewed(Frozen):               # data.rows_viewed; level info; actor owner:<id>; on the run owning the served preview
+    project_id: ProjectIdStr            # the served artifact's project
+    sha256: Sha256Str                   # the previewed blob's
+    n_rows_shown: PosInt                # len(head) + len(tail)
+
+
 EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "artifact.registered": ArtifactRegistered,
     "budget.reserved": BudgetReserved,
@@ -504,4 +516,5 @@ EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "artifact.published": ArtifactPublished,
     "critic.verdict": CriticVerdictEvent,
     "plan.deviation": PlanDeviationEvent,
+    "data.rows_viewed": RowsViewed,
 }
