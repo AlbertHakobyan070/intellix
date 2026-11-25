@@ -3476,3 +3476,36 @@ after a997665.
 - the live ds-py pin, and whether its kernel agent takes `:checks`;
 - the J2RWES question's slot (ruling 3 says how to check it);
 - any per-round CPU or wall cost, since no round has run live.
+
+## Revision 16 (2026-11-25, the lead, after wave 24): the owner's power and traffic reach the A/B checks
+
+Wave 24's content lane (`content/w24-fixes`) wired `power` and `target_power` and gave `stats.ab_test` a traffic
+parameter. That changes two check signatures frozen in Revision 13 (C4, addendum A3). This revision records them.
+A methodologist review and a code review ran, then a fix round.
+
+**Versions.** `stats.ab_test` 2.2.0, `stats.hypothesis_test` 1.10.0, `eda.profile` 1.0.2, `viz.chart` 1.0.11;
+skill packs `stats.power` 1.2.0, `stats.experiment_design` 1.1.0, `stats.test_selection` 1.2.2 (its checks moved the
+pack digest).
+
+**Signatures (replace Revision 13's):**
+- `power_reported(result, alpha, power)`, with the new bind `power: $args.power`.
+- `power_recomputed(spec, *, guardrails, alpha, power, sided, mde, baseline_rate, sd, planned_ratios, daily_units,
+  tolerance=0.02)`, with the new bind `daily_units: $args.daily_units`.
+
+**`power_recomputed`, what changed:**
+- Step 2 also compares `daily_units`. A disagreement names the registered value in its message (`power (registered
+  0.9)`) and in `details.registered`, so one fix round can converge.
+- New step 4: `duration_days` must equal `7 * ceil(n_total_required / (7 * daily_units))`, in whole weeks. It uses
+  `n_total_required = n_per_arm * (1 + ratio)`, never the spec's own `n_total` (which step 3 accepts within the tolerance),
+  so an under-reported total cannot buy a shorter test.
+- An invalid `daily_units` is `spec_invalid` with reason `daily_units`.
+
+**Design spec.** `ab_design.v1` requires `daily_units`, so the pre-registration records the traffic assumption its
+duration rests on. `daily_units` is `required_if` design in `stats.ab_test`. It counts new units a day over all arms; a
+returning unit counts once, on its first day. The plain text says it is not daily visits or daily active users.
+
+**Open, the root fix (next wave).** In design mode the plan has no pre-registration, because `confirmatory_when` is
+analyze only. `runtime.build_contract` shows the design step no `plan.params`. So the owner's MDE, baseline, power and
+traffic reach the design executor only through a `stat.power_recomputed` failure message, which now names them. The
+next wave shows the design step its registered design params. Params are values the owner set, never rows, so
+`data_policy` is not touched.
