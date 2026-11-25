@@ -674,6 +674,25 @@ def test_a_theme_change_keeps_the_context_and_changes_the_palette(shell, console
     _clean(shell)
 
 
+def test_a_theme_set_while_the_scene_is_detached_keeps_the_palette_when_it_comes_back(shell, console, views, local_init_data):
+    # the owner's phone (2026-11-25): Settings re-applies the appearance while Home's stage is gone; a detached probe
+    # reads no colour, and every material went white
+    _scene(shell, console, views, local_init_data, [QUIET[2]])
+    _stop(shell, "agent", "analyst")
+    box = shell.page.evaluate(BOX)
+    body = (box[0] + box[2] / 2, box[1] + box[3] / 3)
+    before = _pixel(shell, *body), _frames(shell)
+    shell.page.evaluate("""async () => { window.__studio.detach();
+      const r = document.documentElement; r.setAttribute('data-theme', r.getAttribute('data-theme') || 'dark');
+      await new Promise((go) => setTimeout(go, 50));                       // the observer runs while detached
+      window.__studio.attach(window.__stage); }""")
+    shell.page.wait_for_function(f"() => window.__studio.info().frames > {before[1]}")
+    _settle(shell)
+    after = _pixel(shell, *body)
+    assert sum(abs(a - b) for a, b in zip(before[0], after, strict=True)) <= 30, (before[0], after)
+    _clean(shell)
+
+
 def test_a_title_or_note_holding_markup_creates_no_element(shell, console, views, local_init_data):
     snap = copy.deepcopy(BUSIEST[2])
     at = snap["at"]
