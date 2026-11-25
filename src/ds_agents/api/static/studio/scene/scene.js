@@ -360,6 +360,8 @@ class Studio {
 
   retheme() {
     if (!this.gl || this.disposed) return;
+    if (!this.probe.isConnected) { this.unthemed = true; return; }  // a detached probe reads no colour: attach() re-reads
+    this.unthemed = false;
     const tokens = new Map(TOKENS.map((token) => {
       this.probe.style.setProperty("color", fallback(token));
       return [token, new this.three.Color().setStyle(getComputedStyle(this.probe).color)];
@@ -1374,6 +1376,7 @@ class Studio {
       }),
       attach: live((stage) => {
         stage.append(self.root);
+        if (self.unthemed) self.retheme();
         self.measure();
         self.view();
       }),
