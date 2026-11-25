@@ -1,0 +1,96 @@
+{
+  "attach": [
+    "one CSV"
+  ],
+  "cookbook": "stats.hypothesis_test",
+  "example_request": "Compare the groups in scores.csv: is the difference between groups significant?",
+  "fit": "great",
+  "good_for": [
+    "two groups"
+  ],
+  "id": "groups",
+  "not_for": [
+    "survival outcomes"
+  ],
+  "slots": {
+    "alpha": {
+      "default": 0.05,
+      "example": null,
+      "required": false,
+      "type": "number",
+      "values": null
+    },
+    "arm_column": {
+      "default": null,
+      "example": "group",
+      "required": false,
+      "type": "text",
+      "values": null
+    },
+    "data": {
+      "default": null,
+      "example": null,
+      "required": true,
+      "type": "attachment",
+      "values": null
+    },
+    "layout": {
+      "default": null,
+      "example": "long",
+      "required": true,
+      "type": "enum",
+      "values": [
+        "long",
+        "wide"
+      ]
+    },
+    "outcome_column": {
+      "default": null,
+      "example": "score",
+      "required": false,
+      "type": "text",
+      "values": null
+    },
+    "outcome_type": {
+      "default": null,
+      "example": "continuous",
+      "required": true,
+      "type": "enum",
+      "values": [
+        "continuous",
+        "ordinal",
+        "binary",
+        "count"
+      ]
+    },
+    "paired": {
+      "default": null,
+      "example": false,
+      "required": true,
+      "type": "enum",
+      "values": [
+        true,
+        false
+      ]
+    }
+  },
+  "template": "Compare the groups in {data}: is the difference between groups significant? Outcome type {outcome_type}, paired {paired}, layout {layout}.",
+  "tier": "T1",
+  "title": "Do these groups differ?",
+  "typical": {
+    "cost_usd": "0.05-0.20",
+    "eta": "2-5 min",
+    "gates": [
+      "plan approval"
+    ],
+    "label": "rough"
+  },
+  "visual": {
+    "dag": "auto",
+    "samples": [],
+    "studio_clip": null
+  },
+  "you_get": [
+    "a report"
+  ]
+}

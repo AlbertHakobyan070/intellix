@@ -8,18 +8,18 @@ good_for: [sales by month, comparing categories, the spread of one column, two c
 not_for: [dashboards, interactive or animated charts, maps, whether a difference is statistically real (ask for a hypothesis test), charts of several files at once]
 attach: ["one CSV with the columns to plot (a date or category column and, usually, a number column)"]
 template: >-
-  Plot {value} by {x} from {file}. The question is a {question_kind}. Group by {time_grain} and use {agg}.
-  {requested_chart_sentence} The unit is {unit}.
+  Plot {y_column} by {x_column} from {dataset}. The question is a {question_kind}. The unit is {value_unit}.
 slots:
-  file:                   {type: attachment, required: true}
-  question_kind:          {type: enum, values: [trend, comparison, distribution, relationship, composition], required: true, maps_to: question_kind}
-  x:                      {type: text, required: true, example: "order_date", maps_to: x_column}
-  value:                  {type: text, example: "amount", maps_to: y_column}
-  agg:                    {type: enum, values: [sum, mean, median, count], default: sum, maps_to: agg}
-  time_grain:             {type: enum, values: [day, week, month, quarter, year], example: "month", maps_to: time_grain}
-  requested_chart_sentence: {type: text, example: "Show it as a bar chart.", default: "", maps_to: requested_chart}
-  category_count:         {type: number, example: "15", maps_to: category_count}
-  unit:                   {type: text, example: "USD", maps_to: value_unit}
+  dataset:         {type: attachment, required: true}
+  question_kind:   {type: enum, values: [trend, comparison, distribution, relationship, composition], required: true, example: trend}
+  x_column:        {type: text, required: true, example: order_date}
+  y_column:        {type: text, example: amount}
+  agg:             {type: enum, values: [sum, mean, median, count], default: sum}
+  time_grain:      {type: enum, values: [day, week, month, quarter, year], example: month}
+  requested_chart: {type: enum, values: [none, bar, line, pie], default: none}
+  category_count:  {type: number, example: 15}
+  value_unit:      {type: text, example: USD}
+  empty_period:    {type: enum, values: [gap, zero], default: gap}
 you_get: [a PNG figure that reads on a phone and for colour-blind readers, the aggregated data behind it as a CSV, a short report with alt text and the chart choice with the reason]
 typical: {eta: "1-3 min", cost_usd: "0.05-0.25", gates: ["params card, only for what is missing"]}
 example_request: "Plot sales by month from sales.csv. The question is a trend: group by month, sum of the amount column, in USD."
@@ -34,6 +34,7 @@ column is spread, how two columns move together, or what share each part has of 
 
 - Good: "Plot sales by month from sales.csv: x is order_date, value is amount, sum, in USD." It names the file, the columns, how
   to combine rows and the unit, so the crew asks nothing.
+- Good: for a total or a count, say "a month with no orders is zero"; otherwise an empty month is drawn as missing data.
 - Good: "Compare revenue across regions in revenue.csv as a bar chart." A comparison becomes a sorted horizontal bar.
 - Bad: "Make it look nice." It gives no question and no columns; the crew will ask which kind of question it is.
 - Bad: "Show that the promotion caused the jump." A chart shows a pattern, not a cause; ask for an analysis recipe instead.
@@ -48,8 +49,8 @@ may change it, and it tells you why.
 
 A figure, `chart_data.csv` with the numbers behind it, and a short report. Bars always start at zero. Time runs left to right
 in calendar order even when your months are written as names. A period with no data stays a visible gap in the line, and the
-report counts the gaps; nothing is filled in. A pie request with more than five slices comes back as a sorted bar, with the
-reason in the report. Every number in the report is one the run printed.
+report counts the gaps; nothing is filled in unless you said an empty period is zero. A pie is kept only for parts of a whole
+with 2 to 5 slices you state; otherwise it comes back as a sorted bar, with the reason. Every number in the report is one the run printed.
 
 ## Pitfalls
 
