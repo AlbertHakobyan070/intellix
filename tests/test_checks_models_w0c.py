@@ -213,7 +213,11 @@ def test_the_check_error_codes_are_section_7_7s_set_and_pack_changed_is_not_one(
                                    "holdout_keys_invalid", "split_side_empty", "purged_keys_invalid",
                                    # M5b Revision 17 (ML-b): the ml.evaluation, ml.explainability and fingerprint codes
                                    "metrics_invalid", "metric_unsupported", "feature_report_invalid", "explanations_invalid",
-                                   "keys_invalid"}
+                                   "keys_invalid",
+                                   # M5b Revision 18 section 18.3: the ts.diagnostics and ts.forecasting codes
+                                   "freq_invalid", "value_not_numeric", "diagnostics_invalid", "backtest_invalid",
+                                   "choice_invalid", "forecast_invalid", "forecast_checks_invalid", "metric_undefined",
+                                   "lags_too_few"}
     assert "pack_changed" not in m.CHECK_ERROR_CODES and all(isinstance(c, str) and ":" not in c for c in m.CHECK_ERROR_CODES)
 
 

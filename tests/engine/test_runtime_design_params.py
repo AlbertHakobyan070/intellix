@@ -68,6 +68,26 @@ def test_under_redacted_a_guardrail_shows_its_alias_and_no_column_name():
     assert "refund_rate" not in text and "latency_ms" not in text
 
 
+FREQ_ARGS = {"time_column": "sold_on", "value_column": "units", "freq": "MS", "season_length": 12, "max_gap_share": 0.02,
+             "transform": "log"}
+DIAGNOSTICS = mk_step(checks=(CheckSpec(id="fc.regular_frequency", args=FREQ_ARGS),))
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "local_only", "redacted"])
+def test_the_diagnostics_step_is_shown_regular_frequencys_args_and_under_redacted_the_two_columns_aliased(policy):
+    # M5b Revision 18 section 18.6: diagnostics sees neither the pre-registration nor plan.params, so this is how it reads them
+    text = build_contract(plan=plan_of(DIAGNOSTICS, data_policy=policy), step=DIAGNOSTICS, section=None, inputs=[],
+                          grounding=None)
+    shown = section(text)
+    if policy == "redacted":
+        assert (shown["time_column"], shown["value_column"]) == (column_alias("sold_on"), column_alias("units"))
+        assert "sold_on" not in text and "units" not in text
+    else:
+        assert (shown["time_column"], shown["value_column"]) == ("sold_on", "units")
+    assert {k: v for k, v in shown.items() if not k.endswith("_column")} == {
+        k: v for k, v in FREQ_ARGS.items() if not k.endswith("_column")}
+
+
 def test_a_step_without_the_check_has_no_design_section():
     for step in (mk_step(), mk_step(checks=(CheckSpec(id="stat.power_reported", args={"alpha": 0.05, "power": 0.8}),))):
         assert "# Design params" not in build_contract(plan=plan_of(step), step=step, section=None, inputs=[], grounding=None)

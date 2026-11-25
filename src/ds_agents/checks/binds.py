@@ -14,6 +14,10 @@ Contract:
     `table.parquet`, for M5b to stage; it is never read here.
   - `$args.<n>`: `args[n]`, the runner's arguments (the acceptance entry's, else the entry's defaults).
   - `$run.seed`: the step seed (M1 2.5, `plan.canonical.step_seed`).
+- Absent, not an error (M5b Revision 18 F1 and F8): a `$artifact.<name>[.<path>]` or `$dataset.<name>` is null, as a whole, when
+  the step has neither the input as bound nor a written output `<name>`, and either (F1) the step's input `<name>` is declared
+  `optional: true` (`resolve_inputs` left it unbound), or (F8) the binding is one of `entry.optional_binds` and the step has no
+  input `<name>` and declares no output `<name>`. A declared output not written, or a path that does not resolve, stays an error.
 - Anything else that does not resolve raises `BindError`, a `ValueError` whose message names the binding (never a value); the
   runner reports it as `error`.
 - `artifact_value(name, *, ctx, outputs, inputs)` is that lookup and decoding for one name (`MISSING` when the step has neither an
@@ -107,6 +111,15 @@ async def _platform_choice(ctx: StepContext, inputs: Mapping[str, Any]) -> Json:
     return await _decoded(ctx, inputs[binding.source].sha256, _input_kind(ctx.plan, binding), "artifact cv_choice")
 
 
+def _absent(name: str, artifact: str, ctx: StepContext, entry: CheckEntry) -> bool:
+    """The step neither took nor wrote `artifact` and may lack it: an `optional: true` input, or an optional bind of a name the
+    step neither takes nor declares as an output (the module docstring)."""
+    binding = next((b for b in ctx.step.inputs if b.name == artifact), None)
+    if binding is not None:
+        return binding.optional
+    return name in entry.optional_binds and all(c.name != artifact for c in ctx.step.outputs)
+
+
 async def resolve_binds(spec: CheckSpec, entry: CheckEntry, *, ctx: StepContext, outputs: Sequence[OutputEntry],
                         args: Mapping[str, Json]) -> dict[str, Json]:
     """`entry.binds` resolved for the step under `ctx` (see the module docstring). Raises `BindError` or `RefTooLarge`."""
@@ -122,6 +135,9 @@ async def resolve_binds(spec: CheckSpec, entry: CheckEntry, *, ctx: StepContext,
             out[name] = args[rest]
         elif root == "dataset":
             found = _found(rest, ctx, outputs, inputs)
+            if found is None and _absent(name, rest, ctx, entry):
+                out[name] = None
+                continue
             if found is None or found[1] not in _TABULAR:
                 raise BindError(name, binding, "no tabular input or output of that name")
             out[name] = {"sha256": found[0], "kind": found[1]}
@@ -135,6 +151,9 @@ async def resolve_binds(spec: CheckSpec, entry: CheckEntry, *, ctx: StepContext,
                         continue
                 else:
                     value = await artifact_value(artifact, ctx=ctx, outputs=outputs, inputs=inputs)
+                    if value is MISSING and _absent(name, artifact, ctx, entry):
+                        out[name] = None
+                        continue
             except ValueError:
                 raise BindError(name, binding, "the artifact has no JSON value") from None
             value = MISSING if value is MISSING else _walk(value, path)

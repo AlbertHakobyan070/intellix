@@ -74,7 +74,9 @@ CHECK_ERROR_CODES: frozenset[str] = frozenset({
     "key_missing", "arms_missing", "family_missing", "family_invalid", "method_unsupported", "spec_invalid",  # M5b Rev 13 C10
     "rule_unknown", "column_missing", "metric_not_numeric",
     "holdout_keys_invalid", "split_side_empty", "purged_keys_invalid",                  # ml.validation_design, M5b Rev 14 T4
-    "metrics_invalid", "metric_unsupported", "feature_report_invalid", "explanations_invalid", "keys_invalid"})  # M5b Rev 17
+    "metrics_invalid", "metric_unsupported", "feature_report_invalid", "explanations_invalid", "keys_invalid",  # M5b Rev 17
+    "freq_invalid", "value_not_numeric", "diagnostics_invalid", "backtest_invalid", "choice_invalid",            # M5b Rev 18
+    "forecast_invalid", "forecast_checks_invalid", "metric_undefined", "lags_too_few"})                          # ts packs
 
 PREREG_PLAN_ONLY = ("exploratory_allowed", "outcome_blind_profile",   # plan-level facts no cell echoes and no deviation
                     "rows_seen_before_lock")                          # overlays (M7 §32.9: the owner's fact; wave 25b)

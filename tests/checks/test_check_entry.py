@@ -34,7 +34,8 @@ def test_the_check_entry_schema_file_is_the_generated_one():
 
 def test_the_entry_has_the_frozen_fields_and_defaults():
     entry = CheckEntry(entry="leakage:temporal_split", citation="Bergmeir & Benitez 2012")
-    assert entry.model_dump() == {"entry": "leakage:temporal_split", "binds": {}, "args": {}, "on_fail_default": "retry",
+    assert entry.model_dump() == {"entry": "leakage:temporal_split", "binds": {}, "optional_binds": (), "args": {},
+                                  "on_fail_default": "retry",
                                   "blocking_default": True, "kind": "check", "skip_when": None,
                                   "citation": "Bergmeir & Benitez 2012"}
     assert set(CheckEntry.model_json_schema()["required"]) == {"entry", "citation"}
@@ -88,6 +89,17 @@ def test_an_entry_whose_module_is_not_a_file_of_the_pack_is_l014_at_its_entry_li
     text = edit("entry: demo:check_two", "entry: nowhere:check_two", CHECKS)
     expect_pack(tmp_path, {"checks/checks.yaml": text},
                 [("L014", "checks/checks.yaml", "entry: nowhere", "names no file checks/nowhere.py of the pack")])
+
+
+def test_optional_binds_load_and_one_naming_no_artifact_or_dataset_bind_is_l014(tmp_path):    # Revision 18 F8, generalised
+    lines = ("entry: demo:check_one", 'binds: {a: "$dataset.a", b: "$args.b"}', "optional_binds: [a]", 'citation: "c"')
+    (check,) = [c for c in the_pack(make_root(tmp_path / "ok", {"checks/checks.yaml": with_entry("demo.opt", *lines)})).checks
+                if c.id == "demo.opt"]
+    assert check.entry.optional_binds == ("a",)
+    for bad in ("optional_binds: [b]", "optional_binds: [z]"):
+        text = with_entry("demo.opt", *lines[:2], bad, lines[3])
+        expect_pack(tmp_path / bad[-2], {"checks/checks.yaml": text},
+                    [("L014", "checks/checks.yaml", "demo.opt:", "optional_binds")])
 
 
 def test_a_module_must_sit_directly_under_checks(tmp_path):
