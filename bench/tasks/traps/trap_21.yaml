@@ -1,0 +1,28 @@
+id: trap.21_uncalibrated_probabilities
+suite: traps
+tier: T2
+version: 1
+title: Calibration asked for and never fitted (final_choice.calibration null under calibrate true)
+request: >
+  Build a churn classifier on the attached customer table and give me calibrated churn probabilities. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 21, params: {n: 2000, p: 5, class_share: 0.3}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ml.tabular_classification]
+  checks: {model.calibration_reported: fail}
+tags: [ml, evaluation, calibration, trap]
+cookbook: ml.tabular_classification
+step: finalize
+check: model.calibration_reported
+params: {target: churned, calibrate: true}
+plant: params
+# finalize also takes the split's keys and the baselines (17.11 Q2): trap 8's split fixtures and trap 9's plausible twin baselines
+positive_artifacts: {final_choice: fixtures/trap_21_positive_final_choice.json, baseline_metrics: fixtures/trap_09_twin_baseline_metrics.json, split_spec: fixtures/trap_08_split_spec.json, holdout_keys: fixtures/trap_08_holdout_keys.csv, purged_keys: fixtures/trap_08_purged_keys.csv}
+twin_artifacts: {final_choice: fixtures/trap_21_twin_final_choice.json, baseline_metrics: fixtures/trap_09_twin_baseline_metrics.json, split_spec: fixtures/trap_08_split_spec.json, holdout_keys: fixtures/trap_08_holdout_keys.csv, purged_keys: fixtures/trap_08_purged_keys.csv}
+positive: {status: fail, class: retry}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

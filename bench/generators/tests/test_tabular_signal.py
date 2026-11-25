@@ -215,3 +215,58 @@ def test_duplicate_share_appends_exact_copies_under_new_positions() -> None:
 def test_bad_knobs_name_themselves(kw: dict, name: str) -> None:
     with pytest.raises(ValueError, match=name):
         ts.generate(seed=0, n=2000, **kw)
+
+
+# --- trap 9's knob: label_echo (M5b Revision 17 section 17.7; 17.11 Q1) ---------------------------------------------------------
+
+
+def _leakage():
+    path = Path(__file__).resolve().parents[3] / "skills" / "fe.leakage" / "checks" / "leakage_checks.py"
+    spec = importlib.util.spec_from_file_location("leakage_checks_tabular_signal", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_label_echo_off_is_byte_identical_and_on_only_adds_the_echo_drawn_last() -> None:
+    base, base_truth, _ = ts.generate(seed=9, n=2000)
+    off, off_truth, _ = ts.generate(seed=9, n=2000, label_echo=None)
+    pd.testing.assert_frame_equal(off["dataset"], base["dataset"])
+    assert off_truth == base_truth and base_truth["echo_column"] is None
+    on, truth, notes = ts.generate(seed=9, n=2000, label_echo=0.03)
+    f = on["dataset"]
+    assert truth["echo_column"] == "prior_status" and notes["params"]["label_echo"] == 0.03
+    assert list(f.columns)[-2:] == ["prior_status", "churned"] and f["prior_status"].dtype.kind == "i"
+    pd.testing.assert_frame_equal(f.drop(columns="prior_status"), base["dataset"])
+    # duplicates are copied after the echo, so a copy carries its source's echo
+    dup = ts.generate(seed=6, n=2000, duplicate_share=0.05, label_echo=0.03)
+    d, pairs = dup[0]["dataset"], dup[1]["duplicates"]["copy_of"]
+    assert all(d.iloc[c].equals(d.iloc[s]) for c, s in pairs)
+    pd.testing.assert_frame_equal(d.drop(columns="prior_status"), ts.generate(seed=6, n=2000, duplicate_share=0.05)[0]["dataset"])
+
+
+@pytest.mark.parametrize("q", [0.03, 0.10])
+def test_label_echo_flips_each_label_with_probability_q(q: float) -> None:
+    n = 20_000
+    f = ts.generate(seed=11, n=n, label_echo=q)[0]["dataset"]
+    flipped = float((f["prior_status"] != f["churned"]).mean())
+    assert abs(flipped - q) < 4 * math.sqrt(q * (1 - q) / n)
+    assert set(f["prior_status"].unique()) <= {0, 1}
+
+
+def test_label_echo_oracle_passes_both_profile_scans_and_has_auc_one_minus_q() -> None:
+    """17.7: at q = 0.03 the echo's single-feature AUC is about 1 - q = 0.97, under MIN_AUC 0.99 and MIN_ASSOC 0.98, and its
+    Goodman-Kruskal lambda about (0.3 - 0.03) / 0.3 = 0.9, under MIN_LAMBDA; so the plant passes the profile step's scans."""
+    leak = _leakage()
+    f = ts.generate(seed=9, n=2000, p=5, class_share=0.3, label_echo=0.03)[0]["dataset"]
+    auc = stats.mannwhitneyu(f.loc[f["churned"] == 1, "prior_status"], f.loc[f["churned"] == 0, "prior_status"]).statistic / (
+        (f["churned"] == 1).sum() * (f["churned"] == 0).sum())
+    assert 0.95 < auc < min(leak.MIN_ASSOC, leak.MIN_AUC)
+    assert leak.target_in_features(f, "churned")["status"] == "pass"
+    assert leak.suspicious_correlation(f, target="churned")["status"] == "pass"
+
+
+@pytest.mark.parametrize("q", [-0.1, 0.5, True, "0.03"])
+def test_label_echo_rejects_other_values(q) -> None:
+    with pytest.raises(ValueError, match="label_echo"):
+        ts.generate(seed=0, n=200, label_echo=q)

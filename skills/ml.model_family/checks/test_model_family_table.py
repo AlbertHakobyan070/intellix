@@ -9,6 +9,8 @@ Contract under test:
 - The golden runs clean with `default_option` on every case and one case per row.
 - First match over a grid of Q4's condition combinations gives Q4's rule (an independent oracle below).
 - Trap 5's and trap 7's planted profiles resolve `family_select` with no `missing_inputs`, to the `default` row.
+- The lead's 17.11 amendment (Q4): `small_high_card` sits before `high_card`, so a table under 1000 rows with a categorical over
+  50 levels gets the small row's families with the cross-fitted target encoder, never hist_gradient_boosting as its primary.
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ CALIBRATE_SENTENCE = "no resampling and no class weights while `calibrate` is tr
 Q4 = {
     "text_high_card": ("tfidf_logistic", "hist_gradient_boosting", "tfidf_and_target_encoder"),
     "text": ("tfidf_logistic", "hist_gradient_boosting", "tfidf_onehot"),
+    "small_high_card": ("logistic_regression_l2", "random_forest", "target_encoder_cross_fitted"),   # the lead's amendment
     "high_card": ("hist_gradient_boosting", "logistic_regression_l2", "target_encoder_cross_fitted"),
     "small": ("logistic_regression_l2", "random_forest", "onehot"),
     "large": ("hist_gradient_boosting", "logistic_regression_l2", "native_categorical_hgb_onehot_linear"),
@@ -55,7 +58,7 @@ def _oracle(target: str, n_rows: int, high_card: bool, text: int) -> str:
     if text >= 1:
         return "text_high_card" if high_card else "text"
     if high_card:
-        return "high_card"
+        return "small_high_card" if n_rows < 1000 else "high_card"
     if n_rows < 1000:
         return "small"
     if n_rows >= 100000:
@@ -175,3 +178,24 @@ def test_default_row_does_not_recommend_classifier_families_for_a_continuous_tar
     assert "a continuous target included" not in row
     assert "a continuous target is outside this cookbook (ml.tabular_regression)" in row
     assert "not a recommendation for it" in row
+
+
+def test_a_small_table_with_a_high_cardinality_categorical_keeps_the_small_families_and_the_target_encoder():
+    table = _table()
+    rows = {row["rule_id"]: row for row in table.rows}
+    ids = [row["rule_id"] for row in table.rows]
+    assert ids.index("small_high_card") == ids.index("high_card") - 1
+    row = rows["small_high_card"]
+    assert (row["task.target_type"], row["profile.n_rows"], row["profile.high_cardinality_categoricals"]) == (
+        "{binary,multiclass}", "<1000", "true")
+    assert row["profile.text_columns"] == "*"
+    assert rows["small"]["why_not"].split(" Also no resampling")[0] in row["why_not"]
+    assert "naive target means leak the row's own label" in row["why_not"]
+    assert "Micci-Barreca 2001" in row["source"] and "Probst, Wright & Boulesteix 2019" in row["source"]
+    given = {"task": {"target_type": "binary"}, "profile": {"n_rows": 600, "n_features": 8, "high_cardinality_categoricals": True,
+                                                            "class_min_share": 0.4, "text_columns": 0}}
+    assert evaluate_table(table, given)["rule_id"] == "small_high_card"
+    assert evaluate_table(table, {**given, "profile": {**given["profile"], "n_rows": 1000}})["rule_id"] == "high_card"
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    case = next(c for c in golden["cases"] if c["expect"]["rule_id"] == "small_high_card")
+    assert case["given"]["profile"]["n_rows"] < 1000 and case["given"]["profile"]["high_cardinality_categoricals"] is True

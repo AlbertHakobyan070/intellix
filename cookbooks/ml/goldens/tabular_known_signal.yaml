@@ -1,0 +1,29 @@
+# Known truth: tabular_signal's seed-0 table (n 2000, p 5, class_share 0.3; bench/generators/tabular_signal.py), a logistic signal
+# with beta_j = 0.8 (-1)^(j-1) and no planted fault. The true-probability oracle's ROC AUC is 0.847 (M5b Revision 17.11 Q1), 0.10
+# below model.implausible_score's 0.95, and no column encodes the target, so every gate passes. No time index, no repeated entity,
+# 1000 <= n < 100000 and a balanced target: both tables give their default row. This is the data of 17.9's one measured live T2 run.
+golden: ml.tabular_classification/tabular_known_signal
+cookbook: ml.tabular_classification
+version_min: 1.4.0
+mode: hermetic
+params: {target: churned}
+inputs:
+  dataset: {path: cookbooks/ml/goldens/data/tabular_known_signal.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, cv_select, family_select, split, features, baselines, tune, finalize, score, explain, model_card]
+    gates: [plan]
+  method_choices:
+    cv_select: {rule_id: default, "out.scheme": stratified_kfold_if_classification_else_kfold}
+    family_select: {rule_id: default, "out.primary": hist_gradient_boosting, "out.secondary": logistic_regression_l2}
+  checks:
+    leak.target_in_features: pass
+    leak.suspicious_correlation: pass
+    model.holdout_fingerprint_match: pass
+    leak.preprocessing_in_pipeline: pass
+    model.implausible_score: pass
+    model.calibration_reported: pass
+    model.holdout_scored_once: pass
+  deliverables: [model, model_card]
+budget_max: {usd: 3.00, wall_s: 3600}

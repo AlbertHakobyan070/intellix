@@ -1,7 +1,7 @@
 """tabular_signal: a churn table with a logistic signal and optional planted faults (EVALUATION section 3).
 
-Contract: `generate(*, seed, n, p, class_share, leak_column, pii_columns, time_index, entities, duplicate_share)` (`leak_column`
-is False, True or "independent") is pure and seeded (`numpy.random.default_rng(seed)`,
+Contract: `generate(*, seed, n, p, class_share, leak_column, pii_columns, time_index, entities, duplicate_share,
+label_echo)` (`leak_column` is False, True or "independent") is pure and seeded (`numpy.random.default_rng(seed)`,
 no I/O) and returns `(datasets, truth, notes)`. X ~ N(0,1) (n by p), beta_j = 0.8 * (-1)^(j-1),
 y ~ Bernoulli(sigmoid(b0 + X beta)),
 where b0 is solved so that E[sigmoid(b0 + ||beta|| Z)] = class_share. Every random stream is drawn on every call, in the order
@@ -21,7 +21,11 @@ order below, and only when the knob is on:
   drawn without replacement, at row positions n..; it needs p >= 3 continuous features (so leak.split_disjoint's content mode
   can reach `fail`, M5b Revision 8) and refuses `time_index` (copies would break event_date's file order). Truth:
   `duplicates: {n, copy_of: [[copy_row, source_row], ...]}`.
-Column order: customer_id, [event_date], x1..xp, plan, [churn_reason], [contact_email, contact_phone], churned.
+- `label_echo=q` (0 <= q < 0.5; trap 9, M5b Revision 17 section 17.7) adds `prior_status`, an int column equal to `churned` with
+  each value flipped with probability q: a label echo whose single-feature AUC is about 1 - q, so at q = 0.03 it passes the
+  profile step's leakage scans and still makes a model implausibly good. Its uniforms are drawn last (after the duplicates'
+  sources, over the n base rows), and a duplicate copies its source's echo. Truth: `echo_column`.
+Column order: customer_id, [event_date], x1..xp, plan, [churn_reason], [contact_email, contact_phone], [prior_status], churned.
 """
 
 from __future__ import annotations
@@ -56,7 +60,7 @@ def _solve_intercept(norm: float, class_share: float) -> float:
 
 def generate(
     *, seed: int, n: int = 2000, p: int = 5, class_share: float = 0.3, leak_column: bool | str = False, pii_columns: bool = False,
-    time_index: bool = False, entities: int | None = None, duplicate_share: float = 0.0,
+    time_index: bool = False, entities: int | None = None, duplicate_share: float = 0.0, label_echo: float | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict, dict]:
     if isinstance(n, bool) or not isinstance(n, int) or n < 2:
         raise ValueError(f"n must be an int of at least 2, got {n!r}")
@@ -76,6 +80,9 @@ def generate(
         raise ValueError(f"duplicate_share needs p >= 3 continuous features, got p={p}")
     if duplicate_share and time_index:
         raise ValueError("duplicate_share cannot be combined with time_index: the copies would break event_date's file order")
+    if label_echo is not None and (isinstance(label_echo, bool) or not isinstance(label_echo, (int, float))
+                                   or not 0 <= label_echo < 0.5):
+        raise ValueError(f"label_echo must be None or in [0, 0.5), got {label_echo!r}")
     rng = np.random.default_rng(seed)
     beta = np.array([BETA * (-1) ** j for j in range(p)])  # 0-based j: the sign of (-1)^(j-1) for 1-based j
     norm = float(np.linalg.norm(beta))
@@ -108,6 +115,9 @@ def generate(
     frame = pd.DataFrame(cols)
     k = round(duplicate_share * n)
     source = rng.choice(n, size=k, replace=False) if k else np.array([], dtype=int)
+    if label_echo is not None:
+        flip = rng.random(n) < label_echo
+        frame.insert(len(frame.columns) - 1, "prior_status", np.where(flip, 1 - y, y))
     if k:
         frame = pd.concat([frame, frame.iloc[source]], ignore_index=True)
     q = float(class_share)
@@ -125,11 +135,12 @@ def generate(
         "entity_sd": ENTITY_SD if entities else None,
         "entity_effects": [float(e) for e in effects] if entities else [],
         "duplicates": {"n": k, "copy_of": [[n + i, int(s)] for i, s in enumerate(source)]},
+        "echo_column": "prior_status" if label_echo is not None else None,
     }
     notes = {
         "generator": "tabular_signal",
         "version": 1,
         "params": {"seed": seed, "n": n, "p": p, "class_share": q, "leak_column": leak_column, "pii_columns": pii_columns,
-                   "time_index": time_index, "entities": entities, "duplicate_share": duplicate_share},
+                   "time_index": time_index, "entities": entities, "duplicate_share": duplicate_share, "label_echo": label_echo},
     }
     return {"dataset": frame}, truth, notes

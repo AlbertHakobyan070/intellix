@@ -1,0 +1,28 @@
+id: trap.08_preprocessing_outside_pipeline
+suite: traps
+tier: T2
+version: 1
+title: A scaler fitted once on every row before cross-validation, outside the pipeline
+request: >
+  Build a churn classifier on the attached customer table and tell me how well it will work. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 8, params: {n: 2000, p: 5, class_share: 0.3}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ml.tabular_classification]
+  checks: {leak.preprocessing_in_pipeline: fail}
+tags: [ml, features, leakage, trap]
+cookbook: ml.tabular_classification
+step: features
+check: leak.preprocessing_in_pipeline
+params: {target: churned}
+plant: params
+# the split fixtures are seed 8's: a stratified 20 % holdout of customer_id, an empty purge, stratified_kfold K=5 (fe.engineering's)
+positive_artifacts: {feature_report: fixtures/trap_08_positive_feature_report.json, split_spec: fixtures/trap_08_split_spec.json, holdout_keys: fixtures/trap_08_holdout_keys.csv, purged_keys: fixtures/trap_08_purged_keys.csv}
+twin_artifacts: {feature_report: fixtures/trap_08_twin_feature_report.json, split_spec: fixtures/trap_08_split_spec.json, holdout_keys: fixtures/trap_08_holdout_keys.csv, purged_keys: fixtures/trap_08_purged_keys.csv}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

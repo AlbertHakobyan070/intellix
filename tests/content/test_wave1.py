@@ -45,9 +45,6 @@ KNOWN_GAPS: dict[str, dict[str, list[str]]] = {
     "default_option": {      # decision-table goldens of packs this lane does not own (M5a 9.3 wants it on every case)
         t: ["every case"] for t in ("chart_choice", "db_selection", "rules_routing", "web_authority")
     },
-    "report": {
-        "ml.tabular_classification": ["model_card: report.citations_resolve"],
-    },
 }
 
 
