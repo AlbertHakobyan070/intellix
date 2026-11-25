@@ -1076,7 +1076,7 @@ def test_a_head_check_that_never_answers_ends_in_the_network_panel(shell, consol
     page.clock.install()
     heads: list[str] = []
     page.route("**/static/views/recipes.js", lambda route: heads.append(route.request.url) if route.request.method == "HEAD"
-               else route.continue_())                                      # a HEAD is held, never answered
+               else route.fallback())                                      # a HEAD is held, never answered
     go(page, "/recipes")
     until(page, lambda: heads)                                              # the check has started: its timer is set
     page.clock.fast_forward(16000)

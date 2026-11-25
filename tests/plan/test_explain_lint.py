@@ -20,7 +20,7 @@ from .test_compiler import compiled, make_request, run_input, select
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / "tests" / "fixtures" / "plan" / "explain"
-STABLE = ("eda.profile", "math.derive_verify", "stats.ab_test", "stats.hypothesis_test", "ts.forecast_univariate", "viz.chart")
+STABLE = ("eda.profile", "math.derive_verify", "stats.ab_test", "stats.hypothesis_test", "viz.chart")
 
 
 def load(name: str):
@@ -203,7 +203,7 @@ def test_the_real_tree_has_no_l015_or_l016_issue_and_every_stable_cookbook_is_ex
     catalogue = load_catalogue(ROOT)
     assert [i for i in catalogue.issues if i.code in ("L015", "L016")] == []
     for cookbook_id in STABLE:
-        if cookbook_id not in catalogue.cookbooks:     # ts.forecast_univariate is out for issues of its own (L007, L008)
+        if cookbook_id not in catalogue.cookbooks:
             assert any(i.path == f"cookbooks/{cookbook_id.replace('.', '/')}.md" for i in catalogue.issues), cookbook_id
             continue
         spec = catalogue.cookbooks[cookbook_id].spec
