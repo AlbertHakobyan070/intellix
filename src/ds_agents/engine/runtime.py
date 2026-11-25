@@ -293,7 +293,8 @@ _NOT_A_CHECK_RESULT = "[withheld: not_a_check_result]"                 # FILTER_
 _TIE_FIELDS = ("table", "digest", "rule_id", "alternatives", "why_not", "source", "options", "missing_inputs", "choice_id",
                "inputs")                                               # S6: what a selector's record keeps of the tie
 _PREREG_CHECKS = ("stat.prereg_followed", "report.prereg_adherence")   # ruling 11: the checks a step is held to its block by
-_DESIGN_CHECKS = {"stat.power_recomputed": frozenset({"guardrails"})}  # M5b Revision 16: shown its bound args; their column args
+_DESIGN_CHECKS = {"stat.power_recomputed": frozenset({"guardrails"}),            # M5b Revision 16: shown its bound args; their
+                  "fc.regular_frequency": frozenset({"time_column", "value_column"})}  # column args aliased (Revision 18)
 _LOCAL_REASON = "reason withheld: data_policy local_only"             # 7.5: a deviation card's reason under local_only
 _OWNER = re.compile(r"owner:[0-9]+")                                   # N7: only the owner approves a deviation
 
@@ -959,8 +960,9 @@ def _prereg_sections(plan: PlanRevision, step: Step) -> str | None:
 
 
 def _design_params(plan: PlanRevision, step: Step) -> str | None:
-    """`# Design params` for a step that binds a `_DESIGN_CHECKS` check (M5b Revision 16): the check's bound args, the registered
-    design the compiler resolved from the cookbook's params, as sorted JSON on one line. They are part of the step, so the step
+    """`# Design params` for a step that binds a `_DESIGN_CHECKS` check (M5b Revision 16; `fc.regular_frequency` by Revision 18
+    section 18.6): the first such check's bound args, the registered design the compiler resolved from the cookbook's params, as
+    sorted JSON on one line. They are part of the step, so the step
     key covers them, and no other `plan.params` value is shown. Under `redacted` each name of a column arg is its
     `column_alias`, as the gate fields show it. None when the step binds no such check."""
     for check in step.checks:
@@ -984,8 +986,9 @@ def build_contract(*, plan: PlanRevision, step: Step, section: str | None, input
                    grounding: str | None, blind: bool = False) -> str:
     """The first user message: goal, the cookbook's procedure, inputs, `BLIND_TEXT` for a blind step (M4a Revision 17), outputs
     (the runtime's `claims` and `checks` left out, M5-1 ruling 25), checks, budget, the pre-registration sections
-    (`_prereg_sections`, neutralised: S2), and grounding. `plan.params` is never shown; a step that binds `stat.power_recomputed`
-    gets that check's bound args after the budget (`_design_params`, M5b Revision 16), scrubbed and neutralised."""
+    (`_prereg_sections`, neutralised: S2), and grounding. `plan.params` is never shown; a step that binds a `_DESIGN_CHECKS` check
+    (`stat.power_recomputed`, M5b Revision 16; `fc.regular_frequency`, Revision 18) gets that check's bound args after the budget
+    (`_design_params`), scrubbed and neutralised."""
     out = [f"# Goal\n{plan.goal}", f"# Step\n{step.id}: {step.title}"]
     if section:
         out.append(f"# Procedure\n{section}")

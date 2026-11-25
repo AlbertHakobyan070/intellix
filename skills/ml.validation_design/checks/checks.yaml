@@ -43,6 +43,7 @@ model.holdout_fingerprint_match:                       # M5b Revision 17 section
     expected: "$args.expected"                         # split: null (basis and hex against split_spec); evaluate: $prereg
     scored_keys: "$dataset.scored_keys"                # evaluate only
     train_keys: "$dataset.train_keys"                  # evaluate only
+  optional_binds: [scored_keys, train_keys]            # Revision 18 F8: null on split, which neither takes nor writes them
   args: {expected: null}
   on_fail_default: abort
   blocking_default: true

@@ -8,7 +8,8 @@ Contract:
   pack's digest, which must equal the plan's pin (M5b-D3); any difference, or a read failure, raises
   `StepKindUnavailable("pack_changed:<pack>")` before any call. Bindings come from `resolve_binds` (`BindError` and `RefTooLarge`
   propagate to the runner). Each `$dataset.<name>` bind travels as an `ExecuteRequest.inputs` entry `(<name>, <sha256>)` and as
-  `{"input": <name>, "kind": <kind>}` in the payload; the other binds, plus the entry's arguments it does not bind, are the
+  `{"input": <name>, "kind": <kind>}` in the payload; a `$dataset` bind that resolved to null (absent, M5b Revision 18) is a
+  null kwarg, never staged; the other binds, plus the entry's arguments it does not bind, are the
   entry's `kwargs` (A3). `dsa_checks_payload` is reserved for the payload itself (a `$dataset` of that name is `BindError`).
 - The payload (`jcs`) is a CAS blob listed in `inputs`; above `CHECKS_PAYLOAD_MAX_BYTES` every check is `error`
   `checks_payload_too_large` and nothing is called.
@@ -192,7 +193,9 @@ class SandboxChecks:
                 name = binding[len("$dataset."):]
                 if name == PAYLOAD_INPUT:
                     raise BindError(param, binding, "reserved name")
-                sha = binds[param]["sha256"]                                    # type: ignore[index]
+                if binds[param] is None:                                        # absent (Revision 18 F1, F8): a null kwarg
+                    continue
+                sha = binds[param]["sha256"]                                  # type: ignore[index]
                 if sha_of.setdefault(name, sha) != sha:
                     raise ValueError(f"input {name} names two artifacts in one round")
                 datasets[param] = {"input": name, "kind": binds[param]["kind"]}  # type: ignore[index]

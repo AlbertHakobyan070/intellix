@@ -90,6 +90,15 @@
       "title": "On Fail Default",
       "type": "string"
     },
+    "optional_binds": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "title": "Optional Binds",
+      "type": "array"
+    },
     "skip_when": {
       "anyOf": [
         {

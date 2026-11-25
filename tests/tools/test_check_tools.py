@@ -204,6 +204,10 @@ def check_leaky():
 
 def check_str(s):
     return _r("fx.str", s=s)
+
+
+def check_maybe(rows, scored=None):
+    return _r("fx.maybe", n=len(rows), scored=None if scored is None else len(scored))
 '''
 YAML_EXTRA = '''
 fx.alpha:
@@ -252,6 +256,11 @@ fx.leaky:
 fx.str:
   entry: leakage:check_str
   binds: {s: "$args.s"}
+  citation: "fixture"
+fx.maybe:
+  entry: leakage:check_maybe
+  binds: {rows: "$dataset.rows", scored: "$dataset.scored_keys"}
+  optional_binds: [scored]
   citation: "fixture"
 '''
 MIN_ENV = ("PATH", "SYSTEMROOT", "TEMP", "TMP")
@@ -520,6 +529,16 @@ async def test_a_dataset_named_like_the_payload_input_or_of_a_non_tabular_kind_i
         with pytest.raises(BindError):
             await rnd.run(spec_of(check_id), outputs=written)
     assert rnd.calls.journal == {}
+
+
+async def test_an_optional_dataset_bind_that_resolved_to_null_travels_as_a_null_kwarg_and_the_check_runs(rnd):
+    # Revision 18 F8: ml.split neither takes nor writes scored_keys, so the optional bind is null, never a staged dataset
+    results = await rnd.run(spec_of("fx.maybe"), outputs=rnd.written(rows=CSV))
+    assert messages(results) == [("pass", "ok")] and plain(results[0].details) == {"n": 2, "scored": None}
+    payload = json.loads(rnd.fx.blobs.data[rnd.client.requests[0].inputs[0][1]])
+    assert payload["checks"][0]["kwargs"] == {"scored": None}
+    assert payload["checks"][0]["datasets"] == {"rows": {"input": "rows", "kind": "dataset.tabular"}}
+    assert sorted(n for n, _ in rnd.client.requests[0].inputs) == ["dsa_checks_payload", "rows"]
 
 
 async def test_a_tabular_output_named_like_the_payload_input_is_a_bind_error_before_any_call(rnd):

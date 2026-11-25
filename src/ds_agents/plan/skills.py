@@ -15,7 +15,9 @@ Contract:
   normalised UTF-8 text when its lower-case suffix is a text suffix (content.content_sha256), else of its raw bytes.
 - `checks.yaml` (M5a 6.2; Revision 16's M5-2 rulings 6 and 22, N2): M3a's id, mapping and two-default checks run first, with
   their messages; only an entry that passed them is validated as `CheckEntry` (its `BIND` bindings included), each error L014
-  at the failing key, or at the entry's key when a field is missing. Its `entry` names a file `checks/<module>.py` of the pack
+  at the failing key, or at the entry's key when a field is missing. `optional_binds` (M5b Revision 18 F8) names binds of the
+  entry, each a `$artifact` or `$dataset` one (else L014 at the entry's key), that resolve to null on a step that neither takes
+  nor declares an output of that name (`checks.binds`). Its `entry` names a file `checks/<module>.py` of the pack
   (L014 at `entry`). A `skip_when` that holds `$` is L006 at its key before it is parsed; then it must parse, read only the roots
   `artifact` and `args`, and for a floor id (`is_floor`: `stat.srm` and every `leak.*`, M5-D7) only `args` and paths under
   `artifact.profile.` (L006). `CheckInfo` keeps the two defaults as written (None when absent) and the validated `entry`.
@@ -32,9 +34,9 @@ import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from .canonical import digest
 from .conditions import ROOTS, ConditionSyntaxError, parse, paths, validate_roots
@@ -87,12 +89,20 @@ class PackSpec(Frozen):                # the SKILL.md front matter; its schema i
 class CheckEntry(Frozen):              # check_entry.v1.json; one entry of skills/<pack>/checks/checks.yaml (M5a 6.2)
     entry: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*:[a-z_][a-z0-9_]*$")]   # <module of checks/>:<function>
     binds: dict[NameStr, Annotated[str, Field(pattern=BIND)]] = {}
+    optional_binds: tuple[NameStr, ...] = ()   # M5b Revision 18 F8: $artifact/$dataset binds null when the step lacks the name
     args: dict[NameStr, Json] = {}     # defaults; an acceptance entry's args override them by name
     on_fail_default: Literal["retry", "gate", "abort", "warn"] = "retry"
     blocking_default: bool = True
     kind: Literal["check", "estimator"] = "check"
     skip_when: str | None = None       # COOKBOOKS 3.2 condition, roots {"artifact", "args"}, no "$"
     citation: Annotated[str, Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _optional_binds(self) -> Self:
+        wrong = [n for n in self.optional_binds if not self.binds.get(n, "").startswith(("$artifact.", "$dataset."))]
+        if wrong:
+            raise ValueError(f"optional_binds {', '.join(wrong)}: each must name a $artifact or $dataset bind of the entry")
+        return self
 
 
 class CheckInfo(Frozen):

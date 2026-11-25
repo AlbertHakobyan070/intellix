@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -273,6 +274,19 @@ def test_scored_or_train_keys_without_expected_are_keys_invalid_not_a_split_pass
     got = fp.check_fingerprint_match(*_keys(case), _spec(case), scored_keys=_table([["_row", [0]]]),
                                      train_keys=_table([["_row", [3]]]))
     assert (got["status"], got["message"]) == ("error", "keys_invalid")
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_split_with_null_scored_and_train_keys_passes_and_fails_on_the_fingerprint_alone(name: str) -> None:
+    # Revision 18 F8: the split step neither takes nor writes scored_keys or train_keys, so the entry marks both optional and
+    # the kernel passes them as null keyword arguments
+    reg = yaml.safe_load((Path(__file__).resolve().parent / "checks.yaml").read_text(encoding="utf-8"))
+    assert reg["model.holdout_fingerprint_match"]["optional_binds"] == ["scored_keys", "train_keys"]
+    case = CASES[name]
+    nulls = {"expected": None, "scored_keys": None, "train_keys": None}
+    assert fp.check_fingerprint_match(*_keys(case), _spec(case), **nulls)["status"] == "pass"
+    wrong = fp.check_fingerprint_match(*_keys(case), _spec(case, holdout_fingerprint="0" * 64), **nulls)
+    assert (wrong["status"], wrong["details"]["fingerprint_matches"], wrong["details"]["basis_matches"]) == ("fail", False, True)
 
 
 def test_the_module_imports_no_ds_agents_and_no_sklearn() -> None:
