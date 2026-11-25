@@ -764,6 +764,96 @@ def test_the_plan_gates_edit_is_typed_fields_over_the_cookbooks_params_and_sends
     view.clean()
 
 
+PLANNED = {HYP: {"paired": True, "layout": "wide", "alpha": 0.01, "arm_column": "col_1a2b3c4d"}}   # body.params (C.9)
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize("size", [SMALL, WIDE], ids=["360x640", "1280x800"])
+def test_the_edit_starts_each_param_at_its_planned_value_and_sends_only_what_differs(lab, tmp_path, size, theme):
+    """M7 section 32.16 C.9 (the lead's note of 2026-11-26): a param with a planned value (`body.params`) starts at it, offers
+    no "Keep as planned" and names it ("Planned: <value>"); one without keeps "Keep as planned". Send the edit sends only the
+    values that differ from the planned ones (a value set back to its planned one is not sent)."""
+    api = Fake()
+    api.gates[GATE] = gate(body={**BODIES["plan"], "params": PLANNED})
+    api.cookbooks[HYP] = COOKBOOK
+    view = open_edit_at(lab, api, size=size, theme=theme)
+    page = view.page
+    layout = page.locator(f"[data-name='{HYP}.layout']")
+    assert view.texts(f"[data-name='{HYP}.layout'] .gate-opt span") == ["One row per measurement", "One column per group"]
+    assert layout.locator("input:checked + span").text_content() == "One column per group"
+    assert view.text(f"[data-name='{HYP}.layout'] .gate-planned") == "Planned: One column per group"
+    assert view.texts(f"[data-name='{HYP}.paired'] .gate-opt span") == ["Yes", "No"]
+    assert view.text(f"[data-name='{HYP}.paired'] .gate-planned") == "Planned: Yes"
+    alpha = page.locator(f"[data-name='{HYP}.alpha'] input")
+    assert alpha.input_value() == "0.01" and alpha.get_attribute("placeholder") is None
+    assert view.text(f"[data-name='{HYP}.alpha'] .gate-planned") == "Planned: 0.01"
+    arm = page.locator(f"[data-name='{HYP}.arm_column'] input")
+    assert arm.input_value() == "col_1a2b3c4d"                               # the alias the api shows under redacted
+    outcome = page.locator(f"[data-name='{HYP}.outcome_name'] input")        # no planned value: kept as planned
+    assert outcome.input_value() == "" and outcome.get_attribute("placeholder") == "Keep as planned"
+    assert page.locator(f"[data-name='{HYP}.outcome_name'] .gate-planned").count() == 0
+    assert page.locator("#main-action").is_disabled()                        # nothing differs yet
+    no_scroll(view, size[0])
+    page.screenshot(path=str(harness.shots(tmp_path) / f"gate-edit-planned-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
+    alpha.fill("0.02")
+    alpha.fill("0.01")                                                       # back to the planned value: nothing to send
+    assert page.locator("#main-action").is_disabled()
+    alpha.fill("0.02")
+    layout.get_by_label("One row per measurement").check()
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "edit", "payload_sha256": TAG,
+                               "changes": {"params": {HYP: {"alpha": 0.02, "layout": "long"}}}}
+    view.clean()
+
+
+TEXT_COOKBOOK = {**COOKBOOK, "params": [*COOKBOOK["params"],             # text boxes that send typed() values
+    {"name": "claims", "type": "json", "required": True, "label": "Claims"},
+    {"name": "strict", "type": "json", "label": "Strict"},
+    {"name": "horizon", "type": "duration", "label": "Horizon"},
+    {"name": "bands", "type": "list[float]", "label": "Bands"}]}
+TEXT_PLANNED = {HYP: {"claims": "42", "strict": "null", "horizon": "P1D",
+                       "bands": [0.025, 0.975]}}
+
+
+def test_an_untouched_text_box_whose_planned_string_parses_as_json_sends_nothing(lab):
+    """C.9's "only values that differ from the planned one", for a text box that types what it holds (common.js typed()): a
+    planned "42" or "null" reads back as something else, so an untouched param is compared with what
+    its control reads, not with the raw planned value. Nothing is sent until one is edited, and then only that one."""
+    api = Fake()
+    api.gates[GATE] = gate(body={**BODIES["plan"], "params": TEXT_PLANNED})
+    api.cookbooks[HYP] = TEXT_COOKBOOK
+    view = open_edit_at(lab, api)
+    page = view.page
+    assert page.locator(f"[data-name='{HYP}.claims'] input").input_value() == "42"
+    assert page.locator("#main-action").is_disabled()                        # nothing touched: nothing differs
+    page.locator(f"[data-name='{HYP}.claims'] input").fill("43")
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "edit", "payload_sha256": TAG, "changes": {"params": {HYP: {"claims": 43}}}}
+    view.clean()
+
+
+def test_with_the_params_withheld_the_edit_keeps_keep_as_planned(lab):
+    """Under local_only the api lists "body.params" in `withheld` and sends none: every param offers "Keep as planned" and
+    no planned line (a params object beside the name is not read)."""
+    api = Fake()
+    api.gates[GATE] = gate(body={**BODIES["plan"], "params": PLANNED}, withheld=["body.params"])
+    api.cookbooks[HYP] = COOKBOOK
+    view = open_edit_at(lab, api)
+    page = view.page
+    assert view.texts(f"[data-name='{HYP}.layout'] .gate-opt span")[0] == "Keep as planned"
+    assert page.locator(f"[data-name='{HYP}.alpha'] input").get_attribute("placeholder") == "Keep as planned"
+    assert page.locator(f"[data-name='{HYP}.alpha'] input").input_value() == "" and page.locator(".gate-planned").count() == 0
+    view.clean()
+
+
+def open_edit_at(lab, api: Fake, **options: Any):
+    view = open_gate(lab, api, **options)
+    open_edit(view)
+    return view
+
+
 def test_the_edit_shows_a_problem_panel_when_a_cookbook_cannot_be_read_and_retries(lab):
     api = Fake()
     api.gates[GATE] = gate()

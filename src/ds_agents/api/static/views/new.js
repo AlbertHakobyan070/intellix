@@ -11,11 +11,14 @@
 //   the ETA and the data policy; a refused dry run is named ("No estimate: ...") and blocks nothing.
 // - Pinned (a recipe tap; section 32.6): the cookbook's params as section 32.3's controls (label, plain line or the named
 //   note, the default selected and named, a closed Technical toggle with the technical line, the description and the param
-//   id): an enum's values and a bool's Yes/No as radios, int and float as number boxes with min and max, date as a date box,
-//   a column type as a text box (comma-separated for a list) with the named state "Columns are not listed here yet": New
-//   never reads GET /api/artifacts/<ref>/preview, which serves rows and records `data.rows_viewed` under cloud_ok (section
-//   32.9), and the api has no rows-free columns read yet (UX-8's review, the lead's blocker). Only a value that
-//   differs from the default is sent; a required one left empty is asked by the run (its question card). The tier is T1.
+//   id), built by common.js's control(): an enum's values and a bool's Yes/No as radios, int and float as number boxes with
+//   min and max, date as a date box, a column type as a select of the upload's columns (UploadOut.columns, read from its
+//   profile with no row and no event; multiple for a list; an alias under redacted, section 32.11's note of 2026-11-26).
+//   When the upload lists none (`columns_state` not_profiled, withheld:local_only) a column type is a text box (names
+//   separated by commas for a list) with the named state `columns_unlisted` saying why. New never reads
+//   GET /api/artifacts/<ref>/preview, which serves rows and records `data.rows_viewed` under cloud_ok (section 32.9). Only
+//   a value that differs from the default is sent; a required one left empty is asked by the run (its question card). The
+//   tier is T1.
 //   The project is the upload's. The preview (POST /api/cookbooks/{id}/compile_preview with the upload; debounced on each
 //   change) shows the outcome, the steps by title, the compile-time method choices (the pick, its rule, why not the others,
 //   its source) and each late choice ("Chosen after the run profiles your data, by <table>" with the rows that can still
@@ -30,13 +33,15 @@
 //   degradations above; a refused write is the problem panel under the form, which keeps what the owner typed (error); a
 //   401 is the session's expired panel (api.js). No chart: nothing here is plotted.
 import { ApiError, api, newKey } from "../api.js";
-import { fmtDuration, fmtUsd, h, namedState, problemPanel, routeHref, setMainButton, skeleton } from "./common.js";
+import { control, fmtDuration, fmtUsd, h, namedState, problemPanel, routeHref, setMainButton, skeleton } from "./common.js";
 
 const DRY_MS = 600;
 const PREVIEW_MS = 500;
 const POLL_MS = 2000;
 const CONFLICT_TRIES = 5;
 const COLUMN_TYPES = new Set(["column_ref", "column_list", "list[column_ref]"]);      // engine/questions.py COLUMN_TYPES
+const UNLISTED = { not_profiled: "Columns are not listed: the file is not profiled yet",
+  "withheld:local_only": "Column names are withheld under local_only: open it on the PC" };
 const OUTCOME = { compiled: ["good", "Compiled"], needs_answers: ["warning", "Needs answers"],
   needs_choice: ["warning", "Needs a choice"], invalid: ["critical", "Cannot run"] };
 
@@ -56,59 +61,6 @@ function labelled(text, control) {
   const label = h("label");
   label.append(text, control);
   return label;
-}
-
-function range(min, max) {
-  return min != null && max != null ? `From ${min} to ${max}` : min != null ? `At least ${min}` : max != null ? `At most ${max}` : "";
-}
-
-// One native control for a cookbook param (section 32.3's kinds); read() is the value, undefined while empty or invalid.
-function control(p, id, changed) {
-  const box = h("div", "gate-control");
-  const label = p.label ?? p.name;
-  const start = p.default ?? undefined;
-  const choices = p.type === "bool" ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
-    : p.type === "enum" ? (p.values ?? []).map((v) => ({ value: v, label: p.value_labels?.[v] ?? String(v) })) : [];
-  if (choices.length) {
-    let chosen = choices.findIndex((c) => same(c.value, start));
-    choices.forEach((c, i) => {
-      const row = h("label", "gate-opt");
-      const radio = h("input");
-      radio.type = "radio";
-      radio.name = id;
-      radio.checked = i === chosen;
-      radio.addEventListener("change", () => { chosen = i; changed(); });
-      row.append(radio, titled(h("span", "", c.label), p.value_labels ? "CookbookDetail.params[].value_labels" : null));
-      box.append(row);
-    });
-    return { node: box, read: () => (chosen < 0 ? undefined : choices[chosen].value), bad: () => false };
-  }
-  const input = h("input", "input");
-  input.name = id;
-  input.setAttribute("aria-label", label);
-  input.autocomplete = "off";
-  const number = p.type === "int" || p.type === "float";
-  input.type = number ? "number" : p.type === "date" ? "date" : "text";
-  if (number) {
-    input.step = p.type === "int" ? "1" : "any";
-    if (p.min != null) input.min = String(p.min);
-    if (p.max != null) input.max = String(p.max);
-  }
-  const list = p.type === "column_list" || p.type === "list[column_ref]";
-  if (start !== undefined) input.value = Array.isArray(start) ? start.join(", ") : typeof start === "object" ? JSON.stringify(start) : String(start);
-  input.addEventListener("input", () => { input.setAttribute("aria-invalid", String(!input.validity.valid)); changed(); });
-  box.append(input);
-  const hint = number ? range(p.min, p.max) : list ? "Column names, separated by commas" : "";
-  if (hint) box.append(h("span", "hint meta", hint));
-  const read = () => {
-    const text = input.value.trim();
-    if (!text || !input.validity.valid) return undefined;
-    if (number) return Number(text);
-    if (list) return text.split(",").map((s) => s.trim()).filter(Boolean);
-    if (p.type === "json") { try { return JSON.parse(text); } catch { return text; } }
-    return text;
-  };
-  return { node: box, read, bad: () => !input.validity.valid };
 }
 
 function technical(lines) {
@@ -316,11 +268,16 @@ export async function mount(el, { query, signal }) {
       set.append(titled(h("legend", "gate-q-text", `${p.label ?? p.name}${p.required ? "" : " (optional)"}`), `${model}.label`));
       if (p.explain?.plain) set.append(titled(h("p", "gate-plain", p.explain.plain), `${model}.explain.plain`));
       else set.append(namedState("no_plain_explanation", "No plain explanation yet: this setting comes from a draft method."));
-      const c = control(p, id, changed);
+      const columns = COLUMN_TYPES.has(p.type) && file?.columns_state === "listed" ? file.columns : null;
+      const choices = p.type === "bool" ? [{ value: true, label: "Yes" }, { value: false, label: "No" }]
+        : p.type === "enum" ? (p.values ?? []).map((v) => ({ value: v, label: p.value_labels?.[v] ?? String(v),
+          source: p.value_labels ? `${model}.value_labels` : null })) : [];
+      const c = control({ name: id, label: p.label ?? p.name, type: p.type, min: p.min ?? null, max: p.max ?? null, choices,
+        columns, value: p.default ?? undefined, model, columnsModel: "UploadOut" }, changed);
       set.append(c.node);
-      if (COLUMN_TYPES.has(p.type)) {                             // no rows-free columns read yet (see the header)
-        set.append(namedState("columns_unlisted",
-          "Columns are not listed here yet: type the column name as the file's data card shows it."));
+      if (COLUMN_TYPES.has(p.type) && !columns) {                 // none listed (see the header): typed, and named why
+        set.append(namedState("columns_unlisted", `${UNLISTED[file?.columns_state] ?? "Columns are not listed here"}: `
+          + "type the column name as the file's data card shows it."));
       }
       const def = p.default === undefined || p.default === null ? "No default: the run asks you if it is needed."
         : `Default: ${p.type === "bool" ? (p.default ? "Yes" : "No") : p.value_labels?.[p.default] ?? show(p.default)}`;

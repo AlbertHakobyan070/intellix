@@ -7,8 +7,9 @@ Contract:
   `unavailable` naming how many files did not load (each issue's path and code go to the log), never a partial list.
 - `GET /api/recipes?area=&fit=&q=&data_kind=` -> `RecipeList`, in the loader's order (by path) unless `data_kind` is given.
   `area` is the recipe's folder (`recipes/<area>/<id>.md`); `fit` its fit; `q` a case-folded substring of `title`, any
-  `good_for` entry or `example_request`. `data_kind` (UX-8) keeps the recipes whose cookbook's `match.data_kinds` holds it
-  exactly (the console sends `tabular` for a `dataset.tabular` or `table.parquet` file), leaves `not_a_fit` out, and orders
+  `good_for` entry or `example_request`. `data_kind` K (UX-8) keeps the recipes whose cookbook's `match.data_kinds` holds a
+  kind k with k == K or k under K (`k.startswith(K + ".")`: `tabular` finds `tabular.events`; the lead's note of 2026-11-26;
+  the console sends `tabular` for a `dataset.tabular` or `table.parquet` file), leaves `not_a_fit` out, and orders
   `great`, then `with_care`, then by id; it reads the mounted catalogue as the cookbook routes do (503 when it does not
   load), and a recipe whose cookbook is not in it is left out. A query field that breaks its pattern is 400 naming it.
 - `GET /api/recipes/{id}` -> `RecipeView`: the entry and the body's five sections through `render.render_markdown`. An id
@@ -85,7 +86,8 @@ async def recipe_list(request: web.Request) -> web.Response:
     if query.data_kind is not None:                                      # UX-8: what can I do with this file?
         cookbooks = (await _catalogue()).cookbooks
         found = sorted((r for r in found if r.recipe.fit != "not_a_fit" and r.recipe.cookbook in cookbooks
-                        and query.data_kind in cookbooks[r.recipe.cookbook].spec.match.data_kinds),
+                        and any(k == query.data_kind or k.startswith(query.data_kind + ".")
+                                for k in cookbooks[r.recipe.cookbook].spec.match.data_kinds)),
                        key=lambda r: (_FIT_ORDER[r.recipe.fit], r.recipe.id))
     return core._json(RecipeList(recipes=tuple(map(_entry, found))))
 

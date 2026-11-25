@@ -78,25 +78,38 @@ def book_of(*changes: tuple[str, str, str]) -> RecipeBook:
     return RecipeBook(recipes=tuple(sorted(made, key=lambda r: r.path)), issues=())
 
 
-async def test_data_kind_keeps_the_recipes_whose_cookbook_holds_it_without_not_a_fit_ordered_by_fit_then_id(monkeypatch):
-    """UX-8: `?data_kind=tabular` lists the recipes whose cookbook's `match.data_kinds` holds `tabular` (eda.profile and
-    viz.chart in the real catalogue; stats.hypothesis_test holds tabular.events and tabular.measurements, not tabular), drops
-    `not_a_fit`, and orders great, with_care, then id."""
+async def test_data_kind_keeps_a_cookbook_holding_the_kind_or_a_kind_under_it_without_not_a_fit_by_fit_then_id(monkeypatch):
+    """UX-8 and the lead's note of 2026-11-26: `?data_kind=K` keeps a recipe whose cookbook's `match.data_kinds` holds a k with
+    k == K or k under K (`k.startswith(K + ".")`): `tabular` finds eda.profile and viz.chart (tabular) and
+    stats.hypothesis_test (tabular.events, tabular.measurements); it drops `not_a_fit` and orders great, with_care, then id."""
     book = book_of(("a_care", "with_care", "viz.chart"), ("b_great", "great", "eda.profile"), ("c_no", "not_a_fit", "viz.chart"),
-                   ("d_great", "great", "viz.chart"), ("e_other", "great", "stats.hypothesis_test"),
+                   ("d_great", "great", "viz.chart"), ("e_under", "great", "stats.hypothesis_test"),
                    ("f_gone", "great", "nowhere.missing"))
     monkeypatch.setattr(route, "load_recipes", lambda root: book)
     status, body = await listed("/api/recipes?data_kind=tabular")
-    assert status == 200 and ids(body) == ["b_great", "d_great", "a_care"]
+    assert status == 200 and ids(body) == ["b_great", "d_great", "e_under", "a_care"]
     _, body = await listed("/api/recipes?data_kind=tabular.events")
-    assert ids(body) == ["e_other"]
+    assert ids(body) == ["e_under"]
     _, body = await listed("/api/recipes?data_kind=tabular&fit=with_care")
     assert ids(body) == ["a_care"]
 
 
+async def test_data_kind_finds_no_cookbook_by_a_parent_kind_or_a_name_that_only_begins_the_same(monkeypatch):
+    """The other side of the rule: a kind above K (`tabular` for K `tabular.events`) and a k that begins with K but not at a
+    dot (`tabular` for K `tab`, `tabular.events` for K `tabular.event`) do not match."""
+    book = book_of(("b_great", "great", "eda.profile"), ("e_under", "great", "stats.hypothesis_test"))
+    monkeypatch.setattr(route, "load_recipes", lambda root: book)
+    _, body = await listed("/api/recipes?data_kind=tabular.events")
+    assert ids(body) == ["e_under"]                                      # eda.profile holds only tabular
+    for kind in ("tab", "tabular.event", "tabular.events.daily"):
+        _, body = await listed(f"/api/recipes?data_kind={kind}")
+        assert ids(body) == [], kind
+
+
 async def test_the_real_book_lists_its_tabular_recipes_for_a_table():
     _, body = await listed("/api/recipes?data_kind=tabular")
-    assert ids(body) == sorted(ids(body)) and set(ids(body)) == {"profile_my_data", "chart_my_data"}   # every fit is great
+    assert ids(body) == sorted(ids(body))                                # every fit is great
+    assert set(ids(body)) == {"profile_my_data", "chart_my_data", "compare_groups", "ab_test_readout"}
 
 
 @pytest.mark.parametrize(("query", "field"), [("fit=best", "fit"), ("area=Stats", "area"), ("data_kind=Tabular", "data_kind"),
