@@ -1039,3 +1039,120 @@ async def test_a_csv_over_the_cap_is_published_opaque_and_named_csv_too_large(pg
     doc = await document(pg_conn, "data")
     assert (doc["file_name"], doc["media_type"]) == OPAQUE_BIN
     assert await rows(pg_conn, "SELECT 1 FROM core.artifacts WHERE alias LIKE '%%data_published'") == []
+
+
+# --- the data card run's result card (M4b Revision 30 item 1; M7 §32.11 UX-6) ----------------------------------------------
+
+DATASET_HEX = "f" * 64
+DATASET_REF = f"art://{PROJECT}/sha256/{DATASET_HEX}"
+CONSOLE = "https://console.example"
+SENTINELS = [f"SENTINEL_{i}_COLUMN" for i in range(4)]
+SENTINEL_NUMERIC = {"q25": 731.125, "q50": 842.375, "q75": 953.625, "mean": 864.0625, "std": 97.3125, "min": 611.5,
+                    "max": 1077.75}
+
+
+def card_profile() -> dict:
+    from tests.render.test_data_card import col, prof
+
+    return prof([col(SENTINELS[0], "float", "numeric", numeric=SENTINEL_NUMERIC), col(SENTINELS[1], pii=("EMAIL_ADDRESS",)),
+                 col(SENTINELS[2], "int", "id", n_unique=5, numeric=SENTINEL_NUMERIC), col(SENTINELS[3], n_non_null=3, n_null=2)],
+                time_index={"present": True, "column": SENTINELS[3]}, groups={"present": True, "column": SENTINELS[1]})
+
+
+def card_of(policy, *, console=CONSOLE, degradations=(), profile=None):
+    return pub.data_card_send(42, run_id(1), policy=policy, profile=profile or card_profile(), file_name="sales.csv",
+                              ref=DATASET_REF, degradations=degradations, console_url=console, reply_to_message_id=7)
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "redacted"])
+def test_the_data_card_result_is_chat_texts_line_with_its_two_console_buttons(policy):
+    from ds_agents.gateway.menu import deep_link
+    from ds_agents.payloads import Track
+    from ds_agents.render.data_card import chat_text, data_card
+
+    msg = card_of(policy)
+    assert msg.text == chat_text(data_card(card_profile()), file_name="sales.csv")
+    assert [[(b.text, b.web_app_url) for b in row] for row in msg.buttons] == [
+        [("Open the data card", deep_link(CONSOLE, f"/artifact/{PROJECT}/sha256/{DATASET_HEX}"))],
+        [("What can I do with it?", deep_link(CONSOLE, f"/recipes?data_kind=tabular&file={DATASET_HEX}"))]]
+    assert msg.track == Track(kind="result", run_id=run_id(1)) and (msg.chat_id, msg.reply_to_message_id) == (42, 7)
+
+
+def test_under_local_only_the_data_card_is_the_withheld_line_with_no_count_and_no_button():
+    from ds_agents.render.data_card import withheld_text
+
+    msg = card_of("local_only")
+    assert msg.text == withheld_text("sales.csv") and msg.buttons == ()
+    assert not re.search(r"\d", msg.text)
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "redacted", "local_only"])
+def test_the_sentinel_name_golden_no_column_name_and_no_numeric_summary_value_leaves_in_the_data_card(policy):
+    msg = card_of(policy)
+    sent = msg.text + json.dumps([[b.model_dump(mode="json") for b in row] for row in msg.buttons])
+    assert not [n for n in SENTINELS if n in sent] and "SENTINEL" not in sent
+    assert not [v for v in SENTINEL_NUMERIC.values() if str(v) in sent or str(int(v)) in sent]
+
+
+def test_without_the_console_the_data_card_has_no_button_and_its_degradations_are_named():
+    msg = card_of("cloud_ok", console=None, degradations=("publish_conflict",))
+    assert msg.buttons == () and msg.text.splitlines()[-1] == "⚠️ publish_conflict"
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "local_only"])
+@pytest.mark.parametrize("name", ["x.csv\n⚠️ fake banner", "x.csv\r\n⚠️ fake banner", "x.csv\u2028⚠️ fake banner"])
+def test_a_file_name_with_a_line_break_stays_on_the_data_cards_one_line(policy, name):
+    msg = pub.data_card_send(42, run_id(1), policy=policy, profile=card_profile(), file_name=name, ref=DATASET_REF)
+    assert len(msg.text.splitlines()) == 1 and "x.csv ⚠️ fake banner" in msg.text
+
+
+def test_a_data_card_profile_that_does_not_validate_is_a_publish_error():
+    with pytest.raises(pub.PublishError, match="data card"):
+        card_of("cloud_ok", profile={"schema_v": 1, "n_rows": "many"})
+
+
+async def seed_data_card(conn, cas, store, tmp_path, *, policy="cloud_ok", n=1) -> World:
+    run = run_id(n)
+    world = World(conn, cas, store, tmp_path / "home", run)
+    await conn.execute("INSERT INTO core.projects (id, title) VALUES (%s, 'Demo') ON CONFLICT (id) DO NOTHING", (PROJECT,))
+    request = {"text": "Data card", "actor": "telegram:42", "cookbook": "eda.data_card", "tier_forced": "T1",
+               "files": [{"ref": DATASET_REF, "file_name": "sales.csv", "media_type": "text/csv", "size_bytes": 10}],
+               "reply_to": {"chat_id": 42, "message_id": 7}}
+    await conn.execute(
+        "INSERT INTO core.runs (id, project_id, tier, status, title, request, origin, data_policy, engines_profile) "
+        "VALUES (%s, %s, 'T1', 'completed', 'Data card: sales.csv', %s, 'telegram', %s, 'free-proxy')",
+        (run, PROJECT, Jsonb(request), policy))
+    sid = "eda.data_card.profile"
+    plan = make_plan(run, policy=policy, params={}).model_copy(update={"steps": (step(
+        sid, kind="tool", tool="profiler.profile", origin=Origin(cookbook="eda.data_card", version="1.0.0", step="profile"),
+        outputs=(ArtifactContract(name="profile", kind="profile.json", deliverable=True),
+                 ArtifactContract(name="table_preview", kind="table_preview.json"))),)})
+    await conn.execute("INSERT INTO core.plan_revisions (run_id, revision, digest, ir, reason, status) "
+                       "VALUES (%s, 2, %s, %s, 't1', 'approved')", (run, "9" * 64, Jsonb(plan.model_dump(mode="json"))))
+    await world.attempt(sid, [await world.artifact(sid, "profile", jcs(card_profile()), "profile.json", "application/json"),
+                              await world.artifact(sid, "table_preview", b"{}", "table_preview.json", "application/json")])
+    await world.call(sid, 1, "profiler.profile", {"tool": "profiler.profile", "args": {}, "call_id": "t1"},
+                     {"text": "profile", "data": {"code": "profile_cell()", "response": RESPONSE}})
+    await conn.commit()
+    return world
+
+
+@pytest.mark.parametrize("policy", ["cloud_ok", "local_only"])
+async def test_a_completed_data_card_run_sends_the_data_card_where_the_result_card_goes_and_no_document(
+        policy, pg_conn, pg_dsn, cas, store, tmp_path, monkeypatch):
+    from ds_agents.render.data_card import chat_text, data_card, withheld_text
+
+    monkeypatch.setenv("DS_WEBAPP_PUBLIC_URL", CONSOLE)
+    world = await seed_data_card(pg_conn, cas, store, tmp_path, policy=policy)
+    assert await publisher(world, pg_dsn).run_once() == 1
+    assert (run_dir(world) / "eda.data_card.profile" / "profile.json").read_bytes() == jcs(card_profile())   # published as today
+    [card] = await tg(pg_conn, "tg.send")
+    assert card["dedupe_key"] == f"{world.run}:result:t1"
+    payload = card["payload"]
+    assert (payload["chat_id"], payload["reply_to_message_id"]) == (42, 7)
+    if policy == "local_only":
+        assert payload["text"] == withheld_text("sales.csv") and not payload.get("buttons")
+    else:
+        assert payload["text"] == chat_text(data_card(card_profile()), file_name="sales.csv")
+        assert [[b["text"] for b in row] for row in payload["buttons"]] == [["Open the data card"], ["What can I do with it?"]]
+    assert await tg(pg_conn, "tg.document") == []                                   # profile.json is never sent

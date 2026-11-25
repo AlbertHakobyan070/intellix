@@ -25,7 +25,8 @@ Contract:
   `selection.rationale` as `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route
   `t1_none:ask`) or `cancel`. A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0),
   `run.classified`, `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted
-  card. `schedule` then waits for the gate (§3.3).
+  card, except for `eda.data_card` (`engine.ingest.DATA_CARD`), whose result card is the data card (M4b Revision 30 item 1).
+  `schedule` then waits for the gate (§3.3).
   A pinned request (`RunRequest.cookbook`, M7 §32.6; ADR-0018 3.2) skips classification: no rules and no model call; its
   `Classification` is T1, forced, the pin as its one candidate and no params (under `redacted` a param may hold a flagged
   column's real name, M7 §32.4, and `run.classified` is shown by the events api), `signals` `{"selection": "owner_pinned"}`.
@@ -36,6 +37,8 @@ Contract:
   An `Invalid` pinned compile fails the step `error`: with a C005, `cookbook_unbindable: <the first C005's message>`, else
   `<code>: <message>` of the first violation; it never falls back to classification or to the `t1_none` card.
   Without `T1Support` a pin fails `tier_unavailable:T1`, as a T1 request does.
+  Neither `t1_catalogue_block` nor `t1_candidates` offers a cookbook whose `match` intents and keywords are both empty
+  (`eda.data_card`): only a pin reaches it (M4b Revision 30 item 1).
   The T1 `CompileRequest` pins the prompts (M5b Revision 10 item 5): `prompts=prompt_digests(T1Support.charters_dir)`, None
   meaning the package's `agents/charters`, the folder `RuntimeDeps` reads, so a charter changed after compile fails the step
   `prompt_changed:<name>`.
@@ -84,6 +87,7 @@ from ds_agents.artifacts import registry as artifacts
 from ds_agents.artifacts.cas import BlobNotFound
 from ds_agents.engine import gates
 from ds_agents.engine.actions import CompleteRun, FailRun, StartStep
+from ds_agents.engine.ingest import DATA_CARD
 from ds_agents.engine.lifecycle import LIVE_ATTEMPT
 from ds_agents.engine.program import Bootstrap, QuestionAnswer, QuestionBatch, QuestionItem, RunSnapshot, StepResult
 from ds_agents.engine.questions import NOT_SURE_CONSEQUENCE, batch_id, default_value, param_ask
@@ -200,11 +204,17 @@ def _t1_specs(catalogue: Catalogue) -> list[CookbookSpec]:
             if (spec := loaded.spec).status == "stable" and spec.tier_min == "T1"]
 
 
+def _classifiable(spec: CookbookSpec) -> bool:
+    """Classification may pick a cookbook only when its `match` has an intent or a keyword: one with both empty (`eda.data_card`)
+    is reached by a pin alone (M4b Revision 30 item 1)."""
+    return bool(spec.match.intents or spec.match.keywords)
+
+
 def t1_catalogue_block(catalogue: Catalogue) -> str:
-    """The classify prompt's catalogue block: one JSON line per T1 cookbook (id, title, `match` keywords, params), a pure function
-    of the catalogue."""
+    """The classify prompt's catalogue block: one JSON line per classifiable T1 cookbook (id, title, `match` keywords, params), a
+    pure function of the catalogue."""
     lines = ["T1 catalogue. In `cookbook_candidates` use only these ids, best first; each line is one cookbook:"]
-    for spec in _t1_specs(catalogue):
+    for spec in filter(_classifiable, _t1_specs(catalogue)):
         params = [{"name": name, "type": p.type, "required": bool(p.required or p.required_if is not None),
                    "default": p.default if "default" in p.model_fields_set else None} for name, p in spec.params.items()]
         lines.append(json.dumps({"id": spec.id, "title": spec.title, "keywords": list(spec.match.keywords), "params": params},
@@ -231,8 +241,9 @@ def match_candidates(text: str, catalogue: Catalogue) -> tuple[CookbookCandidate
 
 
 def t1_candidates(cls: Classification, catalogue: Catalogue) -> tuple[str, ...]:
-    """The candidates `t1_selection` would accept (in the catalogue, `stable`, `tier_min` T1), in the classification's order."""
-    usable = {spec.id for spec in _t1_specs(catalogue)}
+    """The candidates `t1_selection` would accept (in the catalogue, `stable`, `tier_min` T1) and classification may pick, in the
+    classification's order."""
+    usable = {spec.id for spec in _t1_specs(catalogue) if _classifiable(spec)}
     return tuple(c.id for c in cls.cookbook_candidates if c.id in usable)
 
 
@@ -705,7 +716,7 @@ class IntakeProgram:
                                data={"revision": plan.revision, "digest": plan_digest(plan), "parent_revision": 1,
                                      "reason": plan.reason[:500]})
             opened = await gates.open_plan_gate(conn, run.run_id, plan, tier="T1", parent=ctx.plan)
-            if opened == "auto" and reply_to:
+            if opened == "auto" and reply_to and selection.cookbooks[0].id != DATA_CARD:   # UX-6: the data card is the result
                 body = gates.plan_gate_payload(plan, ctx.plan).body
                 card = t1_accepted_card(reply_to["chat_id"], RunView(id=run.run_id, title=run.title, tier="T1", status="running"),
                                         cookbook=selection.cookbooks[0].id, budget_usd=plan.budgets.usd, eta_p50_s=body.eta_s,

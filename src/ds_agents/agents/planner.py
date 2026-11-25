@@ -19,7 +19,8 @@ Contract:
     `params` and `signals` and any candidate or missing-param entry that is not a catalogue id or a declared param, each as a
     `DataPart` (`request`, `attachment:<n>`, `classification`), so `calls.llm` wraps and scans them; the user message holds only
     enumerated fields. Under `redacted` a file reads `<media type> file_<n>`. System text: `planner.md`, the selection shape and
-    the T2 catalogue block, a pure function of the catalogue.
+    the T2 catalogue block, a pure function of the catalogue, which skips a cookbook whose `match` is empty (pin only, M4b
+    Revision 30 item 1).
 - `PlanReplanner` is the frozen reconciler's `Replanner` (M3b-D32): deterministic, no model call (M5-D23). `repair` recompiles the
   parent's recorded selection with the next alternative row of a compile-time method choice the failed step reads
   (`decided_by="replan"`, from the parent's pinned content and policy); a `budget` failure, a run-time choice or no alternative
@@ -121,7 +122,8 @@ class PlannerDeps:
 
 def _t2_specs(catalogue: Catalogue) -> list:
     return [loaded.spec for _, loaded in sorted(catalogue.cookbooks.items())
-            if loaded.spec.status == "stable" and _TIER_ORDER[loaded.spec.tier_min] <= _TIER_ORDER["T2"]]
+            if loaded.spec.status == "stable" and _TIER_ORDER[loaded.spec.tier_min] <= _TIER_ORDER["T2"]
+            and (loaded.spec.match.intents or loaded.spec.match.keywords)]           # match-less: pin only (M4b Rev 30 item 1)
 
 
 def t2_catalogue_block(catalogue: Catalogue) -> str:

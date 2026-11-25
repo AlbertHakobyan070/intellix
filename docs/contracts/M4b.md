@@ -2592,6 +2592,12 @@ tunnel; every number on the card is a profile field or a count over its columns.
    run's effective policy `local_only` the text is `withheld_text`'s: `Saved and profiled <file_name>; details withheld
    under local_only: open them on the PC.`, with no count and no button. A file sent with a request goes to that run as
    today; its own profile is the one the Mini App's card reads (M7 §7.3's lookup), with no chat card.
+   *Note (2026-11-26, the lead, wave 25b).* The `Saved ... Profiling it now` message is the ingest command's result
+   (`engine/commands.py`, unchanged; the api shows it for an `upload`), not a Telegram message: in chat the progress card
+   and then the data card are the answer. The plan of this run is one tool step and no executor; M3a's V012 accepts a T1
+   plan whose steps are all tool steps (M3a.md, V012 and M3a-D10, same date). Classification never offers a cookbook whose
+   `match` intents and keywords are both empty: `t1_catalogue_block`, `t1_candidates` and the T2 catalogue block skip it,
+   and a pin still binds it.
 
 2. **The data card, one function** (UX-5, `render/data_card.py`, M7 §32.8's models; the chat card, the api's
    `TablePreview.flags` and the console all call it). For a column `c` of a `DataProfile` `p` (services/profiler.py:89-152):

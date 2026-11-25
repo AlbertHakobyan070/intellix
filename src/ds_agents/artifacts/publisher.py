@@ -103,6 +103,16 @@ Contract:
   as `(url removed)`, then `cut_text`.
   Every renderer, `strip_urls` and the re-check run through `asyncio.to_thread` (ruling 21). At T2 and T3 a tie resolved by
   `chosen` reads as a non-tie choice of `chosen` with no fallback (`degradations(..., tier=...)`, M5b §6.2 Revision 5).
+- The data card run (docs/contracts/M4b.md Revision 30 item 1; M7 §32.11 UX-6): a plan whose steps come from `eda.data_card`
+  only (`engine.ingest.DATA_CARD`) publishes its files as any T1 run, but its result card (same target and dedupe key) is
+  `data_card_send`'s and no `tg.document` is enqueued (the profile is never served, M7 §4). `data_card_send` is pure; the
+  file name's whitespace collapses first (no line break in it forges a card line); under `local_only` the text is
+  `render.data_card.withheld_text(<file name>)` with no button; otherwise `chat_text(data_card(<the profile deliverable>),
+  file_name=)` (counts only, never a value or a column name) and, when `DS_WEBAPP_PUBLIC_URL` is set
+  (`gate_cards.console_configured`), two `web_app` rows: `Open the data card` to `/artifact/<project>/sha256/<hex>` and
+  `What can I do with it?` to `/recipes?data_kind=tabular&file=<hex>` (in `gateway.menu.deep_link`'s form). The card's
+  degradations follow as `⚠️ <reason>` lines. A profile that does not validate, or a run with no profile deliverable or no
+  `RunFile`, is a `PublishError`.
 """
 from __future__ import annotations
 
@@ -117,6 +127,7 @@ from dataclasses import dataclass
 from datetime import UTC
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import quote
 
 from psycopg import AsyncConnection, sql
 from psycopg.types.json import Jsonb
@@ -132,21 +143,24 @@ from ds_agents.checks.claims import _BARE, strip_urls  # _BARE: S1's bare-URL fo
 from ds_agents.checks.models import CheckOutcome, ChecksReport
 from ds_agents.config import Paths, paths
 from ds_agents.db.pool import connect
+from ds_agents.engine.ingest import DATA_CARD
 from ds_agents.engine.state import _steps_refs, prereg_diff, question_id
 from ds_agents.events.append import append_event
 from ds_agents.gateway.cards import RunView, cut_text, result_t1_card
+from ds_agents.gateway.gate_cards import console_configured
 from ds_agents.outbox import enqueue_tg
-from ds_agents.payloads import TgDocument, TgRef, Track
+from ds_agents.payloads import Button, RunFile, TgDocument, TgRef, TgSend, Track, tg_cut
 from ds_agents.plan.canonical import jcs, step_seed
 from ds_agents.plan.ir import Json, MethodChoice, PlanRevision, Preregistration
 from ds_agents.plan.tables import DecisionTable, TableError, _get_path, evaluate_table, parse_cell
 from ds_agents.redact import scrub_text
+from ds_agents.render.data_card import chat_text, data_card, withheld_text
 from ds_agents.render.markup import markup_text, to_html, unavailable_figures, visible_text
 from ds_agents.render.pdf import RenderError, glyphs_missing, to_pdf
 from ds_agents.render.verify import ReportVerify
 
-__all__ = ["PublishConflict", "PublishError", "Publisher", "decisive_nulls", "degradations", "limitations_block",
-           "params_defaulted", "write_once"]
+__all__ = ["PublishConflict", "PublishError", "Publisher", "data_card_send", "decisive_nulls", "degradations",
+           "limitations_block", "params_defaulted", "write_once"]
 
 log = logging.getLogger("ds_agents.publisher")
 
@@ -236,6 +250,39 @@ def write_once(path: Path, data: bytes) -> bool:
     finally:
         tmp.unlink(missing_ok=True)
     return True
+
+
+# --- the data card (M4b Revision 30 item 1) -----------------------------------------------------------------------------------
+
+
+def data_card_send(chat_id: int, run_id: str, *, policy: str, profile: Mapping[str, Any] | bytes, file_name: str, ref: str,
+                   degradations: Sequence[str] = (), console_url: str | None = None,
+                   reply_to_message_id: int | None = None) -> TgSend:
+    """The result card of a data card run (module docstring); `ref` is the dataset's `art://<project>/sha256/<hex>`."""
+    try:
+        card = data_card(json.loads(profile) if isinstance(profile, bytes) else profile)
+    except (ValueError, ValidationError) as exc:            # a JSON or pydantic error: its type only, never the content
+        raise PublishError(f"the data card's profile does not validate ({type(exc).__name__})") from None
+    file_name = " ".join(file_name.split())                  # a line break in a Telegram file name never forges a card line
+    buttons: tuple[tuple[Button, ...], ...] = ()
+    if policy == "local_only":
+        text = withheld_text(file_name)
+    else:
+        text = chat_text(card, file_name=file_name)
+        if console_url is not None:                          # gateway.menu.deep_link's form: the console reads `r`
+            target = ref.removeprefix("art://")
+            routes = (("Open the data card", f"/artifact/{target}"),
+                      ("What can I do with it?", f"/recipes?data_kind=tabular&file={target.rsplit('/', 1)[-1]}"))
+            buttons = tuple((Button(text=label, web_app_url=f"{console_url}/?r={quote(route, safe='')}"),)
+                            for label, route in routes)
+    text = "\n".join([text, *(f"⚠️ {reason}" for reason in dict.fromkeys(degradations))])
+    return TgSend(chat_id=chat_id, text=tg_cut(scrub_text(text, secrets={})), buttons=buttons,
+                  track=Track(kind="result", run_id=run_id), reply_to_message_id=reply_to_message_id)
+
+
+def _console_url() -> str | None:
+    """`DS_WEBAPP_PUBLIC_URL` when the console is configured (a malformed value raises, as `console_configured` does)."""
+    return os.environ["DS_WEBAPP_PUBLIC_URL"].strip() if console_configured() else None
 
 
 # --- degradations (section 6.4) ------------------------------------------------------------------------------------------------
@@ -635,9 +682,16 @@ class Publisher:
             block = limitations_block(reasons)
             rendered = {d.alias: await self._render_t1(d, traced[d.alias][0], block, policy, chars)
                         for d in deliverables if d.kind == "report.md"}
+        card: tuple[bytes, RunFile] | None = None
+        if cookbooks == {DATA_CARD}:                                    # M4b Revision 30 item 1: the data card is the result
+            profile = next((d.data for d in deliverables if d.kind == "profile.json"), None)
+            files_in = request.get("files") if isinstance(request, dict) else None
+            if profile is None or not files_in:
+                raise PublishError(f"data card run {run_id} has no profile deliverable or no file")
+            card = (profile, RunFile.model_validate(files_in[0]))
         files = await self._files(conn, plan, chosen, deliverables, rendered, cells, project, run_id, invalid)
         return await self._write(conn, run_id, project, title, tier, policy, request, plan, plan_digest, reasons, files,
-                                 rendered, settings, invalid, extras)
+                                 rendered, settings, invalid, extras, card)
 
     # --- the renders (M5b §6, Revision 10 items 1 to 5) ------------------------------------------------------------------------
 
@@ -928,10 +982,11 @@ class Publisher:
     async def _write(self, conn: AsyncConnection, run_id: str, project: str, title: str, tier: str, policy: str, request: Any,
                      plan: PlanRevision, plan_digest: str, reasons: Sequence[str], files: Sequence[_File],
                      rendered: Mapping[str, _Rendered], settings: Mapping[str, float], invalid: Sequence[str],
-                     extras: Sequence[str] = ()) -> int:
+                     extras: Sequence[str] = (), card: tuple[bytes, RunFile] | None = None) -> int:
         """Steps 3-4 of section 6.2: the files and the manifest, the rows and events, the card and the documents. `invalid` holds
         the `figure_invalid` reasons of the figures left out and the `csv_too_large` reasons of the CSVs published opaque;
-        `rendered` each report's forms and renderer codes; `extras` the T2 card's own codes."""
+        `rendered` each report's forms and renderer codes; `extras` the T2 card's own codes; `card` a data card run's profile
+        bytes and file (its card replaces the result card, and no document is sent)."""
         published = self._paths.published(project)
         run_dir = published / "runs" / run_id
         provider = synced_folder(run_dir)
@@ -981,10 +1036,17 @@ class Publisher:
             text = cut_text(body, int(settings["t1.result_text_chars"])) if sent and body is not None else None
             codes = {code for r in rendered.values() for code in r.codes}
             card_reasons = tuple(sorted({*reasons, *invalid, *([CONFLICT] if conflicts else []), *extras, *codes}))
-            card = result_t1_card(reply.chat_id, RunView(run_id, title, tier, "completed"), text=text, folder=folder,
-                                  degradations=card_reasons, reply_to_message_id=reply.message_id,
-                                  kept=len(written) if policy == "redacted" else 0, revision=plan.revision)
-            await enqueue_tg(conn, card, dedupe_key=f"{run_id}:result:t1", run_id=run_id)
+            if card is not None:                                            # the data card run: no document (module docstring)
+                profile, file = card
+                await enqueue_tg(conn, data_card_send(
+                    reply.chat_id, run_id, policy=policy, profile=profile, file_name=file.file_name, ref=file.ref,
+                    degradations=card_reasons, console_url=_console_url(), reply_to_message_id=reply.message_id),
+                    dedupe_key=f"{run_id}:result:t1", run_id=run_id)
+                return len(written)
+            result = result_t1_card(reply.chat_id, RunView(run_id, title, tier, "completed"), text=text, folder=folder,
+                                    degradations=card_reasons, reply_to_message_id=reply.message_id,
+                                    kept=len(written) if policy == "redacted" else 0, revision=plan.revision)
+            await enqueue_tg(conn, result, dedupe_key=f"{run_id}:result:t1", run_id=run_id)
             if sent:
                 for file, relative in written[: int(settings["t1.result_documents_max"])]:
                     doc = TgDocument(chat_id=reply.chat_id, published_path=relative, caption=file.file_name,

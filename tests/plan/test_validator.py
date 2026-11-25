@@ -463,11 +463,21 @@ def test_v012_at_t1_exactly_one_executor_step():
     assert of(t1, "V012") == []
     two = t1.add(step("demo.second", agent="analyst"))
     assert [(v.step, "found 2" in v.message) for v in of(two, "V012")] == [(None, True)]
-    none = t1.step("demo.analyse", kind="tool", tool="tables.evaluate", agent=None)
+    all_tools = t1.step("demo.analyse", kind="tool", tool="tables.evaluate", agent=None)
+    none = all_tools.add(step("demo.check", kind="gate", ask=OwnerAsk(kind="approve", prompt="p", default="reject")))
     assert "found 0" in of(none, "V012")[0].message
     assert of(two.plan_(tier="T2"), "V012") == []
     for kind in ("knowledge", "free", "map", "reduce"):
         assert of(t1.add(step("demo.second", kind=kind)), "V012")
+
+
+def test_v012_a_t1_plan_of_tool_steps_only_needs_no_executor():
+    """M4b Revision 30 item 1 (UX-6): the data card's plan is one profiler tool step, no agent step."""
+    all_tools = world().plan_(tier="T1").step("demo.analyse", kind="tool", tool="tables.evaluate", agent=None)
+    assert {s.kind for s in all_tools.plan.steps} == {"tool"}
+    assert of(all_tools, "V012") == []
+    two = all_tools.add(step("demo.a", agent="analyst"), step("demo.b", agent="analyst"))
+    assert "found 2" in of(two, "V012")[0].message
 
 
 def test_v013_a_free_step_has_an_after_review_gate_and_at_most_l2():
