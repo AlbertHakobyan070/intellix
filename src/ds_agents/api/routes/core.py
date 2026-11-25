@@ -335,15 +335,17 @@ async def _effective(conn: AsyncConnection, project_id: str, run_id: str | None 
 # --- run cards ---------------------------------------------------------------------------------------------------------------
 
 # usd: core.run_spend (commits); reserved: the run's open llm_usd reservations (core.ledger_open); needs: open, unhidden
-# gates plus batches with an open, unhidden question (section 3.3; a hidden row counts nowhere, M3b section 8.8).
+# gates plus batches with an open, unhidden question (section 3.3; a hidden row counts nowhere, M3b section 8.8), and 0 for a
+# terminal run: the predicate `_waiting` reads (L-155), so a card and the waiting list never disagree.
 _CARDS = f"""
 SELECT r.id, r.title, r.tier, r.project_id, r.status, r.origin, r.data_policy, p.data_policy, r.created_at, r.updated_at,
        r.finished_at, r.budget, r.request ->> 'text', r.current_revision, r.last_seq,
        coalesce((SELECT s.usd FROM core.run_spend s WHERE s.run_id = r.id), 0),
        coalesce((SELECT sum(o.qty) FROM core.ledger_open o WHERE o.run_id = r.id AND o.kind = 'llm_usd'), 0),
+       CASE WHEN r.status IN {_TERMINAL} THEN 0 ELSE
        (SELECT count(*) FROM core.gates g WHERE g.run_id = r.id AND g.status = 'open' AND g.hidden_at IS NULL)
        + (SELECT count(DISTINCT q.batch_id) FROM core.questions q
-           WHERE q.run_id = r.id AND q.status = 'open' AND q.hidden_at IS NULL)
+           WHERE q.run_id = r.id AND q.status = 'open' AND q.hidden_at IS NULL) END
   FROM core.runs r JOIN core.projects p ON p.id = r.project_id
  WHERE (%(run)s::text IS NULL OR r.id = %(run)s)
    AND (%(status)s::text IS NULL OR CASE %(status)s::text WHEN 'active' THEN r.status NOT IN {_TERMINAL}
@@ -377,23 +379,29 @@ def _card(row: tuple, effective: DataPolicy | None = None) -> RunCard:
         needs_you=needs_you)
 
 
-_WAITING_GATES = """
+# a run that is not terminal: a resumable cancel keeps its open gates and questions for /continue (M3a-D29), and the rows a
+# cancel left open before L-155 are never shown either (this read is their repair: cancelling them would break /continue)
+_LIVE_RUN = f"SELECT r.id FROM core.runs r WHERE r.status NOT IN {_TERMINAL}"
+_WAITING_GATES = f"""
 SELECT g.id, g.run_id, g.kind, coalesce(g.payload ->> 'title', ''), g.step_id, g.created_at, g.deadline_at
   FROM core.gates g
- WHERE g.status = 'open' AND g.hidden_at IS NULL AND (%(run)s::text IS NULL OR g.run_id = %(run)s)"""
+ WHERE g.status = 'open' AND g.hidden_at IS NULL AND (%(run)s::text IS NULL OR g.run_id = %(run)s)
+   AND g.run_id IN ({_LIVE_RUN})"""
 # a batch with an open, unhidden question: its first question (by id, the order every card uses), when it opened, and
 # the earliest deadline of what is still open
-_WAITING_BATCHES = """
+_WAITING_BATCHES = f"""
 SELECT q.batch_id, q.run_id, (array_agg(q.question ORDER BY q.id))[1], (array_agg(q.step_id ORDER BY q.id))[1],
        min(q.created_at), min(q.deadline_at) FILTER (WHERE q.status = 'open' AND q.hidden_at IS NULL)
   FROM core.questions q
  WHERE q.batch_id IN (SELECT o.batch_id FROM core.questions o
-                       WHERE o.status = 'open' AND o.hidden_at IS NULL AND (%(run)s::text IS NULL OR o.run_id = %(run)s))
+                       WHERE o.status = 'open' AND o.hidden_at IS NULL AND (%(run)s::text IS NULL OR o.run_id = %(run)s)
+                         AND o.run_id IN ({_LIVE_RUN}))
  GROUP BY q.batch_id, q.run_id"""
 
 
 async def _waiting(conn: AsyncConnection, run: str | None = None) -> tuple[WaitingItem, ...]:
-    """What waits for the owner, oldest first: open gates and batches with an open question; hidden rows never."""
+    """What waits for the owner, oldest first: open gates and batches with an open question; hidden rows and the items of a
+    terminal run never."""
     gates = await (await conn.execute(_WAITING_GATES, {"run": run})).fetchall()
     batches = await (await conn.execute(_WAITING_BATCHES, {"run": run})).fetchall()
     items = [WaitingItem(object="gate", id=gate, run_id=run_id, gate_kind=kind, title=title, step_id=step_id,

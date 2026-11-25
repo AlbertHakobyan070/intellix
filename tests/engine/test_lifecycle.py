@@ -11,7 +11,7 @@ from itertools import count
 import pytest
 
 from ds_agents.db.pool import connect
-from ds_agents.engine import lifecycle
+from ds_agents.engine import gates, lifecycle
 from ds_agents.engine.lifecycle import (
     ALLOWED,
     CANCELLABLE,
@@ -124,6 +124,10 @@ class FakeWorld:
             run, statuses = params
             rows = sorted((a for a in self.attempts if a[0] == run and a[4] in statuses), key=lambda a: a[1:4])
             return _Cursor([(a[5],) for a in rows])
+        if sql.startswith("SELECT request -> 'reply_to' FROM core.runs"):              # gates.close_kept, reopen_kept: no chat
+            return _Cursor([(None,)] if params[0] in self.runs else [])
+        if "FROM core.gates" in sql or "FROM core.questions" in sql:                    # gates.cancel_all: nothing open
+            return _Cursor([])
         if sql.startswith("SELECT data_policy FROM core.projects"):
             return _Cursor([(self.projects[params[0]],)] if params[0] in self.projects else [])
         if sql.startswith("INSERT INTO core.runs"):
@@ -605,3 +609,76 @@ async def test_live_attempts_are_the_running_and_waiting_ones_of_that_run(world)
     await world.add_attempt(run, "s4", 1, "succeeded")
     await world.add_attempt(other, "s1", 1, "running")
     assert await lifecycle.live_attempts(world.conn, run) == [a, b]
+
+
+# --- the run's open gates and questions at its end and at /continue (M3a-D29, M3a §6.5; L-154, L-155) -----------------------
+
+
+@pytest.fixture
+def items(monkeypatch):
+    """The three `gates` calls `set_status` makes, recorded instead of run: (name, run, seq or reason)."""
+    calls: list[tuple[str, str, object]] = []
+    for name in ("close_kept", "reopen_kept", "cancel_all"):
+        async def record(conn, run, arg, _name=name):
+            calls.append((_name, run, arg))
+            return 0
+        monkeypatch.setattr(gates, name, record)
+    return calls
+
+
+FAKE = pytest.mark.parametrize("world", ["fake"], indirect=True)
+
+
+@FAKE
+@pytest.mark.parametrize("mode", ["drain", "now"])
+async def test_a_resumable_cancel_keeps_the_open_items_and_closes_their_cards(world, items, mode):
+    run = await world.add_run(1, "running")
+    await lifecycle.cancel(world.conn, run, mode=mode, actor=ACTOR, reason="owner")
+    assert items == [("close_kept", run, 2)]                     # seq 2: the run.cancelled event, after run.draining
+
+
+@FAKE
+async def test_a_drained_run_closes_its_kept_cards_once_it_settles(world, items):
+    run = await world.add_run(1, "running")
+    ref = await world.add_attempt(run, "s1", 1, "running")
+    await lifecycle.cancel(world.conn, run, mode="now", actor=ACTOR, reason="owner")
+    assert items == []                                           # draining: the cards stay as they are
+    await world.end_attempt(ref, "cancelled")
+    await lifecycle.settle_drain(world.conn, run, actor="service:orchestrator")
+    assert items == [("close_kept", run, 2)]
+
+
+@FAKE
+async def test_continue_reopens_the_kept_cards(world, items):
+    run = await world.add_run(1, "running")
+    await lifecycle.cancel(world.conn, run, mode="now", actor=ACTOR, reason="owner")
+    await lifecycle.resume(world.conn, run, actor=ACTOR, reason="owner")
+    assert items == [("close_kept", run, 2), ("reopen_kept", run, 3)]
+
+
+@FAKE
+@pytest.mark.parametrize(("to", "resumable", "reason"), [("failed", None, "boom: x"), ("completed", None, "done"),
+                                                         ("cancelled", False, "plan_rejected"), ("cancelled", None, None)])
+async def test_any_other_end_settles_every_open_item(world, items, to, resumable, reason):
+    run = await world.add_run(1, "running")
+    await lifecycle.set_status(world.conn, run, to, kind=f"run.{to}", actor=ACTOR,
+                               data=data(status=to, reason=reason, resumable=resumable))
+    assert items == [("cancel_all", run, reason or to)]
+
+
+@FAKE
+@pytest.mark.parametrize(("current", "to"), [("created", "running"), ("running", "draining"), ("running", "paused"),
+                                             ("paused", "running"), ("planning", "awaiting_gate")])
+async def test_a_change_that_is_no_end_and_no_continue_leaves_the_items_alone(world, items, current, to):
+    run = await world.add_run(1, current)
+    await lifecycle.set_status(world.conn, run, to, kind="run.started", actor=ACTOR, data=data(status=to))
+    assert items == []
+
+
+@FAKE
+async def test_with_no_chat_and_nothing_open_an_end_reads_the_chat_and_the_open_rows_only(world):
+    run = await world.add_run(1, "running")
+    await lifecycle.cancel(world.conn, run, mode="now", actor=ACTOR, reason="owner")
+    other = await world.add_run(2, "running")
+    await lifecycle.set_status(world.conn, other, "failed", kind="run.failed", actor=ACTOR, data=data(status="failed"))
+    assert await world.state(run) == ("cancelled", True, True) and await world.state(other) == ("failed", False, True)

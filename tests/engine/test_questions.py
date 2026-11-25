@@ -566,3 +566,29 @@ async def test_a_column_answer_reaches_the_chat_as_its_alias_unless_the_run_is_c
     assert all(shown in text for text in edits), edits
     assert all((FLAGGED in text) == (policy == "cloud_ok") for text in edits)
     assert row_of(env, batch.items[0].question_id)[2] == {"option": None, "value": ["arm", FLAGGED]}   # stored as answered
+
+
+# --- a resumable cancel keeps the question open and closes its card (M3a-D29; L-154, L-155) ----------------------------------
+
+
+async def test_cancel_now_keeps_a_step_failure_question_for_continue_and_closes_its_card_once(env):
+    batch = retry_skip_abort()
+    await open_batch(env, batch)
+    qid_ = batch.items[0].question_id
+    cancel = env.command("cancel", {"run_ref": RUN, "mode": "now"})
+    await env.pump().run_once()
+    assert env.result(cancel)[1]["code"] == "applied"
+    assert env.one("SELECT status FROM core.runs WHERE id = %s", (RUN,)) == "cancelled"
+    assert row_of(env, qid_)[1] == "open" and env.events("question.cancelled") == []           # kept for /continue
+    seq = env.one("SELECT max(seq) FROM core.events WHERE run_id = %s AND kind = 'run.cancelled'", (RUN,))
+    (closed,) = [p for k, _, p in env.outbox("tg.edit") if k == f"{RUN}:hide:{qid_}:cancelled:{seq}"]
+    assert not closed.get("buttons") and "/continue" in closed["text"]
+    await env.pump().run_once()                                                                   # nothing more to send
+    assert len([k for k, _, _ in env.outbox() if k.startswith(f"{RUN}:hide:")]) == 1
+    resumed = env.command("continue", {"run_ref": RUN})
+    await env.pump().run_once()
+    assert env.result(resumed)[1]["code"] == "applied"
+    seq = env.one("SELECT max(seq) FROM core.events WHERE run_id = %s AND kind = 'run.resumed'", (RUN,))
+    (reopened,) = [p for k, _, p in env.outbox("tg.edit") if k == f"{RUN}:unhide:{qid_}:resumed:{seq}"]
+    assert reopened["buttons"] and row_of(env, qid_)[1] == "open"
+    assert (await ask(env, batch.batch_id, question_id=qid_, option="skip"))["code"] == "applied"   # the card answers again
