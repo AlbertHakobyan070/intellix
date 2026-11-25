@@ -11,8 +11,9 @@
 // - The frame is the engine's, a pure function of the records, view, stop, orbit, motion and t; time comes only from
 //   setTime (null: the live clock, re-anchored at each frame's at_ms, never back). Frames run on a change and while the
 //   engine animates or a bot's walk, gesture, sit-down or crossfade runs (30 fps for loops, the bots and at low), never
-//   hidden, inactive, stale (frozen, saturate(.4)) or detached. The agents are bots.js's skinned bots at the medium and high tiers; if the asset does not load
-//   the procedural figures are drawn and .degraded is studio_bots_unavailable (a banner, the 3D tier kept).
+//   hidden, inactive, stale (frozen, saturate(.4)) or detached. The agents are bots.js's skinned bots at the medium and
+//   high tiers, on the stage and in the roster's tiles alike; if the asset does not load the procedural figures are drawn
+//   and .degraded is studio_bots_unavailable (a banner, the 3D tier kept).
 // - Words are textContent; a style is written only when it changes. Each agent, station and mark is a 44 px button
 //   (onPick); a tap elsewhere picks the nearest anchor within 28 px; a horizontal drag at the floor and agent stops orbits.
 // - Zoom: V(p) = s p + o, s in [1, 4], o inside the stage; setZoom keeps (cx, cy), panBy moves o above 1x, setStop resets
@@ -469,7 +470,7 @@ class Studio {
       this.cutAt();
       this.gl.frame(out, dirty, this.zoomCam());
       ({ calls: this.drawCalls, triangles: this.triangles } = this.gl.render(this.roster));
-      this.botsLive = this.gl.animating() && !this.roster;
+      this.botsLive = this.gl.animating();  // the roster's tiles draw the same bots: their clips run there too
     }
     if (dirty & LIGHTS) {
       this.levelCounts.set(out.subarray(OUT.levels, OUT.levels + 3 * LEVEL.length));
