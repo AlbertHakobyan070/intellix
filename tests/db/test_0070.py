@@ -1,8 +1,9 @@
 """Migration 0070 (docs/contracts/M7.md §12.1; W0g's acceptance, §13): the console's columns, grants and command kinds.
 
-The hermetic tests read the SQL: it is the contract's block, and `engine.commands.KINDS` is its CHECK's list. The `pg` tests
-run on the migrated clone, as each service role (`SET ROLE`): `dsa_api` gains no right (it never revokes, §2.5), the gateway
-reads five columns of `core.sessions` and updates two (`/logout`, §8.7) and reads `core.plan_revisions` (`/team`, §9.4)."""
+The hermetic tests read the SQL: it is the contract's block, and its CHECK's list is `engine.commands.KINDS` less 0090's two
+kinds (M6.md §19.3). The `pg` tests run on the migrated clone, as each service role (`SET ROLE`): `dsa_api` gains no right (it
+never revokes, §2.5), the gateway reads five columns of `core.sessions` and updates two (`/logout`, §8.7) and reads
+`core.plan_revisions` (`/team`, §9.4)."""
 import re
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from ds_agents.engine.commands import KINDS
 
 CONTRACT = Path(__file__).resolve().parent.parent.parent / "docs" / "contracts" / "M7.md"
 NEW_KINDS = ("set_project", "send_artifact")
+M6_KINDS = ("resolve_conflict", "pin_memory")          # 0090 (test_0090.py)
 SHA = "c" * 64
 
 
@@ -36,7 +38,7 @@ def test_the_migration_is_the_contracts_block():
 
 def test_kinds_equals_the_checks_list():
     (check,) = re.findall(r"ADD CONSTRAINT commands_kind_check\s+CHECK \((.*?)\);", sql_0070(), flags=re.S)
-    assert kinds_in(check) == KINDS and set(NEW_KINDS) < KINDS
+    assert kinds_in(check) == KINDS - set(M6_KINDS) and set(NEW_KINDS) < KINDS   # 0090 adds the M6 kinds (M6.md §19.3)
 
 
 @pytest.fixture()
@@ -158,4 +160,4 @@ def test_the_check_takes_the_two_new_kinds_refuses_an_unknown_one_and_lists_kind
     assert sorted(k for (k,) in admin.execute("SELECT kind FROM core.commands").fetchall()) == sorted(NEW_KINDS)
     (check,) = admin.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'commands_kind_check' "
                              "AND conrelid = 'core.commands'::regclass").fetchone()
-    assert kinds_in(check) == KINDS
+    assert kinds_in(check) == KINDS                            # 0090 runs after 0070 (L-164)
