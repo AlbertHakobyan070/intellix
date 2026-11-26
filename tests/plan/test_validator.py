@@ -540,6 +540,24 @@ def test_v015_a_local_fallback_or_primary_is_enough_and_an_unknown_provider_is_c
     assert len(of(ghost, "V015")) == 1
 
 
+def test_v015_a_skippable_role_of_a_tool_steps_service_needs_no_local_engine_under_local_only():
+    # F6 (the owner's session of 2026-11-26): the data card failed "V015: no local engine for role data.profile_summary", a
+    # skip_item role of the profiler service (the raw profile is shown); a cloud binding of it no longer stops a tool step
+    w = world().local_only().eng(**{"data.profile_summary": binding("data.profile_summary", "remote", "gpt-x")})
+    assert of(w, "V015") == []
+    roles = {k: v for k, v in w.engines.roles.items() if k != "data.profile_summary"}
+    snapshot = EnginesSnapshot(profile="p", resolved_at="t0", roles=roles)                   # no binding at all
+    pins = w.plan.pins.model_copy(update={"engines_snapshot": engines_pin(snapshot)})
+    assert of(replace(w, engines=snapshot, plan=w.plan.model_copy(update={"pins": pins})), "V015") == []
+    # a skippable role an agent step calls still needs a local engine, and so does every other role
+    agent = world().local_only().eng(**{"util.extract": binding("util.extract", "remote", "gpt-x")})
+    assert [(v.step, v.message) for v in of(agent, "V015")] == [("demo.analyse", "no local engine for role util.extract")]
+    # only profiler.profile's data.profile_summary is exempt: knowledge.ask's own skippable knowledge.digest is not
+    ask = world().local_only().add(step("demo.ask", kind="tool", tool="knowledge.ask", budget=budget()))
+    ask = ask.eng(**{"knowledge.digest": binding("knowledge.digest", "remote", "gpt-x")})
+    assert [(v.step, v.message) for v in of(ask, "V015")] == [("demo.ask", "no local engine for role knowledge.digest")]
+
+
 def test_v015_a_missing_role_fails_under_local_only_and_is_ignored_otherwise():
     w = world()
     roles = {k: v for k, v in w.engines.roles.items() if k != "util.title"}

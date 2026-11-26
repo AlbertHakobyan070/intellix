@@ -13,6 +13,11 @@ Contract:
   step's service and of each granted tool, the kind's roles, `critic_spec` when the step has a critic and `critic_grounding`
   for `critic.grounding`. At T2 and T3, V016 also checks plan.draft, plan.repair and plan.review at plan level (step None);
   `step_roles` never adds them.
+- V015 under `local_only` skips one (tool, role) pair of `V015_EXEMPT`: `data.profile_summary` of a step whose own tool
+  is `profiler.profile` (the data card's one step). Its failure policy is skip_item (the raw profile is shown), the facade
+  refuses every cloud engine under `local_only`, and the profiler calls no model today, so the step needs no local engine
+  for it (F6, the owner's session of 2026-11-26; M3a section 5's note of that date). Every other role, skippable or not
+  (`knowledge.digest` of a `knowledge.ask` tool step, any role an agent, a grant or a critic brings), still needs one.
 - Tool levels, reach and profiles are read from `context` with `fnmatch.fnmatchcase`; the first match of `tool_levels` and of
   `tool_forwards_to` wins. A tool step's own `tool` counts as a grant in V006, V007, `side_effect_max`, V020 and nowhere else
   in this module (V005 and V019 read the grants only).
@@ -46,6 +51,7 @@ _EXECUTORS = ("agent_task", "knowledge", "free", "map", "reduce")
 _RETENTION_PREFIXES = ("claude-fable-", "claude-mythos-")
 _RUBRIC = re.compile(r"^skills/([^/]+)/rubrics/[^/]+\.md$")
 _TABLE_PATH = re.compile(r"^skills/([^/]+)/tables/([^/]+\.csv)$")
+V015_EXEMPT = frozenset({("profiler.profile", "data.profile_summary")})   # F6: (step.tool, role) pairs V015 skips, docstring
 
 
 class PlanViolation(Frozen):
@@ -343,7 +349,7 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
         selects = plan.tier in ("T2", "T3") and step.tool == "tables.evaluate"
         for role in sorted({*step_roles(step, context), *(("method.select",) if selects else ())}):
             binding = engines.roles.get(role)
-            if plan.data_policy == "local_only":
+            if plan.data_policy == "local_only" and (step.tool, role) not in V015_EXEMPT:
                 if binding is None:
                     add("V015", step.id, f"no local engine for role {role}: the snapshot has no binding")
                 elif not any(_is_local(e, context) for e in (binding.primary, *binding.fallbacks)):

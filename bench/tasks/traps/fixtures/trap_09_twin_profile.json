@@ -144,7 +144,7 @@
  "n_rows": 2000,
  "outcome": null,
  "outcome_blind": true,
- "profiler": "dsa_kernel.profile 1.2.0",
+ "profiler": "dsa_kernel.profile 1.3.0",
  "schema_v": 1,
  "sha256": "cbf65d56bcda2709c9dc2776e52d14b69c9cf46a193d2f4e7396588bba7d350c",
  "target": {

@@ -2639,6 +2639,12 @@ tunnel; every number on the card is a profile field or a count over its columns.
    `role == "id"`, so `all_distinct`); `['Y', None, None, 'Y', None]` (`one_value_with_gaps`, not `constant`); a `long`
    profile whose `time_column` is `not_computed`; a profile whose column names are sentinel strings, whose `chat_text`
    holds none of them and no `numeric` value.
+   *Note (2026-11-26, the lead), F5 of the owner's session.* `personal_data` reads `c.pii`, which carries no policy, so
+   `dsa_kernel.profile` 1.3.0's date rule (M7 §32.8's note of this date: no `DATE_TIME` on a column whose values are all
+   ISO dates or plain numbers, unless its name is a birth date's or year's) changes the count under every policy: the
+   session's sales table counts 4 columns, not 5 (`order_date` no longer). Under `redacted` that column is named unaliased
+   (`DataPolicyFilter` aliases only columns with `pii`); the flagged ones stay `col_<hash>`. A profile made before 1.3.0
+   keeps its flags.
 
 3. **§7 amended: the profiler's second output** (UX-5; M7-14's contract, M7.md:2838-2854). When the step declares an
    output of kind `table_preview.json` (a new `ArtifactKind` member, plan/ir.py:123-127, refused by `Collect` as

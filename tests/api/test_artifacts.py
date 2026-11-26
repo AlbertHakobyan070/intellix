@@ -296,6 +296,28 @@ async def test_cloud_ok_blob_input_withheld(api, world):
     assert not api.leaked()
 
 
+async def test_cloud_ok_names_only_the_fields_its_viewer_would_carry_in_withheld(api, world):
+    # F5 (the owner's session of 2026-11-26): a flagged cloud_ok table named content_url, html and verify as withheld,
+    # three fields a table never carries; the viewer's own fields only, while redacted keeps naming all four
+    world.project("demo")
+    world.project("red", "redacted")
+    run, red = world.run(1, "demo"), world.run(2, "red", "redacted")
+    table = world.bind(run, "table", TABLE, "dataset.tabular", "text/csv")
+    world.profiled(run, TABLE)
+    view = await api.view(table)
+    assert (view["viewer"], view["download_url"], view["withheld"]) == ("table", None, ["download_url"])
+    # the flagged bytes collected under other kinds (O-1): refused, each naming what its viewer would have carried
+    figure = world.bind(run, "figure", TABLE, "figure.png", "image/svg+xml")
+    assert (await api.view(figure))["withheld"] == ["content_url", "download_url"]
+    notebook = world.bind(run, "nb", TABLE, "notebook.ipynb", "application/x-ipynb+json")
+    assert (await api.view(notebook))["withheld"] == ["download_url", "html"]
+    report = world.bind(run, "report", TABLE, "report.md", "text/markdown")
+    assert (await api.view(report))["withheld"] == ["download_url", "html", "verify"]
+    red_table = world.bind(red, "table", TABLE, "dataset.tabular", "text/csv")
+    assert (await api.view(red_table))["withheld"] == ["content_url", "download_url", "html", "verify"]
+    assert not api.leaked()
+
+
 async def test_profile_never_served_raw(api, world):
     world.project("demo")
     run = world.run(1, "demo")
