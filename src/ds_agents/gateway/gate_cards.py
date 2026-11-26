@@ -59,8 +59,8 @@ Contract:
   catalogue, so it fails closed (every column type's value is a string or a list of strings; a string enum is masked too), and
   a number or bool line keeps its values. The plan review's `critic_notes` (a judge's finding quotes what it read, a real
   column name under `local_only` or one the critic saw unaliased) become one line `<n> review notes withheld: data_policy
-  <policy>` (none: none); `critic_status` and its line stay. A plan with `notes` (M4b Revision 31 F1: an escalated plan whose
-  planner-written claims the owner approves) and a masked diff line gains the last note `Changed values: on the PC (not sent
+  <policy>` (none: none); `critic_status` and its line stay. A plan with a masked diff line
+  (M4b Revision 32 F1b.2, M7 §32.15 B.11: whatever its notes) gains the last note `Changed values: on the PC (not sent
   to Telegram), data_policy <policy>`. Any other policy is a `ValueError`. The payload hash and the tag
   are the stored payload's, unchanged.
 - A reply to a tracked card of kind `gate` or `question` (`on_card_reply`) is parsed by `parse_assignments` (one `name=value` per
@@ -330,7 +330,7 @@ def chat_payload(payload: GatePayload, data_policy: str) -> GatePayload:
     notes = payload.body.critic_notes           # a judge's finding quotes what it read: real names under local_only (review)
     diff = tuple(_masked(line) for line in payload.body.diff)
     pointer = (f"Changed values: on the PC (not sent to Telegram), data_policy {data_policy}",) if (
-        payload.body.notes and diff != payload.body.diff) else ()          # M4b Rev 31 F1: the owner approves what is masked
+        diff != payload.body.diff) else ()          # M4b Rev 32 F1b.2: every masked line points at the PC
     body = payload.body.model_copy(update={"diff": diff, "notes": (*payload.body.notes, *pointer), "critic_notes": (
         f"{len(notes)} review note{'s' if len(notes) != 1 else ''} withheld: data_policy {data_policy}",) if notes else ()})
     return payload.model_copy(update={"body": body})
