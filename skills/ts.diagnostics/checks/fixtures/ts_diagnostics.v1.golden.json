@@ -1,0 +1,1489 @@
+{
+  "schema": "ts_diagnostics.v1",
+  "valid": [
+    {
+      "schema_version": 1,
+      "time_column": "date",
+      "value_column": "y",
+      "freq": "MS",
+      "freq_source": "inferred",
+      "season_length": 12,
+      "season_length_source": "inferred",
+      "n_obs": 144,
+      "n_present": 144,
+      "n_missing": 0,
+      "n_duplicated": 0,
+      "gap_share": 0.0,
+      "time_start": "2013-01-01T00:00:00Z",
+      "time_end": "2024-12-01T00:00:00Z",
+      "gap_fill": {
+        "method": "none",
+        "n_filled": 0
+      },
+      "stl": {
+        "seasonal_strength": 0.91,
+        "trend_strength": 0.99
+      },
+      "stationarity": {
+        "adf": {
+          "statistic": -0.84,
+          "p_value": 0.81,
+          "lags": 13
+        },
+        "kpss": {
+          "statistic": 2.1,
+          "p_value": 0.01,
+          "lags": 7,
+          "regression": "c"
+        },
+        "verdict": "non_stationary"
+      },
+      "outliers": {
+        "method": "remainder_mad",
+        "n_flagged": 0
+      },
+      "box_cox_lambda": {
+        "value": 0.87,
+        "method": "guerrero_grid",
+        "descriptive": true
+      }
+    },
+    {
+      "schema_version": 1,
+      "time_column": "date",
+      "value_column": "y",
+      "freq": "MS",
+      "freq_source": "owner",
+      "season_length": 12,
+      "season_length_source": "owner",
+      "n_obs": 144,
+      "n_present": 144,
+      "n_missing": 0,
+      "n_duplicated": 0,
+      "gap_share": 0.0,
+      "time_start": "2013-01-01T00:00:00Z",
+      "time_end": "2024-12-01T00:00:00Z",
+      "gap_fill": {
+        "method": "none",
+        "n_filled": 0
+      },
+      "stl": null,
+      "stationarity": {
+        "adf": {
+          "statistic": -0.84,
+          "p_value": 0.81,
+          "lags": 13
+        },
+        "kpss": {
+          "statistic": 2.1,
+          "p_value": 0.01,
+          "lags": 7,
+          "regression": "c"
+        },
+        "verdict": "non_stationary"
+      },
+      "outliers": {
+        "method": "remainder_mad",
+        "n_flagged": 0
+      },
+      "box_cox_lambda": {
+        "value": null,
+        "method": "guerrero_grid",
+        "descriptive": true
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "missing_schema_version",
+      "validator": "required",
+      "instance": {
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_time_column",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_value_column",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_freq",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_freq_source",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_season_length",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_season_length_source",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_n_obs",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_n_present",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_n_missing",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_n_duplicated",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_gap_share",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_time_start",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_time_end",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_gap_fill",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_stl",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_stationarity",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_outliers",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "missing_box_cox_lambda",
+      "validator": "required",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        }
+      }
+    },
+    {
+      "name": "outliers_method_hampel",
+      "validator": "const",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "hampel",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "gap_fill_zero",
+      "validator": "enum",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "zero",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "carries_a_row_value",
+      "validator": "additionalProperties",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        },
+        "values": [
+          1.0,
+          2.0
+        ]
+      }
+    },
+    {
+      "name": "outliers_carry_positions",
+      "validator": "additionalProperties",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0,
+          "positions": [
+            3,
+            7
+          ]
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "season_length_zero",
+      "validator": "minimum",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 0,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "time_start_not_utc_format",
+      "validator": "pattern",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "gap_share_above_one",
+      "validator": "maximum",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 1.5,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "kpss_regression_unknown",
+      "validator": "enum",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "n"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": true
+        }
+      }
+    },
+    {
+      "name": "box_cox_not_descriptive",
+      "validator": "const",
+      "instance": {
+        "schema_version": 1,
+        "time_column": "date",
+        "value_column": "y",
+        "freq": "MS",
+        "freq_source": "inferred",
+        "season_length": 12,
+        "season_length_source": "inferred",
+        "n_obs": 144,
+        "n_present": 144,
+        "n_missing": 0,
+        "n_duplicated": 0,
+        "gap_share": 0.0,
+        "time_start": "2013-01-01T00:00:00Z",
+        "time_end": "2024-12-01T00:00:00Z",
+        "gap_fill": {
+          "method": "none",
+          "n_filled": 0
+        },
+        "stl": {
+          "seasonal_strength": 0.91,
+          "trend_strength": 0.99
+        },
+        "stationarity": {
+          "adf": {
+            "statistic": -0.84,
+            "p_value": 0.81,
+            "lags": 13
+          },
+          "kpss": {
+            "statistic": 2.1,
+            "p_value": 0.01,
+            "lags": 7,
+            "regression": "c"
+          },
+          "verdict": "non_stationary"
+        },
+        "outliers": {
+          "method": "remainder_mad",
+          "n_flagged": 0
+        },
+        "box_cox_lambda": {
+          "value": 0.87,
+          "method": "guerrero_grid",
+          "descriptive": false
+        }
+      }
+    }
+  ]
+}
