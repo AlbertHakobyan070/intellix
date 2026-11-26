@@ -497,6 +497,31 @@ async def test_a_second_identical_identity_pin_after_a_later_binding_changes_not
 
 
 @pytest.mark.pg
+async def test_a_pin_carries_its_refs_strictest_policy_and_a_looser_run_never_finds_it(db, registered):
+    db.execute("UPDATE core.projects SET data_policy = 'local_only' WHERE id = 'demo'")
+    run_id = run(db, 1, policy="local_only")
+    alias = artifact(db, run_id)
+    db.execute("UPDATE core.projects SET data_policy = 'cloud_ok' WHERE id = 'demo'")    # loosened before the pin
+    assert (await pin(registered, {"project": "demo", "ref": alias.removeprefix("art://"), "note": "the churn rows"})).ok
+    assert [r[7] for r in rows(db, "WHERE kind = 'pin'")] == ["local_only"]
+    for caller in ("cloud_ok", "redacted"):
+        assert (await search(registered, "churn", project="demo", policy=caller, kinds=["pin"]))["episodes"] == []
+    assert (await search(registered, "churn", project="demo", policy="local_only", kinds=["pin"]))["episodes"]
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("newest", ["cloud_ok", "redacted"])
+async def test_an_identity_pin_carries_the_strictest_policy_of_every_run_that_binds_it(db, registered, newest):
+    older = "redacted" if newest == "cloud_ok" else "cloud_ok"
+    r_old, r_new = run(db, 1, policy=older), run(db, 2, policy=newest)
+    artifact(db, r_old, sha="b" * 64)
+    db.execute("UPDATE core.artifacts SET bound_at = now() - interval '1 day'")
+    artifact(db, r_new, step="eda.other", sha="b" * 64)                         # the newest binding is r_new's
+    assert (await pin(registered, {"project": "demo", "ref": "demo/sha256/" + "b" * 64})).ok
+    assert [(r[7], r[8]) for r in rows(db, "WHERE kind = 'pin'")] == [("redacted", r_new)]
+
+
+@pytest.mark.pg
 async def test_a_free_text_answer_by_default_is_stored_as_its_value(db, pool):
     run_id = run(db, 1)
     # what questions.answer's use_defaults stores for a free-text parameter whose default is the string "revenue"
