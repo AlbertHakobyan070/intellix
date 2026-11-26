@@ -206,3 +206,25 @@ suites, runbooks, Stage-2 rehearsal (VPS control plane + PC workers over Tailsca
 | token budget pressure | add "+NNNk" to the prompt; workflows read `budget.total`; split M9 into more waves |
 | a spike result contradicts CONSENSUS | `adr-panel {question, evidence: ["docs/notes/M0.md"], number}` → ADR → update TRD |
 | live check fails but tests pass | trust the live check: add the missing test first, then fix |
+
+## 6. Deploying a build to the stack (the lead's runsheet)
+
+A deploy builds the images from a **clean tree** and starts the stack from them. Three variables belong to the deploy step:
+
+| Variable | Rule |
+|---|---|
+| `DSA_VERSION` | the image tag (`dsa/core:${DSA_VERSION}`); a session's own checks use a throwaway tag so the owner's tag is never overwritten |
+| `DSA_GIT_SHA` | the **full 40-character sha of the clean tree the images are built from**, set beside `DSA_VERSION`. The orchestrator forwards it to the bench, and a test-split bench run is refused unless its ledger opening's `git_sha` equals it (an empty value refuses every such run). Never a short sha, a branch name or the sha of a dirty tree |
+| `DSA_OTEL_TRACES_URL`, `DSA_MLFLOW_URL` | **both stay empty on the stack until a build that has both real bodies (the exporter and the MLflow mirror) and W0m-b's wiring in `serve` (`obs.tasks.m8_tasks`, `m8_probes`, `m8_counters` in `engine/orchestrator.py`) is deployed.** With a stub in the image and one of these set, the task would wait for ever and send nothing: a silent degradation. Empty means the feature is off and nothing is queued |
+
+**The check, before each deploy until both real bodies and W0m-b's wiring are live.** This tree's `serve` does not yet start any M8 task, so setting either URL today shows nothing. The orchestrator reads `.env.orchestrator`, so the compose
+file alone cannot guarantee the rule; assert it in the running container and print no value:
+
+```bash
+docker compose exec orchestrator sh -c 'test -z "${DSA_OTEL_TRACES_URL}" && test -z "${DSA_MLFLOW_URL}"'
+```
+
+Exit status 0 means both are empty; any other status stops the deploy. After the build that carries both real bodies and W0m-b's wiring is
+deployed, the rule is retired by setting the variables deliberately (once A7's start check lands, M8 Revision 9 item 22.1, a bad
+`DSA_MLFLOW_URL` stops `serve` with exit code 2; until then the mirror logs `mlflow_url_invalid` and stays off), not by editing the check away. With both blank, `serve` is meant to start exactly one M8 task (the ETA service); the contract (M8 21.1 item 3) requires a
+test for it (`tests/engine/test_orchestrator_m8.py`, work package A12, not yet in the tree).
