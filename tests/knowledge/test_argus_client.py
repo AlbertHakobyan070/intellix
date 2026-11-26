@@ -45,6 +45,18 @@ CTX = ImportContext(run_id=RUN, step_id=SID, sub_question="argus_q", topic="mixe
 TOPIC = {"topic": "mixed models for grouped data"}
 CONNECT = httpx.ConnectError("refused")
 ENGINE_FIELDS = {"engines_profile", "overrides", "active_profile", "tiers", "roles", "transcriber", "origin"}
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def _skills_root(monkeypatch):
+    """The credibility table is read from this checkout's skills (as test_credibility.py does), never the host's."""
+    from ds_agents.knowledge import credibility
+    monkeypatch.setenv("DSA_PATHS_VIEW", "container")
+    monkeypatch.setenv("DS_AGENTS_HOME", str(ROOT))
+    credibility._authority_table.cache_clear()
+    yield
+    credibility._authority_table.cache_clear()
 
 
 def fixture(name: str) -> dict:
