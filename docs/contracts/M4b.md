@@ -2826,3 +2826,53 @@ Verdicts: three are expected by contract and correctly named. One is a defect.
   the check. The template's own rendering passes. A pie request with no `category_count` at T1 opens one `int` question.
 - **Lens:** methodologist ship (the narrative says only what the checks enforce) and reviewer (the check matches the
   publisher's rule exactly).
+
+## Revision 32 (2026-11-27, the architect): F1b's gate rulings
+
+Source: the wave 33b rulings on the F1b build (the T2 claims card, L-164), read against Revision 31 F1 and M7 section 32.15.
+No ADR is needed: D8 auto-approves "within policy", and a plan whose params the planner wrote as json is outside that policy,
+as an SRM or leakage flag gates "at any tier". The change makes the gate stricter and weakens no guarantee.
+
+### 1. Replacement text for Revision 31 F1 Ruling item 2 (F1b.1 and F1b.3)
+
+**Ruling.** Accept F1b.1 (applied): every T2 plan that sets a json param of its cookbook opens a manual gate, whether it
+reached T2 by escalation, by `/plan` or by classification.
+
+**Reason.** Pre-registration is locked at the plan gate and what is judged is exactly the planner-written claims, so
+auto-approving them would apply the lock to text the owner never saw; the flag depends only on the pinned plan and its
+catalogue, so replay keeps the payload sha.
+
+**Contract text.** It replaces, in Revision 31 F1 Ruling item 2, the paragraph "The planner writes `claims` from the request.
+The plan gate shows them under the owner's T2 gate policy (D8: auto-approved within policy), and the step judges exactly those
+claims. Nothing escalates silently: the event and the card name it." with:
+
+The planner writes `claims` from the request. The plan gate is opened manually (`open_plan_gate(..., manual=True)`, L-164
+R2): the owner approves the planner-written claims, which lock at the gate, and the step judges exactly those claims. It is
+never auto-approved and has no accepted card. The same holds for every T2 plan that sets a `json` param of its cookbook,
+whether it reached T2 by escalation, by `/plan` or by classification. A plan outside D8's "within policy" is gated, as an
+SRM or leakage flag is at any tier. `PlanBody.notes` carries "Planned (T2): this request needs claims written by the
+planner" only on the escalated route. Both values depend only on the classification and the pinned plan with its
+catalogue, so a replay keeps the payload sha. Under `redacted` and `local_only` the Telegram card masks the claims and
+says where they are (M7 section 32.15 B.11). Nothing escalates silently: the event and the card name it.
+
+In the same item's bullet list, replace "the accepted card or the plan gate's card adds the line ..." with "the plan gate's
+card adds the line ...".
+
+Tests in the tree:
+`test_a_direct_t2_plan_with_planner_written_claims_is_gated_manually_without_the_note[plan_command|classified_t2]`.
+
+### 2. Masked claims on the Telegram card (F1b.2)
+
+**Ruling.** Keep them masked; there is no exemption from M7 section 32.15 B.3. The pointer line applies to every masked diff
+line, with or without notes. The contract text is `M7.md` section 32.15 row B.11.
+
+**Reason.** Telegram is a cloud surface, and under `local_only` the planner's free text can carry values, so masking fails
+closed; the card says where the values are (the console on the PC), so the owner still approves knowingly.
+
+### 3. Still open from the F1b notes (not ruled here)
+
+- `cookbooks/math/derive_verify.md`'s `claims` description and its version bump;
+- the audit-replay divergence note for DECISIONS.
+
+Done in the lead's commit 8aed028: the `gate_payload.v1.json` regeneration (the `notes` array), `gate.js` rendering
+`body.notes`, and `cards.py`'s hint that replaces the `/task` hint.
