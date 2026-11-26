@@ -1,7 +1,7 @@
 """The plan validator (docs/contracts/M3a.md section 5; M3a-D21, M3a-D22, M3a-D38, M3a-D46).
 
 Contract:
-- `validate_plan(plan, *, catalogue, context, engines)` returns every violation of V001-V003 and V005-V021 as a tuple of
+- `validate_plan(plan, *, catalogue, context, engines)` returns every violation of V001-V003 and V005-V022 as a tuple of
   `PlanViolation`, sorted by `(code, step or "", message)` with identical entries once. It raises `ValueError` when
   `engines_pin(engines) != plan.pins.engines_snapshot`. It collects, it never stops at the first one, and it changes nothing.
   V004 (artifact kinds) is checked at link time by the compiler, which builds the `PlanViolation` itself: a built plan
@@ -23,6 +23,12 @@ Contract:
   in this module (V005 and V019 read the grants only).
 - A `$steps.` or `$prereg.` reference is a whole string at any depth of an `args` dict or of the pre-registration. A step id
   holds dots, so a reference is resolved by the step id that is a dot-prefix of it (V002 keeps that unique).
+- V022 (docs/contracts/M6.md section 2.3, M6-D45): a `knowledge` step's `args` parse as `KnowledgeArgs` (1 to
+  `MAX_SUB_QUESTIONS` sub-questions with unique ids, `argus` "never" by default; no other key); its outputs are exactly the
+  `evidence_<id>` names, each of kind `evidence.json`; and when its `origin` names a catalogue cookbook (by id), `args.argus`
+  is not looser than that cookbook's `knowledge.argus` (never < allowed_for_current_fact = current_fact < allowed; a cookbook
+  that writes no `argus` has the spec's default "never"). A step with no origin, or whose origin cookbook is not in the
+  catalogue, has no cookbook bound. Args that do not parse give one violation per parse error and no output or bound check.
 
 Pure: no I/O, no clock, no randomness, no LLM."""
 from __future__ import annotations
@@ -31,11 +37,12 @@ import fnmatch
 import re
 from collections.abc import Iterator, Mapping
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError, model_validator
 
 from ds_agents.engines.schema import EngineSpec, EnginesSnapshot
+from ds_agents.knowledge.router import MAX_SUB_QUESTIONS, SubQuestion
 from ds_agents.tools.registry import declaration
 
 from .canonical import digest, round_computed
@@ -44,7 +51,7 @@ from .conditions import paths
 from .ir import Frozen, MethodChoice, PlanRevision, Preregistration, Step
 from .policy import PolicyContext
 
-__all__ = ["PlanViolation", "engines_pin", "step_roles", "validate_plan"]
+__all__ = ["KnowledgeArgs", "PlanViolation", "engines_pin", "step_roles", "validate_plan"]
 
 _LEVELS = ("L0", "L1", "L2", "L3", "L4")
 _EXECUTORS = ("agent_task", "knowledge", "free", "map", "reduce")
@@ -52,12 +59,26 @@ _RETENTION_PREFIXES = ("claude-fable-", "claude-mythos-")
 _RUBRIC = re.compile(r"^skills/([^/]+)/rubrics/[^/]+\.md$")
 _TABLE_PATH = re.compile(r"^skills/([^/]+)/tables/([^/]+\.csv)$")
 V015_EXEMPT = frozenset({("profiler.profile", "data.profile_summary")})   # F6: (step.tool, role) pairs V015 skips, docstring
+_ARGUS_RANK = {"never": 0, "current_fact": 1, "allowed_for_current_fact": 1, "allowed": 2}   # V022: args.argus vs knowledge.argus
 
 
 class PlanViolation(Frozen):
     code: Annotated[str, Field(pattern=r"^[VCW][0-9]{3}$")]
     step: str | None = None                     # plan step id, or None for the plan
     message: str
+
+
+class KnowledgeArgs(Frozen):
+    """A `knowledge` step's `args` (M6-D45): what V022 parses and the runner validates first (`bad_sub_questions`)."""
+    sub_questions: Annotated[tuple[SubQuestion, ...], Field(min_length=1, max_length=MAX_SUB_QUESTIONS)]
+    argus: Literal["never", "current_fact", "allowed"] = "never"
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> KnowledgeArgs:
+        ids = [q.id for q in self.sub_questions]
+        if len(set(ids)) != len(ids):
+            raise ValueError("sub-question ids are not unique")
+        return self
 
 
 def engines_pin(snapshot: EnginesSnapshot) -> str:
@@ -419,5 +440,32 @@ def validate_plan(plan: PlanRevision, *, catalogue: Catalogue, context: PolicyCo
                 if reach in ("cloud", "shared_vault") or (
                         reach is not None and context.provider_locality.get(reach.removeprefix("provider:")) != "local"):
                     add("V020", step.id, f"tool {name} reaches {reach}")
+
+    # V022 knowledge steps (M6-D45)
+    for step in steps:
+        if step.kind != "knowledge":
+            continue
+        try:
+            args = KnowledgeArgs.model_validate(step.args)
+        except ValidationError as error:
+            problems = error.errors()
+            item_failed = any(p["loc"][:1] == ("sub_questions",) and len(p["loc"]) > 1 and isinstance(p["loc"][1], int)
+                              for p in problems)
+            for problem in problems:
+                if item_failed and problem["type"] == "too_short" and tuple(problem["loc"]) == ("sub_questions",):
+                    continue                    # pydantic's count after the failed items drop out, not the owner's count
+                where = ".".join(str(part) for part in problem["loc"]) or "args"
+                add("V022", step.id, f"args do not parse: {where}: {problem['msg']}")
+            continue
+        names = sorted(f"evidence_{q.id}" for q in args.sub_questions)
+        if sorted(o.name for o in step.outputs) != names:
+            add("V022", step.id, "outputs are not exactly " + ", ".join(names))
+        for output in step.outputs:
+            if output.kind != "evidence.json":
+                add("V022", step.id, f"output {output.name} has kind {output.kind}, not evidence.json")
+        loaded = catalogue.cookbooks.get(step.origin.cookbook) if step.origin is not None else None
+        if loaded is not None and _ARGUS_RANK[args.argus] > _ARGUS_RANK[loaded.spec.knowledge.argus]:
+            add("V022", step.id, f"args.argus {args.argus} is looser than cookbook {loaded.spec.id}'s knowledge.argus "
+                                 f"{loaded.spec.knowledge.argus}")
 
     return tuple(sorted(set(out), key=lambda v: (v.code, v.step or "", v.message)))

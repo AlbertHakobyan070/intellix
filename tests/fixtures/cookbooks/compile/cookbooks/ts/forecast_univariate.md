@@ -46,7 +46,8 @@ steps:
     when: "params.use_argus == true"
     tools: [argus.research]
     side_effect_max: L2
-    outputs: [{name: refs, kind: evidence.json}]
+    args: {sub_questions: [{id: refs, text: "how to backtest a forecast"}], argus: current_fact}
+    outputs: [{name: evidence_refs, kind: evidence.json}]
     budget: {usd: 0.10, tokens: 30000, wall_s: 200, tool_calls: 6}
   - id: backtest
     kind: agent_task
@@ -93,7 +94,7 @@ steps:
     depends_on: [forecast, research]
     inputs:
       - {name: forecast, from: forecast.forecast}
-      - {name: refs, from: research.refs, optional: true}
+      - {name: refs, from: research.evidence_refs, optional: true}
     outputs: [{name: ts_report, kind: report.md}]
     tools: [artifact.read, report.render]
     budget: {usd: 0.15, tokens: 40000, wall_s: 200, tool_calls: 5}
