@@ -14,7 +14,8 @@ Contract:
 - ``PLATFORM_CHECK_IDS`` is the id set of section 6.4's table (a pack can never declare one, M5-D24) and
   ``PLATFORM_CHECK_DEFAULTS`` (read-only) its ``(on_fail_default, blocking_default)`` per id, which ``plan/catalogue.py``
   registers (Revision 16, M5-2 ruling 5); ``CHECK_ERROR_CODES`` are the named ``error`` messages that pass FILTER_V2 under
-  ``cloud_ok`` and ``redacted`` (section 7.7, Revision 7).
+  ``cloud_ok`` and ``redacted`` (section 7.7, Revision 7). ``CHECK_FINDING_CODES``, ``AGGREGATE_KEYS`` and the grammar
+  ``FINDING`` (Revision 22, R22.1-R22.2) are what FILTER_V3 lets through of a ``<code>[ (<key>=<int>, ...)][: <tail>]`` message.
 - A verdict is consistent by construction (Revision 18, M5-4 ruling 36): a ``GroundingVerdict`` is ``pass`` only when every list
   of every report, ``not_reviewed``, ``overridden`` and ``warned`` are empty, and a ``CriticVerdict`` is ``unreviewed`` only with
   ``score`` None; anything else is a ``ValidationError``, when built and when read back. ``warned`` (M5-4 ruling 11) holds what
@@ -48,7 +49,8 @@ from ds_agents.plan.ir import (
 )
 
 __all__ = [
-    "CHECK_ERROR_CODES", "PLATFORM_CHECK_DEFAULTS", "PLATFORM_CHECK_IDS", "PREREG_PLAN_ONLY", "CheckOutcome", "CheckResult",
+    "AGGREGATE_KEYS", "CHECK_ERROR_CODES", "CHECK_FINDING_CODES", "FINDING", "PLATFORM_CHECK_DEFAULTS", "PLATFORM_CHECK_IDS",
+    "PREREG_PLAN_ONLY", "CheckOutcome", "CheckResult",
     "ChecksReport", "CriticFinding", "CriticRef", "CriticVerdict", "DeviationError", "DeviationRef", "GroundingReport",
     "GroundingVerdict", "JudgeDimension", "JudgeIdentity", "ResolvedSource", "StepClaim", "StepClaims", "deviation_paths",
     "drop_paths", "overlay", "prereg_projection", "unlocked_paths"]
@@ -77,6 +79,19 @@ CHECK_ERROR_CODES: frozenset[str] = frozenset({
     "metrics_invalid", "metric_unsupported", "feature_report_invalid", "explanations_invalid", "keys_invalid",  # M5b Rev 17
     "freq_invalid", "value_not_numeric", "diagnostics_invalid", "backtest_invalid", "choice_invalid",            # M5b Rev 18
     "forecast_invalid", "forecast_checks_invalid", "metric_undefined", "lags_too_few"})                          # ts packs
+
+# M5a Revision 22 (R22.1): the named fail/warn findings that may pass FILTER_V3 under cloud_ok and redacted; a pack adds a code
+# by a revision. A code never names a column, a label, a value, a file or a row.
+CHECK_FINDING_CODES: frozenset[str] = frozenset({
+    "limitations_missing", "limitations_empty",                                                 # report.limitations_present
+    "unit_of_analysis_missing", "limitations_bullets_few", "limitations_bullet_empty",          # viz.limitations_present
+    "descriptive_only_missing", "deviation_unnamed", "smallest_group_unstated", "hexbin_counts_unstated"})
+AGGREGATE_KEYS: frozenset[str] = frozenset({"n", "failed", "missing", "expected", "found"})
+FINDING = re.compile(                       # R22.2's grammar, used with fullmatch; ASCII digits only (no Unicode digits)
+    r"(?P<code>[a-z][a-z0-9_]{0,63})"
+    r"(?: \((?P<aggs>[a-z]{1,16}=[0-9]{1,9}(?:, [a-z]{1,16}=[0-9]{1,9}){0,4})\))?"
+    r"(?P<tail>: .*)?",
+    re.ASCII | re.DOTALL)
 
 PREREG_PLAN_ONLY = ("exploratory_allowed", "outcome_blind_profile",   # plan-level facts no cell echoes and no deviation
                     "rows_seen_before_lock")                          # overlays (M7 §32.9: the owner's fact; wave 25b)
