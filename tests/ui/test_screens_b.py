@@ -1123,8 +1123,8 @@ def test_each_type_gets_its_native_control_and_sends_its_typed_value(lab):
     assert page.locator("[data-name=paired] .gate-opt").all_text_contents()[:2] == ["Yes", "No"]
     arm = page.locator("[data-name=arm_column] select")
     assert arm.get_attribute("multiple") is None
-    assert arm.locator("option").all_text_contents() == ["Choose a column", "arm · string", f"{HIDDEN} · string",
-                                                         "revenue · float"]
+    assert arm.locator("option").all_text_contents() == ["Choose a column", "arm · string",
+                                                         f"col_1a2b3c4d · string · {HIDDEN}", "revenue · float"]
     assert page.locator("[data-name=value_columns] select").get_attribute("multiple") is not None
     assert view.text("[data-name=value_columns] .hint") == "Pick one or more"          # an open list box, not a dropdown
     assert page.locator("[data-name=arm_column] .hint").count() == 0
@@ -1150,6 +1150,38 @@ def test_each_type_gets_its_native_control_and_sends_its_typed_value(lab):
     assert api.posts[0][1] == {"action": "answer", "values": {
         "layout": "long", "paired": "true", "arm_column": "col_1a2b3c4d", "value_columns": ["arm", "revenue"], "rows": 7,
         "alpha": 0.01, "start": "2026-12-01", "outcome_name": "123"}}
+    view.clean()
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize("size", [SMALL, WIDE], ids=["360x640", "1280x800"])
+def test_each_hidden_column_reads_as_its_own_alias_in_the_servers_order(lab, tmp_path, size, theme):
+    """F4 (the owner's session, 2026-11-26): two flagged columns used to read alike, "personal-data column (name hidden)".
+    Each option names its alias (ColumnChoice.value, M7 §32.3 and §32.4) with the server's label, in the order the server
+    sent, and sends that alias; a column shown as written keeps its name alone. No horizontal scroll at 360 px."""
+    hidden = [{"input": "sales", "value": "col_99990000", "label": HIDDEN, "dtype": "string"},
+              {"input": "sales", "value": "arm", "label": "arm", "dtype": "string"},
+              {"input": "sales", "value": "col_1a2b3c4d", "label": HIDDEN, "dtype": "datetime"}]
+    shown = [f"col_99990000 · string · {HIDDEN}", "arm · string", f"col_1a2b3c4d · datetime · {HIDDEN}"]
+    api = Fake()
+    view = open_batch(lab, api, asked("arm_column", fv("column_ref", label="Group column", default="not_sure",
+                                                       default_label="not_sure", columns=hidden, columns_state="listed")),
+                      asked("value_columns", fv("column_list", label="Group columns", default="not_sure",
+                                                default_label="not_sure", columns=hidden, columns_state="listed")),
+                      size=size, theme=theme)
+    page = view.page
+    arm, many = page.locator("[data-name=arm_column] select"), page.locator("[data-name=value_columns] select")
+    assert arm.locator("option").all_text_contents() == ["Choose a column", *shown]
+    assert many.locator("option").all_text_contents() == shown
+    assert [o.get_attribute("value") for o in arm.locator("option").all()] == ["", "col_99990000", "arm", "col_1a2b3c4d"]
+    no_scroll(view, size[0])
+    page.screenshot(path=str(harness.shots(tmp_path) / f"form-columns-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
+    arm.select_option("col_1a2b3c4d")
+    many.select_option(["col_99990000", "col_1a2b3c4d"])
+    page.locator("#main-action").click()
+    posted(view, api)
+    assert api.posts[0][1] == {"action": "answer", "values": {"arm_column": "col_1a2b3c4d",
+                                                              "value_columns": ["col_99990000", "col_1a2b3c4d"]}}
     view.clean()
 
 

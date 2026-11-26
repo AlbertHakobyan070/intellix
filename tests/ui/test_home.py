@@ -40,7 +40,7 @@ pytest.importorskip("playwright")
 from playwright.sync_api import Browser, Page, Route  # noqa: E402
 from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 
-from ds_agents.api.models import HomeView, RunCard, RunDetail, WaitingItem  # noqa: E402
+from ds_agents.api.models import HomeView, PlanView, RunCard, RunDetail, WaitingItem  # noqa: E402
 from ds_agents.studio.models import StudioDelta, StudioSnapshot  # noqa: E402
 from tests.ui.conftest import VIEW, Console  # noqa: E402
 
@@ -196,6 +196,14 @@ def detail(**changes: Any) -> dict[str, Any]:
     return RunDetail.model_validate({**base, **changes}).model_dump(mode="json")
 
 
+def plan_view(*inputs: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """A `PlanView` whose `ir` holds only what Run reads, its `inputs` (RunInput: name, kind, sha256, alias)."""
+    base = {"revision": 1, "parent_revision": None, "digest": None, "status": "approved", "reason": "intake",
+            "created_at": "2026-11-18T09:00:04Z", "approved_by": "owner", "locked_at": None, "steps": [], "gate": None,
+            "ir": {"inputs": list(inputs)}, "withheld": []}
+    return PlanView.model_validate({**base, **changes}).model_dump(mode="json")
+
+
 def levels(snap: dict[str, Any]) -> list[dict[str, Any]]:
     """The fixture's per-level counts, review first, as the engine would give them: each agent at its home level, an agent
     waiting for the owner at the lobby's counter."""
@@ -247,6 +255,7 @@ class Api:
         self.projects: dict[str, Any] = {"projects": []}
         self.details: dict[str, dict[str, Any] | Refusal | str] = {}
         self.events: dict[str, list[dict[str, Any]]] = {}
+        self.plans: dict[str, dict[str, Any] | Refusal | str] = {}   # GET /api/runs/{run}/plan by run; else plan_view()
         self.held: list[Route] = []
         self.seen: list[tuple[str, dict[str, str]]] = []
 
@@ -255,6 +264,7 @@ class Api:
         path, query = url.path, dict(parse_qsl(url.query, keep_blank_values=True))
         self.seen.append((path, query))
         run = re.fullmatch(r"/api/runs/([^/]+)(/events)?", path)
+        planned = re.fullmatch(r"/api/runs/([^/]+)/plan", path)
         if path.endswith("/stream"):
             plans = self.streams.get(path)
             plan = plans.popleft() if plans else None
@@ -275,6 +285,9 @@ class Api:
             _json(route, self.projects)
         elif path == "/api/runs":
             self._answer(route, self.runs, self.pages.get(query.get("before"), {"runs": [], "next_before": None}))
+        elif planned:
+            found = self.plans.get(planned.group(1), plan_view())
+            self._answer(route, found if isinstance(found, (tuple, str)) else None, found)
         elif run and run.group(2):
             events = [one for one in self.events.get(run.group(1), []) if one["seq"] > int(query.get("after", "0"))]
             _json(route, {"events": events, "last_seq": max([one["seq"] for one in events], default=0)})

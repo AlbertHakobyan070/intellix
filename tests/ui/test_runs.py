@@ -17,6 +17,8 @@ import pytest
 pytest.importorskip("playwright")
 
 from ds_agents.api.models import EventView, ProjectCard, StepRow  # noqa: E402
+from ds_agents.api.policy import plan_ir_view  # noqa: E402
+from ds_agents.policy.data_policy import column_alias  # noqa: E402
 from tests.ui import test_home as harness  # noqa: E402
 
 pytestmark = pytest.mark.ui
@@ -361,6 +363,121 @@ def test_every_state_of_run(lab, case):
         assert page.get_attribute(".run-mini [data-panel=problem]", "data-code") == "not_found"
         assert "passed 3" in view.text(".run-facts")
         view.clean("/api/studio")
+
+
+# --- Run's tables (F7, the owner's session of 2026-11-26) ---------------------------------------------------------------------
+
+SHA = "ab" * 32
+SALES = {"name": "sales", "kind": "dataset.tabular", "sha256": SHA, "alias": f"art://demo-proj/{RUN}/_run/sales"}
+NOTES = {"name": "notes", "kind": "file.blob", "sha256": SHA, "alias": f"art://demo-proj/{RUN}/_run/notes"}
+
+
+def out(step_id: str, name: str, kind: str, sha256: str | None = SHA) -> dict[str, Any]:
+    return {"name": name, "ref": f"demo-proj/{RUN}/{step_id}/{name}", "kind": kind, "sha256": sha256}
+
+
+def produced(sha256: str | None = SHA) -> list[dict[str, Any]]:
+    """A step that wrote a table and a figure, and one still running whose table is not bound yet."""
+    return [step("data.clean", "Clean the data", "succeeded", outputs=[out("data.clean", "clean", "dataset.tabular", sha256),
+                                                                        out("data.clean", "chart", "figure.png", sha256)]),
+            step("stats.t1", "Test", "running", depth=1, outputs=[out("stats.t1", "table", "table.parquet", None)])]
+
+
+@pytest.mark.parametrize("theme", ["lab-night", "lab-day"])
+@pytest.mark.parametrize("size", [SMALL, WIDE], ids=["360x640", "1280x800"])
+def test_run_overview_links_each_table_input_and_output_to_its_table_view(lab, tmp_path, size, theme):
+    """F7: the overview's Tables lists each tabular run input (GET /api/runs/{run}/plan's ir.inputs, by its identity
+    {project}/sha256/{hex}) and each bound tabular step output (OutputRef.ref), each a link to #/artifact/<ref> through
+    routeHref; a figure, a blob and an output not bound yet are not listed. No horizontal scroll at 360 px."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(steps=produced())
+    api.plans[RUN] = harness.plan_view(NOTES, SALES)
+    view = lab(api, f"/run/{RUN}", size=size, theme=theme)
+    shown(view, ".run-tables a")
+    page = view.page
+    links = page.locator(".run-tables a")
+    assert [one.get_attribute("href") for one in links.all()] == [f"#/artifact/demo-proj/sha256/{SHA}",
+                                                                  f"#/artifact/demo-proj/{RUN}/data.clean/clean"]
+    assert view.texts(".run-tables a") == ["sales", "clean"]
+    assert "input" in view.texts(".run-tables li")[0] and "data.clean" in view.texts(".run-tables li")[1]
+    assert (f"/api/runs/{RUN}/plan", {}) in api.seen
+    assert page.evaluate(harness.UNTITLED) == []
+    scroll, client = view.get(WIDTHS)
+    assert client == size[0] and scroll <= client
+    page.screenshot(path=str(harness.shots(tmp_path) / f"run-tables-{theme}-{size[0]}x{size[1]}.png"), full_page=True)
+    links.first.click()
+    view.at(f"#/artifact/demo-proj/sha256/{SHA}")
+    view.clean(f"/api/artifacts/demo-proj/sha256/{SHA}")
+
+
+def test_under_redacted_run_links_an_input_by_its_identity_not_its_aliased_alias(lab):
+    """Under redacted, plan_ir_view aliases every whole-word flagged name in every IR string, RunInput.alias included: an
+    input file `email` of project `crm-name` comes back as art://crm-col_.../_run/col_..., a ref no artifact row has. Run
+    links the input by its identity, {RunCard.project_id}/sha256/{RunInput.sha256}, which is never aliased; its label is the
+    name as the server sent it (the alias)."""
+    raw = {"name": "email", "kind": "dataset.tabular", "sha256": SHA, "alias": f"art://crm-name/{RUN}/_run/email"}
+    ir = plan_ir_view({"inputs": [raw]}, "redacted", hidden=frozenset({"email", "name"}))
+    assert ir["inputs"][0]["alias"] != raw["alias"]                     # the finding's premise: the alias was rewritten
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(run=card(data_policy="redacted", project_id="crm-name"))
+    api.plans[RUN] = harness.plan_view(ir=ir)
+    view = lab(api, f"/run/{RUN}", size=SMALL)
+    shown(view, ".run-tables a")
+    assert [one.get_attribute("href") for one in view.page.locator(".run-tables a").all()] == [
+        f"#/artifact/crm-name/sha256/{SHA}"]
+    assert view.texts(".run-tables a") == [column_alias("email")]
+    view.page.locator(".run-tables a").first.click()
+    view.at(f"#/artifact/crm-name/sha256/{SHA}")
+    view.clean(f"/api/artifacts/crm-name/sha256/{SHA}")
+
+
+def test_under_local_only_run_links_its_outputs_by_alias_and_names_the_withheld_inputs(lab):
+    """Under local_only the plan's ir is withheld (so no input is linked, M7 §4) and OutputRef.sha256 is withheld: a finished
+    step's table is linked by its alias, which is never withheld; a running step's is not."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(run=card(data_policy="local_only"), steps=produced(None), withheld=["steps[*].outputs[*].sha256"])
+    api.plans[RUN] = harness.plan_view(ir=None, withheld=["digest", "ir", "steps[*].outputs[*].sha256"])
+    view = lab(api, f"/run/{RUN}", size=SMALL)
+    shown(view, ".run-tables [data-code=withheld]")
+    assert [one.get_attribute("href") for one in view.page.locator(".run-tables a").all()] == [
+        f"#/artifact/demo-proj/{RUN}/data.clean/clean"]
+    assert "open them on the PC" in view.text(".run-tables [data-code=withheld]")
+    view.clean()
+
+
+@pytest.mark.parametrize("case", ["loading", "empty", "no-plan", "error", "expired"])
+def test_every_state_of_runs_tables(lab, case):
+    """Loading (a skeleton in Tables while the plan is read; the rest of the overview shows), empty ("No tables yet"), no
+    plan yet (no plan read), error (the plan read refused: its problem panel and retry in Tables) and expired."""
+    api = Api(snapshot(scope={"run_id": RUN, "project": None}))
+    api.details[RUN] = detail(current_revision=None) if case == "no-plan" else detail()
+    api.plans[RUN] = {"loading": "hold", "error": (500, "internal", "the plan read hit an error"),
+                      "expired": (401, "expired", "The session has ended.")}.get(case, harness.plan_view())
+    view = lab(api, f"/run/{RUN}", size=SMALL)
+    page = view.page
+    if case == "loading":
+        view.until(lambda: page.locator(".run-tables .skel").count() > 0, "the tables' skeleton")
+        assert "passed 3" in view.text(".run-facts")
+        api.take(view, f"/api/runs/{RUN}/plan").fulfill(status=200, content_type="application/json",
+                                                         body=json.dumps(harness.plan_view(SALES)))
+        view.until(lambda: page.locator(".run-tables a").count() == 1, "the input's link")
+        view.clean()
+    elif case in ("empty", "no-plan"):
+        shown(view, ".run-tables .empty")
+        assert view.text(".run-tables .empty") == "No tables yet"
+        assert ((f"/api/runs/{RUN}/plan", {}) in api.seen) == (case == "empty")
+        view.clean()
+    elif case == "error":
+        shown(view, ".run-tables [data-panel=problem]")
+        assert page.get_attribute(".run-tables [data-panel=problem]", "data-code") == "internal"
+        assert "passed 3" in view.text(".run-facts")
+        api.plans[RUN] = harness.plan_view(SALES)
+        page.locator(".run-tables").get_by_role("button", name="Try again").click()
+        view.until(lambda: page.locator(".run-tables a").count() == 1, "the retried read")
+        view.clean(f"/api/runs/{RUN}/plan")
+    else:
+        view.until(lambda: page.locator("[data-panel=expired]").count() == 1, "the expired panel")
+        view.clean(f"/api/runs/{RUN}/plan")
 
 
 def test_runs_stage_takes_no_occlusion_from_home_and_zooms_like_homes(lab, telegram_stub, telegram_init_data):

@@ -374,7 +374,7 @@ def test_the_params_are_section_32_3s_controls_and_columns_are_the_uploads(lab):
     x = page.locator("#view fieldset[data-name=x_column] select")             # GET /api/uploads/{id}'s columns, no rows
     assert x.get_attribute("multiple") is None and x.input_value() == ""
     assert x.locator("option").all_text_contents() == ["Choose a column", "month · datetime", "revenue · float",
-                                                       f"{HIDDEN} · string"]
+                                                       f"{ALIAS} · string · {HIDDEN}"]
     assert page.locator("#view fieldset[data-name=group_columns] select").get_attribute("multiple") is not None
     assert page.locator("#view [data-code=columns_unlisted]").count() == 0
     assert view.texts("#view fieldset[data-name=paired] .gate-opt span") == ["Yes", "No"]
