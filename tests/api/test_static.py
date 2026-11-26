@@ -512,8 +512,9 @@ def test_every_reference_of_the_page_is_a_served_static_file():
 
 # --- the lab shell and its identity (section 30.3's 6.1 and 6.4; CONSOLE_DESIGN.md sections 3.1, 3.2, 5.1) -------------
 
-# Section 30.3's 6.1 (CONSOLE_DESIGN.md section 5.1): the eight secondary screens, in this order
-LIBRARY = [("New", "#/new"), ("Runs", "#/runs"), ("Projects", "#/projects"), ("Cookbooks", "#/cookbooks"),
+# Section 30.3's 6.1 (CONSOLE_DESIGN.md section 5.1): the secondary screens, in this order (Upload: M7 F7, 2026-11-26)
+LIBRARY = [("New", "#/new"), ("Upload", "#/upload"), ("Runs", "#/runs"), ("Projects", "#/projects"),
+           ("Cookbooks", "#/cookbooks"),
            ("Recipes", "#/recipes"), ("Engines", "#/engines"), ("Ops", "#/ops"), ("Settings", "#/settings")]
 TOP_BAR = ("title", "live", "clock", "kpi", "switch", "settings-link", "library-button")
 LAB = ("lab-night", "lab-day")

@@ -5,14 +5,13 @@
 - 18.7's budget fit: the per-step budgets, the longest wall path 3030 <= 3060 (0.85 x the T2 cap), CPU 2610, usd 1.40, 77 tool
   calls.
 - 18.6's edits E1-E5 are in the plan; the lock's window rule is the pack's `N_WINDOWS_RULE` (18.13 Q6).
-- The two `regular_grid` sources are AST-equal (18.3: ts.forecasting carries a byte-for-byte copy of ts.diagnostics'); a
-  strict xfail until t2's copy is verbatim.
+- The two `regular_grid` sources are AST-equal (18.3: ts.forecasting carries a byte-for-byte copy of ts.diagnostics').
 - E6: the narrative names no library the image lacks, and every statsmodels name it uses is imported by a kernel-marked cell
   (`-m kernel`, in the ds-py image: statsmodels 0.15.0 is not in the shared venv).
 - Traps 11 and 12 (18.8): the files have the scoring shape, their fixtures are the pack's bodies or traced from the generator,
   and hermetic recall scores both rows (no longer `check_not_shipped`).
 - The goldens' truths are the pack's window formula on their data; golden 1's process beats every benchmark at BEAT_SE in
-  at least 198 of 200 seeds (18.13 C2). A default W of 0 gates with the history needed (a strict xfail until t2 fixes it).
+  at least 198 of 200 seeds (18.13 C2). A default W of 0 gates with the history needed.
 Hermetic: files, the compiler, the pack functions, and the trap observer's child process (`sys.executable -I`).
 """
 
@@ -181,8 +180,6 @@ def _function(path: Path, name: str) -> str:
     return ast.dump(node, include_attributes=False)
 
 
-@pytest.mark.xfail(strict=True, reason="open (t2's file): forecasting_checks.regular_grid is not 18.3's verbatim copy of "
-                   "diagnostics_checks.regular_grid (return shape, ValueError, the n < 1 and unwritable-grid refusals)")
 def test_the_two_regular_grid_sources_are_ast_equal() -> None:
     assert _function(DIAG, "regular_grid") == _function(FORE, "regular_grid")
 
@@ -284,7 +281,6 @@ def test_golden_1s_process_beats_every_benchmark_at_beat_se_in_198_of_200_seeds(
     assert wins >= 198, wins
 
 
-@pytest.mark.xfail(strict=True, reason="open (t2's file): a default W of 0 gates with spec_invalid, not the history needed")
 def test_no_window_gates_with_the_history_needed() -> None:
     # n 24, m 12, h 1 passes fc.minimum_history (24 >= 3h, 24 >= 2m), but e_min = 24, so W = min(8, 12, (24 - 24) // 1) = 0
     assert fc.expected_windows(24, 1, 12, None, 8) == 0

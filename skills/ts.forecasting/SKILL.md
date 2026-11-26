@@ -1,6 +1,6 @@
 ---
 name: ts.forecasting
-version: 1.0.0
+version: 1.0.1
 description: Design the pre-registered rolling-origin backtest, backtest the simple benchmarks, ETS, ARIMA and the candidates on the same origins, select by the 1-SE rule, forecast with model or step-normalised conformal intervals, and let the platform recompute every score, the selection, the coverage and the Ljung-Box statistic from the staged series.
 provides:
   checks: [checks/forecasting_checks.py]

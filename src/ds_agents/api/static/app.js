@@ -60,7 +60,7 @@ const ROUTES = [
   [/^\/studio\/agent\/([^/]+)$/, "home", ["agent"], "home"],
   [/^\/recipes$/, "recipes", [], "recipes"],
   [/^\/recipes\/([^/]+)$/, "recipes", ["id"], "recipes"],
-  [/^\/upload$/, "upload", [], "new"],
+  [/^\/upload$/, "upload", [], "upload"],
 ];
 const ALIAS = /^\/runs\/([^/]+)$/;                             // M2a's link (M7-D11): #/runs/:id is #/run/:id
 

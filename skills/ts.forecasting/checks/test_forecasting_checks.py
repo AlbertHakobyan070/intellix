@@ -215,7 +215,7 @@ def test_every_error_code_the_module_raises_is_registered() -> None:
     codes = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            at = {"CheckError": 0, "GridError": 0, "_need": 1}.get(node.func.id)
+            at = {"CheckError": 0, "_need": 1}.get(node.func.id)
             if at is not None and len(node.args) > at and isinstance(node.args[at], ast.Constant):
                 codes.add(node.args[at].value)
     assert codes and codes <= CHECK_ERROR_CODES, codes - CHECK_ERROR_CODES
@@ -229,22 +229,19 @@ def test_every_error_code_the_module_raises_is_registered() -> None:
 def test_regular_grid_infers_the_frequency(freq: str, n: int) -> None:
     g = pd.date_range(pd.Timestamp("2020-01-01", tz="UTC"), periods=n, freq=freq)
     times = pd.Series(g.strftime(TS)).drop(index=[3, 7])                                 # two gaps
-    freqstr, grid = fc.regular_grid(times, None)
+    _, grid, freqstr = fc.regular_grid(times, None)
     assert freqstr == to_offset(freq).freqstr and len(grid) == n
 
 
 def test_regular_grid_refuses_the_old_aliases_and_a_sub_second_step() -> None:
     times = pd.Series(["2020-01-31", "2020-02-29"])
     for old in ("M", "Q", "Y", "A", "H", "T"):
-        with pytest.raises(fc.GridError) as info:
+        with pytest.raises(ValueError, match="^freq_invalid$"):
             fc.regular_grid(times, old)
-        assert info.value.code == "freq_invalid"
-    with pytest.raises(fc.GridError) as info:
+    with pytest.raises(ValueError, match="^freq_invalid$"):
         fc.regular_grid(pd.Series(["2020-01-01T00:00:00.000", "2020-01-01T00:00:00.500"]), None)
-    assert info.value.code == "freq_invalid"
-    with pytest.raises(fc.GridError) as info:
+    with pytest.raises(ValueError, match="^unparseable_time$"):
         fc.regular_grid(pd.Series(["not a time", "2020-01-01"]), None)
-    assert info.value.code == "unparseable_time"
 
 
 # --- fc.backtest_windows_min ----------------------------------------------------------------------------------------------------
@@ -270,6 +267,16 @@ def test_backtest_windows_min_fails_under_min_windows() -> None:
     r = fc.check_backtest_windows_min(_spec(60, 12, 12, 2), _diag(60, 12), 3)
     assert r["status"] == "fail" and r["details"]["n_windows"] == 2
     assert r["details"]["history_needed"] == 24 + 3 * 12
+
+
+def test_backtest_windows_min_no_window_fails_with_the_history_needed() -> None:
+    # n 24, m 12, h 1: e_min = 24, so W = min(8, 12, (24 - 24) // 1) = 0; the owner sees the history needed, not spec_invalid
+    assert fc.expected_windows(24, 1, 12, None, 8) == 0
+    r = fc.check_backtest_windows_min(_spec(24, 1, 12, 0), _diag(24, 12), 3)
+    _shape(r, "fc.backtest_windows_min")
+    assert r["status"] == "fail", r
+    assert (r["details"]["n_windows"], r["details"]["n_train_first"], r["details"]["history_needed"]) == (0, None, 24 + 3 * 1)
+    assert "a history of 27 points; the series has 24" in r["message"]
 
 
 def test_backtest_windows_min_spec_invalid() -> None:

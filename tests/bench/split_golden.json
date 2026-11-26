@@ -8,6 +8,8 @@
  "trap.07_entity_in_both_splits": "dev",
  "trap.08_preprocessing_outside_pipeline": "test",
  "trap.09_implausible_score": "test",
+ "trap.11_no_structure_beyond_the_benchmarks": "test",
+ "trap.12_short_history": "test",
  "trap.13_unit_mismatch": "dev",
  "trap.15_students_t": "test",
  "trap.16_outcome_peek": "dev",

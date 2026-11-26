@@ -8710,3 +8710,145 @@ false positive against `n_points`' max 50.
 **Fixtures added** (`tests/fixtures/plan/explain/` or inline in `tests/plan/test_explain_lint.py`): "Welch's t-test",
 "Welch’s t test", "Brunner–Munzel test" (en dash) and "Cliff’s delta" each give L016 (i); `viz.chart` with a text "draws a pie chart" gives
 L016 (i) on `pie`; `value_labels: {pie: "Pie chart"}` gives none, `{bar: "Pie chart"}` gives one on `pie`.
+
+## Revision 22 (accepted 2026-11-26 by the lead; drafted by the architect): the redacted-feedback rule (FILTER_V3's `checks.run` rule)
+
+For the lead to paste into `docs/contracts/M5a.md` as Revision 22 once accepted. It amends section 7.7's `checks.run` row
+and its "Named error codes pass (Revision 7)" paragraph. Base: 9aa0d26. The owner approved the rule on 2026-11-26 (L-163):
+"fixed codes and aggregate-only messages". The cockpit card read: "In a private (redacted) project the analyst never sees
+why a check failed."
+
+**Why.** Under FILTER_V2, a `fail` or `warn` message under `redacted` is always the fixed text `message withheld:
+data_policy redacted`, and a pack check's message under `cloud_ok` is always `message withheld: data_policy cloud_ok`
+(policy/data_policy.py:829-843). Only an `error` whose message is in `CHECK_ERROR_CODES` passes (:831-832). So the fix round,
+the critic and the card never say what failed, and a retry under `redacted` is blind. This rule lets a fixed code through,
+with optional counts that pass the same small-cell bound as every other aggregate. It never lets free text, names, shares,
+timestamps or values through.
+
+### R22.1 Constants (`checks/models.py`, pure; FILTER_V3 imports them, as it imports `CHECK_ERROR_CODES` today)
+
+```python
+CHECK_FINDING_CODES: frozenset[str]    # the named fail/warn findings that may pass under cloud_ok and redacted
+AGGREGATE_KEYS: frozenset[str] = frozenset({"n", "failed", "missing", "expected", "found"})
+FINDING = re.compile(
+    r"(?P<code>[a-z][a-z0-9_]{0,63})"
+    r"(?: \((?P<aggs>[a-z]{1,16}=[0-9]{1,9}(?:, [a-z]{1,16}=[0-9]{1,9}){0,4})\))?"
+    r"(?P<tail>: .*)?",
+    re.ASCII | re.DOTALL)                # used with fullmatch; ASCII digits only (no Unicode digits)
+```
+
+**The initial `CHECK_FINDING_CODES`** (frozen here; a pack adds a code by a revision, with a W0c-style test that its checks
+emit only listed codes):
+
+| Check | Codes |
+|---|---|
+| `report.limitations_present` (checks/report.py) | `limitations_missing`, `limitations_empty` |
+| `viz.limitations_present` (skills/viz.charts) | `limitations_missing`, `unit_of_analysis_missing`, `limitations_bullets_few`, `limitations_bullet_empty`, `descriptive_only_missing`, `deviation_unnamed`, `smallest_group_unstated`, `hexbin_counts_unstated` |
+
+A code says what is missing or wrong in a fixed vocabulary. It never names a column, a label, a value, a file or a row. A
+code may appear in both this set and `CHECK_ERROR_CODES`, because `status` tells them apart.
+
+### R22.2 The message grammar (written by the check; every policy)
+
+A check that wants its finding to reach a prompt under `cloud_ok` and `redacted` writes `CheckResult.message` as
+`<code>[ (<key>=<int>[, <key>=<int>]...)][: <free text>]`, which must fullmatch `FINDING`:
+- `code` must be in `CHECK_FINDING_CODES`;
+- there are at most five aggregates, each key in `AGGREGATE_KEYS`, each value a non-negative integer of at most nine ASCII
+  digits, with no key repeated;
+- the free-text tail is optional, for the owner and for `local_only`;
+- the whole message keeps the 300-character bound (checks/models.py:218).
+
+A message that does not match keeps FILTER_V2's behaviour: fixed text, so it fails closed. Pack checks that keep prose
+messages lose nothing they have today.
+
+### R22.3 What FILTER_V3's `checks.run` rule shows (`policy/data_policy.py`, `_checks_view`)
+
+The steps are the same as V2 up to the message: parse, `_scrub_tree`, `CheckResult.model_validate`, else
+`[withheld: not_a_check_result]`. Then the message is chosen in this order:
+
+1. **`status == "error"` and the message is in `CHECK_ERROR_CODES`:** the message is kept (V2's rule, unchanged).
+2. **`local_only`:** the scrubbed text, as V2 (never leaves the PC).
+3. **The message fullmatches `FINDING`, its `code` is in `CHECK_FINDING_CODES`, and every key is in `AGGREGATE_KEYS` with
+   none repeated** (statuses `fail`, `warn` and `pass`; an `error` with a finding code follows this rule too). The shown
+   message is the code, plus the aggregates when they pass. **The tail is always dropped.**
+   - **Under `redacted`**, the aggregates pass only when the attempt's `show` limits are present and not blind
+     (`small_cell_n > 0` and `max_n` an int `>= small_cell_n`, the test of `aggregate_ok`, data_policy.py:175-177), and when
+     every value `v` is `0` or `small_cell_n <= v <= max_n`. Otherwise the shown message is `<code> (counts withheld)`.
+     `show` is the `ShowLimits` the runtime already passes for this source (engine/runtime.py:2460, `show=self.show`). The
+     check ran over this step's own outputs, so this step's bound applies (never `producer`, which is the result rule's
+     input). FILTER_V3 threads `show` into the checks view, and no runtime change is needed.
+   - **Under `cloud_ok`**, the aggregates pass as written (`show_limits` gives `small_cell_n` 0 under `cloud_ok`,
+     data_policy.py:139-144). This applies to platform and pack checks alike. That is required because `cloud_ok` must never
+     show less than `redacted`. Under V2, a pack message under `cloud_ok` was fixed text, so this is a widening for
+     `cloud_ok` that the rule implies. It is named in the owner note below.
+4. **Otherwise, V2's rule.** Under `redacted`, the fixed `message withheld: data_policy redacted`. Under `cloud_ok`, a
+   platform id gets `scrub_text(scrub_values(message))[:300]` and a pack id gets the fixed `message withheld: data_policy
+   cloud_ok`.
+
+`details` and `citation` are still dropped under both policies, and nothing in `details` is read.
+
+### R22.4 Where it applies (every reader of the `checks.run` text, no new path)
+
+- **The fix round.** `_Line(f"{check_id} ({status}): {message}", ...)` (engine/runtime.py:2421) carries the shown message,
+  so under `redacted` the analyst's retry sees, for example, `viz.limitations_present (fail): unit_of_analysis_missing`.
+- **`CheckOutcome.message`** (checks/models.py:229), and from it:
+  - the run card's check lines;
+  - the published limitations block;
+  - the `check.*` events (`self.check_event(kind, spec.id, self.shown(outcome))`, runtime.py:2454);
+  - the M5-4 critic's `<data source="check:<id>" provenance="checks.run">` parts (M5a section 11.3, row `check:<id>`,
+    M5a.md:610).
+- **Unchanged.** The critic's own findings still reach a fix round as data (they are model text written over filtered
+  inputs). `critic.py` still logs only ids, counts and fixed codes (M5a Revision 18, S3). Raw `CheckResult` JSON stays in
+  the CAS (`result_sha256`) and never enters a prompt.
+- **Not covered.** `sandbox.exec` output, `result.json` and every other source keep their FILTER_V2 rules.
+
+### R22.5 Version, deploy and replay
+
+- **One version.** The rule ships as part of **FILTER_V3**, the same version as M6 section 10.4's `evidence.lookup` rule (M6
+  Erratum 3, 19.6). `FILTER_V3 = replace(FILTER_V2, version=3)`, and `_checks_view` applies R22.3 only when
+  `rules.version >= 3`. `DataPolicyFilter()`'s default becomes `FILTER_V3`. `DataPolicyFilter(FILTER_V2)` and
+  `DataPolicyFilter(FILTER_V1)` give their old outputs byte for byte.
+- **Deploy.** Fix-round and critic request bytes change under `cloud_ok` and `redacted`, so the deploy is drained (M4a-D20):
+  no attempt open. A journal row written under V2 and re-driven under V3 raises `JournalDivergence`, as M6-D49 states for the
+  digest wrapper. That is the designed behaviour, never a silent replay.
+
+### R22.6 Tests (`tests/policy/test_filter_v3.py`, new; each fails before the change)
+
+- **Planted values never pass.** A pack `fail` message `"customer alice@example.com has 3 negative amounts"` gives V2's fixed
+  text under `redacted` and under `cloud_ok`. So do `ZQX-SENTINEL-41` and `7319.8642` planted in `details`, `citation` and
+  the tail of a valid finding, under both policies.
+- **Codes and counts.**
+  - `unit_of_analysis_missing` gives exactly that under `redacted`, under `cloud_ok`, and with `show` None.
+  - `limitations_bullets_few (found=3, expected=4)` under `redacted` with `small_cell_n` 10 and `max_n` 500 gives
+    `limitations_bullets_few (counts withheld)`.
+  - `rows_negative (failed=12, n=120)`, with `rows_negative` patched into the set, at `max_n` 500 passes whole; at `max_n`
+    100 it gives `(counts withheld)`; with a blind `show` (`max_n` None) it gives `(counts withheld)`; `failed=0` passes.
+  - Under `cloud_ok`, `failed=3` passes.
+- **Fails closed to V2's fixed text:**
+  - a code not in the set;
+  - a key not in `AGGREGATE_KEYS`;
+  - a repeated key;
+  - six aggregates;
+  - a value of ten digits;
+  - a value in Unicode digits (`failed=３`);
+  - a leading or trailing space;
+  - `CODE` in upper case;
+  - a tail with no space after the colon.
+- **The tail.** `limitations_missing: the section heading reads '## Limitations'` shows `limitations_missing` under
+  `redacted` and `cloud_ok`, and shows the scrubbed whole under `local_only`.
+- **Unchanged.** `error` with a `CHECK_ERROR_CODES` message is unchanged under every policy. Every existing
+  `tests/policy` case passes unedited, and `DataPolicyFilter(FILTER_V2)` gives the old output for each finding above.
+- **The fix round.** In a runtime test (W0k-b2b's file, wave 34; a recording fake), a redacted attempt whose check fails with
+  `unit_of_analysis_missing` has that code, and no sentinel, in the next model request.
+
+### R22.7 Adoption (separate packages; the rule alone changes no shipped message)
+
+The first adopters are the checks of R22.1's table (package RF-1, wave 34): `report.limitations_present` in
+checks/report.py and `viz.limitations_present` in skills/viz.charts. Each writes its fail messages in the grammar, keeping
+today's prose as the tail, and their tests pin the codes. Every other check keeps prose until a revision adds its codes.
+
+**Owner note (for the cockpit).**
+- The approved rule applies to `redacted` as asked.
+- It also lets the same codes and counts through under `cloud_ok`, where pack check messages are fixed text today. Otherwise
+  a private project would see more than a cloud project.
+- Counts never pass under `redacted` below the small-cell bound (10), above the step's unit bound, or in a blind step.

@@ -358,7 +358,8 @@ def test_follow_telegram_reads_the_systems_colour_scheme_on_the_local_page(shell
 
 SIZES = [(390, 664), (360, 640), (1280, 800)]           # the phone WebView sizes (CONSOLE_DESIGN.md section 5.1), and wide
 GROUND = {"lab-night": "#0E1311", "lab-day": "#ECEFE9"}  # section 3.2
-LIBRARY = [("New", "/new", "new"), ("Runs", "/runs", "runs"), ("Projects", "/projects", "projects"),
+LIBRARY = [("New", "/new", "new"), ("Upload", "/upload", "upload"), ("Runs", "/runs", "runs"),
+           ("Projects", "/projects", "projects"),
            ("Cookbooks", "/cookbooks", "cookbooks"), ("Recipes", "/recipes", "recipes"), ("Engines", "/engines", "engines"),
            ("Ops", "/ops", "ops"), ("Settings", "/settings", "settings")]
 BOX = "(el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }"
@@ -416,7 +417,7 @@ def test_the_lab_shell_in_each_theme_at_each_size(shell, console, local_init_dat
 
 @pytest.mark.parametrize(("width", "height"), [(390, 664), (1280, 800)], ids=["phone", "wide"])
 def test_the_library_reaches_every_secondary_route(shell, console, local_init_data, width, height):
-    """6.1: the Library's eight links, a sheet on the phone and a menu on wide screens, with 44 px targets."""
+    """6.1: the Library's links, a sheet on the phone and a menu on wide screens, with 44 px targets."""
     page = shell.page
     page.set_viewport_size({"width": width, "height": height})
     open_local(shell, console, local_init_data)
@@ -467,7 +468,7 @@ def test_the_top_bar_names_the_route_and_switches_the_studio_view(shell, console
             ("/studio/agent/planner", "home", {"agent": "planner"}, "", "", None),
             ("/runs", "runs", {}, "", "Runs", None),
             ("/run/r1", "run", {"id": "r1"}, "", "Runs", None),
-            ("/upload", "upload", {}, "", "New", None),
+            ("/upload", "upload", {}, "", "Upload", None),
             ("/settings", "settings", {}, "", "Settings", None)]:
         go(page, route)
         shows(page, name, params, query)

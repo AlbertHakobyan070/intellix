@@ -12,7 +12,7 @@ Shared rules (18.3 as amended):
 - **The grid.** ``regular_grid(times, freq)`` (copied from ``ts.diagnostics``; t4 pins the two equal): times are read with
   ``pandas.to_datetime(utc=True)`` (a naive time is UTC); with ``freq`` set the grid is ``date_range(first, last, freq)``, else
   the first candidate (``YS-*``, ``YE-*``, ``QS-*``, ``QE-*``, ``MS``, ``ME``, ``W-*``, ``B``, then the modal step) whose
-  ``date_range`` holds every time; it returns ``(freqstr, grid)`` and raises ``GridError`` (``unparseable_time``,
+  ``date_range`` holds every time; it returns ``(parsed, grid, freqstr)`` and raises ``ValueError`` (``unparseable_time``,
   ``freq_invalid``; a sub-second step is ``freq_invalid``). The checks place the staged series on the diagnostics' grid: its
   ``freq``, ``time_start``, ``time_end`` and ``n_obs`` must describe the rows' grid exactly (else ``diagnostics_invalid``);
   a grid point with no row or a null value is a gap (NaN). A missing column is ``column_missing``, a time that does not convert
@@ -105,7 +105,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from pandas.tseries.frequencies import to_offset
-from pandas.tseries.offsets import Tick
 from scipy import stats
 
 BENCHMARKS = ("naive", "seasonal_naive", "drift")      # 18.13 Q1: FPP3 5.2's simple methods less the mean
@@ -152,10 +151,6 @@ class CheckError(Exception):
     def __init__(self, code: str, where: str | None = None) -> None:
         super().__init__(code)
         self.code, self.where = code, where
-
-
-class GridError(CheckError):
-    """``regular_grid``'s refusal: ``unparseable_time`` or ``freq_invalid``."""
 
 
 def _result(check_id: str, status: str, message: str, details: dict[str, Any]) -> dict[str, Any]:
@@ -227,38 +222,46 @@ def _diagnostics(d: Any) -> dict[str, Any]:
     return {**d, "offset": offset, "grid": grid}
 
 
-def regular_grid(times: Any, freq: str | None) -> tuple[str, pd.DatetimeIndex]:
-    """The effective frequency and the grid from the first to the last time (18.3: ts.diagnostics' helper; t4 pins the copies)."""
+def regular_grid(times, freq):
+    """M5b 18.3's grid rule (the module docstring): ``(parsed, grid, freqstr)``, or ``ValueError`` with message
+    ``unparseable_time`` or ``freq_invalid``. Self-contained: ts.forecasting carries a byte-for-byte copy."""
     try:
-        t = pd.DatetimeIndex(pd.to_datetime(pd.Series(times), utc=True).dropna().unique()).sort_values()
-    except (ValueError, TypeError, OverflowError) as error:
-        raise GridError("unparseable_time") from error
-    if len(t) == 0:
-        raise GridError("unparseable_time")
+        parsed = pd.Series(pd.to_datetime(pd.Series(times), utc=True))
+    except (ValueError, TypeError, OverflowError):
+        raise ValueError("unparseable_time") from None
+    uniq = pd.DatetimeIndex(parsed.dropna().unique()).sort_values()
+    if len(uniq) == 0:
+        raise ValueError("freq_invalid")
+    first, last = uniq[0], uniq[-1]
     if freq is not None:
         try:
-            offset = to_offset(freq)
-        except (ValueError, TypeError) as error:
-            raise GridError("freq_invalid") from error
-        candidates = [offset]
+            offset = pd.tseries.frequencies.to_offset(freq) if isinstance(freq, str) else None
+        except ValueError:
+            offset = None
+        fixed = isinstance(offset, (pd.tseries.offsets.Tick, pd.tseries.offsets.Day))
+        if offset is None or offset.n < 1 or (fixed and pd.Timedelta(offset) < pd.Timedelta(1, "s")):
+            raise ValueError("freq_invalid")
+        grid = pd.date_range(first, last, freq=offset)
     else:
+        if len(uniq) < 2:
+            raise ValueError("freq_invalid")
         months = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
-        names = [f"YS-{m}" for m in months] + [f"YE-{m}" for m in months] + [f"QS-{m}" for m in months[:3]]
-        names += [f"QE-{m}" for m in months[:3]] + ["MS", "ME"]
-        names += [f"W-{d}" for d in ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")]
-        candidates = [to_offset(n) for n in [*names, "B"]]
-        steps = pd.Series(t[1:] - t[:-1])
-        steps = steps[steps > pd.Timedelta(0)]
-        if len(steps):
-            counts = steps.value_counts()
-            candidates.append(to_offset(min(counts.index[counts == counts.max()])))
-    for offset in candidates:
-        if isinstance(offset, Tick) and pd.Timedelta(offset) < pd.Timedelta(seconds=1):
-            raise GridError("freq_invalid")
-        grid = pd.date_range(t[0], t[-1], freq=offset)
-        if freq is not None or (len(grid) and t.isin(grid).all()):
-            return offset.freqstr, grid
-    raise GridError("freq_invalid")
+        step = pd.Series(uniq[1:] - uniq[:-1]).mode().iloc[0]
+        if step < pd.Timedelta(1, "s"):
+            raise ValueError("freq_invalid")
+        candidates = [*(f"YS-{m}" for m in months), *(f"YE-{m}" for m in months), "QS-JAN", "QS-FEB", "QS-MAR", "QE-DEC",
+                      "QE-JAN", "QE-FEB", "MS", "ME", *(f"W-{d}" for d in ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")),
+                      "B", pd.tseries.frequencies.to_offset(step)]
+        for candidate in candidates:
+            offset = pd.tseries.frequencies.to_offset(candidate)
+            grid = pd.date_range(first, last, freq=offset)
+            if len(grid) >= len(uniq) and bool(uniq.isin(grid).all()):
+                break
+        else:
+            raise ValueError("freq_invalid")
+    if len(grid) == 0 or bool((grid != grid.floor("s")).any()):     # an empty grid, or a point the stamp cannot write
+        raise ValueError("freq_invalid")
+    return parsed, grid, offset.freqstr
 
 
 def _staged(rows: Any, diagnostics: Any) -> tuple[np.ndarray, dict[str, Any]]:
@@ -280,7 +283,10 @@ def _staged(rows: Any, diagnostics: Any) -> tuple[np.ndarray, dict[str, Any]]:
     except (ValueError, TypeError) as error:
         raise CheckError("value_not_numeric", "value_column") from error
     _need(not np.isinf(values.to_numpy()).any(), "value_not_numeric", "value_column")
-    freqstr, grid = regular_grid(times, diag["freq"])
+    try:
+        _, grid, freqstr = regular_grid(times, diag["freq"])
+    except ValueError as error:                                     # the copy raises ValueError(code)
+        raise CheckError(str(error), "time_column") from None
     _need(freqstr == diag["offset"].freqstr and bool(times.isin(grid).all()), "diagnostics_invalid", "freq")
     _need(len(grid) == len(diag["grid"]) and grid[0] == diag["grid"][0] and grid[-1] == diag["grid"][-1],
           "diagnostics_invalid", "n_obs")
@@ -289,11 +295,12 @@ def _staged(rows: Any, diagnostics: Any) -> tuple[np.ndarray, dict[str, Any]]:
     return y, diag
 
 
-def _spec(s: Any) -> dict[str, Any]:
+def _spec(s: Any, windows_low: int = 1) -> dict[str, Any]:
     code = "spec_invalid"
     _need(isinstance(s, dict), code, "spec")
-    for key in ("horizon", "step", "n", "season_length", "n_windows"):
+    for key in ("horizon", "step", "n", "season_length"):
         _need(_is_int(s.get(key)) and s[key] >= 1, code, key)
+    _need(_is_int(s.get("n_windows")) and s["n_windows"] >= windows_low, code, "n_windows")
     _need(isinstance(s.get("origins"), list) and len(s["origins"]) == s["n_windows"], code, "origins")
     for o in s["origins"]:
         _need(isinstance(o, dict) and _is_int(o.get("index")) and _is_int(o.get("n_train")), code, "origins")
@@ -482,16 +489,16 @@ def e_min(h: int, m: int) -> int:
 
 @_guarded("fc.backtest_windows_min")
 def check_backtest_windows_min(spec: Any, diagnostics: Any, min: Any) -> dict[str, Any]:
-    s = _spec(spec)
+    s = _spec(spec, windows_low=0)          # no window at all reaches the owner as the history needed, not spec_invalid
     d = _diagnostics(diagnostics)
     _need(_is_int(min) and min >= 1, "spec_invalid", "min")
     h, m, w = s["horizon"], d["season_length"], s["n_windows"]
-    first = s["origins"][0]["n_train"]
+    first = s["origins"][0]["n_train"] if s["origins"] else None
     need = e_min(h, m)
     history = need + max(w, min) * h
     details = {"n_windows": w, "min": min, "n_train_first": first, "e_min": need, "horizon": h, "season_length": m,
                "history_needed": history, "n_obs": d["n_obs"]}
-    if w >= min and first >= need:
+    if w >= min and first is not None and first >= need:
         return _result("fc.backtest_windows_min", "pass", f"{w} rolling origins; the first trains on {first} points", details)
     message = (f"the backtest needs at least {min} origins whose first trains on at least {need} points (two seasons, the "
                f"horizon and the model's parameters): a history of {history} points; the series has {d['n_obs']}")

@@ -166,9 +166,10 @@ def test_traps_below_10_rows_is_diag_and_exits_1_with_the_file_written(tmp_path:
     assert "diag" in capsys.readouterr().out
 
 
-def test_the_shipped_traps_today_miss_the_rows_m5_7_has_not_shipped(tmp_path: Path, capsys) -> None:
+def test_the_shipped_traps_pass_the_gate_and_name_each_row_not_shipped(tmp_path: Path, capsys) -> None:
+    # Wave 32 shipped rows 11 and 12: only row 19 is missing, 16/17 = 0.941 >= 0.9, so the run exits 0.
     root, home = _checkout(tmp_path), tmp_path / "home"
-    assert smoke.run("traps", mode="hermetic", root=root, home=home, observer=_Fake()) == 1
+    assert smoke.run("traps", mode="hermetic", root=root, home=home, observer=_Fake()) == 0
     out = capsys.readouterr().out
     for row in sorted(set(t.ROWS) - {int(p.stem[5:]) for p in (root / "bench" / "tasks" / "traps").glob("trap_*.yaml")}):
         assert f"trap {row:02d} missed setup_error:trap_file_missing" in out
