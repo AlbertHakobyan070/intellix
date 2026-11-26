@@ -1,6 +1,6 @@
 ---
 id: viz.chart
-version: 1.0.11
+version: 1.0.12
 title: Chart — a question goes to a chart type through a table; an accessible, annotated figure with the data behind it
 area: viz
 status: stable
@@ -43,10 +43,10 @@ params:
     explain: {plain: "If you asked for a particular kind of chart, it is noted here. The table may pick another when yours would mislead or read less clearly, and the change is recorded with its reason.",
       technical: "The owner's named chart, a condition of chart_choice.csv; an override is recorded as the MethodChoice's override_reason, for example a requested slice chart with six or more slices."},
     value_labels: {none: "No preference", bar: "Bars", line: "Lines", pie: "Pie"}}
-  category_count: {type: int, min: 1, default: null, description: "how many categories the x column has, when the owner knows; a pie needs 2 to 5",
-    label: "Number of categories (optional)",
-    explain: {plain: "How many categories the main column has, if you know. A circle cut into slices, if you asked for one, is kept only for parts of a whole with two to five slices.",
-      technical: "Read by chart_choice.csv: a requested slice chart is kept for a composition of two to five slices; six or more, or an unknown count, gives a sorted comparison instead."}}
+  category_count: {type: int, min: 1, required_if: "params.requested_chart == 'pie' and (params.question_kind == 'comparison' or (params.question_kind == 'composition' and params.agg not in {'mean', 'median'}))", description: "how many categories the x column has; asked when a pie is requested for a comparison, or a composition by sum or count, because a pie needs 2 to 5",
+    label: "Number of categories",
+    explain: {plain: "How many categories the main column has, asked only when you ask for a circle cut into slices to compare categories or show parts of a whole. A circle cut into slices is kept only for parts of a whole with two to five slices. If you do not know, ask again without naming a chart; the categories are then drawn sorted by value.",
+      technical: "Read by chart_choice.csv: a requested slice chart is kept for a composition of two to five slices; one, or six or more, gives a sorted comparison instead. Required when a slice chart is requested for a comparison, or a composition by sum or count, the only rows that read it; the profile has no cardinality field."}}
   value_unit: {type: string, default: null, description: "the unit of the value (USD, orders, kg) for the axis label",
     label: "Unit of the values (optional)",
     explain: {plain: "The unit of the plotted values, such as USD, orders or kg.",
@@ -139,6 +139,7 @@ knowledge:
   argus: never
 goldens: [goldens/trend_dst_offsets.yaml, goldens/sales_by_month_known.yaml, goldens/month_labels_alphabetical.yaml, goldens/missing_month_gap.yaml, goldens/pie_15_categories.yaml, goldens/bars_wide_range.yaml, goldens/trend_pie_request.yaml, goldens/distribution_zero_inflated.yaml, goldens/comparison_high_cardinality.yaml, goldens/trailing_month_missing.yaml, goldens/trailing_month_missing_names.yaml, goldens/missing_month_zero_sum.yaml, goldens/composition_count_rows.yaml, goldens/composition_by_mean.yaml, goldens/pie_four_slices.yaml, goldens/pie_declared_3_has_8.yaml, goldens/distribution_strip_small.yaml, goldens/distribution_mostly_missing_x.yaml, goldens/relationship_scatter.yaml, goldens/relationship_hexbin_large.yaml, goldens/comparison_mean_35_not_shown.yaml, goldens/comparison_integer_keys_missing.yaml, goldens/comparison_missing_x_excluded.yaml, goldens/month_names_repeat_across_years.yaml, goldens/trend_week_grain.yaml, goldens/trend_quarter_grain.yaml, goldens/trend_partial_last_month.yaml, goldens/relationship_outliers_dropped.yaml, goldens/comparison_mean_small_groups.yaml, goldens/distribution_two_bins_trap.yaml]
 changelog:
+  - {version: 1.0.12, date: 2026-11-26, note: "M4b Revision 31 F9: viz.charts 1.0.8's viz.limitations_present wants the publisher's exact `## Assumptions and limitations` line and a `Unit of analysis:` line in its section, so a report the publisher would flag limitations_missing is retried; category_count is required_if a pie is requested for a comparison, or a composition by sum or count (T1 asks it as an int instead of degrading method_inputs_missing), and its default null is gone"}
   - {version: 1.0.7, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
   - {version: 1.0.8, date: 2026-11-11, note: "B9 live, second run (L-97): the plot procedure's show sentence points at the analyst rules' two shapes (an aggregate table carries an integer n per row and takes no n=; the old generic call always raised for a table); viz.charts 1.0.5 says the same"}
   - {version: 1.0.9, date: 2026-11-12, note: "B9 live, fourth run (L-100): viz.charts 1.0.6 gives the offset rule as the reference line to copy (an offset only follows a time of day, so 2025-07 keeps its month), types the result keys and names bin_count_total, never pools or swaps a pie, and gives the value-order sort as code; the desk says acceptance checks run from M5-2"}
@@ -181,8 +182,8 @@ grain are params, never inferred from the data.
 ### `select`
 
 `skills/viz.charts/tables/chart_choice.csv`, first match. A composition by mean or median is not a share: it is drawn as the sorted horizontal bar of the means (rule `composition_needs_total`, override reason `composition_by_mean_drawn_as_comparison`) and the report says so. A pie
-is kept only for a composition of 2 to 5 slices; six or more, or an unknown count, for a comparison or composition becomes a
-sorted horizontal bar; a pie for any other question kind is overridden by that kind's own chart. Then the question kind: trend
+is kept only for a composition of 2 to 5 slices; one, or six or more, for a comparison or composition becomes a
+sorted horizontal bar (the count is asked when a pie is requested for either, but not for a composition by mean or median, which the first rule draws as a comparison); a pie for any other question kind is overridden by that kind's own chart. Then the question kind: trend
 to a line (bars only on request, from zero), comparison and composition to a sorted horizontal bar, distribution to a
 histogram (individual points under 30 rows), relationship to a scatter (hexagonal bins from 2000 rows). Every override of a
 requested chart records its reason in `out.override_reason`, and the report quotes it. A tie (`out.chart` is `tie`) cannot arise from a
