@@ -449,6 +449,7 @@ RUBRICS = {     # ruling 1's Tests line: each shipped rubric, and the plan chart
     "skills/viz.charts/rubrics/chart.v1.md": (),
     "skills/db.selection/rubrics/db_selection.v1.md": (),
     "skills/knowledge.navigator/rubrics/knowledge_navigator.v1.md": (),     # M6 W0k-a (M6.md section 13 erratum)
+    "skills/ts.forecasting/rubrics/forecast.v1.md": (1, 4),                 # M5b Revision 18 (t2, wave 31)
     "src/ds_agents/agents/charters/critic.plan.md": (2, 4),
 }
 _NAMED_ROWS = re.compile(r"\bdimensions?\s+(\d+(?:\s*(?:,|\bor\b|\band\b)\s*\d+)*)")
