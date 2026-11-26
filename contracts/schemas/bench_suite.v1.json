@@ -1,0 +1,120 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "cadence": {
+      "enum": [
+        "every_pr",
+        "nightly",
+        "weekly",
+        "quarterly",
+        "release",
+        "continuous"
+      ],
+      "title": "Cadence",
+      "type": "string"
+    },
+    "gates": {
+      "items": {
+        "enum": [
+          "cookbook_goldens",
+          "plan_determinism",
+          "replay_goldens",
+          "security_injection",
+          "trap_recall",
+          "suite_success",
+          "grounding_precision",
+          "cost",
+          "eta_calibration",
+          "judge_agreement"
+        ],
+        "type": "string"
+      },
+      "title": "Gates",
+      "type": "array"
+    },
+    "gating": {
+      "title": "Gating",
+      "type": "boolean"
+    },
+    "k": {
+      "minimum": 1,
+      "title": "K",
+      "type": "integer"
+    },
+    "layer": {
+      "enum": [
+        "hermetic",
+        "replay",
+        "live"
+      ],
+      "title": "Layer",
+      "type": "string"
+    },
+    "private_tasks": {
+      "default": false,
+      "title": "Private Tasks",
+      "type": "boolean"
+    },
+    "suite": {
+      "enum": [
+        "quick-qa",
+        "single-step",
+        "workflow",
+        "project",
+        "traps",
+        "external",
+        "ops"
+      ],
+      "title": "Suite",
+      "type": "string"
+    },
+    "target_n": {
+      "minimum": 1,
+      "title": "Target N",
+      "type": "integer"
+    },
+    "tasks": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tasks",
+      "type": "array"
+    },
+    "tier": {
+      "anyOf": [
+        {
+          "enum": [
+            "T0",
+            "T1",
+            "T2",
+            "T3"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Tier"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "suite",
+    "version",
+    "tier",
+    "target_n",
+    "layer",
+    "cadence",
+    "k",
+    "gating",
+    "gates",
+    "tasks"
+  ],
+  "title": "SuiteManifest",
+  "type": "object"
+}

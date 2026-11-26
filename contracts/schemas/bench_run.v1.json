@@ -1,0 +1,131 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "anchor_run_ids": {
+      "items": {
+        "pattern": "^run_[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "title": "Anchor Run Ids",
+      "type": "array"
+    },
+    "bench_run_id": {
+      "pattern": "^bench_[0-9A-HJKMNP-TV-Z]{26}$",
+      "title": "Bench Run Id",
+      "type": "string"
+    },
+    "engines_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Engines Profile"
+    },
+    "finished_at": {
+      "format": "date-time",
+      "title": "Finished At",
+      "type": "string"
+    },
+    "git_sha": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Git Sha"
+    },
+    "judge2_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Judge2 Profile"
+    },
+    "judge_profile": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Judge Profile"
+    },
+    "k": {
+      "minimum": 1,
+      "title": "K",
+      "type": "integer"
+    },
+    "ledger_openings": {
+      "minimum": 0,
+      "title": "Ledger Openings",
+      "type": "integer"
+    },
+    "mode": {
+      "enum": [
+        "hermetic",
+        "replay",
+        "live"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "seed": {
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "split": {
+      "enum": [
+        "dev",
+        "test",
+        "all"
+      ],
+      "title": "Split",
+      "type": "string"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "suites": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Suites",
+      "type": "array"
+    }
+  },
+  "required": [
+    "bench_run_id",
+    "git_sha",
+    "suites",
+    "split",
+    "mode",
+    "k",
+    "seed",
+    "engines_profile",
+    "judge_profile",
+    "judge2_profile",
+    "anchor_run_ids",
+    "started_at",
+    "finished_at",
+    "ledger_openings"
+  ],
+  "title": "BenchRun",
+  "type": "object"
+}

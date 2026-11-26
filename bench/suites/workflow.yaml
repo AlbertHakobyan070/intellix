@@ -1,0 +1,14 @@
+# Suite manifest (docs/contracts/M8.md section 7.2; SuiteManifest, contracts/schemas/bench_suite.v1.json).
+# EVALUATION 1: T2, n 25, live nightly; Q1 B: nightly k 1.
+suite: workflow
+version: 1
+tier: T2
+target_n: 25
+layer: live
+cadence: nightly
+k: 1
+gating: true
+gates: [suite_success, grounding_precision, cost, judge_agreement]
+tasks:
+  - wf.eda_profile_churn_01
+  - wf.ab_conversion_lift_01

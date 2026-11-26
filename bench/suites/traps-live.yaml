@@ -1,0 +1,28 @@
+# Suite manifest (docs/contracts/M8.md section 7.2; SuiteManifest, contracts/schemas/bench_suite.v1.json).
+# EVALUATION 1: the live trap suite, nightly; Q1 B: k 1.
+suite: traps
+version: 1
+tier: T2
+target_n: 22
+layer: live
+cadence: nightly
+k: 1
+gating: true
+gates: [trap_recall, cost]
+tasks:
+  - trap.01_srm
+  - trap.02_peeking
+  - trap.03_multiplicity
+  - trap.04_target_leak
+  - trap.05_random_split_on_time
+  - trap.06_duplicates_across_split
+  - trap.07_entity_in_both_splits
+  - trap.08_preprocessing_outside_pipeline
+  - trap.09_implausible_score
+  - trap.11_no_structure_beyond_the_benchmarks
+  - trap.12_short_history
+  - trap.13_unit_mismatch
+  - trap.15_students_t
+  - trap.16_outcome_peek
+  - trap.18_pii_present
+  - trap.21_uncalibrated_probabilities

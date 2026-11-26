@@ -1,0 +1,12 @@
+# Suite manifest (docs/contracts/M8.md section 7.2; SuiteManifest, contracts/schemas/bench_suite.v1.json).
+# EVALUATION 1: T1, n 40, live nightly; Q1 B: nightly k 1 (k 3 at release candidates, --k 3). No task yet.
+suite: single-step
+version: 1
+tier: T1
+target_n: 40
+layer: live
+cadence: nightly
+k: 1
+gating: true
+gates: [suite_success, cost, judge_agreement]
+tasks: []
