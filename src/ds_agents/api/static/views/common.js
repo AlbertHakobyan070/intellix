@@ -297,9 +297,12 @@ function range(min, max, int) {
 const LISTS = new Set(["column_list", "list[column_ref]"]);   // engine/questions.py's column types that take a list
 
 // One native control: radios for `choices` ({value, label, source}), a select of `columns` (ColumnChoice; multiple unless
-// column_ref; its options titled `<columnsModel>.columns[]`), a number, date or text box (a column list typed by hand is
-// names separated by commas). `value` is the initial value (undefined: none). The answer's read() is the value to send, or
-// undefined while the control is empty or invalid; bad() is true while what is typed is invalid; `changed` runs on a change.
+// column_ref; its options titled `<columnsModel>.columns[]`, in the order sent; an option whose value is not its label, a
+// flagged column's alias under redacted, reads "<value> · <dtype> · <label>", so two hidden columns never read alike and
+// what differs shows first on a phone: F4 of the owner's session, 2026-11-26), a number, date or text box (a column list
+// typed by hand is names separated by commas). `value` is the initial value (undefined: none). The answer's read() is the
+// value to send, or undefined while the control is empty or invalid; bad() is true while what is typed is invalid;
+// `changed` runs on a change.
 export function control({ name, label, type, min = null, max = null, choices = [], columns = null, value, model,
   columnsModel = "FieldView" }, changed) {
   const box = h("div", "gate-control");
@@ -333,9 +336,11 @@ export function control({ name, label, type, min = null, max = null, choices = [
       select.append(none);
     }
     for (const c of columns) {
-      const option = h("option", "", `${c.label}${inputs > 1 ? ` (${c.input})` : ""} · ${c.dtype}`);
+      const alias = c.value !== c.label;                                           // the alias first, the shared hint last
+      const from = inputs > 1 ? ` (${c.input})` : "";
+      const option = h("option", "", `${c.value}${from} · ${c.dtype}${alias ? ` · ${c.label}` : ""}`);
       option.value = c.value;
-      option.title = `${columnsModel}.columns[]: label, input, dtype`;
+      option.title = `${columnsModel}.columns[]: ${alias ? "value, input, dtype, label" : "label, input, dtype"}`;
       option.selected = given.has(c.value);
       select.append(option);
     }

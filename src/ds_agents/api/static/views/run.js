@@ -18,7 +18,14 @@
 //   app. A zoom is instant, so reduced motion needs nothing more.
 // - The tabs, each a route (routeHref), so each is a deep link:
 //   overview: the status (status_label), tier and meter, the check counts, the waiting items (each a link to its gate),
-//     RunDetail.banners and .withheld as named strips, the request;
+//     RunDetail.banners and .withheld as named strips, Tables, the request. Tables (F7 of the owner's session, 2026-11-26)
+//     links each table (a kind artifacts.py's VIEWERS shows as a table) to #/artifact/<ref>: the run's inputs from
+//     GET /api/runs/{id}/plan's ir.inputs (by identity, {RunCard.project_id}/sha256/{RunInput.sha256}: under redacted the
+//     IR's strings, RunInput.alias included, have flagged words aliased; no read before the first plan), then each bound
+//     step output (OutputRef.ref: its sha256 is set or, where RunDetail.withheld names it, under local_only, its step has
+//     finished).
+//     Under local_only the plan's ir is withheld, so no input is linked and the named state "withheld" says so. Its own
+//     states: a skeleton while the plan is read, "No tables yet", the plan read's problem panel with a retry;
 //   steps: StepRow in plan order, each a link to #/run/:id/step/:sid ("No plan yet" before the first plan);
 //   events: GET /api/runs/{id}/events from seq 0 until a page is shorter than its limit, then the run stream (section
 //     5.1) from the last seq; a reset reads again; a withheld summary says "withheld";
@@ -29,12 +36,14 @@
 import { ApiError, api } from "../api.js";
 import { openStream } from "../stream.js";
 import { studioSession } from "../studio/ui/session.js";
-import { fmtTime, h, laterPanel, namedState, problemPanel, routeHref, setMainButton } from "./common.js";
+import { fmtTime, h, laterPanel, namedState, problemPanel, routeHref, setMainButton, skeleton } from "./common.js";
 import { meter, statusBadge } from "./runs.js";
 
 const TABS = [["overview", "Overview"], ["steps", "Steps"], ["events", "Events"], ["studio", "Studio"]];
 const ENDED = ["completed", "failed", "cancelled"];
 const PAGE = 200;
+const TABLES = new Set(["dataset.tabular", "table.parquet"]);   // the kinds artifacts.py's VIEWERS shows as a table
+const FINISHED = ["succeeded", "degraded"];                     // a step whose outputs are bound
 const ZOOM_STEP = 1.5;
 const STEP_TONE = { succeeded: "good", degraded: "serious", failed: "critical", waiting_gate: "warning", running: "good",
   pending: "idle", ready: "idle", skipped: "idle", cancelled: "idle" };
@@ -52,7 +61,55 @@ function fact(list, term, value, source) {
   list.append(h("dt", "", term), dd);
 }
 
-function overview(box, detail) {
+function tableRow(ref, name, facts, source) {
+  const row = h("li");
+  const link = h("a", "", name);
+  link.setAttribute("href", routeHref(["artifact", ...ref.split("/")]));
+  const line = h("span", "meta", ` · ${facts}`);
+  line.title = source;
+  row.append(link, line);
+  return row;
+}
+
+// Tables (the module's head): the inputs once the plan is read, then the outputs RunDetail already holds.
+function tables(list, id, detail, signal) {
+  const hashes = detail.withheld.includes("steps[*].outputs[*].sha256");
+  const outputs = [];
+  for (const step of detail.steps) {
+    for (const o of step.outputs) {
+      if (TABLES.has(o.kind) && (o.sha256 !== null || (hashes && FINISHED.includes(step.state)))) {
+        outputs.push(tableRow(o.ref, o.name, `${step.step_id} · ${o.kind}`, "OutputRef.name, kind; StepRow.step_id"));
+      }
+    }
+  }
+  const paint = (inputs, note = null) => {
+    const rows = [...inputs, ...outputs];
+    const ul = h("ul", "gate-list");
+    ul.append(...rows);
+    list.replaceChildren(...(note ? [note] : []), rows.length ? ul : h("p", "meta empty", "No tables yet"));
+  };
+  const read = () => {
+    if (detail.current_revision === null) { paint([]); return; }
+    skeleton(list, "text");
+    api("GET", `/api/runs/${encodeURIComponent(id)}/plan`, { signal }).then((plan) => {
+      if (signal.aborted) return;
+      if (plan.ir === null) {
+        paint([], namedState("withheld", "The run's input files are withheld under the data policy: open them on the PC"));
+        return;
+      }
+      // By identity: under redacted plan_ir_view rewrites flagged words in every IR string, the alias included.
+      const project = detail.run.project_id;
+      paint(plan.ir.inputs.filter((i) => TABLES.has(i.kind))
+        .map((i) => tableRow(`${project}/sha256/${i.sha256}`, i.name, `input · ${i.kind}`, "RunInput.name, kind")));
+    }, (e) => {
+      if (signal.aborted || e?.status === 401) return;            // left, or the expired panel shows
+      problemPanel(list, e, { retry: read });
+    });
+  };
+  read();
+}
+
+function overview(box, id, detail, signal) {
   const out = [];
   for (const name of detail.banners) out.push(strip(name, `Degraded: ${name}`));
   if (detail.withheld.length) out.push(strip("withheld", `Withheld under the data policy: ${detail.withheld.join(", ")}`));
@@ -74,8 +131,13 @@ function overview(box, detail) {
       out.push(link);
     }
   }
+  const section = h("section", "run-tables");
+  const list = h("div");
+  section.append(h("h2", "pane-head", "Tables"), list);
+  out.push(section);
   if (detail.request_text) out.push(h("h2", "pane-head", "Request"), h("p", "", detail.request_text));
   box.replaceChildren(...out);
+  tables(list, id, detail, signal);
 }
 
 function steps(box, id, detail) {
@@ -277,7 +339,7 @@ export async function mount(el, { params, query, signal }) {
   unoccluded();
   openMini();
 
-  if (tab === "overview") overview(body, detail);
+  if (tab === "overview") overview(body, id, detail, signal);
   else if (tab === "steps") steps(body, id, detail);
   else if (tab === "events") events(body, id, signal, cleanups);
   else if (!replay) body.replaceChildren(h("p", "meta empty", "The replay opens when the run ends"));
