@@ -23,6 +23,15 @@ Contract:
   alone (``phone_calls`` counts, ``phone_model``) or a shape alone (epoch seconds, IDs) flags nothing. Limit: a phone column
   with no phone-like name is still only found by the preview's emitted-cell scan; one with more than 10% short, fractional
   or non-digit values is not flagged. Version 1.2.0 is the first with this rule.
+- A date is not personal data by itself (the owner's session of 2026-11-26, F5): presidio reads an ISO date, and spaCy a
+  bare year-like number (an amount of 1000), as ``DATE_TIME``. So a column's ``DATE_TIME`` hits are dropped, in the profile
+  and in the preview's emitted scan alike, when every non-null value of the column scanned is a string that fully matches
+  ``TIME_PATTERN`` or ``PLAIN_NUMBER``, unless its lower-cased name matches ``BIRTH_NAME`` (``birth``, ``born``, ``bday``
+  or the whole word ``dob`` or ``yob``): a birth-date or birth-year column is still flagged by its name, and a date inside
+  free text, or beside one other text value in the column, is still flagged. Every other entity type is kept. The rule
+  holds under every data policy (the profile's ``pii`` is policy-free): ``redacted`` names such a column unaliased.
+  Limit: a birth date or year in plain form under an unrelated name (``d1``) is no longer flagged. Version 1.3.0 is the
+  first with this rule.
 - ``numeric`` and ``n_unique`` are null, and ``role`` is the fixed "numeric", for the wide layout's value columns (each would be a
   per-arm statistic, M4b-D18); ``numeric`` is also null for a column with an infinite or
   overflowing statistic. ``std`` is null below two values.
@@ -43,7 +52,8 @@ Contract:
   ``PREVIEW_CELL_MAX`` characters. ``masked`` is, in column order, every column the profile flags and every column where
   ``pii.scan`` of the emitted cells only, read before the cut so an entity across it is still found (an all-``object``
   frame of those strings, so no numeric column is skipped,
-  ``sample_rows`` = the number of emitted rows) has a hit; every cell of a masked column, a missing one included, is ``"***"``.
+  ``sample_rows`` = the number of emitted rows) has a hit that the date rule above keeps; every cell of a masked column, a
+  missing one included, is ``"***"``.
   Without ``preview_out`` nothing else is written and the profile's bytes are unchanged.
 """
 from __future__ import annotations
@@ -61,7 +71,7 @@ import pandas as pd
 
 from dsa_kernel import design, pii
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 PROFILER = f"dsa_kernel.profile {__version__}"
 PROFILE_MAX_COLUMNS = 2000
 PREVIEW_HEAD = PREVIEW_TAIL = 10    # the owner's answer (M7 section 32.1); the model's cap is 25 and 25
@@ -81,6 +91,9 @@ PHONE_NAME = re.compile(r"phone|mobile|msisdn|whatsapp|(?<![a-z])(?:tel|cell|fax
 PHONE_DIGITS = (7, 15)              # a whole number of 7 to 15 digits (E.164 allows at most 15)
 PHONE_SHARE = 0.9                   # the share of non-null values that must be phone-shaped (a sentinel does not unflag)
 PHONE_ENTITY = "PHONE_NUMBER"       # presidio's entity type
+DATE_ENTITY = "DATE_TIME"           # presidio's entity type (spaCy's DATE and TIME)
+PLAIN_NUMBER = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")    # str(int) and repr(float) cells, a CSV number
+BIRTH_NAME = re.compile(r"birth|born|bday|(?<![a-z])(?:dob|yob)(?![a-z])")      # F5, module docstring
 
 
 def _file_sha256(path: Path) -> tuple[str, bytes]:
@@ -174,10 +187,30 @@ def _role(family: str, s: pd.Series, n: int, unique: int | None) -> str:
     return "categorical" if family == "dictionary" else "other"
 
 
-def _columns(frame: pd.DataFrame, wide: set[str], sample_rows: int) -> list[dict[str, Any]]:
+def _plain(name: str, s: pd.Series) -> bool:
+    """Every non-null value is an ISO date (or date and time) or a plain number, as text, and the name is no birth date's
+    (F5, module docstring)."""
+    if BIRTH_NAME.search(name.lower()):
+        return False
+    values = s.dropna().tolist()
+    return all(isinstance(v, str) and (TIME_PATTERN.fullmatch(v) or PLAIN_NUMBER.fullmatch(v)) for v in values)
+
+
+def _flags(frame: pd.DataFrame, sample_rows: int) -> dict[str, set[str]]:
+    """``pii.scan``'s entity types per column name, without a ``DATE_TIME`` hit on a column of plain values (columns sharing a
+    name are plain only when each one is)."""
+    plain: dict[str, bool] = {}
+    for i, c in enumerate(frame.columns):
+        plain[str(c)] = plain.get(str(c), True) and _plain(str(c), frame.iloc[:, i])
     flagged: dict[str, set[str]] = {}
     for hit in pii.scan(frame, sample_rows):
-        flagged.setdefault(hit["column"], set()).add(hit["entity_type"])
+        if not (hit["entity_type"] == DATE_ENTITY and plain[hit["column"]]):
+            flagged.setdefault(hit["column"], set()).add(hit["entity_type"])
+    return flagged
+
+
+def _columns(frame: pd.DataFrame, wide: set[str], sample_rows: int) -> list[dict[str, Any]]:
+    flagged = _flags(frame, sample_rows)
     out = []
     for name in frame.columns:
         s = frame[name]
@@ -268,7 +301,7 @@ def _preview(frame: pd.DataFrame, sha: str, columns: list[dict[str, Any]]) -> di
     whole = [[_cell(v) for v in frame.iloc[rows, j].tolist()] for j in range(frame.shape[1])]   # by column: no dtype mixing
     emitted = pd.DataFrame(dict(enumerate(whole)), index=range(len(rows)), columns=range(len(whole)), dtype=object)  # uncut
     emitted.columns = names
-    hits = {hit["column"] for hit in pii.scan(emitted, len(rows))}
+    hits = set(_flags(emitted, len(rows)))
     masked = [name for c, name in zip(columns, names, strict=True) if c["pii"] or name in hits]
     hidden = set(masked)
     shown = [[MASK] * len(rows) if name in hidden else [None if t is None else t[:PREVIEW_CELL_MAX] for t in col]

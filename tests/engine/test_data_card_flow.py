@@ -46,3 +46,16 @@ async def test_a_bare_csv_runs_the_data_card_to_completed_with_no_gate_no_questi
                        (run,)) == [("plan", AUTO_APPROVER)]
     assert await s.sql("SELECT id FROM core.questions WHERE run_id = %s", (run,)) == []
     assert json.loads(await s.artifact(run, "eda.data_card.profile", "profile"))["n_rows"] == 4
+
+
+async def test_under_local_only_with_only_cloud_engines_the_data_card_still_completes_with_no_model_call(stack):  # noqa: F811
+    # F6 (the owner's session of 2026-11-26): run ...8V1TD0 failed at intake.t0 with "V015: no local engine for role
+    # data.profile_summary"; the test engines are all cloud ones, and the card needs none of them
+    s = await stack("real", llm_=Llm([]), edit=with_eda, policy="local_only")
+    await serve_profile(s, CSV)
+    result = await s.ingest("data.csv", CSV, "")
+    assert result["status"] == "done", result
+    run = result["run_id"]
+    assert (await s.until_status(run, "completed"))[1] == "T1"
+    assert s.llm.calls == []
+    assert await s.sql("SELECT id FROM core.questions WHERE run_id = %s", (run,)) == []

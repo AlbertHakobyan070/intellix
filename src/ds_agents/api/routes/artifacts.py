@@ -12,7 +12,9 @@ Contract:
   `none`). `content_url` (only for `INLINE` media types), `download_url`, `html` (notebook and report: `render_markdown`
   of the text, a notebook as its Markdown cells and fenced code and text outputs) and `verify` (the `<name>_verify` sibling
   as `ReportVerify`) are set only when `policy.download_allowed(kind, effective, **blob_flags)` admits the object; else
-  all four are null and named in `withheld`, and `card.identity` too under `local_only`. Under `redacted` intake's recorded
+  all four are null and named in `withheld` (under `cloud_ok` only those the viewer would have carried: `content_url` for
+  an `INLINE` media type, `download_url`, `html` for a notebook or report, `verify` for a report; F5, M7 section 7.4's note
+  of 2026-11-26), and `card.identity` too under `local_only`. Under `redacted` intake's recorded
   selection (`<run>/intake.t0/selection`, `planner_selection.v1`) is never admitted, by card or download: its params hold
   flagged columns' real names as stored (§32.15 B.3).
 - Signed URLs (section 7.4): `exp` is the database's clock plus `SIGNED_S`, `sig` is `sign(k_download, ref, exp, inline,
@@ -325,6 +327,10 @@ async def view(request: web.Request) -> web.Response:
                 html = await _rendered(cas, row)
             if viewer == "report":
                 verify = await _verify(conn, cas, row)
+        elif effective == "cloud_ok":                   # F5 (2026-11-26): only the fields this viewer would have carried
+            withheld += [field for field, carried in (("content_url", row.media_type in INLINE), ("download_url", True),
+                                                      ("html", viewer in ("notebook", "report")), ("verify", viewer == "report"))
+                         if carried]
         else:
             withheld += ["content_url", "download_url", "html", "verify"]          # section 3.3: each is null and named
     card = ArtifactCard(ref=row.alias.removeprefix("art://"), identity=identity, kind=row.kind, media_type=row.media_type,

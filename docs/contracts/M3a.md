@@ -1146,6 +1146,16 @@ Each code has at least one hermetic test.
 
 A role missing from the snapshot is V015 under `local_only` and is ignored otherwise.
 
+*Note (2026-11-26, the lead), F6 of the owner's session.* A `local_only` data card run failed at `intake.t0` with "V015:
+no local engine for role data.profile_summary": `step_roles` gives `profiler.profile` that role, which the profiler
+service never calls (the data card makes no model call, M4b Revision 30 item 1). V015 now skips, under `local_only`, the one
+(tool, role) pair of `validator.V015_EXEMPT`: `data.profile_summary` of a step whose own tool is `profiler.profile`. Its
+failure policy is skip_item (the raw profile is shown), and the facade refuses every cloud engine under `local_only`
+(M3-4), so no cloud call can follow. Every other role is checked as before, a skippable one included: a `knowledge.ask`
+tool step whose `knowledge.digest` has no local engine is still V015 (each digest would be skipped at run time and the
+step fail late), as is `data.profile_summary` brought by an agent, a grant or a critic. The `step_roles` table, policy.v1.json and the compile goldens
+are unchanged. No banner is added: the card has no AI summary under any policy, so nothing degrades.
+
 Not enforced (M3a-D23):
 - COOKBOOKS §9.6's "every output consumed or a deliverable": the exemplars' figures are by-products;
 - `column_ref` existence, which needs column names the plan does not carry. The step runtime checks it.

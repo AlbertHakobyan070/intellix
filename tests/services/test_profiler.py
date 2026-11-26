@@ -545,7 +545,7 @@ def test_the_profile_is_deterministic_and_validates_as_the_filters_copy(tmp_path
     assert (tmp_path / "profile.json").read_bytes() == a
     validate_profile(first)
     assert first["sha256"] == hashlib.sha256((FIX / "trap15.csv").read_bytes()).hexdigest() and first["media_type"] == "text/csv"
-    assert first["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.2.0" and first["image_digest"] == DIGEST
+    assert first["profiler"] == kprofile.PROFILER == "dsa_kernel.profile 1.3.0" and first["image_digest"] == DIGEST
     assert re.search(r'^__version__ = "(\d+\.\d+\.\d+)"$', (ROOT / "images/ds-py/dsa_kernel/profile.py").read_text(), re.M)   # the CLI's regex
 
 
@@ -752,7 +752,7 @@ def world(make, monkeypatch):  # noqa: F811
 
     async def sample_rows(conn):
         return state["rows"]
-    pf.configure(sample_rows=sample_rows, pins=lambda: pins((IMAGE_DIGEST, "1.2.0")))
+    pf.configure(sample_rows=sample_rows, pins=lambda: pins((IMAGE_DIGEST, "1.3.0")))
     w.state = state
     yield w
     pf.reset()
@@ -805,7 +805,7 @@ async def test_the_tool_returns_the_profile_as_text_writes_it_under_the_declared
     assert result.status == "succeeded" and [o.name for o in result.outputs] == ["profile"]
     body = profiler_body(rig)
     assert body["text"] == raw.decode() and body["written"][0]["sha256"] == hashlib.sha256(raw).hexdigest()
-    assert body["data"]["expected"] == {"input": "events", "sha256": sha, "image_digest": IMAGE_DIGEST, "profiler": "dsa_kernel.profile 1.2.0"}
+    assert body["data"]["expected"] == {"input": "events", "sha256": sha, "image_digest": IMAGE_DIGEST, "profiler": "dsa_kernel.profile 1.3.0"}
     (request,) = world.sd.requests
     assert request["code"] == body["data"]["code"] and request["collect"] == [{"path": "profile.json", "max_bytes": st.COLLECT_ASK_BYTES}]
     assert request["inputs"] == [["events", sha]] and request["cell_id"] == body["data"]["lineage"]["profile"]["cells"][0]
@@ -1187,9 +1187,10 @@ def test_a_phone_column_with_one_sentinel_value_is_still_flagged(tmp_path, senti
     assert (column["dtype"], column["pii"], column["numeric"]) == ("int", ["PHONE_NUMBER"], None)
 
 
-def test_the_profiler_version_names_the_phone_flag():
-    # the phone flag changes what a profile says: 1.2.0 tells its profiles from 1.1.0's in the pin's `profiler_version`
-    assert kprofile.__version__ == "1.2.0" and kprofile.PROFILER == "dsa_kernel.profile 1.2.0"
+def test_the_profiler_version_names_the_phone_flag_and_the_date_rule():
+    # each rule changes what a profile says: 1.2.0 (the phone flag) tells its profiles from 1.1.0's, 1.3.0 (F5's date rule)
+    # from 1.2.0's, in the pin's `profiler_version`
+    assert kprofile.__version__ == "1.3.0" and kprofile.PROFILER == "dsa_kernel.profile 1.3.0"
 
 
 @pytest.mark.parametrize("sentinel", ["unknown", "-", "none", "no number"])
@@ -1218,3 +1219,75 @@ def test_a_text_column_needs_the_name_and_the_shape_too(tmp_path, header, values
     rows = "".join(f"{k},{v}\n" for k, v in enumerate(values))
     column = next(c for c in run_profile(tmp_path, write(tmp_path, f"id,{header}\n" + rows))["columns"] if c["name"] == header)
     assert column["dtype"] == "string" and column["pii"] == []
+
+
+# --- F5 (the owner's session of 2026-11-26): a sales date and an amount are not personal data ---------------------------------
+
+
+class SpacyDates(fake_pii.FakePII):
+    """fake_pii's patterns plus spaCy's DATE reading, mapped by presidio to DATE_TIME: an ISO date and a bare 4-digit number
+    (a year to spaCy: the amounts 1000 to 1200 of the session's 06-sales-pii.csv)."""
+
+    def analyze(self, text):
+        found = [fake_pii.Span("DATE_TIME", m.start(), m.end()) for m in re.finditer(r"\b\d{4}-\d{2}-\d{2}\b|^\d{4}$", text)]
+        return super().analyze(text) + found
+
+
+def _sales_pii(monkeypatch, tmp_path, extra: str = "", values: tuple[str, ...] = ()):
+    import dsa_kernel.pii as kpii
+    engine = SpacyDates()
+    monkeypatch.setattr(kpii, "_engine", lambda: engine)
+    header = "order_date,amount,customer_name,customer_email,customer_phone,city" + (f",{extra}" if extra else "")
+    rows = "".join(f"2025-{1 + k // 2:02d}-{5 if k % 2 == 0 else 20:02d},{450 + 50 * k},{fake_pii.PLANTED_NAME},"
+                   f"{fake_pii.PLANTED_EMAIL},{fake_pii.PLANTED_PHONE},{fake_pii.PLANTED_LOCATION}"
+                   + (f",{values[k % len(values)]}" if extra else "") + "\n" for k in range(16))
+    return run_preview(tmp_path, header + "\n" + rows)
+
+
+def test_a_sales_table_flags_its_personal_columns_and_not_its_order_date_or_amount(monkeypatch, tmp_path):
+    profile, doc = _sales_pii(monkeypatch, tmp_path)
+    flags = {c["name"]: c["pii"] for c in profile["columns"]}
+    assert flags == {"order_date": [], "amount": [], "customer_name": ["PERSON"], "customer_email": ["EMAIL_ADDRESS"],
+                     "customer_phone": ["PHONE_NUMBER"], "city": ["LOCATION"]}
+    assert doc["masked"] == ["customer_name", "customer_email", "customer_phone", "city"]
+    first = doc["head"][0]["cells"]
+    assert first[:2] == ["2025-01-05", "450"]
+    assert doc["tail"][-1]["cells"][1] == "1200"                         # a year to spaCy, still shown: the column is all numbers
+    assert all(row["cells"][2:] == ["***"] * 4 for row in doc["head"] + doc["tail"])
+    text = (tmp_path / "table_preview.json").read_text(encoding="utf-8")
+    assert not [v for v in (fake_pii.PLANTED_NAME, fake_pii.PLANTED_EMAIL, fake_pii.PLANTED_PHONE, fake_pii.PLANTED_LOCATION)
+                if v in text]
+
+
+def test_a_sales_table_under_redacted_names_its_order_date_and_still_aliases_its_personal_columns(monkeypatch, tmp_path):
+    # the date rule holds under every policy (F5): redacted names an all-ISO-date column unaliased, the card counts four
+    from ds_agents.policy.data_policy import DataPolicyFilter
+    from ds_agents.render.data_card import data_card
+    profile, _ = _sales_pii(monkeypatch, tmp_path)
+    raw = (tmp_path / "profile.json").read_text(encoding="utf-8")
+    red = DataPolicyFilter().filter_text(raw, data_policy="redacted", source="profiler.profile")
+    names = [c["name"] for c in json.loads(red)["columns"]]
+    assert names[:2] == ["order_date", "amount"] and all(re.fullmatch(r"col_[0-9a-f]{8}", n) for n in names[2:])
+    assert not [v for v in ("customer_name", "customer_email", "customer_phone", "city", fake_pii.PLANTED_NAME,
+                            fake_pii.PLANTED_EMAIL, fake_pii.PLANTED_PHONE, fake_pii.PLANTED_LOCATION) if v in red]
+    assert data_card(profile).counts["personal_data"] == 4
+
+
+@pytest.mark.parametrize("name", ["date_of_birth", "birthdate", "DOB", "born_on", "patient_bday", "yob", "YOB"])
+def test_a_birth_date_column_of_plain_dates_is_still_flagged_by_its_name(monkeypatch, tmp_path, name):
+    profile, doc = _sales_pii(monkeypatch, tmp_path, name, ("1980-05-01", "1975-11-23"))
+    assert next(c for c in profile["columns"] if c["name"] == name)["pii"] == ["DATE_TIME"] and name in doc["masked"]
+    assert "1980-05-01" not in (tmp_path / "table_preview.json").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("values", [("born 1980-05-01 in town", "n/a"), ("1980-05-01", "unknown")])
+def test_a_date_in_free_text_or_beside_a_text_value_is_still_flagged(monkeypatch, tmp_path, values):
+    profile, doc = _sales_pii(monkeypatch, tmp_path, "notes", values)
+    assert next(c for c in profile["columns"] if c["name"] == "notes")["pii"] == ["DATE_TIME"] and "notes" in doc["masked"]
+
+
+def test_a_year_of_birth_number_column_is_still_masked_in_the_preview(monkeypatch, tmp_path):
+    # the profile never flags an int column; the preview's emitted scan reads 1983 as a year, and the name `yob` keeps that hit
+    profile, doc = _sales_pii(monkeypatch, tmp_path, "yob", ("1983", "1991"))
+    assert next(c for c in profile["columns"] if c["name"] == "yob")["dtype"] == "int" and "yob" in doc["masked"]
+    assert all(row["cells"][-1] == "***" for row in doc["head"] + doc["tail"])
