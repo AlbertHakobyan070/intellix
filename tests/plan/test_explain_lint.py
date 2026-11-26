@@ -262,6 +262,13 @@ def test_the_explanations_are_display_only_the_compiled_plan_is_unchanged():
     ("stats/ab_test.md", "as a duration in whole weeks"),
     ("ts/forecast_univariate.md", "the smaller of eight and n over twice the horizon"),             # the floor
     ("ts/forecast_univariate.md", "Fewer than the form's minimum stops the run"),  # only a short series' default
+    ("ts/forecast_univariate.md", "the smaller of eight and the floor of n over twice the horizon"),  # 2.1.0: 18.13 Q6's e_min
+    ("ts/forecast_univariate.md", "Also try pretrained models"),                    # 2.1.0 E5: the param is removed (M9-1)
+    # Wave 32 (t4's review): MASE < 1 is the in-sample scale, not a win over seasonal naive; conformal coverage is descriptive
+    ("ts/forecast_univariate.md", "below 1 beats the naive benchmark"),
+    ("ts/forecast_univariate.md", "a 28 % reduction in error over repeating last year"),
+    ("ts/forecast_univariate.md", "covered 76 % of backtest origins"),
+    ("ts/forecast_univariate.md", "compares them with the empirical coverage on the backtest windows"),
     ("stats/hypothesis_test.md", "compares within-unit differences over complete units"),
     ("stats/hypothesis_test.md", "one column per arm, compared second minus first"),  # with two arms only
     ("stats/hypothesis_test.md", "the outcome column's name in the long layout"),   # an empty name keeps the default
@@ -299,8 +306,13 @@ def test_a_reviewed_misstatement_is_gone(rel, phrase):
     ("stats/ab_test.md", "duration_days = 7 ceil(n_total / (7 daily_units))"),
     ("skills/stats.experiment_design/SKILL.md", "duration_days = 7 ceil(n_total / (7 daily_units))"),
     ("stats/ab_test.md", "and a duration rounded up to whole weeks"),
-    ("ts/forecast_univariate.md", "the smaller of eight and the floor of n over twice the horizon"),
+    ("ts/forecast_univariate.md", "the floor of what is left after the first window's minimum training length"),   # 18.13 Q6
     ("ts/forecast_univariate.md", "A short series whose default falls below the form's minimum stops the run"),
+    ("ts/forecast_univariate.md", "as does a requested number that leaves the first window too short"),
+    ("ts/forecast_univariate.md", "two backtest scores, never from MASE < 1"),                    # wave 32 (t4's review)
+    ("ts/forecast_univariate.md", "MASE of the chosen model and of seasonal naive side by side"),
+    ("ts/forecast_univariate.md", "it recomputes the bounds and reports the leave-one-origin-out coverage descriptively"),
+    ("ts/forecast_univariate.md", "back-transformed medians; any sMAPE term at y = ŷ = 0 and its count."),   # 18.13 Q4, Q8
     ("stats/hypothesis_test.md", "(with two arms, compared second minus first)"),
     ("stats/hypothesis_test.md", "Left empty, it keeps the generic default label"),
 ])
