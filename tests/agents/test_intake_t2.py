@@ -153,8 +153,8 @@ def recorder(monkeypatch):
     async def append_event(conn, run, kind, **kw):
         calls.append(("event", kind, kw.get("data"), kw.get("step_id"), kw.get("attempt"), kw.get("level"), kw.get("actor")))
 
-    async def open_plan_gate(conn, run, plan, *, tier, parent, review=None):
-        calls.append(("gate", plan, tier, parent, review))
+    async def open_plan_gate(conn, run, plan, *, tier, parent, review=None, notes=(), manual=False):
+        calls.append(("gate", plan, tier, parent, review, notes, manual))
         return "opened"
 
     async def enqueue_tg(conn, card, **kw):
@@ -221,6 +221,7 @@ async def test_proposed_registers_outputs_inputs_and_proposes_revision_2_with_th
     assert proposed == {"revision": 2, "digest": plan_digest(plan), "parent_revision": 1, "reason": "t2"}
     (gate,) = [c for c in recorder if c[0] == "gate"]
     assert gate[1] is plan and gate[2] == "T2" and gate[3].revision == 1 and gate[4] is REVIEW
+    assert gate[5:] == ((), False)                                  # not escalated: no note, the D8 policy
     for c in recorder:
         if c[0] == "event" and c[1] in ("critic.verdict", "service.degraded"):
             assert (c[3], c[4]) == (STEP_ID, 1)
@@ -246,9 +247,9 @@ async def test_proposed_opens_exactly_one_plan_gate(wired, pg_conn, monkeypatch)
     seen = []
     real = gates.open_plan_gate
 
-    async def spy(conn, run, plan_, *, tier, parent, review=None):
+    async def spy(conn, run, plan_, *, tier, parent, review=None, **kw):
         seen.append((tier, parent.revision, review))
-        return await real(conn, run, plan_, tier=tier, parent=parent, review=review)
+        return await real(conn, run, plan_, tier=tier, parent=parent, review=review, **kw)
     monkeypatch.setattr(intake.gates, "open_plan_gate", spy)
     program, ctx = await stub2(Fake(classify=[classify_reply(DB, tier="T2")]))
     await seed_run(pg_conn, ctx)

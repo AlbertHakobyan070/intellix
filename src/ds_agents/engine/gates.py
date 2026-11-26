@@ -21,6 +21,9 @@ Contract:
   round 5, ruling 1), cut to 100 characters; the `gate.cancelled` event keeps `reason[:140]`.
 - `ArgusPlanBody` (M6 §7.5) is the body of an `argus_plan` gate: ARGUS's plan relayed for the owner, at most 12 sub-questions and
   20 sources, each url an `HTTP_URL` (the builder drops and counts a source that fails it); `knobs` are shown, never sent back.
+- `PlanBody.notes` (M4b Revision 31 F1, L-164 R1) are platform-written lines, one per card line; an empty `notes` is left out
+  of the serialised payload, so a payload without notes, and its sha, is byte-equal to one built before the field existed.
+  `open_plan_gate(..., manual=True)` (R2) opens the gate for the owner where auto-approval would apply; the review stays.
 - Only the owner decides (`telegram:<id>` or `console:<id>`; `cli` and `system` are `invalid_payload`). A `confirm_l4` gate
   reaches `approved` only through that handler with `decided_by = owner:<id>`: `expire` always rejects, auto-approval skips the
   kind, and the CHECKs of migration 0001 back all three.
@@ -46,7 +49,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from psycopg.types.json import Jsonb
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, ValidationError, model_serializer, model_validator
 
 from ds_agents import tag_key
 from ds_agents.artifacts import registry as artifacts
@@ -129,6 +132,14 @@ class PlanBody(Frozen):
     preregistration: Json = None
     cookbooks: tuple[str, ...] = ()                 # the cookbooks an edit may change (added to §8.2)
     critic_status: Literal["pass", "revise", "fail", "unreviewed"] | None = None   # M5a §10.2: the plan pass's status
+    notes: tuple[str, ...] = ()                     # M4b Rev 31 F1 (L-164 R1): platform lines on the card; left out when empty
+
+    @model_serializer(mode="wrap")
+    def _no_empty_notes(self, handler: SerializerFunctionWrapHandler) -> dict:
+        data = handler(self)
+        if not self.notes:
+            data.pop("notes", None)                 # every payload without notes (and its sha) is byte-equal to before
+        return data
 
 
 class L2Body(Frozen):
@@ -558,7 +569,8 @@ def plan_diff(parent: PlanRevision | None, plan: PlanRevision) -> tuple[str, ...
     return tuple(lines)
 
 
-def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: CriticVerdict | None = None) -> GatePayload:
+def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: CriticVerdict | None = None,
+                      notes: tuple[str, ...] = ()) -> GatePayload:
     lines = tuple(PlanStepLine(id=s.id, title=s.title, level=s.side_effect_max, usd=s.budget.usd,
                                eta_s=None if s.eta_prior is None else s.eta_prior.p50_s) for s in plan.steps)
     etas = [s.eta_prior.p50_s for s in plan.steps if s.eta_prior is not None]
@@ -569,7 +581,7 @@ def plan_gate_payload(plan: PlanRevision, parent: PlanRevision | None, review: C
                     eta_p80_s=sum(eta80s) if eta80s else None, eta_source="prior", diff=plan_diff(parent, plan),
                     preregistration=None if prereg is None else prereg.model_dump(mode="json"),
                     cookbooks=tuple(sorted(plan.params)), critic_status=None if review is None else review.status,
-                    critic_notes=() if review is None else tuple(f.text for f in review.findings))
+                    critic_notes=() if review is None else tuple(f.text for f in review.findings), notes=notes)
     return GatePayload(kind="plan", title=cut_chars(f"Plan: {plan.goal}", 200) if plan.goal else "Plan",
                        prompt=f"Revision {plan.revision} of the plan awaits your approval ({plan.reason}).",
                        run_id=plan.run_id, revision=plan.revision, step_id=None, body=body)
@@ -646,10 +658,13 @@ async def _reject_revision(conn: AsyncConnection, plan: PlanRevision, *, actor: 
 
 
 async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision, *, tier: str,
-                         parent: PlanRevision | None, review: CriticVerdict | None = None) -> Literal["opened", "auto"]:
+                         parent: PlanRevision | None, review: CriticVerdict | None = None, notes: tuple[str, ...] = (),
+                         manual: bool = False) -> Literal["opened", "auto"]:
     """Gate a plan revision (status `gated`), or auto-approve it (`auto_ok(plan, tier)`, `_reviewed` and `_replan_within`; the
     row and both events are still written, no card). `review` is the plan pass's verdict (M5a §10.2): its status and findings are
-    on the card. A replan of the lock revision is compared with the pre-lock revision (the lock's parent), not the lock itself.
+    on the card. `notes` are `PlanBody.notes` (one card line each); `manual` skips auto-approval, the review kept (M4b Revision
+    31 F1, L-164 R1 and R2: an escalated run's planner-written claims are approved by the owner).
+    A replan of the lock revision is compared with the pre-lock revision (the lock's parent), not the lock itself.
     Before the first approval the run goes `awaiting_gate` (`run.planned`)."""
     if plan.run_id != run_id:
         raise ValueError(f"the plan is of {plan.run_id}, not {run_id}")
@@ -660,14 +675,14 @@ async def open_plan_gate(conn: AsyncConnection, run_id: str, plan: PlanRevision,
     await conn.execute("UPDATE core.plan_revisions SET status = 'gated' WHERE run_id = %s AND revision = %s AND status = 'draft'",
                        (run_id, plan.revision))
     first = await _first_approval_pending(conn, run_id)
-    payload = plan_gate_payload(plan, parent, review)
+    payload = plan_gate_payload(plan, parent, review, notes)
     slot_id = gate_id(run_id, f"{plan.revision}:_run:plan")
     baseline = parent
     if plan.reason.startswith("replan") and parent is not None and parent.reason == LOCK_REASON:
         if parent.parent_revision is None:
             raise ValueError("a 'preregistration locked' revision continues its parent, but its parent_revision is None")
         baseline = await _plan_of(conn, run_id, parent.parent_revision)
-    if auto_ok(plan, tier) and _reviewed(plan, tier, review, baseline) and _replan_within(plan, parent):
+    if not manual and auto_ok(plan, tier) and _reviewed(plan, tier, review, baseline) and _replan_within(plan, parent):
         sha = payload_sha256(payload)
         decision = GateDecision(gate_id=slot_id, action="approve", decided_by=AUTO_APPROVER, payload_sha256=sha)
         cur = await conn.execute(

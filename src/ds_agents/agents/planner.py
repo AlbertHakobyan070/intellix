@@ -6,10 +6,13 @@ Contract:
   `prompt_digests`) and returns a `PlannerOutcome`:
   - `NeedsAnswers` opens one question batch (slot `<step>:<attempt>:t2_params:<round>`, items as M4b-D4: the default, else the
     `not_sure` sentinel) and compiles again; a `not_sure` answer ends the planner `cancelled` (the run stops, as T1's does), with
-    `<cookbook>.<param>:not_sure` in `rejections`. `NeedsChoice` goes to `deps.select` one choice at a time in `choice_id`
-    order (§10.1: `calls` is never used concurrently), then the plan compiles again with the recorded choices; a second
-    `NeedsChoice` is a `PlannerError`. `Invalid` goes to `plan.repair` (the violations and the selection in), each repair
-    reserving one `plan_repairs` unit through `estimate`; after `MAX_PLAN_REPAIRS` it is `none` with `<cookbook>:<first code>`.
+    `<cookbook>.<param>:not_sure` in `rejections`. A `json` question is never asked (M4b Revision 31 F1, L-164 R4): it spends
+    one repair, `plan.repair` given the violation `<cookbook>.<param>: a json param is written by the planner, never asked`,
+    and once `MAX_PLAN_REPAIRS` are spent it is `none` with `<cookbook>:t2_param_unwritten:<param>`. `NeedsChoice` goes to
+    `deps.select` one choice at a time in `choice_id` order (§10.1: `calls` is never used concurrently), then the plan compiles
+    again with the recorded choices; a second `NeedsChoice` is a `PlannerError`. `Invalid` goes to `plan.repair` (the
+    violations and the selection in), each repair reserving one `plan_repairs` unit through `estimate`; after
+    `MAX_PLAN_REPAIRS` it is `none` with `<cookbook>:<first code>`.
   - The plan pass (`critic.review_plan`) follows a compile. `revise` spends one more repair on the findings, compiles and reviews
     again; `fail` and `unreviewed` are proposed as they are (the gate is manual, `gates._reviewed`). A suspect `plan.draft` or
     `plan.repair` call (`calls.suspect`) skips the pass: the review is an `unreviewed` verdict with the finding
@@ -131,12 +134,14 @@ def _t2_specs(catalogue: Catalogue) -> list:
 
 
 def t2_catalogue_block(catalogue: Catalogue) -> str:
-    """One JSON line per stable cookbook with `tier_min` <= T2, sorted by id: its `match`, `params`, `requires`, `produces`."""
+    """One JSON line per stable cookbook with `tier_min` <= T2, sorted by id: its `match`, `params` (a `json` param with its
+    `description`, the shape the planner writes: M4b Revision 31 F1, L-164 R5), `requires`, `produces`."""
     lines = ["T2 catalogue. Use only these ids; each line is one cookbook:"]
     for spec in _t2_specs(catalogue):
         params = [{"name": name, "type": p.type, "required": bool(p.required or p.required_if is not None),
                    "default": p.default if "default" in p.model_fields_set else None,
-                   **({"values": list(p.values)} if p.values else {})} for name, p in spec.params.items()]
+                   **({"values": list(p.values)} if p.values else {}),
+                   **({"description": p.description} if p.type == "json" else {})} for name, p in spec.params.items()]
         lines.append(json.dumps(
             {"id": spec.id, "title": spec.title, "match": spec.match.model_dump(mode="json"), "params": params,
              "requires": [{"name": r.name, "kind": r.kind} for r in spec.requires],
@@ -344,13 +349,30 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
         for q, a in zip(questions, got, strict=True):
             answers.setdefault(q.cookbook, {})[q.param] = _answer_value(q, a)
 
+    async def repaired(selection: PlannerSelection, violations: str) -> PlannerSelection:
+        held = selection.model_dump_json()
+        return await ask_model(
+            "plan.repair", REPAIR_INSTRUCTIONS,
+            (DataPart("selection", "llm", None, scrub_text(held)),
+             DataPart("violations", "platform", None, scrub_text(violations))), {"plan_repairs": 1})
+
     async def settle(selection: PlannerSelection) -> tuple[Compiled, PlannerSelection] | PlannerOutcome:
         nonlocal spent, rounds
         while True:
             result = compile_plan(await build(selection), catalogue, policy)
             if isinstance(result, Compiled):
                 return result, selection
-            if isinstance(result, NeedsAnswers):
+            asked = result.questions if isinstance(result, NeedsAnswers) else ()
+            unwritten = next((q for q in asked if q.type == "json"), None)
+            if unwritten is not None:                 # M4b Revision 31 F1 (L-164 R4): written by the planner, never asked
+                if spent >= MAX_PLAN_REPAIRS:
+                    return PlannerOutcome("none", None, selection, None,
+                                          (f"{unwritten.cookbook}:t2_param_unwritten:{unwritten.param}",))
+                spent += 1
+                selection = await repaired(selection, f"{unwritten.cookbook}.{unwritten.param}: a json param is written by "
+                                                      "the planner, never asked")
+                choices.clear()
+            elif isinstance(result, NeedsAnswers):
                 if rounds >= MAX_PARAM_ROUNDS:
                     raise PlannerError("t2_params_unsettled: the compile still asks after the owner answered")
                 try:
@@ -370,11 +392,7 @@ async def _plan_t2(ctx: StepContext, *, request: RunRequest, classification: Cla
                 if spent >= MAX_PLAN_REPAIRS:
                     return PlannerOutcome("none", None, selection, None, _rejections(selection, result))
                 spent += 1
-                held = selection.model_dump_json()
-                selection = await ask_model(
-                    "plan.repair", REPAIR_INSTRUCTIONS,
-                    (DataPart("selection", "llm", None, scrub_text(held)),
-                     DataPart("violations", "platform", None, scrub_text(_violation_lines(result)))), {"plan_repairs": 1})
+                selection = await repaired(selection, _violation_lines(result))
                 choices.clear()                                                   # a new selection ties afresh
 
     async def review(plan: PlanRevision) -> CriticVerdict:
