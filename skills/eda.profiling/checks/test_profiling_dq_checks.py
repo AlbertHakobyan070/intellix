@@ -1,5 +1,5 @@
 """Tests for eda.profiling's data-quality checks dq.rows_min, dq.unique_key and dq.arms_present (stats.ab_test's profile step)
-and dq.target_present (ml.tabular_classification's profile step, M5b Revision 17.5)."""
+and dq.target_present and dq.target_categorical (ml.tabular_classification's profile step, M5b Revision 17.5, 17.11)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from dq_checks import arms_present, rows_min, target_present, unique_key  # noqa: E402
+from dq_checks import arms_present, rows_min, target_categorical, target_present, unique_key  # noqa: E402
 
 SENTINEL = "SENTINEL-KEY-9137"
 
@@ -107,3 +107,34 @@ def test_target_present_counts_observed_classes_only() -> None:
     res = target_present(pd.DataFrame({"y": y}), target="y", min_class_count=20)
     assert res["status"] == "pass"
     assert res["details"]["n_classes"] == 2 and res["details"]["smallest_class_count"] == 100
+
+
+def test_target_categorical_binary_and_multiclass_pass_and_continuous_fails() -> None:
+    allowed = ["binary", "multiclass"]
+    for kind in allowed:
+        res = target_categorical(kind, allowed=allowed)
+        assert res["status"] == "pass" and res["details"] == {"target_type": kind, "allowed": allowed}
+        json.dumps(res, allow_nan=False)
+    res = target_categorical("continuous", allowed=allowed)
+    assert res["status"] == "fail" and res["check_id"] == "dq.target_categorical"
+    assert "continuous" in res["message"] and "ml.tabular_regression" in res["message"]
+    assert target_categorical("continuous", allowed=["continuous"])["status"] == "pass"
+
+
+def test_target_categorical_null_is_target_missing_and_a_bad_allowed_is_spec_invalid() -> None:
+    res = target_categorical(None, allowed=["binary"])
+    assert res["status"] == "error" and res["details"]["error"] == "target_missing" and res["message"] == "target_missing"
+    for bad in ([], (), None, "binary", [1], ["binary", None]):
+        res = target_categorical("binary", allowed=bad)
+        assert res["status"] == "error" and res["details"]["error"] == "spec_invalid", bad
+    assert target_categorical(3, allowed=["binary"])["details"]["error"] == "spec_invalid"
+
+
+def test_target_categorical_registry_entry() -> None:
+    import yaml
+
+    reg = yaml.safe_load((Path(__file__).resolve().parent / "checks.yaml").read_text(encoding="utf-8"))["dq.target_categorical"]
+    assert {k: v for k, v in reg.items() if k != "citation"} == {
+        "entry": "dq_checks:target_categorical",
+        "binds": {"target_type": "$artifact.profile.target.type", "allowed": "$args.allowed"},
+        "on_fail_default": "abort", "blocking_default": True}
