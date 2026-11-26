@@ -1,0 +1,12 @@
+# Suite manifest (docs/contracts/M8.md section 7.2; SuiteManifest, contracts/schemas/bench_suite.v1.json).
+# EVALUATION 1: production runs, continuous (target_n 1), the weekly report; gate eta_calibration.
+suite: ops
+version: 1
+tier: null
+target_n: 1
+layer: live
+cadence: weekly
+k: 1
+gating: true
+gates: [eta_calibration]
+tasks: []

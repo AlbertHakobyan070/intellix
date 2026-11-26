@@ -1,0 +1,12 @@
+# Suite manifest (docs/contracts/M8.md section 7.2; SuiteManifest, contracts/schemas/bench_suite.v1.json).
+# EVALUATION 1: T1-T2 (tier is the highest), n 50, quarterly; reported, never gated (section 9). No task yet.
+suite: external
+version: 1
+tier: T2
+target_n: 50
+layer: live
+cadence: quarterly
+k: 3
+gating: false
+gates: []
+tasks: []

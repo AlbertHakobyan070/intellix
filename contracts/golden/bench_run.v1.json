@@ -1,0 +1,20 @@
+{
+  "anchor_run_ids": [
+    "run_01JD0000000000000000000001"
+  ],
+  "bench_run_id": "bench_01JD00000000000000000000AA",
+  "engines_profile": "default",
+  "finished_at": "2026-11-26T01:20:00Z",
+  "git_sha": "0123456789abcdef0123456789abcdef01234567",
+  "judge2_profile": null,
+  "judge_profile": "default",
+  "k": 1,
+  "ledger_openings": 0,
+  "mode": "live",
+  "seed": 123456789,
+  "split": "dev",
+  "started_at": "2026-11-26T01:00:00Z",
+  "suites": [
+    "workflow"
+  ]
+}
