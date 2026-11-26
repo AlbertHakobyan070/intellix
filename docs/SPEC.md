@@ -49,8 +49,9 @@ owner's machine, and returns deliverables. It **must not** act on external syste
 | `reporter` | how results are communicated; computes nothing | reports, notebooks, memos, slides, chat summaries | L1 |
 | `critic` | whether a plan, a result or a report may proceed | methodology, leakage, grounding | L0 (read-only sandbox) |
 
-**Services** (deterministic code, not agents): profiler, compiler/validator, checks runner, librarian (memory,
-MLflow mirror, gated vault ingest), ETA estimator, ledger, PII/licence scanners, egress filter, publisher.
+**Services** (deterministic code, not agents): profiler, compiler/validator, checks runner, librarian (owner
+memory; gated vault ingest later), MLflow mirror, ETA estimator, span exporter, ledger, PII/licence scanners, egress
+filter, publisher.
 
 ## 4. Requests and tiers
 
@@ -60,13 +61,15 @@ Every inbound message becomes a **run**. Intake classifies it:
 |---|---|---|---|
 | **T0 answer** | one answer, at most one knowledge route, labelled with its source | none | $0.03, 30 s |
 | **T1 task** | one single-step cookbook compiled without the planner LLM | L3+ only | $0.25, 5 min |
-| **T2 workflow** | planner compiles 1–2 cookbooks + knowledge steps; critic reviews plan and results | plan gate (auto-approved within policy), report gate when the critic degrades | $3, 60 min |
+| **T2 workflow** | planner compiles 1–2 cookbooks + knowledge steps; critic reviews plan and results | plan gate (auto-approved within policy, but never when the planner wrote a `json` parameter such as the claims to be judged), report gate when the critic degrades | $3, 60 min |
 | **T3 project** | phases, each a gated T2-style plan, with project memory | every phase gate, never auto-approved | $10 per phase |
 
 Rules:
 - The owner **may** force a tier (`/ask`, `/task`, `/plan`, `/project`).
 - The system **must not** enter T3 automatically and **must not** escalate twice in a row on its own.
-- An SRM or leakage flag **must** open a gate at any tier.
+- An SRM or leakage flag **must** open a gate at any tier. So **must** a T2 plan in which the planner wrote a `json`
+  parameter of its cookbook (for example the claims a derivation step will judge): the owner approves those claims,
+  which lock at the gate. Under `redacted` and `local_only` the Telegram card masks them and says they are on the PC (ruled 2026-11-27; code to follow).
 - Missing parameters **must** be asked in one batched question card with defaults.
 
 ## 5. Plans
@@ -155,23 +158,39 @@ Guarantees:
 
 Each sub-question gets a **kind** and a **route**:
 
-| Kind | First route | Then |
-|---|---|---|
-| empirical (about this data) | compute | — (never answered from memory) |
-| method / definition | Noetrix (`concept`) | labelled model knowledge |
-| procedure / "how did I do X" | Noetrix (`code`, name the library) | labelled model knowledge |
-| derivation | compute (sympy + numeric check) | Noetrix for notation |
-| current fact | light web | ARGUS if decision-critical |
-| literature / state of the art | ARGUS | Noetrix books |
-| owner context / preference | ask the owner (with a default) | memory of past decisions |
+| Kind | First route | Then | Never |
+|---|---|---|---|
+| empirical (about this data) | compute | — | model knowledge, Noetrix, the web, ARGUS |
+| method | Noetrix (`concept`; `/evidence_pack` if multi-part) | labelled model knowledge | — |
+| procedure / "how did I do X" | Noetrix (`code`, name the library) | light web | — |
+| definition | Noetrix (`concept`) | labelled model knowledge | — |
+| current fact (versions, prices, APIs, rules) | light web | ARGUS if decision-critical | model knowledge |
+| literature / state of the art | ARGUS | Noetrix books | — |
+| owner context / preference | ask the owner (with a default) | memory of past decisions | model knowledge |
+| derivation | compute (sympy + numeric check) | Noetrix for the owner's notation only | model knowledge |
+| tooling (library or API usage) | light web docs | Noetrix (`code`) | — |
+
+A sub-question that names the project's data is `empirical` whatever was declared. An `empirical` sub-question and a
+`derivation` are never answered by a model or a document: they end with a "needs computation" gap. A decision-critical
+current fact that the web and ARGUS cannot answer ends as a gap, never as model knowledge.
 
 - **Evidence** records route, provenance (`authored | source | web | computed | owner | model`), locator, verbatim
   quote (re-checked before citing), and credibility. Noetrix **generated** text **must never** be evidence.
 - **Every number in a deliverable must trace** to a computation (artifact + cell) or a citation; untraceable
   numbers are cut and listed.
+- **Only platform code makes citable evidence**: a model never supplies an item's provenance, locator, credibility or
+  cited quote. An owner question that took its default, a decision made by an automatic policy or a timeout, an
+  episode summary and a pin are never cited. A number inside a verified quote is not a cited number: a source's number
+  stays untraced in a deliverable, and a literature review states findings in words.
 - **Conflicts** are recorded; a report **must not** hide an open conflict. Computation wins on questions about
-  the data (after checking the pipeline), the freshest authority on time-sensitive facts, the owner's material on
-  notation; method conflicts go to the owner with a default.
+  the data (after checking the pipeline; until the platform has join and unit checks, the owner sees both values), the
+  freshest authority on time-sensitive facts, the owner's material on notation; method conflicts go to the owner with
+  a default.
+- **Owner memory** (not yet started by `serve`; the lead wires it) records, when a run ends, its summary, each decided gate and each answered question, from tables
+  and with no model call. A run reads only the episodes of its own project that were written under a data policy no
+  stricter than its own, so loosening a project never hands a run what an older, stricter run wrote; another
+  project's episodes are read only when the episode, the run and the source project are all `cloud_ok`. A pin carries
+  the strictest policy of what it points to.
 
 ## 9. Review
 
@@ -212,8 +231,20 @@ aggregates only), `local_only` (only local models; enforced in the engine facade
 
 - **Events**: every run has an append-only event log with a gapless sequence; the chat card, the console and the
   Agent Studio are views of it.
-- **ETA**: estimated from past durations of the same step kind (never guessed); shown as p50/p80 with its basis
-  ("from N past runs" or "prior"); time waiting for the owner shown separately.
+- **ETA**: estimated from past durations of the same step (the work time, with queue, kernel and owner waits taken
+  out; never guessed); shown as p50/p80 with its basis ("from N past runs" or "prior"); time waiting for the owner
+  shown separately. Its p80 is calibrated to 75–85 % coverage, and Ops shows the coverage; a miscalibrated or stalled
+  estimate shows a banner.
+- **Traces and experiments**: spans are a projection of the event log and hold only ids, names, counts and times,
+  never a prompt, an answer, a quote, a file name or a value from the data. A `local_only` run's spans go only to a
+  local endpoint. Experiment records (parameters, metrics, data digests) are mirrored to MLflow, a `local_only` or
+  `redacted` run's only to a local server; a bad MLflow address stops the orchestrator at start rather than failing
+  silently (ruled 2026-11-27; code to follow).
+- **Evaluation**: a benchmark runs hermetic checks on every push and live suites on the PC (nightly and weekly, each
+  gating its own suites; ruled 2026-11-27, code to follow). The sealed test split is opened by a recorded, host-side step; a second look at the same
+  code needs an owner-acknowledged deviation, and a task a judge could not score is reported as not judged, never as
+  passed. A release needs the nightly and the weekly verdict for its commit, its counted opening, and the replay
+  gate.
 - **Cost**: every LLM call reserves budget before it is sent and commits the actual cost after; caps per call,
   step, run and day; an alert at 80 %; at the cap, the step's policy applies.
 - **Health**: `/status` and the Ops screen show every component; a component going down produces one message and
@@ -228,8 +259,13 @@ Nothing degrades silently. Each degradation has a **name**, an **event**, and a 
 |---|---|
 | a role's engines all fail | its policy: raise (step fails), skip the item (listed), or the named degradation |
 | every provider out of quota | the run pauses at the step (`paused_quota`) and resumes when quota returns |
-| Noetrix down | grounding runs ungrounded with a banner; required grounding fails the step |
-| ARGUS busy / down | queue with ETA / degrade to light web + Noetrix + labelled model knowledge |
+| Noetrix down | grounding runs ungrounded with a banner; required grounding fails the step; a knowledge step falls to its next route |
+| ARGUS busy / down | queue with ETA / degrade to light web + Noetrix, or a gap for a decision-critical question; never silent model knowledge |
+| a knowledge step ends degraded | the step still succeeds and keeps its evidence; each degradation has a name, one event per step and a banner, and the report's "Assumptions and limitations" must state every banner the evidence carries |
+| the data policy refuses a route (vault, web, ARGUS) | the route is skipped with a named banner (`noetrix_refused_policy`, `web_refused_policy`, `argus_refused_policy`) |
+| judge shares the writers' model family, or no second judge | the bench suite is reported `diag` with a banner, and never blocks on that alone |
+| a bench task could not be judged | reported as not judged (named reason), never as passed |
+| traces not reaching Phoenix, or MLflow backlog | an Ops banner; the work is kept and sent when the service returns |
 | critic unavailable | deliverable marked "not reviewed"; the report gate becomes manual |
 | kernel OOM | one retry on a larger profile; then the step's policy |
 

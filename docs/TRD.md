@@ -9,7 +9,7 @@
 
 ## Contents
 
-[Overview](#overview) · [Services, networks, volumes, ports](#services-networks-volumes-ports) · [Storage layout](#storage-layout) · [Database schema](#database-schema) · [Plan IR](#plan-ir) · [Compiler and validator](#compiler-and-validator) · [Scheduling](#scheduling) · [Run substrate](#run-substrate) · [Step runtime](#step-runtime) · [Journal, replay, fork](#journal-replay-fork) · [Gates and questions](#gates-and-questions) · [Sandbox](#sandbox) · [Knowledge routing](#knowledge-routing) · [Data policy](#data-policy) · [Budgets](#budgets) · [Engines](#engines) · [Events](#events) · [ETA](#eta) · [Security](#security) · [Mini App API](#mini-app-api) · [Telegram gateway](#telegram-gateway) · [ARGUS and Noetrix clients](#argus-and-noetrix-clients) · [Observability](#observability) · [Deployment](#deployment) · [CLI](#cli) · [NFR traceability](#nfr-traceability) · [Pinned versions](#pinned-versions) · [Open items](#open-items)
+[Overview](#overview) · [Services, networks, volumes, ports](#services-networks-volumes-ports) · [Storage layout](#storage-layout) · [Database schema](#database-schema) · [Plan IR](#plan-ir) · [Compiler and validator](#compiler-and-validator) · [Scheduling](#scheduling) · [Run substrate](#run-substrate) · [Step runtime](#step-runtime) · [Journal, replay, fork](#journal-replay-fork) · [Gates and questions](#gates-and-questions) · [Sandbox](#sandbox) · [Knowledge routing](#knowledge-routing) · [Data policy](#data-policy) · [Budgets](#budgets) · [Engines](#engines) · [Events](#events) · [ETA](#eta) · [Security](#security) · [Mini App API](#mini-app-api) · [Telegram gateway](#telegram-gateway) · [ARGUS and Noetrix clients](#argus-and-noetrix-clients) · [Observability](#observability) · [Benchmark and gates](#benchmark-and-gates) · [Deployment](#deployment) · [CLI](#cli) · [NFR traceability](#nfr-traceability) · [Pinned versions](#pinned-versions) · [Open items](#open-items)
 
 ---
 
@@ -42,12 +42,12 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 | `migrate` | `dsa/core` `dsa db migrate` (one-shot, before the others) | none | `dsa_core` | DB admin URL | no |
 | `gateway` | `dsa/core` `dsa serve gateway` | none (outbound only) | `dsa_core` (+ default egress) | `DSA_TELEGRAM_BOT_TOKEN`, DB URL (role `dsa_gateway`) | unless-stopped |
 | `api` | `dsa/core` `dsa serve api` | 8790 (`127.0.0.1:8790`) | `dsa_core` | `DSA_INITDATA_KEY` (derived, not the bot token), DB URL (`dsa_api`) | unless-stopped |
-| `orchestrator` | `dsa/core` `dsa serve orchestrator` | none (internal `:8792` `/healthz`, `/metrics`) | `dsa_core` (+ egress) | provider keys, `RAG_API_TOKEN`, `ARGUS_LINK_TOKEN`, `DSA_SANDBOXD_TOKEN`, DB URL (`dsa_orchestrator`) | unless-stopped |
+| `orchestrator` | `dsa/core` `dsa serve orchestrator` | none (health is `core.heartbeats`; no HTTP endpoint and no Prometheus `/metrics`, M8-D23) | `dsa_core` (+ egress) | provider keys, `RAG_API_TOKEN`, `ARGUS_LINK_TOKEN`, `DSA_SANDBOXD_TOKEN`, DB URL (`dsa_orchestrator`) | unless-stopped |
 | `sandboxd` | `dsa/core` `dsa serve sandboxd` | 8791 (not published) | `dsa_core` + every `dsa_sbx_<project>` | `DSA_SANDBOXD_TOKEN`, Docker socket | unless-stopped |
 | `egress` | Squid, pinned at M4 | 3128 (not published) | `dsa_egress` (+ project networks while a grant is active) | none | unless-stopped |
 | `cloudflared` | `cloudflare/cloudflared` (digest at M0), profile `tunnel` | none | `dsa_core` (+ egress) | `DSA_CF_TUNNEL_TOKEN` | unless-stopped |
-| `phoenix` | Arize Phoenix (pinned at M8), profile `obs` | 6006 (`127.0.0.1:6006`) | `dsa_core` | none | unless-stopped |
-| `mlflow` | MLflow (pinned at M8), profile `obs` | 5000 (`127.0.0.1:5000`) | `dsa_core` | DB URL (database `mlflow`) | unless-stopped |
+| `phoenix` | Arize Phoenix, pinned by index digest in `compose.obs.yaml` (tag in the comment), profile `obs`; no credential, hardened by the keys of [Observability](#observability) | 6006 (`127.0.0.1:6006`) | `dsa_core` | none | unless-stopped |
+| `mlflow` | MLflow, pinned by index digest in `compose.obs.yaml`, profile `obs`; SQLite and artifacts in `dsa_mlflow` (M8-D28), host check limited to its own names | 5000 (`127.0.0.1:5000`) | `dsa_core` | none (no credential) | unless-stopped |
 | `kernel-<project>-<lang>` | `dsa/ds-py*` / `dsa/ds-r`, created by `sandboxd` only | 8800 inside the container, never published | `dsa_sbx_<project>` (internal) | a per-kernel token only | no (reaped) |
 
 **Networks.**
@@ -62,7 +62,8 @@ All backend processes are Linux containers in one Compose project `dsagents` run
 - `dsa_cas`: artifact blobs.
 - `dsa_projects`: hot working sets. Kernels mount it per project with `volume-subpath=<slug>`; that needs Docker Engine ≥ 26, checked in M0, with per-project volumes as the fallback (M0: Engine 29.9.2 supports it, so the fallback is not needed; ADR-0004).
 - `dsa_hf_cache`: model downloads.
-- `dsa_mlflow`: MLflow artifacts.
+- `dsa_mlflow`: MLflow's SQLite database and artifacts.
+- `dsa_phoenix`: Phoenix's SQLite database (`PHOENIX_WORKING_DIR`).
 
 **Bind mounts** (NTFS, through Docker Desktop's file sharing):
 
@@ -134,7 +135,7 @@ services:
     command: ["dsa", "serve", "sandboxd"]
     environment: {<<: *core-env, DSA_SANDBOXD_TOKEN: "${DSA_SANDBOXD_TOKEN}"}
     volumes: ["/var/run/docker.sock:/var/run/docker.sock", "dsa_projects:/srv/dsa/projects"]
-volumes: {dsa_pg: {}, dsa_cas: {}, dsa_projects: {}, dsa_hf_cache: {}, dsa_mlflow: {}}
+volumes: {dsa_pg: {}, dsa_cas: {}, dsa_projects: {}, dsa_hf_cache: {}}   # dsa_mlflow and dsa_phoenix are declared by compose.obs.yaml
 networks: {dsa_core: {}, dsa_egress: {}}
 ```
 
@@ -206,7 +207,7 @@ The host view, `DSA_PATHS_VIEW` and `PathUnavailable` (`cas` and `projects` have
 
 - `dsa`: our schema `core`.
 - `dsa_dbos_sys`: DBOS's system database, present only if plan B (DBOS, ADR-0001) is invoked; the reconciler needs no second system database. It is migrated by DBOS itself at launch, so DBOS version churn cannot collide with our migrations; that is M0 bake-off criterion 10.
-- `mlflow`: optional.
+- No `mlflow` database: MLflow keeps its own SQLite file in its volume (M8-D28; the official image's Postgres driver was not verified).
 
 **Migrations** are numbered SQL files, `src/ds_agents/db/migrations/NNNN_<name>.sql`. `dsa db migrate` applies them, one transaction each, recorded in `core.schema_migrations(version, name, sha256, applied_at)`; a checksum mismatch is fatal. Out-of-order files, missing files and per-milestone numbering are frozen in `docs/contracts/M1.md` §5.2 and §5.4 (M1-D14, M1-D22).
 
@@ -218,7 +219,7 @@ The host view, `DSA_PATHS_VIEW` and `PathUnavailable` (`cas` and `projects` have
 
 In M1 the roles are NOLOGIN until M2 gives each service its login, and the gateway has no outbox access before M2's outbox contract; the grants as built are in `docs/contracts/M1.md` §5.7.
 
-All time values come from the database clock.
+All time values come from the database clock. One named exception: an `EvidenceItem.retrieved_at` is read from the producing tool call's journaled body (the tool ran once, and replay reads it back), so a replay never re-reads a clock (M6-D49).
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS core;
@@ -476,13 +477,13 @@ CREATE TABLE core.artifacts (
 CREATE INDEX artifacts_identity ON core.artifacts (project_id, sha256);
 
 CREATE TABLE core.step_stats (
-    key        text PRIMARY KEY,                            -- '<cookbook.step>|<agent>|<profile>/<tier>|<size_bucket>'
+    key        text PRIMARY KEY,                            -- '<cookbook>.<step>|<agent>|<profile>/<run tier>|<size_bucket>' (see ETA)
     n          integer NOT NULL DEFAULT 0,
     mu         double precision NOT NULL,                   -- Normal-inverse-gamma posterior on log seconds
     kappa      double precision NOT NULL,
     alpha      double precision NOT NULL,
     beta       double precision NOT NULL,
-    prior      jsonb NOT NULL,                              -- {p50_s, p80_s, source: cookbook|noetrix_stats|argus}
+    prior      jsonb NOT NULL,                              -- {p50_s, p80_s, source: cookbook|noetrix_stats|argus|default}
     recent_s   double precision[] NOT NULL DEFAULT '{}',    -- last 50 durations
     p80_hits   integer NOT NULL DEFAULT 0,                  -- calibration: finished under the p80 predicted at start
     p80_total  integer NOT NULL DEFAULT 0,
@@ -506,14 +507,33 @@ CREATE TABLE core.tg_messages (chat_id bigint NOT NULL, message_id bigint NOT NU
     PRIMARY KEY (chat_id, message_id));
 CREATE TABLE core.heartbeats (service text NOT NULL, instance text NOT NULL,
     beat_at timestamptz NOT NULL DEFAULT now(), detail jsonb NOT NULL DEFAULT '{}'::jsonb, PRIMARY KEY (service, instance));
-CREATE TABLE core.evidence_index (bundle_sha256 text NOT NULL, item_id text NOT NULL, run_id text NOT NULL,
-    step_id text, source_kind text NOT NULL, provenance text NOT NULL, credibility real NOT NULL,
-    conflict_group text, locator jsonb NOT NULL, PRIMARY KEY (bundle_sha256, item_id));   -- M6
+CREATE TABLE core.evidence_index (               -- 0060 (M6 §3.8): one row per item of a stored bundle
+    bundle_sha256 text NOT NULL, item_id text NOT NULL CHECK (item_id ~ '^(nx|ar|wb|af|cp|ow|mk)[0-9]{3}$'),
+    project_id text NOT NULL REFERENCES core.projects (id), run_id text NOT NULL REFERENCES core.runs (id), step_id text,
+    source_kind text NOT NULL, provenance text NOT NULL, credibility real NOT NULL, quote_verified boolean NOT NULL,
+    conflict_group text, conflict_status text CHECK (conflict_status IN ('open', 'resolved')),   -- both null, or both set
+    locator jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (bundle_sha256, item_id));
+CREATE TABLE core.memory_episodes (              -- 0061 (M6 §8.2): the librarian's episodes, full-text searchable
+    id text PRIMARY KEY CHECK (id ~ '^ep_[0-9a-f]{26}$'), project_id text NOT NULL REFERENCES core.projects (id),
+    run_id text REFERENCES core.runs (id), kind text NOT NULL CHECK (kind IN ('run_summary', 'decision', 'owner_answer', 'pin')),
+    key text NOT NULL, title text NOT NULL, facts jsonb NOT NULL, summary text,   -- facts come from tables; summary is null today
+    summary_status text NOT NULL CHECK (summary_status IN ('ok', 'skipped')), refs jsonb NOT NULL DEFAULT '[]',
+    data_policy text NOT NULL CHECK (data_policy IN ('cloud_ok', 'redacted', 'local_only')),   -- the run's, copied
+    created_at timestamptz NOT NULL DEFAULT now(),
+    search tsvector GENERATED ALWAYS AS (to_tsvector('simple', title || ' ' || coalesce(summary, '') || ' ' || facts::text)) STORED);
+CREATE INDEX memory_episodes_search ON core.memory_episodes USING gin (search);
+CREATE TABLE core.export_cursors (               -- 0080 (M8 §3): the span exporter's cursor, per run, on the gapless seq
+    run_id text PRIMARY KEY REFERENCES core.runs (id), last_seq bigint NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE core.eta_calibration (              -- 0080: the factor c per key family (see ETA)
+    family text PRIMARY KEY, c double precision NOT NULL DEFAULT 1 CHECK (c >= 0.5 AND c <= 3), window_n integer NOT NULL DEFAULT 0,
+    coverage_80 double precision, adjusted_for date, updated_at timestamptz NOT NULL DEFAULT now());
 ```
+
+`core.eta_predictions` and `core.eta_runs` (0080) are described under [ETA](#eta); `core.step_stats` gains `recent_kernel_share double precision[]` (the last observed kernel shares of its attempts). `core.append_event` is replaced in 0080 (same signature) so that every new event carries `trace_id` and `span_id`, derived in SQL from the run and the event (M8-D24, [Observability](#observability)); rows written earlier keep NULL, because the event log is never updated. 0080 also adds `events_kind_ts (kind, ts)`, the ledger kind `judge_usd`, the project `bench`, and the settings `eta.method`, `bench.nightly_usd` and `bench.judge_usd`; 0060 adds the ledger kind `argus_usd` and the `knowledge.*` settings; 0081 holds the metric views. A `resolve_conflict` and a `pin_memory` command kind are admitted by 0090, which runs last of the M6 and M8 migrations.
 
 The **reconciler** (plan A per ADR-0001, owner-accepted; see [Run substrate](#run-substrate)) adds `core.runs.driver_epoch bigint NOT NULL DEFAULT 0` and the `core.journal` states `issued | ok | error | retryable` with their `epoch` and `issue_count` columns; the run lease is a session advisory lock, so there is no `core.leases` table. `dsa_dbos_sys` exists only if plan B is invoked.
 
-M1's migrations (`src/ds_agents/db/migrations/`) are the DDL as built: the sketch above with the two reconciler changes, the kind registries `core.event_kinds` and `core.ledger_kinds` (referenced by `core.events.kind` and `core.ledger.kind`), `core.ledger.estimated`, `core.artifacts.run_id`, `revision`, `attempt` and `bound_at`, further CHECKs, `updated_at` and NOTIFY triggers, and NOLOGIN roles; `core.evidence_index` waits for M6. Frozen in `docs/contracts/M1.md` §5.3 (M1-D11, M1-D13, M1-D15, M1-D21).
+M1's migrations (`src/ds_agents/db/migrations/`) are the DDL as built: the sketch above with the two reconciler changes, the kind registries `core.event_kinds` and `core.ledger_kinds` (referenced by `core.events.kind` and `core.ledger.kind`), `core.ledger.estimated`, `core.artifacts.run_id`, `revision`, `attempt` and `bound_at`, further CHECKs, `updated_at` and NOTIFY triggers, and NOLOGIN roles; `core.evidence_index` and `core.memory_episodes` are M6's (0060, 0061; `docs/contracts/M6.md` §3.8, §8.2), and the ETA, cursor and view tables are M8's (0080, 0081; `docs/contracts/M8.md` §3, §4.1). Frozen in `docs/contracts/M1.md` §5.3 (M1-D11, M1-D13, M1-D15, M1-D21).
 
 ## Plan IR
 
@@ -1028,7 +1048,7 @@ On the VPS, `runtime=runsc` (gVisor).
 
 ## Knowledge routing
 
-`src/ds_agents/knowledge/`. The researcher runs this procedure for every sub-question. `knowledge.route` (cheap, JSON) classifies the kind; its degradation `rules_routing` is the keyword version of the same table.
+`src/ds_agents/knowledge/`. The researcher runs this procedure for every sub-question. `knowledge.route` (cheap, JSON) classifies the kind; its degradation `rules_routing` is the keyword version of the same table. The table below is data (`ROUTE_TABLE` in `knowledge/router.py`). The frozen contract is [`docs/contracts/M6.md`](contracts/M6.md); where this section and it differ, the contract is the as-built reading.
 
 | Kind | Primary route | Then | Never |
 |---|---|---|---|
@@ -1050,45 +1070,35 @@ On the VPS, `runtime=runsc` (gVisor).
 4. **Gap** → the next route, never silence.
 5. **Emit** an Evidence Bundle (a `kind: EvidenceBundle` artifact plus `core.evidence_index` rows) and `knowledge.route_decided` / `knowledge.evidence_added` events.
 
-Budgets: Noetrix ≤ 6 calls per sub-question; ARGUS ≤ 1 run per phase; at most one open question batch per step. Integration details: [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md), [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md).
+Budgets: Noetrix ≤ 6 calls per sub-question; ARGUS ≤ 1 run per phase; at most one open question batch per step. A degraded knowledge step still ends `succeeded` and keeps its bundles: each degradation has a name, a bundle warning, a banner derived from one table (`BANNERS`) and one `service.degraded {service: "step_runtime"}` per name per step (M6-D25); a banner a bundle carries must be stated in the report's "Assumptions and limitations" (`banners_unstated`). Integration details: [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md), [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md).
 
-```python
-class EvidenceItem(Frozen):
-    id: str
-    source_kind: Literal["noetrix_chunk", "argus_finding", "web_page", "artifact", "computation", "owner", "model"]
-    locator: dict[str, Json]            # {id, origin_id, source_file, pages} | {url, title, published} | {alias, cell_id}
-    provenance: Literal["authored", "source", "web", "computed", "owner", "model"]   # Noetrix "generated": never evidence
-    quote: str | None                   # verbatim; re-checked (GET /chunks/{id}, ARGUS verbatim check) before citing
-    quote_verified: bool
-    credibility: Credibility            # score = base × freshness × corroboration × verdict, each recorded
-    retrieved_at: datetime
-    content_sha256: str
-    flags: tuple[Literal["unjudged", "stale", "conflict"], ...] = ()
+**Evidence model** (`knowledge/evidence.py`, M6 §3.1 and §3.5; `evidence_item.v1.json`, `evidence_bundle.v1.json`).
 
-class EvidenceBundle(Frozen):
-    id: str
-    sub_question: str
-    kind: str
-    route: str
-    route_reason: str
-    coverage: Literal["covered", "partial", "gap"]
-    confidence: Literal["high", "medium", "low"]
-    items: tuple[EvidenceItem, ...]
-    conflicts: tuple[Conflict, ...]
-    warnings: tuple[str, ...]
-    cost: dict[str, float]
-```
+- An `EvidenceItem` has an id that follows its source kind (`nx`, `ar`, `wb`, `af`, `cp`, `ow`, `mk` plus a three-digit position), a `source_kind`, a `locator` that holds exactly its kind's keys, a `provenance`, an optional verbatim `quote` with `quote_verified`, an `authority` class for the three document kinds, a `Credibility` (base, freshness, corroboration, verdict, cap; each recorded), `retrieved_at`, `content_sha256` and `flags` (`unjudged`, `stale`, `undated`, `conflict`).
+- Noetrix `generated` text is not constructible as an item (it is dropped and counted as `dropped_generated`), so "never evidence" is a type-level fact. An item is citable only when its quote was re-read (`quote_verified`); `artifact` and `computation` items carry no quote (so no project value enters evidence text), and a `model` item is never verified and never cited.
+- An `EvidenceBundle` is canonical JSON (RFC 8785); its sha256 is its identity and a claim cites `evidence:<sha256>:<item id>`. It carries the sub-question, `kind`, `route`, `routes_tried`, `coverage`, `confidence` (derived by rule, never stated by a model), `items`, `conflicts`, the closed set of `warnings`, `vault`, and `cost` per ledger kind.
+- Only platform code writes a citable bundle (M6-D5): `evidence.write`, the ARGUS importer, or the knowledge program, each from results journaled in the same attempt. The producer travels on the step's output entry and only `engine/runtime.py` sets it.
+- `core.evidence_index` (0060) holds one row per item for lookup and the conflict status.
 
-**Credibility.** Base values: owner-authored 0.9; books, papers and official docs 0.85; ARGUS finding judged "supported" 0.8 × source score; reputable blog 0.5; forum 0.35; model knowledge 0.3; computed (checks passed) 1.0. Unjudged ARGUS findings are capped at 0.5.
+
+**Credibility.** Base values: owner-authored 0.9 (an owner's answer too); books, papers and official docs 0.85; ARGUS finding 0.8 × the source's score; reputable blog 0.5; forum 0.35; model knowledge 0.3; computed (checks passed) 1.0. Freshness applies to `current_fact` and `tooling` only (M6 §3.3). Findings of an ARGUS import that was not fact-checked are capped at 0.5 and flagged `unjudged` (M6-D21).
 
 **Conflicts** follow CONSENSUS D9:
 
-1. On data, computation wins, but only after a pipeline-suspect check (join, units, leakage).
+1. On data, computation wins, but only after a pipeline-suspect check (join, units, leakage). The tree has no join or unit check, so in M6 every `data` conflict stays open and the owner sees both values (M6-D48).
 2. On time-sensitive facts, the freshest authority wins.
 3. On notation, the owner's material wins.
 4. Method conflicts go to the owner with a default.
 
-`critic.grounding` blocks a report that hides an open conflict. Numbers in deliverables cite `computed` evidence only (`report.numbers_traced`).
+`critic.grounding` blocks a report that hides an open conflict. Numbers in deliverables cite `computed` evidence only (`report.numbers_traced`): a number inside a verified quote is not a cited number (M6-D37).
+
+**Owner memory (the librarian, `services/librarian.py`; M6 §8 and M6 §20, Erratum 4).**
+
+- **Writing.** A sweep task (every `LIBRARIAN_POLL_S`) reads each ended run (`completed`, `failed`, `cancelled`) from `core.events`, `core.gates` and `core.questions` and writes `core.memory_episodes`: a `decision` per decided gate of the kinds `plan`, `method_choice`, `deviation` and `argus_plan`, an `owner_answer` per answered or defaulted question, and a `run_summary` last, as the mark that the run is done. `facts` come from tables; no LLM is called, so `summary` is null and `memory_structured_only` is the named state (M6-D24, M6-D43). Inserts are idempotent by id. A run continued after a resumable `/cancel` and ended again is swept once more: only its `run_summary` is replaced (upserted), and the decisions and answers settled since are added.
+- **Pins.** The `pin_memory` command writes a `pin` episode. Its `data_policy` is the ref's effective policy at that moment (`api.policy.effective_policy`: the strictest of the project's current policy and the copies of the runs that own the ref), not the project's alone.
+- **Reading.** `memory.search` (L0, full text, no embedding) returns, for the calling project, the episodes whose copied `data_policy` is no stricter than the calling run's (`local_only` reads all, `redacted` reads `redacted` and `cloud_ok`, `cloud_ok` reads `cloud_ok`), so loosening a project never hands a run what an older, stricter run wrote. Another project's episodes are returned only when the episode's copy, the calling run's policy and the source project's current policy are all `cloud_ok`. The tool is declared `data_derived: false`: every returned text already passed a prompt or chat of a policy at least as strict as the caller's. The change that gives episodes LLM summaries declares it `data_derived: true` in the same commit. `episodes(project_id, *, conn)` and `decisions(project_id, *, conn)` are the memory and decision tabs' readers; the caller owns the connection.
+- **What becomes evidence.** Only an `owner_answer` that was not defaulted and a `decision` by `owner:*` become `owner` items. A defaulted answer, an `auto:*` or `timeout` decision, a `run_summary` and a pin are returned and never cited (M6-D32).
+- **Status.** **Not wired yet:** `serve` does not start `m8_tasks`, `m8_probes`, `librarian.sweep_loop` or `knowledge.setup` (the lead's W0k-b/A12 edit); until it does, none of these tasks runs, `memory.search`, `pin_memory` and `resolve_conflict` are not registered, and memory stays empty. The scope rule and the re-sweep are built. The pin's effective-policy label is ruled (2026-11-27) and not yet in the code.
 
 ## Data policy
 
@@ -1126,11 +1136,13 @@ The ledger kinds are those of `ds_agents.engines.ledger.RunLedger`, now backed b
 | `web_searches`, `web_fetches` | count | 0 / 5 / 40 / 120 |
 | `noetrix_queries` | count | 6 / 20 / 120 / 300 |
 | `argus_runs` | count | 0 / 0 / 1 / 2 |
+| `argus_usd` | USD | 0 / 0 / 1.00 / 2.00 (ARGUS's own spend, reserved before the start and committed from the run's `exa_usd`; M6-D35) |
+| `judge_usd` | USD | 0 / 0 / 0 / 0 (spent only by the bench's ledger anchor run, capped per invocation by `bench.judge_usd`; M8-D32) |
 | `plan_repairs` | count | 0 / 1 / 3 / 5 |
 | `tool_calls` | count | 0 / 30 / 300 / 1,000 |
 | `egress_bytes` | bytes | 0 / 0 / 500 MB / 5 GB |
 
-Account-level caps: `budget.daily_usd` (default 10) and `budget.monthly_usd` (default 100), in settings, owner-editable via `/budget`.
+Account-level caps: `budget.daily_usd` (default 10) and `budget.monthly_usd` (default 100), in settings, owner-editable via `/budget`. Both bind the sum of every ledger kind whose unit is `usd` (`llm_usd`, `argus_usd`, `judge_usd`), summed as one move, and the 80% warnings read that same sum.
 
 **Reservation algorithm** (inside `durable_call`, before the request):
 
@@ -1181,12 +1193,12 @@ The event row schema is in [Database schema](#database-schema). An event is appe
 | `critic.verdict` | `{pass: plan\|results\|grounding, score, flags[], cut_numbers[]}` |
 | `gate.opened` · `gate.decided` · `gate.expired` | `{gate_id, kind, decided_by?, action?}` |
 | `question.asked` · `question.answered` · `question.defaulted` | `{batch_id, ids[]}` |
-| `knowledge.route_decided` · `knowledge.evidence_added` · `knowledge.conflict` · `knowledge.argus_progress` | `{sub_question, kind, route, reason}` · `{bundle, items, coverage}` · `{items, note}` · `{argus_run_id, stage}` |
+| `knowledge.route_decided` · `knowledge.evidence_added` · `knowledge.conflict` · `knowledge.argus_progress` | `{route decision, bundle_id}` · `{bundle_id, bundle_sha256, sub_question, route, coverage, confidence, items, citable, warnings, dropped}` · `{bundle_id, bundle_sha256, conflict_id, rule, status, items, winner, note}` · `{argus_run_id, stage, status, seq, eta_s, exa_usd}`; an event carries ids, counts and codes, never a quote or a page's text, and `sub_question` is its id (M6 §9.1) |
 | `artifact.registered` · `artifact.published` | `{alias, sha256, kind, size}` · `{alias, path}` |
 | `budget.reserved` (debug) · `budget.warning_80` · `budget.exhausted` | `{kind, used, cap}` |
-| `eta.updated` | `{p50_s, p80_s, basis: history\|prior, n, owner_wait: bool}` |
+| `eta.updated` | `EtaUpdated` (M8 §2.10): `{revision, p50_s, p80_s, basis: history\|prior, n, owner_wait, method, step?, queue_s, seed, draws}`; actor `service:eta`, appended only on a material change |
 | `sandbox.kernel_started` · `sandbox.queued` · `sandbox.oom` · `sandbox.timeout` · `sandbox.reaped` · `sandbox.egress` | `{kernel_id, profile, mem, host?}` |
-| `security.injection_suspect` | `{source, sha256, span}` |
+| `security.injection_suspect` | `InjectionSuspect` (M3b): `{revision, attempt, call_seq, tool, sha256, pattern, source?}`, `source` at most 200 characters; appended for every knowledge tool result that trips the pattern list |
 | `service.degraded` · `service.recovered` | `{service, reason}` |
 | `hook.fired` · `hook.paused` | `{hook_id, trigger, recipe, run_id?, reason?}` (M9, [`RECIPE_BOOK.md`](RECIPE_BOOK.md) §4) |
 
@@ -1207,30 +1219,33 @@ Listeners always re-read from the table, so a payload is a hint, never data. A l
 
 ## ETA
 
-`src/ds_agents/eta/`, deterministic and seeded.
+`src/ds_agents/eta/`, deterministic and seeded. The frozen contract is [`docs/contracts/M8.md`](contracts/M8.md) §2 and its later revisions; this section states the design and every place it departs from the earlier text.
 
 **Model.**
 
-1. **Key:** `(cookbook step, agent, profile/tier, size bucket)`, where size bucket = ⌊log₂(input bytes / 1 MB)⌋ clipped to 0–12.
-2. **Prior** from the cookbook's `eta_prior`, Noetrix `/stats` p95 for knowledge steps, or ARGUS's past stage durations for research steps:
+1. **Key:** `<cookbook>.<step>|<agent>|<engines profile>/<run tier>|<size bucket>` (a step with no cookbook origin keys as `adhoc.<step kind>`). The family of a key is its cookbook id. "Tier" is the run's tier, which is known before the step starts. The size bucket is `min(12, max(0, ⌊log₂(run input bytes / 1 MiB)⌋))`, or `?` when the run has no input bytes or the step or an ancestor holds an acquisition grant (ADR-0008 §2).
+2. **Learned time is work time** (ADR-0008 §1.2): `finished_at − started_at` less every slot, admission, kernel and owner wait, each instant counted once. An attempt that spans a re-drive, or has a `step.quota_wait`, is left out. One observation per attempt that started, ended `succeeded` or `degraded` and is not excluded, applied exactly once, guarded by the attempt's `core.eta_predictions` row. Failed and cancelled attempts are not observations.
+3. **Prior**, by precedence: the step's `eta_prior` (source `cookbook`); the Noetrix `/stats` and ARGUS stage-duration adapters (named, not built: each returns nothing until a revision freezes the fields it reads); a default by step kind. Floors: p50 ≥ 1 s and σ₀ ≥ 0.25.
    - μ₀ = ln p50
    - σ₀ = (ln p80 − ln p50) / 0.8416
    - κ₀ = 2, α₀ = 2, β₀ = σ₀²
-3. **Update** after each finished attempt with x = ln(seconds) (a Normal-inverse-gamma update):
+4. **Update** after each observed attempt with x = ln(seconds) (a Normal-inverse-gamma update):
    - κₙ = κ₀ + n
    - μₙ = (κ₀μ₀ + n·x̄)/κₙ
    - αₙ = α₀ + n/2
    - βₙ = β₀ + ½Σ(xᵢ − x̄)² + κ₀n(x̄ − μ₀)²/(2κₙ)
-4. **Predictive:** log-duration ~ Student-t(2αₙ, μₙ, βₙ(κₙ+1)/(αₙκₙ)); p50 = e^{μₙ} and p80 = e^{μₙ + t₀.₈·s}.
-5. **LLM-heavy steps** add (step token budget ÷ observed tokens/s for the bound engine, from `CallRecord` history) when that exceeds the model's p50.
-6. **Running steps:** remaining time is sampled from the predictive distribution truncated at the elapsed time.
-7. **Run ETA:** 1,000 Monte Carlo draws (seed = H(run_id, last_seq)). Each draw samples the remaining steps and simulates `schedule()` list scheduling with resource capacities and gate contention; the run's p50 and p80 come from those draws. Queue wait ahead of the run is added. Owner-wait time is excluded and shown separately ("+ your approval").
-8. **Display:** the ETA is the estimated time until the current step and the whole run finish, in plain words: "Run done in ~14 min (by 15:42, at the latest ~22 min) · this step ~2 min · from 12 past runs", or "· rough estimate" when n < 3. The likely finish is p50 and "at the latest" is p80; percentile names never reach the UI.
-9. **Calibration:**
-   - At each step start, record whether it later finished under its p80 (`p80_hits` / `p80_total`).
-   - The Ops view shows coverage per key family.
-   - Monthly, σ is scaled by c ← c × 1.1 if coverage < 75% and c ← c × 0.95 if > 85%.
-   - M8 ADR: if the plain critical path (p50 sums along it) meets 75–85% coverage, drop the Monte Carlo.
+5. **Predictive:** log-duration ~ Student-t(2αₙ, μₙ, c·√(βₙ(κₙ+1)/(αₙκₙ))), where `c` is the family's calibration factor; p50 = e^{μₙ} and p80 = e^{μₙ + t₀.₈·scale}. Quantiles come from the standard library (`eta/tdist.py`); the core image has no scipy. With no history the prior-predictive p80 is about 3 % below the cookbook's p80, because β₀ = σ₀² gives a narrower scale than σ₀; calibration's `c` absorbs it.
+6. **LLM-heavy steps** add (step token budget ÷ observed tokens/s of the run's engines profile) when that exceeds the model's p50, **on a prior basis only** (history already holds token time). The floor is recorded on every prediction.
+7. **Running steps:** the remaining time is sampled from the predictive truncated at the elapsed work time, in survival space.
+8. **Run ETA:** a Monte Carlo of `DRAWS` draws seeded by `(run_id, plan revision)`, not by `last_seq`: the same revision keeps the same random numbers, so the estimate does not jitter at every event (it differs from this section's earlier text, which seeded on `last_seq`). Each draw samples the remaining steps and runs the **same list scheduling as `schedule()`** (an equivalence test pins the makespan against the real scheduler on fixture plans) with the run's capacity, the global slots, other runs' running attempts and each kernel as a one-seat resource. Not simulated: other runs' pending steps, memory admission, retries, owner waits (gates take zero time and are shown apart). The plain critical path (p50 and p80 path lengths) is computed beside it and both are stored; the setting `eta.method` picks the one shown.
+9. **Basis and n:** the smallest `n` over the unfinished non-gate steps' keys; basis `history` exactly when n ≥ 3, else `prior`.
+10. **Emission** (the service is not started by `serve` yet; see the librarian Status): one ETA service (an orchestrator task, session advisory lock) predicts, settles, recomputes and appends `eta.updated` only on a material change (a new revision, basis, owner-wait or running step, or a p50 or p80 move of at least 10 % and 30 s). The progress card and `RunCard`'s `eta_*` fields read the stored estimate (`core.eta_runs`).
+11. **Display:** the ETA is the estimated time until the current step and the whole run finish, in plain words: "Run done in ~14 min (by 15:42, at the latest ~22 min) · this step ~2 min · from 12 past runs", or "· rough estimate" when n < 3, and "+ your approval" when the run waits on the owner. The likely finish is p50 and "at the latest" is p80; percentile names never reach the UI.
+12. **Calibration:**
+   - Each settled prediction stores whether the step finished under its p80 (`p80_hits` / `p80_total` on the key; the probability-integral transform and the actual time on the prediction row). Ops shows coverage per key family (`v_eta_coverage`, `v_eta_recent`).
+   - Monthly, per family with enough observed production predictions in the last 30 days, and **only when the Wilson 95 % interval of its coverage excludes 0.80**: `c ← c × 1.1` when the interval lies below 0.80, `c ← c × 0.95` when above, clamped to [0.5, 3]. The interval test is an addition to the earlier text (without it a calibrated family is adjusted in about 40 % of months).
+   - Bench runs update `step_stats` like any other run, and are left out of production coverage and the ETA gate.
+   - **Open (CONSENSUS §6, M8's ADR):** if the plain critical path meets 75–85 % coverage, drop the Monte Carlo. Both estimates are stored from each run's first estimate so the decision rests on run-level coverage and sharpness (`v_eta_runs`).
 
 ## Security
 
@@ -1352,13 +1367,15 @@ The progress card, gate keyboards, Markdown fallback and attach-on-action are po
 
 ## ARGUS and Noetrix clients
 
-- **ARGUS:** `src/ds_agents/knowledge/argus_client.py`, contract and failure modes in [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md). Research steps run on the `argus` queue (global concurrency 1). Relay mode applies until ARGUS work packages A1–A3 land. Imported findings keep their quotes and verdicts; unjudged findings are capped at 0.5 credibility.
-- **Noetrix:** the existing `ds_agents.engines.noetrix_client.NoetrixClient` plus per-role grounding plus the `noetrix` provider kind; see [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md). The orchestrator wraps it with semaphore 4, a per-run cache keyed by `(q, preset, knobs)`, and a circuit breaker (3 failures → open 60 s → half-open `/health`). The token lives only in the orchestrator. `NOETRIX_BASE_URLS` lists endpoints for read replicas later.
+- **ARGUS:** `src/ds_agents/knowledge/argus_client.py`, contract and failure modes in [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md). Research steps run on the `argus` queue (global concurrency 1). A start is idempotent across attempts (`external_ref` is a hash of run, step key, tool and args, with no attempt number), and an ARGUS plan is auto-approved only under an owner-approved DS plan; otherwise ARGUS's plan gate is relayed as a DS gate of kind `argus_plan`. ARGUS's own spend is the ledger kind `argus_usd`. `redacted` projects never use ARGUS (its shipped engines profile sends prompts to a provider that trains on them), and `local_only` projects never reach it (its reach is cloud; `argus_refused_policy`). With no token, or a rejected one, the mode is `relay` only when `ARGUS_REPORTS_ROOT` is set (the owner runs the topic in ARGUS by hand and the step imports `evidence.json` by run id), else `off`, and the light-web fallback runs. Imported findings keep their quotes and verdicts; an import that was not fact-checked is capped at 0.5 credibility and flagged `unjudged`.
+- **Noetrix:** the existing `ds_agents.engines.noetrix_client.NoetrixClient` plus per-role grounding plus the `noetrix` provider kind; see [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md). The orchestrator wraps it with semaphore 4, a per-run cache keyed by `(endpoint, q, preset, profile, knobs)` (the Noetrix profile changes the result, so it is in the key), and a circuit breaker (3 failures → open 60 s → half-open `/health`). The token lives only in the orchestrator. `NOETRIX_BASE_URLS` lists endpoints for read replicas later.
 - **Light web:** `src/ds_agents/knowledge/light_web.py` is ported from ARGUS `engines/search.py`, `engines/fetchers.py` and `engines/urls.py` (the SSRF guard included). Each call is L2 and budgeted.
 
 ## Observability
 
-- **Event log:** the source of truth; see [Events](#events). Metrics are SQL views in `core`:
+The frozen contract is [`docs/contracts/M8.md`](contracts/M8.md) §4 to §6 and §9.
+
+- **Event log:** the source of truth; see [Events](#events). Metrics are plain SQL views in `core` (0081), over `core` only: every text column is an identifier or a pattern-guarded name, and no view exposes free text, a payload, a quote, a deliverable's number or a session. Ops computes window percentiles from the row-level base views (`v_step_agents`, `v_llm_calls`, `v_gate_waits`).
   - `v_latency` (p50/p95 by role, model, agent);
   - `v_cost_daily` (USD by provider, model, role, agent, day);
   - `v_cache_ratio`;
@@ -1366,14 +1383,40 @@ The progress card, gate keyboards, Markdown fallback and attach-on-action are po
   - `v_degradations`;
   - `v_checks` (pass/warn/fail by check id);
   - `v_gates` (rate, time at gate);
-  - `v_eta_coverage`;
+  - `v_eta_coverage`, `v_eta_recent`, `v_eta_runs`;
   - `v_sandbox`;
-  - `v_knowledge` (Noetrix latency, abstention, ARGUS waits).
-  - DS quality signals: leakage flags raised and resolved, SRM incidence, CV fold variance, calibration error, backtest coverage, multiplicity applied, numbers cut.
-- **Traces:** OpenTelemetry spans `run → step → llm.call | tool.call` with GenAI attributes, exported over OTLP to Phoenix when the `obs` profile is up. `trace_id` is stored on events.
-- **Logs:** structured JSON per service with secrets redacted; `/metrics` in Prometheus text on the internal ports.
-- **MLflow mirror:** the librarian service copies `ExperimentRecord` artifacts (parameters, metrics, data digests, model artifact alias) into MLflow (`obs` profile). Kernels never call MLflow.
-- **Health:** each service writes `core.heartbeats` every 15 s. `/status` and the Ops screen read it together with probes of Noetrix `/health`, ARGUS, the tunnel URL and providers' `/models`.
+  - `v_knowledge_calls` and `v_knowledge_coverage` (Noetrix latency, abstention, ARGUS waits, coverage);
+  - `v_ds_signals` (DS quality signals: leakage flags raised and resolved, SRM incidence, CV fold variance, calibration error, backtest coverage, multiplicity applied, numbers cut).
+  - The bench population (project ids matching `^bench(-|$)`) is read from the project, not from the run's origin, and is left out of production figures.
+- **Traces** (the exporter, the mirror and the probes below are not started by `serve` yet; see the librarian Status): spans are a **projection of the event log**, not instrumentation of the runtime. `core.append_event` derives `trace_id` (one trace per run) and `span_id` in SQL, so every new event has them across restarts. An exporter task in the orchestrator reads each run's events after a per-run cursor on the gapless `seq` (`core.export_cursors`; never on `events.id`, which is assigned at insert, not at commit), builds `run → step → llm.call | tool.call` spans when their closing event appears, and moves the cursor only after the endpoint accepted the batch (at least once; a duplicate carries the same ids). It starts only when `DSA_OTEL_TRACES_URL` is set.
+  - Attributes are an allow-list of ids, names, counts and database times (`dsa.*`, OpenInference and the OpenTelemetry GenAI conventions). **No prompt, completion, message, tool argument or result, error message, title, quote, file name, alias or project id is ever set**; a test exports a run whose every text field holds a sentinel and finds it nowhere.
+  - The sink posts the OTLP/HTTP protobuf with `httpx` (redirects not followed, no environment proxy) and counts only a 2xx as accepted; no OTLP exporter package is used, because it counts a 3xx as success. The Phoenix project name is set once, as the resource attribute `openinference.project.name`.
+  - A run whose effective policy is `local_only` is exported only when the endpoint's host is exactly `phoenix`, `localhost`, `127.0.0.1` or `::1`; otherwise it is skipped and counted (banner `tracing_skipped_policy`). Phoenix is not a provider: it is a container on `dsa_core`, published on loopback only. Because it has no credential, its hardening keys are part of the contract and `tests/test_compose_m8.py` asserts them: external resources, telemetry, the MCP server, the agent assistant and sandbox providers are off, and CSRF trusted origins are its own loopback origins. A deployment that publishes 6006 beyond loopback needs a contract revision first.
+- **Logs:** structured JSON per service with secrets redacted. There is no Prometheus endpoint (M8-D23): nothing scrapes it, and the views and Ops cover NFR-7.
+- **MLflow mirror** (`services/mlflow_mirror.py`, an orchestrator task; it is not part of the librarian):
+  - It copies `ExperimentRecord` artifacts (kind `result.json`, contract `experiment_record.v1`: parameters, metrics, per-fold metrics, data digests, model alias, seed; aggregates and digests only, never a row) into MLflow through its REST API over `httpx`, with no `mlflow` package. Kernels never call MLflow.
+  - Work is a `core.outbox` row of kind `mlflow.mirror` (consumer `orchestrator`, level L1, idempotent by the record's sha256), taken as the publisher takes its rows and never left `in_flight`. It runs only when `DSA_MLFLOW_URL` is set.
+  - A non-empty `DSA_MLFLOW_URL` that is not a plain `http(s)://host[:port][/path]` makes `serve` exit at start with `OrchestratorExit(2)` and a message that holds no part of the URL (userinfo can hold a password); the mirror never waits silently on a bad setting (ruled 2026-11-27, M8 §22, Revision 9; the check and its `serve` call are not yet in the code).
+  - A record of a `local_only` or `redacted` run is mirrored only to a local host; otherwise its row settles `done` with `mlflow_refused_policy`.
+  - A row that cannot be mirrored settles `failed` with backoff and a result `{"error": <code>}`, never the server's message. `record_metric_conflict` refuses a `fold.<k>` metric beside a `fold_metrics` key `<k>`, which would put two values under one MLflow key. A row that stays due too long raises the `mlflow_backlog` banner.
+- **Health:** each service writes `core.heartbeats` every 15 s. `/status` and the Ops screen read it together with probes of Noetrix `/health`, ARGUS, the tunnel URL (`probe:tunnel`, from the orchestrator, redirects not followed), Phoenix and MLflow (the last two only when configured), and providers' `/models`.
+- **Banners (named degradations):** `tracing_export_failing`, `tracing_skipped_policy`, `mlflow_backlog`, `eta_out_of_band`, `eta_service_down`, plus the bench's own (`judge_same_family` and the rest of M8 §9.3).
+
+## Benchmark and gates
+
+`src/ds_agents/bench/`, the repository's `bench/`, and `docs/EVALUATION.md`; the frozen contract is [`docs/contracts/M8.md`](contracts/M8.md) §7 to §8, as amended by Revision 9 (2026-11-27, M8 §22).
+
+- **Suites and split.** A suite manifest sets its cadence (nightly, weekly, release), whether it gates, and its tier. The split is M5b's `dsa-split-v1` hash (about 30 % test). Bench runs live in four projects by policy (`bench`, `bench-redacted`, `bench-local-only`, `bench-private`), actor `cli`.
+- **Sealed test split.** `bench/test_ledger.jsonl` is append-only; `dsa bench unseal` runs on the host from a clean checkout, writes and fsyncs one line before the first call, and refuses a dirty tree, a short reason, or a second opening of the same code without an owner deviation. "The same code" means HEAD's tree apart from the ledger file: committing the previous opening's line must not make every second look a first one. A sha's first opening is the one that counts. A run in the container needs the opening's id, a ledger line whose `git_sha` equals `DSA_GIT_SHA`, and permits one run of each suite the opening names. A test-split run of a suite with no test tasks writes a results file with n = 0.
+- **Judge.** A judge call reserves `judge_usd` before it is sent, through a ledger anchor run in the `bench` project, under the account caps. The judge's family is checked against the families of every `served_model` of the analysed run. A task is **unjudged**, never passed, for `judge_refused_policy`, `judge_budget`, `judge_unavailable`, or `judge_suspect`: a data part that trips the critic's own injection or reply-shape check (the same imported checks, with the critic's per-part modes, so platform JSON that legitimately holds a `"verdict":` key is not refused). A second judge of another family measures agreement (linear-weighted κ with AC1 beside it); with none, `judge_agreement_unavailable`.
+- **Statistics** are stdlib and exactly defined: percentile bootstrap over tasks, a paired bootstrap on per-task pass@1, an exact McNemar test, Wilson intervals, Holm over suites.
+- **Gates** (`bench/gates.yaml`; `diag` never blocks, except that `trap_recall` with n < 10 fails; a gate whose inputs are missing fails):
+  - Hermetic, on every pull request and push: `cookbook_goldens`, `plan_determinism`, `replay_goldens` (`not_run(pg_unavailable)` on the job without Postgres), `security_injection` and `trap_recall`; CI also checks that the ledger extends its base's, that no private task or secret is in git, and that every replay fixture maps to a dev-split task.
+  - Live, on the PC: `suite_success`, `grounding_precision` and `cost`, on **their suite's own cadence**: the nightly run gates the suites whose manifest says nightly, the weekly run those that say weekly, and a suite the report lacks fails `missing_input`. `eta_calibration` (weekly, over `v_eta_recent`) and `judge_agreement` (release).
+  - The diag reasons apply by gate: `n<10` to every live gate; `no_baseline` to `suite_success` and to `cost`'s latency half; the judge reasons only to the gates whose inputs are judged, so a same-family judge never turns off the cost gate.
+- **Release** (`dsa bench release-check <sha>`, on the host with git): the sha's latest nightly verdict and its latest weekly verdict passed; the hermetic report ran `replay_goldens`; the sealed ledger holds the sha's counted opening and every gating `suite_success` suite has its results file (an empty test split pools to `diag(n<10)`); `judge_agreement` holds per suite report. `release-check` reads only `results/<opening id>/<suite>/`, never an ad hoc report.
+- **Files** under `<DS_AGENTS_HOME>/bench`: `results/<bench_run_id>/<suite>/` (results, `run.json`, `report.md`, `report.json`) and `reports/` (the nightly and weekly reports with their gate verdicts, each carrying the commit's sha).
+- **Ruled 2026-11-27, code to follow:** the cadence rule, the weekly command and verdict, the diag-by-gate rule, `judge_suspect`, the strict `expected` set, the one results layout. M8 §22 (Revision 9) has the exact text.
 
 ## Deployment
 
@@ -1384,6 +1427,8 @@ The progress card, gate keyboards, Markdown fallback and attach-on-action are po
 | 3 | AWS | EKS (orchestrator; kernel pods on a gVisor or Kata node pool via RuntimeClass) or ECS for the stateless services; RDS Postgres 17; S3 for the CAS; Secrets Manager; ALB; Noetrix read replicas per `NOETRIX_INTEGRATION.md` §7 |
 
 Dev/test host, not a stage (ADR-0012, accepted 2026-11-10): the owner's MacBook (arm64) runs hermetic suites, the S2 kernel/posix container and arm64 image builds from a named sha, driven over SSH by the PC, with code moving only by git (a bare repo on the Mac). It never serves production or fails over, starts no sandboxd and no kernels (a declared no-kernels mode, until M10-5a's Linux-engine host gate in an arm64 VM), holds owner project data only under ADR-0012 §5 (the owner allows `local_only` data in the DSA work root), no production token and no copy of the PC's `.env`, and never uses the Mac's own (outdated) Noetrix or ARGUS, and its results are advisory: the PC's x86_64 runs stay the run of record.
+
+The observability profile is started on its own: `docker compose -f compose.yaml -f compose.obs.yaml --profile obs up -d phoenix mlflow`. Both services sit on `dsa_core` only (no kernel network joins it), publish on the PC's loopback, and have no credential, so the tunnel never routes them. The orchestrator receives `DSA_OTEL_TRACES_URL`, `DSA_MLFLOW_URL`, `DS_WEBAPP_PUBLIC_URL`, `DSA_BENCH_JUDGE_PROFILE`, `DSA_BENCH_JUDGE2_PROFILE` and `DSA_GIT_SHA`, each empty meaning "off"; it mounts the checkout's `bench/` read-only and `<DS_AGENTS_HOME>/bench` read-write. A deploy sets `DSA_GIT_SHA` to the full sha of the clean tree it builds, beside `DSA_VERSION`; an empty value refuses every test-split bench run.
 
 Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_period 120 s`), and on restart a worker takes the run lease and re-drives from rows; completed calls come back from the journal (ADR-0001, item 7).
 
@@ -1398,7 +1443,7 @@ Upgrades: `dsa db migrate` runs first; the orchestrator drains (`stop_grace_peri
 | `dsa plan compile <request.yaml> [--selection rec.json]` | compile and print digest and validation |
 | `dsa cookbook test <id>` | run a cookbook's goldens and traps (used by `cookbook-factory`) |
 | `dsa replay <run> --audit` | replay from the journal; report divergence and artifact equality |
-| `dsa bench run <suite>` | the evaluation harness (`EVALUATION.md`) |
+| `dsa bench <unseal\|run\|report\|gate\|nightly\|weekly\|ledger\|mine\|review\|release-check>` | the evaluation harness (`EVALUATION.md`, M8 §7.4): `unseal` and `release-check` on the host with git; `run --live`, `mine`, `nightly` and `weekly` inside the orchestrator container; `report`, `gate` and `ledger` read files only. `weekly` is ruled and not yet registered (`dsa bench weekly` is an argparse invalid-choice error today). The runner commands refuse `not_built` (exit 2, nothing written) until the runner lands |
 | `dsa images build <name>` | build and lock a kernel image |
 | `dsa secrets split` · `dsa secrets derive-initdata-key` | generate per-service environment files and the derived initData key |
 | `dsa doctor` | check Docker, WSL memory, volumes, tunnel, Noetrix, ARGUS, providers, clock. M0 stub in `src/ds_agents/cli.py` checks python, home, engines, docker (server >= 26), postgres (TCP); `--json`, `--only`; exit 0/1/2 |
@@ -1430,6 +1475,7 @@ Verified 2026-11-01 unless noted. Everything else is fixed by `uv.lock` or an im
 | python-telegram-bot | `python-telegram-bot>=22.8,<23`, core only, no extras (M2a-D1) | PyPI 22.8 (Bot API 10.0); Telegram Bot API 10.3 (2026-08-24) |
 | aiohttp | `>=3.14,<4` | ARGUS v4 Appendix B (3.14.5, checked 2026-10-18) |
 | anthropic / openai / httpx / pydantic | `>=1,<2` / `>=2.44,<3` / `>=0.27,<0.29` / `>=2.7` | `pyproject.toml` (the engines port; 65 tests green) |
+| Phoenix, MLflow, OpenTelemetry (M8) | images pinned by index digest in `compose.obs.yaml`; `opentelemetry-sdk` and the OTLP common encoder pinned in `pyproject.toml` | tags, release dates and the two-week rule: `docs/notes/M8-evidence/versions_2026-11-26.md` |
 | LangGraph (bake-off prototype only) | `langgraph>=1.2.19,<2`, `langgraph-checkpoint-postgres>=3.2,<4` | PyPI 1.2.19 / 3.2.0 (2026-10-14) |
 
 ## Open items
@@ -1444,5 +1490,7 @@ These are decided by measurement (CONSENSUS §6), not by this document:
 - ADR-0006 (proposed): WSL2 memory budget. Idle, postgres and noetrix are measured once each, across two sessions (963c423, 7f60852). Open: same-session repeats, the kernel-load reading, and the Noetrix reserve `R` (the owner picks it).
 - ADR-0007 (proposed): language policy. Python/R/Rmd/Jupyter for the DS crew; Rust only where it has no negative trade-off (candidates: a Tauri desktop shell, `sandboxd`, profiled hot paths). From M1, every frozen contract also ships a JSON Schema and golden JSON fixtures, so a component can be reimplemented without changing its callers.
 - ADR-0012 (accepted 2026-11-10): the MacBook as a dev and test host (arm64), never production; 30 GiB DSA allocation. Open: the owner's decisions 4–11 and phase 0 (runbook, bare repo, first hermetic run).
-- M8: Monte Carlo vs plain critical path for ETA.
+- M8: Monte Carlo vs plain critical path for ETA. Both are stored from each run's first estimate; the ADR follows from `v_eta_runs` once enough runs have settled, numbered the next free number then.
+- M8: the suite-success margin of CONSENSUS D18 (paired lower bound above −0.02) is below run-to-run noise at the suites' sizes. It stays as written; a noise-sized margin changes D18 and needs an ADR before the second release (M8 §13 Q7).
+- Deviations from CONSENSUS for an ADR, not decided here: D12's priors from Noetrix `/stats` and ARGUS stage timings are named adapters that return nothing, and D12's tokens/s floor applies on a prior basis only (M8-D7, M8-D9); D9's "computation wins on data after a pipeline-suspect check" leaves every `data` conflict open, since no join or unit check exists (M6-D48); the librarian's `memory.episode` summary is never called, so every episode is structured-only (M6-D43). A T2 plan whose planner wrote a `json` param (its claims) always opens a manual plan gate: ruled as outside D8's "auto-approved within policy", so no ADR, but a reviewer should confirm.
 - M0 facts this TRD depends on: Docker Engine ≥ 26 for `volume-subpath`: verified (29.9.2); DBOS signatures (`SetWorkflowID`, queue registration, `recv`, `send`, `cancel_workflow`): exercised by the M0 prototype within the pinned range (Pinned versions), and relevant only if plan B is invoked (ADR-0001).
