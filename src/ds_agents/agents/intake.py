@@ -23,9 +23,16 @@ Contract:
   compile that still asks after round 3, fails `t1_params_unsettled`. `typed_answer` turns a typed `column_list` answer into its
   comma-separated items (T1 and T2); a text with no item left stays text, refused C003. `Invalid` goes to
   `selection.rationale` as `<id>:<code>`, and when none compiles the `t1_none` card asks `ask` (a T0 answer, route
-  `t1_none:ask`) or `cancel`. A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0),
-  `run.classified`, `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted
-  card, except for `eda.data_card` (`engine.ingest.DATA_CARD`), whose result card is the data card (M4b Revision 30 item 1).
+  `t1_none:ask`) or `cancel`. A `json` param is never asked (M4b Revision 31 F1): when a candidate's compile (any round) asks
+  one, intake asks nothing for it and tries no other candidate. With `T2Support` and no pin, the same attempt continues on the
+  T2 path below (blob check, `plan_t2`, call_seq 2 on; the T1 path made no call after classify), its classification T2 with
+  `signals["escalated"] = "t1_param_unaskable:<cookbook>.<param>"` in `run.classified` and `<cookbook>.<param>` in its
+  `missing_params` (once), and the stored selection's rationale starts `<cookbook>:t1_param_unaskable:<param>; `; without
+  `T2Support`, or for a pin, the step fails `error` `t1_param_unaskable: <cookbook>.<param> needs the planner (/plan)`. A
+  defaulted param is never asked.
+  A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0), `run.classified`,
+  `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted card, except for
+  `eda.data_card` (`engine.ingest.DATA_CARD`), whose result card is the data card (M4b Revision 30 item 1).
   `schedule` then waits for the gate (§3.3).
   A pinned request (`RunRequest.cookbook`, M7 §32.6; ADR-0018 3.2) skips classification: no rules and no model call; its
   `Classification` is T1, forced, the pin as its one candidate and no params (under `redacted` a param may hold a flagged
@@ -603,8 +610,13 @@ class IntakeProgram:
         for cookbook_id, given in selections:
             result = compile_plan(await request(given), t1.catalogue, t1.policy)
             answered: dict[str, Json] = {}
-            for r in range(T1_MAX_PARAM_ROUNDS):                      # Revision 29 ruling 1: a chained required_if asks later
+            for r in range(T1_MAX_PARAM_ROUNDS + 1):                  # Revision 29 ruling 1: a chained required_if asks later
                 if not isinstance(result, NeedsAnswers):
+                    break
+                unaskable = next((q.param for q in result.questions if q.type == "json"), None)
+                if unaskable is not None:                             # Revision 31 F1: never asked, nor a worse candidate
+                    return await self._t1_unaskable(ctx, cls, f"{cookbook_id}.{unaskable}", pinned=pinned is not None)
+                if r == T1_MAX_PARAM_ROUNDS:
                     break
                 again = next((q.param for q in result.questions if q.param in answered), None)
                 if again is not None:
@@ -631,6 +643,15 @@ class IntakeProgram:
                 cookbooks=(CookbookSelection(id=cookbook_id, params={**given.cookbooks[0].params, **answered}),))
             return await self._t1_planned(ctx, cls, result, recorded, by_name)
         return await self._t1_none(ctx, cls, rejected)
+
+    async def _t1_unaskable(self, ctx: StepContext, cls: Classification, param: str, *, pinned: bool) -> StepResult:
+        """M4b Revision 31 F1: a `json` param (`<cookbook>.<param>`) needs the planner. With `T2Support` and no pin, the same
+        attempt plans at T2 (`_t2_plan`, the `escalated` signal in `run.classified`); otherwise the step fails, named."""
+        if self._t2 is None or pinned:
+            return self._failed(ctx, cls, f"t1_param_unaskable: {param} needs the planner (/plan)")
+        missing = cls.missing_params if param in cls.missing_params else (*cls.missing_params, param)
+        return await self._t2_plan(ctx, cls.model_copy(update={
+            "tier": "T2", "missing_params": missing, "signals": {**cls.signals, "escalated": f"t1_param_unaskable:{param}"}}))
 
     @staticmethod
     def _pin_failed(ctx: StepContext, cls: Classification, result: Invalid) -> StepResult:
@@ -812,6 +833,11 @@ class IntakeProgram:
         """The fenced finish that records the T2 plan and proposes revision 2, as `_t1_planned` does at T1."""
         run, plan, selection = ctx.run, outcome.plan, outcome.selection
         assert plan is not None and selection is not None
+        escalated = cls.signals.get("escalated")
+        if isinstance(escalated, str):                # M4b Revision 31 F1 item 1; the selection is not in the plan digest
+            cookbook, _, param = escalated.removeprefix("t1_param_unaskable:").rpartition(".")
+            rationale = f"{cookbook}:t1_param_unaskable:{param}; {selection.rationale}"
+            selection = selection.model_copy(update={"rationale": rationale})
         sel_bytes = jcs(nfc(selection.model_dump(mode="json")))
         cls_bytes = jcs(nfc(cls.model_dump(mode="json")))
         base = f"art://{run.project_id}/{run.run_id}/{STEP_ID}"
