@@ -64,7 +64,7 @@ def test_on_a_database_that_holds_0070_to_0081_the_check_is_kinds(pg_empty_dsn):
 
 @pytest.mark.pg
 def test_a_fresh_migrate_accepts_every_kind(pg_empty_dsn):
-    """Review W33-A4: 0062 ran before 0070 on a fresh migrate, and 0070 rebuilt the CHECK with only its kinds; hence 0090 (L-164)."""
+    """Review W33-A4: as 0062 it ran before 0070 on a fresh migrate and 0070 rebuilt the CHECK without it (L-164)."""
     migrate(pg_empty_dsn)
     refused = []
     with psycopg.connect(pg_empty_dsn, autocommit=True) as conn:
