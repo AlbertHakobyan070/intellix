@@ -158,10 +158,41 @@ def test_the_mirror_stub_has_the_frozen_signatures_and_raises_not_implemented():
         mlflow_mirror.MlflowRest("http://mlflow:5000")
 
 
-async def test_run_mirror_ends_only_by_cancellation():
-    task = asyncio.ensure_future(mlflow_mirror.run_mirror(None))
-    await asyncio.sleep(0.05)
-    assert not task.done()
+class _EmptyQueue:
+    """A fake connection (and its pool): every statement finds nothing, so a pass queues and mirrors nothing."""
+
+    rowcount, passes = 0, 0
+
+    async def execute(self, query, params=None):
+        return self
+
+    async def fetchone(self):
+        return None
+
+    def transaction(self):
+        return self
+
+    def connection(self):
+        _EmptyQueue.passes += 1
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+async def test_run_mirror_ends_only_by_cancellation(monkeypatch):     # M8 21.8: a fake pool and an empty queue
+    monkeypatch.setenv("DSA_MLFLOW_URL", "http://mlflow:5000")
+    monkeypatch.setattr(mlflow_mirror, "POLL_S", 0.01)
+    _EmptyQueue.passes = 0
+    task = asyncio.ensure_future(mlflow_mirror.run_mirror(_EmptyQueue()))
+    for _ in range(200):                                                  # two empty passes, then still running
+        if _EmptyQueue.passes >= 2:
+            break
+        await asyncio.sleep(0.01)
+    assert not task.done() and _EmptyQueue.passes >= 2
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
