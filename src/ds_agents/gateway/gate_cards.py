@@ -25,7 +25,8 @@ Contract:
     else `withheld`; hypothesis claims and the primary metric are never printed. `Locks when you approve.`, or `Locks after
     <producer ids>.` when a value is a `$steps.` reference (a reference that names no step of the plan is a `ValueError`). With
     a `critic_status` the `Critic notes:` block becomes `Plan review: <status>` (or `UNREVIEWED_PLAN`) and at most three notes; an
-    `unreviewed` plan with default `approve` has no default line (it is never auto-approved).
+    `unreviewed` plan with default `approve` has no default line (it is never auto-approved). Each of `notes` (platform text,
+    M4b Revision 31 F1) is one line before `Steps:`, under every data policy.
   - `method_choice`: `why_not` under its option; the timeout line names the default's label; the last button row is `Use default
     (<label>)` (`choose` of the default's index, when there is a default) and `Stop` (`reject`).
   - `deviation`: a `Field:` line unless `*`; a scheduler (`*`) deviation leaves out a None side with no withheld flag and the
@@ -58,7 +59,9 @@ Contract:
   catalogue, so it fails closed (every column type's value is a string or a list of strings; a string enum is masked too), and
   a number or bool line keeps its values. The plan review's `critic_notes` (a judge's finding quotes what it read, a real
   column name under `local_only` or one the critic saw unaliased) become one line `<n> review notes withheld: data_policy
-  <policy>` (none: none); `critic_status` and its line stay. Any other policy is a `ValueError`. The payload hash and the tag
+  <policy>` (none: none); `critic_status` and its line stay. A plan with `notes` (M4b Revision 31 F1: an escalated plan whose
+  planner-written claims the owner approves) and a masked diff line gains the last note `Changed values: on the PC (not sent
+  to Telegram), data_policy <policy>`. Any other policy is a `ValueError`. The payload hash and the tag
   are the stored payload's, unchanged.
 - A reply to a tracked card of kind `gate` or `question` (`on_card_reply`) is parsed by `parse_assignments` (one `name=value` per
   line, the value JSON-decoded, else a string). A reply to a question card also splits a line at whitespace followed by
@@ -325,7 +328,10 @@ def chat_payload(payload: GatePayload, data_policy: str) -> GatePayload:
     if data_policy == "cloud_ok" or payload.body.kind != "plan":
         return payload
     notes = payload.body.critic_notes           # a judge's finding quotes what it read: real names under local_only (review)
-    body = payload.body.model_copy(update={"diff": tuple(_masked(line) for line in payload.body.diff), "critic_notes": (
+    diff = tuple(_masked(line) for line in payload.body.diff)
+    pointer = (f"Changed values: on the PC (not sent to Telegram), data_policy {data_policy}",) if (
+        payload.body.notes and diff != payload.body.diff) else ()          # M4b Rev 31 F1: the owner approves what is masked
+    body = payload.body.model_copy(update={"diff": diff, "notes": (*payload.body.notes, *pointer), "critic_notes": (
         f"{len(notes)} review note{'s' if len(notes) != 1 else ''} withheld: data_policy {data_policy}",) if notes else ()})
     return payload.model_copy(update={"body": body})
 
@@ -336,7 +342,7 @@ def _body_lines(payload: GatePayload) -> list[str]:
     if kind == "plan":
         steps = [f"{s.id}: {s.title} ({s.level}, {_money(s.usd)}" + (f", ~{fmt_duration(s.eta_s)}" if s.eta_s is not None else "")
                  + ")" for s in body.steps]
-        lines = _bullets("Steps:", steps)
+        lines = [*body.notes, *_bullets("Steps:", steps)]           # M4b Rev 31 F1 (L-164 R1): one line per note, first
         lines.append(f"Budget {_money(body.budget_usd)}" + (f" · ~{fmt_duration(body.eta_s)}" if body.eta_s is not None else ""))
         if body.preregistration is not None:
             lines += _prereg_lines(body.preregistration, [s.id for s in body.steps])

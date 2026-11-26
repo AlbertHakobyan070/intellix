@@ -27,9 +27,11 @@ Contract:
   one, intake asks nothing for it and tries no other candidate. With `T2Support` and no pin, the same attempt continues on the
   T2 path below (blob check, `plan_t2`, call_seq 2 on; the T1 path made no call after classify), its classification T2 with
   `signals["escalated"] = "t1_param_unaskable:<cookbook>.<param>"` in `run.classified` and `<cookbook>.<param>` in its
-  `missing_params` (once), and the stored selection's rationale starts `<cookbook>:t1_param_unaskable:<param>; `; without
-  `T2Support`, or for a pin, the step fails `error` `t1_param_unaskable: <cookbook>.<param> needs the planner (/plan)`. A
-  defaulted param is never asked.
+  `missing_params` (once), and the stored selection's rationale starts `<cookbook>:t1_param_unaskable:<param>; `; its plan
+  gate is opened manually (`open_plan_gate(..., manual=True)`, never auto-approved: the owner approves the planner-written
+  claims, which lock at the gate) with the card line `ESCALATED_NOTE` (`notes`), and no accepted card (L-164 R1 to R3).
+  Without `T2Support`, for a pin, or for a forced T1 (`/task`, `tier_forced` T1, L-164 R6: the owner chose T1's caps), the
+  step fails `error` `t1_param_unaskable: <cookbook>.<param> needs the planner (/plan)`. A defaulted param is never asked.
   A compiled plan is proposed in the finish transaction: outputs and the `_run` aliases at (0, 0), `run.classified`,
   `plan.revision_proposed`, `open_plan_gate`, and for an auto-approved plan with `reply_to` the accepted card, except for
   `eda.data_card` (`engine.ingest.DATA_CARD`), whose result card is the data card (M4b Revision 30 item 1).
@@ -64,7 +66,9 @@ Contract:
   `security.injection_suspect`), appended with `step_id` intake.t0 and this attempt. The outcome:
   - `proposed`: the outputs `classification` and `selection` (the recorded `PlannerSelection`, which `planner.catalogue_loader`
     recompiles a replan from), the `_run` inputs, `plan.revision_proposed` and `gates.open_plan_gate(..., tier="T2",
-    parent=<revision 1>, review=outcome.review)` (idempotent: a retried finish opens no second gate). No accepted card;
+    parent=<revision 1>, review=outcome.review, notes=..., manual=...)` (idempotent: a retried finish opens no second gate;
+    `notes` only for an escalated run, above; `manual` also for any plan that sets a `json` param of its cookbook, since the
+    planner wrote it and the owner approves it, the review finding on the direct `/plan` route). No accepted card;
   - `none`: the output `classification` only, and with `reply_to` the `t2_none_card` (dedupe `<run>:result:<seq>`);
     `schedule` then ends the run `cancelled`, reason `t2_none`;
   - `cancelled` (a `not_sure` answer): failed `error`, `t2_params_unanswered: <cookbook>.<param>:not_sure`, as T1's;
@@ -139,6 +143,7 @@ RISK_FLAGS = ("srm", "leakage", "pii", "external_write", "destructive")   # D8 (
 EST = {"intake.classify": 0.01, "chat.answer": 0.02}          # ponytail: fixed T0 estimates (D23); M3-4's estimator replaces
 QUOTA_WAIT_S = 120.0
 NOT_SURE = "not_sure"                                         # M4b-D4's sentinel default of a question with none
+ESCALATED_NOTE = "Planned (T2): this request needs claims written by the planner"   # M4b Rev 31 F1 item 2 (L-164 R3)
 T1_MAX_PARAM_ROUNDS = 3                                       # M4b Revision 29 ruling 1: equal to T2's MAX_PARAM_ROUNDS
 BUDGET = Budget(usd=0.03, tokens=8000, wall_s=30, tool_calls=0)
 # T2 planning (draft, review and 3 repairs at frontier price, ~$0.09 reserved per draft) runs under its own budget: INTAKE_STEP's
@@ -615,7 +620,8 @@ class IntakeProgram:
                     break
                 unaskable = next((q.param for q in result.questions if q.type == "json"), None)
                 if unaskable is not None:                             # Revision 31 F1: never asked, nor a worse candidate
-                    return await self._t1_unaskable(ctx, cls, f"{cookbook_id}.{unaskable}", pinned=pinned is not None)
+                    return await self._t1_unaskable(ctx, cls, f"{cookbook_id}.{unaskable}",   # L-164 R6: /task as a pin
+                                                    pinned=pinned is not None or run.request.get("tier_forced") == "T1")
                 if r == T1_MAX_PARAM_ROUNDS:
                     break
                 again = next((q.param for q in result.questions if q.param in answered), None)
@@ -645,8 +651,9 @@ class IntakeProgram:
         return await self._t1_none(ctx, cls, rejected)
 
     async def _t1_unaskable(self, ctx: StepContext, cls: Classification, param: str, *, pinned: bool) -> StepResult:
-        """M4b Revision 31 F1: a `json` param (`<cookbook>.<param>`) needs the planner. With `T2Support` and no pin, the same
-        attempt plans at T2 (`_t2_plan`, the `escalated` signal in `run.classified`); otherwise the step fails, named."""
+        """M4b Revision 31 F1: a `json` param (`<cookbook>.<param>`) needs the planner. With `T2Support` and no pin (`pinned`
+        is also a forced T1, L-164 R6), the same attempt plans at T2 (`_t2_plan`, the `escalated` signal in `run.classified`);
+        otherwise the step fails, named."""
         if self._t2 is None or pinned:
             return self._failed(ctx, cls, f"t1_param_unaskable: {param} needs the planner (/plan)")
         missing = cls.missing_params if param in cls.missing_params else (*cls.missing_params, param)
@@ -832,8 +839,13 @@ class IntakeProgram:
                            request: RunRequest) -> StepResult:
         """The fenced finish that records the T2 plan and proposes revision 2, as `_t1_planned` does at T1."""
         run, plan, selection = ctx.run, outcome.plan, outcome.selection
-        assert plan is not None and selection is not None
+        assert plan is not None and selection is not None and self._t2 is not None
         escalated = cls.signals.get("escalated")
+        cooks = self._t2.runtime.catalogue.cookbooks
+        written = any(cooks[c].spec.params[p].type == "json" for c, ps in plan.params.items() if isinstance(ps, dict)
+                      for p in ps if p in cooks[c].spec.params)    # a function of the pinned plan and its catalogue
+        manual = isinstance(escalated, str) or written    # L-164 R2: the owner approves the planner-written claims at the gate
+        notes = (ESCALATED_NOTE,) if isinstance(escalated, str) else ()   # of the classification only: replay keeps the sha
         if isinstance(escalated, str):                # M4b Revision 31 F1 item 1; the selection is not in the plan digest
             cookbook, _, param = escalated.removeprefix("t1_param_unaskable:").rpartition(".")
             rationale = f"{cookbook}:t1_param_unaskable:{param}; {selection.rationale}"
@@ -860,7 +872,8 @@ class IntakeProgram:
             await append_event(conn, run.run_id, "plan.revision_proposed", actor=gates.ORCHESTRATOR,
                                data={"revision": plan.revision, "digest": plan_digest(plan), "parent_revision": 1,
                                      "reason": plan.reason[:500]})
-            await gates.open_plan_gate(conn, run.run_id, plan, tier="T2", parent=ctx.plan, review=review)
+            await gates.open_plan_gate(conn, run.run_id, plan, tier="T2", parent=ctx.plan, review=review, notes=notes,
+                                       manual=manual)
             await events(conn, seq)
 
         return StepResult("succeeded", outputs=outputs, finish=finish)
