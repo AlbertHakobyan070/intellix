@@ -5,20 +5,24 @@ Contract:
   `llm.call` and `tool.call` spans of section 5.2, with the ids of `obs/ids.py` (the same ids `core.append_event` stored, so a
   restart re-exports at most the last batch with identical ids). Every attribute name is in `ATTRIBUTES` and every string value
   passes a pattern guard (a failing value becomes `other`): no prompt, message, error text, title, project id or raw row ever
-  reaches a span.
+  reaches a span. Every span carries `openinference.span.kind` (run CHAIN, step AGENT for an `agent_task` else CHAIN,
+  `llm.call` LLM, `tool.call` TOOL); an `llm.call` also carries the GenAI names (the provider as `gen_ai.provider.name`) and
+  OpenInference's model, lowercase provider (only when OpenInference has a value for it) and token counts; a tool span its
+  `tool.name` (= `dsa.tool`). Verified names: semantic-conventions 0.66b2, OpenInference 0.1.42 (M8 21.10 item 3).
 - `export_once` reads each run whose `last_seq` is above its cursor (`core.export_cursors`), builds the spans, drops them for a
   `local_only` run when the sink's endpoint is not local (M8-D26), hands the rest to `SpanSink.export` in a thread and moves the
   cursor only when the sink returns True. A False or an exception keeps the cursor, is counted and stops the pass. It never locks
   a `core.runs` or `core.events` row, so it never blocks `append_event`; database errors propagate to the loop.
 - `serve_exporter` holds `pg_try_advisory_lock(hashtext('dsa:otel'))`, runs a pass every `OTEL_POLL_S` s (doubling to
-  `OTEL_BACKOFF_MAX_S` while a pass fails) and ends only by cancellation. `run_exporter` is still the stub: the follow-up
-  (obs/sink.py) makes it `await serve_exporter(pool, OtlpSink(url))`.
+  `OTEL_BACKOFF_MAX_S` while a pass fails) and ends only by cancellation. `run_exporter` is
+  `await serve_exporter(pool, OtlpSink(url))` with `url` the stripped `DSA_OTEL_TRACES_URL` (R7-9.4).
 - `COUNTERS` go to the orchestrator heartbeat through `obs/tasks.py`; `otel_failures_since_ok` feeds the
   `tracing_export_failing` banner."""
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -31,6 +35,7 @@ from psycopg.rows import tuple_row
 from ds_agents.api.policy import strictest
 from ds_agents.db.pool import connect
 from ds_agents.obs import ids
+from ds_agents.obs.sink import OtlpSink
 from ds_agents.plan.ir import NAME, TOOL_NAME
 
 if TYPE_CHECKING:
@@ -50,7 +55,18 @@ ATTRIBUTES = frozenset({
     "dsa.tool", "dsa.level", "dsa.call_seq", "dsa.digested", "dsa.tool.unfinished",
     "dsa.data_offloaded",
     "error.type",
+    "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model",
+    "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.response.finish_reasons",
+    "openinference.span.kind", "llm.model_name", "llm.provider", "llm.token_count.prompt", "llm.token_count.completion",
+    "llm.token_count.total", "tool.name",
 })
+# OpenInferenceLLMProviderValues (openinference-semantic-conventions 0.1.42, trace/__init__.py:718-740), and the engines
+# registry's provider names that map to one of them under another name
+_OI_PROVIDERS = frozenset({"openai", "anthropic", "cohere", "mistralai", "google", "azure", "aws", "xai", "deepseek", "groq",
+                           "fireworks", "moonshot", "cerebras", "perplexity", "together", "ollama", "meta", "zai", "minimax",
+                           "oracle", "typesafe"})
+_OI_PROVIDER_ALIASES = {"gemini": "google"}
+_KIND = "openinference.span.kind"
 COUNTERS: dict[str, int] = {"otel_export_failures": 0, "otel_failures_since_ok": 0, "otel_skipped_policy": 0,
                             "otel_pass_failures": 0}
 
@@ -62,7 +78,7 @@ _TOOL = re.compile(TOOL_NAME)
 _STEP_CLOSERS = {"step.completed": "completed", "step.failed": "failed", "step.cancelled": "cancelled",
                  "step.degraded": "degraded"}
 _RUN_CLOSERS = {"run.completed": "completed", "run.failed": "failed", "run.cancelled": "cancelled"}
-_Attr = str | int | float | bool
+_Attr = str | int | float | bool | tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -163,6 +179,38 @@ def _offloaded(*rows: EventRow) -> bool:
     return any(isinstance(e.data, Mapping) and "$blob" in e.data for e in rows)
 
 
+def _tool(attrs: dict[str, _Attr]) -> dict[str, _Attr]:
+    """A tool span's OpenInference kind, and its tool name = `dsa.tool`'s (already guarded) value."""
+    attrs[_KIND] = "TOOL"
+    if "dsa.tool" in attrs:
+        attrs["tool.name"] = attrs["dsa.tool"]
+    return attrs
+
+
+def _llm(attrs: dict[str, _Attr], d: Mapping[str, Any]) -> None:
+    """An `llm.call` span's GenAI and OpenInference attributes (R7-9.4; 21.10 item 3), every string guarded."""
+    attrs[_KIND] = "LLM"
+    attrs["gen_ai.operation.name"] = "chat"
+    provider = d.get("provider")
+    _put(attrs, "gen_ai.provider.name", provider)
+    if isinstance(provider, str):
+        oi = _OI_PROVIDER_ALIASES.get(provider.lower(), provider.lower())
+        if oi in _OI_PROVIDERS:
+            attrs["llm.provider"] = oi
+    _put(attrs, "gen_ai.request.model", d.get("requested_model"))
+    _put(attrs, "gen_ai.response.model", d.get("served_model"))
+    _put(attrs, "llm.model_name", d.get("served_model"))
+    prompt, completion = _num(d.get("prompt_tokens")), _num(d.get("completion_tokens"))
+    for name, value in (("gen_ai.usage.input_tokens", prompt), ("llm.token_count.prompt", prompt),
+                        ("gen_ai.usage.output_tokens", completion), ("llm.token_count.completion", completion)):
+        _put(attrs, name, value)
+    if prompt is not None and completion is not None:
+        attrs["llm.token_count.total"] = prompt + completion
+    finish = d.get("finish_reason")
+    if isinstance(finish, str) and finish:
+        attrs["gen_ai.response.finish_reasons"] = (finish if _GENERIC.fullmatch(finish) else "other",)
+
+
 def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRow],
                 facts: Mapping[tuple[str, int], StepFacts]) -> list[SpanRecord]:
     """The spans `batch` closes. A span id is exported once, by the first row in `seq` order that closes it (R7-4), so the
@@ -211,6 +259,7 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
             _put(attrs, "dsa.retry_reason", d.get("retry_reason"), _REASON)
             for name in ("issue", "fallback_rank", "usd", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens"):
                 _put(attrs, f"dsa.{name}", _num(d.get(name)))
+            _llm(attrs, d)
             failed = d.get("ok") is False
             if failed:
                 attrs["error.type"] = "llm_error"
@@ -236,7 +285,7 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
             if _offloaded(call, e):
                 attrs["dsa.data_offloaded"] = True
             emit(SpanRecord("tool.call", trace, tool_sid(e), step_sid(e.step_id, e.attempt), _ns(call.ts), _ns(e.ts),
-                            "error" if failed else "unset", attrs), e.seq)
+                            "error" if failed else "unset", _tool(attrs)), e.seq)
         elif e.kind == "tool.refused":
             if e.step_id is None or e.attempt is None or e.call_seq is None:
                 continue
@@ -247,7 +296,7 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
             if _offloaded(e):
                 attrs["dsa.data_offloaded"] = True
             emit(SpanRecord("tool.call", trace, tool_sid(e), step_sid(e.step_id, e.attempt), _ns(e.ts), _ns(e.ts),
-                            "error", attrs), e.seq)
+                            "error", _tool(attrs)), e.seq)
         elif e.kind in _STEP_CLOSERS:
             if e.step_id is None or e.attempt is None:
                 continue
@@ -262,7 +311,7 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
                 if _offloaded(call):
                     attrs["dsa.data_offloaded"] = True
                 emit(SpanRecord("tool.call", trace, tool_sid(call), step_sid(e.step_id, e.attempt), _ns(call.ts),
-                                _ns(e.ts), "unset", attrs), e.seq)
+                                _ns(e.ts), "unset", _tool(attrs)), e.seq)
             attrs = {}
             _put(attrs, "dsa.run_id", run.id)
             _put(attrs, "dsa.step_id", e.step_id)
@@ -281,6 +330,7 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
                 _put(attrs, "dsa.eta.p80_s", f.p80_s)
                 _put(attrs, "dsa.eta.basis", f.basis)
                 _put(attrs, "dsa.work_s", f.work_s)
+            attrs[_KIND] = "AGENT" if f is not None and f.step_kind == "agent_task" else "CHAIN"
             if _offloaded(e):
                 attrs["dsa.data_offloaded"] = True
             emit(SpanRecord("step", trace, step_sid(e.step_id, e.attempt), run_sid, _ns(opener.ts), _ns(e.ts),
@@ -294,6 +344,7 @@ def build_spans(run: RunRow, batch: Sequence[EventRow], opened: Sequence[EventRo
             _put(attrs, "dsa.engines_profile", run.engines_profile)
             _put(attrs, "dsa.data_policy", run.data_policy)
             _put(attrs, "dsa.revision", run.revision)
+            attrs[_KIND] = "CHAIN"
             emit(SpanRecord("run", trace, run_sid, None, _ns(run.created_at), _ns(e.ts),
                             "error" if e.kind == "run.failed" else "unset", attrs), e.seq)
     return out
@@ -427,5 +478,5 @@ async def serve_exporter(pool: AsyncConnectionPool, sink: SpanSink) -> None:
 
 
 async def run_exporter(pool: AsyncConnectionPool) -> None:
-    """Stub until the follow-up (obs/sink.py) makes it `await serve_exporter(pool, OtlpSink(url))`."""
-    await asyncio.Event().wait()
+    """`serve_exporter` with the OTLP sink of the stripped `DSA_OTEL_TRACES_URL` (`obs/tasks.py` starts it only when set)."""
+    await serve_exporter(pool, OtlpSink(os.environ.get("DSA_OTEL_TRACES_URL", "").strip()))
