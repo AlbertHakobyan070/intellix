@@ -49,8 +49,13 @@ Contract:
   after ``poll_s``; the third consecutive failed run also tells the owner, once per failing streak, as the host notice does; a
   lost database ends the process); the probes (``probe_noetrix``, ``probe_argus``, ``probe_provider`` in a
   thread every ``INTERVAL_S``, the latest results kept, so a probe never delays a beat); and the ``Heartbeater`` with the
-  probes and counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). A stop runs
-  ``worker.stop(STOP_GRACE_S)``, stops the pump, closes everything and returns (exit 0).
+  probes and counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). When it
+  built the program it also runs ``obs.tasks.m8_tasks(pool)``'s tasks (docs/contracts/M8.md section 11 W0m-b, 21.1: the ETA
+  service always, the span exporter and the MLflow mirror only when their variable is non-blank), each named after its
+  coroutine, and the heartbeat's counters merge ``obs.tasks.m8_counters()``; ``probe_all`` merges ``obs.tasks.m8_probes()``.
+  Before it starts anything, a non-blank ``DSA_MLFLOW_URL`` that ``mlflow_mirror.check_url`` refuses exits 2 with a message
+  that names the variable and holds no part of the URL (M8 22.1 item 1). A stop runs ``worker.stop(STOP_GRACE_S)``, stops the
+  pump, closes everything and returns (exit 0); the M8 tasks end cancelled.
 - A task that dies stops the process: ``OrchestratorExit(70)`` for a lost database (``psycopg.OperationalError``) or a lost
   pump lock; anything else propagates (exit 1, logged at critical by the CLI). The worker itself exits 70 through ``die`` on
   a lost lease or listener (§6.2).
@@ -102,10 +107,12 @@ from ds_agents.health.probes import (
     probe_sandboxd_and_host,
     sandboxd_url,
 )
+from ds_agents.obs import tasks as m8
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import HeartbeatDetail, ProbeResult, TgSend
 from ds_agents.plan.ir import GatePolicy
 from ds_agents.policy.data_policy import DataPolicyFilter
+from ds_agents.services import mlflow_mirror
 from ds_agents.tag_key import TagKeyError, read_tag_key
 
 if TYPE_CHECKING:
@@ -198,6 +205,7 @@ def probe_all() -> dict[str, ProbeResult]:
     for name in used:
         if _lists_models(cfg.providers[name]) and not _keyless(cfg.providers[name]):
             results[f"provider:{name}"] = probe_provider(cfg.providers[name])
+    results.update(m8.m8_probes())                       # M8 W0m-b: tunnel, Phoenix, MLflow, each only when its variable is set
     return results
 
 
@@ -492,6 +500,18 @@ def _disk_floor_bytes(env: Mapping[str, str] | None = None) -> int:
     return int(gib * (1 << 30))
 
 
+def _mlflow_url(env: Mapping[str, str] | None = None) -> str:
+    """``DSA_MLFLOW_URL`` stripped: "" when blank, else the URL ``mlflow_mirror.check_url`` accepts (M8 22.1 item 1)."""
+    url = (os.environ if env is None else env).get("DSA_MLFLOW_URL", "").strip()
+    if not url:
+        return ""
+    try:
+        return mlflow_mirror.check_url(url)
+    except ValueError:
+        raise OrchestratorExit(2, "DSA_MLFLOW_URL must be a plain http(s)://host[:port][/path] URL with no userinfo, query or "
+                                  "fragment (or empty)") from None
+
+
 async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None, blobs: BlobStore | None = None,
                 die: Callable[[int], NoReturn] = os._exit, pump_poll_s: float = 5.0, interval_s: float = INTERVAL_S,
                 stop_grace_s: float = STOP_GRACE_S, probes: Callable[[], dict[str, ProbeResult]] = probe_all) -> None:
@@ -502,6 +522,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
 
     owner_chat_id = _owner_chat_id()
     floor_bytes = _disk_floor_bytes()
+    _mlflow_url()
     await registry.load_config()
     cas = blobs if blobs is not None else LocalCas(config.cas_root)
     substrate = ReconcilerSubstrate(config.conninfo, blobs=cas)
@@ -597,7 +618,8 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
     def detail() -> HeartbeatDetail:
         return HeartbeatDetail(version=metadata.version("ds-agents"), pid=os.getpid(), started_at=started_at,
                                probes=dict(state["probes"]),
-                               counters={**worker.counters(), "pump_active": int(state["pump_active"])})
+                               counters={**worker.counters(), **(m8.m8_counters() if program is None else {}),
+                                         "pump_active": int(state["pump_active"])})
 
     heart = HostNoticeHeartbeater(pool, detail=detail, owner_chat_id=owner_chat_id, interval_s=interval_s)
     stopping = asyncio.Event()
@@ -606,6 +628,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
              asyncio.create_task(probe_loop(), name="probes"), asyncio.create_task(heart.run(), name="heartbeat")}
     if program is None:                                 # an injected program (a test's) has no catalogue to publish with
         tasks.add(asyncio.create_task(publish(), name="publisher"))
+        tasks.update(asyncio.create_task(each, name=each.__name__) for each in m8.m8_tasks(pool))    # M8 W0m-b
     stop = asyncio.create_task(stopping.wait())
     try:
         done, _ = await asyncio.wait({*tasks, stop}, return_when=asyncio.FIRST_COMPLETED)
