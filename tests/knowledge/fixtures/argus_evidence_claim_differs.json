@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "run": {
+    "run_id": "c9d0e1f2",
+    "thread_id": "research:c9d0e1f2",
+    "topic": "mixed models for grouped data",
+    "generated_at": "2026-11-20T10:00:00+00:00",
+    "length": "medium",
+    "depth": "standard",
+    "recency": null,
+    "archetype": "explainer",
+    "origin": "api"
+  },
+  "run_config": {
+    "length": "medium",
+    "depth": "standard",
+    "origin": "api"
+  },
+  "engines": {
+    "calls": 0,
+    "exhausted": 0,
+    "attempts": 0,
+    "by_role": {},
+    "reroute_rate": null,
+    "judge_families": [],
+    "writer_families": [],
+    "judge_writer_same_family": null,
+    "warnings": [],
+    "degradations": [],
+    "exa_usd": 0.0125
+  },
+  "brief": {
+    "sub_questions": [],
+    "must_have_keywords": [],
+    "summary": "",
+    "success_criteria": [],
+    "archetype": "explainer",
+    "time_sensitive": false,
+    "recency_hint": null,
+    "is_academic_topic": false,
+    "entities": []
+  },
+  "coverage": {
+    "0": 2
+  },
+  "gap_history": [],
+  "compose_runs": 1,
+  "revision_rounds": 0,
+  "gap_waves": 0,
+  "revise_rounds": 0,
+  "extend_rounds": 0,
+  "degraded": false,
+  "sources": [
+    {
+      "id": 1,
+      "url": "https://mc-stan.org/docs/stan-users-guide/hierarchical.html",
+      "canonical_url": "https://mc-stan.org/docs/stan-users-guide/hierarchical.html",
+      "domain": "mc-stan.org",
+      "registrable_domain": "mc-stan.org",
+      "title": "Source 1",
+      "provider": "exa",
+      "fetcher": "native",
+      "published": "",
+      "source_type": "docs",
+      "authority": 2,
+      "credibility_score": 0.8,
+      "chars": 1000,
+      "pinned": false
+    }
+  ],
+  "notes": [
+    {
+      "source_id": 1,
+      "sub_qs": [
+        0
+      ],
+      "relevance": 3,
+      "stance": "support",
+      "claims": [
+        {
+          "text": "Partial pooling shrinks group estimates toward the grand mean.",
+          "quote": "partial pooling shrinks the group estimates toward the grand mean",
+          "confidence": "high",
+          "quote_verified": true
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "f0",
+      "claim": "Mixed models pool information across groups.",
+      "sentence": "Sentence of f0.",
+      "source_ids": [
+        1
+      ],
+      "section": "Findings",
+      "status": "kept"
+    }
+  ],
+  "analysis": null,
+  "calculations": [],
+  "tldr": {
+    "source": "omitted",
+    "items": []
+  },
+  "panel": {
+    "verdict": "pass",
+    "judge_verdicts": {
+      "grounding": "pass"
+    },
+    "notes": [],
+    "flagged_finding_ids": [],
+    "unsupported_claims": [],
+    "fabrication_flags": [],
+    "revise_sections": [],
+    "next": "report_builder",
+    "coverage_gaps": [],
+    "wants_rewrite": false,
+    "judge_not_diverse": false,
+    "uncited_specifics": [],
+    "skipped_judges": [],
+    "judged": 1,
+    "total": 1
+  },
+  "search": {
+    "queries": [],
+    "spend": {}
+  },
+  "degradations": [],
+  "errors": []
+}
