@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:ts_forecast_checks.v1",
+  "title": "ts_forecast_checks.v1 — the forecast step's residual_checks (M5b Revision 18 section 18.4, the lead's L2, as amended by 18.13 Q2-Q4)",
+  "description": "fc.residual_autocorrelation and fc.interval_coverage recompute every figure here from the staged series, the fitted values and the backtests; this record is the analyst's statement they compare with. K (n_params) is derived from model_spec (18.13 Q3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "prereg", "model", "transform", "n_params", "model_spec", "interval_method", "levels", "coverage", "ljung_box", "seed"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "prereg": {"type": "object", "description": "the prereg_projection echo (M5a 6.4); stat.prereg_followed compares it with the lock as a whole, so an extra path fails there"},
+    "model": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64, "description": "model_choice.selected.model"},
+    "transform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "lambda", "fallback"],
+      "properties": {
+        "kind": {"enum": ["none", "log", "box_cox"]},
+        "lambda": {"type": ["number", "null"], "minimum": -0.9, "maximum": 2.0},
+        "fallback": {"enum": [null, "non_positive_values", "too_few_subseries"]}
+      },
+      "description": "the refit's transform on the full history: guerrero_grid for box_cox_auto, else the locked kind"
+    },
+    "n_params": {"type": "integer", "minimum": 0},
+    "model_spec": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/ets"}, {"$ref": "#/$defs/arima"}, {"$ref": "#/$defs/ensemble"}], "description": "ets for ets_auto and mstl_ets, arima for arima_auto, ensemble (its ets_auto and arima_auto members' specs; theta is K 1) for ensemble_mean, null for every other model"},
+    "interval_method": {"enum": ["model", "conformal"]},
+    "levels": {"type": "array", "minItems": 1, "items": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}},
+    "coverage": {"type": "object", "additionalProperties": false, "minProperties": 1, "patternProperties": {"^0\\.[0-9]*[1-9]$": {"type": "number", "minimum": 0, "maximum": 1}}, "description": "by level key (the level's shortest repr): per-origin coverage of model intervals, or the leave-one-origin-out coverage of conformal ones (descriptive)"},
+    "ljung_box": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lags", "df", "statistic", "p_value"],
+      "properties": {
+        "lags": {"type": "integer", "minimum": 0},
+        "df": {"type": "integer"},
+        "statistic": {"type": "number", "minimum": 0},
+        "p_value": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "seed": {"type": "integer"}
+  },
+  "$defs": {
+    "ets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "error", "trend", "damped", "seasonal"],
+      "properties": {
+        "kind": {"const": "ets"},
+        "error": {"enum": ["add", "mul"]},
+        "trend": {"enum": ["none", "add"]},
+        "damped": {"type": "boolean"},
+        "seasonal": {"enum": ["none", "add", "mul"]}
+      }
+    },
+    "arima": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "p", "d", "q", "P", "D", "Q", "m", "constant"],
+      "properties": {
+        "kind": {"const": "arima"},
+        "p": {"type": "integer", "minimum": 0},
+        "d": {"type": "integer", "minimum": 0},
+        "q": {"type": "integer", "minimum": 0},
+        "P": {"type": "integer", "minimum": 0},
+        "D": {"type": "integer", "minimum": 0},
+        "Q": {"type": "integer", "minimum": 0},
+        "m": {"type": "integer", "minimum": 1},
+        "constant": {"type": "boolean"}
+      }
+    },
+    "ensemble": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "members"],
+      "properties": {
+        "kind": {"const": "ensemble"},
+        "members": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ets_auto", "arima_auto"],
+          "properties": {"ets_auto": {"$ref": "#/$defs/ets"}, "arima_auto": {"$ref": "#/$defs/arima"}}
+        }
+      }
+    }
+  }
+}

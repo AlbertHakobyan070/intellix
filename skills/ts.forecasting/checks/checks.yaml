@@ -1,0 +1,119 @@
+# Check registry of the ts.forecasting pack (COOKBOOKS.md section 6.3; M5b Revision 18 section 18.3 as amended by 18.13).
+# No entry sets blocking_default false (18.3); on_fail_default is the cookbook's value. `candidates` binds the optional
+# candidate_backtest input, null when candidates degraded (18.2 F1, checks/binds.py). fc.rolling_origin_used runs on baselines
+# only (18.13 Q9).
+fc.backtest_windows_min:
+  entry: forecasting_checks:check_backtest_windows_min
+  binds:
+    spec: "$artifact.backtest_spec"
+    diagnostics: "$artifact.diagnostics"
+    min: "$args.min"
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Tashman 2000, IJF 16:437; Hyndman & Kostenko 2007, Foresight 6:12"
+fc.backtest_spec_matches:
+  entry: forecasting_checks:check_backtest_spec_matches
+  binds:
+    spec: "$artifact.backtest_spec"
+    diagnostics: "$artifact.diagnostics"
+    scheme: "$args.scheme"
+    horizon: "$args.horizon"
+    step: "$args.step"
+    n_windows_requested: "$args.n_windows_requested"
+    default_max: "$args.default_max"
+    min: "$args.min"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Tashman 2000, IJF 16:437; Hyndman & Athanasopoulos 2021, FPP3 section 5.10"
+fc.baselines_present:
+  entry: forecasting_checks:check_baselines_present
+  binds:
+    backtest: "$artifact.baseline_backtest"
+    spec: "$artifact.backtest_spec"
+    rows: "$dataset.series"
+    diagnostics: "$artifact.diagnostics"
+    required: "$args.required"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Hyndman & Koehler 2006, IJF 22:679; Makridakis, Spiliotis & Assimakopoulos 2020, IJF 36:54; Guerrero 1993, J Forecasting 12:37"
+fc.rolling_origin_used:
+  entry: forecasting_checks:check_rolling_origin_used
+  binds:
+    backtest: "$artifact.baseline_backtest"
+    spec: "$artifact.backtest_spec"
+  on_fail_default: abort
+  blocking_default: true
+  citation: "Tashman 2000, IJF 16:437; Bergmeir & Benitez 2012, Information Sciences 191:192"
+fc.same_windows_as_baselines:
+  entry: forecasting_checks:check_same_windows_as_baselines
+  binds:
+    candidates: "$artifact.candidate_backtest"
+    baselines: "$artifact.baseline_backtest"
+    rows: "$dataset.series"
+    diagnostics: "$artifact.diagnostics"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Tashman 2000, IJF 16:437; Hyndman & Koehler 2006, IJF 22:679"
+fc.beats_seasonal_naive:                               # 18.13 Q1: {naive, seasonal_naive, drift} at BEAT_SE 2, a module constant
+  entry: forecasting_checks:check_beats_seasonal_naive
+  binds:
+    baselines: "$artifact.baseline_backtest"
+    candidates: "$artifact.candidate_backtest"
+    metric: "$args.metric"
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Diebold & Mariano 1995, JBES 13:253; Makridakis, Spiliotis & Assimakopoulos 2020, IJF 36:54; Hyndman & Athanasopoulos 2021, FPP3 section 5.2"
+fc.selection_rule_followed:
+  entry: forecasting_checks:check_selection_rule_followed
+  binds:
+    choice: "$artifact.model_choice"
+    baselines: "$artifact.baseline_backtest"
+    candidates: "$artifact.candidate_backtest"
+    metric: "$args.metric"
+    rule: "$args.rule"
+    complexity_order: "$args.complexity_order"
+  on_fail_default: gate
+  blocking_default: true
+  citation: "Breiman, Friedman, Olshen & Stone 1984 (the one-standard-error rule); Hastie, Tibshirani & Friedman 2009, section 7.10"
+fc.horizon_matches:
+  entry: forecasting_checks:check_horizon_matches
+  binds:
+    forecast: "$dataset.forecast"
+    diagnostics: "$artifact.diagnostics"
+    horizon: "$args.horizon"
+  on_fail_default: retry
+  blocking_default: true
+  citation: "Hyndman & Athanasopoulos 2021, FPP3 section 5.10"
+fc.interval_coverage:                                  # 18.13 Q2: step-normalised conformal, Z_BAND 1.645 for model intervals
+  entry: forecasting_checks:check_interval_coverage
+  binds:
+    forecast: "$dataset.forecast"
+    checks: "$artifact.residual_checks"
+    choice: "$artifact.model_choice"
+    baselines: "$artifact.baseline_backtest"
+    candidates: "$artifact.candidate_backtest"
+    rows: "$dataset.series"
+    diagnostics: "$artifact.diagnostics"
+    levels: "$args.levels"
+    tolerance: "$args.tolerance"
+    calibration: "$args.calibration"
+  on_fail_default: warn
+  blocking_default: true
+  citation: "Papadopoulos, Gammerman & Vovk 2008; Lei, G'Sell, Rinaldo, Tibshirani & Wasserman 2018, JASA 113:1094; Angelopoulos & Bates 2021"
+fc.residual_autocorrelation:                           # 18.13 Q3: K from model_spec, df < 1 is lags_too_few
+  entry: forecasting_checks:check_residual_autocorrelation
+  binds:
+    fitted: "$dataset.fitted"
+    rows: "$dataset.series"
+    checks: "$artifact.residual_checks"
+    diagnostics: "$artifact.diagnostics"
+    test: "$args.test"
+    season_length: "$args.season_length"
+    seasons: "$args.seasons"
+    nonseasonal_lags: "$args.nonseasonal_lags"
+    max_lag_share: "$args.max_lag_share"
+    fitdf: "$args.fitdf"
+    alpha: "$args.alpha"
+  on_fail_default: warn
+  blocking_default: true
+  citation: "Ljung & Box 1978, Biometrika 65:297; Box & Pierce 1970, JASA 65:1509; Hyndman & Athanasopoulos 2021, FPP3 section 5.4"
