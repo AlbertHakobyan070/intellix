@@ -944,3 +944,12 @@ def test_an_unreadable_output_fails_live_readable_and_the_command_exits_1(monkey
     readable = [a for a in by_golden(doc)["trap_long"]["assertions"] if a["name"] == "live.readable"]
     assert [a["status"] for a in readable] == ["fail"] and "stats.mini_test.run" in readable[0]["detail"]
     assert "live.readable" in err
+
+
+def test_the_pure_half_of_tabular_classification_passes_on_its_golden(capsys) -> None:
+    """M5b 17.11 acceptance 5: the none layout's profile is the kernel profiler's (bench.traps.child_profile), so the tables'
+    `$profile.time_index.present`, `groups`, `target` and `categoricals` paths resolve."""
+    code, doc, err = run(capsys, "ml.tabular_classification", "--root", str(REPO))
+    assert (code, err) == (0, ""), failed(by_golden(doc)["tabular_known_signal"]) if doc else err
+    names = {a["name"] for a in by_golden(doc)["tabular_known_signal"]["assertions"]}
+    assert {"method_choice.cv_select", "method_choice.family_select", "compile.digest_stable"} <= names

@@ -19,7 +19,9 @@ Contract:
   ``outcome_and_arms``, loaded by path from ``images/ds-py/dsa_kernel/design.py`` under the checkout
   (``Path(ds_agents.__file__).parents[2]``; a non-editable install ships only ``src/ds_agents`` and is refused), the
   select step's inputs are resolved from that and the params, and ``plan.tables.evaluate_table`` gives ``rule_id``,
-  ``test`` and the rest.
+  ``test`` and the rest. For the ``none`` layout (M5b section 7.1) the profile, once those in-process refusals pass, is the kernel
+  profiler's own, computed in a child by ``bench.traps.child_profile`` (its PII scan finds nothing; a failed child is the
+  refusal ``checks_kernel_unavailable``), so ``target``, ``time_index``, ``groups``, ``categoricals`` and ``text`` resolve.
 - ``--live`` runs each golden, one at a time and in file order, through a ``LiveRunner`` (a T1 run on a running check stack,
   started by the ``ingest`` command ``/inbox use`` sends, with actor ``cli``) and asserts the plan it got, its ``MethodChoice``
   records, ``truth`` within tolerance from ``result.json``, ``must_not`` and ``budget_max``. ``expect.checks`` are reported
@@ -482,7 +484,7 @@ def _profile_of(plan: PlanRevision, cookbook_id: str, data: Mapping[str, bytes],
     import pandas as pd
 
     args = {k: v for k, v in step.args.items() if k not in ("dataset", "outcome_blind")}
-    design.check_layout(args)                 # as the kernel: a bad layout fails before the file is read
+    layout = design.check_layout(args)        # as the kernel: a bad layout fails before the file is read
     try:
         frame = pd.read_csv(io.BytesIO(data[name]))
     except Exception as exc:                  # as the kernel's profile._read: name the type, never the content
@@ -491,7 +493,15 @@ def _profile_of(plan: PlanRevision, cookbook_id: str, data: Mapping[str, bytes],
         raise ValueError(f"profile_too_wide: {frame.shape[1]} columns")
     frame.columns = [str(c) for c in frame.columns]
     outcome, arms = design.outcome_and_arms(frame, args)
-    return step, {"outcome": outcome, "arms": arms, "n_rows": int(len(frame)), "schema_v": 1, "outcome_blind": True}
+    if layout != "none":
+        return step, {"outcome": outcome, "arms": arms, "n_rows": int(len(frame)), "schema_v": 1, "outcome_blind": True}
+    from ds_agents.bench.traps import ChildFailed, child_profile  # the none layout's six keys need the kernel's `_columns`
+
+    checkout = Path(design.__file__).parents[len(Path(DESIGN_PATH).parts) - 1]   # load_design's checkout
+    try:
+        return step, child_profile(checkout, data[name], args)
+    except ChildFailed as error:              # its fixed code (`checks_kernel_unavailable: ...`): stderr may quote data
+        raise ValueError(str(error)) from None
 
 
 def _choices(plan: PlanRevision, cookbook_id: str, step: Step, profile: dict, catalogue: Catalogue) -> dict[str, dict[str, Any]]:

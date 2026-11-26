@@ -1,5 +1,5 @@
-"""dq.rows_min, dq.unique_key, dq.arms_present, dq.target_present: the data-quality guards of a profile step
-(COOKBOOKS 6.2 result dict).
+"""dq.rows_min, dq.unique_key, dq.arms_present, dq.target_present, dq.target_categorical: the data-quality guards of a profile
+step (COOKBOOKS 6.2 result dict).
 
 Contract: pure functions, no I/O; each module is loaded standalone by the kernel, so only numpy, scipy and pandas may be imported.
 - `rows_min(n_rows, *, min)`: `fail` when n_rows < min; `error` (`spec_invalid`) when either value is not an int.
@@ -12,6 +12,10 @@ Contract: pure functions, no I/O; each module is loaded standalone by the kernel
   null target are left out; `fail` with fewer than 2 target classes or any class under min_class_count rows (the bound is
   inclusive); `error` `target_missing` when the column is absent, `spec_invalid` when min_class_count is not an int >= 1.
   Messages and details carry counts only, never a class label.
+- `target_categorical(target_type, *, allowed)` (M5b Revision 17.11, ruling (b)): reads the profile's `target.type`; `pass` when
+  it is one of allowed, `fail` naming the type otherwise (for a continuous one, pointing to ml.tabular_regression); `error`
+  `target_missing` when target_type is null, `spec_invalid` when allowed is not a non-empty list of strings or target_type is
+  not a string.
 """
 
 from __future__ import annotations
@@ -19,13 +23,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-__all__ = ["arms_present", "rows_min", "target_present", "unique_key"]
+__all__ = ["arms_present", "rows_min", "target_categorical", "target_present", "unique_key"]
 
 MAX_MESSAGE = 300
 CITATION_KEY = "Deng, Lu & Litz 2017 (unit of analysis vs unit of randomisation); Kohavi, Tang & Xu 2020 ch. 3, 19"
 CITATION_ARMS = "Kohavi, Tang & Xu 2020 ch. 3 (an experiment needs a control and a treatment)"
 CITATION_ROWS = "Kohavi, Tang & Xu 2020 ch. 17 (sample size)"
 CITATION_TARGET = "Kuhn & Johnson 2013, Applied Predictive Modeling ch. 16 (severe class imbalance)"
+CITATION_TARGET_TYPE = "Kuhn & Johnson 2013, Applied Predictive Modeling, parts II and III (regression vs classification models)"
 
 
 def _result(check_id: str, citation: str, status: str, message: str, details: dict[str, Any]) -> dict[str, Any]:
@@ -111,3 +116,18 @@ def target_present(rows: Any, *, target: str, min_class_count: int) -> dict[str,
                        details)
     return _result(cid, CITATION_TARGET, "pass",
                    f"{len(counts)} target classes in {details['n']} rows, each with at least {min_class_count}", details)
+
+
+def target_categorical(target_type: Any, *, allowed: Any) -> dict[str, Any]:
+    cid = "dq.target_categorical"
+    if target_type is None:
+        return _result(cid, CITATION_TARGET_TYPE, "error", "target_missing", {"error": "target_missing"})
+    if (not isinstance(target_type, str) or not isinstance(allowed, list | tuple) or not allowed
+            or not all(isinstance(a, str) for a in allowed)):
+        return _result(cid, CITATION_TARGET_TYPE, "error", "spec_invalid", {"error": "spec_invalid"})
+    details = {"target_type": target_type, "allowed": list(allowed)}
+    if target_type not in allowed:
+        hint = ": a continuous target is a regression (ml.tabular_regression)" if target_type == "continuous" else ""
+        return _result(cid, CITATION_TARGET_TYPE, "fail",
+                       f"the profiler reads the target as {target_type}, not one of {', '.join(allowed)}{hint}", details)
+    return _result(cid, CITATION_TARGET_TYPE, "pass", f"the target is {target_type}", details)

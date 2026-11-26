@@ -304,8 +304,6 @@ def test_the_interpretation_example_uses_the_corrected_se_not_the_fold_sd() -> N
             "so the gain is likely real but small; the holdout alone cannot separate the two") in body
 
 
-@pytest.mark.xfail(strict=True, reason="blocker for the lead and eda.profiling's owner: no check reads profile.target.type; "
-                   "dq.target_categorical must land in skills/eda.profiling before b6 adds the entry (17.11, ruling (b))")
 def test_the_profile_step_refuses_a_continuous_target() -> None:
     names = [a["check"] for a in _steps()["profile"]["acceptance"]]
     entry = _steps()["profile"]["acceptance"][names.index("dq.target_categorical")]
