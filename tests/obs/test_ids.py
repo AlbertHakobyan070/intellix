@@ -57,10 +57,24 @@ def test_an_all_zero_id_raises_value_error(monkeypatch):
 # --- stubs ----------------------------------------------------------------------------------------------------------------
 
 
-async def test_run_exporter_ends_only_by_cancellation():
-    task = asyncio.ensure_future(export.run_exporter(None))
+async def test_run_exporter_ends_only_by_cancellation(monkeypatch):
+    # M8 R7-6, 9.4 and 21.8: run_exporter's body is `await serve_exporter(pool, OtlpSink(url))`, url the stripped variable
+    from ds_agents.obs.sink import OtlpSink
+
+    served = []
+
+    async def serve(pool, sink):
+        served.append((pool, sink))
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(export, "serve_exporter", serve)
+    monkeypatch.setenv("DSA_OTEL_TRACES_URL", "  http://phoenix:6006/v1/traces \t")
+    pool = object()
+    task = asyncio.ensure_future(export.run_exporter(pool))
     await asyncio.sleep(0.05)
     assert not task.done()
+    [(got, sink)] = served
+    assert got is pool and isinstance(sink, OtlpSink) and sink.endpoint == "http://phoenix:6006/v1/traces"
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

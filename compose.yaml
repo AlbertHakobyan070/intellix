@@ -97,6 +97,12 @@ services:
       DSA_SANDBOXD_URL: http://sandboxd:8791
       DSA_TELEGRAM_ALLOWED_USER_ID: "${DSA_TELEGRAM_ALLOWED_USER_ID:-}"
       DS_WEBAPP_PUBLIC_URL: "${DS_WEBAPP_PUBLIC_URL:-}"   # M7 §32.5 (UX-2): the cards it builds are plain when the console is set
+      # M8 §5.5, §9.5: each empty = that feature off (an empty DSA_GIT_SHA refuses every test-split bench run, §7.5)
+      DSA_OTEL_TRACES_URL: "${DSA_OTEL_TRACES_URL:-}"
+      DSA_MLFLOW_URL: "${DSA_MLFLOW_URL:-}"
+      DSA_BENCH_JUDGE_PROFILE: "${DSA_BENCH_JUDGE_PROFILE:-}"
+      DSA_BENCH_JUDGE2_PROFILE: "${DSA_BENCH_JUDGE2_PROFILE:-}"
+      DSA_GIT_SHA: "${DSA_GIT_SHA:-}"
     volumes:
       - ./ds_agents_engines.json:/srv/dsa/config/ds_agents_engines.json:ro
       - ./cookbooks:/srv/dsa/cookbooks:ro
@@ -107,6 +113,9 @@ services:
       # the host-state probe reads sandboxd's health (ADR-0008 A3 withdrawn)
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/workspace:/srv/dsa/workspace
       - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/runtime/images:/srv/dsa/images:ro
+      # M8 §5.5, M8-D43: the checkout's suites, gates, tasks and replays ro; results, reports and the private folder rw
+      - ./bench:/srv/dsa/app-bench:ro
+      - ${DS_AGENTS_HOME_HOST:-A:/DS_Agents}/bench:/srv/dsa/bench
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: {postgres: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "dsa", "healthcheck", "orchestrator"], interval: 30s, timeout: 10s, retries: 3, start_period: 60s}
