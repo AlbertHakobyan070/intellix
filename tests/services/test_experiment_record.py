@@ -144,18 +144,11 @@ def test_a_data_digest_refuses_a_bad_hash_a_role_outside_the_list_and_a_bad_name
 # --- 3. the mirror's stub -------------------------------------------------------------------------------------------------
 
 
-def test_the_mirror_stub_has_the_frozen_signatures_and_raises_not_implemented():
-    assert mlflow_mirror.COUNTERS == {}
+def test_the_mirror_keeps_the_frozen_signatures():                                    # M8-4 built it (W33 A7)
     assert list(inspect.signature(mlflow_mirror.enqueue_new).parameters) == ["conn"]
     assert list(inspect.signature(mlflow_mirror.mirror_one).parameters) == ["conn", "client"]
     init = inspect.signature(mlflow_mirror.MlflowRest.__init__).parameters
     assert list(init) == ["self", "base_url", "transport"] and init["transport"].kind is inspect.Parameter.KEYWORD_ONLY
-    with pytest.raises(NotImplementedError):
-        asyncio.run(mlflow_mirror.enqueue_new(None))
-    with pytest.raises(NotImplementedError):
-        asyncio.run(mlflow_mirror.mirror_one(None, None))
-    with pytest.raises(NotImplementedError):
-        mlflow_mirror.MlflowRest("http://mlflow:5000")
 
 
 class _EmptyQueue:

@@ -42,7 +42,7 @@ column is spread, how two columns move together, or what share each part has of 
 ## What the crew will ask you
 
 Only what is missing: the question kind (trend, comparison, distribution, relationship or composition), the column on the
-x axis, the value column, and for a trend the period (day, week, month, quarter or year). If you name a chart type the crew
+x axis, the value column, and for a trend the period (day, week, month, quarter or year), and, if you ask for a pie, how many categories the column has. If you name a chart type the crew
 may change it, and it tells you why.
 
 ## What you get, and how to read it

@@ -116,6 +116,7 @@ function planBody(body, withheld) {
   } else if (!withheld.includes("body.preregistration")) {
     out.push(h("p", "meta", "This plan has no pre-registration."));
   }
+  if (body.notes?.length) out.push(list(body.notes, "gate-notes"));             // PlanBody.notes (W33 F1b R1-R3)
   out.push(h("h2", "pane-head", "Steps"));
   const steps = h("ol", "gate-steps");
   for (const s of body.steps) {

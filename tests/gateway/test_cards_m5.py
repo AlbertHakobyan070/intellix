@@ -174,6 +174,13 @@ def test_t2_none_card_layout():
     assert card.track.kind == "result" and card.track.run_id == RUN
 
 
+def test_an_unwritten_json_param_replaces_the_task_hint():                         # W33 F1b: /task would fail the same way
+    card = t2_none_card(42, _view(), request="verify d/dx x^2", rejections=("math.derive_verify:t2_param_unwritten:claims",))
+    hint = "The planner could not write claims; rephrase the request with the expressions to check."
+    assert card.text.split("\n")[-2:] == [" • math.derive_verify: t2_param_unwritten:claims", hint]
+    assert "/task" not in card.text
+
+
 def test_a_rejection_without_a_colon_raises():
     with pytest.raises(ValueError, match="rejection 1 is not <cookbook>:<reason>"):
         t2_none_card(42, _view(), request="x", rejections=("a:b", "nocolon"))

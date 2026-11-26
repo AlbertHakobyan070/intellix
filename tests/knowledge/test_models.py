@@ -521,7 +521,7 @@ def test_a_replay_has_no_pool_so_it_registers_no_command_handler_and_a_thunk_tha
 
 def test_the_stub_modules_register_no_tool_so_setup_changes_no_registry_entry(monkeypatch):
     monkeypatch.setattr(tool_registry, "_IMPLS", dict(tool_registry._IMPLS))     # M6-3 registers the noetrix tools: private table
-    stubs = M6_TOOLS - set(noetrix.TOOLS) - set(data_tools.TOOLS) - set(argus_client.TOOLS)   # M6-3, M6-4 and M6-5 are built
+    stubs = M6_TOOLS - set(noetrix.TOOLS) - set(data_tools.TOOLS) - set(argus_client.TOOLS) - set(librarian.TOOLS)   # built
     before = {n: tool_registry.implementation(n) for n in stubs}
     knowledge.setup(FakeDeps(), pool=None)
     assert {n: tool_registry.implementation(n) for n in stubs} == before
@@ -529,8 +529,7 @@ def test_the_stub_modules_register_no_tool_so_setup_changes_no_registry_entry(mo
 
 def test_the_stubs_raise_a_typed_not_implemented_error_naming_their_package():
     import asyncio
-    for coro in (librarian.sweep_loop(None),                                          # _extract: M6-4 built it
-                 researcher.Researcher().run(ctx=None, calls=None)):
+    for coro in (researcher.Researcher().run(ctx=None, calls=None),):                 # M6-4 and M6-7 are built
         with pytest.raises(NotImplementedError):
             asyncio.run(coro)
 

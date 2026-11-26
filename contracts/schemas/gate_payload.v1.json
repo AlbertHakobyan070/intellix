@@ -447,6 +447,14 @@
           "title": "Kind",
           "type": "string"
         },
+        "notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
         "preregistration": {
           "$ref": "#/$defs/Json",
           "default": null
