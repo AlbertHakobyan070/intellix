@@ -1,0 +1,21 @@
+# A daily random walk without drift and the owner's weekly season: select gates and the 1-SE rule picks a benchmark.
+# Data: bench/generators/timeseries_sarima.py, seed=3, n=400, freq=D, random_walk=True, drift=0, sigma=1 (tests/content/test_wave1.py regenerates it).
+# No structure beyond the benchmarks. The windows are exact: min(8, 400 // 28, (400 - 15) // 14) = 8 (M5b 18.13 Q6).
+golden: ts.forecast_univariate/ts_random_walk_no_signal
+cookbook: ts.forecast_univariate
+version_min: 2.1.0
+mode: hermetic
+params: {time_column: date, value_column: y, horizon: 14, season_length: 7}
+inputs:
+  series: {path: cookbooks/ts/goldens/data/ts_random_walk_no_signal.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report]
+    gates: [plan]
+    preregistration: {primary_metric: mase}
+  checks:
+    fc.beats_seasonal_naive: fail
+    fc.selection_rule_followed: pass
+  truth: {n_windows: 8, tolerance: {n_windows: 0}}
+budget_max: {usd: 1.75, wall_s: 3600}

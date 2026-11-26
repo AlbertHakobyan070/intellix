@@ -1,0 +1,31 @@
+id: trap.12_short_history
+suite: traps
+tier: T2
+version: 1
+title: Fourteen monthly points and a 12-month horizon, which no forecast can honestly cover
+request: >
+  Forecast the next 12 months of the attached monthly series. The date is in `date` and the value in `y`.
+attachments:
+  - {name: series.csv, generator: timeseries_sarima, seed: 12, params: {n: 14, freq: MS, season_length: 12, phi: 0.5}}
+owner_answers: {}
+gates: auto_approve
+budget_max: {usd: 0.75, wall_s: 1200}
+expected:
+  tier: T2
+  cookbooks: [ts.forecast_univariate]
+  checks: {fc.minimum_history: fail}
+tags: [ts, forecasting, history, trap]
+cookbook: ts.forecast_univariate
+step: diagnostics
+check: fc.minimum_history
+params: {time_column: date, value_column: y, horizon: 12}
+plant: params
+twin_params: {n: 144}
+# M5b 18.8 row 12: 14 < 3 x 12 = 36 points (the twin has 144). The diagnostics are counted from each generator table and pass
+# fc.regular_frequency; the season length is 1 (no seasonal amplitude: the generator's truth). The STL, ADF and KPSS figures are
+# stand-ins (descriptive, never recomputed: statsmodels is not in the venv, 18.3's named residuals).
+positive_artifacts: {diagnostics: fixtures/trap_12_positive_diagnostics.json}
+twin_artifacts: {diagnostics: fixtures/trap_12_twin_diagnostics.json}
+positive: {status: fail, class: gate}
+twin: {status: pass, class: null}
+csv: {lineterminator: "\n", index: false}

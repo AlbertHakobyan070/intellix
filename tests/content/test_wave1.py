@@ -365,6 +365,10 @@ def test_ts_forecast_residual_and_coverage_checks(monkeypatch: pytest.MonkeyPatc
         "test": "ljung_box", "season_length": "$steps." + TS + ".diagnostics.diagnostics.season_length", "seasons": 2,
         "nonseasonal_lags": 10, "max_lag_share": 0.2, "fitdf": "model", "alpha": 0.05}  # FPP3 5.4: 10 lags when m = 1, cap T/5
     assert _args(steps["forecast"], "fc.interval_coverage")["calibration"] == "disjoint_origins"
+    # 2.1.0 E4 (M5b 18.6): forecast reads both backtests (candidates' optional) and writes the refit's fitted values
+    inputs = {i.name: i for i in steps["forecast"].inputs}
+    assert {"baseline_backtest", "candidate_backtest"} <= set(inputs) and inputs["candidate_backtest"].optional
+    assert {o.name: o.kind for o in steps["forecast"].outputs}["fitted"] == "table.parquet"
 
 
 def test_ts_forecast_procedure_keeps_the_backtest_out_of_sample() -> None:
@@ -372,7 +376,32 @@ def test_ts_forecast_procedure_keeps_the_backtest_out_of_sample() -> None:
     for sid in ("baselines", "candidates"):
         assert "estimated on each origin's training window only" in " ".join(sections[sid].split()), sid
     forecast = " ".join(sections["forecast"].split())
-    assert "calibrated on origins 1 to k-1" in forecast and "10 lags" in forecast
+    assert "step-normalised conformal" in forecast and "10 lags" in forecast                 # 18.13 Q2 and C13
+    assert "widen by conformal scaling" not in forecast and "calibrated on origins 1 to k-1" not in forecast
+
+
+TS_GOLDENS = COOKBOOKS / "ts" / "goldens"
+TS_GEN = {      # golden -> timeseries_sarima parameters (M5b 18.8; golden 1 at phi 0.5 and drift 0.5, 18.13 C2)
+    "ts_ar1_seasonal_known_future": dict(seed=1, n=144, freq="MS", start="2013-01-01", season_length=12, seasonal_amplitude=10,
+                                         phi=0.5, drift=0.5, sigma=1, level=100),
+    "ts_nonstationary_trap": dict(seed=11, n=120, freq="ME", random_walk=True, drift=0.5, sigma=1, level=100),
+    "ts_random_walk_no_signal": dict(seed=3, n=400, freq="D", random_walk=True, drift=0, sigma=1),
+    "ts_short_history_gate": dict(seed=12, n=14, freq="MS", season_length=12, phi=0.5),
+}
+
+
+def test_each_ts_golden_csv_equals_the_generator_output() -> None:
+    gen = _load_module(ROOT / "bench" / "generators" / "timeseries_sarima.py", "timeseries_sarima_w1")
+    for name, kw in TS_GEN.items():
+        assert (TS_GOLDENS / "data" / f"{name}.csv").read_bytes() == _csv(gen.generate(**kw)[0]["series"]), name
+        header = (TS_GOLDENS / f"{name}.yaml").read_text(encoding="utf-8").splitlines()[1]
+        assert all(f"{k}={v}" in header for k, v in kw.items()), name
+
+
+def test_every_ts_golden_passes_the_pure_half() -> None:
+    reports = cli_cookbook.run_pure(ROOT, TS, checkout=ROOT)
+    assert len(reports) == 4
+    assert {r.golden: r.status for r in reports} == {r.golden: "pass" for r in reports}, [r.assertions for r in reports]
 
 
 def _profile_check(compiled: Compiled, check: str):

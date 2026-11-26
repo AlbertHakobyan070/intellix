@@ -1,0 +1,20 @@
+# Trap 12's process: 14 monthly points of an AR(1) (phi 0.5) and a 12-step horizon, so diagnostics gates.
+# Data: bench/generators/timeseries_sarima.py, seed=12, n=14, freq=MS, season_length=12, phi=0.5 (tests/content/test_wave1.py regenerates it).
+# The history holds fewer than 3 x the horizon (14 < 36): fc.minimum_history gates and the owner is told a forecast from it
+# would be a guess.
+golden: ts.forecast_univariate/ts_short_history_gate
+cookbook: ts.forecast_univariate
+version_min: 2.1.0
+mode: hermetic
+params: {time_column: date, value_column: y, horizon: 12}
+inputs:
+  series: {path: cookbooks/ts/goldens/data/ts_short_history_gate.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, diagnostics, backtest_design, baselines, candidates, select, forecast, report]
+    gates: [plan]
+    preregistration: {primary_metric: mase}
+  checks:
+    fc.minimum_history: fail
+budget_max: {usd: 1.75, wall_s: 3600}

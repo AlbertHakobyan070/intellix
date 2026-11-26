@@ -1,6 +1,6 @@
 ---
 id: ts.forecast_univariate
-version: 2.0.0
+version: 2.1.0
 title: Univariate forecasting — diagnostics, rolling-origin backtest, statistical baselines, selection, intervals
 area: ts
 status: draft
@@ -8,7 +8,7 @@ tier_min: T2
 desk: analyst.time_series
 explain:
   plain: "Forecasts one series ahead, with a range showing how uncertain each value is. Several models compete on the past as they would have been used, and simple methods are kept unless something beats them."
-  technical: "Diagnostics (frequency, gaps, STL, ADF with KPSS), a pre-registered rolling-origin backtest with an expanding window, StatsForecast baselines against Theta, MSTL and ensemble candidates on the same origins, selection by the pre-registered metric, and prediction intervals whose coverage is checked on the backtest."
+  technical: "Diagnostics (frequency, gaps, STL, ADF with KPSS), a pre-registered rolling-origin backtest with an expanding window, statsmodels and numpy baselines (naive, seasonal naive, drift, ETS and ARIMA by AICc) against Theta, MSTL with ETS and an ensemble on the same origins, selection by the pre-registered metric and one-standard-error rule, and prediction intervals that are model-based when their backtest coverage is inside the band, else step-normalised conformal."
 match:
   intents: [forecast, predict_future_values, demand_forecast, sales_forecast]
   keywords: [forecast, next month, next quarter, horizon, seasonal, trend, time series, arima, ets, demand]
@@ -43,15 +43,11 @@ params:
   interval_levels: {type: "list[float]", default: [0.8, 0.95],
     label: "Uncertainty range levels",
     explain: {plain: "How wide the uncertainty ranges are: each level is the share of future values its range should contain.",
-      technical: "Nominal coverage levels of the prediction intervals; fc.interval_coverage compares them with the empirical coverage on the backtest windows (a warning)."}}
-  n_backtest_windows: {type: int, min: 3, default: null, description: "rolling origins; default = min(8, floor(n / (2*horizon)))",
+      technical: "Nominal coverage levels of the prediction intervals; fc.interval_coverage checks model intervals' out-of-sample coverage on the backtest windows against the band (a warning); for conformal intervals it recomputes the bounds and reports the leave-one-origin-out coverage descriptively."}}
+  n_backtest_windows: {type: int, min: 3, default: null, description: "rolling origins; default = min(8, floor(n / (2*horizon)), floor((n - e_min) / horizon)), e_min = max(horizon, 2*season_length, season_length + 8)",
     label: "Number of backtest windows (optional)",
     explain: {plain: "How many past cut-off points the models are tested from. Leave it empty for a number based on the length of the series.",
-      technical: "Rolling origins with an expanding window, stepping by the horizon; when empty, the smaller of eight and the floor of n over twice the horizon. A short series whose default falls below the form's minimum stops the run at a gate (fc.backtest_windows_min)."}}
-  allow_foundation_models: {type: bool, default: false, description: "add zero-shot Chronos-2 / TimesFM candidates via Darts (ts.forecast_foundation)",
-    label: "Also try pretrained models",
-    explain: {plain: "Also let large pretrained forecasting models compete. They are tested on the same past windows and are chosen only if they win under the rule fixed before the run.",
-      technical: "Adds zero-shot Chronos-2 and TimesFM candidates through Darts' foundation-model wrappers (ts.forecast_foundation), evaluated on exactly the baselines' origins."}}
+      technical: "Rolling origins with an expanding window, stepping by the horizon; when empty, the smallest of eight, the floor of n over twice the horizon, and the floor of what is left after the first window's minimum training length (the largest of the horizon, two seasons, and a season plus eight) over the horizon. A short series whose default falls below the form's minimum stops the run at a gate (fc.backtest_windows_min), as does a requested number that leaves the first window too short."}}
   transform: {type: enum, values: [none, log, box_cox_auto], default: box_cox_auto,
     label: "Transform before fitting",
     explain: {plain: "Whether the values are reshaped before the models are fitted, which helps when the ups and downs grow with the level of the series. The logarithm needs every value above zero, and the choice made from the data may need it too.",
@@ -71,7 +67,8 @@ preregistration:
   season_length: $steps.diagnostics.diagnostics.season_length
   transform: $params.transform
   backtest: {scheme: rolling_origin_expanding, step: $params.horizon, n_windows_requested: $params.n_backtest_windows,
-    n_windows_default: "min(8, floor(n / (2 * horizon)))", min: 3}
+    n_windows_default: "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+    min: 3}
   baselines: [naive, seasonal_naive, drift, ets_auto, arima_auto]
   selection_rule: "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model"
   complexity_order: [naive, seasonal_naive, drift, ets_auto, arima_auto, theta, mstl_ets, ensemble_mean, chronos2, timesfm]
@@ -133,7 +130,7 @@ steps:
     side_effect_max: L1
     acceptance:
       - {check: fc.baselines_present, args: {required: [naive, seasonal_naive, drift, ets_auto, arima_auto]}, on_fail: retry}
-      - {check: fc.rolling_origin_used, args: {spec: $steps.backtest_design.backtest_spec}, on_fail: abort}
+      - {check: fc.rolling_origin_used, on_fail: abort}
       - {check: repro.seeded, on_fail: warn}
     budget: {usd: 0.25, tokens: 100000, wall_s: 660, tool_calls: 15, sandbox_cpu_s: 660}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
@@ -143,14 +140,13 @@ steps:
     kind: agent_task
     agent: analyst
     desk: time_series
-    skills: [ts.forecasting, {id: ts.foundation, when: "params.allow_foundation_models == true"}]
+    skills: [ts.forecasting]
     depends_on: [baselines]
     inputs: [{name: series}, {name: profile, from: profile.profile}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}, {name: baseline_backtest, from: baselines.baseline_backtest}]
     outputs: [{name: candidate_backtest, kind: result.json, schema: ts_backtest.v1}]
     tools: [sandbox.exec, artifact.write, knowledge.ask]
     side_effect_max: L1
     acceptance:
-      - {check: fc.rolling_origin_used, args: {spec: $steps.backtest_design.backtest_spec}, on_fail: abort}
       - {check: fc.same_windows_as_baselines, on_fail: retry}
     budget: {usd: 0.35, tokens: 120000, wall_s: 900, tool_calls: 15, sandbox_cpu_s: 1200}
     retry: {max_attempts: 1, on: [transient, acceptance_failed], fresh_context: true}
@@ -179,8 +175,8 @@ steps:
     desk: time_series
     skills: [ts.forecasting]
     depends_on: [select]
-    inputs: [{name: series}, {name: profile, from: profile.profile}, {name: model_choice, from: select.model_choice}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}]
-    outputs: [{name: forecast, kind: table.parquet}, {name: residual_checks, kind: result.json}, {name: forecast_figure, kind: figure.png}]
+    inputs: [{name: series}, {name: profile, from: profile.profile}, {name: model_choice, from: select.model_choice}, {name: diagnostics, from: diagnostics.diagnostics}, {name: backtest_spec, from: backtest_design.backtest_spec}, {name: baseline_backtest, from: baselines.baseline_backtest}, {name: candidate_backtest, from: candidates.candidate_backtest, optional: true}]
+    outputs: [{name: forecast, kind: table.parquet}, {name: fitted, kind: table.parquet}, {name: residual_checks, kind: result.json, schema: ts_forecast_checks.v1}, {name: forecast_figure, kind: figure.png}]
     tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
@@ -230,6 +226,7 @@ changelog:
   - {version: 1.2.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
   - {version: 1.2.2, date: 2026-11-24, note: "plain and technical explanations, plain labels and value labels for the cookbook and every param (ADR-0018 3.1, M5a Revision 21); display only: no prompt, compiler stage or decision table reads them, so the plan is unchanged"}
   - {version: 2.0.0, date: 2026-11-25, note: "loads again (B-83): `backtest_design` and `select` are analyst agent_task steps (M5b 7, Revision 3; the tools ts.backtest_spec and ts.select_by_backtest are not declared), `select` writing only model_choice (M5a 4.2); the `backtest` produce is baselines' `baseline_backtest`, the pre-registered one; the Ljung-Box lags read the diagnostics' season length by reference (no arithmetic on a late value), 10 lags when non-seasonal, at most T/5, df less the fitted parameters (FPP3 5.4); report.citations_resolve on the report (M5b 7). Every param is bound again: a profiler.profile step binds time_column and value_column (as target) and every series reader takes its profile; freq and season_length are fc.regular_frequency args on diagnostics; transform is pre-registered; n_backtest_windows and horizon are pre-registered and fc.backtest_spec_matches args (the 1.x tool's n_windows arg was lost in the rewrite). The pre-registration locks the backtest rule (requested windows, default formula, min 3) instead of the realised n_windows, plus season_length, transform and a complexity_order, so backtest_design is the lock step and sees them; fc.selection_rule_followed holds select to the 1-SE rule. Transforms are fitted per origin, conformal intervals are calibrated and scored on disjoint origins. tier_min T2 (seven executor steps: no single-step path); step budgets trimmed and T2 usd 1.75 so the plan fits the T2 caps. Draft: it compiles at T2 but for V009/V010 (no ts.diagnostics or ts.forecasting pack: its checks, three schemas, the forecast.v1 rubric) and its goldens are absent; stable again when it compiles (L-154)"}
+  - {version: 2.1.0, date: 2026-11-26, note: "the packs land (M5b Revision 18 as 18.13 amends it): diagnostics passes transform and min_seasons to fc.regular_frequency and runs fc.outlier_share (the seasonal-remainder rule, renamed from dq.outlier_share); fc.rolling_origin_used takes the spec from its pack bind and runs on baselines only, where fc.same_windows_as_baselines covers candidates; forecast reads both backtests (candidates' optional) and writes the refit's fitted values, and residual_checks is ts_forecast_checks.v1; allow_foundation_models and the ts.foundation skill entry are removed (M9-1), complexity_order kept as locked; the default window count also leaves origin 1 at least max(horizon, 2m, m + 8) points (18.13 Q6); the narrative is statsmodels 0.15.0 and numpy, the image's libraries (18.2 F5), the benchmark gate is two standard errors over naive, seasonal naive and drift (Q1), intervals are model-based inside the band, else step-normalised conformal (Q2); the four goldens and traps 11 and 12 ship. Still draft: stable after one measured live T2 run (18.11)"}
 ---
 
 # Univariate forecasting
@@ -269,37 +266,55 @@ agree → clear; disagree → difference-stationary vs trend-stationary; Kwiatko
 et al. 1992); ACF/PACF; robust outlier scan on the remainder; a Box-Cox lambda
 estimate (Guerrero 1993), descriptive only. When the owner set the time step or
 the season length, the diagnostics use those values and `fc.regular_frequency`
-fails on a different one. Gate when more than 2 % of the timestamps are gaps or
-when the history holds fewer than two full seasons or 3× the horizon: a forecast
-from that is a guess and the owner should say so explicitly.
+fails on a different one; an inferred season length must fit two seasons of the
+history. Gate when more than 2 % of the timestamps are gaps, when any timestamp
+is duplicated (the owner decides how to aggregate: a sum, a mean or the last value
+depends on what the series measures), when the owner chose the logarithm and a
+value is zero or below, or when the history holds fewer than two full seasons or
+3× the horizon: a forecast from that is a guess and the owner should say so
+explicitly. `fc.outlier_share` warns when more than 5 % of the points stand out
+from a robust seasonal remainder.
 
 ### `backtest_design`
 
 Rolling-origin evaluation with an expanding window (Tashman 2000; Hyndman &
 Athanasopoulos 2021 §5.10): `n_windows` origins, each forecasting `horizon`
 steps, stepping by `horizon`. `n_windows` is the owner's requested number when
-set, else `min(8, floor(n / (2·horizon)))`, at least 3. The rule, the horizon and
+set, else `min(8, floor(n / (2·horizon)), floor((n - e_min) / horizon))`, at least
+3, where `e_min = max(horizon, 2·m, m + 8)` is origin 1's minimum training length
+(two seasons, and enough points for the largest model of the search; Hyndman &
+Kostenko 2007). A requested number that leaves origin 1 shorter gates at
+`fc.backtest_windows_min`, which states the history needed. The rule, the horizon and
 the season length are locked in the pre-registration when this step starts, before
 any model is fitted; the spec follows the locked rule exactly (`fc.backtest_spec_matches`).
 
 ### `baselines`
 
-StatsForecast: `Naive`, `SeasonalNaive`, `RandomWalkWithDrift`, `AutoETS`,
-`AutoARIMA` (Hyndman & Khandakar 2008 for the ARIMA search), all on the same
-origins, with the pre-registered metric and transform. MASE (Hyndman & Koehler 2006) is the
+statsmodels 0.15.0 and numpy, the ds-py image's libraries:
+naive, seasonal naive and drift in numpy; `ets_auto`, `ETSModel` over the error,
+trend (none, additive, additive damped) and season configurations, chosen by AICc
+on each origin's window; `arima_auto`, `SARIMAX` over a bounded order grid with d
+from repeated KPSS and D from the seasonal strength (Hyndman & Khandakar 2008;
+FPP3 §9.7), chosen by AICc, without their stepwise search. Above a season of 24
+both run through `STLForecast` on the seasonally adjusted series. Each model's
+`family` names its search; all run on the same origins, with the pre-registered
+metric and transform. MASE (Hyndman & Koehler 2006) is the
 default because it is scale-free and reads directly as "× the in-sample seasonal
-naive error": below 1 beats the naive benchmark. Every transform parameter
-(Box-Cox lambda, outlier treatment, differencing order) is estimated on each
-origin's training window only; the diagnostics' estimates are descriptive and
-never applied inside the backtest.
+naive one-season error"; whether a model beats seasonal naive is read from the
+two backtest scores, never from MASE < 1. Every transform parameter
+(Box-Cox lambda by the Guerrero grid, outlier treatment, differencing order) is
+estimated on each origin's training window only; the diagnostics' estimates are
+descriptive and never applied inside the backtest. Point forecasts are
+back-transformed as the median.
 
 ### `candidates`
 
-Theta (Assimakopoulos & Nikolopoulos 2000), MSTL + ETS for multiple
-seasonalities, and the ensemble mean of the top baselines (simple combinations
-are hard to beat; Makridakis et al. 2020). With `allow_foundation_models`, add
-zero-shot Chronos-2 and TimesFM 2.5 through Darts' foundation-model wrappers,
-evaluated on exactly the same origins; they are candidates, never defaults. Every
+Theta (`ThetaModel`; Assimakopoulos & Nikolopoulos 2000), `MSTL` plus `ETSModel`
+on the seasonally adjusted series for multiple seasonalities, and the ensemble
+mean of exactly ETS, ARIMA and Theta, fixed before the backtest (simple
+combinations are hard to beat; Makridakis et al. 2020). The pretrained models
+(Chronos-2, TimesFM) keep their place in the pre-registered `complexity_order`
+but do not run until their pack ships (M9-1). Every
 candidate is backtested on the baselines' windows (`fc.same_windows_as_baselines`).
 As for the baselines, every transform parameter is estimated on each origin's
 training window only; the diagnostics' estimates are never applied inside the
@@ -313,37 +328,49 @@ differences, the simpler model wins. "Simpler" is the pre-registered
 `complexity_order` (naive, seasonal naive, drift, ETS, ARIMA, Theta, MSTL + ETS,
 the ensemble, Chronos-2, TimesFM): the earliest model within one standard error
 of the best. `fc.selection_rule_followed` recomputes the choice from the two
-backtests and gates on any other. If nothing beats
-seasonal naive, the step **gates**: the owner is told the series has no
-forecastable structure beyond seasonality at this horizon, and the seasonal
-naive forecast with intervals is offered as the deliverable.
+backtests and gates on any other. If no model beats the simple benchmarks (naive,
+seasonal naive, drift) by more than two standard errors of the paired per-origin
+differences (Diebold & Mariano 1995), the step **gates**: the owner is told the
+series has no forecastable structure beyond the simple benchmarks at this horizon.
+If the owner continues, the forecast uses the locked choice (then usually a
+benchmark), with intervals.
 
 ### `forecast`
 
-Refit the chosen model on the full history; produce point forecasts and
-prediction intervals at `interval_levels` (model-based, or conformalised from the
-backtest errors when the model has none). Conformal intervals are calibrated on
-origins 1 to k-1 and their coverage is reported on origin k onwards (or leave one
-origin out); model-based intervals are scored on all origins (Angelopoulos &
-Bates 2021). Check residuals with Ljung-Box (Ljung & Box 1978) at 10 lags for a
-non-seasonal series and 2 × season lags for a seasonal one, at most a fifth of
-the series, with the fitted model's parameters taken from the degrees of freedom
-(Hyndman & Athanasopoulos 2021 §5.4), and the empirical coverage of the intervals
-on the backtest (within ±10 points of nominal, else widen by conformal scaling and
-say so). Plot history, fit, forecast and intervals.
+Refit the chosen model on the full history; write point forecasts, the refit's
+fitted values and prediction intervals at `interval_levels`. Intervals are
+model-based when the chosen model's backtest has intervals at every level and
+origin and their coverage is inside the band at every level (within ±10 points of
+nominal, or 1.645 binomial standard errors over the origins when that is wider),
+else step-normalised conformal: each
+backtest error is scaled by its origin's MASE scale and by the other origins'
+error at the same step (Papadopoulos, Gammerman & Vovk 2008; Angelopoulos &
+Bates 2021); the report says which method ran and why. Model intervals are
+scored on every origin; the conformal coverage is leave-one-origin-out and
+descriptive, because a few origins cannot certify it, so the report names
+exchangeability across origins as the assumption. Check residuals with Ljung-Box
+(Ljung & Box 1978) at 10 lags for a non-seasonal series and 2 × season lags for a
+seasonal one, at most a fifth of the series, with the fitted model's parameters
+taken from the degrees of freedom (Hyndman & Athanasopoulos 2021 §5.4). Plot
+history, fit, forecast and intervals.
 
 ### `report`
 
 Decision first ("next quarter's demand: 12.4k units, 80 % interval 11.1–13.8k"),
 then the model and why it won, the backtest table with all baselines, residual
 and coverage checks, and limitations (structural breaks, short history, regime
-changes the backtest did not cover).
+changes the backtest did not cover). Name the interval method (model or
+conformal) and why; with rmse or rmsse, that the point forecasts are
+back-transformed medians; any sMAPE term at y = ŷ = 0 and its count.
 
 ## Interpretation language
 
 Intervals are the result; the point forecast is their centre. "The 80 % interval
-covered 76 % of backtest origins; the 95 % interval 93 %." Report MASE against
-seasonal naive: "0.72 — a 28 % reduction in error over repeating last year."
+covered 76 % of the backtest points; the 95 % interval 93 %" (model intervals;
+for conformal, the leave-one-origin-out figure, descriptive). Report the backtest
+MASE of the chosen model and of seasonal naive side by side: "0.72 against 1.10
+for repeating last year, a 35 % lower error on the same origins", each number
+from the backtests' summaries.
 
 ## Pitfalls
 
@@ -358,4 +385,5 @@ Hyndman & Athanasopoulos 2021 *FPP3* (ch. 3, 5, 8, 9) · Hyndman & Koehler 2006
 (MASE) · Hyndman & Khandakar 2008 · Tashman 2000 · Bergmeir & Benítez 2012 ·
 Makridakis, Spiliotis & Assimakopoulos 2020 (M4) · Cleveland et al. 1990 (STL) ·
 Kwiatkowski, Phillips, Schmidt & Shin 1992 · Ljung & Box 1978 · Guerrero 1993 ·
-Assimakopoulos & Nikolopoulos 2000 · Angelopoulos & Bates 2021 (conformal prediction).
+Assimakopoulos & Nikolopoulos 2000 · Angelopoulos & Bates 2021 (conformal prediction) ·
+Papadopoulos, Gammerman & Vovk 2008 · Diebold & Mariano 1995 · Hyndman & Kostenko 2007.
