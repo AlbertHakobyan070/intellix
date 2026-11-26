@@ -1,0 +1,1510 @@
+{
+ "schema": "ts_forecast_checks.v1",
+ "valid": [
+  {
+   "schema_version": 1,
+   "prereg": {
+    "primary_metric": "mase",
+    "baselines": [
+     "naive",
+     "seasonal_naive",
+     "drift",
+     "ets_auto",
+     "arima_auto"
+    ],
+    "locked": {
+     "backtest": {
+      "min": 3,
+      "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+      "n_windows_requested": null,
+      "scheme": "rolling_origin_expanding",
+      "step": 12
+     },
+     "complexity_order": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto",
+      "theta",
+      "mstl_ets",
+      "ensemble_mean",
+      "chronos2",
+      "timesfm"
+     ],
+     "horizon": 12,
+     "interval_levels": [
+      0.8,
+      0.95
+     ],
+     "season_length": 12,
+     "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+     "transform": "box_cox_auto"
+    }
+   },
+   "model": "arima_auto",
+   "transform": {
+    "kind": "box_cox",
+    "lambda": 0.19,
+    "fallback": null
+   },
+   "n_params": 5,
+   "model_spec": {
+    "kind": "arima",
+    "p": 2,
+    "d": 1,
+    "q": 1,
+    "P": 1,
+    "D": 1,
+    "Q": 1,
+    "m": 12,
+    "constant": false
+   },
+   "interval_method": "conformal",
+   "levels": [
+    0.8,
+    0.95
+   ],
+   "coverage": {
+    "0.8": 0.85,
+    "0.95": 1.0
+   },
+   "ljung_box": {
+    "lags": 24,
+    "df": 19,
+    "statistic": 21.7,
+    "p_value": 0.3
+   },
+   "seed": 11
+  },
+  {
+   "schema_version": 1,
+   "prereg": {
+    "primary_metric": "mase",
+    "baselines": [
+     "naive",
+     "seasonal_naive",
+     "drift",
+     "ets_auto",
+     "arima_auto"
+    ],
+    "locked": {
+     "backtest": {
+      "min": 3,
+      "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+      "n_windows_requested": null,
+      "scheme": "rolling_origin_expanding",
+      "step": 12
+     },
+     "complexity_order": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto",
+      "theta",
+      "mstl_ets",
+      "ensemble_mean",
+      "chronos2",
+      "timesfm"
+     ],
+     "horizon": 12,
+     "interval_levels": [
+      0.8,
+      0.95
+     ],
+     "season_length": 12,
+     "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+     "transform": "box_cox_auto"
+    }
+   },
+   "model": "ets_auto",
+   "transform": {
+    "kind": "box_cox",
+    "lambda": 0.19,
+    "fallback": null
+   },
+   "n_params": 3,
+   "model_spec": {
+    "kind": "ets",
+    "error": "add",
+    "trend": "add",
+    "damped": true,
+    "seasonal": "none"
+   },
+   "interval_method": "model",
+   "levels": [
+    0.8,
+    0.95
+   ],
+   "coverage": {
+    "0.8": 0.85,
+    "0.95": 1.0
+   },
+   "ljung_box": {
+    "lags": 24,
+    "df": 19,
+    "statistic": 21.7,
+    "p_value": 0.3
+   },
+   "seed": 11
+  },
+  {
+   "schema_version": 1,
+   "prereg": {
+    "primary_metric": "mase",
+    "baselines": [
+     "naive",
+     "seasonal_naive",
+     "drift",
+     "ets_auto",
+     "arima_auto"
+    ],
+    "locked": {
+     "backtest": {
+      "min": 3,
+      "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+      "n_windows_requested": null,
+      "scheme": "rolling_origin_expanding",
+      "step": 12
+     },
+     "complexity_order": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto",
+      "theta",
+      "mstl_ets",
+      "ensemble_mean",
+      "chronos2",
+      "timesfm"
+     ],
+     "horizon": 12,
+     "interval_levels": [
+      0.8,
+      0.95
+     ],
+     "season_length": 12,
+     "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+     "transform": "box_cox_auto"
+    }
+   },
+   "model": "seasonal_naive",
+   "transform": {
+    "kind": "none",
+    "lambda": null,
+    "fallback": "non_positive_values"
+   },
+   "n_params": 0,
+   "model_spec": null,
+   "interval_method": "conformal",
+   "levels": [
+    0.8,
+    0.95
+   ],
+   "coverage": {
+    "0.8": 0.85,
+    "0.95": 1.0
+   },
+   "ljung_box": {
+    "lags": 24,
+    "df": 19,
+    "statistic": 21.7,
+    "p_value": 0.3
+   },
+   "seed": 11
+  },
+  {
+   "schema_version": 1,
+   "prereg": {
+    "primary_metric": "mase",
+    "baselines": [
+     "naive",
+     "seasonal_naive",
+     "drift",
+     "ets_auto",
+     "arima_auto"
+    ],
+    "locked": {
+     "backtest": {
+      "min": 3,
+      "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+      "n_windows_requested": null,
+      "scheme": "rolling_origin_expanding",
+      "step": 12
+     },
+     "complexity_order": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto",
+      "theta",
+      "mstl_ets",
+      "ensemble_mean",
+      "chronos2",
+      "timesfm"
+     ],
+     "horizon": 12,
+     "interval_levels": [
+      0.8,
+      0.95
+     ],
+     "season_length": 12,
+     "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+     "transform": "box_cox_auto"
+    }
+   },
+   "model": "ensemble_mean",
+   "transform": {
+    "kind": "box_cox",
+    "lambda": 0.19,
+    "fallback": null
+   },
+   "n_params": 5,
+   "model_spec": {
+    "kind": "ensemble",
+    "members": {
+     "ets_auto": {
+      "kind": "ets",
+      "error": "add",
+      "trend": "add",
+      "damped": true,
+      "seasonal": "add"
+     },
+     "arima_auto": {
+      "kind": "arima",
+      "p": 2,
+      "d": 1,
+      "q": 1,
+      "P": 1,
+      "D": 1,
+      "Q": 1,
+      "m": 12,
+      "constant": false
+     }
+    }
+   },
+   "interval_method": "conformal",
+   "levels": [
+    0.8,
+    0.95
+   ],
+   "coverage": {
+    "0.8": 0.85,
+    "0.95": 1.0
+   },
+   "ljung_box": {
+    "lags": 24,
+    "df": 19,
+    "statistic": 21.7,
+    "p_value": 0.3
+   },
+   "seed": 11
+  }
+ ],
+ "invalid": [
+  {
+   "name": "missing_schema_version",
+   "validator": "required",
+   "instance": {
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_prereg",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_model",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_transform",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_n_params",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_model_spec",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_interval_method",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_levels",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_coverage",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_ljung_box",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "missing_seed",
+   "validator": "required",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    }
+   }
+  },
+  {
+   "name": "model_spec_unknown_kind",
+   "validator": "anyOf",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "prophet"
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "interval_method_other",
+   "validator": "enum",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "bootstrap",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "level_key_not_repr",
+   "validator": "additionalProperties",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.80": 0.85
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "coverage_above_one",
+   "validator": "maximum",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 1.2,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11
+   }
+  },
+  {
+   "name": "residuals_pasted",
+   "validator": "additionalProperties",
+   "instance": {
+    "schema_version": 1,
+    "prereg": {
+     "primary_metric": "mase",
+     "baselines": [
+      "naive",
+      "seasonal_naive",
+      "drift",
+      "ets_auto",
+      "arima_auto"
+     ],
+     "locked": {
+      "backtest": {
+       "min": 3,
+       "n_windows_default": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+       "n_windows_requested": null,
+       "scheme": "rolling_origin_expanding",
+       "step": 12
+      },
+      "complexity_order": [
+       "naive",
+       "seasonal_naive",
+       "drift",
+       "ets_auto",
+       "arima_auto",
+       "theta",
+       "mstl_ets",
+       "ensemble_mean",
+       "chronos2",
+       "timesfm"
+      ],
+      "horizon": 12,
+      "interval_levels": [
+       0.8,
+       0.95
+      ],
+      "season_length": 12,
+      "selection_rule": "lowest mean backtest metric; a difference within one standard error of the best prefers the simpler model",
+      "transform": "box_cox_auto"
+     }
+    },
+    "model": "arima_auto",
+    "transform": {
+     "kind": "box_cox",
+     "lambda": 0.19,
+     "fallback": null
+    },
+    "n_params": 5,
+    "model_spec": {
+     "kind": "arima",
+     "p": 2,
+     "d": 1,
+     "q": 1,
+     "P": 1,
+     "D": 1,
+     "Q": 1,
+     "m": 12,
+     "constant": false
+    },
+    "interval_method": "conformal",
+    "levels": [
+     0.8,
+     0.95
+    ],
+    "coverage": {
+     "0.8": 0.85,
+     "0.95": 1.0
+    },
+    "ljung_box": {
+     "lags": 24,
+     "df": 19,
+     "statistic": 21.7,
+     "p_value": 0.3
+    },
+    "seed": 11,
+    "residuals": [
+     0.1,
+     -0.2
+    ]
+   }
+  }
+ ]
+}

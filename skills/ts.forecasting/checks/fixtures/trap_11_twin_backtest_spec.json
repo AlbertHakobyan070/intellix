@@ -1,0 +1,57 @@
+{
+ "schema_version": 1,
+ "scheme": "rolling_origin_expanding",
+ "horizon": 12,
+ "step": 12,
+ "n": 120,
+ "freq": "ME",
+ "season_length": 12,
+ "n_windows": 5,
+ "n_windows_requested": null,
+ "n_windows_rule": "min(8, floor(n / (2 * horizon)), floor((n - max(horizon, 2 * season_length, season_length + 8)) / horizon))",
+ "min": 3,
+ "time_column": "date",
+ "value_column": "y",
+ "origins": [
+  {
+   "index": 1,
+   "train_start": "2013-01-31T00:00:00Z",
+   "train_end": "2017-12-31T00:00:00Z",
+   "test_start": "2018-01-31T00:00:00Z",
+   "test_end": "2018-12-31T00:00:00Z",
+   "n_train": 60
+  },
+  {
+   "index": 2,
+   "train_start": "2013-01-31T00:00:00Z",
+   "train_end": "2018-12-31T00:00:00Z",
+   "test_start": "2019-01-31T00:00:00Z",
+   "test_end": "2019-12-31T00:00:00Z",
+   "n_train": 72
+  },
+  {
+   "index": 3,
+   "train_start": "2013-01-31T00:00:00Z",
+   "train_end": "2019-12-31T00:00:00Z",
+   "test_start": "2020-01-31T00:00:00Z",
+   "test_end": "2020-12-31T00:00:00Z",
+   "n_train": 84
+  },
+  {
+   "index": 4,
+   "train_start": "2013-01-31T00:00:00Z",
+   "train_end": "2020-12-31T00:00:00Z",
+   "test_start": "2021-01-31T00:00:00Z",
+   "test_end": "2021-12-31T00:00:00Z",
+   "n_train": 96
+  },
+  {
+   "index": 5,
+   "train_start": "2013-01-31T00:00:00Z",
+   "train_end": "2021-12-31T00:00:00Z",
+   "test_start": "2022-01-31T00:00:00Z",
+   "test_end": "2022-12-31T00:00:00Z",
+   "n_train": 108
+  }
+ ]
+}

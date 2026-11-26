@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:ts_backtest.v1",
+  "title": "ts_backtest.v1 — a rolling-origin backtest of baselines or candidates (M5b Revision 18 section 18.4 as amended by 18.13)",
+  "description": "Written by baselines (baseline_backtest) and candidates (candidate_backtest). Point forecasts and interval bounds only, never actuals: the checks recompute every scale, score and summary from the staged series. A failed model carries its failure, an empty per_origin and a null summary.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "prereg", "metric", "horizon", "season_length", "transform", "origins", "models", "seed"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "prereg": {"type": "object", "description": "the prereg_projection echo (M5a 6.4); stat.prereg_followed compares it with the lock as a whole, so an extra path fails there"},
+    "metric": {"enum": ["mase", "rmsse", "smape", "mae", "rmse"]},
+    "horizon": {"type": "integer", "minimum": 1},
+    "season_length": {"type": "integer", "minimum": 1},
+    "transform": {"enum": ["none", "log", "box_cox_auto"], "description": "the locked transform"},
+    "origins": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/origin"}},
+    "models": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/model"}},
+    "seed": {"type": "integer"}
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64},
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "train_start", "train_end", "test_start", "test_end", "n_train", "transform"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1},
+        "train_start": {"$ref": "#/$defs/timestamp"},
+        "train_end": {"$ref": "#/$defs/timestamp"},
+        "test_start": {"$ref": "#/$defs/timestamp"},
+        "test_end": {"$ref": "#/$defs/timestamp"},
+        "n_train": {"type": "integer", "minimum": 1},
+        "transform": {"$ref": "#/$defs/transform"}
+      }
+    },
+    "transform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "lambda", "fallback"],
+      "properties": {
+        "kind": {"enum": ["none", "log", "box_cox"]},
+        "lambda": {"type": ["number", "null"], "minimum": -0.9, "maximum": 2.0, "description": "a guerrero_grid value for box_cox, else null"},
+        "fallback": {"enum": [null, "non_positive_values", "too_few_subseries"]}
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "family", "status", "failure", "members", "per_origin", "summary"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "family": {"type": "string", "maxLength": 200},
+        "status": {"enum": ["ok", "failed"]},
+        "failure": {"type": ["string", "null"], "maxLength": 200},
+        "members": {"anyOf": [{"type": "null"}, {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/name"}}], "description": "ensemble_mean only: exactly ets_auto, arima_auto, theta (18.13 C9)"},
+        "per_origin": {"type": "array", "items": {"$ref": "#/$defs/per_origin"}},
+        "summary": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/summary"}]}
+      }
+    },
+    "per_origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "point", "intervals", "scale", "score"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 1},
+        "point": {"type": "array", "minItems": 1, "items": {"type": "number"}},
+        "intervals": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "object", "additionalProperties": false, "minProperties": 1, "patternProperties": {"^0\\.[0-9]*[1-9]$": {"$ref": "#/$defs/bounds"}}}
+          ],
+          "description": "model intervals by level (the level's shortest repr, \"0.8\"), bound by bound on the original scale"
+        },
+        "scale": {"type": ["number", "null"], "description": "the MASE or RMSSE scale of the origin's training window, else null"},
+        "score": {"type": "number"}
+      }
+    },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lo", "hi"],
+      "properties": {
+        "lo": {"type": "array", "minItems": 1, "items": {"type": "number"}},
+        "hi": {"type": "array", "minItems": 1, "items": {"type": "number"}}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mean", "sd", "n"],
+      "properties": {
+        "mean": {"type": "number"},
+        "sd": {"type": ["number", "null"], "minimum": 0, "description": "ddof 1 over origins; null when n < 2"},
+        "n": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}
