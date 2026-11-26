@@ -494,7 +494,7 @@ def test_t2_and_t3_add_claims_and_checks_with_no_schema_id_and_t1_adds_none(tier
     ml = compiled(make_request(select((ML, {"target": "y"}), tier=tier), inputs=(run_input(),))).plan
     assert [o.name for o in plan_step(ml, f"{ML}.tune").outputs if o.name in RUNTIME] == ["checks", "claims"]   # a map step
     ts = compiled(make_request(select((TS, {"use_argus": True}), tier=tier), inputs=(run_input("series"),))).plan
-    assert [o.name for o in plan_step(ts, f"{TS}.research").outputs] == ["refs"]                                  # knowledge
+    assert [o.name for o in plan_step(ts, f"{TS}.research").outputs] == ["evidence_refs"]                               # knowledge
     for t1 in (compiled(db_request("T1")).plan, compiled(db_request("T1"), catalogue=prereg_db(SUMMARY)).plan):
         assert not any(o.name in RUNTIME for s in t1.steps for o in s.outputs) and "critic.grounding" not in ids(t1)
 

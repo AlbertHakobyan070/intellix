@@ -260,7 +260,7 @@
       },
       "expect": {
         "status": "compiled",
-        "digest": "b957657e4186ae0369f72c5b48c12e92fdf1fbc968e3a8562f49f1f8262dcb14",
+        "digest": "ee12aaadbc9d4a2ea61a7af952d2b15ad51721b150d16ac2c81bb176b7460f19",
         "steps": [
           "ml.tabular_classification.profile",
           "ml.tabular_classification.split",
