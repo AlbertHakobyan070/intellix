@@ -8,8 +8,11 @@ Contract:
   model. Refused (`BenchSetupError`, exit 2): an unreadable file or line, a row that fails its model, not exactly one suite in
   the summary lines, a (task id, version, rep) twice, a `grounding` with `supported` > `resolved` or `resolved` > `citations`
   (EVALUATION section 9: a citation must resolve and support), an `unjudged` row whose `components.rubric` is not `fail`
-  (7.7 item 4: unjudged is never passed) or whose `notes` name none of 9.3's reasons (`results_invalid`); a file with no
-  row, or a row with no `bench_run_id` (`results_unidentified`: the seed of 7.8 needs every input's id).
+  (7.7 item 4: unjudged is never passed) or whose `notes` name none of 9.3's reasons (`UNJUDGED_REASONS`, `judge_suspect`
+  included, Revision 9 item 22.5) (`results_invalid`); a row with no `bench_run_id`, or a file with no row
+  (`results_unidentified`: the seed of 7.8 needs every input's id), except a test-split run of a suite with no test task
+  (22.7): its summary lines alone, each with `n` 0, a `bench_run_id` and no `setup_error`, read as a file of no rows with
+  that id (the id in the file is what `ledger.check_opening` counts as the opening's run of that suite).
 - `load_baselines(folder)` reads `<suite>.jsonl` (M8-D37); an empty folder gives `{}` (every suite `no_baseline`); a missing
   folder, or a file whose suite is not its stem, is `BenchSetupError("baseline_invalid")`. `budgets_of(tasks)` maps each task's
   `(id, version)` to `budget_max.usd`.
@@ -41,6 +44,7 @@ Contract:
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -59,11 +63,12 @@ __all__ = ["BANNERS", "EXTRA_KEYS", "UNJUDGED_REASONS", "Banner", "BenchReport",
            "budgets_of", "build_report", "load_baselines", "load_results", "render_markdown", "write_report"]
 
 BenchRunId = Annotated[str, Field(pattern=r"^bench_[0-9A-HJKMNP-TV-Z]{26}$")]
+BENCH_RUN_ID = re.compile(r"bench_[0-9A-HJKMNP-TV-Z]{26}")
 GitSha = Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
 Diag = Literal["n<10", "no_baseline", "judge_same_family"]
 
 EXTRA_KEYS = ("bench_run_id", "rep", "split", "judged", "rubric_score", "judge", "same_family", "grounding", "cold", "skipped")
-UNJUDGED_REASONS = ("judge_refused_policy", "judge_budget", "judge_unavailable")
+UNJUDGED_REASONS = ("judge_refused_policy", "judge_budget", "judge_unavailable", "judge_suspect")
 BANNERS = {                                     # section 9.3's report banners
     "judge_same_family": "Judges share a model family with the writers: reviews are less independent",
     **{name: f"Some tasks were not judged ({name})" for name in UNJUDGED_REASONS},
@@ -253,6 +258,7 @@ def load_results(path: Path) -> ResultsFile:
         raise refuse("results_invalid", f"cannot be read: {type(error).__name__}") from None
     rows: list[ResultRow] = []
     suites: set[Any] = set()
+    summaries: list[dict[str, Any]] = []
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
@@ -264,6 +270,7 @@ def load_results(path: Path) -> ResultsFile:
             raise refuse("results_invalid", f"line {number} is not an object")
         if "components" not in data:
             suites.add(data.get("suite"))
+            summaries.append(data)
             continue
         extras = {k: data.pop(k) for k in EXTRA_KEYS if k in data}
         try:
@@ -277,7 +284,11 @@ def load_results(path: Path) -> ResultsFile:
     if twice:
         raise refuse("results_invalid", f"{', '.join(twice)} appear twice")
     ids = {r.bench_run_id for r in rows}
-    if not rows or None in ids:
+    if not rows and all(s.get("n") == 0 and "setup_error" not in s for s in summaries):
+        ids = {s.get("bench_run_id") for s in summaries}         # a test split with no task: n 0 (22.7)
+        if len(ids) != 1 or not isinstance(next(iter(ids)), str) or BENCH_RUN_ID.fullmatch(next(iter(ids))) is None:
+            raise refuse("results_unidentified", "a results file of n 0 names its one bench_run_id in its summary")
+    elif not rows or None in ids:
         raise refuse("results_unidentified", "every row needs its bench_run_id (the report's seed, section 7.8)")
     try:
         return ResultsFile(suite=suites.pop(), bench_run_ids=tuple(sorted(ids)), rows=tuple(rows))

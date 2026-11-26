@@ -10,22 +10,30 @@ Contract:
   ``all`` need ``--opening`` (``opening_required``) and pass ``ledger.check_opening`` against the sealed ledger
   (``bench_root()/test_ledger.jsonl``), ``DSA_GIT_SHA`` and ``<DS_AGENTS_HOME>/bench/results``. The runner itself is M8-5b's:
   until it is built every run that passes those checks refuses ``not_built`` (exit 2, nothing written), as do ``nightly``,
-  ``mine`` and ``review``.
+  ``weekly`` (Revision 9 item 22.2), ``mine`` and ``review``.
 - ``report <results.jsonl>... [--baseline <file>...] [--out <dir>]`` (offline): ``report.build_report`` with the ledger's
   opening count and the repository tasks' budgets; writes ``report.json`` and ``report.md`` to ``--out`` (default
-  ``<DS_AGENTS_HOME>/bench/reports``); 0, or 2 on unreadable input (two baselines of one suite included).
-- ``gate <report.json> [--gates bench/gates.yaml]`` (offline): ``gates.apply_live`` for the nightly run with ``expected`` the
-  suites of the manifests whose cadence is nightly and that gate; prints one line per gate result; exits
-  ``gates.exit_code`` (0 pass or diag, 1 a fail, missing input included), 2 on unreadable input (``report_invalid``).
+  ``<DS_AGENTS_HOME>/bench/reports/<UTC stamp>``, 22.8), a folder that must not exist yet (``out_exists``, exit 2, nothing
+  written: a report never replaces another, a run's under ``results/`` included); 0, or 2 on unreadable input (two
+  baselines of one suite included).
+- ``gate <report.json> [--gates bench/gates.yaml] [--run nightly|weekly]`` (offline): ``gates.apply_live`` for that run
+  (default ``nightly``) with ``expected`` the suites of the manifests whose cadence is the run and that gate (22.2); prints
+  one line per gate result; exits ``gates.exit_code`` (0 pass or diag, 1 a fail, missing input included), 2 on unreadable
+  input (``report_invalid``).
 - ``ledger``: prints each ledger line and ``test split opened N times``; 0 (2 on an unreadable ledger).
-- ``release-check <sha>`` (offline, 8.3 with 21.2 item 3): ``ledger.release_check`` over files under
-  ``<DS_AGENTS_HOME>/bench``: ``reports/*-nightly.gate.json`` (the greatest name whose ``git_sha`` is the sha),
-  ``reports/*-weekly.gate.json`` (the greatest name), every ``reports/*-hermetic.gate.json`` (each a ``GateReport``), the
-  counted opening's ``results/**/*.jsonl`` and the last ``report.json`` under ``results/**`` then ``reports/**`` (where
-  ``report`` writes by default) that names its id, and the repository's ``bench/baselines/``; ``expected`` the suites of
-  the nightly gating manifests (as ``gate``); ``same_code`` from git on the checkout (``_repo()``), so release-check runs
-  where the checkout and its history are (a sha it lacks is ``sha_unknown``). Prints the verdict's lines; exits 0 when it
-  passes, else 1 (a malformed sha ``sha_invalid`` and unreadable input included).
+- ``release-check <sha>`` (8.3 with 21.2 item 3; on the host from the checkout, with git, 22.6): ``ledger.release_check``
+  over files under ``<DS_AGENTS_HOME>/bench``: ``reports/*-nightly.gate.json`` and ``reports/*-weekly.gate.json`` (each the
+  greatest name whose ``git_sha`` is the sha), every ``reports/*-hermetic.gate.json`` (each a ``GateReport``), the counted
+  opening's results files and reports from ``results/<bench_run_id>/*/`` only (``*.jsonl`` and ``report.json``; never
+  ``reports/``, 22.8), and the repository's ``bench/baselines/``. The opening's inputs are its own, once per suite, else
+  refused: a ``<suite>/`` folder with more than one results file, or a results file whose suite is not its folder's or whose
+  ``bench_run_ids`` is not exactly the opening's, is ``results_invalid``; a ``report.json`` whose ``bench_run_ids`` is not
+  exactly the opening's or whose suites are not exactly its folder's suite is ``reports_invalid``. ``expected`` is every
+  ``suite_success`` suite whose manifest is gating (22.7; a ``suite_success`` suite with no manifest is ``suite_invalid``);
+  ``nightly_expected`` and ``weekly_expected`` the gating manifests of that cadence (as ``gate --run``, 22.2); ``same_code``
+  from git on the checkout
+  (``_repo()``; a sha it lacks is ``sha_unknown``). Prints the verdict's lines; exits 0 when it passes, else 1 (a malformed
+  sha ``sha_invalid`` and unreadable input included).
 """
 from __future__ import annotations
 
@@ -33,7 +41,8 @@ import argparse
 import os
 import re
 import sys
-from datetime import datetime
+from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -121,9 +130,12 @@ def _report(args: argparse.Namespace) -> int:
             baselines[loaded.suite] = loaded
         built = report.build_report(results, ledger_openings=ledger.openings(_ledger()), baselines=baselines,
                                     budgets=report.budgets_of(load_tasks(bench_root() / "tasks").values()))
+        out = Path(args.out) if args.out else _home() / "reports" / f"{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}"
+        if out.exists():
+            raise BenchSetupError("out_exists", f"{out.name} exists: a report never replaces another (section 7.10)")
     except BenchSetupError as error:
         return _refused(error)
-    js, md = report.write_report(built, Path(args.out) if args.out else _home() / "reports")
+    js, md = report.write_report(built, out)
     print(js)
     print(md)
     return 0
@@ -148,8 +160,8 @@ def _gate(args: argparse.Namespace) -> int:
         built = _read(Path(args.report), report.BenchReport, "report_invalid")
         root = bench_root()
         spec = gates.load_gates(Path(args.gates) if args.gates else root / "gates.yaml")
-        expected = {m.suite for m in load_manifests(root).values() if m.cadence == "nightly" and m.gating}
-        verdict = gates.apply_live(built, spec, run="nightly", expected=expected)
+        expected = {m.suite for m in load_manifests(root).values() if m.cadence == args.run and m.gating}
+        verdict = gates.apply_live(built, spec, run=args.run, expected=expected)
     except BenchSetupError as error:
         return _refused(error)
     for r in verdict.results:
@@ -181,25 +193,45 @@ def _release_check(args: argparse.Namespace) -> int:
         reports_dir, results_dir = home / "reports", home / "results"
         nightlies = [g for p in _named(reports_dir, "*-nightly.gate.json")
                      if (g := _read(p, gates.GateReport, "reports_invalid")).git_sha == sha]
-        weeklies = [_read(p, gates.GateReport, "reports_invalid") for p in _named(reports_dir, "*-weekly.gate.json")]
+        weeklies = [g for p in _named(reports_dir, "*-weekly.gate.json")
+                    if (g := _read(p, gates.GateReport, "reports_invalid")).git_sha == sha]
         hermetic = [_read(p, gates.GateReport, "reports_invalid") for p in _named(reports_dir, "*-hermetic.gate.json")]
 
         def opening_inputs(bench_run_id: str):
-            needle = bench_run_id.encode("ascii")
-            candidates = sorted(results_dir.rglob("*.jsonl")) if results_dir.is_dir() else []
-            found = [p for p in candidates if needle in p.read_bytes()]
-            files = [report.load_results(p) for p in found]
-            reports = [p for d in (results_dir, reports_dir) if d.is_dir() for p in sorted(d.rglob("report.json"))]
-            reps = [r for r in (_read(p, report.BenchReport, "reports_invalid") for p in reports)
-                    if bench_run_id in r.bench_run_ids]
-            return files, (reps[-1] if reps else None)
+            folder = results_dir / bench_run_id                   # 22.8: the opening's suites, results/<id>/<suite>/
+            paths = _named(folder, "*/*.jsonl")
+            twice = sorted(s for s, c in Counter(p.parent.name for p in paths).items() if c > 1)
+            if twice:
+                raise BenchSetupError("results_invalid", f"{', '.join(twice)}: more than one results file of {bench_run_id} "
+                                                         "(one run per suite, 22.7)")
+            files = []
+            for p in paths:
+                f = report.load_results(p)
+                if f.suite != p.parent.name or f.bench_run_ids != (bench_run_id,):
+                    raise BenchSetupError("results_invalid", f"{p.parent.name}/{p.name} is not {p.parent.name}'s results of "
+                                                             f"{bench_run_id}")
+                files.append(f)
+            reports = []
+            for p in _named(folder, "*/report.json"):
+                rep = _read(p, report.BenchReport, "reports_invalid")
+                if rep.bench_run_ids != (bench_run_id,) or [x.suite for x in rep.suites] != [p.parent.name]:
+                    raise BenchSetupError("reports_invalid", f"{p.parent.name}/report.json is not {p.parent.name}'s report "
+                                                             f"of {bench_run_id}")
+                reports.append(rep)
+            return files, reports
 
         entries = _ledger()
-        expected = {m.suite for m in load_manifests(root).values() if m.cadence == "nightly" and m.gating}
-        verdict = ledger.release_check(sha, entries=entries, spec=gates.load_gates(root / "gates.yaml"),
+        spec, manifests = gates.load_gates(root / "gates.yaml"), load_manifests(root)
+        lacking = sorted(set(spec.suite_success.suites) - set(manifests))
+        if lacking:
+            raise BenchSetupError("suite_invalid", f"no manifest for suite_success suite {', '.join(lacking)}")
+        expected = {s for s in spec.suite_success.suites if manifests[s].gating}
+        cadence = {run: {m.suite for m in manifests.values() if m.cadence == run and m.gating} for run in ("nightly", "weekly")}
+        verdict = ledger.release_check(sha, entries=entries, spec=spec,
                                        nightly=nightlies[-1] if nightlies else None, weekly=weeklies[-1] if weeklies else None,
                                        hermetic=hermetic, opening_inputs=opening_inputs,
                                        baselines=report.load_baselines(root / "baselines"), expected=expected,
+                                       nightly_expected=cadence["nightly"], weekly_expected=cadence["weekly"],
                                        same_code=ledger.same_code(_repo(), sha, (e.git_sha for e in entries)))
     except BenchSetupError as error:
         print(f"release-check: fail ({error.code}: {error.message})")
@@ -213,7 +245,7 @@ def _release_check(args: argparse.Namespace) -> int:
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:
-    p = subparsers.add_parser("bench", help="the benchmark: unseal, run, report, gate, nightly, ledger, mine, review, "
+    p = subparsers.add_parser("bench", help="the benchmark: unseal, run, report, gate, nightly, weekly, ledger, mine, review, "
                                             "release-check")
     sub = p.add_subparsers(dest="bench_cmd", required=True)
 
@@ -245,9 +277,12 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     g = sub.add_parser("gate", help="apply the live gates of bench/gates.yaml to a report")
     g.add_argument("report")
     g.add_argument("--gates")
+    g.add_argument("--run", choices=("nightly", "weekly"), default="nightly")
     g.set_defaults(func=_gate)
 
     sub.add_parser("nightly", help="every nightly gating suite, then report and gate (M8-5b)").set_defaults(func=_not_built)
+    sub.add_parser("weekly", help="every weekly gating suite, then report, gate --run weekly and eta_calibration "
+                                  "(M8-5b)").set_defaults(func=_not_built)
     sub.add_parser("ledger", help="print the sealed ledger and its count").set_defaults(func=_show_ledger)
 
     m = sub.add_parser("mine", help="mine quick-qa candidates (M8-5b)")

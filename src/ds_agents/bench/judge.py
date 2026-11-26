@@ -5,9 +5,10 @@ Contract:
   `eval.judge`'s primary engine as the critic names a judge (`critic._identity`); `same_family` is true when any engine of
   `eval.judge`'s chain (primary and fallbacks) shares `engines.registry.family` with any `served_model` of the analysed run's
   `llm.call` events (`used_models`); then `banner` is `judge_same_family` (the task is still judged, the suite is `diag`).
-  `second_judge(first_snapshot, snapshot2, used_models)` is the agreement sample's judge (7.7 item 5): None (the report says
-  `judge_agreement_unavailable`) without a second snapshot, or when a family of its chain is a family of the first judge's
-  chain (primary and fallbacks, as item 1 defines family) or one of the run's. `in_agreement_sample(task_id, version, rep)`
+  `second_judge(first, snapshot, used_models)` (Revision 9 item 22.9; `first` is the first judge's `EnginesSnapshot`) is the
+  agreement sample's judge (7.7 item 5): None (the report says `judge_agreement_unavailable`) without a second snapshot, or
+  when a family of its chain is a family of the first judge's chain (primary and fallbacks, as item 1 defines family) or one
+  of the run's. `in_agreement_sample(task_id, version, rep)`
   and `in_owner_sample(...)` are the hash rule `int(sha256(f"dsa-agree-v1:{task_id}:{version}:{rep}"), 16) % 100 <
   AGREE_PCT` (`< OWNER_PCT`).
 - `judge_messages(task, rubric, parts)` (7.7 item 2): system = `bench/prompts/judge.md` (`system_text()`, rubric-agnostic)
@@ -22,8 +23,8 @@ Contract:
   labelled `reference`, provenance `bench`, the canonical JSON of `{"truth": expected.truth, "abstain": expected.abstain}`.
 - `score(rubric, reply)` (7.7 item 3): the critic's exact rule (`score_results`) against the rubric's `pass_score`, with every
   row the reply omits or lists `unseen` scored 0. `JudgeOutcome.component` is the result's `rubric` component: `pass` only for a
-  judged `pass`. `unjudged(reason)` (7.7 item 4, 9.3: `judge_refused_policy`, `judge_budget`, `judge_unavailable`) is never
-  passed: its component is `fail`.
+  judged `pass`. `unjudged(reason)` (7.7 item 4, 9.3: `judge_refused_policy`, `judge_budget`, `judge_unavailable`,
+  `judge_suspect`) is never passed: its component is `fail`.
 - `Anchor` (7.6): `Anchor.open(conn, *, purpose, bench_run_id, cap_usd, engines_profile)` inserts the one `core.runs` row
   (`run_<ULID>` from the database clock, project `bench`, tier `T0`, status `completed`, title `bench <purpose> <id>`, request
   `{"text": "", "bench": {"purpose", "bench_run_id"}}`, origin `bench`, policy `cloud_ok`, `budget {"judge_usd": cap}`), appends
@@ -35,10 +36,15 @@ Contract:
   `run_id` = the anchor and a `CallCollector`; then, whatever the call did, one transaction with one `llm.call` event per
   record (`model_dump()` plus `call_key` and `issue`, as events/calls.py writes them) and `PgLedger.commit` of the records'
   USD as `judge_usd` (an unpriced record commits `max(spent, estimate)`, flagged `estimated`, as `LedgerEventHooks` does).
-- `judge(anchor, *, task, rep, rater, rubric, parts, engines, data_policy)` is one judged task: `CapExceeded` gives
-  `judge_budget`; an `EngineError` whose every attempt the facade refused by data policy (a `local_only` run with no local
-  judge engine) `judge_refused_policy`; any other `EngineError` (a reply that fails `judge_hook` after the facade's nudge
-  included) `judge_unavailable`; else `score`.
+- `judge(anchor, *, task, rep, rater, rubric, parts, engines, data_policy)` is one judged task. `parts` are the critic's
+  `_Part`s as the critic's results stage builds them (`agents.critic.ResultsCritic._parts`, which the caller reuses), each
+  with exactly the mode that stage gives it; this module does not restate those modes, so they cannot drift from the
+  critic's. The prompt holds their `DataPart`s. Before any call, a part that trips the
+  critic's own guard is `judge_suspect` (Revision 9 item 22.5), with no call: an `INJECTION_PATTERNS` hit
+  (`runtime._hits`) in any part's source or text, or a reply-shaped part (`critic._shaped`, by each part's mode). Then
+  `CapExceeded` gives `judge_budget`; an `EngineError` whose every attempt the facade refused by data policy (a `local_only`
+  run with no local judge engine) `judge_refused_policy`; any other `EngineError` (a reply that fails `judge_hook` after the
+  facade's nudge included) `judge_unavailable`; else `score`.
 - `release_stale(conn)` (7.6, at the start of every `dsa bench` command that calls a model, on a session that holds no
   anchor): each bench anchor run with `finished_at` NULL whose lock can be taken (its process is gone) gets `release_calls`
   over its open reservations and `finished_at`, then the lock is let go; returns those run ids.
@@ -59,13 +65,24 @@ from psycopg.types.json import Jsonb
 from pydantic import model_validator
 
 from ds_agents import llm
-from ds_agents.agents.critic import JUDGE_MAX_TOKENS, JudgeReply, Rubric, _chain, _family, _identity, judge_hook, score_results
+from ds_agents.agents.critic import (
+    JUDGE_MAX_TOKENS,
+    JudgeReply,
+    Rubric,
+    _chain,
+    _family,
+    _identity,
+    _Part,
+    _shaped,
+    judge_hook,
+    score_results,
+)
 from ds_agents.bench.models import BenchTask
 from ds_agents.bench.report import BenchRunId
 from ds_agents.bench.stats import AGREE_PCT, OWNER_PCT
 from ds_agents.budget import CapExceeded, PgLedger
 from ds_agents.checks.models import JudgeDimension, JudgeIdentity
-from ds_agents.engine.runtime import DataPart, _attr, _neutral, estimate_usd
+from ds_agents.engine.runtime import DataPart, _attr, _hits, _neutral, estimate_usd
 from ds_agents.engines import registry
 from ds_agents.engines.schema import DataPolicy, EnginesSnapshot
 from ds_agents.events.append import append_event
@@ -83,7 +100,7 @@ __all__ = ["INSTRUCTIONS", "PROMPT", "Anchor", "JudgeBinding", "JudgeOutcome", "
            "release_stale", "score", "second_judge", "system_text", "unjudged"]
 
 ROLES = ("eval.judge", "util.extract")
-UnjudgedReason = Literal["judge_refused_policy", "judge_budget", "judge_unavailable"]
+UnjudgedReason = Literal["judge_refused_policy", "judge_budget", "judge_unavailable", "judge_suspect"]
 PROMPT = Path(__file__).resolve().parent / "prompts" / "judge.md"
 INSTRUCTIONS = ("Score the rubric in the system message against the data parts below. "
                 "Reply with the one JSON object the system message describes.")
@@ -306,11 +323,14 @@ class Anchor:
             estimated=unpriced)
 
 
-async def judge(anchor: Anchor, *, task: BenchTask, rep: int, rater: str, rubric: Rubric, parts: Sequence[DataPart],
+async def judge(anchor: Anchor, *, task: BenchTask, rep: int, rater: str, rubric: Rubric, parts: Sequence[_Part],
                 engines: EnginesSnapshot, data_policy: DataPolicy) -> JudgeOutcome:
+    messages = judge_messages(task, rubric, [p.part for p in parts])
+    if any(_hits(p.part.source) or _hits(p.part.text) for p in parts) or _shaped(parts):
+        return unjudged("judge_suspect")                  # the critic's own guard: planted text never writes a verdict
     try:
         result = await anchor.call(role="eval.judge", task_id=task.id, version=task.version, rep=rep, rater=rater,
-                                   messages=judge_messages(task, rubric, parts), engines=engines, data_policy=data_policy,
+                                   messages=messages, engines=engines, data_policy=data_policy,
                                    validate=judge_hook(len(rubric.weights)), max_tokens=JUDGE_MAX_TOKENS)
     except CapExceeded:
         return unjudged("judge_budget")

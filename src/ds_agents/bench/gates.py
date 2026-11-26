@@ -11,8 +11,10 @@ Contract:
 - `exit_code(report, *, allow_not_run=())`: 1 when any gate fails, when a `not_run` gate is not in `allow_not_run` (21.2: only
   `--without pg` allows `replay_goldens`), or when no gate of the report ran (none, or every one `not_run`: nothing gated is
   not a pass); else 0 (`diag` never blocks).
-- The gate rules: a gate whose suite is `diag` (`n<10` or `judge_same_family` on the `SuiteReport`) is that `diag` and never
-  blocks, except `trap_recall`, where n < `min_n` fails (`trap_recall_gate`). Otherwise missing input fails (`missing_input`).
+- The gate rules (Revision 9 item 22.3): a `diag` gate never blocks, except `trap_recall`, where n < `min_n` fails
+  (`trap_recall_gate`). The diag reasons apply by gate: the `SuiteReport`'s `n<10` to every live gate; `judge_same_family`
+  only to the judged gates, `suite_success` and `grounding_precision`; `cost` and `trap_recall` are never `diag` for a judge
+  reason. Otherwise missing input fails (`missing_input`).
   `suite_success_gate(delta, …)`: no baseline (None) is `diag(no_baseline)`, fewer than `diag_n` paired tasks `diag(n<10)`,
   else pass exactly when the paired lower bound > `lower_bound_above`; its numbers carry `se` and `noise_margin` (M8-D44). An
   interval at another level than the spec's `level` is `BenchSetupError("gates_invalid")`.
@@ -23,10 +25,14 @@ Contract:
   `diag`, a measured kappa passes at >= `min_kappa`. `eta_gate(coverage_80, n, …)`: `diag(n<200)` below `min_n`, a missing
   coverage fails, else pass inside `coverage_80`.
 - `apply_live(report, spec, *, run, expected)` applies every gate whose `runs` hold `run` and whose `layers` hold `live` to each
-  suite of `expected` that the gate names (`expected`: the suites this run should have produced, from the manifests whose
-  cadence is `run`, `suites.load_manifests`); an expected suite the report does not hold is `fail(missing_input)` for each
+  suite of `expected` that the gate names (22.2: `expected` is the suites this run should have produced, the manifests whose
+  cadence is `run` and that gate, `suites.load_manifests`; so `suite_success`, `grounding_precision` and `cost`, which run on
+  `nightly` and `weekly`, gate each suite on its own cadence); an expected suite the report does not hold is
+  `fail(missing_input)` for each
   such gate (8.1: a gate never passes for want of data). A `run` that selects no live gate is `BenchSetupError("gates_invalid")`
   (nothing would be gated); `expected` given as one string is a `TypeError`. `layer` of the result is `live`.
+  `live_pairs(spec, *, run, expected)` is the (gate, suite) pairs that selection gates, `judge_agreement` aside (its results
+  carry no suite): `ledger.release_check` refuses a nightly or weekly verdict that lacks one (22.2).
 """
 from __future__ import annotations
 
@@ -42,7 +48,7 @@ from ds_agents.bench.report import BenchReport, GitSha, SuiteReport
 from ds_agents.plan.ir import Frozen, OpenUnitFloat, PosInt, UnitFloat
 
 __all__ = ["DIAG_REASONS", "GATE_IDS", "NOT_RUN_REASONS", "GateId", "GateReport", "GateResult", "GatesSpec", "apply_live",
-           "eta_gate", "exit_code", "judge_agreement_gates", "load_gates", "suite_success_gate", "trap_recall_gate"]
+           "eta_gate", "exit_code", "judge_agreement_gates", "live_pairs", "load_gates", "suite_success_gate", "trap_recall_gate"]
 
 GateId = Literal["cookbook_goldens", "plan_determinism", "replay_goldens", "security_injection", "trap_recall", "suite_success",
                  "grounding_precision", "cost", "eta_calibration", "judge_agreement"]
@@ -222,8 +228,8 @@ def _grounding(s: SuiteReport, spec: GatesSpec) -> GateResult:
 
 def _cost(s: SuiteReport, spec: GatesSpec) -> GateResult:
     c = spec.cost
-    if (d := _suite_diag(s)) is not None:
-        return _r("cost", "diag", d, suite=s.suite)
+    if "n<10" in s.diag:                                    # never a judge reason: cost does not depend on the judge (22.3)
+        return _r("cost", "diag", "n<10", suite=s.suite)
     if s.budget_usd is None or s.latency is None:
         return _r("cost", "fail", "missing_input", suite=s.suite)
     nums = {"cost_usd": s.cost_usd, "budget_usd": s.budget_usd, "p50_s": s.latency.median,
@@ -268,6 +274,13 @@ _LIVE: dict[str, Callable[[SuiteReport, GatesSpec], GateResult]] = {
     "trap_recall": _trap, "suite_success": _success, "grounding_precision": _grounding, "cost": _cost}
 
 
+def live_pairs(spec: GatesSpec, *, run: str, expected: Collection[str]) -> frozenset[tuple[str, str]]:
+    if isinstance(expected, str):
+        raise TypeError("expected is a collection of suite names, not one string")
+    return frozenset((g, s) for g in GATE_IDS if g != "judge_agreement" and run in getattr(spec, g).runs
+                     and "live" in getattr(spec, g).layers for s in set(getattr(spec, g).suites) & set(expected))
+
+
 def apply_live(report: BenchReport, spec: GatesSpec, *, run: Literal["nightly", "weekly", "release"] = "nightly",
                expected: Collection[str]) -> GateReport:
     if isinstance(expected, str):
@@ -275,12 +288,13 @@ def apply_live(report: BenchReport, spec: GatesSpec, *, run: Literal["nightly", 
     selected = [g for g in GATE_IDS if run in getattr(spec, g).runs and "live" in getattr(spec, g).layers]
     if not selected:
         raise BenchSetupError("gates_invalid", f"no live gate runs on the {run} run")
+    pairs = live_pairs(spec, run=run, expected=expected)
     results: list[GateResult] = []
     for gate_id in selected:
         if gate_id == "judge_agreement":
             results += judge_agreement_gates(report, spec)
             continue
-        for name in sorted(set(getattr(spec, gate_id).suites) & set(expected)):
+        for name in sorted(s for g, s in pairs if g == gate_id):
             s = report.suite(name)
             results.append(_LIVE[gate_id](s, spec) if s is not None else _r(gate_id, "fail", "missing_input", suite=name))
     return GateReport(layer="live", results=tuple(results))

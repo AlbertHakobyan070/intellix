@@ -23,7 +23,8 @@ LIVE_SUITES = ["quick-qa", "single-step", "workflow", "project", "traps"]
 FIXTURE = ("traps", "workflow")                         # the suites nightly_files writes
 
 # section 8.1, row by row (thresholds from EVALUATION section 9; layer, where and runs from the table's columns), with 21.2 item 1
-# (Revision 8, which wins): the mac job runs every hermetic gate on every push and pull request, so the hermetic runs hold push
+# (Revision 8, which wins): the mac job runs every hermetic gate on every push and pull request, so the hermetic runs hold push;
+# Revision 9 item 22.2: suite_success, grounding_precision and cost run nightly and weekly, each on its suites' own cadence
 TABLE = {
     "cookbook_goldens": {"layers": ["hermetic"], "runs": ["pr", "push"], "min_share": 1.0},
     "plan_determinism": {"layers": ["hermetic"], "runs": ["pr", "push"], "min_share": 1.0, "compiles": 3,
@@ -33,10 +34,12 @@ TABLE = {
                            "files": ["tests/security/test_b89.py", "tests/engine/test_runtime_m5_injection.py"]},
     "trap_recall": {"layers": ["hermetic", "live"], "runs": ["pr", "push", "nightly"], "suites": ["traps"], "min_recall": 0.9,
                     "min_n": 10},
-    "suite_success": {"layers": ["live"], "runs": ["nightly"], "suites": ["single-step", "workflow", "quick-qa"],
+    "suite_success": {"layers": ["live"], "runs": ["nightly", "weekly"], "suites": ["single-step", "workflow", "quick-qa"],
                       "lower_bound_above": -0.02, "level": 0.95},
-    "grounding_precision": {"layers": ["live"], "runs": ["nightly"], "suites": ["quick-qa", "workflow"], "min_precision": 0.95},
-    "cost": {"layers": ["live"], "runs": ["nightly"], "suites": LIVE_SUITES, "max_cost_mult": 1.2, "max_p50_latency_mult": 1.5},
+    "grounding_precision": {"layers": ["live"], "runs": ["nightly", "weekly"], "suites": ["quick-qa", "workflow"],
+                            "min_precision": 0.95},
+    "cost": {"layers": ["live"], "runs": ["nightly", "weekly"], "suites": LIVE_SUITES, "max_cost_mult": 1.2,
+             "max_p50_latency_mult": 1.5},
     "eta_calibration": {"layers": ["ops"], "runs": ["weekly"], "suites": ["ops"], "source": "v_eta_recent", "window": 200,
                         "min_n": 200, "coverage_80": [0.75, 0.85]},
     "judge_agreement": {"layers": ["live"], "runs": ["release"], "suites": ["quick-qa", "single-step", "workflow", "project"],
@@ -244,11 +247,54 @@ def test_an_expected_suite_the_report_lacks_fails_for_missing_input(tmp_path):
         g.apply_live(report, spec(), expected="workflow")
 
 
+def weekly_report(tmp_path) -> r.BenchReport:
+    qa = [row(f"qa.t{i:02d}", grounding={"citations": 2, "resolved": 2, "supported": 2}) for i in range(12)]
+    project = [row(f"pj.t{i:02d}") for i in range(3)]
+    budgets = {(x["id"], 1): 0.5 for x in qa + project}
+    return r.build_report([r.load_results(write_results(tmp_path / "qa.jsonl", "quick-qa", qa)),
+                           r.load_results(write_results(tmp_path / "pj.jsonl", "project", project))],
+                          ledger_openings=0, budgets=budgets)
+
+
+def weekly_expected() -> set[str]:
+    return {m.suite for m in load_manifests(ROOT / "bench").values() if m.cadence == "weekly" and m.gating and m.tier}
+
+
+def test_the_weekly_run_gates_quick_qa_and_project_and_nothing_nightly(tmp_path):
+    assert weekly_expected() == {"quick-qa", "project"}
+    got = g.apply_live(weekly_report(tmp_path), spec(), run="weekly", expected=weekly_expected())
+    assert set(by_gate(got)) == {("suite_success", "quick-qa"), ("grounding_precision", "quick-qa"), ("cost", "quick-qa"),
+                                 ("cost", "project")}
+    assert by_gate(got)[("grounding_precision", "quick-qa")].status == "pass" and got.layer == "live"
+    nightly, _ = nightly_files(tmp_path)
+    assert g.apply_live(nightly, spec(), run="weekly", expected=weekly_expected()).results == tuple(
+        g.GateResult(gate=gate, suite=suite, status="fail", reason="missing_input")
+        for gate, suite in [("suite_success", "quick-qa"), ("grounding_precision", "quick-qa"), ("cost", "project"),
+                            ("cost", "quick-qa")])
+
+
 def test_a_run_that_selects_no_live_gate_is_a_setup_error(tmp_path):
-    report, _ = nightly_files(tmp_path)
+    no_weekly = spec().model_copy(update={name: getattr(spec(), name).model_copy(update={"runs": ("nightly",)})
+                                          for name in ("suite_success", "grounding_precision", "cost")})
     with pytest.raises(BenchSetupError) as error:
-        g.apply_live(report, spec(), run="weekly", expected=("quick-qa",))
+        g.apply_live(weekly_report(tmp_path), no_weekly, run="weekly", expected=weekly_expected())
     assert error.value.code == "gates_invalid"
+
+
+def test_a_same_family_judge_never_turns_off_the_cost_gate(tmp_path):
+    rows = [row(f"ss.t{i:02d}", cost=5.0, same_family=True, judged="judged", rubric_score=1.0) for i in range(12)]
+    base = tmp_path / "baselines"
+    base.mkdir()
+    write_results(base / "single-step.jsonl", "single-step", [row(f"ss.t{i:02d}", run=BASE) for i in range(12)])
+    report = r.build_report([r.load_results(write_results(tmp_path / "ss.jsonl", "single-step", rows))], ledger_openings=0,
+                            baselines=r.load_baselines(base), budgets={(x["id"], 1): 1.0 for x in rows})
+    assert "judge_same_family" in report.suite("single-step").diag
+    got = g.apply_live(report, spec(), expected=("single-step",))
+    results = by_gate(got)
+    assert (results[("cost", "single-step")].status, results[("cost", "single-step")].reason) == ("fail", "over_budget")
+    ss = results[("suite_success", "single-step")]
+    assert (ss.status, ss.reason) == ("diag", "judge_same_family")
+    assert g.exit_code(got) == 1
 
 
 def test_cost_over_budget_and_slow_latency_fail(tmp_path):
