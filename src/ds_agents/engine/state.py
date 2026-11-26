@@ -9,6 +9,9 @@ Contract:
   The model validators check formats, sort orders, uniqueness and at most one live
   (`running` or `waiting_gate`) attempt per step across revisions (the `step_one_live` index). There is no
   `running_by_resource`: it derives from the live attempts.
+- `OutputRef.producer` (M6 §3.6, additive): the `Producer` that stamped an `evidence.json` output, copied from the attempt row's
+  `OutputEntry`; null for every other output, and a null one is not serialised, so every earlier snapshot, digest and golden is
+  byte-equal. Only `engine/runtime.py` sets it on an entry.
 - Attempt numbers are unique per `(run, step)` across revisions (ADR-0011). `failure` is set exactly for failed and cancelled
   attempts, `degradation` exactly for degraded ones, and only succeeded and degraded attempts have outputs.
 - Scheduler gate ids and question ids are ULID-shaped hashes of their slot (`gate_id`, `question_id`), so the appliers insert them
@@ -60,6 +63,7 @@ Failure = Literal["transient", "acceptance_failed", "timeout", "oom",      # Ret
                   "budget", "error",                                       # never retried: straight to on_exhausted
                   "drained", "superseded", "cancelled", "rejected"]        # cancellations; never counted
                   # "rejected": a gate-kind step's own ask was rejected, or expired with reject (section 6.3)
+Producer = Literal["evidence.write", "argus.research", "knowledge.program"]    # M6 §3.6: who stamped an evidence.json output
 
 LIVE = ("running", "waiting_gate")
 LOCK_REASON = "preregistration locked"
@@ -85,6 +89,7 @@ def _sorted_unique(keys: Sequence[Any], what: str) -> None:
 class OutputRef(Frozen):
     name: _Name
     sha256: _Sha256
+    producer: Annotated[Producer | None, Field(exclude_if=lambda v: v is None)] = None   # M6 §3.6; not serialised when null
 
 
 class Attempt(Frozen):

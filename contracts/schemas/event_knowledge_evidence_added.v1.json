@@ -1,0 +1,130 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "bundle_id": {
+      "pattern": "^eb_[0-9a-f]{26}$",
+      "title": "Bundle Id",
+      "type": "string"
+    },
+    "bundle_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Bundle Sha256",
+      "type": "string"
+    },
+    "citable": {
+      "minimum": 0,
+      "title": "Citable",
+      "type": "integer"
+    },
+    "confidence": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "Confidence",
+      "type": "string"
+    },
+    "coverage": {
+      "enum": [
+        "covered",
+        "partial",
+        "gap"
+      ],
+      "title": "Coverage",
+      "type": "string"
+    },
+    "dropped": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "title": "Dropped",
+      "type": "object"
+    },
+    "items": {
+      "minimum": 0,
+      "title": "Items",
+      "type": "integer"
+    },
+    "route": {
+      "enum": [
+        "compute",
+        "noetrix",
+        "light_web",
+        "argus",
+        "ask_owner",
+        "memory",
+        "model"
+      ],
+      "title": "Route",
+      "type": "string"
+    },
+    "sub_question": {
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "title": "Sub Question",
+      "type": "string"
+    },
+    "warnings": {
+      "items": {
+        "enum": [
+          "rules_routing",
+          "coverage_unjudged",
+          "conflicts_unjudged",
+          "needs_compute",
+          "route_needs_step:light_web",
+          "route_needs_step:argus",
+          "route_needs_step:ask_owner",
+          "route_needs_step:model",
+          "not_in_vault",
+          "model_knowledge",
+          "noetrix_unavailable",
+          "noetrix_loading",
+          "noetrix_timeout",
+          "noetrix_host_refused",
+          "noetrix_refused_policy",
+          "noetrix_pre_033",
+          "quote_unverified",
+          "web_source_skipped",
+          "web_parse_limit",
+          "url_not_from_results",
+          "source_url_refused",
+          "items_truncated",
+          "web_refused_policy",
+          "argus_refused_policy",
+          "query_blocked",
+          "argus_off",
+          "argus_down",
+          "argus_busy_timeout",
+          "argus_quota",
+          "argus_failed",
+          "argus_degraded",
+          "argus_unjudged",
+          "argus_relay_mode",
+          "owner_defaulted",
+          "memory_structured_only"
+        ],
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "bundle_id",
+    "bundle_sha256",
+    "sub_question",
+    "route",
+    "coverage",
+    "confidence",
+    "items",
+    "citable",
+    "warnings",
+    "dropped"
+  ],
+  "title": "KnowledgeEvidenceAdded",
+  "type": "object"
+}

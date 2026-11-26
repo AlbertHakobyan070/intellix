@@ -1,0 +1,17 @@
+{
+  "bundle_id": "eb_0123456789abcdef0123456789",
+  "bundle_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "citable": 2,
+  "confidence": "medium",
+  "coverage": "partial",
+  "dropped": {
+    "source_url_refused": 1
+  },
+  "items": 3,
+  "route": "noetrix",
+  "sub_question": "q1",
+  "warnings": [
+    "coverage_unjudged",
+    "quote_unverified"
+  ]
+}

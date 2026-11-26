@@ -1,0 +1,13 @@
+{
+  "bundle_id": "eb_0123456789abcdef0123456789",
+  "bundle_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "conflict_id": "c1",
+  "items": [
+    "nx001",
+    "wb001"
+  ],
+  "note": "owner",
+  "rule": "method",
+  "status": "resolved",
+  "winner": "nx001"
+}
