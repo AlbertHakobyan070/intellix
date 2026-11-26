@@ -389,6 +389,18 @@ def test_the_question_card_has_a_button_per_option_use_defaults_and_names_what_h
     assert [b.text for b in plain.buttons[0]] == ["retry", "skip", "abort"] and len(plain.buttons) == 2
 
 
+@pytest.mark.parametrize("console", [False, True])
+def test_the_deadline_line_says_how_long_after_the_ask_it_is_and_only_when_something_defaults(console):
+    """F2 (2026-11-26): "Defaults apply at 04:46" was read as Yerevan time; it was 04:46 UTC, 4 h after the ask."""
+    items = question_items()["params"]
+    card = question_card(CHAT, "b_x", items, deadline_at=DEADLINE, timeout_s=14400, console=console)
+    assert "Defaults apply at 2026-11-08 12:00 UTC (4 h 0 min after it was asked)." in card.text.splitlines()
+    nothing = (QuestionItem(question_id(RUN, "nd"), "holdout: Holdout column"),)
+    for timeout_s in (None, 60):
+        assert "Defaults apply" not in question_card(CHAT, "b_y", nothing, deadline_at=DEADLINE, timeout_s=timeout_s,
+                                                     console=console).text
+
+
 def _actions(buttons):
     return [b.callback_data.split(":")[1] for row in buttons for b in row]
 
@@ -472,6 +484,40 @@ def test_parse_assignments_refuses_bad_syntax_with_an_example(text):
     with pytest.raises(AssignmentSyntax) as caught:
         parse_assignments(text)
     assert "alpha=0.05" in str(caught.value)
+
+
+VIZ = ("viz.chart.x_column", "viz.chart.y_column", "viz.chart.filter")
+
+
+@pytest.mark.parametrize("text", [
+    "viz.chart.x_column=order_date\nviz.chart.y_column=amount",          # two lines, as pasted
+    "viz.chart.x_column=order_date viz.chart.y_column=amount",           # the owner's 2026-11-26 reply: Telegram joined them
+    "viz.chart.x_column=order_date  \t viz.chart.y_column=amount\n",
+])
+def test_each_name_value_pair_of_the_card_is_its_own_item_on_one_line_or_two(text):
+    assert parse_assignments(text, VIZ) == {"viz.chart.x_column": "order_date", "viz.chart.y_column": "amount"}
+
+
+def test_a_joined_line_splits_only_before_a_name_of_the_card_and_keeps_json_strings():
+    names = ("title", "x", "2", "note", "metric", "obj", "n", "expr")
+    assert parse_assignments("title=Sales by month x=order_date 2=12", names) == {"title": "Sales by month", "x": "order_date",
+                                                                                  "2": 12}
+    assert parse_assignments('note="a b=c" metric="auc"', names) == {"note": "a b=c", "metric": "auc"}
+    assert parse_assignments('obj={"k": "v w=1"} n=3', names) == {"obj": {"k": "v w=1"}, "n": 3}
+    assert parse_assignments("expr=x >= 3 and n == 2", names) == {"expr": "x >= 3 and n == 2"}       # `n ==` is not `n=`
+    assert parse_assignments("expr=a n==2", names) == {"expr": "a n==2"}                             # nor is `n==`
+
+
+@pytest.mark.parametrize(("text", "names", "parsed"), [            # the review of 2026-11-26: a value's own ` word=` stays in it
+    ("query=SELECT * FROM t WHERE x=1", ("query",), {"query": "SELECT * FROM t WHERE x=1"}),
+    ("note=use y=x+1", ("note",), {"note": "use y=x+1"}),
+    ("filter=amount>0 and x==1", ("filter", "x"), {"filter": "amount>0 and x==1"}),
+    ("note=see 2=3", ("note", "1"), {"note": "see 2=3"}),
+    ("viz.chart.x_column=order_date viz.chart.y_column=amount", (),     # no names (a gate reply): one item per line
+     {"viz.chart.x_column": "order_date viz.chart.y_column=amount"}),
+])
+def test_a_value_keeps_a_word_equals_that_names_no_item_of_the_card(text, names, parsed):
+    assert parse_assignments(text, names) == parsed
 
 
 def test_parse_assignments_does_not_decode_nan_or_infinity():
@@ -757,6 +803,15 @@ async def test_a_reply_to_a_question_card_sends_values(bot):
     assert row["payload"]["values"] == {"stats.ab_test.alpha": 0.1, "2": 7} and row["run_id"] == RUN
 
 
+async def test_a_joined_reply_to_a_question_card_splits_at_the_batchs_names(bot):
+    """F3 (2026-11-26): the card's reply names (`TrackedCard.names`) are where a joined line splits; another ` word=` stays."""
+    bot.store.cards[(OWNER_ID, 70)] = TrackedCard("question", RUN, None, "b_BATCH", VIZ)
+    await bot.feed(reply_update("viz.chart.x_column=order_date viz.chart.y_column=amount", 70, message_id=71))
+    await bot.feed(reply_update("viz.chart.filter=amount>0 and x=1", 70, message_id=72))
+    assert [r["payload"]["values"] for r in bot.store.rows] == [
+        {"viz.chart.x_column": "order_date", "viz.chart.y_column": "amount"}, {"viz.chart.filter": "amount>0 and x=1"}]
+
+
 async def test_a_bad_reply_gets_an_example_and_writes_nothing(bot):
     gid, _, _ = seed_gate(bot.store, "plan")
     bot.store.cards[(OWNER_ID, 60)] = TrackedCard("gate", RUN, gid, None)
@@ -804,6 +859,11 @@ async def test_the_card_reads_run_as_dsa_gateway(pg_dsn):
         admin.execute("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id, gate_id) VALUES (42, 5, 'gate', %s, %s)",
                       (RUN, gid))
         admin.execute("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id) VALUES (42, 6, 'result', %s)", (RUN,))
+        named = question_id(RUN, "named")
+        admin.execute("INSERT INTO core.questions (id, batch_id, run_id, question, options) VALUES (%s, 'b_X', %s, %s, '[]')",
+                      (named, RUN, "alpha: Significance level"))
+        admin.execute("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id, batch_id) "
+                      "VALUES (42, 8, 'question', %s, 'b_X')", (RUN,))
         admin.execute("INSERT INTO core.tg_messages (chat_id, message_id, kind, run_id, gate_id, gone_at) "
                       "VALUES (42, 7, 'gate', %s, %s, now())", (RUN, gid))
     pool = AsyncConnectionPool(pg_dsn, min_size=1, max_size=1, open=False, configure=_as_gateway)
@@ -818,6 +878,8 @@ async def test_the_card_reads_run_as_dsa_gateway(pg_dsn):
             assert await gate_cards.read_tracked_card(conn, 42, 5) == TrackedCard("gate", RUN, gid, None)
             assert await gate_cards.read_tracked_card(conn, 42, 6) is None            # a result card is not a gate or question
             assert await gate_cards.read_tracked_card(conn, 42, 7) is None            # gone
+            names = tuple("alpha" if q == named else str(n) for n, q in enumerate(sorted((qid, named)), 1))
+            assert await gate_cards.read_tracked_card(conn, 42, 8) == TrackedCard("question", RUN, None, "b_X", names)
     finally:
         await pool.close()
 

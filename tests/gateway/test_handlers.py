@@ -91,6 +91,9 @@ class FakeStore:
     async def heartbeat_age(self, service):
         return self.ages.get(service)
 
+    async def tracked_card(self, chat_id, message_id):
+        return None                                        # no gate or question card in these tests
+
 
 @dataclass
 class Harness:
@@ -537,6 +540,54 @@ async def test_a_different_file_under_the_same_name_is_reported_and_not_recorded
     await h.feed(document_update("a.csv", "doc4", size=5, message_id=85))
     assert (folder / "85_a.csv").read_bytes() == b"older" and not h.store.rows
     assert h.api.texts() == ["⚠️ Could not save the file (a different file is already saved as 2026-11-04/85_a.csv)."]
+
+
+def _carried(update: dict) -> dict:
+    return update["message"]
+
+
+async def test_a_text_reply_to_a_file_message_binds_that_file_as_its_caption_would(h, tmp_path):
+    """F8 (2026-11-26, the lead's ruling): a file and its request sent as two messages (run ...F2R had files []). The reply is
+    the file's `ingest` with the reply as its caption, under the reply's own key and reply_to."""
+    h.api.add_file("doc9", b"a,b\n1,2\n")
+    file_msg = document_update("sales.csv", "doc9", size=8, message_id=91)
+    await h.feed(file_msg)
+    await h.feed(message_update("chart amount by order_date", message_id=92, reply_to_message=_carried(file_msg)))
+    first, second = h.store.rows
+    assert (second["kind"], second["dedupe_key"], second["run_id"]) == ("ingest", f"tg:{OWNER_ID}:92", None)
+    assert second["payload"] == {**first["payload"], "caption": "chart amount by order_date",
+                                 "reply_to": {"chat_id": OWNER_ID, "message_id": 92}}
+    assert first["payload"]["caption"] == ""
+    assert [p.name for p in (tmp_path / "inbox" / "2026-11-04").iterdir()] == ["91_sales.csv"]       # saved once: the same file
+    assert Ingest.model_validate(second["payload"]).caption == "chart amount by order_date"
+
+
+async def test_a_text_reply_to_a_photo_binds_it_too(h, tmp_path):
+    h.api.add_file("pic9", b"jpeg")
+    photo = photo_update("pic9", size=4, message_id=93)
+    await h.feed(message_update("what is in this picture?", message_id=94, reply_to_message=_carried(photo)))
+    [row] = h.store.rows
+    assert row["kind"] == "ingest" and row["payload"]["file_name"] == "photo_u-pic9.jpg"
+    assert row["payload"]["caption"] == "what is in this picture?" and row["dedupe_key"] == f"tg:{OWNER_ID}:94"
+
+
+async def test_a_text_reply_to_no_file_binds_nothing_as_today(h):
+    plain = message_update("an earlier thought", message_id=95)
+    await h.feed(message_update("What drives churn?", message_id=96, reply_to_message=_carried(plain)))
+    bot_doc = document_update("result.html", "bot1", size=4, message_id=97)
+    bot_doc["message"]["from"] = {"id": 777, "is_bot": True, "first_name": "Bot"}      # a file the bot sent is not the owner's
+    await h.feed(message_update("and this?", message_id=98, reply_to_message=_carried(bot_doc)))
+    assert [r["kind"] for r in h.store.rows] == ["start_run", "start_run"] and not h.api.calls_to("getFile")
+    assert "files" not in h.store.rows[0]["payload"]
+
+
+async def test_a_request_too_long_for_a_caption_is_refused_with_its_length_and_records_nothing(h):
+    h.api.add_file("doc10", b"x")
+    file_msg = document_update("a.csv", "doc10", size=1, message_id=99)
+    await h.feed(message_update("x" * 1025, message_id=100, reply_to_message=_carried(file_msg)))
+    assert not h.store.rows and not h.api.calls_to("getFile")
+    assert h.api.texts() == ["A request about a file is at most 1024 characters; this one has 1025. Shorten it, or send it "
+                             "without replying to the file."]
 
 
 async def test_the_stale_orchestrator_line_follows_the_saved_reply(h):

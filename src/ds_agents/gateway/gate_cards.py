@@ -61,7 +61,11 @@ Contract:
   <policy>` (none: none); `critic_status` and its line stay. Any other policy is a `ValueError`. The payload hash and the tag
   are the stored payload's, unchanged.
 - A reply to a tracked card of kind `gate` or `question` (`on_card_reply`) is parsed by `parse_assignments` (one `name=value` per
-  line, the value JSON-decoded, else a string). A gate reply is an `edit` of the plan's parameters; a question reply is `values`.
+  line, the value JSON-decoded, else a string). A reply to a question card also splits a line at whitespace followed by
+  `<a reply name of its batch>=` (not `==`; `TrackedCard.names`, which `read_tracked_card` reads from the batch), outside a
+  value's leading JSON, since Telegram may join pasted lines with a space; any other ` word=` stays in the value (F3, the lead,
+  2026-11-26; docs/contracts/M7.md §32.5's note). A gate reply stays one item per line (its payload names no parameters). A gate
+  reply is an `edit` of the plan's parameters; a question reply is `values`.
   It keeps working with the console configured, unadvertised.
 - `register()` adds the `gate` and `q` namespaces to `handlers.CALLBACKS`. The store behind `Deps.store` must offer `gate_row`,
   `question_row` and `tracked_card` (the `read_*` functions below are their SQL).
@@ -73,7 +77,7 @@ import json
 import math
 import os
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -560,11 +564,12 @@ def _defaults_row(batch_id: str, items: Sequence[QuestionItem], answered: set[st
 
 def question_card(chat_id: int, batch_id: str, items: Sequence[QuestionItem], *, deadline_at: datetime | None, console: bool,
                   reply_to_message_id: int | None = None, run_id: str | None = None, revision: int | None = None,
-                  step_id: str | None = None, step_title: str | None = None) -> TgSend:
+                  step_id: str | None = None, step_title: str | None = None, timeout_s: int | None = None) -> TgSend:
     """One card for a batch: each question with its options and default, a button per option and "Use defaults". `run_id` and
     `step_id` (not in §10.1's signature) fill the `Track` and the run header; `revision` is the batch's plan revision, if any.
     With `console` (required) the card is §32.5's plain card: a plain first line (naming the step by `step_title`, else its
-    id), labels, the run header last."""
+    id), labels, the run header last. The deadline line is shown only when an item has a default, with `timeout_s` (the batch's)
+    as how long after the ask it is (F2, 2026-11-26: a UTC time alone was read as local time)."""
     header = run_header(run_id, revision, step_id) if run_id is not None else None
     buttons = _question_buttons(items, set(), console=console)
     if console:
@@ -578,8 +583,9 @@ def question_card(chat_id: int, batch_id: str, items: Sequence[QuestionItem], *,
             lines += _item_lines(n, item, None)
         if buttons is None or any(not i.options for i in items):
             lines.append("Reply to this card with name=value lines (a number works for an item with no name).")
-    if deadline_at is not None:
-        lines.append("Defaults apply at " + deadline_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") + ".")
+    if deadline_at is not None and any(i.default_option is not None for i in items):
+        after = "" if timeout_s is None else f" ({fmt_duration(timeout_s)} after it was asked)"
+        lines.append("Defaults apply at " + deadline_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") + after + ".")
     rows = (*(buttons or ()), *(r for r in (_defaults_row(batch_id, items, set()),) if r))
     return TgSend(chat_id=chat_id, text=_shown("\n".join(lines), header if console else None), buttons=rows,
                   track=Track(kind="question", run_id=run_id, batch_id=batch_id, step_id=step_id),
@@ -649,13 +655,36 @@ def _finite(text: str) -> float:
     return value
 
 
-def parse_assignments(text: str) -> dict[str, Json]:
-    """One `name=value` per line (blank lines ignored); the value is JSON-decoded, else the string as typed."""
+_DECODER = json.JSONDecoder()
+
+
+def _line_items(line: str, next_item: re.Pattern[str] | None) -> list[str]:
+    """A line's `name=value` items: it splits where `next_item` (whitespace before `<a name of the card>=`) matches (Telegram may
+    join pasted lines with a space; F3, 2026-11-26), never inside a value's leading JSON (a quoted string, an array or an
+    object); without `next_item` the line is one item."""
+    items: list[str] = []
+    while line:
+        name, eq, value = line.partition("=")
+        start = len(name) + len(eq) + len(value) - len(value.lstrip())
+        try:
+            start = _DECODER.raw_decode(line, start)[1]
+        except ValueError:
+            pass                                  # a plain-text value: the next item may start right after it
+        found = next_item.search(line, start) if eq and next_item is not None else None
+        if found is None:
+            items.append(line)
+            break
+        items.append(line[:found.start()])
+        line = line[found.end():]
+    return items
+
+
+def parse_assignments(text: str, names: Collection[str] = ()) -> dict[str, Json]:
+    """One `name=value` per line (blank lines ignored), and a line splits again before each of the card's `names` written
+    `name=` after whitespace (not `name==`); the value is JSON-decoded, else the string as typed."""
     out: dict[str, Json] = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line:
-            continue
+    next_item = re.compile(r"\s+(?=(?:" + "|".join(map(re.escape, names)) + r")=(?!=))") if names else None
+    for line in (item for raw in text.splitlines() for item in _line_items(raw.strip(), next_item)):
         name, eq, value = line.partition("=")
         name, value = name.strip(), value.strip()
         if not eq or not _NAME.fullmatch(name) or not value:
@@ -695,6 +724,7 @@ class TrackedCard:
     run_id: str | None
     gate_id: str | None
     batch_id: str | None
+    names: tuple[str, ...] = ()    # a question card's reply names in the batch's order (`item_name`, else the position)
 
 
 async def read_gate_row(conn: AsyncConnection, gate_id: str) -> GateCardRow | None:
@@ -714,7 +744,11 @@ async def read_tracked_card(conn: AsyncConnection, chat_id: int, message_id: int
         "SELECT kind, run_id, gate_id, batch_id FROM core.tg_messages WHERE chat_id = %s AND message_id = %s "
         "AND kind IN ('gate', 'question') AND gone_at IS NULL", (chat_id, message_id))
     row = await cur.fetchone()
-    return None if row is None else TrackedCard(*row)
+    if row is None or row[0] != "question" or row[3] is None:
+        return None if row is None else TrackedCard(*row)
+    cur = await conn.execute("SELECT question FROM core.questions WHERE batch_id = %s ORDER BY id", (row[3],))
+    texts = [r[0] for r in await cur.fetchall()]
+    return TrackedCard(*row, tuple((m.group(1) if (m := _ITEM_NAME.match(t)) else str(n)) for n, t in enumerate(texts, 1)))
 
 
 # --- callbacks and replies ---------------------------------------------------------------------------------------------------
@@ -789,7 +823,7 @@ async def on_card_reply(deps: Deps, message: Message, card: TrackedCard) -> None
 
     bot, chat_id = message.get_bot(), message.chat_id
     try:
-        assignments = parse_assignments(message.text or "")
+        assignments = parse_assignments(message.text or "", card.names)     # a gate card has no names: one item per line
     except AssignmentSyntax as error:
         await handlers._send(bot, chat_id, str(error))
         return

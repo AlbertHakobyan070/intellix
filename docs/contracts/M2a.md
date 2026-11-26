@@ -853,6 +853,19 @@ dict[str, CallbackHandler]` maps a namespace to its handler; M2a registers `run`
 - Reply: `📥 Saved to the inbox: {inbox_path} ({size}, sha256 {first 12 hex}…). Attaching inbox files to a project is
   not built yet; the file waits in the inbox.`, plus §9.5's stale-orchestrator line when it applies.
 
+*Note (2026-11-26, the lead), F8 of the owner's session.* A file and its request sent as two messages made a data card and
+a run with `files` [] (run ...F2R). Ruling: a text that replies to a message that carried a file binds that file, as a
+captioned file would; a text that replies to nothing binds nothing, as before. Built in `handlers.py`'s text path, after the
+tracked-card check: a reply to the owner's own message with a document or photo runs this section's path on the replied-to
+message (fetched and saved again under its own date and message id, so the same inbox file, kept as a redelivery is) and
+records `Ingest(..., caption=<the text>, reply_to=<the text's ref>)` under `tg:<chat_id>:<the text's message_id>`;
+`engine/ingest.py` then makes the run with `RunRequest.files` holding the file. A text over 1,024 characters (the
+`caption` bound) gets `A request about a file is at most 1024 characters; this one has <n>. Shorten it, or send it without
+replying to the file.` and records nothing. A reply to a file the bot sent binds nothing. **Not built: a reply to the
+file's data card** (a bot message; Telegram gives no nested `reply_to_message`, so the file is found only in the database):
+it needs a `GatewayStore` read of the tracked message's run's `request.files` (`gateway/store.py`, outside this fix's
+files), and until then such a reply binds nothing, as before.
+
 ### 9.7 What the gateway never does
 
 It holds no run state (TRD), never reads `core.journal`, `core.ledger` or `core.outbox` directly, never sends to a

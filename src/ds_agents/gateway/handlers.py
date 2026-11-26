@@ -15,6 +15,11 @@ Contract:
 - `/task <request>` is `/ask`'s path with `tier="T1"` (M4b-D16); `/plan <request>` is the same with `tier="T2"` (M5b §5). A
   document or photo whose caption starts with the literal `/plan ` records `Ingest(caption=<the rest>, tier="T2")` (PTB's command
   filters read only the message text, so a captioned file reaches the attachment handler); a bare `/plan` caption stays a caption.
+- A text that replies to the owner's own message carrying a document or photo (not a tracked card) binds that file, as its
+  caption would (F8, the lead's ruling, 2026-11-26; docs/contracts/M2a.md §9.6's note): the file is fetched and saved again under
+  the file message's date and id (the same inbox file) and the `ingest` carries the text as `caption`, under the text's own
+  dedupe key and `reply_to`. A text over 1,024 characters (`Ingest.caption`'s bound) is refused with its length and records
+  nothing. A text that replies to nothing, to a text, or to a file the bot sent binds nothing, as before.
   `/inbox` lists the files dropped into `workspace\\inbox\\drop`
   (scan, settle, scan again, minus the used ones) and `/inbox use <ref> <request>` hashes one and writes an `ingest` command with
   `source="drop"` (M4b §8.1); the gateway reads a drop file only to hash it, and its reply names the file and its size, never
@@ -106,6 +111,9 @@ START_TEXT = "DS Agents: your data-science team.\nSend a question or a request a
 UNSUPPORTED = "I understand text messages, documents and photos for now."
 INVALID_BUTTON = "This button is no longer valid."
 INBOX_USAGE = "Usage: /inbox use <ref> <what to do with it>"
+CAPTION_MAX = 1024                                          # Ingest.caption's bound (Telegram's caption limit)
+TOO_LONG = ("A request about a file is at most 1024 characters; this one has {n}. Shorten it, or send it without replying to "
+            "the file.")
 _NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 _RUN = re.compile(RUN_ID)
 
@@ -346,10 +354,17 @@ class _Handlers:
 
     async def text(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
-        if message.reply_to_message is not None:            # a reply to a gate or question card is its answer (M3b §10.2)
-            card = await self.deps.store.tracked_card(message.chat_id, message.reply_to_message.message_id)
+        replied = message.reply_to_message
+        if replied is not None:                             # a reply to a gate or question card is its answer (M3b §10.2)
+            card = await self.deps.store.tracked_card(message.chat_id, replied.message_id)
             if card is not None:
                 await gate_cards.on_card_reply(self.deps, message, card)
+                return
+            if (replied.document or replied.photo) and replied.from_user and replied.from_user.id == message.from_user.id:
+                if len(message.text) > CAPTION_MAX:             # F8: the request binds the owner's file, as its caption would
+                    await _send(context.bot, message.chat_id, TOO_LONG.format(n=len(message.text)))
+                    return
+                await self._ingest(context, replied, message, message.text)
                 return
         await self._record(message, "start_run", StartRun(text=message.text, reply_to=self._ref(message)))
 
@@ -386,11 +401,17 @@ class _Handlers:
 
     async def attachment(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message = update.effective_message
+        await self._ingest(context, message, message, message.caption or "")
+
+    async def _ingest(self, context: ContextTypes.DEFAULT_TYPE, carrier: Message, message: Message, caption: str) -> None:
+        """Save the file `carrier` holds (its own date and message id name it, so a second save of it is the same file) and record
+        the `ingest` of `message` (its key and reply_to) with `caption`: a captioned file is its own carrier, a text reply to a
+        file names the file's message (F8, 2026-11-26)."""
         chat_id = message.chat_id
-        if message.document:
-            media, name, mime = message.document, message.document.file_name or "file", message.document.mime_type
+        if carrier.document:
+            media, name, mime = carrier.document, carrier.document.file_name or "file", carrier.document.mime_type
         else:
-            media = max(message.photo, key=lambda p: (p.width * p.height, p.file_size or 0))
+            media = max(carrier.photo, key=lambda p: (p.width * p.height, p.file_size or 0))
             name, mime = f"photo_{media.file_unique_id}.jpg", "image/jpeg"
 
         def too_big(size: str) -> str:
@@ -414,14 +435,14 @@ class _Handlers:
             return
         try:
             saved = await asyncio.to_thread(
-                save_attachment, self.deps.config.inbox, sent_at=message.date, message_id=message.message_id, name=name,
+                save_attachment, self.deps.config.inbox, sent_at=carrier.date, message_id=carrier.message_id, name=name,
                 data=data)
         except (InboxConflict, OSError) as error:
             reason = str(error) if isinstance(error, InboxConflict) else (error.strerror or type(error).__name__)
-            log.error("could not save an attachment of message %s in chat %s: %s", message.message_id, chat_id, reason)
+            log.error("could not save an attachment of message %s in chat %s: %s", carrier.message_id, chat_id, reason)
             await _send(context.bot, chat_id, f"⚠️ Could not save the file ({reason}).")
             return
-        caption, tier = message.caption or "", None
+        tier = None
         if caption.startswith("/plan "):                      # photos share this path; only the literal prefix counts (M5b §5)
             caption, tier = caption[len("/plan "):].strip(), "T2"
         payload = Ingest(
