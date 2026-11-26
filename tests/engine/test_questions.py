@@ -4,6 +4,7 @@ Runs on M1's throwaway databases (the `pg` marker): the SQL entry points through
 `CommandPump`, with the harness of `test_gates.py`."""
 import functools
 import json
+from datetime import UTC, timedelta
 from pathlib import Path
 
 import pytest
@@ -113,6 +114,19 @@ async def test_a_batch_is_one_card_and_one_event_per_question(env):
     assert actor == "service:orchestrator" and data["batch_id"] == batch.batch_id and data["owner_attempt"] is None
 
 
+async def test_the_card_states_the_rows_deadline_and_how_long_after_the_ask_it_is(env):
+    """F2 (2026-11-26): the intake params batch (14400 s) asked at 00:46Z said "Defaults apply at 04:46 UTC"; it was read as
+    Yerevan time (UTC+4), so 00:46Z. The deadline is the row's, 4 h after the ask, and nothing is due before it."""
+    batch = QuestionBatch(mixed("f2").batch_id, mixed("f2").items, 14400)
+    await open_batch(env, batch)
+    ((deadline, asked),) = set(env.sql("SELECT deadline_at, created_at FROM core.questions"))
+    assert deadline - asked == timedelta(hours=4)
+    text = env.outbox("tg.send")[0][2]["text"]
+    assert f"Defaults apply at {deadline.astimezone(UTC):%Y-%m-%d %H:%M} UTC (4 h 0 min after it was asked)." in text.splitlines()
+    async with env.tx() as conn:
+        assert await questions.expire_due(conn, RUN) == 0                       # 4 minutes (or 3 h 59) in: not due
+
+
 async def test_an_in_step_batch_records_its_owner_attempt(env):
     await open_batch(env, retry_skip_abort("ask"), attempt=2)
     assert env.one("SELECT owner_attempt FROM core.questions") == 2
@@ -208,6 +222,24 @@ async def test_values_answer_named_and_numbered_fields_of_the_batch(env):
     assert len(env.events("question.answered")) == 3 and len(env.outbox("tg.edit")) == 1
     assert (await ask(env, batch.batch_id, values={"alpha": 0.1}))["code"] == "already"
     assert (await ask(env, batch.batch_id, values={"alpha": 0.2}))["code"] == "invalid_state"
+
+
+async def test_a_value_that_reads_like_another_answer_of_the_batch_is_refused_by_name(env):
+    """F3 (2026-11-26): `x_column=order_date y_column=amount` once stored one value; a value starting `<a name of the batch>=` is
+    refused and nothing is written; a value with `=` that names no item, or with `name ==` / `name =`, is stored."""
+    batch = mixed("f3")
+    await open_batch(env, batch)
+    refused = await ask(env, batch.batch_id, values={"holdout": "order_date alpha=0.1"})
+    assert refused["code"] == "invalid_payload"
+    assert refused["message"] == ("The answer to holdout reads like another answer (alpha=...): put each name=value on its own "
+                                  "line.")
+    assert (await ask(env, batch.batch_id, values={"holdout": "alpha=0.1"}))["code"] == "invalid_payload"
+    assert [r[1] for r in rows(env)] == ["open"] * 3                          # nothing was written
+    assert (await ask(env, batch.batch_id, values={"holdout": "y=x+1"}))["code"] == "applied"
+    for n, value in enumerate(("alpha == 3", "ratio alpha = 2", "alpha==3")):     # the review of 2026-11-26: not `name=`
+        other = mixed(f"f3:{n}")
+        await open_batch(env, other)
+        assert (await ask(env, other.batch_id, values={"holdout": value}))["code"] == "applied", value
 
 
 async def test_an_item_with_no_name_is_answered_by_its_position(env):

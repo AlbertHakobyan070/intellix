@@ -10,6 +10,10 @@ Contract:
 - An item's reply name is the `name` of a text that starts `name: ` (`gate_cards.item_name`), else its 1-based position in the
   batch, items ordered by id (the order every card of the batch uses). A free-text item (no options) stores its default as text,
   read as JSON when it decodes and as the text otherwise; an item with options stores the option id.
+- A `values` answer whose text value carries `<a name of the batch>=` (not `==`) at its start or after a space is
+  `invalid_payload` ("The answer to <name> reads like another answer (<other>=...): put each name=value on its own line."),
+  nothing written (F3, the lead, 2026-11-26). The card's `Defaults apply at <UTC> (<timeout> after it was asked).` line is
+  shown only when an item has a default (F2, the lead, 2026-11-26; docs/contracts/M7.md §32.5's note).
 - A question whose deadline passed and that has no default stays open ("No default: waiting for you" is on its card from the
   start). A parameter batch (no step, no owner attempt) defaults together: all its open
   questions, or none when one has no default.
@@ -41,7 +45,8 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -284,7 +289,7 @@ async def open_batch(conn: AsyncConnection, *, run_id: str, batch: QuestionBatch
                                             deadline_at=deadline, reply_to_message_id=chat.message_id, run_id=run_id,
                                             revision=revision, step_id=step_id,
                                             step_title=await _step_title(conn, run_id, revision, step_id),
-                                            console=gate_cards.console_configured())
+                                            console=gate_cards.console_configured(), timeout_s=batch.timeout_s)
             await enqueue_tg(conn, card, dedupe_key=f"{run_id}:question:{first_seq}", run_id=run_id)
     return inserted
 
@@ -339,6 +344,17 @@ def _reconcile(run_id: str):
     return nudge
 
 
+_ITEM_START = re.compile(r"(?:^|\s)([A-Za-z_][A-Za-z0-9_.-]*|[0-9]+)=(?!=)")     # the gateway's `name=`, not `name ==`
+
+
+def _reads_like_answer(value: Json, keys: Mapping[str, _Row]) -> str | None:
+    """The first name of the batch that a text value carries as `name=` (F3, 2026-11-26: two joined lines became one value),
+    else None."""
+    if not isinstance(value, str):
+        return None
+    return next((n for n in _ITEM_START.findall(value) if n in keys), None)
+
+
 def _key_of(row: _Row, position: int) -> str:
     return gate_cards.item_name(row.item()) or str(position)
 
@@ -373,6 +389,9 @@ async def handle_answer(ctx: PumpContext, conn: AsyncConnection, row: CommandRow
             target = keys.get(name)
             if target is None:
                 return _bad("invalid_payload", f"No question named {name!r} in this batch.", run_id)
+            if other := _reads_like_answer(value, keys):
+                return _bad("invalid_payload", f"The answer to {name} reads like another answer ({other}=...): put each "
+                                               "name=value on its own line.", run_id)
             if target.options:
                 if value not in target.options:
                     return _bad("invalid_payload", f"{value!r} is not one of the options of {name}.", run_id)
