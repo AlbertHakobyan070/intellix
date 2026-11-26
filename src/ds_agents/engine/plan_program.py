@@ -12,6 +12,7 @@ Contract:
   `gated`.
 - `state.owner_resolved` is the (bundle_sha256, conflict_id) pairs of the run's `knowledge.conflict` events with status `resolved`
   by an `owner:` actor (M6 §3.4), read by `_OWNER_RESOLVED` beside the gates and questions.
+- `_refs` copies each attempt row's `producer` onto its `OutputRef` (M6 §3.6); a row written before that field has none (null).
 - A revision with the reason `intake` (M2b section 8.1) belongs to `intake`, the T0 program, when one is given: bootstrap,
   schedule and step all go to it. A run with no approved revision and no `intake` has no source of plans, and bootstrap raises
   `NoPlanSource`.
@@ -95,7 +96,8 @@ def _base(plan: PlanRevision) -> int:
 
 
 def _refs(outputs: list[dict]) -> tuple[OutputRef, ...]:
-    return tuple(sorted((OutputRef(name=o["name"], sha256=o["sha256"]) for o in outputs), key=lambda r: r.name))
+    return tuple(sorted((OutputRef(name=o["name"], sha256=o["sha256"], producer=o.get("producer")) for o in outputs),
+                        key=lambda r: r.name))
 
 
 def _descendants(plan: PlanRevision, root: str) -> set[str]:

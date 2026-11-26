@@ -24,15 +24,25 @@ Contract:
   the publisher with ``publish_conflict`` only; emitters that dump the model now write ``path: null``.
 - M7 Revision 14 (docs/contracts/M7.md section 32.9; UX-9) adds ``data.rows_viewed`` (``RowsViewed``), written only by the
   database function ``core.record_rows_viewed`` when the api's preview route serves rows.
+- M6 (docs/contracts/M6.md §3.6, §9.1; Erratum 3, W0k-b2a): ``OutputEntry`` gains ``producer`` (``engine.state.Producer``,
+  re-exported here), additive with a null default that is never serialised, so every recorded event, attempt row and golden is
+  byte-equal. The knowledge kinds get their models: ``knowledge.route_decided`` (``RouteDecision`` plus ``bundle_id``),
+  ``knowledge.evidence_added``, ``knowledge.conflict`` (one per conflict with the status the bundle holds, once more by the
+  owner) and ``knowledge.argus_progress``. They carry ids, counts and codes, never a quote or a page's text; ``sub_question``
+  is the sub-question's id.
+- M8 (docs/contracts/M8.md §2.10; Revision 8 item 21.1.4): ``eta.updated`` is ``eta.models.EtaUpdated``.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, PositiveFloat, field_validator
+from pydantic import AwareDatetime, Field, PositiveFloat, field_validator, model_validator
 
-from ds_agents.engine.state import Failure
+from ds_agents.engine.state import Failure, Producer
+from ds_agents.eta.models import EtaUpdated
+from ds_agents.knowledge.evidence import BUNDLE_ID, ITEM_ID, WarningCode
+from ds_agents.knowledge.router import Route, RouteDecision
 from ds_agents.plan.canonical import jcs
 from ds_agents.plan.ir import (
     ALIAS,
@@ -60,8 +70,9 @@ from ds_agents.sandboxd.contract import PrevExecute, Profile
 __all__ = [
     "EVENT_MODELS", "ArtifactPublished", "ArtifactRegistered", "AttemptError", "BudgetExhausted", "BudgetReserved",
     "BudgetWarning80", "CallReissuedUncommitted", "CheckEvent", "GateCancelled", "GateDecided", "GateExpired", "GateOpened",
-    "CriticVerdictEvent", "InjectionSuspect", "LlmCall", "OutputEntry", "PlanDeviationEvent", "PlanRevisionEvent",
-    "QuestionAsked", "QuestionSettled", "RowsViewed", "RunClaimed",
+    "CriticVerdictEvent", "EtaUpdated", "InjectionSuspect", "KnowledgeArgusProgress", "KnowledgeConflict",
+    "KnowledgeEvidenceAdded", "KnowledgeRouteDecided", "LlmCall", "OutputEntry", "PlanDeviationEvent", "PlanRevisionEvent",
+    "Producer", "QuestionAsked", "QuestionSettled", "RowsViewed", "RunClaimed",
     "RunFenced", "RunPlanned", "SandboxCpuUnattributed", "SandboxKernelStarted", "SandboxMeasurementInvalid", "SandboxOOM",
     "SandboxQueued", "SandboxTimeout", "ServiceDegraded", "ServiceRecovered", "StepContinued", "StepDegraded", "StepEnded",
     "StepProgress", "StepQueued", "StepQuotaWait", "StepReadyEvent", "StepRetry", "StepSkipped", "StepSlotAcquired",
@@ -182,6 +193,7 @@ class OutputEntry(Frozen):           # also the shape of core.step_attempts.outp
     name: NameStr
     alias: AliasStr
     sha256: Sha256Str
+    producer: Annotated[Producer | None, Field(exclude_if=lambda v: v is None)] = None   # M6 §3.6; not serialised when null
 
 
 class StepEnded(Frozen):             # step.completed, step.failed, step.cancelled
@@ -463,6 +475,69 @@ class RowsViewed(Frozen):               # data.rows_viewed; level info; actor ow
     n_rows_shown: PosInt                # len(head) + len(tail)
 
 
+# --- M6 (docs/contracts/M6.md section 9.1): the knowledge kinds ------------------------------------------------------------
+
+BundleIdStr = Annotated[str, Field(pattern=BUNDLE_ID)]
+ItemIdStr = Annotated[str, Field(pattern=ITEM_ID)]
+SubQuestionIdStr = Annotated[NameStr, Field(max_length=40)]      # SubQuestion.id (§2.1): an id, never the question's text
+_Code = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class KnowledgeRouteDecided(RouteDecision):   # knowledge.route_decided: once per route tried
+    bundle_id: BundleIdStr
+
+
+class KnowledgeEvidenceAdded(Frozen):   # knowledge.evidence_added: once per bundle
+    bundle_id: BundleIdStr
+    bundle_sha256: Sha256Str
+    sub_question: SubQuestionIdStr
+    route: Route
+    coverage: Literal["covered", "partial", "gap"]
+    confidence: Literal["high", "medium", "low"]
+    items: NonNegInt                    # the bundle's items
+    citable: NonNegInt                  # of which quote_verified
+    warnings: tuple[WarningCode, ...]   # sorted, unique (as the bundle's)
+    dropped: dict[NameStr, NonNegInt]   # sources left out, by code (source_url_refused, items_truncated, ...)
+
+    @model_validator(mode="after")
+    def _counts_and_codes(self) -> KnowledgeEvidenceAdded:
+        if self.citable > self.items:
+            raise ValueError("citable is at most items")
+        if tuple(sorted(set(self.warnings))) != self.warnings:
+            raise ValueError("warnings are sorted and unique")
+        return self
+
+
+class KnowledgeConflict(Frozen):        # knowledge.conflict: the status the bundle holds; again, actor owner:<id>, on resolution
+    bundle_id: BundleIdStr
+    bundle_sha256: Sha256Str
+    conflict_id: _Code                  # plan.ir.Conflict.id
+    rule: Literal["data", "time_sensitive", "notation", "method"]     # plan.ir.Conflict.rule
+    status: Literal["open", "resolved"]
+    items: tuple[ItemIdStr, ...]        # at least two, unique
+    winner: ItemIdStr | None = None     # one of items; set when resolved
+    note: Annotated[str, Field(max_length=200)] = ""    # the conflict's note (knowledge/evidence.py cuts it to 200), or "owner"
+
+    @model_validator(mode="after")
+    def _items_and_winner(self) -> KnowledgeConflict:
+        if len(self.items) < 2 or len(set(self.items)) != len(self.items):
+            raise ValueError("items are at least two and unique")
+        if self.winner is not None and self.winner not in self.items:
+            raise ValueError("winner is one of items")
+        if self.status == "resolved" and self.winner is None:
+            raise ValueError("a resolved conflict names its winner")
+        return self
+
+
+class KnowledgeArgusProgress(Frozen):   # knowledge.argus_progress: when ARGUS's run.stage or run.status changes (§7.2)
+    argus_run_id: Annotated[str, Field(max_length=64)] | None = None   # null before a run exists (queued) and in relay mode
+    stage: _Code                        # ARGUS's run.stage, or queued, events_reset, relay
+    status: _Code | None = None         # ARGUS's run.status
+    seq: NonNegInt | None = None
+    eta_s: NonNegFloat | None = None    # null when no argus.research call has completed on this install
+    exa_usd: NonNegFloat | None = None
+
+
 EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "artifact.registered": ArtifactRegistered,
     "budget.reserved": BudgetReserved,
@@ -517,4 +592,9 @@ EVENT_MODELS: Mapping[str, type[Frozen]] = {
     "critic.verdict": CriticVerdictEvent,
     "plan.deviation": PlanDeviationEvent,
     "data.rows_viewed": RowsViewed,
+    "knowledge.route_decided": KnowledgeRouteDecided,
+    "knowledge.evidence_added": KnowledgeEvidenceAdded,
+    "knowledge.conflict": KnowledgeConflict,
+    "knowledge.argus_progress": KnowledgeArgusProgress,
+    "eta.updated": EtaUpdated,
 }

@@ -107,6 +107,19 @@ VALID = {
                        "proposed": "mann_whitney_u", "reason": "heavy tails", "acknowledged_by": "owner:1"},
     # M7 Revision 14 (docs/contracts/M7.md section 32.9; UX-9)
     "data.rows_viewed": {"project_id": "demo", "sha256": sha("t"), "n_rows_shown": 20},
+    # M6 (docs/contracts/M6.md section 9.1; Erratum 3, W0k-b2a)
+    "knowledge.route_decided": {"sub_question": "q1", "kind": "method", "route": "noetrix", "reason": "the vault covers methods",
+                                "classified_by": "declared", "attempt_index": 0, "bundle_id": "eb_" + "0" * 26},
+    "knowledge.evidence_added": {"bundle_id": "eb_" + "0" * 26, "bundle_sha256": sha("b"), "sub_question": "q1",
+                                 "route": "noetrix", "coverage": "covered", "confidence": "high", "items": 2, "citable": 2,
+                                 "warnings": [], "dropped": {}},
+    "knowledge.conflict": {"bundle_id": "eb_" + "0" * 26, "bundle_sha256": sha("b"), "conflict_id": "c1", "rule": "method",
+                           "status": "open", "items": ["nx001", "wb001"], "winner": None, "note": ""},
+    "knowledge.argus_progress": {"argus_run_id": "r1", "stage": "researching", "status": "running", "seq": 3, "eta_s": 600.0,
+                                 "exa_usd": None},
+    # M8 (docs/contracts/M8.md section 2.10; Revision 8 item 21.1.4)
+    "eta.updated": {"revision": 1, "p50_s": 200.0, "p80_s": 420.0, "basis": "prior", "n": 0, "owner_wait": False,
+                    "method": "monte_carlo", "step": None, "queue_s": 0.0, "seed": 1, "draws": 1000},
 }
 KINDS = list(VALID)
 

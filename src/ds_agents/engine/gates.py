@@ -19,6 +19,8 @@ Contract:
   `derived_ids` never do. The cached value is in no log, repr, event or row; only the tests forget it.
   A cancelled gate's card shows `questions.shown_reason` (the reason under `cloud_ok` only: the lead's security fix of 2026-11-17,
   round 5, ruling 1), cut to 100 characters; the `gate.cancelled` event keeps `reason[:140]`.
+- `ArgusPlanBody` (M6 §7.5) is the body of an `argus_plan` gate: ARGUS's plan relayed for the owner, at most 12 sub-questions and
+  20 sources, each url an `HTTP_URL` (the builder drops and counts a source that fails it); `knobs` are shown, never sent back.
 - Only the owner decides (`telegram:<id>` or `console:<id>`; `cli` and `system` are `invalid_payload`). A `confirm_l4` gate
   reaches `approved` only through that handler with `decided_by = owner:<id>`: `expire` always rejects, auto-approval skips the
   kind, and the CHECKs of migration 0001 back all three.
@@ -61,6 +63,7 @@ from ds_agents.engine.substrate import SubstrateError
 from ds_agents.events.append import append_event
 from ds_agents.events.models import AttemptError, OutputEntry, PlanDeviationEvent
 from ds_agents.gateway import gate_cards
+from ds_agents.knowledge.evidence import HTTP_URL, TITLE_MAX
 from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import CommandResult, GateDecisionCommand, RunStatusData, cut_chars
 from ds_agents.plan.canonical import digest, jcs, nfc, plan_digest
@@ -90,7 +93,8 @@ if TYPE_CHECKING:
     from ds_agents.engine.program import StepContext
 
 __all__ = [
-    "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError", "REPLAN_AUTO_GROWTH", "apply_lock_revision",
+    "ArgusPlanBody", "ArgusSource", "GateDiverged", "GatePayload", "GateRow", "PlanReviser", "PlanReviserError",
+    "REPLAN_AUTO_GROWTH", "apply_lock_revision",
     "KEPT_NOTE", "auto_ok", "cancel_all",
     "cancel_owned", "chat_key", "close_kept", "decision_of", "derived_ids", "expire", "handle_gate_decision", "hide_underived",
     "open_gate", "open_plan_gate", "plan_diff", "plan_gate_payload", "register_plan_reviser", "reopen_kept", "run_gate_step",
@@ -197,8 +201,22 @@ class PhaseBody(Frozen):
     next_phase: str
 
 
-Body = Annotated[PlanBody | L2Body | L3Body | L4Body | DeviationBody | ChoiceBody | ReportBody | ReviewBody | PhaseBody,
-                 Field(discriminator="kind")]
+class ArgusSource(Frozen):
+    title: Annotated[str, Field(max_length=TITLE_MAX)]
+    url: Annotated[str, Field(pattern=HTTP_URL)]
+
+
+class ArgusPlanBody(Frozen):                         # M6 §7.5: built from ARGUS's GET /api/runs/{id} snapshot.plan
+    kind: Literal["argus_plan"] = "argus_plan"
+    argus_run_id: Annotated[str, Field(max_length=64)]
+    topic: Annotated[str, Field(max_length=TITLE_MAX)]
+    sub_questions: Annotated[tuple[Annotated[str, Field(max_length=TITLE_MAX)], ...], Field(max_length=12)]
+    sources: Annotated[tuple[ArgusSource, ...], Field(max_length=20)]
+    knobs: dict[str, Json]                          # length, depth, recency
+
+
+Body = Annotated[PlanBody | L2Body | L3Body | L4Body | DeviationBody | ChoiceBody | ReportBody | ReviewBody | PhaseBody
+                 | ArgusPlanBody, Field(discriminator="kind")]
 
 
 class GatePayload(Frozen):                           # gate_payload.v1.json; core.gates.payload
