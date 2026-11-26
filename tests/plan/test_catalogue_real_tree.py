@@ -14,7 +14,6 @@ from ds_agents.plan.ir import MethodChoice
 
 # schemas named by cookbooks whose packs another work package has not landed yet; the test fails when one lands, to drop its entry
 KNOWN_GAPS = {
-    "ts.forecast_univariate": {"ts_backtest.v1", "ts_backtest_spec.v1", "ts_diagnostics.v1"},
 }
 ROOT = Path(__file__).resolve().parents[2]
 

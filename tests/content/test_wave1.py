@@ -263,9 +263,9 @@ def test_eda_profile_compiles_to_one_digest(tier: str, params: dict) -> None:
 TS = "ts.forecast_univariate"
 TS_INPUTS = {"series": b"date,sales\n" + b"".join(f"2024-01-{d:02d},{d}\n".encode() for d in range(1, 29))}
 TS_PARAMS = {"time_column": "date", "value_column": "sales", "horizon": 7}
-# What still stops the compile at its tier_min: no ts.diagnostics / ts.forecasting pack (V009 checks, V010 skills, schemas and
-# the forecast.v1 rubric). Draft until it compiles (L-154); landing the pack empties this set and forces the status to change.
-TS_COMPILE_GAPS = {"V009", "V010"}
+# What stopped the compile at its tier_min: the ts.diagnostics / ts.forecasting packs (V009, V010). They landed in wave 31
+# (L-162), so the set is empty and the T2 compile is clean; the cookbook stays draft until t4's goldens and one live run.
+TS_COMPILE_GAPS: set[str] = set()
 TS_ORDER = ("naive", "seasonal_naive", "drift", "ets_auto", "arima_auto", "theta", "mstl_ets", "ensemble_mean", "chronos2",
             "timesfm")
 
@@ -309,10 +309,10 @@ def test_ts_forecast_every_param_is_bound() -> None:
     assert unbound == []
 
 
-def test_ts_forecast_compiles_at_its_tier_min_but_for_the_missing_pack() -> None:
+def test_ts_forecast_compiles_at_its_tier_min() -> None:
     results = [_compile(TS, "T2", TS_PARAMS, TS_INPUTS) for _ in range(2)]
     assert results[0] == results[1]                                                          # deterministic
-    assert {v.code for v in results[0].violations} == TS_COMPILE_GAPS, results[0]
+    assert isinstance(results[0], Compiled), results[0]
 
 
 def test_ts_forecast_profile_binds_the_columns(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -323,7 +323,8 @@ def test_ts_forecast_profile_binds_the_columns(monkeypatch: pytest.MonkeyPatch) 
     for sid in ("diagnostics", "baselines", "candidates", "forecast"):
         assert "profile" in {i.name for i in steps[sid].inputs}, sid
     assert _args(steps["diagnostics"], "fc.regular_frequency") == {
-        "max_gap_share": 0.02, "time_column": "date", "value_column": "sales", "freq": None, "season_length": None}
+        "max_gap_share": 0.02, "time_column": "date", "value_column": "sales", "freq": None, "season_length": None,
+        "transform": "box_cox_auto", "min_seasons": 2}                                       # 18.13 Q4 and C8
 
 
 def test_ts_forecast_backtest_design_sees_the_owner_windows(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -97,9 +97,9 @@ steps:
     tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
-      - {check: fc.regular_frequency, args: {max_gap_share: 0.02, time_column: $params.time_column, value_column: $params.value_column, freq: $params.freq, season_length: $params.season_length}, on_fail: gate}
+      - {check: fc.regular_frequency, args: {max_gap_share: 0.02, time_column: $params.time_column, value_column: $params.value_column, freq: $params.freq, season_length: $params.season_length, transform: $params.transform, min_seasons: 2}, on_fail: gate}
       - {check: fc.minimum_history, args: {min_seasons: 2, min_points: 3 * $params.horizon}, on_fail: gate}
-      - {check: dq.outlier_share, args: {max_share: 0.05}, on_fail: warn}
+      - {check: fc.outlier_share, args: {max_share: 0.05}, on_fail: warn}
     budget: {usd: 0.15, tokens: 60000, wall_s: 240, tool_calls: 10, sandbox_cpu_s: 240}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
