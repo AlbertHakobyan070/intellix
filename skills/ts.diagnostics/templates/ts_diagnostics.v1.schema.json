@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "art-contract:ts_diagnostics.v1",
+  "title": "ts_diagnostics.v1 — the diagnostics step's reading of one series on its regular grid (M5b Revision 18 section 18.4 as amended by 18.13 Q5). Not confirmatory, so no prereg; names, counts and the analyst's descriptive statistics only, never a row value",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "time_column", "value_column", "freq", "freq_source", "season_length", "season_length_source",
+               "n_obs", "n_present", "n_missing", "n_duplicated", "gap_share", "time_start", "time_end", "gap_fill", "stl",
+               "stationarity", "outliers", "box_cox_lambda"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "time_column": {"type": "string", "minLength": 1},
+    "value_column": {"type": "string", "minLength": 1},
+    "freq": {"type": "string", "minLength": 1, "description": "the effective frequency as pandas.tseries.frequencies.to_offset(...).freqstr (fc.regular_frequency decides)"},
+    "freq_source": {"enum": ["owner", "inferred"]},
+    "season_length": {"type": "integer", "minimum": 1, "description": "m; the lock reads $steps.diagnostics.diagnostics.season_length from this field"},
+    "season_length_source": {"enum": ["owner", "inferred"]},
+    "n_obs": {"type": "integer", "minimum": 0, "description": "the grid's length"},
+    "n_present": {"type": "integer", "minimum": 0},
+    "n_missing": {"type": "integer", "minimum": 0},
+    "n_duplicated": {"type": "integer", "minimum": 0, "description": "times that occur more than once"},
+    "gap_share": {"type": "number", "minimum": 0, "maximum": 1},
+    "time_start": {"$ref": "#/$defs/timestamp"},
+    "time_end": {"$ref": "#/$defs/timestamp"},
+    "gap_fill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "n_filled"],
+      "properties": {
+        "method": {"enum": ["none", "linear", "seasonal_naive", "carry_forward"], "description": "no zero fill: an unrecorded count is not a zero"},
+        "n_filled": {"type": "integer", "minimum": 0}
+      }
+    },
+    "stl": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["seasonal_strength", "trend_strength"],
+      "properties": {
+        "seasonal_strength": {"type": "number", "minimum": 0, "maximum": 1},
+        "trend_strength": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "stationarity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adf", "kpss", "verdict"],
+      "properties": {
+        "adf": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["statistic", "p_value", "lags"],
+          "properties": {"statistic": {"type": "number"}, "p_value": {"$ref": "#/$defs/p_value"}, "lags": {"type": "integer", "minimum": 0}}
+        },
+        "kpss": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["statistic", "p_value", "lags", "regression"],
+          "properties": {"statistic": {"type": "number"}, "p_value": {"$ref": "#/$defs/p_value"}, "lags": {"type": "integer", "minimum": 0},
+                         "regression": {"enum": ["c", "ct"]}}
+        },
+        "verdict": {"enum": ["stationary", "non_stationary", "trend_stationary", "difference_stationary"]}
+      }
+    },
+    "outliers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "n_flagged"],
+      "properties": {"method": {"const": "remainder_mad"}, "n_flagged": {"type": "integer", "minimum": 0}}
+    },
+    "box_cox_lambda": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "method", "descriptive"],
+      "properties": {"value": {"type": ["number", "null"]}, "method": {"const": "guerrero_grid"}, "descriptive": {"const": true}}
+    }
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "p_value": {"type": "number", "minimum": 0, "maximum": 1}
+  }
+}
