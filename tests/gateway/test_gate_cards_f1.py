@@ -45,13 +45,17 @@ def test_a_masked_diff_under_notes_says_where_the_values_are(policy):     # revi
     assert lines.index(NOTE) < lines.index(POINTER.format(policy)) < lines.index("Steps:")
 
 
-@pytest.mark.parametrize(("policy", "notes", "diff"), [("cloud_ok", (NOTE,), (DIFF,)),      # nothing masked
-                                                       ("redacted", (NOTE,), ()),          # nothing to mask
-                                                       ("redacted", (), (DIFF,))])         # not a noted plan: B.3 as before
-def test_no_pointer_without_both_a_note_and_a_masked_line(policy, notes, diff):
+@pytest.mark.parametrize(("policy", "notes", "diff", "pointer"), [
+    ("redacted", (), (DIFF,), True),            # M4b Rev 32 F1b.2: a masked line points at the PC, whatever the notes
+    ("local_only", (), (DIFF,), True),
+    ("redacted", (NOTE,), (), False),           # nothing masked
+    ("cloud_ok", (NOTE,), (DIFF,), False)])     # cloud_ok cards are unchanged
+def test_the_pointer_follows_a_masked_line_only(policy, notes, diff, pointer):
     p = payload(notes)
     p = p.model_copy(update={"body": p.body.model_copy(update={"diff": diff})})
-    assert not [line for line in card(chat_payload(p, policy), console=True) if line.startswith("Changed values:")]
+    lines = card(chat_payload(p, policy), console=True)
+    assert (POINTER.format(policy) in lines) is pointer
+    assert pointer or not [line for line in lines if line.startswith("Changed values:")]
 
 
 @pytest.mark.parametrize("console", [False, True])
