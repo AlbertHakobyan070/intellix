@@ -23,14 +23,16 @@ signature, a price). The ARGUS service is used only when the question deserves a
 
 | WP | Change | Detail |
 |---|---|---|
-| **A1 — service token** | `api.auth` accepts `Authorization: Bearer <ARGUS_LINK_TOKEN>` next to `tma <initData>` | constant-time compare; only for an allow-list of routes (`POST /api/runs`, `GET /api/runs/{id}`, `GET …/events`, `GET …/evidence`, `GET …/report`, `POST …/plan`, `POST …/report`, `POST …/cancel`); `request[USER]` becomes a service principal `{id: 0, first_name: "dsa"}`; the token is never logged; unset token → the mode is off |
-| **A2 — origin and chat silence** | `POST /api/runs` accepts `origin: "dsa"`, `notify_chat: false`, `external_ref` | a DS-started run still shows in ARGUS's own `/runs` (origin `dsa`), but ARGUS does not post its progress card or report preview to the owner's chat: DS Agents shows them in its own progress card and Mini App |
-| **A3 — unattended gates** | `auto_approve_plan: bool`, `auto_send_report: bool` (plus the existing `length`, `depth`, `engines_profile`, `recency`, `overrides`) | lets a run go end to end inside a budget; with the flags off, DS Agents relays ARGUS's gates to the owner as its own gate cards |
+| **A1 — service token** | `api.auth` accepts `Authorization: Bearer <token>` (ARGUS reads it from `ARGUS_SERVICE_TOKEN`; DS keeps the same value as `ARGUS_LINK_TOKEN`) next to `tma <initData>` | constant-time compare; only on `POST /api/runs`, `GET /api/runs/{id}`, `GET …/events`, `GET …/evidence`, `GET …/report`, `POST …/plan` and `POST …/cancel`. **Not** `POST …/report` (DS never calls it, and it can send a report to the owner's chat or extend a run); any other route answers 401 to a Bearer. A Bearer is accepted only on a request whose `Host` is the internal name DS uses (`ARGUS_SERVICE_HOSTS`, default `host.docker.internal:8787`), never through the tunnel, because the same app is what cloudflared exposes. `request[USER]` becomes the principal `{id: 0, first_name: "service"}`; the token is never logged; unset token → the mode is off and a Bearer is a 401 |
+| **A2 — origin, chat silence and `external_ref`** | `POST /api/runs` accepts `notify_chat: false`, `external_ref` | a DS-started run still shows in ARGUS's own `/runs` (origin `ARGUS_SERVICE_ORIGIN`, default `api`), but ARGUS posts no progress card and no report preview to the owner's chat. A known `external_ref` is resolved from ARGUS's persistent library **before** the claim and the busy check and returns that run's id with outcome `existing`, live or finished, so a retried start attaches to the same run; the ref is recorded with the new run under the same lock that claims it. The DS client never sends `origin`; the service principal's runs always carry `ARGUS_SERVICE_ORIGIN` whatever the body says, and it reads and acts only on such runs (M6 Erratum 3, section 19.9, as built in ARGUS PR #33) |
+| **A3 — unattended gates, and the refused knobs** | `auto_approve_plan: bool`, `auto_send_report: bool`, beside the existing `length`, `depth` and `recency` | lets a run go end to end inside a budget; with the flags off, DS Agents relays ARGUS's plan gate to the owner as its own card. For the service principal, `overrides` and any engines-profile field are refused with a 400 at start, and `POST …/plan` `approve` with `length`, `depth` or an engines-profile field is refused with a 400 |
 
 Each is a small, testable change with ARGUS's own hermetic tests (`tests/test_webapp_api.py`,
 `tests/test_webapp_auth.py`). Until A1–A3 land, the link runs in **relay mode**: DS Agents can
 only show the owner a deep link ("Open in ARGUS") and import the finished `evidence.json` from
-`ARGUS_REPORTS_ROOT` by run id.
+`ARGUS_REPORTS_ROOT` by run id. Relay mode needs that reports folder: with the root unset the mode is
+`off`, named `argus_off`, and the fallback of §4 runs. The pull request for A1–A3 is the owner's to approve, and it was approved
+with all three hardening items (the Host rule, the dropped route, the refused knobs).
 
 ## 3. Contract (DS Agents → ARGUS)
 
@@ -41,48 +43,58 @@ Content-Type: application/json
 
 {"topic": "State of the art in hierarchical forecast reconciliation for retail, 2024–2026",
  "length": "medium", "depth": "standard", "recency": "y",
- "origin": "dsa", "notify_chat": false, "external_ref": "run_01JCA3…/research.lit_review",
+ "notify_chat": false, "external_ref": "<64 hex, one per step>",
  "auto_approve_plan": true, "auto_send_report": true}
 ```
 
 | Step | Call | DS Agents does |
 |---|---|---|
 | start | `POST /api/runs` | records `argus_run_id` on the step; reserves `argus_runs: 1` in the ledger |
-| follow | `GET /api/runs/{id}/events?after={seq}` every 3 s (ARGUS has no push) | maps ARGUS stage events to `knowledge.argus_progress` events; the step's ETA uses ARGUS's own past stage durations |
+| follow | `GET /api/runs/{id}` every 3 s, plus `GET /api/runs/{id}/events?after={cursor}` for progress text (ARGUS has no push) | **`GET /api/runs/{id}` is ARGUS's record; the events are best effort.** `knowledge.argus_progress` is appended when the run's stage or status changes; when `last_seq` falls below the cursor the poller resets it and appends one `argus_progress` with stage `events_reset` |
 | plan gate (flags off) | `GET /api/runs/{id}` shows `awaiting: "plan"` | opens a DS gate card with ARGUS's sub-questions and found sources; the owner's choice goes to `POST /api/runs/{id}/plan {action: approve\|edit\|cancel}` |
 | result | `GET /api/runs/{id}/evidence`, `GET /api/runs/{id}/report?format=html` | imports findings into an Evidence Bundle (below); stores report + evidence in the CAS |
 | cancel | `POST /api/runs/{id}/cancel` | ARGUS drains (finishes its step, keeps its checkpoint) |
 
-**Importing ARGUS evidence** (`evidence.json` schema 1: `sources`, `notes`, `findings`, `panel`, `engines`, `degraded`):
+**Importing ARGUS evidence** (`evidence.json` schema 1: `sources`, `notes`, `findings`, `panel`, `engines`, `degraded`). An item is
+one *verified note claim*, not a finding's prose: a finding's `claim` is a model's extraction from the composed report, while a
+note claim's `quote` is the verbatim excerpt ARGUS checked against the fetched page. A document that is not schema 1 fails
+the call (`argus_evidence_schema`); the import trusts ARGUS's `quote_verified` boolean and cannot re-check it.
 
 | ARGUS field | DS Evidence item |
 |---|---|
-| finding with `status: kept` and a grounding verdict `supported` | `source_kind: argus_finding`, `provenance: web`, credibility base 0.8 × source `credibility_score` |
-| finding kept but **unjudged** (panel `judged < total`, e.g. 429s) | credibility **capped at 0.5**, flagged `unjudged`; the report banner says so |
-| finding cut by the judge | never imported |
-| `sources[].url`, note quotes | `locator {url, title, published}`, `quote` (verbatim, already checked by ARGUS) |
-| `degraded: true`, `degradations[]` | copied into the bundle's `warnings`; shown in the Evidence screen |
+| a `notes[].claims[]` entry with `quote_verified` true whose note's source is cited by at least one `kept` finding that is not flagged in `panel.flagged_finding_ids` | one item: `source_kind: argus_finding`, `provenance: web`, `quote` verbatim, `quote_verified: true`, locator `{url, title, published}` plus the finding ids |
+| a kept finding none of whose sources has such a claim | not imported; counted in the event |
+| a finding cut by the judge (`cut`, `unlocated`) or flagged | never counts toward an item |
+| `sources[].credibility_score`, `registrable_domain` | the credibility base's factor and the authority class (`TRD.md` §Knowledge routing) |
+| panel not positively judged (grounding `off` or `unjudged`, or `judged` < `total`, or no findings) | **every** imported item capped at 0.5 and flagged `unjudged`; the bundle says so. Only positive evidence that every finding was judged lifts the cap |
+| a source whose URL is not plain http(s) | dropped with its items; warning `source_url_refused` |
+| `degraded: true`, `degradations[]` | warning `argus_degraded` on the bundle, shown in the Evidence screen; the event carries only the count |
 
 ## 4. Scheduling, budgets and failure
 
 - **Concurrency**: ARGUS researches one run at a time → DS resource gate `argus = 1`. A second
   research step waits in the queue with an ETA ("ARGUS busy, ~12 min").
-- **Budgets**: ARGUS keeps its own Exa ledger; DS records `argus_runs` and the run's `exa_usd` (from
-  ARGUS `metadata.json`) in its ledger so the owner sees one total.
+- **Budgets**: ARGUS keeps its own Exa ledger. DS reserves `argus_runs: 1` and the ledger kind `argus_usd` (unit `usd`) before the
+  start and commits `argus_usd` from the run's `exa_usd` (a null `exa_usd` commits the whole reservation). Because it is a
+  `usd` kind, `budget.daily_usd` and `budget.monthly_usd` count it with the LLM spend, so the owner sees one total. `length`
+  and `depth` come from `knowledge.argus` by tier, never from a model; a T2 run's depth is never above `standard`.
 - **Failure modes**
 
 | Situation | Behaviour |
 |---|---|
-| ARGUS down / connection refused | circuit breaker opens 60 s; the step degrades to the light-web route + Noetrix + labelled model knowledge, with a banner; never silent |
-| ARGUS quota exhausted (`paused_quota`) | the step waits up to its budgeted wall time, then degrades as above |
+| ARGUS down / connection refused | circuit breaker opens 60 s; the sub-question continues on the light-web route, then Noetrix, then labelled model knowledge, with a named warning (`argus_down`) on the bundle and one `service.degraded`; **the step still ends `succeeded` and keeps its bundles** |
+| `409 busy` (ARGUS runs one at a time, and the owner may be using it) | wait, retrying the start every 30 s up to `knowledge.argus.wait_busy_s`; then `argus_busy_timeout` and the fallback above. A 409 proves ARGUS holds no run for that `external_ref`, so nothing is left to cancel |
+| ARGUS quota exhausted (`paused_quota`) | the step waits up to its budgeted wall time, cancels the ARGUS run, then degrades as above (`argus_quota`) |
+| `redacted` or `local_only` project | refused before any request (`argus_refused_policy`): ARGUS's shipped engines profile sends prompts to a provider DS Agents marks `trains_on_prompts`. No vetted profile is named, so the request never carries an `engines_profile`; relay mode is refused too, then the fallback above |
+| mode `off`, or no token and no `ARGUS_REPORTS_ROOT` | `argus_off`, then the fallback above |
 | ARGUS plan gate unanswered (flags off) | DS gate timeout (default 24 h) → cancel the ARGUS run, mark the step `ask_owner` |
-| degraded ARGUS run | imported with warnings and capped credibility |
+| degraded ARGUS run | imported with the `argus_degraded` warning; credibility is capped only when the panel was not positively judged (§3) |
 
 ## 5. Security and networking
 
 - ARGUS listens on `127.0.0.1:8787` on Windows; DS containers reach it at
   `http://host.docker.internal:8787` (verified in the M0 networking spike).
-- `ARGUS_LINK_TOKEN` lives in both `.env` files, nowhere else; only the DS `orchestrator` service
+- The token lives in both `.env` files, nowhere else: `ARGUS_SERVICE_TOKEN` and `ARGUS_SERVICE_HOSTS` in ARGUS's, `ARGUS_LINK_TOKEN` in DS's (set by name only, the same value); only the DS `orchestrator` service
   holds it. Sandboxes have no route to ARGUS.
 - ARGUS keeps its own Telegram bot and token (one poller per token): the two bots are separate.
 
