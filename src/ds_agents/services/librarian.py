@@ -39,9 +39,11 @@ Contract:
   ``owner_answer`` episodes in time order. Both run on the caller's connection.
 - ``pin_memory`` (``register_commands``): ``ref`` is an alias ``{project}/{run}/{step}/{name}`` or an identity
   ``{project}/sha256/{hex}`` that a ``core.artifacts`` row of the project binds (the newest binding's run), or a run id of the
-  project; anything else is ``not_found`` and writes nothing. The pin's key is ``sha256(ref)``, its policy the project's at that
-  moment, its title the note or the ref cut to 120 characters, ``refs`` the ``art://`` URI (or the run id). A second identical
-  pin of the same ref in the project is ``already`` and changes nothing, whichever run binds it now.
+  project; anything else is ``not_found`` and writes nothing. The pin's key is ``sha256(ref)``, its policy the ref's effective
+  policy at that moment (``api.policy.effective_policy``, Erratum 4 item 4: the strictest of the project's current policy
+  and the ref's run's copy, or for an identity of every run of the project that binds it), its title the note or the ref cut
+  to 120 characters, ``refs`` the ``art://`` URI (or the run id). A second identical pin of the same ref in the project is
+  ``already`` and changes nothing, whichever run binds it now.
 - ``register`` and ``register_commands`` register only what is missing, so a second call doubles nothing. The tool's thunk needs
   the pool (``require_pool``: a replay has none and runs no thunk).
 """
@@ -60,6 +62,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from ds_agents.api.policy import effective_policy
 from ds_agents.engine import commands
 from ds_agents.engine.commands import Applied, CommandRow, PumpContext
 from ds_agents.engine.lifecycle import event_actor
@@ -105,7 +108,8 @@ class Episode(Frozen):                       # episode.v1.json
     summary: Annotated[str, Field(max_length=1200)] | None    # always None in M6 (M6-D43)
     summary_status: Literal["ok", "skipped"]
     refs: tuple[str, ...] = ()               # art:// aliases, gate ids, bundle refs
-    data_policy: DataPolicy                  # the run's, copied; memory.search also reads the project's current one (§8.3)
+    data_policy: DataPolicy                  # the run's, copied; a pin's, its ref's effective policy (§8.1); memory.search
+    #                                          also reads the project's current one (§8.3)
     created_at: AwareDatetime
 
     @model_validator(mode="after")
@@ -353,40 +357,42 @@ _ALIAS = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}/" + RUN_ID.strip("^$")
 _IDENTITY = re.compile(r"^([a-z0-9][a-z0-9-]{1,39})/sha256/([0-9a-f]{64})$")
 
 
-async def _ref_run(conn: AsyncConnection, project: str, ref: str) -> tuple[str, str] | None:
-    """``(run id, refs entry)`` of a pin's ref in ``project``, or None when the project has no such artifact or run."""
+async def _ref_run(conn: AsyncConnection, project: str, ref: str) -> tuple[str, str, str | None] | None:
+    """``(run id, refs entry, sha256 of an identity else None)`` of a pin's ref in ``project``, or None when the project has no
+    such artifact or run."""
     if re.fullmatch(RUN_ID, ref):
         row = await (await conn.execute("SELECT id FROM core.runs WHERE id = %s AND project_id = %s", (ref, project))).fetchone()
-        return None if row is None else (row[0], ref)
+        return None if row is None else (row[0], ref, None)
     if found := _IDENTITY.fullmatch(ref):
         if found.group(1) != project:
             return None
         row = await (await conn.execute("SELECT run_id FROM core.artifacts WHERE project_id = %s AND sha256 = %s "
                                         "ORDER BY bound_at DESC, alias LIMIT 1", (project, found.group(2)))).fetchone()
-        return None if row is None else (row[0], "art://" + ref)
+        return None if row is None else (row[0], "art://" + ref, found.group(2))
     if _ALIAS.fullmatch(ref):
         row = await (await conn.execute("SELECT run_id FROM core.artifacts WHERE alias = %s AND project_id = %s",
                                         ("art://" + ref, project))).fetchone()
-        return None if row is None else (row[0], "art://" + ref)
+        return None if row is None else (row[0], "art://" + ref, None)
     return None
 
 
 async def _pin_memory(ctx: PumpContext, conn: AsyncConnection, row: CommandRow) -> Applied:
     cmd = PinMemory.model_validate(row.payload)
     pinned_by = event_actor(row.actor)
-    project = await (await conn.execute("SELECT data_policy, now() FROM core.projects WHERE id = %s",
+    project = await (await conn.execute("SELECT now() FROM core.projects WHERE id = %s",
                                         (cmd.project,))).fetchone()
     found = None if project is None else await _ref_run(conn, cmd.project, cmd.ref)
     if found is None:
         return Applied(CommandResult(ok=False, code="not_found", message="No such artifact or run in this project."))
-    run_id, ref_uri = found
+    run_id, ref_uri, sha = found
+    policy = await effective_policy(conn, project_id=cmd.project, run_id=run_id, sha256=sha)   # A5.4
     key = pin_key(cmd.ref)
     if await (await conn.execute("SELECT 1 FROM core.memory_episodes WHERE project_id = %s AND kind = 'pin' AND key = %s",
                                  (cmd.project, key))).fetchone():
         return Applied(CommandResult(ok=True, code="already", message="Already pinned.", run_id=run_id))
     ep = _episode(project_id=cmd.project, run_id=run_id, kind="pin", key=key, title=_title(cmd.note, cmd.ref),
-                  facts={"ref": cmd.ref, "note": cmd.note, "pinned_by": pinned_by}, refs=(ref_uri,), data_policy=project[0],
-                  created_at=project[1])
+                  facts={"ref": cmd.ref, "note": cmd.note, "pinned_by": pinned_by}, refs=(ref_uri,), data_policy=policy,
+                  created_at=project[0])
     if await _insert(conn, ep):
         return Applied(CommandResult(ok=True, code="applied", message="Pinned to project memory.", run_id=run_id))
     return Applied(CommandResult(ok=True, code="already", message="Already pinned.", run_id=run_id))
