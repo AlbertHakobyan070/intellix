@@ -71,6 +71,14 @@ def test_a_non_local_or_tricky_url_is_never_local(url):
 def test_the_client_refuses_a_url_it_could_read_differently(url):
     with pytest.raises(ValueError):
         mm.MlflowRest(url)
+    with pytest.raises(ValueError):
+        mm.check_url(url)                                          # serve's start check (M8 22.1 item 1)
+
+
+def test_check_url_is_public_and_the_counters_are_the_five_of_22_1():
+    assert "check_url" in mm.__all__ and mm.check_url(LOCAL) == LOCAL
+    assert set(mm.COUNTERS) == {"mlflow_mirrored", "mlflow_skipped_policy", "mlflow_failures", "mlflow_experiment_deleted",
+                                "mlflow_pass_failures"}
 
 
 def test_the_limits_are_mlflow_3_18s_and_cited():
@@ -596,19 +604,6 @@ async def test_run_mirror_queues_and_mirrors_until_cancelled(db, fake, pg_dsn, m
             await task
         await pool.close()
     assert len(fake.runs) == 1
-
-
-async def test_a_bad_url_is_counted_and_logged_and_run_mirror_still_never_ends(monkeypatch, counters, caplog):
-    monkeypatch.setenv("DSA_MLFLOW_URL", "http://mlflow:5000/?x=1")
-    task = asyncio.ensure_future(mm.run_mirror(None))
-    await asyncio.sleep(0.05)
-    try:
-        assert not task.done() and counters["mlflow_url_invalid"] == 1
-        assert "mlflow:5000" not in caplog.text and "DSA_MLFLOW_URL" in caplog.text
-    finally:
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
 
 
 # --- 3. kernels never call MLflow ---------------------------------------------------------------------------------------------

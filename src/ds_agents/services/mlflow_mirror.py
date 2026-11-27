@@ -29,12 +29,14 @@ Contract:
   `MAX_ENTITIES_PER_BATCH` 1000, MLflow 3.18.0's mlflow/utils/validation.py:67-71; a param value over
   `MAX_PARAM_VAL_LENGTH` 6000 or a tag value over `MAX_TAG_VAL_LENGTH` 8000 characters (validation.py:72-73) is refused
   before anything is sent, because the server would cut it silently.
-- `MlflowRest` is `httpx` with `trust_env=False`, `follow_redirects=False` and a 10 s timeout per request; it refuses a URL
-  that is not plain `http(s)://host[:port][/path]`. A non-2xx answer is `MlflowError`, whose code holds the status and the
+- `check_url(url)` returns the URL when it is plain `http(s)://host[:port][/path]` and `urllib` and `httpx` read the same host,
+  else raises `ValueError`; `serve` calls it on a non-blank `DSA_MLFLOW_URL` before it starts any task and exits 2 on a bad
+  one (M8 22.1 item 1). `MlflowRest` is `httpx` with `trust_env=False`, `follow_redirects=False` and a 10 s timeout per
+  request; it refuses a URL `check_url` refuses. A non-2xx answer is `MlflowError`, whose code holds the status and the
   server's `error_code` only, never its message.
 - `run_mirror(pool)` runs a pass (queue, then mirror every due row) every `POLL_S` s until cancelled; it never returns by
-  itself (section 2.8): with a blank URL it waits forever, and so with a URL `MlflowRest` refuses (counter
-  `mlflow_url_invalid` set to 1, one error log naming no URL). Failures are counted in `COUNTERS` (the orchestrator's heartbeat,
+  itself (section 2.8): with a blank URL it waits forever; it has no fallback for a bad URL, which `serve` refused at start.
+  Failures are counted in `COUNTERS` (the orchestrator's heartbeat,
   obs/tasks.py) and logged by code; no URL, value or message is logged.
 """
 from __future__ import annotations
@@ -62,8 +64,8 @@ if TYPE_CHECKING:
     from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
 
-__all__ = ["COUNTERS", "MirrorError", "MlflowError", "MlflowRest", "backoff_s", "batches", "enqueue_new", "is_local_url",
-           "mirror_one", "param_text", "run_mirror"]
+__all__ = ["COUNTERS", "MirrorError", "MlflowError", "MlflowRest", "backoff_s", "batches", "check_url", "enqueue_new",
+           "is_local_url", "mirror_one", "param_text", "run_mirror"]
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +80,7 @@ TIMEOUT_S = 10.0
 LOCAL_HOSTS = frozenset({"mlflow", "localhost", "127.0.0.1", "::1"})
 API = "/api/2.0/mlflow/"
 COUNTERS: dict[str, int] = {"mlflow_mirrored": 0, "mlflow_skipped_policy": 0, "mlflow_failures": 0,
-                            "mlflow_experiment_deleted": 0, "mlflow_pass_failures": 0, "mlflow_url_invalid": 0}
+                            "mlflow_experiment_deleted": 0, "mlflow_pass_failures": 0}
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _ERROR_CODE = re.compile(r"[A-Z][A-Z_]{0,63}")
@@ -123,7 +125,7 @@ class MlflowError(RuntimeError):
 # --- pure ---------------------------------------------------------------------------------------------------------------------
 
 
-def _check_url(url: str) -> str:
+def check_url(url: str) -> str:
     """The URL when it is plain `http(s)://host[:port][/path]` and `urllib` and `httpx` read the same host; else ValueError."""
     if not isinstance(url, str) or any(c <= " " or c in "\\\x7f?#" for c in url):
         raise ValueError("the MLflow URL holds a space, a control character, a backslash, a query or a fragment")
@@ -143,7 +145,7 @@ def _check_url(url: str) -> str:
 def is_local_url(url: str) -> bool:
     """True when the URL is valid for `MlflowRest` and its host is `mlflow`, `localhost`, `127.0.0.1` or `::1`."""
     try:
-        _check_url(url)
+        check_url(url)
     except ValueError:
         return False
     return urlsplit(url).hostname in LOCAL_HOSTS
@@ -201,7 +203,7 @@ class MlflowRest:
     """The six REST calls of M8 21.7 on one `httpx.AsyncClient`; `aclose()` releases it."""
 
     def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None):
-        self.base_url = _check_url(base_url)
+        self.base_url = check_url(base_url)
         self._http = httpx.AsyncClient(base_url=base_url, transport=transport, trust_env=False, follow_redirects=False,
                                        timeout=TIMEOUT_S)
 
@@ -371,12 +373,7 @@ async def run_mirror(pool: AsyncConnectionPool) -> None:
     url = os.environ.get("DSA_MLFLOW_URL", "").strip()
     if not url:
         await asyncio.Event().wait()
-    try:
-        client = MlflowRest(url)
-    except ValueError:
-        COUNTERS["mlflow_url_invalid"] = 1
-        log.error("mlflow: DSA_MLFLOW_URL is not a plain http(s) URL; the mirror is off")
-        await asyncio.Event().wait()
+    client = MlflowRest(url)
     try:
         while True:
             try:
