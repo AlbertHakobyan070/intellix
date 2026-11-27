@@ -1,5 +1,6 @@
 # Implementation plan: M0–M10
 
+> **Scope (2026-11-28, [ADR-0019](adr/0019-checkpoint-c1-portfolio-pause.md)):** the build stops at checkpoint C1, then pauses. M9 breadth and most of M10 are deferred; the ADR lists each deferred item and what reopens it. The sections below stay as the record of the full plan.
 > **Sources:** decisions in [`debate/CONSENSUS.md`](debate/CONSENSUS.md) (wins on conflict), design in [`TRD.md`](TRD.md), requirements in [`PRD.md`](PRD.md). How to run each session (kickoff prompts, definition of done) is in [`blueprints/SESSION_RUNBOOK.md`](blueprints/SESSION_RUNBOOK.md).
 > **Topic docs, linked rather than repeated:** [`MINIAPP_APP_FLOW.md`](MINIAPP_APP_FLOW.md), [`CONSOLE_UX_BRIEF.md`](CONSOLE_UX_BRIEF.md), [`TELEGRAM_PC_LINK.md`](TELEGRAM_PC_LINK.md), [`ARGUS_INTEGRATION.md`](ARGUS_INTEGRATION.md), [`NOETRIX_INTEGRATION.md`](NOETRIX_INTEGRATION.md), `COOKBOOKS.md`, `EVALUATION.md`.
 > **Starting point (before M0):** the engines layer exists (`src/ds_agents/`, ported from ARGUS) with the final role catalogue of CONSENSUS §3 and **65 hermetic tests green**. Nothing else is built.
