@@ -284,19 +284,27 @@ def test_check_opening_refuses(tmp_path, kwargs, code):
 
 def test_an_opening_permits_one_run_of_each_suite_it_names(tmp_path):
     results = tmp_path / "results"
-    results.mkdir()
-    both = entry(suites=("workflow", "single-step"))
-    write_results(results / "s-single-step-live.jsonl", "single-step", [row("ss.t00", run=OPEN_1) | {"split": "test"}])
+    (results / OPEN_1 / "single-step").mkdir(parents=True)
+    both = entry(suites=("workflow", "single-step", "quick-qa"))
+    write_results(results / OPEN_1 / "single-step" / "s-single-step-live.jsonl", "single-step",
+                  [row("ss.t00", run=OPEN_1) | {"split": "test"}])
     assert L.check_opening((both,), opening=OPEN_1, suite="workflow", git_sha=SHA_X, results_dir=results) == both
     with pytest.raises(BenchSetupError) as used:
         L.check_opening((both,), opening=OPEN_1, suite="single-step", git_sha=SHA_X, results_dir=results)
     assert used.value.code == "opening_used"
+    empty = results / OPEN_1 / "quick-qa"                           # a test split with no task: n 0, still its one run
+    empty.mkdir()
+    (empty / "s-quick-qa-live.jsonl").write_text(json.dumps(empty_summary("quick-qa")) + "\n", encoding="utf-8")
+    with pytest.raises(BenchSetupError) as used_empty:
+        L.check_opening((both,), opening=OPEN_1, suite="quick-qa", git_sha=SHA_X, results_dir=results)
+    assert used_empty.value.code == "opening_used"
     run_json = {"bench_run_id": OPEN_1, "suites": ["workflow"], "split": "test"}
-    (results / "w.run.json").write_text(json.dumps(run_json, indent=2), encoding="utf-8")
+    (results / OPEN_1 / "workflow").mkdir()                        # 22.8: a run writes results/<id>/<suite>/run.json
+    (results / OPEN_1 / "workflow" / "run.json").write_text(json.dumps(run_json, indent=2), encoding="utf-8")
     with pytest.raises(BenchSetupError) as by_run_json:
         L.check_opening((both,), opening=OPEN_1, suite="workflow", git_sha=SHA_X, results_dir=results)
     assert by_run_json.value.code == "opening_used"
-    (results / "w.run.json").unlink()
+    (results / OPEN_1 / "workflow" / "run.json").unlink()
     (results / "crashed.jsonl").write_text(json.dumps(row("wf.t00", run=OPEN_1)) + "\n", encoding="utf-8")
     with pytest.raises(BenchSetupError) as unreadable:              # no summary line: its suite is unknown, so it is used
         L.check_opening((both,), opening=OPEN_1, suite="workflow", git_sha=SHA_X, results_dir=results)
@@ -322,13 +330,30 @@ def spec() -> g.GatesSpec:
     return g.load_gates(ROOT / "bench" / "gates.yaml")
 
 
+NIGHTLY = ("single-step", "workflow")                              # the nightly gating manifests release_check is given
+WEEKLY = ("quick-qa", "project")
+NIGHTLY_PAIRS = (("suite_success", "workflow"), ("suite_success", "single-step"), ("grounding_precision", "workflow"),
+                 ("cost", "single-step"), ("cost", "workflow"))
+WEEKLY_PAIRS = (("suite_success", "quick-qa"), ("grounding_precision", "quick-qa"), ("cost", "quick-qa"), ("cost", "project"))
+
+
 def nightly(sha: str = SHA_X, status: str = "pass") -> g.GateReport:
-    return g.GateReport(layer="live", git_sha=sha, results=(g.GateResult(gate="suite_success", suite="workflow", status=status),))
+    """Every (gate, suite) the nightly run gates for NIGHTLY (22.2); the first carries `status`."""
+    return g.GateReport(layer="live", git_sha=sha, results=tuple(
+        g.GateResult(gate=gate, suite=suite, status=status if i == 0 else "pass")
+        for i, (gate, suite) in enumerate(NIGHTLY_PAIRS)))
 
 
-def weekly(status: str = "diag") -> g.GateReport:
+def weekly(sha: str = SHA_X, status: str = "diag", qa: str = "pass") -> g.GateReport:
     reason = "n<200" if status == "diag" else None
-    return g.GateReport(layer="ops", results=(g.GateResult(gate="eta_calibration", suite="ops", status=status, reason=reason),))
+    return g.GateReport(layer="live", git_sha=sha, results=(
+        *(g.GateResult(gate=gate, suite=suite, status=qa if i == 0 else "pass") for i, (gate, suite) in enumerate(WEEKLY_PAIRS)),
+        g.GateResult(gate="eta_calibration", suite="ops", status=status, reason=reason)))
+
+
+def empty_summary(suite: str, opening: str = OPEN_1) -> dict:
+    """The summary line alone: a test-split run of a suite with no test task (22.7)."""
+    return {"suite": suite, "n": 0, "successes": 0, "cost_usd": 0.0, "wall_s": 0.0, "bench_run_id": opening}
 
 
 def hermetic(sha: str = SHA_X, replay: str = "pass") -> g.GateReport:
@@ -343,21 +368,21 @@ def split_rows(opening: str, suite: str, n: int, *, fail: tuple[int, ...] = ()) 
 
 
 class Inputs:
-    """What `release_check` reads for an opening: its test-split results files and its report."""
+    """What `release_check` reads for an opening: its test-split results files and each suite's report."""
 
     def __init__(self, tmp_path: Path, files: dict[str, dict[str, int | tuple]], *, agreement_unavailable: bool = True) -> None:
-        self.by_id: dict[str, tuple[list[r.ResultsFile], r.BenchReport]] = {}
+        self.by_id: dict[str, tuple[list[r.ResultsFile], list[r.BenchReport]]] = {}
         for opening, suites in files.items():
             loaded = []
             for suite, spec_ in suites.items():
                 n, fail = spec_ if isinstance(spec_, tuple) else (spec_, ())
                 path = write_results(tmp_path / f"{opening}-{suite}.jsonl", suite, split_rows(opening, suite, n, fail=fail))
                 loaded.append(r.load_results(path))
-            report = r.build_report(loaded, ledger_openings=1, agreement_unavailable=agreement_unavailable) if loaded else None
-            self.by_id[opening] = (loaded, report)
+            reports = [r.build_report([f], ledger_openings=1, agreement_unavailable=agreement_unavailable) for f in loaded]
+            self.by_id[opening] = (loaded, reports)              # 22.8: one report per suite, results/<id>/<suite>/
 
     def __call__(self, bench_run_id: str):
-        return self.by_id.get(bench_run_id, ([], None))
+        return self.by_id.get(bench_run_id, ([], []))
 
 
 def baselines(tmp_path: Path, **suites: int) -> dict[str, r.ResultsFile]:
@@ -372,7 +397,7 @@ def check(tmp_path, *, entries=(None,), files=None, base=None, **over) -> L.Rele
     files = {OPEN_1: {"workflow": 7, "single-step": 12}} if files is None else files
     args = {"entries": entries, "spec": spec(), "nightly": nightly(), "weekly": weekly(), "hermetic": (hermetic(),),
             "opening_inputs": Inputs(tmp_path, files), "baselines": base or {}, "expected": ("single-step", "workflow"),
-            "same_code": ()} | over
+            "nightly_expected": NIGHTLY, "weekly_expected": WEEKLY, "same_code": ()} | over
     return L.release_check(SHA_X, **args)
 
 
@@ -430,7 +455,8 @@ def test_release_check_counts_an_owner_deviation(tmp_path):
     ({"nightly": nightly(sha=SHA_Y)}, "nightly_missing"),
     ({"nightly": nightly(status="fail")}, "nightly_failed"),
     ({"weekly": None}, "weekly_missing"),
-    ({"weekly": weekly(status="fail")}, "eta_failed"),
+    ({"weekly": weekly(sha=SHA_Y)}, "weekly_missing"),
+    ({"weekly": weekly(status="fail")}, "weekly_failed"),
     ({"entries": ()}, "no_opening"),
 ])
 def test_release_check_refuses(tmp_path, over, reason):
@@ -439,7 +465,7 @@ def test_release_check_refuses(tmp_path, over, reason):
 
 
 def test_release_check_judge_agreement_missing_fails_and_a_missing_opened_suite_fails(tmp_path):
-    no_report = check(tmp_path, opening_inputs=lambda _id: ([], None))
+    no_report = check(tmp_path, opening_inputs=lambda _id: ([], []))
     assert not no_report.passed and "judge_agreement_failed" in no_report.reasons
     lacks = check(tmp_path, entries=(entry(suites=("workflow", "single-step")),), files={OPEN_1: {"workflow": 7}})
     ss = next(x for x in lacks.results if x.gate == "suite_success" and x.suite == "single-step")
@@ -455,7 +481,8 @@ def test_release_check_counts_a_same_code_sha_as_the_sha(tmp_path):
     assert alone.passed and alone.opening == entry()
     got = L.release_check(SHA_Y, entries=(entry(), later), spec=spec(), nightly=nightly(SHA_Y), weekly=weekly(),
                           hermetic=(hermetic(SHA_Y),), opening_inputs=Inputs(tmp_path, files), baselines={},
-                          expected=("single-step", "workflow"), same_code={SHA_X})
+                          expected=("single-step", "workflow"), nightly_expected=NIGHTLY, weekly_expected=WEEKLY,
+                          same_code={SHA_X})
     assert not got.passed and "reopened_sha" in got.reasons
 
 
@@ -464,18 +491,19 @@ def test_release_check_a_same_family_judge_makes_the_suite_diag(tmp_path):
             for i in range(12)]
     f = r.load_results(write_results(tmp_path / "o.jsonl", "single-step", rows))
     rep = r.build_report([f], ledger_openings=1, agreement_unavailable=True)
-    got = check(tmp_path, entries=(entry(suites=("single-step",)),), opening_inputs=lambda _i: ([f], rep),
+    got = check(tmp_path, entries=(entry(suites=("single-step",)),), opening_inputs=lambda _i: ([f], [rep]),
                 base=baselines(tmp_path, **{"single-step": 12}), expected=("single-step",))
-    ss = next(x for x in got.results if x.suite == "single-step")
+    ss = next(x for x in got.results if x.gate == "suite_success" and x.suite == "single-step")
     assert (ss.status, ss.reason) == ("diag", "judge_same_family") and got.passed
     assert "single-step: diag(judge_same_family)" in "\n".join(got.lines)
     small = [row(f"ss.t{i:02d}", ok=i >= 4, run=OPEN_1) | {"split": "test", "same_family": True, "judged": "judged"}
              for i in range(5)]
     wf = r.load_results(write_results(tmp_path / "w.jsonl", "workflow", split_rows(OPEN_1, "workflow", 7)))
     ss5 = r.load_results(write_results(tmp_path / "s5.jsonl", "single-step", small))
-    pooled = check(tmp_path, opening_inputs=lambda _i: ([wf, ss5], rep),
+    each = [r.build_report([f_], ledger_openings=1, agreement_unavailable=True) for f_ in (wf, ss5)]
+    pooled = check(tmp_path, opening_inputs=lambda _i: ([wf, ss5], each),
                    base=baselines(tmp_path, **{"single-step": 5, "workflow": 7}))
-    pool = next(x for x in pooled.results if x.suite == "pooled")
+    pool = next(x for x in pooled.results if x.gate == "suite_success" and x.suite == "pooled")
     assert (pool.status, pool.reason, pool.numbers["n"]) == ("diag", "judge_same_family", 12) and pooled.passed
 
 
@@ -486,3 +514,132 @@ def test_release_check_needs_every_expected_suite_not_only_the_opened_ones(tmp_p
     assert (wf.status, wf.reason) == ("fail", "missing_input") and "suite_success_failed" in got.reasons
     with pytest.raises(TypeError):
         check(tmp_path, expected="workflow")
+
+
+def test_release_check_needs_the_shas_weekly_verdict(tmp_path):
+    other = check(tmp_path, weekly=weekly(sha=SHA_Y))
+    assert not other.passed and other.reasons == ("weekly_missing",)
+    qa_fails = check(tmp_path, weekly=weekly(qa="fail"))
+    assert not qa_fails.passed and qa_fails.reasons == ("weekly_failed",)
+    no_eta = check(tmp_path, weekly=g.GateReport(layer="live", git_sha=SHA_X, results=(
+        g.GateResult(gate="suite_success", suite="quick-qa", status="pass"),)))
+    assert no_eta.reasons == ("weekly_failed",)                     # eta_calibration is part of the weekly verdict (22.2)
+    passing = check(tmp_path)
+    assert passing.passed and "weekly: pass" in passing.lines and "eta_calibration: diag(n<200)" in passing.lines
+
+
+def test_release_check_requires_quick_qa_and_an_empty_test_split_pools_to_diag(tmp_path):
+    three = entry(suites=("workflow", "single-step", "quick-qa"))
+    files, reports = Inputs(tmp_path, {OPEN_1: {"workflow": 7, "single-step": 12}})(OPEN_1)
+    empty = tmp_path / "qa.jsonl"
+    empty.write_text(json.dumps(empty_summary("quick-qa")) + "\n", encoding="utf-8")
+    reports = [*reports, r.build_report([r.load_results(empty)], ledger_openings=1, agreement_unavailable=True)]
+    expected = ("single-step", "workflow", "quick-qa")
+    got = check(tmp_path, entries=(three,), opening_inputs=lambda _i: ([*files, r.load_results(empty)], reports),
+                expected=expected)
+    ss = next(x for x in got.results if x.gate == "suite_success" and x.suite == "single-step")
+    pooled = next(x for x in got.results if x.gate == "suite_success" and x.suite == "pooled")
+    assert (ss.status, ss.reason) == ("diag", "no_baseline")
+    assert (pooled.status, pooled.reason, pooled.numbers["n"]) == ("diag", "n<10", 7)
+    text = "\n".join(got.lines)
+    assert "suite_success quick-qa: test n 0" in text and "pooled (quick-qa, workflow) n 7: diag(n<10)" in text
+    assert got.passed
+    lacking = check(tmp_path, entries=(three,), opening_inputs=lambda _i: (files, reports), expected=expected)
+    qa = next(x for x in lacking.results if x.gate == "suite_success" and x.suite == "quick-qa")
+    assert (qa.status, qa.reason) == ("fail", "missing_input") and not lacking.passed
+    unnamed = check(tmp_path, opening_inputs=lambda _i: ([*files, r.load_results(empty)], reports), expected=expected)
+    assert "suite_success_failed" in unnamed.reasons                # the opening does not name quick-qa
+
+
+def test_each_suite_report_of_the_opening_is_gated_for_agreement(tmp_path):
+    files, _ = Inputs(tmp_path, {OPEN_1: {"workflow": 7, "single-step": 12}})(OPEN_1)
+    agree = {"method": ([0, 0.5, 1] * 10, [0, 0.5, 1] * 10)}
+    disagree = {"method": ([0, 1] * 15, [1, 0] * 15)}
+    good = r.build_report([files[0]], ledger_openings=1, agreement=agree)
+    good_ss = r.build_report([files[1]], ledger_openings=1, agreement=agree)
+    bad = r.build_report([files[1]], ledger_openings=1, agreement=disagree)
+    passing = check(tmp_path, opening_inputs=lambda _i: (files, [good, good_ss]))
+    agreement = [(x.suite, x.status) for x in passing.results if x.gate == "judge_agreement"]
+    assert passing.passed and agreement == [("single-step", "pass"), ("workflow", "pass")]
+    assert "judge_agreement workflow method: pass" in passing.lines
+    got = check(tmp_path, opening_inputs=lambda _i: (files, [good, bad]))
+    assert [(x.suite, x.status) for x in got.results if x.gate == "judge_agreement"] == [("single-step", "fail"),
+                                                                                          ("workflow", "pass")]
+    assert not got.passed and got.reasons == ("judge_agreement_failed",)
+
+
+# --- review r2: every input of the release is the opening's own, once ------------------------------------------------------
+
+
+def test_release_check_weekly_without_quick_qa_gates_is_weekly_failed(tmp_path):
+    assert g.live_pairs(spec(), run="weekly", expected=WEEKLY) == frozenset(WEEKLY_PAIRS)
+    assert g.live_pairs(spec(), run="nightly", expected=NIGHTLY) == frozenset(NIGHTLY_PAIRS)
+    eta_only = g.GateReport(layer="ops", git_sha=SHA_X, results=(
+        g.GateResult(gate="eta_calibration", suite="ops", status="diag", reason="n<200"),))
+    assert check(tmp_path, weekly=eta_only).reasons == ("weekly_failed",)    # the pre-22.2 "weekly ops" verdict
+    traps_only = g.GateReport(layer="live", git_sha=SHA_X, results=(
+        g.GateResult(gate="trap_recall", suite="traps", status="pass"),))
+    assert check(tmp_path, nightly=traps_only).reasons == ("nightly_failed",)
+    lacks_one = nightly().model_copy(update={"results": nightly().results[:-1]})
+    assert check(tmp_path, nightly=lacks_one).reasons == ("nightly_failed",)
+    with pytest.raises(TypeError):
+        check(tmp_path, weekly_expected="quick-qa")
+
+
+def test_two_results_files_of_one_suite_are_refused(tmp_path):
+    bad = r.load_results(write_results(tmp_path / "bad.jsonl", "single-step",
+                                       split_rows(OPEN_1, "single-step", 12, fail=tuple(range(8)))))
+    good = r.load_results(write_results(tmp_path / "good.jsonl", "single-step", split_rows(OPEN_1, "single-step", 12)))
+    reports = [r.build_report([good], ledger_openings=1, agreement_unavailable=True)]
+    base = baselines(tmp_path, **{"single-step": 12})
+    for files in ([bad, good], [good, bad]):                       # the verdict never depends on the files' order
+        got = check(tmp_path, entries=(entry(suites=("single-step",)),), opening_inputs=lambda _i, f=files: (f, reports),
+                    base=base, expected=("single-step",))
+        ss = [x for x in got.results if x.gate == "suite_success"]
+        assert [(x.suite, x.status, x.reason) for x in ss] == [("single-step", "fail", "results_twice")]
+        assert got.reasons == ("suite_success_failed",) and "suite_success single-step: fail(results_twice)" in got.lines
+
+
+@pytest.mark.parametrize("rows", [
+    split_rows(OPEN_2, "workflow", 12, fail=tuple(range(12))),                                    # another opening's rows
+    [x | {"skipped": "budget"} for x in split_rows(OPEN_1, "workflow", 12)],                      # every row skipped
+    [x | {"split": "dev"} for x in split_rows(OPEN_1, "workflow", 12, fail=tuple(range(12)))],    # no test row
+], ids=["other_opening", "all_skipped", "all_dev"])
+def test_a_results_file_with_rows_but_none_of_the_openings_test_split_is_missing_input(tmp_path, rows):
+    files, reports = Inputs(tmp_path, {OPEN_1: {"single-step": 12}})(OPEN_1)
+    wf = r.load_results(write_results(tmp_path / "wf.jsonl", "workflow", rows))
+    wf_report = r.build_report([wf], ledger_openings=1, agreement_unavailable=True)
+    reports = [*reports, wf_report.model_copy(update={"bench_run_ids": (OPEN_1,)})]
+    got = check(tmp_path, opening_inputs=lambda _i: ([*files, wf], reports))
+    flow = next(x for x in got.results if x.gate == "suite_success" and x.suite == "workflow")
+    assert (flow.status, flow.reason) == ("fail", "missing_input") and got.reasons == ("suite_success_failed",)
+    assert "suite_success workflow: test n 0" not in got.lines
+
+
+def test_an_empty_test_split_of_another_opening_is_missing_input(tmp_path):
+    files, reports = Inputs(tmp_path, {OPEN_1: {"single-step": 12}})(OPEN_1)
+    other = tmp_path / "wf0.jsonl"
+    other.write_text(json.dumps(empty_summary("workflow", opening=OPEN_2)) + "\n", encoding="utf-8")
+    wf = r.load_results(other)
+    wf_report = r.build_report([wf], ledger_openings=1, agreement_unavailable=True)
+    got = check(tmp_path, opening_inputs=lambda _i: ([*files, wf], [*reports, wf_report.model_copy(
+        update={"bench_run_ids": (OPEN_1,)})]))
+    flow = next(x for x in got.results if x.gate == "suite_success" and x.suite == "workflow")
+    assert (flow.status, flow.reason) == ("fail", "missing_input") and got.reasons == ("suite_success_failed",)
+
+
+def test_each_opened_suite_needs_its_own_report_of_the_opening(tmp_path):
+    files, _ = Inputs(tmp_path, {OPEN_1: {"workflow": 7, "single-step": 12}})(OPEN_1)
+    foreign, _ = Inputs(tmp_path, {OPEN_2: {"single-step": 12}})(OPEN_2)
+    stranger = r.build_report(foreign, ledger_openings=1, agreement_unavailable=True)
+    assert stranger.bench_run_ids == (OPEN_2,)
+    got = check(tmp_path, opening_inputs=lambda _i: (files, [stranger]))
+    agreement = [(x.suite, x.status, x.reason) for x in got.results if x.gate == "judge_agreement"]
+    assert agreement == [("single-step", "fail", "missing_input"), ("workflow", "fail", "missing_input")]
+    assert got.reasons == ("judge_agreement_failed",) and "judge_agreement workflow: fail(missing_input)" in got.lines
+    both = r.build_report(files, ledger_openings=1, agreement_unavailable=True)    # one report of two suites is neither's
+    assert check(tmp_path, opening_inputs=lambda _i: (files, [both])).reasons == ("judge_agreement_failed",)
+    own = [r.build_report([f], ledger_openings=1, agreement_unavailable=True) for f in files]
+    twice = check(tmp_path, opening_inputs=lambda _i: (files, [*own, own[0]]))
+    assert twice.reasons == ("judge_agreement_failed",)                             # two reports of one suite: neither
+    assert check(tmp_path, opening_inputs=lambda _i: (files, own)).passed

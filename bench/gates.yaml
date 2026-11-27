@@ -1,9 +1,11 @@
 # The CI and live gates (docs/contracts/M8.md section 8.1, values from EVALUATION section 9; GatesSpec,
 # contracts/schemas/bench_gates.v1.json). tests/bench/test_gates_spec.py compares this file with 8.1's table: a change is a
-# contract revision. A gate whose suite is diag (n < diag_n, no baseline, a same-family judge, an unavailable second judge, a
-# prevalence or small agreement sample) never blocks, except trap_recall, where n < min_n fails; a gate whose inputs are
-# missing fails; a gate that could not run is not_run (21.2), never a pass.
-# The hermetic gates run on every push and pull request (21.2 item 1, which wins over 8.1's "every PR").
+# contract revision. A diag gate never blocks, except trap_recall, where n < min_n fails; its reasons apply by gate (Revision 9
+# item 22.3): n<10 to every live gate, no_baseline to suite_success and cost's latency half, judge_same_family to the judged
+# gates (suite_success, grounding_precision), and judge_agreement_unavailable, prevalence and small_sample to judge_agreement.
+# A gate whose inputs are missing fails; a gate that could not run is not_run (21.2), never a pass.
+# The hermetic gates run on every push and pull request (21.2 item 1, which wins over 8.1's "every PR"; 22.4).
+# A live gate on a run (nightly, weekly) gates the suites it names whose manifest cadence is that run (22.2).
 version: 1
 diag_n: 10
 cookbook_goldens:            # dsa cookbook test per cookbook: compile goldens, table goldens, check unit tests
@@ -33,18 +35,18 @@ trap_recall:                 # k/n >= 0.90 with n >= 10; n < 10 fails (M5b 8.3)
   min_n: 10
 suite_success:               # paired 95 % lower bound of the per-task pass@1 difference > -0.02 (CONSENSUS D18; M8-D44)
   layers: [live]
-  runs: [nightly]
+  runs: [nightly, weekly]
   suites: [single-step, workflow, quick-qa]
   lower_bound_above: -0.02
   level: 0.95
 grounding_precision:         # share of citations that resolve and are judged supporting (unjudged: not supporting)
   layers: [live]
-  runs: [nightly]
+  runs: [nightly, weekly]
   suites: [quick-qa, workflow]
   min_precision: 0.95
 cost:                        # suite cost <= 1.2 x the sum of budget_max.usd; p50 latency <= 1.5 x the baseline's
   layers: [live]
-  runs: [nightly]
+  runs: [nightly, weekly]
   suites: [quick-qa, single-step, workflow, project, traps]
   max_cost_mult: 1.2
   max_p50_latency_mult: 1.5

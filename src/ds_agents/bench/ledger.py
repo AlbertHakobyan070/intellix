@@ -26,30 +26,42 @@ Contract:
 - `check_opening(entries, *, opening, suite, git_sha, results_dir)` is `dsa bench run --split test|all`'s check (7.5):
   refused (`BenchSetupError`, exit 2, nothing written) unless a line has that `bench_run_id` (`opening_unknown`), its
   `suites` hold the suite (`opening_suite`), `git_sha` (the container's `DSA_GIT_SHA`) is set (`git_sha_missing`) and equals
-  the line's (`opening_sha`), and no `*.jsonl` or `*.run.json` under `results_dir` names that id for that suite yet
+  the line's (`opening_sha`), and no `*.jsonl`, `run.json` (22.8's `results/<id>/<suite>/run.json`) or `*.run.json` under
+  `results_dir` names that id for that suite yet
   (`opening_used`: an opening permits one run of each suite it names; a file is for the suites its summary lines' `suite` or
   its `suites` name, and a file naming the id whose suite cannot be read counts for every suite). `openings(entries)` is the
   "test split opened N times" count.
 - `counted_opening(entries, sha, *, same_code=()) -> (entry | None, reason | None)` (8.3): the first line of the sha or of a
   `same_code` sha; a later line counts instead only with `deviation` and `who: owner` (the last such line); any later line
   without both is `reopened_sha`; no line is `no_opening`.
-- `release_check(sha, *, entries, spec, nightly, weekly, hermetic, opening_inputs, baselines, expected, same_code) ->
-  ReleaseVerdict` is 8.3's rule (`expected` and `same_code` are collections, one string is a `TypeError`). Every check runs
+- `release_check(sha, *, entries, spec, nightly, weekly, hermetic, opening_inputs, baselines, expected, nightly_expected,
+  weekly_expected, same_code) -> ReleaseVerdict` is 8.3's rule (`expected`, `nightly_expected`, `weekly_expected` and
+  `same_code` are collections, one string is a `TypeError`). Every check runs
   and every failing reason is collected (the verdict passes only with none); `lines` print each gate with its status and
   reason, diag reasons included:
   - the counted opening over `same_code` (`no_opening`, `reopened_sha`, whatever either report says);
   - `nightly`, the latest nightly live `GateReport` for the sha: missing or for another sha `nightly_missing`, a non-zero
-    `gates.exit_code` `nightly_failed`;
-  - `weekly`, the latest weekly ops `GateReport`: missing `weekly_missing`; an `eta_calibration` result that is neither pass
-    nor diag, or none, `eta_failed`;
+    `gates.exit_code`, or a (gate, suite) of `gates.live_pairs(spec, run="nightly", expected=nightly_expected)` it lacks
+    (the CLI's: the gating manifests of cadence `nightly`), `nightly_failed`;
+  - `weekly`, the latest weekly verdict (`dsa bench weekly`: the weekly suites' live gates and `eta_calibration` in one
+    `GateReport`, Revision 9 item 22.2) for the sha: missing or for another sha `weekly_missing`; a non-zero
+    `gates.exit_code`, no `eta_calibration` result in it, or a pair of `live_pairs(spec, run="weekly",
+    expected=weekly_expected)` it lacks, `weekly_failed` (a verdict that gated nothing it should is not a pass);
   - 21.2 item 3: one of `hermetic` with layer `hermetic`, the sha, a `replay_goldens` pass and no `not_run` result, else
     `replay_not_run`;
-  - `judge_agreement` (`gates.judge_agreement_gates`) over the counted opening's report (`opening_inputs(bench_run_id) ->
-    (test-split results files, report | None)`); a fail, or no report, is `judge_agreement_failed`;
+  - `judge_agreement` (`gates.judge_agreement_gates`) on each suite's own report (22.8), for each suite of
+    `spec.judge_agreement.suites` the counted opening names (`opening_inputs(bench_run_id) -> (test-split results files,
+    reports)`, the CLI's from `results/<bench_run_id>/*/` only): the one report whose `bench_run_ids` is exactly the
+    opening's and whose suites are exactly that suite; each result carries its suite. None, or more than one, is that
+    suite's `fail(missing_input)` (an opening naming no such suite: one `fail(missing_input)`); a fail is
+    `judge_agreement_failed`;
   - the test split: the `suite_success` suites the counted opening's `suites` hold (none: `test_split_missing`) and every
-    `suite_success` suite in `expected` (the CLI's: the nightly gating manifests, as `dsa bench gate`); per suite the
+    `suite_success` suite in `expected` (the CLI's: every `suite_success` suite whose manifest is gating, 22.7); per suite the
     opening's `split: test` rows that were run, per task pass@1 (tasks, not reps); an expected suite the opening does not
-    name, or a suite with no results file, is `fail(missing_input)`; a suite with test n >= `diag_n` is gated alone
+    name, a suite with no results file, or a file with rows none of which is a run `split: test` row of the opening, is
+    `fail(missing_input)`; two results files of one suite are `fail(results_twice)` (one run per (opening, suite), 22.7:
+    the verdict never depends on which is read); a summary-only file of the opening (test n 0, 22.7) joins the pool with no
+    task and prints `suite_success <suite>: test n 0`; a suite with test n >= `diag_n` is gated alone
     (`gates.suite_success_gate` against its baseline, none: `diag(no_baseline)`; a row with `same_family`:
     `diag(judge_same_family)`, M8-D33); the suites below are pooled into one paired sample (`suite: "pooled"`, `numbers.n`
     the pooled n): below `diag_n` it is `diag(n<10)`, else `diag(judge_same_family)` when a pooled suite's row has
@@ -62,7 +74,7 @@ import json
 import os
 import re
 import subprocess
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -72,7 +84,15 @@ from typing import Annotated, Literal, get_args
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from ds_agents.bench import stats
-from ds_agents.bench.gates import GateReport, GateResult, GatesSpec, exit_code, judge_agreement_gates, suite_success_gate
+from ds_agents.bench.gates import (
+    GateReport,
+    GateResult,
+    GatesSpec,
+    exit_code,
+    judge_agreement_gates,
+    live_pairs,
+    suite_success_gate,
+)
 from ds_agents.bench.models import BenchSetupError, Suite
 from ds_agents.bench.report import BenchReport, BenchRunId, GitSha, ResultsFile
 from ds_agents.ids import new_ulid
@@ -262,7 +282,7 @@ def _used(results_dir: Path, bench_run_id: str, suite: str) -> bool:
     if not Path(results_dir).is_dir():
         return False
     needle = bench_run_id.encode("ascii")
-    for pattern in ("*.jsonl", "*.run.json"):
+    for pattern in ("*.jsonl", "run.json", "*.run.json"):
         for path in Path(results_dir).rglob(pattern):
             raw = path.read_bytes()
             if needle in raw:
@@ -328,17 +348,24 @@ def _base(f: ResultsFile | None) -> dict[stats.TaskKey, float] | None:
 def _test_split(opening: LedgerEntry, files: Sequence[ResultsFile], spec: GatesSpec, baselines: Mapping[str, ResultsFile],
                 expected: Collection[str], lines: list[str]) -> list[GateResult]:
     seed = stats.seed_of([opening.bench_run_id])
-    by_suite = {f.suite: f for f in files}
+    twice = {s for s, c in Counter(f.suite for f in files).items() if c > 1}
+    by_suite = {f.suite: f for f in files if f.suite not in twice}
     out: list[GateResult] = []
     pooled: dict[str, dict[stats.TaskKey, float]] = {}
     shared: set[str] = set()                                   # the suites whose rows a same-family judge scored (M8-D33)
     for suite in [s for s in spec.suite_success.suites if s in opening.suites or s in expected]:
         f = by_suite.get(suite) if suite in opening.suites else None
-        if f is None:
-            out.append(GateResult(gate="suite_success", suite=suite, status="fail", reason="missing_input"))
+        if f is not None and not f.rows and f.bench_run_ids == (opening.bench_run_id,):   # the summary alone: n 0 (22.7)
+            lines.append(f"suite_success {suite}: test n 0")
+            pooled[suite] = {}
+            continue
+        rows = [] if f is None else [r for r in f.rows
+                                     if r.split == "test" and r.skipped is None and r.bench_run_id == opening.bench_run_id]
+        if not rows:
+            why = "results_twice" if suite in twice and suite in opening.suites else "missing_input"
+            out.append(GateResult(gate="suite_success", suite=suite, status="fail", reason=why))
             lines.append(f"suite_success {suite}: {_status(out[-1])}")
             continue
-        rows = [r for r in f.rows if r.split == "test" and r.skipped is None and r.bench_run_id == opening.bench_run_id]
         if any(r.same_family for r in rows):
             shared.add(suite)
         cand = _per_task(rows)
@@ -368,11 +395,15 @@ def _test_split(opening: LedgerEntry, files: Sequence[ResultsFile], spec: GatesS
 
 def release_check(sha: str, *, entries: Sequence[LedgerEntry], spec: GatesSpec, nightly: GateReport | None,
                   weekly: GateReport | None, hermetic: Sequence[GateReport],
-                  opening_inputs: Callable[[str], tuple[Sequence[ResultsFile], BenchReport | None]],
-                  baselines: Mapping[str, ResultsFile], expected: Collection[str],
-                  same_code: Collection[str]) -> ReleaseVerdict:
-    if isinstance(expected, str) or isinstance(same_code, str):
-        raise TypeError("expected and same_code are collections of names, not one string")
+                  opening_inputs: Callable[[str], tuple[Sequence[ResultsFile], Sequence[BenchReport]]],
+                  baselines: Mapping[str, ResultsFile], expected: Collection[str], nightly_expected: Collection[str],
+                  weekly_expected: Collection[str], same_code: Collection[str]) -> ReleaseVerdict:
+    if any(isinstance(x, str) for x in (expected, nightly_expected, weekly_expected, same_code)):
+        raise TypeError("expected, nightly_expected, weekly_expected and same_code are collections of names, not one string")
+
+    def lacks(report: GateReport, run: str, suites: Collection[str]) -> bool:
+        return bool(live_pairs(spec, run=run, expected=suites) - {(r.gate, r.suite) for r in report.results})
+
     reasons: list[str] = []
     lines: list[str] = [f"release-check {sha}"]
     results: list[GateResult] = []
@@ -388,28 +419,35 @@ def release_check(sha: str, *, entries: Sequence[LedgerEntry], spec: GatesSpec, 
         lines.append(f"ledger: counted opening {opening.bench_run_id} ({opening.who}, {', '.join(opening.suites)})")
     if nightly is None or nightly.git_sha != sha:
         failed("nightly_missing", "nightly")
-    elif exit_code(nightly) != 0:
+    elif exit_code(nightly) != 0 or lacks(nightly, "nightly", nightly_expected):
         failed("nightly_failed", "nightly")
     else:
         lines.append("nightly: pass")
-    eta = [r for r in weekly.results if r.gate == "eta_calibration"] if weekly is not None else []
-    if weekly is None:
-        failed("weekly_missing", "eta_calibration")
-    elif not eta or any(r.status not in ("pass", "diag") for r in eta):
-        failed("eta_failed", "eta_calibration")
+    if weekly is None or weekly.git_sha != sha:
+        failed("weekly_missing", "weekly")
+    elif (exit_code(weekly) != 0 or not any(r.gate == "eta_calibration" for r in weekly.results)
+          or lacks(weekly, "weekly", weekly_expected)):
+        failed("weekly_failed", "weekly")
     else:
-        lines += [f"eta_calibration: {_status(r)}" for r in eta]
+        lines.append("weekly: pass")
+        lines += [f"eta_calibration: {_status(r)}" for r in weekly.results if r.gate == "eta_calibration"]
     replayed = any(h.layer == "hermetic" and h.git_sha == sha and all(r.status != "not_run" for r in h.results)
                    and any(r.gate == "replay_goldens" and r.status == "pass" for r in h.results) for h in hermetic)
     if not replayed:
         failed("replay_not_run", "replay_goldens")
     else:
         lines.append("replay_goldens: pass")
-    files, report = opening_inputs(opening.bench_run_id) if opening is not None else ((), None)
-    agreement = judge_agreement_gates(report, spec) if report is not None else (
-        GateResult(gate="judge_agreement", status="fail", reason="missing_input"),)
+    files, reports = opening_inputs(opening.bench_run_id) if opening is not None else ((), ())
+    agreement: list[GateResult] = []
+    for suite in [s for s in spec.judge_agreement.suites if opening is not None and s in opening.suites]:
+        own = [rep for rep in reports
+               if rep.bench_run_ids == (opening.bench_run_id,) and [x.suite for x in rep.suites] == [suite]]
+        agreement += ([r.model_copy(update={"suite": suite}) for r in judge_agreement_gates(own[0], spec)] if len(own) == 1
+                      else [GateResult(gate="judge_agreement", suite=suite, status="fail", reason="missing_input")])
+    if not agreement:
+        agreement.append(GateResult(gate="judge_agreement", status="fail", reason="missing_input"))
     results += agreement
-    lines += [f"judge_agreement{f' {r.dimension}' if r.dimension else ''}: {_status(r)}" for r in agreement]
+    lines += [f"judge_agreement{''.join(f' {x}' for x in (r.suite, r.dimension) if x)}: {_status(r)}" for r in agreement]
     if any(r.status == "fail" for r in agreement):
         failed("judge_agreement_failed", "judge_agreement")
     if opening is not None:

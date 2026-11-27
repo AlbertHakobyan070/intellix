@@ -69,6 +69,13 @@ def test_load_results_reads_rows_and_the_summary(tmp_path):
     assert first.result.id == "wf.t00" and first.rep == 1 and first.split == "dev" and first.grounding.citations == 4
 
 
+def test_a_test_split_with_no_task_reads_as_n_0(tmp_path):
+    path = tmp_path / "qa.jsonl"
+    path.write_text(json.dumps({"suite": "quick-qa", "n": 0, "successes": 0, "cost_usd": 0.0, "wall_s": 0.0,
+                                "bench_run_id": RUN_A}) + "\n", encoding="utf-8")
+    assert r.load_results(path) == r.ResultsFile(suite="quick-qa", bench_run_ids=(RUN_A,), rows=())
+
+
 def test_an_m5b_row_without_the_section_7_3_fields_reads_with_their_defaults(tmp_path):
     old = {k: v for k, v in row("wf.t00").items() if k in ("id", "version", "run_id", "components", "success", "cost_usd",
                                                              "wall_s", "notes")}
@@ -85,6 +92,10 @@ def test_an_m5b_row_without_the_section_7_3_fields_reads_with_their_defaults(tmp
     ([json.dumps(row("wf.t00")), json.dumps(row("wf.t00")), json.dumps({"suite": "workflow"})], "results_invalid"),
     ([json.dumps(row("wf.t00", bench_run_id=None)), json.dumps({"suite": "workflow"})], "results_unidentified"),
     ([json.dumps({"suite": "workflow", "n": 0})], "results_unidentified"),
+    ([json.dumps({"suite": "workflow", "n": 1, "bench_run_id": RUN_A})], "results_unidentified"),     # rows are missing
+    ([json.dumps({"suite": "workflow", "n": 0, "bench_run_id": "run_x"})], "results_unidentified"),
+    ([json.dumps({"suite": "workflow", "n": 0, "bench_run_id": RUN_A, "setup_error": "task_missing"})],
+     "results_unidentified"),                                                               # a setup error is not a run
     ([json.dumps(unjudged("wf.t00") | {"notes": []}), json.dumps({"suite": "workflow"})], "results_invalid"),
     ([json.dumps(unjudged("wf.t00") | {"components": row("wf.t00", ok=False)["components"]}), json.dumps({"suite": "workflow"})],
      "results_invalid"),
@@ -161,17 +172,19 @@ def test_small_suites_are_diag(tmp_path):
 
 
 def test_unjudged_and_skipped_rows_are_counted_apart_with_their_banners(tmp_path):
-    rows = [*wf_rows(10), unjudged("wf.u01"), unjudged("wf.u02", "judge_refused_policy"),
+    rows = [*wf_rows(10), unjudged("wf.u01"), unjudged("wf.u02", "judge_refused_policy"), unjudged("wf.u03", "judge_suspect"),
             row("wf.s01", ok=False, skipped="budget", cost=0.0)
             | {"components": {c: "n/a" for c in COMPONENTS} | {"budget": "fail"}}]
     rep = r.build_report([r.load_results(write_results(tmp_path / "a.jsonl", "workflow", rows))], ledger_openings=0)
     wf = rep.suite("workflow")
-    assert wf.n == 12 and wf.unjudged == 2 and wf.unjudged_reasons == {"judge_budget": 1, "judge_refused_policy": 1}
-    assert wf.skipped_budget == 1 and wf.skipped_tasks == ("wf.s01",) and wf.pass_at_1.mean == pytest.approx(10 / 12)
+    assert wf.n == 13 and wf.unjudged == 3
+    assert wf.unjudged_reasons == {"judge_budget": 1, "judge_refused_policy": 1, "judge_suspect": 1}
+    assert wf.skipped_budget == 1 and wf.skipped_tasks == ("wf.s01",) and wf.pass_at_1.mean == pytest.approx(10 / 13)
     names = {banner.name: banner.text for banner in rep.banners}
     assert names["bench_skipped_budget"] == "Some tasks were not run: the nightly bench budget was reached"
     assert names["judge_budget"] == "Some tasks were not judged (judge_budget)"
     assert names["judge_refused_policy"] == "Some tasks were not judged (judge_refused_policy)"
+    assert names["judge_suspect"] == "Some tasks were not judged (judge_suspect)"
 
 
 def test_rubric_mean_over_judged_rows_and_the_same_family_banner(tmp_path):

@@ -3,6 +3,7 @@
 
 Hermetic: a temporary git checkout, bench root and DS_AGENTS_HOME; the database clock is a fake; `run`, `nightly`, `mine` and
 `review` past their argument checks are M8-5b's and refuse `not_built`."""
+import json
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -15,7 +16,7 @@ from ds_agents.bench import gates as g
 from ds_agents.bench import ledger as L
 from ds_agents.bench import report as r
 
-from .bench.test_gates_spec import nightly_files
+from .bench.test_gates_spec import nightly_files, weekly_report
 from .bench.test_report import row, wf_rows, write_results
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,7 +68,7 @@ def files(root: Path) -> set[str]:
 
 
 def test_every_command_is_registered(capsys):
-    for command in ("unseal", "run", "report", "gate", "nightly", "ledger", "mine", "review", "release-check"):
+    for command in ("unseal", "run", "report", "gate", "nightly", "weekly", "ledger", "mine", "review", "release-check"):
         assert run(command, "--help") == 0
 
 
@@ -148,7 +149,7 @@ def test_run_with_a_valid_opening_reaches_the_runner_m8_5b_builds(env, capsys, m
     assert run("run", "workflow") == 2
 
 
-@pytest.mark.parametrize("command", [["nightly"], ["mine", "quick-qa"], ["review", "quick-qa"]])
+@pytest.mark.parametrize("command", [["nightly"], ["weekly"], ["mine", "quick-qa"], ["review", "quick-qa"]])
 def test_the_m8_5b_commands_refuse_not_built(env, capsys, command):
     assert run(*command) == 2 and capsys.readouterr().err.startswith("not_built: ")
 
@@ -173,6 +174,17 @@ def test_report_writes_json_and_markdown(env, tmp_path, capsys):
     got = r.BenchReport.model_validate_json((out / "report.json").read_bytes())
     assert got.ledger_openings == 1 and got.suite("workflow").paired is not None
     assert "test split opened 1 times" in (out / "report.md").read_text(encoding="utf-8")
+
+
+def test_report_writes_a_fresh_stamped_folder_and_refuses_an_existing_one(env, tmp_path, capsys):
+    a = write_results(tmp_path / "a.jsonl", "workflow", wf_rows(3))
+    assert run("report", str(a)) == 0
+    (folder,) = (env["home"] / "bench" / "reports").iterdir()
+    assert files(folder) == {"report.json", "report.md"} and folder.name.endswith("Z")
+    capsys.readouterr()
+    assert run("report", str(a), "--out", str(folder)) == 2
+    assert capsys.readouterr().err.startswith("out_exists: ")
+    assert files(env["home"] / "bench" / "reports") == {f"{folder.name}/report.json", f"{folder.name}/report.md"}
 
 
 def test_report_exits_2_on_unreadable_input(env, tmp_path, capsys):
@@ -210,43 +222,86 @@ def test_gate_exits_on_fixture_reports(env, tmp_path, capsys):
     assert run("gate", str(tmp_path / "absent.json")) == 2 and capsys.readouterr().err.startswith("report_invalid: ")
 
 
+def test_gate_run_weekly_gates_the_weekly_manifests(env, tmp_path, capsys):
+    for name in ("quick-qa", "project", "ops"):
+        shutil.copy(ROOT / "bench" / "suites" / f"{name}.yaml", env["bench"] / "suites" / f"{name}.yaml")
+    report = write_report(tmp_path / "weekly.json", weekly_report(tmp_path))
+    assert run("gate", str(report), "--run", "weekly") == 0
+    out = capsys.readouterr().out
+    assert "grounding_precision quick-qa: pass" in out and "cost project: diag(n<10)" in out and "workflow" not in out
+    assert run("gate", str(report)) == 1                                   # the nightly run: workflow and traps are missing
+    assert "suite_success workflow: fail(missing_input)" in capsys.readouterr().out
+
+
 # --- release-check ----------------------------------------------------------------------------------------------------------
 
 
-def release_inputs(env, tmp_path, sha: str, *, replay: str = "pass", second: bool = False, report_in: str = "results") -> None:
-    lines = [L.LedgerEntry(time=NOW, bench_run_id=OPEN, git_sha=sha, suites=("workflow",), reason=REASON, who="lead")]
+SUITE_SUCCESS = ("workflow", "single-step", "quick-qa")
+
+
+NIGHTLY_PAIRS = (("trap_recall", "traps"), ("suite_success", "single-step"), ("suite_success", "workflow"),
+                 ("grounding_precision", "workflow"), ("cost", "single-step"), ("cost", "traps"), ("cost", "workflow"))
+WEEKLY_GATES = ("suite_success", "grounding_precision", "cost")
+
+
+def release_inputs(env, tmp_path, sha: str, *, replay: str = "pass", second: bool = False, report_in: str = "results",
+                   weekly_sha: str | None = None, drop: tuple[str, str] | None = None) -> None:
+    for name in ("single-step", "quick-qa"):                # with workflow: the gating suite_success suites
+        shutil.copy(ROOT / "bench" / "suites" / f"{name}.yaml", env["bench"] / "suites" / f"{name}.yaml")
+    lines = [L.LedgerEntry(time=NOW, bench_run_id=OPEN, git_sha=sha, suites=SUITE_SUCCESS, reason=REASON, who="lead")]
     if second:
         lines.append(lines[0].model_copy(update={"bench_run_id": "bench_01JD000000000000000000000B"}))
     (env["bench"] / "test_ledger.jsonl").write_text("".join(x.model_dump_json() + "\n" for x in lines), encoding="utf-8")
     reports = env["home"] / "bench" / "reports"
     reports.mkdir(parents=True)
-    live = g.GateReport(layer="live", git_sha=sha, results=(g.GateResult(gate="suite_success", suite="workflow", status="pass"),))
+    live = g.GateReport(layer="live", git_sha=sha, results=tuple(       # the nightly manifests: traps, workflow, single-step
+        g.GateResult(gate=gate, suite=suite, status="pass") for gate, suite in NIGHTLY_PAIRS if (gate, suite) != drop))
     (reports / "20261126-nightly.gate.json").write_text(live.model_dump_json(), encoding="utf-8")
-    ops = g.GateReport(layer="ops", results=(g.GateResult(gate="eta_calibration", suite="ops", status="diag", reason="n<200"),))
-    (reports / "20261123-weekly.gate.json").write_text(ops.model_dump_json(), encoding="utf-8")
+    week = g.GateReport(layer="live", git_sha=weekly_sha or sha, results=(            # the weekly manifests: quick-qa
+        *(g.GateResult(gate=gate, suite="quick-qa", status="diag", reason="n<10") for gate in WEEKLY_GATES
+          if (gate, "quick-qa") != drop),
+        g.GateResult(gate="eta_calibration", suite="ops", status="diag", reason="n<200")))
+    (reports / "20261123-weekly.gate.json").write_text(week.model_dump_json(), encoding="utf-8")
     hermetic = g.GateReport(layer="hermetic", git_sha=sha, results=(
         g.GateResult(gate="replay_goldens", status=replay, reason="pg_unavailable" if replay == "not_run" else None),))
     (reports / "ci-hermetic.gate.json").write_text(hermetic.model_dump_json(), encoding="utf-8")
-    results = env["home"] / "bench" / "results" / "20261126T010000000000Z-workflow-live"
-    results.mkdir(parents=True)
-    path = write_results(results / "results.jsonl", "workflow", [row(f"wf.t{i:02d}", run=OPEN) | {"split": "test"}
-                                                                for i in range(7)])
-    report = r.build_report([r.load_results(path)], ledger_openings=1, agreement_unavailable=True)
-    folder = results if report_in == "results" else reports / "opening"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "report.json").write_text(report.model_dump_json(), encoding="utf-8")
+    opening = env["home"] / "bench" / "results" / OPEN
+    for suite in SUITE_SUCCESS:
+        (opening / suite).mkdir(parents=True)
+        stamp = f"20261126T010000000000Z-{suite}-live.jsonl"
+        if suite == "workflow":
+            path = write_results(opening / suite / stamp, "workflow", [row(f"wf.t{i:02d}", run=OPEN) | {"split": "test"}
+                                                                       for i in range(7)])
+        else:                                                  # no test task yet: the summary line alone, n 0
+            path = opening / suite / stamp
+            path.write_text(json.dumps({"suite": suite, "n": 0, "successes": 0, "cost_usd": 0.0,
+                                        "wall_s": 0.0, "bench_run_id": OPEN}) + "\n", encoding="utf-8")
+        report = r.build_report([r.load_results(path)], ledger_openings=1, agreement_unavailable=True)
+        folder = opening / suite if report_in == "results" else reports / f"opening-{suite}"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "report.json").write_text(report.model_dump_json(), encoding="utf-8")
 
 
 @pytest.mark.parametrize("report_in", ["results", "reports"])
 def test_release_check_passes_with_its_reasons_printed(env, tmp_path, capsys, report_in):
-    sha = git(env["repo"], "rev-parse", "HEAD")             # `dsa bench report` writes under reports/ by default
+    sha = git(env["repo"], "rev-parse", "HEAD")             # a report under reports/ naming the opening is never read
     release_inputs(env, tmp_path, sha, report_in=report_in)
-    assert run("release-check", sha) == 0
+    out_of_results = report_in == "reports"
+    assert run("release-check", sha) == (1 if out_of_results else 0)
     out = capsys.readouterr().out
-    assert "pooled (workflow) n 7: diag(n<10)" in out and "judge_agreement: diag(judge_agreement_unavailable)" in out
+    assert "suite_success quick-qa: test n 0" in out and "suite_success single-step: test n 0" in out
+    assert "pooled (quick-qa, single-step, workflow) n 7: diag(n<10)" in out and "weekly: pass" in out
+    for suite in SUITE_SUCCESS:                             # each suite's own report (22.8)
+        if out_of_results:
+            assert f"judge_agreement {suite}: fail(missing_input)" in out and "judge_agreement_failed" in out
+        else:
+            assert f"judge_agreement {suite}: diag(judge_agreement_unavailable)" in out
 
 
-@pytest.mark.parametrize(("kwargs", "reason"), [({"second": True}, "reopened_sha"), ({"replay": "not_run"}, "replay_not_run")])
+@pytest.mark.parametrize(("kwargs", "reason"), [({"second": True}, "reopened_sha"), ({"replay": "not_run"}, "replay_not_run"),
+                                               ({"weekly_sha": "f" * 40}, "weekly_missing"),
+                                               ({"drop": ("trap_recall", "traps")}, "nightly_failed"),
+                                               ({"drop": ("cost", "quick-qa")}, "weekly_failed")])
 def test_release_check_exits_1_with_its_reason(env, tmp_path, capsys, kwargs, reason):
     sha = git(env["repo"], "rev-parse", "HEAD")
     release_inputs(env, tmp_path, sha, **kwargs)
@@ -276,3 +331,55 @@ def test_release_check_refuses_a_sha_the_checkout_lacks(env, tmp_path, capsys):
     sha = "0123456789abcdef0123456789abcdef01234567"
     release_inputs(env, tmp_path, sha)
     assert run("release-check", sha) == 1 and "sha_unknown" in capsys.readouterr().out
+
+
+def test_release_check_needs_every_gating_suite_success_manifest(env, tmp_path, capsys):
+    sha = git(env["repo"], "rev-parse", "HEAD")
+    release_inputs(env, tmp_path, sha)
+    shutil.rmtree(env["home"] / "bench" / "results" / OPEN / "quick-qa")
+    assert run("release-check", sha) == 1
+    assert "suite_success quick-qa: fail(missing_input)" in capsys.readouterr().out
+    (env["bench"] / "suites" / "quick-qa.yaml").unlink()
+    assert run("release-check", sha) == 1 and "suite_invalid" in capsys.readouterr().out
+
+
+def _opening(env) -> Path:
+    return env["home"] / "bench" / "results" / OPEN
+
+
+@pytest.mark.parametrize("case", ["second_file", "suite_not_folder", "other_opening"])
+def test_the_openings_results_files_are_its_own_once_per_suite(env, tmp_path, capsys, case):
+    sha = git(env["repo"], "rev-parse", "HEAD")
+    release_inputs(env, tmp_path, sha)
+    opening = _opening(env)
+    if case == "second_file":                      # a stray n 0 file sorted after the real one cannot mask the suite
+        (opening / "workflow" / "zz-workflow-live.jsonl").write_text(json.dumps(
+            {"suite": "workflow", "n": 0, "successes": 0, "cost_usd": 0.0, "wall_s": 0.0, "bench_run_id": OPEN}) + "\n",
+            encoding="utf-8")
+    elif case == "suite_not_folder":
+        (opening / "quick-qa" / "20261126T010000000000Z-quick-qa-live.jsonl").unlink()
+        write_results(opening / "quick-qa" / "s-workflow-live.jsonl", "workflow",
+                      [row(f"wf.t{i:02d}", run=OPEN) | {"split": "test"} for i in range(7)])
+    else:
+        path = next((opening / "workflow").glob("*.jsonl"))
+        write_results(path, "workflow", [row(f"wf.t{i:02d}", run="bench_01JD00000000000000000000ZZ") | {"split": "test"}
+                                         for i in range(7)])
+    assert run("release-check", sha) == 1
+    out = capsys.readouterr().out
+    assert "results_invalid" in out and "release-check: pass" not in out
+
+
+@pytest.mark.parametrize("case", ["other_opening", "other_suite"])
+def test_a_report_that_is_not_its_suites_report_of_the_opening_is_refused(env, tmp_path, capsys, case):
+    sha = git(env["repo"], "rev-parse", "HEAD")
+    release_inputs(env, tmp_path, sha)
+    path = _opening(env) / ("workflow" if case == "other_opening" else "quick-qa") / "report.json"
+    rep = r.BenchReport.model_validate_json(path.read_bytes())
+    if case == "other_opening":
+        rep = rep.model_copy(update={"bench_run_ids": ("bench_01JD00000000000000000000ZZ",)})
+    else:
+        rep = r.BenchReport.model_validate_json((_opening(env) / "workflow" / "report.json").read_bytes())
+    path.write_text(rep.model_dump_json(), encoding="utf-8")
+    assert run("release-check", sha) == 1
+    out = capsys.readouterr().out
+    assert "reports_invalid" in out and "release-check: pass" not in out
