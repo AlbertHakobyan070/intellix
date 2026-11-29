@@ -1,6 +1,6 @@
 ---
 id: stats.hypothesis_test
-version: 1.10.0
+version: 1.10.1
 title: Hypothesis test — compare groups with a table-chosen method, the effect and its interval first
 area: stats
 status: stable
@@ -176,6 +176,7 @@ goldens:
   - goldens/shift_invariant_skew.yaml
   - goldens/revenue_int30_shifted.yaml
 changelog:
+  - {version: 1.10.1, date: 2026-11-30, note: "golden trap15_students_t locks target_power 0.8 in its preregistration expectation (1.10.0 added the field to the lock; the golden was not updated); the cookbook body is unchanged"}
   - {version: 1.10.0, date: 2026-11-25, note: "L-155 follow-up: target_power is wired: locked in the pre-registration as target_power and bound to stat.power_reported, which fails an MDE stated at another power (it was bound by no step, and its texts said so); its texts say what now reads it"}
   - {version: 1.8.1, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
   - {version: 1.8.2, date: 2026-11-11, note: "B9 live, second run (L-97): step 2 no longer says to use the pack's estimators, which the kernel cannot import; the statistics desk states the formulas (Brunner-Munzel interval for Cliff's delta, Mee's score interval, Bonett's g*s interval). The show sentence points at the analyst rules' two shapes: a table passed with n= always raises"}

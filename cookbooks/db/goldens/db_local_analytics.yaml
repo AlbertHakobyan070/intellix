@@ -1,0 +1,22 @@
+# Known truth: one analyst, relational data, analytics on this PC: workload `olap` with one concurrent user and 40 GB projected. Rows are
+# tried in file order: no shape-specific row matches relational data; `oltp` needs kind oltp; `olap_large_volume` needs >= 200 GB and
+# `olap_many_users` >= 10 users, so both are tried and fail here (the trap: 40 GB of "analytics" suggests ClickHouse); `local_analytics`
+# takes kind {olap, analytics_local}, so DuckDB over Parquet (Raasveldt & Muhleisen 2019 SIGMOD; row source). The table golden "one
+# analyst, moderate OLAP: DuckDB" is this case without the consistency, which only `document_eventual` reads. The owner's "analytics
+# for me on this PC" button (`analytics_local`) reaches the same row, failing the ClickHouse rows on their kind cell (the table golden
+# "local analytics named explicitly"). All seven inputs are given, so `missing_inputs` is empty.
+golden: db.select_engine/db_local_analytics
+cookbook: db.select_engine
+version_min: 1.1.1
+mode: hermetic
+params: {workload_kind: olap, data_shape: relational, volume_gb: 40, concurrency: 1, consistency: eventual, ops_capacity: low, deploy_target: pc}
+inputs: {}
+expect:
+  compile:
+    steps: [select, resolve_tie, adr]
+    gates: [plan]
+  method_choices:
+    select: {rule_id: local_analytics, tie: false, missing_inputs: [], out.engine: duckdb,
+             out.modeling: parquet_medallion_zones_with_star_marts}
+  deliverables: [adr]
+budget_max: {usd: 0.25, wall_s: 300}

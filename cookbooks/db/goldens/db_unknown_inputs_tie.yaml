@@ -1,0 +1,30 @@
+# Trap: the case the decision table cannot decide, at T1: the cookbook's tier_min and the only tier `dsa cookbook test` compiles
+# (cli_cookbook.py `_request`). The owner states neither the workload nor the data shape. `elicit` is a parameter question, so it is
+# never a plan step (M3a-D9, docs/contracts/M3a.md:811-827; COOKBOOKS.md 8.1: dropped steps absent); `owner_answers` holds its five
+# fields as null (the gate's default for the workload and the shape, the params' default for the other three). With the workload kind
+# unknown no row but `default` matches: the workload rows need a kind, and no shape row matches an unknown shape (`default` is also
+# reached with a shape no shape row matches: relational, wide_events, or vector with an unknown volume). So `select` records the tie
+# {postgresql, duckdb} and the five missing inputs (the table golden "nothing known: the default tie" has seven: it leaves
+# ops and deploy unknown too; COOKBOOKS.md 4.4); `resolve_tie` stays in the plan as a late-bound step (its `when` reads `$steps`,
+# COOKBOOKS.md 2.1). The golden asserts the tie record, never an engine: the pick is not a table result.
+# Compile only, never live. A golden with no input is `live_inputs_unsupported` (M4b.md:1935, Revision 16), and no question card writes
+# null for an enum param whose default is null: at T1 the intake's card defaults it to `not_sure`, which fails the run
+# `t1_params_unanswered` (src/ds_agents/agents/intake.py `_item` and `_answer_value`; M4b-D4, M4b.md:27, states the sentinel for
+# required params); at T2 `questions.open_params` gives it no default, so its batch never expires (engine/questions.py `expire_due`;
+# M3b.md:922).
+golden: db.select_engine/db_unknown_inputs_tie
+cookbook: db.select_engine
+version_min: 1.1.1
+mode: hermetic
+params: {ops_capacity: low, deploy_target: pc}
+owner_answers: {workload_kind: null, data_shape: null, volume_gb: null, concurrency: null, consistency: null}
+inputs: {}
+expect:
+  compile:
+    steps: [select, resolve_tie, adr]
+    gates: [plan]
+  method_choices:
+    select: {rule_id: default, tie: true, options: [postgresql, duckdb],
+             missing_inputs: [workload.kind, data.shape, data.volume_gb, workload.concurrency, workload.consistency]}
+  deliverables: [adr]
+budget_max: {usd: 0.25, wall_s: 300}

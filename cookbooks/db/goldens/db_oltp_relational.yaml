@@ -1,0 +1,20 @@
+# Known truth: a transactional, strongly consistent, relational workload of 15 GB projected, on the PC with low ops capacity. First match in
+# skills/db.selection/tables/db_selection.csv is rule `oltp` (no shape-specific row applies to relational data): PostgreSQL modelled in third
+# normal form (Kleppmann 2017 ch. 7 on transactions; the row's `source`). The same case is the table's golden "relational OLTP" in
+# skills/db.selection/tables/db_selection.golden.json. All seven inputs are given, so the `elicit` gate does not open, the tie step does
+# not run and `missing_inputs` is empty (asserted: a `$params` binding dropped from `select` would show there).
+golden: db.select_engine/db_oltp_relational
+cookbook: db.select_engine
+version_min: 1.1.1
+mode: hermetic
+params: {workload_kind: oltp, data_shape: relational, volume_gb: 15, concurrency: 10, consistency: strong, ops_capacity: low, deploy_target: pc}
+inputs: {}
+expect:
+  compile:
+    steps: [select, resolve_tie, adr]
+    gates: [plan]
+  method_choices:
+    select: {rule_id: oltp, tie: false, missing_inputs: [], out.engine: postgresql,
+             out.modeling: third_normal_form_with_constraints_and_indexes}
+  deliverables: [adr]
+budget_max: {usd: 0.25, wall_s: 300}
