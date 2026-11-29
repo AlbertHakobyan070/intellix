@@ -56,7 +56,7 @@ from ds_agents.engine.runtime import (
     progress_digest,
     run_step,
 )
-from ds_agents.engine.state import LOCK_REASON, gate_id
+from ds_agents.engine.state import gate_id
 from ds_agents.engine.substrate import RecordedCallError
 from ds_agents.engines.schema import EngineSpec, EnginesSnapshot, ResolvedBinding
 from ds_agents.events.models import EVENT_MODELS, AttemptError, OutputEntry
@@ -1650,23 +1650,6 @@ async def test_each_claim_is_resolved_once_and_the_checks_get_the_step_claims(ma
     assert checks.calls[0]["claims"] == step_claims(rig).claims and checks.calls[0]["deviations"] == ()
 
 
-async def test_an_evidence_source_resolves_through_an_evidence_json_input_and_never_to_generated_text(make):
-    bundle = json.dumps({"items": [{"id": "e1", "provenance": "vault"}, {"id": "e2", "provenance": "generated"}]}).encode()
-    ev = RunInput(name="ev", kind="evidence.json", sha256=sha_of(bundle), alias=f"art://{PROJECT}/{RUN}/_run/ev")
-    step = t2(inputs=(InputBinding(name="ev", source="run.ev"),))
-    rig = make(step, plan=plan_of(step, inputs=(ev,)))
-    await rig.blobs.put_bytes(bundle)
-    sources = [f"evidence:{ev.sha256}:e1", f"evidence:{ev.sha256}:e2", f"evidence:{ev.sha256}:e9", f"evidence:{'d' * 64}:e1"]
-    claim = {"id": "c1", "text": "a fact", "kind": "fact", "sources": sources}
-    result = await rig.go(Fake(write(), submit(claims=[claim])), egress_filter=DataPolicyFilter())
-    assert result.status == "succeeded"
-    await rig.flush(result)
-    (stored,) = step_claims(rig).claims
-    assert [(s.kind, s.locator, s.problem, s.sha256) for s in stored.sources] == [
-        ("evidence", "e1", None, ev.sha256), ("evidence", "e2", "evidence_generated", None),
-        ("evidence", "e9", "evidence_item_unknown", None), ("evidence", "e1", "evidence_unknown", None)]
-
-
 # --- commit 3: deviations, pins and prompt sections (M5a 7.5, 4.3 and 7.6; Revision 13 rulings 2, 7, 11 and 18, N6's pin, N7's
 # deviation half and S7; Revision 12's M5-1 rulings 4, 7 (b), 22 and 25). The injection and sentinel cases (S2, S7's ZQX, the
 # local_only cards) are in test_runtime_m5_injection.py. ------------------------------------------------------------------------
@@ -2254,34 +2237,8 @@ async def test_an_l3_tool_step_on_the_compilers_budget_succeeds_with_one_write_h
     assert json.loads(rig.blobs.blobs[result.outputs[0].sha256]) == {"rows": "x" * size}
 
 
-@pytest.mark.parametrize("kind", ["agent_task", "knowledge", "map", "reduce", "free"])     # every agent-run kind (the compiler's)
-async def test_an_evidence_bundle_counts_only_from_a_run_input_or_a_tool_steps_output_never_an_agent_steps(make, kind):
-    ev = ArtifactContract(name="ev", kind="evidence.json")
-    collected = json.dumps({"items": [{"id": "e1", "provenance": "retrieved"}]}).encode()    # an analyst's cell collected it
-    fetched = json.dumps({"items": [{"id": "e2", "provenance": "retrieved"}]}).encode()      # a tool step wrote it
-    analyze = mk_step(id="demo.analyze", kind=kind, tools=SB_GRANTS, outputs=(ev,))
-    fetch = mk_step(id="demo.fetch", kind="tool", agent=None, tool="artifact.read", tools=(), side_effect_max="L1", outputs=(ev,))
-    reader = t2(inputs=(InputBinding(name="a", source="demo.analyze.ev"), InputBinding(name="f", source="demo.fetch.ev")),
-                depends_on=("demo.analyze", "demo.fetch"))
-    attempts = (done("demo.analyze", {"ev": sha_of(collected)}, started=0, finished=1),
-                done("demo.fetch", {"ev": sha_of(fetched)}, started=0, finished=1))
-    rig = make(reader, plan=plan_of(reader, analyze, fetch), attempts=attempts)
-    for blob in (collected, fetched):
-        await rig.blobs.put_bytes(blob)
-    claim = {"id": "c1", "text": "a fact", "kind": "fact",
-             "sources": [f"evidence:{sha_of(collected)}:e1", f"evidence:{sha_of(fetched)}:e2"]}
-    result = await rig.go(Fake(write(), submit(claims=[claim])), egress_filter=DataPolicyFilter())
-    assert result.status == "succeeded"
-    await rig.flush(result)
-    (stored,) = step_claims(rig).claims
-    assert [(s.kind, s.locator, s.problem, s.sha256) for s in stored.sources] == [
-        ("evidence", "e1", "evidence_unknown", None), ("evidence", "e2", None, sha_of(fetched))]
-
-
 COLLECTED_EV = json.dumps({"items": [{"id": "e1", "provenance": "retrieved"}]}).encode()     # an item that says it is retrieved
 EV = ArtifactContract(name="ev", kind="evidence.json")
-SKIPPED_X = AttemptRow(revision=2, step_id="demo.x", attempt=2, status="skipped", step_key=KEY, resource="batch",
-                       substrate_ref="s", outputs=(), error=None, started_at=None, finished_at=None)
 
 
 async def cited(make: Any, reader: Step, plan: PlanRevision, attempts: tuple[AttemptRow, ...]) -> Any:
@@ -2295,23 +2252,6 @@ async def cited(make: Any, reader: Step, plan: PlanRevision, attempts: tuple[Att
     await rig.flush(result)
     (stored,) = step_claims(rig).claims
     return stored.sources[0]
-
-
-@pytest.mark.parametrize(("reason", "made_in", "later", "problem"), [("replanned", 1, (SKIPPED_X,), "evidence_unknown"),
-                                                                     (LOCK_REASON, 1, (), None), (LOCK_REASON, 2, (), None)],
-                         ids=["replan", "lock", "lock_own"])
-async def test_a_bundle_counts_only_from_a_tool_steps_attempt_in_the_plans_revision_or_the_parent_a_lock_continues(
-        make, reason, made_in, later, problem):
-    """Revision 1's demo.x collected the bundle. Replanned, revision 2 makes demo.x a tool step and skips it, and `_resolve` binds
-    revision 1's bundle to the reader's optional input anyway: no tool step of this revision made it. A lock revision continues
-    revision 1, whose attempts are its own (the scheduler's rule): there demo.x was the same tool step, and its bundle counts, as
-    one demo.x made in the lock revision itself does."""
-    x = mk_step(id="demo.x", kind="tool", agent=None, tool="artifact.read", tools=(), side_effect_max="L1", outputs=(EV,))
-    reader = t2(inputs=(InputBinding(name="a", source="demo.x.ev", optional=True),), depends_on=("demo.x",))
-    plan = plan_of(reader, x).model_copy(update={"revision": 2, "parent_revision": 1, "reason": reason})
-    made = replace(done("demo.x", {"ev": sha_of(COLLECTED_EV)}, started=0, finished=1), revision=made_in)
-    source = await cited(make, reader, plan, (made, *later))
-    assert (source.problem, source.sha256) == (problem, None if problem else sha_of(COLLECTED_EV))
 
 
 @pytest.mark.parametrize("relay", [False, True], ids=["no_relay", "relay"])
