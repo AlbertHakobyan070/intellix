@@ -8,9 +8,9 @@ provenance is ``generated`` is dropped before the model is built and counted in 
 
 M6-2 adds the pure cores: ``QuoteIndex`` and ``quote_verified`` (§3.9), ``published_date``, ``conflict_between``, ``resolve`` and
 ``flag_conflicts`` (§3.4), ``confidence`` (§3.5), ``open_conflicts``, ``conflicts_hidden`` and ``banners_unstated`` (the grounding
-pass's checks) and the evidence_index writer (``index_rows``, ``write_index``, §3.8). Still stubs: ``run_bundles``
-and ``register``
-(``evidence.write`` and ``evidence.lookup``, §3.7). This module never imports credibility.py (which imports ``published_date``).
+pass's checks), ``run_bundles`` (the run's bundles those checks read: every producer-stamped output of the given revisions,
+§3.6) and the evidence_index writer (``index_rows``, ``write_index``, §3.8). Still a stub: ``register`` (``evidence.write`` and
+``evidence.lookup``, §3.7). This module never imports credibility.py (which imports ``published_date``).
 """
 from __future__ import annotations
 
@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, Field, model_validator
 
-from ds_agents.knowledge import NotBuilt
 from ds_agents.knowledge.router import QuestionKind, Route, RouteDecision
 from ds_agents.plan.canonical import digest
 from ds_agents.plan.ir import (
@@ -538,11 +537,15 @@ async def write_index(conn: psycopg.AsyncConnection, bundle: EvidenceBundle, sha
         await cur.executemany(INDEX_INSERT, index_rows(bundle, sha256, project_id=project_id))
 
 
+def run_bundles(run: RunSnapshot, revisions: Collection[int]) -> tuple[Sha256Str, ...]:
+    """Every output of an attempt in ``revisions`` whose ``producer`` is set (§3.6): the run's bundles, cited or not. Sorted,
+    unique. Only engine/runtime.py stamps a producer, so a file a cell collected, an ``artifact.write`` and a run input are never
+    here (M6-D41)."""
+    return tuple(sorted({o.sha256 for a in run.attempts if a.revision in revisions for o in a.outputs if o.producer is not None}))
+
+
 # --- stubs: M6-2, later -------------------------------------------------------------------------------------------------------
 
-
-def run_bundles(run: RunSnapshot, revisions: Collection[int]) -> tuple[Sha256Str, ...]:
-    raise NotBuilt("evidence.run_bundles", "M6-2")
 
 
 def register(*, gate: NoetrixGate | None = None, pool: AsyncConnectionPool | None = None) -> None:
