@@ -20,6 +20,11 @@ Contract:
   (default ``nightly``) with ``expected`` the suites of the manifests whose cadence is the run and that gate (22.2); prints
   one line per gate result; exits ``gates.exit_code`` (0 pass or diag, 1 a fail, missing input included), 2 on unreadable
   input (``report_invalid``).
+- ``hermetic [--without-pg] [--out FILE]`` (offline, on the checkout): ``hermetic.run``, every hermetic gate of
+  ``bench/gates.yaml``
+  for every cookbook (ADR-0019 C1 item 3; 21.2); prints one line per gate, writes the ``GateReport`` to ``--out``; exits 1 on a
+  fail or a ``not_run`` gate (``replay_goldens`` is allowed ``not_run(pg_unavailable)`` only with ``--without-pg``), 2 on a setup
+  error.
 - ``ledger``: prints each ledger line and ``test split opened N times``; 0 (2 on an unreadable ledger).
 - ``release-check <sha>`` (8.3 with 21.2 item 3; on the host from the checkout, with git, 22.6): ``ledger.release_check``
   over files under ``<DS_AGENTS_HOME>/bench``: ``reports/*-nightly.gate.json`` and ``reports/*-weekly.gate.json`` (each the
@@ -48,6 +53,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ds_agents.bench import gates, ledger, report
+from ds_agents.bench import hermetic as hermetic_gates
 from ds_agents.bench.models import BenchSetupError, load_tasks
 from ds_agents.bench.smoke import checkout
 from ds_agents.bench.suites import bench_root, load_manifests
@@ -169,6 +175,18 @@ def _gate(args: argparse.Namespace) -> int:
     return gates.exit_code(verdict)
 
 
+def _hermetic(args: argparse.Namespace) -> int:
+    try:
+        built = hermetic_gates.run(_repo(), without_pg=args.without_pg)
+    except BenchSetupError as error:
+        return _refused(error)
+    for r in built.results:
+        print(_line(r))
+    if args.out:
+        Path(args.out).write_text(built.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
+    return hermetic_gates.exit_of(built, without_pg=args.without_pg)
+
+
 def _show_ledger(args: argparse.Namespace) -> int:
     try:
         entries = _ledger()
@@ -279,6 +297,11 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     g.add_argument("--gates")
     g.add_argument("--run", choices=("nightly", "weekly"), default="nightly")
     g.set_defaults(func=_gate)
+
+    h = sub.add_parser("hermetic", help="every hermetic gate for every cookbook (the CI regression gate)")
+    h.add_argument("--without-pg", action="store_true", help="replay_goldens is reported not_run(pg_unavailable)")
+    h.add_argument("--out", help="write the GateReport JSON here")
+    h.set_defaults(func=_hermetic)
 
     sub.add_parser("nightly", help="every nightly gating suite, then report and gate (M8-5b)").set_defaults(func=_not_built)
     sub.add_parser("weekly", help="every weekly gating suite, then report, gate --run weekly and eta_calibration "
