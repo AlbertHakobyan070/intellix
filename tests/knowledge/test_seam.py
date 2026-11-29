@@ -179,7 +179,7 @@ async def test_the_runners_outputs_are_registered_and_its_own_finish_runs_after_
     async def body(ctx, calls):
         return StepResult("succeeded", outputs=(entry(await ctx.blobs.put_bytes(BODY)),), finish=own_finish)
     result = await rig.go(Fake(), knowledge=Runner(body))
-    assert result.status == "succeeded" and result.outputs == (entry(sha_of(BODY)),)
+    assert result.status == "succeeded" and result.outputs == (entry(sha_of(BODY), producer="knowledge.program"),)
     await rig.flush(result)
     (reg,) = rig.registered
     assert (reg["alias"], reg["kind"], reg["media_type"], reg["size_bytes"]) == (ALIAS, "evidence.json", "application/json",

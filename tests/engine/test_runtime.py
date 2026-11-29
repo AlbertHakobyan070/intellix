@@ -471,7 +471,7 @@ async def test_a_result_above_2000_tokens_is_digested_and_the_full_bytes_stay_in
     # the second turn submits a ref it never wrote, so it fails once; the test only reads the history after the first result
     await rig.go(fake, egress_filter=Passthrough())
     digest_call = next(c for c in fake.calls if c.role == "util.digest_output")
-    assert digest_call.messages[1]["content"] == big
+    assert digest_call.messages[1]["content"] == runtime._tool_data("artifact.read", "r1", sha_of(big), big)
     message = fake.turn_calls[1].messages[-1]["content"]
     (res,) = results(message)
     assert res["digested"] == "true" and res["status"] == "ok" and "THE DIGEST" in res["body"] and big not in message
