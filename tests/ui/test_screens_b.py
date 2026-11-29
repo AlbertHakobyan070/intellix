@@ -1381,6 +1381,20 @@ def test_a_table_shows_its_rows_and_its_columns_with_masked_cells(lab, tmp_path,
     view.clean()
 
 
+def test_the_outcome_columns_of_a_wide_table_show_name_type_and_nulls_and_one_note(lab):
+    api = Fake()
+    api.artifacts[REF] = artifact("table", card=card("dataset.tabular", "text/csv"))
+    cols = [{"name": n, "dtype": "float", "pii": False, "masked": False, "n_null": 0, "n_unique": None, "numeric": None}
+            for n in ("A", "B")]
+    api.previews[REF] = preview(columns=cols, outcome_columns=["A", "B"], flags=None, head=[], tail=[])
+    view = open_artifact(lab, api)
+    view.until(lambda: view.page.locator(".art-viewer table").count() >= 1, "the preview")
+    assert view.texts(".art-viewer .tw:not([hidden]) tbody tr:first-child td") == ["A", "float", "-", "0"]
+    assert "not checked" not in view.text(".art-viewer .tw:not([hidden])")
+    assert view.text("[data-name=outcome-note]").startswith("These columns hold the values being compared, one per group.")
+    view.clean()
+
+
 @pytest.mark.parametrize(
     "withheld, text",
     [

@@ -307,6 +307,14 @@
       ],
       "title": "N Rows"
     },
+    "outcome_columns": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Outcome Columns",
+      "type": "array"
+    },
     "ref": {
       "title": "Ref",
       "type": "string"

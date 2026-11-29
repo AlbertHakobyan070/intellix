@@ -690,6 +690,8 @@ class TablePreview(Frozen):                  # section 32.8 (Revision 14) replac
                                              # redacted); None when no profile is served
     withheld: str | None = None              # "redacted", "local_only", "not_profiled", "no_preview", "before_lock",
                                              # "unsupported:<media type>"
+    outcome_columns: tuple[str, ...] = ()    # wide layout: the columns holding the values compared (the profile computes no
+                                             # statistic for them, by design); () otherwise
 
 
 class UploadIn(Frozen):
