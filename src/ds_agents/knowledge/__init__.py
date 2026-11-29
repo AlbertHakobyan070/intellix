@@ -10,8 +10,9 @@ Contract (§13, W0k-a):
 - A module that registers tools has ``TOOLS`` (their names) and ``register(*, gate, pool)``, which registers each name of
   ``TOOLS`` not yet registered; ``setup`` calls it only while one of them is missing.
 - Every module below is a stub until its package fills it: the frozen names and signatures are here, behaviour raises
-  ``NotBuilt`` (a ``NotImplementedError``, never a silent fallback) and ``register`` registers nothing. W0k-b adds
-  ``knowledge=`` to the ``replace`` once ``RuntimeDeps.knowledge`` exists.
+  ``NotBuilt`` (a ``NotImplementedError``, never a silent fallback) and ``register`` registers nothing.
+- The returned deps also carry ``knowledge=Researcher()`` (W0k-b item 5): the researcher's knowledge program runs every
+  ``knowledge`` step, in ``serve`` and in ``dsa replay`` alike.
 """
 from __future__ import annotations
 
@@ -48,6 +49,7 @@ def require_pool(pool: AsyncConnectionPool | None) -> AsyncConnectionPool:
 
 
 def setup(deps: RuntimeDeps, *, pool: AsyncConnectionPool | None) -> RuntimeDeps:
+    from ds_agents.agents.researcher import Researcher
     from ds_agents.services import librarian
     from ds_agents.tools import data_tools
 
@@ -60,4 +62,4 @@ def setup(deps: RuntimeDeps, *, pool: AsyncConnectionPool | None) -> RuntimeDeps
     if pool is not None:
         commands.register(pool=pool)
         librarian.register_commands(pool=pool)
-    return dataclasses.replace(deps, ground=gate.ground)
+    return dataclasses.replace(deps, ground=gate.ground, knowledge=Researcher(question_timeout_s=deps.question_timeout_s))

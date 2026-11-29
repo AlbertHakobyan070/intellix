@@ -453,6 +453,8 @@ M6_TOOLS = {"noetrix.search", "noetrix.evidence_pack", "noetrix.chunk", "web.sea
 class FakeDeps:
     ground: object = None
     other: int = 1
+    knowledge: object = None                     # M6 W0k-b item 5: setup replaces it
+    question_timeout_s: int = 14400
 
 
 class Spy:
@@ -527,11 +529,9 @@ def test_the_stub_modules_register_no_tool_so_setup_changes_no_registry_entry(mo
     assert {n: tool_registry.implementation(n) for n in stubs} == before
 
 
-def test_the_stubs_raise_a_typed_not_implemented_error_naming_their_package():
-    import asyncio
-    for coro in (researcher.Researcher().run(ctx=None, calls=None),):                 # M6-4 and M6-7 are built
-        with pytest.raises(NotImplementedError):
-            asyncio.run(coro)
+def test_the_researcher_is_built_its_run_a_coroutine_function():
+    import inspect
+    assert inspect.iscoroutinefunction(researcher.Researcher.run)                       # M6-1 built the last stub
 
 
 def test_the_gates_ground_runs_the_engines_grounding_unchanged(monkeypatch):

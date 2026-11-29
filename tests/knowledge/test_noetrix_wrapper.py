@@ -610,6 +610,8 @@ def test_register_adds_only_the_missing_names_and_setup_binds_the_gates_ground(m
     @dataclasses.dataclass(frozen=True)
     class Deps:
         ground: object = None
+        knowledge: object = None
+        question_timeout_s: int = 14400
     out = knowledge.setup(Deps(), pool=None)
     assert isinstance(out.ground.__self__, NoetrixGate) and set(noetrix.TOOLS) <= set(table)
 
