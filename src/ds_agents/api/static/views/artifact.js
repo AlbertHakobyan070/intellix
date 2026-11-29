@@ -188,6 +188,9 @@ function rowsTable(p) {
   return wrap;
 }
 
+const OUTCOME_NOTE = "These columns hold the values being compared, one per group. They are summarised in the run's result rather "
+  + "than profiled here, so the test is chosen before the outcome is seen.";
+
 function columns(p) {
   const wrap = h("div", "tw dense");
   if (!p.columns.length) { wrap.replaceChildren(h("p", "meta empty", "No column profile")); return wrap; }
@@ -198,7 +201,15 @@ function columns(p) {
   }
   const body = h("tbody");
   const card = new Map((p.flags?.columns ?? []).map((c) => [c.name, c]));
+  const outcome = new Set(p.outcome_columns ?? []);
   for (const c of p.columns) {
+    if (outcome.has(c.name)) {                      // the values compared: only name, type and nulls (no stats, no "not checked")
+      const marks = [c.pii ? "PII" : null, c.masked ? "masked" : null].filter(Boolean).join(", ");
+      const tr = h("tr");
+      tr.append(h("td", "", c.name), h("td", "", c.dtype), h("td", "", marks || "-"), h("td", "n", cell(c.n_null)));
+      body.append(tr);
+      continue;
+    }
     const n = c.numeric || {};
     const f = card.get(c.name);
     const marks = [c.pii ? "PII" : null, c.masked ? "masked" : null];
@@ -217,6 +228,11 @@ function columns(p) {
   table.append(h("thead"), body);
   table.tHead.append(head);
   wrap.append(table);
+  if (outcome.size) {
+    const note = h("p", "meta", OUTCOME_NOTE);
+    note.dataset.name = "outcome-note";
+    wrap.append(note);
+  }
   return wrap;
 }
 

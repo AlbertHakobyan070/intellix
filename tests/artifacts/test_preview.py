@@ -115,6 +115,38 @@ async def test_25_and_25_rows_of_64_character_cells_are_served(pg_conn, world):
     assert (shown.head[-1].n, shown.tail[0].n, shown.tail[-1].n) == (25, 26, 50)
 
 
+def test_outcome_columns_are_the_wide_layouts_unsummarised_value_columns():
+    def col(name, n_unique, numeric):
+        return {"name": name, "role": "numeric", "n_unique": n_unique, "numeric": numeric}
+    wide = {"arms": {"column": "layout_wide"}, "columns": [col("A", None, None), col("B", None, None), col("id", 9, None),
+                                                               col("x", 5, {"mean": 1})]}
+    assert preview.outcome_columns(wide) == ("A", "B")
+    assert preview.outcome_columns({**wide, "arms": {"column": "y"}}) == preview.outcome_columns({**wide, "arms": None}) == ()
+
+
+def wide_profile() -> bytes:
+    """`profile(SHA)` as the wide layout writes it: both columns are value columns with no unique count or summary."""
+    doc = json.loads(profile(SHA, arms={"column": "layout_wide", "k": 2, "counts": {"email": 50, "amount": 50}, "n_min": 50}))
+    for c in doc["columns"]:
+        c.update(role="numeric", n_unique=None, numeric=None)
+    return json.dumps(doc).encode()
+
+
+async def test_a_wide_profile_names_its_outcome_columns_in_the_preview(pg_conn, world):
+    ref = table(world, world.run(1, "demo"), doc=preview_doc(SHA), prof=wide_profile())
+    shown = await answer(pg_conn, world, ref)
+    assert shown.outcome_columns == ("email", "amount") and shown.withheld is None
+    assert (await answer(pg_conn, world, table(world, world.run(2, "demo"), doc=preview_doc(SHA)))).outcome_columns == ()
+
+
+async def test_a_wide_profile_names_its_outcome_columns_under_redacted_and_no_preview(pg_conn, world):
+    shown = await answer(pg_conn, world, table(world, world.run(1, "red", "redacted"), prof=wide_profile()), "redacted")
+    assert shown.withheld == "redacted" and shown.outcome_columns == (shown.columns[0].name, "amount")
+    assert shown.columns[0].name.startswith("col_")
+    kept = await answer(pg_conn, world, table(world, world.run(2, "demo"), prof=wide_profile()))
+    assert kept.withheld == "no_preview" and kept.outcome_columns == ("email", "amount")
+
+
 async def test_no_document_is_no_preview(pg_conn, world):
     shown = await answer(pg_conn, world, table(world, world.run(1, "demo")))
     assert shown.withheld == "no_preview" and shown.head == shown.tail == () and shown.columns[0].masked

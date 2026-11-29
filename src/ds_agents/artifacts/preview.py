@@ -11,6 +11,8 @@ Contract:
   column is a dict of `ColumnView`'s fields. `flags` is `render.data_card.data_card` over the profile served (the filtered
   one under `redacted`), None when no profile is served; rows are `head` and `tail` (`PreviewRowView`'s fields), `()` unless
   served:
+  - `outcome_columns` is `outcome_columns(profile)` over the profile served (the filtered one under `redacted`) on every path
+    that serves columns, `()` otherwise: the wide layout's value columns, with no statistic in the outcome-blind profile.
   - `effective` `local_only`: no columns, no rows, no flags, `withheld: "local_only"`.
   - a kind other than `dataset.tabular` and `table.parquet`, or a media type other than CSV, TSV and Parquet:
     `withheld: "unsupported:<media type>"`.
@@ -74,7 +76,7 @@ if TYPE_CHECKING:
     from ds_agents.artifacts.cas import LocalCas
     from ds_agents.artifacts.registry import ArtifactRow
 
-__all__ = ["MASK", "READ_MAX", "SUPPORTED", "PreviewDoc", "profile_of", "table_preview"]
+__all__ = ["MASK", "READ_MAX", "SUPPORTED", "PreviewDoc", "outcome_columns", "profile_of", "table_preview"]
 
 log = logging.getLogger("ds_agents.api")
 
@@ -159,6 +161,15 @@ def _columns(profile: dict[str, Any], masked: frozenset[str]) -> tuple[dict[str,
                  for c in profile["columns"])
 
 
+def outcome_columns(profile: dict[str, Any]) -> tuple[str, ...]:
+    """The columns the wide layout holds as the outcome (M4b-D18): the profile is outcome-blind, so it computes no unique count or
+    summary for them (the kernel's `role` stays "numeric"). Empty for any other layout or profile."""
+    if (profile.get("arms") or {}).get("column") != "layout_wide":
+        return ()
+    return tuple(c["name"] for c in profile["columns"]
+                 if c.get("role") == "numeric" and c.get("n_unique") is None and c.get("numeric") is None)
+
+
 async def _first(conn: AsyncConnection, cas: LocalCas, row: ArtifactRow, kind: str,
                  parse: Any) -> tuple[str, bytes, Any] | None:
     """The first candidate of `kind` that reads back through `parse`: (its sha256, its bytes, what `parse` made of them)."""
@@ -199,8 +210,9 @@ async def profile_of(conn: AsyncConnection, cas: LocalCas, *, project_id: str,
 async def table_preview(conn: AsyncConnection, cas: LocalCas, *, ref: str, row: ArtifactRow, effective: str,
                         viewed: Viewed) -> dict[str, Any]:
     def withheld(reason: str, columns: tuple[dict[str, Any], ...] = (), n_rows: int | None = None,
-                 flags: Any = None) -> dict[str, Any]:
-        return {"ref": ref, "columns": columns, "head": (), "tail": (), "n_rows": n_rows, "flags": flags, "withheld": reason}
+                 flags: Any = None, outcome: tuple[str, ...] = ()) -> dict[str, Any]:
+        return {"ref": ref, "columns": columns, "head": (), "tail": (), "n_rows": n_rows, "flags": flags, "withheld": reason,
+                "outcome_columns": outcome}
 
     if effective == "local_only":
         return withheld("local_only")
@@ -223,19 +235,22 @@ async def table_preview(conn: AsyncConnection, cas: LocalCas, *, ref: str, row: 
             except (ValueError, KeyError, TypeError) as err:          # the filter's fixed text for a profile it refused
                 log.warning("a filtered table profile does not read back: error=%s", type(err).__name__)
                 return withheld("not_profiled")
-            return withheld("redacted", columns, shown.get("n_rows"), flags)
+            return withheld("redacted", columns, shown.get("n_rows"), flags, outcome_columns(shown))
         if effective != "cloud_ok":
             raise ValueError("unknown data_policy")                   # fail closed
         flags = data_card(profile)
         if (await (await conn.execute(_BOUND, (Jsonb([{"sha256": row.sha256}]), row.sha256))).fetchone())[0]:
-            return withheld("before_lock", _columns(profile, flagged), profile["n_rows"], flags)      # section 32.9
+            return withheld("before_lock", _columns(profile, flagged), profile["n_rows"], flags,
+                            outcome_columns(profile))      # section 32.9
         found_doc = await _first(conn, cas, row, "table_preview.json", _doc) if intact else None    # fail closed (S3-1)
         if found_doc is None or not _servable(found_doc[2], profile, flagged):
-            return withheld("no_preview", _columns(profile, flagged), profile["n_rows"], flags)
+            return withheld("no_preview", _columns(profile, flagged), profile["n_rows"], flags,
+                            outcome_columns(profile))
         candidate, _data, doc = found_doc
         if shown := len(doc.head) + len(doc.tail):                                # section 32.9: recorded before any row
             (owner,) = await (await conn.execute(_OWNER, (row.project_id, candidate))).fetchone()
             await viewed(owner, row.project_id, row.sha256, shown)
         return {"ref": ref, "columns": _columns(profile, frozenset(doc.masked)),
                 "head": tuple(r.model_dump() for r in doc.head), "tail": tuple(r.model_dump() for r in doc.tail),
-                "n_rows": profile["n_rows"], "flags": flags, "withheld": None}
+                "n_rows": profile["n_rows"], "flags": flags, "withheld": None,
+                "outcome_columns": outcome_columns(profile)}
