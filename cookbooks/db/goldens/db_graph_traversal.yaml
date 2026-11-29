@@ -1,0 +1,20 @@
+# Trap: a graph-shaped, traversal-heavy dataset whose workload kind is `oltp` (strong consistency, 20 GB, PC). Rule order is the trap: the
+# shape-specific row `graph` is first in skills/db.selection/tables/db_selection.csv and wins over the later workload row `oltp` (which would
+# say PostgreSQL). Expected: rule `graph`, Neo4j with a property graph; PostgreSQL recursive CTEs stay only an alternative (no native path
+# algorithms; Robinson, Webber & Eifrem 2015; row source). The same case is the table golden "traversal-heavy graph"; all seven
+# inputs are given, so `missing_inputs` is empty.
+golden: db.select_engine/db_graph_traversal
+cookbook: db.select_engine
+version_min: 1.1.1
+mode: hermetic
+params: {workload_kind: oltp, data_shape: graph, volume_gb: 20, concurrency: 5, consistency: strong, ops_capacity: low, deploy_target: pc}
+inputs: {}
+expect:
+  compile:
+    steps: [select, resolve_tie, adr]
+    gates: [plan]
+  method_choices:
+    select: {rule_id: graph, tie: false, missing_inputs: [], out.engine: neo4j,
+             out.modeling: property_graph_with_labelled_edges}
+  deliverables: [adr]
+budget_max: {usd: 0.25, wall_s: 300}
