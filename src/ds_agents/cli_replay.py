@@ -95,11 +95,15 @@ def _load_program(spec: str, deps):
 
 def _default_program(deps, gate_policy=None, rows_seen=None):
     """The production program; with ``gate_policy`` (a T2 run's recorded policy) its intake carries the T2 support too, and with
-    ``rows_seen`` (``_rows_seen``'s reader) its compiles carry the recorded section 32.9 fact."""
+    ``rows_seen`` (``_rows_seen``'s reader) its compiles carry the recorded section 32.9 fact. Built over
+    ``knowledge.setup(deps, pool=None)``, as ``serve``'s is over its pool's (M6 section 13 W0k-b item 5): a replay re-runs
+    knowledge steps, and with no pool it registers no command handler (every call is served from the journal)."""
+    from ds_agents import knowledge
     from ds_agents.agents.intake import IntakeProgram
     from ds_agents.engine import orchestrator
     from ds_agents.engine.plan_program import PlanProgram
 
+    deps = knowledge.setup(deps, pool=None)
     t1 = dataclasses.replace(_t1_support(deps), rows_seen=rows_seen)
     t2 = None if gate_policy is None else orchestrator.t2_support(deps, t1, gate_policy)
     return PlanProgram(deps, intake=IntakeProgram(acomplete=deps.acomplete, t1=t1, t2=t2))
