@@ -35,7 +35,9 @@ Contract:
   provider localities, the pin file's current image ids, and the settings ``questions.timeout_s`` and ``t1.none_timeout_s``)
   and the T2 wiring (``m5_settings`` read once: ``check_gate_timeout_s`` and ``deviation_timeout_s`` set with
   ``dataclasses.replace``, ``method_select`` rebound with ``method_choice.timeout_s``, and ``t2_support`` with
-  ``gates.auto_approve``'s policy); content that does not load, and a missing or invalid setting, exit 2). When it builds the
+  ``gates.auto_approve``'s policy, both over ``knowledge.setup(deps, pool=pool)``'s deps (M6 section 13 W0k-b: every M6 tool
+  and, with the pool, M6's command handlers registered, ``ground`` the Noetrix gate's; never inside ``production_deps``,
+  which ``dsa replay`` also calls); content that does not load, and a missing or invalid setting, exit 2). When it builds the
   program it also registers the plan reviser (M4b section 3.5;
   ``production_deps`` has neither the CAS nor the policy) and runs the publisher (section 6.2). It calls ``ingest.register``
   (the ``ingest`` handler over the CAS) with the disk floor
@@ -52,13 +54,15 @@ Contract:
   probes and counters (``HostNoticeHeartbeater``: it also enqueues the owner notice for a host-state change, M4a §8). When it
   built the program it also runs ``obs.tasks.m8_tasks(pool)``'s tasks (docs/contracts/M8.md section 11 W0m-b, 21.1: the ETA
   service always, the span exporter and the MLflow mirror only when their variable is non-blank), each named after its
-  coroutine, and the heartbeat's counters merge ``obs.tasks.m8_counters()``; ``probe_all`` merges ``obs.tasks.m8_probes()``.
+  coroutine, and the heartbeat's counters merge ``obs.tasks.m8_counters()``; ``probe_all`` merges ``obs.tasks.m8_probes()``;
+  and the librarian's ``services.librarian.sweep_loop(pool)`` (M6 section 8.4), a task named ``librarian`` (a failed pass is
+  the sweep's own logged error; the task itself dying ends the process as any task does).
   Before it starts anything, a non-blank ``DSA_MLFLOW_URL`` that ``mlflow_mirror.check_url`` refuses exits 2 with a message
   that names the variable and holds no part of the URL (M8 22.1 item 1). A stop runs ``worker.stop(STOP_GRACE_S)``, stops the
-  pump, closes everything and returns (exit 0); the M8 tasks end cancelled.
+  pump, closes everything and returns (exit 0); the M8 tasks and the sweep end cancelled.
 - A task that dies stops the process: ``OrchestratorExit(70)`` for a lost database (``psycopg.OperationalError``) or a lost
-  pump lock; anything else propagates (exit 1, logged at critical by the CLI). The worker itself exits 70 through ``die`` on
-  a lost lease or listener (§6.2).
+  pump lock; anything else propagates with the note ``the <task> task died`` (exit 1, logged at critical by the CLI). The
+  worker itself exits 70 through ``die`` on a lost lease or listener (§6.2).
 """
 from __future__ import annotations
 
@@ -80,7 +84,7 @@ from typing import TYPE_CHECKING, NoReturn
 
 import psycopg
 
-from ds_agents import llm
+from ds_agents import knowledge, llm
 from ds_agents.budget.pg_ledger import PgLedger
 from ds_agents.config import DEFAULT_HOME, Paths, PathUnavailable, paths
 from ds_agents.db.pool import DbConfigError, conninfo_from_env, make_pool
@@ -112,7 +116,7 @@ from ds_agents.outbox import enqueue_tg
 from ds_agents.payloads import HeartbeatDetail, ProbeResult, TgSend
 from ds_agents.plan.ir import GatePolicy
 from ds_agents.policy.data_policy import DataPolicyFilter
-from ds_agents.services import mlflow_mirror
+from ds_agents.services import librarian, mlflow_mirror
 from ds_agents.tag_key import TagKeyError, read_tag_key
 
 if TYPE_CHECKING:
@@ -470,7 +474,8 @@ def _rows_seen(pool: AsyncConnectionPool):
 
 async def _default_program(pool: AsyncConnectionPool, blobs: BlobStore | None = None) -> RunProgram:
     """M4b section 11's wiring: ``PlanProgram`` over ``production_deps``, its intake step the T1- and T2-aware ``IntakeProgram``
-    (M5b §4: the M5 settings read once). With ``blobs`` (the CAS) it also registers the plan reviser (section 3.5). The
+    (M5b §4: the M5 settings read once), over ``knowledge.setup(deps, pool=pool)`` (M6 section 13 W0k-b). With ``blobs`` (the
+    CAS) it also registers the plan reviser (section 3.5). The
     ``Replanner`` is ``serve()``'s, on the ``Worker`` (M5b Revision 10 item 8; it replaces M4b-D24's none)."""
     from ds_agents.agents.intake import IntakeProgram
     from ds_agents.engine.plan_program import PlanProgram
@@ -483,6 +488,7 @@ async def _default_program(pool: AsyncConnectionPool, blobs: BlobStore | None = 
         settings = await m5_settings(conn)
     deps = dataclasses.replace(deps, check_gate_timeout_s=settings.check_gate_timeout_s,
                                deviation_timeout_s=settings.deviation_timeout_s)
+    deps = knowledge.setup(deps, pool=pool)            # M6 section 13 W0k-b: here, never in production_deps (dsa replay's)
     t2 = t2_support(deps, t1, settings.gate_policy, method_choice_timeout_s=settings.method_choice_timeout_s)
     if blobs is not None:
         gates.register_plan_reviser(plan_reviser.reviser(catalogue=loaded, policy=t1.policy, blobs=blobs))
@@ -629,6 +635,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
     if program is None:                                 # an injected program (a test's) has no catalogue to publish with
         tasks.add(asyncio.create_task(publish(), name="publisher"))
         tasks.update(asyncio.create_task(each, name=each.__name__) for each in m8.m8_tasks(pool))    # M8 W0m-b
+        tasks.add(asyncio.create_task(librarian.sweep_loop(pool), name="librarian"))                # M6 section 8.4
     stop = asyncio.create_task(stopping.wait())
     try:
         done, _ = await asyncio.wait({*tasks, stop}, return_when=asyncio.FIRST_COMPLETED)
@@ -640,6 +647,7 @@ async def serve(config: OrchestratorConfig, *, program: RunProgram | None = None
         if isinstance(error, PumpLockLost | psycopg.OperationalError):
             raise OrchestratorExit(EXIT_LEASE_LOST, f"{dead.get_name()}: {type(error).__name__}") from error
         if error is not None:
+            error.add_note(f"the {dead.get_name()} task died")     # the CLI's critical log names the task
             raise error
         raise RuntimeError(f"the {dead.get_name()} task ended")
     finally:
