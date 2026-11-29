@@ -246,15 +246,16 @@ def test_a_resolved_null_profile_field_is_passed_as_present(monkeypatch, capsys)
     assert seen and all(i["profile"]["outcome"]["skew_severe"] is None for i in seen)
 
 
-def test_a_golden_may_not_set_data_policy_and_the_compile_is_local_only(tree: Path, capsys, monkeypatch) -> None:
+def test_a_golden_defaults_local_only_and_a_golden_may_set_data_policy(tree: Path, capsys, monkeypatch) -> None:
     policies = []
     real = cli_cookbook.compile_plan
     monkeypatch.setattr(cli_cookbook, "compile_plan", lambda r, c, x: policies.append(r.data_policy) or real(r, c, x))
     run(capsys, ID, "--root", str(ROOT))
     assert set(policies) == {"local_only"}
     edit(tree, "trap_long.yaml", "mode: hermetic", "mode: hermetic\ndata_policy: cloud_ok")
-    code, _, err = run(capsys, ID, "--root", str(tree))
-    assert code == 2 and err.startswith("golden_invalid: ")
+    policies.clear()
+    run(capsys, ID, "--root", str(tree))
+    assert "cloud_ok" in policies                                        # C1: a golden may set its data_policy
 
 
 

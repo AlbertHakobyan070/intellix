@@ -8,12 +8,14 @@ Contract:
   ``$profile`` path): ``code: message`` on stderr. stdout is one JSON document (sorted
   keys): ``{cookbook, live, status, goldens: [{golden, status, assertions: [...]}]}``.
 - Goldens are the cookbook's ``goldens`` front-matter paths, relative to its directory, in the shape of COOKBOOKS
-  section 8.1 (``golden``, ``cookbook``, ``version_min``, ``mode``, ``params``, ``inputs``, ``owner_answers``,
-  ``expect``, ``budget_max``). An input is ``{path: <file below the checkout>}`` or ``{csv: <inline text>}``.
+  section 8.1 (``golden``, ``cookbook``, ``version_min``, ``mode``, ``tier``, ``data_policy``, ``params``, ``inputs``,
+  ``owner_answers``, ``expect``, ``budget_max``). An input is ``{path: <file below the checkout>}`` or ``{csv: <inline text>}``.
   ``expect.failure: <code>`` (this module's reading of section 11's "failed ``clustered_units``, no test run") names a
   refusal the profile step must raise, and no test then runs.
 - The pure half (hermetic, no LLM, no Docker) compiles each golden three times through ``plan.compiler.compile_plan``
-  (the API ``dsa plan compile`` uses) at T1 and requires one digest; asserts ``expect.compile`` and ``must_not:
+  (the API ``dsa plan compile`` uses) at the golden's ``tier`` (default the cookbook's ``tier_min``) under its
+  ``data_policy`` (default ``local_only``; a tier below ``tier_min`` is ``golden_invalid``) and requires one digest;
+  asserts ``expect.compile`` and ``must_not:
   [{method_used: ...}]`` on the plan; and computes the table choice in-process: compile stage 4 skips a
   ``tables.evaluate`` whose inputs hold a reference, so the profile's ``outcome`` and ``arms`` come from M4-7p's
   ``outcome_and_arms``, loaded by path from ``images/ds-py/dsa_kernel/design.py`` under the checkout
@@ -22,7 +24,8 @@ Contract:
   ``test`` and the rest. For the ``none`` layout (M5b section 7.1) the profile, once those in-process refusals pass, is the kernel
   profiler's own, computed in a child by ``bench.traps.child_profile`` (its PII scan finds nothing; a failed child is the
   refusal ``checks_kernel_unavailable``), so ``target``, ``time_index``, ``groups``, ``categoricals`` and ``text`` resolve.
-- ``--live`` runs each golden, one at a time and in file order, through a ``LiveRunner`` (a T1 run on a running check stack,
+- ``--live`` runs each golden, one at a time and in file order (a golden whose effective tier is above T1 is
+  ``golden_invalid``), through a ``LiveRunner`` (a T1 run on a running check stack,
   started by the ``ingest`` command ``/inbox use`` sends, with actor ``cli``) and asserts the plan it got, its ``MethodChoice``
   records, ``truth`` within tolerance from ``result.json``, ``must_not`` and ``budget_max``. ``expect.checks`` are reported
   ``unprovable_until:M5-2`` in both halves (M4b Revision 21). ``DbLiveRunner`` is the one concrete runner: it never talks to
@@ -64,7 +67,7 @@ from ds_agents.plan.catalogue import Catalogue, load_catalogue
 from ds_agents.plan.compiler import Compiled, CompileRequest, Invalid, NeedsAnswers, compile_plan
 from ds_agents.plan.content import ContentError, normalise_text, parse_yaml, pydantic_issues, sha256_hex
 from ds_agents.plan.cookbooks import LoadedCookbook
-from ds_agents.plan.ir import Frozen, GatePolicy, Json, MethodChoice, PlanRevision, RunInput, Step
+from ds_agents.plan.ir import DataPolicy, Frozen, GatePolicy, Json, MethodChoice, PlanRevision, RunInput, Step, Tier
 from ds_agents.plan.policy import PolicyContext, load_policy_defaults, load_tier_caps
 from ds_agents.plan.selection import CookbookSelection, PlannerSelection
 from ds_agents.plan.tables import evaluate_table
@@ -177,6 +180,8 @@ class Golden(Frozen):
     cookbook: str
     version_min: str | None = None
     mode: Literal["hermetic", "live"] = "hermetic"
+    tier: Tier | None = None                     # None: the cookbook's tier_min; below it is golden_invalid; --live is T1-only
+    data_policy: DataPolicy = "local_only"
     params: dict[str, Json] = {}
     inputs: dict[str, GoldenInput] = {}
     owner_answers: dict[str, Json] = {}
@@ -356,9 +361,13 @@ def _request(cookbook: LoadedCookbook, golden: Golden, data: Mapping[str, bytes]
     inputs = tuple(RunInput(name=n, kind=kinds[n], sha256=sha256_hex(b), alias=f"art://{PROJECT}/{RUN_ID}/_run/{n}")
                    for n, b in sorted(data.items()))
     answers = {cookbook.spec.id: dict(golden.owner_answers)} if golden.owner_answers else {}
+    floor = cookbook.spec.tier_min
+    tier = golden.tier or floor
+    if tier < floor:                                            # "T0" < "T1" < "T2" < "T3" as strings
+        raise CookbookTestError("golden_invalid", f"{golden.golden}: tier {tier} is below the cookbook's tier_min {floor}")
     return CompileRequest(
-        run_id=RUN_ID, project=PROJECT, goal=f"cookbook test {golden.golden}", data_policy="local_only",
-        selection=PlannerSelection(tier=cookbook.spec.tier_min,           # M5b Revision 17 F3: the cookbook's own floor
+        run_id=RUN_ID, project=PROJECT, goal=f"cookbook test {golden.golden}", data_policy=golden.data_policy,
+        selection=PlannerSelection(tier=tier,                             # M5b Revision 17 F3: default the cookbook's own floor
                                    cookbooks=(CookbookSelection(id=cookbook.spec.id, params=golden.params),),
                                    rationale=f"cookbook-test:{cookbook.spec.id}"),
         answers=answers, inputs=inputs, images={"ds-py": IMAGE}, engines=snapshot,
@@ -1233,9 +1242,13 @@ async def run_live(root: Path, cookbook_id: str, runner: LiveRunner, *, checkout
     first and its assertions lead each golden's report, so a cookbook whose digest drifts cannot pass `--live`. A golden whose
     pure half failed is not run. A runner's `prepare` (when it has one) is awaited once before any run, its `aclose` after the
     last."""
-    pure = {r.golden: r for r in run_pure(root, cookbook_id, checkout=checkout)}
     catalogue = load_catalogue(root)
     cookbook, goldens = load_goldens(root, catalogue, cookbook_id)
+    for golden in goldens:
+        effective = golden.tier or cookbook.spec.tier_min
+        if effective != "T1":
+            raise CookbookTestError("golden_invalid", f"{golden.golden}: --live runs T1 goldens only, not {effective}")
+    pure = {r.golden: r for r in run_pure(root, cookbook_id, checkout=checkout)}
     reports: list[GoldenReport] = []
     created: list[str] = []
     try:
