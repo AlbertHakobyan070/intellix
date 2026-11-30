@@ -1,0 +1,18 @@
+# C1 demo (d): trap 15's data at T2. The vault is asked about the table's methods; the table still chooses Welch's t.
+golden: stats.hypothesis_test/grounded_t2_trap15
+cookbook: stats.hypothesis_test
+version_min: 1.11.0
+mode: hermetic
+tier: T2
+data_policy: cloud_ok
+params: {paired: false, layout: long, outcome_type: continuous, arm_column: arm, outcome_column: y, outcome_name: y}
+inputs:
+  data: {path: tests/fixtures/stats/trap15.csv}
+expect:
+  compile:
+    steps: [profile, select, ground, analyze]
+    gates: [plan]
+  method_choices: {select: {rule_id: cont2, "out.test": welch_t, "out.effect_size": mean_difference}}
+  must_not: [{method_used: student_t}]
+  deliverables: [report]
+budget_max: {usd: 1.00, wall_s: 900}
