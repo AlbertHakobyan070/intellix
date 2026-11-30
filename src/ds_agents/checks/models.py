@@ -344,6 +344,8 @@ class GroundingReport(Frozen):
     partial: tuple[str, ...]
     unjudged: tuple[str, ...]
     request_literals: tuple[str, ...] = ()                    # section 6.5 rule 6 (c): kept only because the request has it
+    conflicts_hidden: tuple[str, ...] = ()                    # M6 §3.4, M6-D47: open conflict ids the report does not show
+    banners_unstated: tuple[str, ...] = ()                    # M6-D44: warning codes whose banner the report does not state
 
 
 class GroundingVerdict(Frozen):             # grounding_verdict.v1.json; the "grounding" output

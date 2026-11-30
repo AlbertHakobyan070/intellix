@@ -3,11 +3,27 @@
     "GroundingReport": {
       "additionalProperties": false,
       "properties": {
+        "banners_unstated": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Banners Unstated",
+          "type": "array"
+        },
         "citations_unresolved": {
           "items": {
             "type": "string"
           },
           "title": "Citations Unresolved",
+          "type": "array"
+        },
+        "conflicts_hidden": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Conflicts Hidden",
           "type": "array"
         },
         "false_claims": {

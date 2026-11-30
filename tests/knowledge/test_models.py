@@ -354,7 +354,8 @@ CONTRACT_CODES = {
     "noetrix_pre_033", "quote_unverified", "web_source_skipped", "web_parse_limit", "url_not_from_results", "source_url_refused",
     "items_truncated", "web_refused_policy", "argus_refused_policy", "query_blocked", "argus_off", "argus_down",
     "argus_busy_timeout", "argus_quota", "argus_failed", "argus_degraded", "argus_unjudged", "argus_relay_mode",
-    "owner_defaulted", "memory_structured_only"}
+    "owner_defaulted", "memory_structured_only",
+    "conflict_uncitable"}                                       # Erratum 3 section 19.1 item 3
 
 
 def test_the_warning_codes_are_the_names_of_the_contracts_table_and_every_one_has_a_banner_entry():
@@ -375,8 +376,9 @@ def test_banners_are_text_except_memory_structured_only_which_has_none_and_the_m
 def test_every_banner_is_the_contracts_text():
     contract = (ROOT / "docs" / "contracts" / "M6.md").read_text(encoding="utf-8")
     section = contract[contract.index("### 9.2 Named degradations"):contract.index("## 10. Data policy")]
+    erratum = contract[contract.index("### 19.1 G1"):contract.index("### 19.2 G2")]   # conflict_uncitable
     for text in {t for t in BANNERS.values() if t}:
-        assert f"| {text} |" in section, text
+        assert f"| {text} |" in section or f'"{text}"' in erratum, text
 
 
 # --- 4. Episode, PinMemory, the route models ------------------------------------------------------------------------

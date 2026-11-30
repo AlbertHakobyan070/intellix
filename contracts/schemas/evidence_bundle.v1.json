@@ -519,7 +519,8 @@
           "argus_unjudged",
           "argus_relay_mode",
           "owner_defaulted",
-          "memory_structured_only"
+          "memory_structured_only",
+          "conflict_uncitable"
         ],
         "type": "string"
       },

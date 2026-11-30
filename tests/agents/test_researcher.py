@@ -488,6 +488,19 @@ async def test_a_contradiction_with_an_uncitable_item_builds_no_conflict_and_fla
     assert b.conflicts == () and rig.kinds("knowledge.conflict") == []
     assert [(i.id, i.quote_verified, i.flags) for i in b.items] == [("nx001", True, ("conflict",)), ("nx002", False, ())]
     assert b.confidence == "medium"
+    assert "conflict_uncitable" in b.warnings                     # Erratum 3 item 2: the dropped side is still reported
+
+
+async def test_a_bindings_local_name_is_not_a_data_name_only_its_source_artifacts_name_is(make, kit):
+    # Lead ruling on section 2.5 "the name of an input bound to the step": the source artifact's name only, never the
+    # binding's local name. ("method" bound from "select.method" would still match by its source name.)
+    vault(kit, hit("c1"))
+    inputs = (RunInput(name="choice", kind="dataset.tabular", sha256="d" * 64, alias=f"art://{PROJECT}/{RUN}/_run/choice"),)
+    step = kstep(sq("m", "Why is Welch's method preferred?", "method"),
+                 inputs=(InputBinding(name="method", source="run.choice"),))
+    rig = make(step, plan=plan_of(step, inputs=inputs), engines=ENGINES)
+    b = bundles(rig, await go(rig, Brain({"knowledge.digest": COVERED})))["m"]
+    assert (b.kind, b.route, b.routes_tried[0].classified_by) == ("method", "noetrix", "declared")
 
 
 # --- the step's one batch (§2.3 step 7, §2.6) --------------------------------------------------------------------------------

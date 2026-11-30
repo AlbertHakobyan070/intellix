@@ -35,7 +35,8 @@ Contract:
   `StepKindUnavailable("critic_invalid")`, before any call). Per report, `conflicts_hidden` over the open conflicts less
   `ctx.run.state.owner_resolved` (a snapshot with no state resolves none: fail closed) and `banners_unstated` over the bundles. A
   hidden conflict gives the finding code `conflict_hidden`, an unstated banner `banner_unstated`: either keeps the status from
-  `pass` (so the report gate never auto-approves) and is named in the `critic.verdict` event's `flags`, in that order.
+  `pass` (so the report gate never auto-approves) and is named in the `critic.verdict` event's `flags`, in that order. The
+  report's `GroundingReport` row carries them as `conflicts_hidden` and `banners_unstated`, so the gate prompt counts them.
 - M7 §32.15 B.3 (UX-9): under `redacted`, `plan_summary(plan, hidden=)` shows every whole-word occurrence of a name of
   `hidden` in any string as `data_policy.column_alias(name)` (the alias the gate fields show), wherever it stands (a param, a
   claim the compiler wrote a param into, the goal); the stored plan keeps the real name. A whole word: no letter, digit or
@@ -1226,7 +1227,8 @@ class GroundingPass:
                 unsupported=pick({c for c, v in judged.items() if v == "unsupported"}),
                 partial=pick({c for c, v in judged.items() if v == "partial"}),
                 unjudged=pick({c for c, v in judged.items() if v == "unjudged"}),
-                request_literals=report.match.request_literals)
+                request_literals=report.match.request_literals, conflicts_hidden=report.hidden,
+                banners_unstated=report.unstated)
             rows.append(row)
             unjudged_any = unjudged_any or bool(row.unjudged)
             if not any(a in producer.batched for a in report.anchors):

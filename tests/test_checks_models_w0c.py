@@ -373,7 +373,7 @@ def test_a_judge_dimension_id_is_d_and_a_row_number_from_1_to_99(dimension_id):
 
 
 GROUNDING_REPORT_LISTS = ("untraced", "unknown_anchors", "false_claims", "citations_unresolved", "unsupported", "partial",
-                          "unjudged", "request_literals")
+                          "unjudged", "request_literals", "conflicts_hidden", "banners_unstated")   # the last two: M6-D47
 
 
 def grounding_report(**lists) -> m.GroundingReport:
