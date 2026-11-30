@@ -132,6 +132,8 @@ async def test_a_request_holding_a_secret_shaped_string_replays_because_the_hash
 
 async def test_the_commands_program_has_no_provider_and_a_provider_call_fails_the_audit(make, monkeypatch, tmp_path):  # noqa: F811
     """Revert: `_no_provider` raising -> returning. `_audit` (the real wiring) was never run by a test."""
+    from ds_agents.tools import registry as tools
+    monkeypatch.setattr(tools, "_IMPLS", dict(tools._IMPLS))     # knowledge.setup(pool=None) registers tools: keep the table's own
     seen = {}
 
     class Conn:
