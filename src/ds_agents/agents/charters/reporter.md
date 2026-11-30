@@ -71,6 +71,7 @@ its input's preview in `# Inputs`; when that preview does not show them whole, r
 | ARGUS's findings were not all fact-checked; their weight is capped | `argus_degraded`, `argus_unjudged` |
 | ARGUS was run by hand and its evidence imported | `argus_relay_mode` |
 | An owner question took its default; it is not owner evidence | `owner_defaulted` |
+| A source that could not be verified disagreed; it is not cited | `conflict_uncitable` |
 
 ## Statistics
 

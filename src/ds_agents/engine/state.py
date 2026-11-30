@@ -346,11 +346,15 @@ def prereg_diff(locked: Preregistration | None, proposed: Preregistration | None
 
 
 def report_prompt(verdict: GroundingVerdict) -> str:
-    """M5a 10.4: the report gate's one-line prompt."""
+    """M5a 10.4: the report gate's one-line prompt. When the grounding pass found a hidden conflict or an unstated banner (M6
+    §3.4, M6-D47), both counts follow the citations, so the gate says why it did not auto-approve; otherwise the line is as
+    before."""
     def n(name: str) -> int:
         return sum(len(getattr(r, name)) for r in verdict.reports)
+    hidden, unstated = n("conflicts_hidden"), n("banners_unstated")
+    evidence = f", {hidden} conflicts hidden, {unstated} banners unstated" if hidden or unstated else ""
     return (f"Report: {n('untraced')} numbers cut, {n('unsupported')} claims unsupported, {n('unjudged')} unjudged, "
-            f"{n('citations_unresolved')} citations unresolved; status {verdict.status}")
+            f"{n('citations_unresolved')} citations unresolved{evidence}; status {verdict.status}")
 
 
 def lock_revision(plan: PlanRevision, facts: Sequence[Fact], *, revision: int) -> PlanRevision:

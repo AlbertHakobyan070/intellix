@@ -159,9 +159,35 @@ def test_the_reporter_sees_a_bundles_open_conflicts_and_warning_codes_under_ever
     assert '"c1"' in shown and "not_in_vault" in shown
 
 
-@pytest.mark.xfail(strict=True, reason="blocker: GroundingReport and report_prompt name no hidden conflict")
 async def test_the_report_gate_prompt_names_a_hidden_conflict_and_an_unstated_banner(make, tmp_path):
     from ds_agents.engine.state import report_prompt
     verdict, _ = await judged(world(make, tmp_path, report=memo(disagree=None, limits="None.")))
     prompt = report_prompt(verdict)
     assert "conflict" in prompt and "banner" in prompt
+
+
+# --- the verdict rows carry them (review finding 2) ----------------------------------------------------------------------------
+
+
+async def test_the_report_row_names_the_hidden_conflicts_and_unstated_banners_and_the_prompt_counts_them(make, tmp_path):
+    from ds_agents.engine.state import report_prompt
+    verdict, _ = await judged(world(make, tmp_path, report=memo(disagree=None, limits="None.")))
+    (row,) = verdict.reports
+    assert (row.conflicts_hidden, row.banners_unstated) == (("c1",), ("not_in_vault",))
+    assert report_prompt(verdict).endswith(", 1 conflicts hidden, 1 banners unstated; status attention")
+    clean, _ = await judged(world(make, tmp_path / "clean", report=memo()))
+    assert (clean.reports[0].conflicts_hidden, clean.reports[0].banners_unstated) == ((), ())
+    assert "hidden" not in report_prompt(clean)                    # nothing to say: the prompt is M5a 10.4's line as before
+
+
+def test_a_stored_verdict_without_the_two_lists_still_validates_and_a_pass_may_not_hold_them():
+    from pydantic import ValidationError
+
+    from ds_agents.checks.models import GroundingReport, GroundingVerdict
+    row = {"report": "memo", "untraced": [], "unknown_anchors": [], "false_claims": [], "citations_unresolved": [],
+           "unsupported": [], "partial": [], "unjudged": []}
+    old = GroundingVerdict.model_validate({"status": "pass", "reports": [row], "judge": None, "same_family": False})
+    assert (old.reports[0].conflicts_hidden, old.reports[0].banners_unstated) == ((), ())
+    for name in ("conflicts_hidden", "banners_unstated"):
+        with pytest.raises(ValidationError):
+            GroundingVerdict(status="pass", reports=(GroundingReport(**{**row, name: ("x",)}),), judge=None, same_family=False)

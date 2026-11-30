@@ -1,7 +1,9 @@
 """Evidence items, bundles, warning codes and banners (docs/contracts/M6.md §3.1, §3.2, §3.5, §9.2; W0k-a freezes the models).
 
 Real here, with every validator of §3.1 and §3.5: ``EvidenceItem`` (schema ``evidence_item``), ``EvidenceBundle``
-(``evidence_bundle``), ``WarningCode`` (the closed Literal of §9.2's names) and ``BANNERS`` (one frozen mapping, so chat, the
+(``evidence_bundle``), ``WarningCode`` (the closed Literal of §9.2's names, plus Erratum 3 §19.1 item 3's
+``conflict_uncitable``: a conflict member that is not citable was dropped, so its disagreement is stated, never cited) and
+``BANNERS`` (one frozen mapping, so chat, the
 report and the console say the same words). The string ``generated`` is not constructible as a provenance: an item whose Noetrix
 provenance is ``generated`` is dropped before the model is built and counted in ``dropped_generated`` (the type-level form of
 "Noetrix generated text is never evidence"). ``citable`` is ``quote_verified``: nothing else is ever cited.
@@ -147,6 +149,7 @@ WarningCode = Literal[                                                          
     "source_url_refused", "items_truncated", "web_refused_policy", "argus_refused_policy", "query_blocked",
     "argus_off", "argus_down", "argus_busy_timeout", "argus_quota", "argus_failed", "argus_degraded", "argus_unjudged",
     "argus_relay_mode", "owner_defaulted", "memory_structured_only",
+    "conflict_uncitable",                                                           # Erratum 3 §19.1 item 3
 ]
 
 _NOT_JUDGED = "Coverage and disagreements were not checked"
@@ -179,6 +182,7 @@ BANNERS: MappingProxyType[str, str | None] = MappingProxyType({                 
     "argus_unjudged": "ARGUS's findings were not all fact-checked; their weight is capped",
     "argus_relay_mode": "ARGUS was run by hand and its evidence imported",
     "owner_defaulted": "An owner question took its default; it is not owner evidence",
+    "conflict_uncitable": "A source that could not be verified disagreed; it is not cited",
     "memory_structured_only": None,
 })
 

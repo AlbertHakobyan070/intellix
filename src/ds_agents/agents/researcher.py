@@ -1,4 +1,4 @@
-"""The researcher's knowledge program (docs/contracts/M6.md §2.3 steps 1-8, §2.4, §2.6, §3.4 with Erratum 3 item 1; M6-1).
+"""The researcher's knowledge program (docs/contracts/M6.md §2.3 steps 1-8, §2.4, §2.6, §3.4 with Erratum 3 items 1-2; M6-1).
 
 ``Researcher`` is the ``KnowledgeRunner`` of ``engine/runtime.py``: a fixed procedure per sub-question, never an agent loop.
 Every route action is one tool call by name through ``AttemptCalls.tool`` (M6-D4), so grants, the ledger, the journal and the
@@ -8,8 +8,9 @@ knowledge roles through ``calls.llm``; its owner questions are one batch through
 
 Contract:
 - ``args`` parse as ``plan.validator.KnowledgeArgs`` (V022's model), else the attempt fails ``error`` with ``bad_sub_questions``.
-- Per sub-question, in id order: (1) classify: ``data_guard`` over the step's input names and its bound profiles' column names
-  gives ``empirical`` whatever was declared; else the declared kind; else one ``knowledge.route`` call, and its degradation gives
+- Per sub-question, in id order: (1) classify: ``data_guard`` over the step's input names (each binding's source artifact name,
+  never its local name: the lead's narrow reading of §2.5) and its bound profiles' column names gives ``empirical`` whatever was
+  declared; else the declared kind; else one ``knowledge.route`` call, and its degradation gives
   ``rules_route`` with the warning ``rules_routing``. (2) Decide: the kind's primary route, ``argus`` counting as ``never`` where
   ``args.argus`` closes it; every route tried is one ``knowledge.route_decided``. (3) Act: ``compute`` writes ``needs_compute``;
   ``noetrix`` is one ``noetrix.search`` (the ladder, the rule's preset) and one ``noetrix.chunk`` re-read per hit id (once per
@@ -19,15 +20,18 @@ Contract:
   citable item is a ``gap`` with no model call (``not_in_vault`` after a vault that answered); else one ``knowledge.digest``
   judge over the citable quotes; a skipped judge, or any of the sub-question's calls marked suspect, gives ``partial`` with
   ``coverage_unjudged`` and ``conflicts_unjudged``. A ``derivation`` is never judged and stays ``gap``. Contradictions keep
-  citable members only (Erratum 3 item 1): a pair that loses a member builds no conflict and flags its citable member
-  ``conflict``. (6) A gap, a refusal or a failure takes the first of ``next_routes`` (ARGUS's failure widens it by
-  ``ARGUS_FALLBACK``); none left ends the sub-question ``gap`` with the reason recorded, never a guess.
+  citable members only (Erratum 3 item 1): a pair that loses a member builds no conflict, flags its citable member
+  ``conflict`` and adds ``conflict_uncitable`` to the bundle once (item 2); a judge id naming no item is dropped with
+  no warning (no source disagreed). (6) A gap, a refusal or a failure takes the first of ``next_routes`` (ARGUS's
+  failure widens it by ``ARGUS_FALLBACK``); none left ends the sub-question ``gap`` with the reason recorded, never a guess.
 - (7) One batch after every sub-question's routes: the ``ask_owner`` questions and one question per open ``method`` conflict.
   An answered question is one ``owner`` item (or resolves its conflict); a defaulted one gives no item (``owner_defaulted``).
 - (8) One bundle per sub-question as ``evidence_<id>`` (canonical JSON in the CAS, entry ``producer: "knowledge.program"``), its
   ``core.evidence_index`` rows in the finish, ``knowledge.evidence_added`` per bundle, ``knowledge.conflict`` per conflict and one
   ``service.degraded {service: "step_runtime"}`` per degradation name. ``succeeded``, unless the args do not parse or a light
-  web route skipped every source with no route left (§6.4). A budget refusal ends the attempt inside ``calls``.
+  web route skipped every source with no route left (§6.4). That ``skipped_all`` is decided on web items only (lead ruling,
+  the reviewer's reading P5): items an earlier route left in the sub-question do not count.
+  A budget refusal ends the attempt inside ``calls``.
 - Deterministic: no clock, no randomness; item times come from the tools' journaled bodies, so a re-drive or a replay builds
   the same bundle bytes. A query is the sub-question's text and scope words only, never a tool result.
 
@@ -227,9 +231,10 @@ class _Program:
         return await self.emit(qs)
 
     async def data_names(self) -> tuple[set[str], set[str]]:
-        """The step's input names and the column names of every ``profile.json`` it binds (§2.5's ``names_data``)."""
+        """The step's input names and the column names of every ``profile.json`` it binds (§2.5's ``names_data``). An input's
+        name is its source artifact's name, never the binding's local name (lead ruling on §2.5)."""
         ctx = self.ctx
-        names = {n for b in ctx.step.inputs for n in (b.name, b.source.rpartition(".")[2])}
+        names = {b.source.rpartition(".")[2] for b in ctx.step.inputs}
         kinds = {("run", i.name): i.kind for i in ctx.plan.inputs}
         kinds.update({(s.id, c.name): c.kind for s in ctx.plan.steps for c in s.outputs})
         bound = resolve_inputs(ctx)
@@ -488,6 +493,8 @@ class _Program:
             if a == b:
                 continue
             members = [m for m in (a, b) if m in by_id and citable(by_id[m])]     # Erratum 3 item 1: citable members only
+            if any(m in by_id and not citable(by_id[m]) for m in (a, b)):
+                q.warnings.add("conflict_uncitable")                               # Erratum 3 item 2: stated, never cited
             if len(members) < 2:
                 q.flagged.update(members)
                 continue
