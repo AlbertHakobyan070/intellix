@@ -1,6 +1,6 @@
 ---
 name: ml.validation_design
-version: 1.1.1
+version: 1.1.2
 description: Choose the cross-validation and holdout scheme from the data profile (time, entities, imbalance, size), fingerprint the holdout before training, nest tuning, and run the leakage checks before any model is fitted.
 provides:
   tables: [tables/cv_scheme.csv]
@@ -49,7 +49,7 @@ stated the planner asks before the lock.
      "folds": [[<key>, <fold>], ...], "purged": [], "repeat": 0,
      "repeats": <split_spec.repeats>}`.
 
-   Every key is a string: an integer column (and `_row`) as its base-10 integer,
+   In the basis every key is a string: an integer column (and `_row`) as its base-10 integer,
    a string column as itself. A float, bool, datetime or mixed key column, or a
    null key, is refused (re-key with `_row`). `holdout` and `purged` are sorted
    (integers numerically, strings by code point) and de-duplicated; a repeated
@@ -71,7 +71,8 @@ stated the planner asks before the lock.
    fold form); any of these aborts the run. A purge changed after the lock changes
    the fingerprint.
 3. **Write the holdout keys** as a one-column table (`holdout_keys`): the row-key
-   column, or `_row` with 0-based row positions when the data has no key. Under the
+   column, or `_row` with 0-based row positions when the data has no key. The table keeps the key's own dtype: `_row` and an integer key column are integers
+   (int64), never the basis's strings; a string `_row` is `holdout_keys_invalid`. Under the
    `small` row (`nested_outer_folds_only`) there is no separate holdout: write the
    fold form instead, two columns, the key (or `_row`) then an integer `fold`, with
    every row in exactly one outer fold; the checks then run once per fold, that

@@ -359,9 +359,12 @@ def test_split_spec_fixtures_validate_against_the_template_and_lock_at_features(
 
     template = json.loads((PACK / "templates" / "split_spec.v1.schema.json").read_bytes())
     skill = (PACK / "SKILL.md").read_text(encoding="utf-8")
-    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.1.1"
+    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.1.2"
     # live 2026-11-30 (L-167): no cell can read the template, so step 6 must name every required field
     assert [f for f in template["required"] if f"`{f}`" not in skill] == []
+    # live 2026-11-30 run 6 (L-167): the basis's "every key is a string" was applied to the table, `_row` written as strings
+    assert "In the basis every key is a string" in skill
+    assert "The table keeps the key's own dtype: `_row` and an integer key column are integers" in skill
     t = _trap("trap_05.yaml")
     fp = _fingerprint()
     ref = f"$steps.{ML}.split.split_spec.holdout_fingerprint"
