@@ -45,14 +45,14 @@ params:
     explain: {plain: "Where to draw the line between predicting yes and no. It is chosen on validation data and written down before the test rows are scored.",
       technical: "Operating-threshold rule on out-of-fold predictions: maximise F1, maximise Youden's J (sensitivity plus specificity minus one), or minimise expected cost at the cost ratio. Pre-registered; the finalize check compares the reported rule with it."},
     value_labels: {f1_max: "Best balance of precision and recall", youden: "Best balance of catching and not over-flagging (Youden)", cost: "Lowest cost, given the cost ratio"}}
-  cost_ratio: {type: float, required_if: "params.threshold_rule == 'cost'", description: "cost of a false negative over the cost of a false positive; needed only when threshold_rule is cost",
+  cost_ratio: {type: float, required_if: "params.threshold_rule == 'cost'", forbidden_if: "params.cost_ratio <= 0", description: "cost of a false negative over the cost of a false positive; needed only when threshold_rule is cost, and then above zero",
     label: "Cost of a miss versus a false alarm",
     explain: {plain: "Needed only when the cut-off is chosen by cost: how many times worse a missed case is than a false alarm.",
       technical: "Cost of a false negative divided by the cost of a false positive; the threshold minimises the expected cost on out-of-fold predictions. Pre-registered with the rule."}}
   calibrate: {type: bool, default: true, description: "fit a probability calibrator on validation folds",
     label: "Calibrate probabilities",
     explain: {plain: "Adjusts the model's probabilities so that a stated 30 percent really happens about 30 percent of the time.",
-      technical: "A calibrator fitted on validation folds: sigmoid below a thousand calibration rows, isotonic otherwise (pre-registered). Resampling and class weights are not used while this is on."}}
+      technical: "A calibrator fitted on validation folds: one calibrator on the pooled out-of-fold predictions: sigmoid below a thousand of those rows, isotonic otherwise (pre-registered). Resampling and class weights are not used while this is on."}}
   explain: {type: bool, default: true, description: "compute permutation importance and partial dependence",
     label: "Explain the model",
     explain: {plain: "Adds which columns the model relies on and how each changes its predictions.",
@@ -89,7 +89,7 @@ preregistration:
   threshold_policy: chosen_on_validation_folds_never_on_holdout
   threshold_rule: $params.threshold_rule
   cost_ratio: $params.cost_ratio
-  calibration_method_rule: sigmoid_if_calibration_rows_below_1000_else_isotonic
+  calibration_method_rule: sigmoid_if_pooled_oof_rows_below_1000_else_isotonic
   outcome_blind_profile: false
 skills: [ml.validation_design, ml.model_family, fe.engineering, ml.evaluation, ml.explainability]
 steps:
@@ -215,7 +215,7 @@ steps:
     acceptance:
       - {check: schema.json, args: {output: final_choice, schema: final_choice.v1}, on_fail: retry}
       - {check: model.calibration_reported, when: "params.calibrate == true", on_fail: retry}
-      - {check: model.threshold_from_validation, args: {rule: $prereg.threshold_rule}, on_fail: retry}
+      - {check: model.threshold_from_validation, args: {rule: $prereg.threshold_rule, cost_ratio: $prereg.cost_ratio}, on_fail: retry}
       - {check: model.train_test_gap, args: {max_relative_gap: 0.15}, on_fail: warn}
       - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: true}
     budget: {usd: 0.20, tokens: 80000, wall_s: 170, tool_calls: 10, sandbox_cpu_s: 120}
@@ -389,8 +389,8 @@ ordered target statistics (a row's own label never encodes it) only because its
 `fit(X).transform(X)` on training data is a leak (Micci-Barreca 2001;
 Prokhorenkova et al. 2018). The profile marks a column whose every value is
 distinct (a string or integer key such as `customer_id`) with role `id`: the step
-drops every role `id` column, and any identifier-like column with a distinct share
-above 0.9, from the features before the pipeline is built (a row key can only
+drops every role `id` column, and any identifier-like string or integer column with a
+distinct share above 0.9 (a float feature is never dropped by that clause), from the features before the pipeline is built (a row key can only
 memorise rows), and names the dropped columns in the `feature_report` and in the
 model card. The step receives `holdout_keys` and `purged_keys`,
 and every fit uses the CV rows only (all rows minus both sets). In the fold
@@ -439,13 +439,15 @@ Every choice that may be retried is fixed here, before anything reads a holdout
 label. The chosen pipeline (the tuned model, or the best baseline when `tune` is
 off or degraded) is refitted on the training rows, all rows minus `holdout_keys`
 and `purged_keys`, and those rows are written as `train_keys`. When
-`calibrate`, a calibrator is cross-fitted on validation folds
-(Niculescu-Mizil & Caruana 2005): sigmoid (Platt) when there are fewer than 1000 calibration rows (the
-CV rows the calibrator sees across its validation folds; isotonic overfits a
-small sample), isotonic otherwise; the pre-registered
-`calibration_method_rule` fixes this before any fit. Use
-`CalibratedClassifierCV(estimator, cv=k)`, or a calibrator fitted on out-of-fold
-predictions (`FrozenEstimator` takes the place of the removed `cv="prefit"`). The
+`calibrate`, ONE calibrator is fitted on the pooled out-of-fold predictions of the CV
+(every CV row predicted once by a model that did not see it; Niculescu-Mizil &
+Caruana 2005), never one calibrator per fold (`CalibratedClassifierCV`'s
+ensemble of per-fold calibrators is not used). It is sigmoid (Platt) when those
+pooled out-of-fold rows number fewer than 1000 (isotonic overfits a small
+sample), isotonic otherwise; the pre-registered `calibration_method_rule`
+(`sigmoid_if_pooled_oof_rows_below_1000_else_isotonic`) fixes this before any fit.
+The deliverable `model` is the refitted pipeline with that calibrator on top
+(`FrozenEstimator` takes the place of the removed `cv="prefit"`). The
 operating threshold is chosen on out-of-fold predictions by the pre-registered
 `threshold_rule`: `f1_max` (the threshold with the highest F1), `youden` (the
 highest sensitivity + specificity - 1) or `cost` (the lowest expected cost at
@@ -453,7 +455,7 @@ highest sensitivity + specificity - 1) or `cost` (the lowest expected cost at
 param is required only for `cost`). `final_choice` records the rule as
 `threshold.rule` and the ratio as `threshold.cost_ratio`, and
 `model.threshold_from_validation` compares `threshold.rule` with
-`$prereg.threshold_rule`, retrying the step on a difference: the rule is never
+`$prereg.threshold_rule` and, for `cost`, `threshold.cost_ratio` with `$prereg.cost_ratio` (exact equality), retrying the step on a difference: the rule is never
 picked after the scores are seen. The train/validation gap is computed. All of it goes into `final_choice` (final_choice.v1), which has no
 holdout field. In the fold form `final_choice` fixes the procedure (family and
 hyper-parameter search, calibration method, threshold rule and cost ratio), not

@@ -125,11 +125,38 @@ def test_cost_without_a_ratio_asks_and_with_one_compiles(env) -> None:
     assert isinstance(_compile(env, {"threshold_rule": "youden"}), Compiled)
 
 
+@pytest.mark.parametrize("ratio", [0, -1, -0.5])
+def test_a_cost_ratio_at_or_below_zero_does_not_compile(env, ratio) -> None:
+    # ParamSpec has an inclusive `min` only, so the bound is `forbidden_if: params.cost_ratio <= 0` on the param itself
+    assert "params.cost_ratio <= 0" in _front()["params"]["cost_ratio"]["forbidden_if"]
+    for rule in ("cost", "f1_max"):
+        got = _compile(env, {"threshold_rule": rule, "cost_ratio": ratio})
+        assert not isinstance(got, Compiled), (rule, ratio)
+    assert isinstance(_compile(env, {"threshold_rule": "cost", "cost_ratio": 0.01}), Compiled)
+
+
+async def test_an_omitted_rule_and_ratio_resolve_to_null_through_the_runner(env) -> None:
+    from ds_agents.checks.binds import resolve_binds
+    from ds_agents.plan.ir import CheckSpec
+    from tests.checks.support import Fixture, make_plan, make_step, out
+
+    entry = env[0].checks["model.threshold_from_validation"].entry
+    step = make_step(f"{CID}.finalize", outputs=(out("final_choice", "result.json"),))
+    fx = Fixture(make_plan([step]), f"{CID}.finalize")
+    written = fx.written(final_choice=_choice("f1_max"))
+    found = await resolve_binds(CheckSpec(id="model.threshold_from_validation"), entry, ctx=fx.ctx, outputs=written,
+                                args={**entry.args})
+    assert found["rule"] is None and found["cost_ratio"] is None
+    ev = _load(CHECKS, "ev_c4_runner")
+    assert ev.check_threshold_from_validation(found["choice"], found["rule"], found["cost_ratio"])["status"] == "pass"
+
+
 def test_finalize_hands_the_preregistered_rule_to_the_threshold_check(env) -> None:
     entry = next(a for a in _steps()["finalize"]["acceptance"] if a["check"] == "model.threshold_from_validation")
-    assert entry["args"] == {"rule": "$prereg.threshold_rule"} and entry["on_fail"] == "retry"
+    want = {"rule": "$prereg.threshold_rule", "cost_ratio": "$prereg.cost_ratio"}
+    assert entry["args"] == want and entry["on_fail"] == "retry"
     checks = {c.id: c for c in _plan_steps(env)["finalize"].checks}
-    assert checks["model.threshold_from_validation"].args == {"rule": "$prereg.threshold_rule"}
+    assert checks["model.threshold_from_validation"].args == want
 
 
 def _choice(rule: str, cost_ratio=None) -> dict:
@@ -146,8 +173,10 @@ def test_the_check_compares_the_reported_rule_with_the_preregistered_one() -> No
     assert ev.check_threshold_from_validation(_choice("f1_max"), "mystery")["status"] == "error"
     assert ev.check_threshold_from_validation({"threshold": {"chosen_on": "validation_folds"}}, "f1_max")["status"] == "error"
     # the cost rule needs the cost ratio the analyst used
-    assert ev.check_threshold_from_validation(_choice("cost", 5.0), "cost")["status"] == "pass"
-    assert ev.check_threshold_from_validation(_choice("cost", None), "cost")["status"] == "fail"
+    assert ev.check_threshold_from_validation(_choice("cost", 5.0), "cost", 5.0)["status"] == "pass"
+    assert ev.check_threshold_from_validation(_choice("cost", 4.0), "cost", 5.0)["status"] == "fail"      # not the locked ratio
+    assert ev.check_threshold_from_validation(_choice("cost", None), "cost", 5.0)["status"] == "fail"
+    assert ev.check_threshold_from_validation(_choice("cost", 5.0), "cost")["status"] == "error"          # no locked ratio
     # the threshold must still come from the validation folds
     wrong = _choice("f1_max")
     wrong["threshold"]["chosen_on"] = "holdout"
@@ -188,9 +217,11 @@ def test_score_never_retries() -> None:
 
 def test_calibration_rule_is_locked_and_in_the_procedure() -> None:
     rule = _front()["preregistration"]["calibration_method_rule"]
-    assert "sigmoid" in rule and "1000" in rule and "isotonic" in rule
+    assert rule == "sigmoid_if_pooled_oof_rows_below_1000_else_isotonic"
     text = " ".join(_section("finalize").split())
-    assert "Platt" in text and "1000 calibration rows" in text and "isotonic" in text
+    assert "Platt" in text and "pooled out-of-fold rows number fewer than 1000" in text and "isotonic" in text
+    assert "ONE calibrator" in text and "never one calibrator per fold" in text
+    assert "cv=k" not in text                                    # the per-fold option is gone
 
 
 def test_pr_auc_is_average_precision() -> None:
@@ -211,6 +242,7 @@ def test_model_card_states_the_m1_limitation() -> None:
 
 def test_features_drops_id_columns() -> None:
     text = " ".join(_section("features").split())
+    assert "string or integer column" in text and "float feature is never dropped" in text
     assert "role `id`" in text and "drops" in text and "feature_report" in text and "model card" in text
 
 

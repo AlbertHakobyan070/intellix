@@ -45,10 +45,12 @@ check reads is finite and in [0, 1] (``log_loss``: in [0, inf)). Anything else, 
   ``validation_folds``, ``brier_before`` or ``brier_after`` outside [0, 1], ``n_bins < 2`` (``details.failures`` names the
   fields). An absent ``calibration`` key, a non-object block, non-string text fields, non-finite Brier scores or a non-integer
   ``n_bins`` is ``metrics_invalid``.
-- ``check_threshold_from_validation(choice, rule=None)`` (``model.threshold_from_validation``, retry): ``fail`` unless
+- ``check_threshold_from_validation(choice, rule=None, cost_ratio=None)`` (``model.threshold_from_validation``, retry):
+  ``fail`` unless
   ``threshold.chosen_on == "validation_folds"`` (a string; else ``metrics_invalid``). With the pre-registered ``rule`` (one of
-  ``THRESHOLD_RULES``; else ``metrics_invalid``) it also ``fail``s when ``threshold.rule`` differs from it, and, for ``cost``,
-  when ``threshold.cost_ratio`` is not a positive number. ``rule`` None compares nothing (the message says so).
+  ``THRESHOLD_RULES``; else ``metrics_invalid``) it also ``fail``s when ``threshold.rule`` differs from it. For ``cost`` the
+  pre-registered ``cost_ratio`` must be a positive number (else ``metrics_invalid``) and ``threshold.cost_ratio`` must equal it
+  exactly (else ``fail``). ``rule`` None compares nothing (the message says so).
 - ``check_train_test_gap(choice, max_relative_gap)`` (``model.train_test_gap``, warn): the gap is recomputed from
   ``train_validation_gap.train`` and ``.validation``: ``(train - validation) / |train|``, mirrored for ``log_loss`` and
   ``brier``; ``fail`` when it exceeds ``max_relative_gap`` (a number >= 0). The analyst's ``relative_gap`` is reported, not used.
@@ -359,7 +361,7 @@ def check_calibration_reported(choice: Any) -> dict[str, Any]:
                                 f"{after:.4f} after, {cal['n_bins']} bins", details)
 
 
-def check_threshold_from_validation(choice: Any, rule: Any = None) -> dict[str, Any]:
+def check_threshold_from_validation(choice: Any, rule: Any = None, cost_ratio: Any = None) -> dict[str, Any]:
     """`model.threshold_from_validation` (module docstring)."""
     cid = "model.threshold_from_validation"
     try:
@@ -370,20 +372,24 @@ def check_threshold_from_validation(choice: Any, rule: Any = None) -> dict[str, 
         reported = choice["threshold"].get("rule")
         _require(rule is None or isinstance(reported, str))
         ratio = choice["threshold"].get("cost_ratio")
-        _require(rule != "cost" or ratio is None or _is_number(ratio))
+        _require(rule != "cost" or (_is_number(cost_ratio) and cost_ratio > 0))     # the locked ratio of a cost rule
+        _require(rule != "cost" or reported != "cost" or ratio is None or _is_number(ratio))
     except MetricsInvalid:
         return _error(cid)
     ok = where == VALIDATION_FOLDS
     details = {"chosen_on_validation_folds": ok, "rule": rule, "reported_rule": reported if rule is not None else None,
-               "rule_matches": None if rule is None else reported == rule}
+               "rule_matches": None if rule is None else reported == rule,
+               "cost_ratio": cost_ratio if rule == "cost" else None, "reported_cost_ratio": ratio if rule == "cost" else None}
     if not ok:
         return _result(cid, "fail", "the threshold was not chosen on validation_folds", details)
     if rule is None:
         return _result(cid, "pass", "the threshold was chosen on validation folds (no pre-registered rule to compare)", details)
     if reported != rule:
         return _result(cid, "fail", f"the threshold rule reported is {reported}, the pre-registered rule is {rule}", details)
-    if rule == "cost" and (ratio is None or ratio <= 0):
-        return _result(cid, "fail", "the pre-registered rule is cost, but threshold.cost_ratio is not a positive number", details)
+    if rule == "cost" and ratio != cost_ratio:
+        message = f"the threshold cost_ratio reported is {ratio}, the pre-registered cost_ratio is {cost_ratio}"
+        return _result(cid, "fail", message,
+                       details)
     return _result(cid, "pass", f"the threshold was chosen on validation folds by the pre-registered rule {rule}", details)
 
 

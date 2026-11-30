@@ -5438,3 +5438,16 @@ The report names it whenever any term hit it, with the count in `details`.
 **Scripts** (tmp/w30_q/): ranks.py, models.py, gate_sim.py, oracle_sim.py, g1trend.py, conf_sim.py, conf_sim2.py,
 conf_sim3.py, conf_sim4.py, hampel_sim.py, hampel_sim2.py, last.py, each with its `*_out.txt`. No pytest was run, because the
 task named no test paths.
+
+### 18.14 Erratum (2026-11-30, the lead, checkpoint C1): the threshold check binds the locked rule; the recipe check's fixture profile
+
+1. `model.threshold_from_validation` (17.5's table; amends the rows at lines 3841, 4223 and 4415, which bind `choice: $artifact.final_choice`
+   only) now also binds `rule: $args.rule` and `cost_ratio: $args.cost_ratio`, both defaulting to null on the entry. A cookbook
+   passes the pre-registered values (`ml.tabular_classification` 1.5.0: `$prereg.threshold_rule`, `$prereg.cost_ratio`). With a rule the
+   check fails when `threshold.rule` differs from it and, for `cost`, when `threshold.cost_ratio` is not exactly the locked
+   (positive) ratio; with `rule` null nothing is compared and the message says so. `final_choice.v1`'s `threshold.rule` is
+   the enum `f1_max`, `youden`, `cost`.
+2. The recipe check's `table_no_row` rule (section 9.2, which names 8.3 (b)'s table rule) reads the cookbook's own fixture profile
+   `contracts/golden/data_profile.<cookbook id>.json` when that file exists, else the shared `contracts/golden/data_profile.v1.json`;
+   an explicit `profile` argument still serves every recipe. `data_profile.ml.tabular_classification.json` is the kernel profile
+   of that cookbook's known-signal golden table.

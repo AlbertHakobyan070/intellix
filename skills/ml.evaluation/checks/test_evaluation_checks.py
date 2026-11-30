@@ -539,21 +539,31 @@ def test_threshold_rule_is_compared_with_the_preregistered_one() -> None:
     for i, rule in enumerate(rules):
         choice = _fx("trap_21_twin_final_choice.json")
         choice["threshold"]["rule"], choice["threshold"]["cost_ratio"] = rule, 4.0
-        assert ev.check_threshold_from_validation(choice, rule)["status"] == "pass"
+        assert ev.check_threshold_from_validation(choice, rule, 4.0 if rule == "cost" else None)["status"] == "pass"
         choice["threshold"]["rule"] = rules[(i + 1) % len(rules)]
-        r = ev.check_threshold_from_validation(choice, rule)
+        r = ev.check_threshold_from_validation(choice, rule, 4.0 if rule == "cost" else None)
         assert r["status"] == "fail" and r["details"]["rule_matches"] is False and rule in r["message"]
 
 
-def test_threshold_rule_cost_needs_a_ratio_and_a_known_rule() -> None:
+def test_threshold_cost_ratio_must_equal_the_locked_one() -> None:
     choice = _fx("trap_21_twin_final_choice.json")
-    choice["threshold"]["rule"], choice["threshold"]["cost_ratio"] = "cost", None
-    assert ev.check_threshold_from_validation(choice, "cost")["status"] == "fail"
-    choice["threshold"]["cost_ratio"] = -1
-    assert ev.check_threshold_from_validation(choice, "cost")["status"] == "fail"
+    choice["threshold"]["rule"], choice["threshold"]["cost_ratio"] = "cost", 5.0
+    assert ev.check_threshold_from_validation(choice, "cost", 5.0)["status"] == "pass"
+    assert ev.check_threshold_from_validation(choice, "cost", 5)["status"] == "pass"            # 5 == 5.0
+    r = ev.check_threshold_from_validation(choice, "cost", 4.0)
+    assert r["status"] == "fail" and "5.0" in r["message"] and "4.0" in r["message"]
+    choice["threshold"]["cost_ratio"] = None
+    assert ev.check_threshold_from_validation(choice, "cost", 5.0)["status"] == "fail"
+
+
+def test_threshold_cost_rule_needs_a_positive_locked_ratio_and_a_known_rule() -> None:
+    choice = _fx("trap_21_twin_final_choice.json")
+    choice["threshold"]["rule"], choice["threshold"]["cost_ratio"] = "cost", 5.0
+    for locked in (None, 0, -1, "5:1", True):
+        _error(ev.check_threshold_from_validation(choice, "cost", locked))
     _error(ev.check_threshold_from_validation(choice, "mystery"))
     choice["threshold"]["rule"] = 3
-    _error(ev.check_threshold_from_validation(choice, "cost"))
+    _error(ev.check_threshold_from_validation(choice, "cost", 5.0))
 
 
 # --- model.train_test_gap ------------------------------------------------------------------------------------------------------
@@ -740,7 +750,8 @@ EXPECTED = {   # id -> (function, binds, on_fail_default, blocking_default)
     "model.holdout_scored_once": ("check_holdout_scored_once", {"metrics": "$artifact.metrics"}, "abort", True),
     "model.calibration_reported": ("check_calibration_reported", {"choice": "$artifact.final_choice"}, "retry", True),
     "model.threshold_from_validation": ("check_threshold_from_validation",
-                                        {"choice": "$artifact.final_choice", "rule": "$args.rule"},
+                                        {"choice": "$artifact.final_choice", "rule": "$args.rule",
+                                         "cost_ratio": "$args.cost_ratio"},
                                         "retry", True),
     "model.train_test_gap": ("check_train_test_gap",
                              {"choice": "$artifact.final_choice", "max_relative_gap": "$args.max_relative_gap"}, "warn", False),
@@ -757,6 +768,7 @@ def test_the_registry_is_17_5_as_amended() -> None:
         assert entry["citation"] == getattr(ev, func)(None, *([None] * (len(binds) - 1)))["citation"], cid
     assert "args" not in REGISTRY["model.implausible_score"]                               # 17.11 Q1 (b): no argument
     assert REGISTRY["model.beats_baseline_with_margin"]["args"] == {"margin": "corrected_se"}
+    assert REGISTRY["model.threshold_from_validation"]["args"] == {"rule": None, "cost_ratio": None}      # omitted: not compared
     assert all(REGISTRY[c]["blocking_default"] is True for c in REGISTRY if c.startswith(("leak.", "model.holdout_")))
 
 

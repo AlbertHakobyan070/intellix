@@ -60,6 +60,8 @@ model.threshold_from_validation:
   binds:
     choice: "$artifact.final_choice"
     rule: "$args.rule"
+    cost_ratio: "$args.cost_ratio"
+  args: {rule: null, cost_ratio: null}                 # omitted: nothing is compared (the check says so)
   on_fail_default: retry
   blocking_default: true
   citation: "Cawley & Talbot 2010, JMLR 11:2079; Hastie, Tibshirani & Friedman 2009, section 7.2"

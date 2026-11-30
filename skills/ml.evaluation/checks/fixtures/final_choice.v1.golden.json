@@ -20,7 +20,7 @@
         "value": 0.34,
         "chosen_on": "validation_folds",
         "cost_ratio": null,
-        "rule": "max_f1_on_out_of_fold"
+        "rule": "f1_max"
       },
       "train_validation_gap": {
         "train": 0.61,
@@ -41,7 +41,34 @@
         "value": 0.34,
         "chosen_on": "validation_folds",
         "cost_ratio": null,
-        "rule": "max_f1_on_out_of_fold"
+        "rule": "f1_max"
+      },
+      "train_validation_gap": {
+        "train": 0.61,
+        "validation": 0.55,
+        "relative_gap": 0.0984
+      }
+    },
+    {
+      "schema_version": 1,
+      "primary_metric": "pr_auc",
+      "positive_class": 1,
+      "model": {
+        "name": "gradient_boosting_tuned",
+        "family": "hist_gradient_boosting"
+      },
+      "calibration": {
+        "method": "isotonic",
+        "fitted_on": "validation_folds",
+        "brier_before": 0.182,
+        "brier_after": 0.171,
+        "n_bins": 10
+      },
+      "threshold": {
+        "value": 0.34,
+        "chosen_on": "validation_folds",
+        "cost_ratio": 5.0,
+        "rule": "cost"
       },
       "train_validation_gap": {
         "train": 0.61,
@@ -72,7 +99,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -102,7 +129,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -132,7 +159,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -159,7 +186,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -183,7 +210,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -239,7 +266,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         }
       }
     },
@@ -265,7 +292,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -293,7 +320,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -324,7 +351,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": "5:1",
-          "rule": "max_f1_on_out_of_fold"
+          "rule": "f1_max"
         },
         "train_validation_gap": {
           "train": 0.61,
@@ -355,7 +382,7 @@
           "value": 0.34,
           "chosen_on": "validation_folds",
           "cost_ratio": null,
-          "rule": "max_f1_on_out_of_fold",
+          "rule": "f1_max",
           "holdout_f1": 0.71
         },
         "train_validation_gap": {
@@ -376,6 +403,37 @@
           "name": "gradient_boosting_tuned",
           "family": "hist_gradient_boosting",
           "holdout_roc_auc": 0.83
+        },
+        "calibration": {
+          "method": "isotonic",
+          "fitted_on": "validation_folds",
+          "brier_before": 0.182,
+          "brier_after": 0.171,
+          "n_bins": 10
+        },
+        "threshold": {
+          "value": 0.34,
+          "chosen_on": "validation_folds",
+          "cost_ratio": null,
+          "rule": "f1_max"
+        },
+        "train_validation_gap": {
+          "train": 0.61,
+          "validation": 0.55,
+          "relative_gap": 0.0984
+        }
+      }
+    },
+    {
+      "name": "unknown_threshold_rule",
+      "validator": "enum",
+      "instance": {
+        "schema_version": 1,
+        "primary_metric": "pr_auc",
+        "positive_class": 1,
+        "model": {
+          "name": "gradient_boosting_tuned",
+          "family": "hist_gradient_boosting"
         },
         "calibration": {
           "method": "isotonic",

@@ -36,7 +36,7 @@
         "value": {"type": "number"},
         "chosen_on": {"type": "string", "description": "validation_folds (the check decides)"},
         "cost_ratio": {"type": ["number", "null"]},
-        "rule": {"type": "string"}
+        "rule": {"enum": ["f1_max", "youden", "cost"], "description": "the pre-registered threshold_rule; model.threshold_from_validation compares it"}
       }
     },
     "train_validation_gap": {

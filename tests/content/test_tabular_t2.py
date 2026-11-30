@@ -256,7 +256,7 @@ def test_finalize_and_score_are_q2s_steps_verbatim() -> None:
     assert "evaluate" not in steps
     for want in Q2_STEPS:
         want = copy.deepcopy(want)                 # C4: 1.5.0 adds schema.json (first) and the rule arg, nothing else
-        schema, args = C4_SCHEMA[want["id"]], {"rule": "$prereg.threshold_rule"}
+        schema, args = C4_SCHEMA[want["id"]], {"rule": "$prereg.threshold_rule", "cost_ratio": "$prereg.cost_ratio"}
         want["acceptance"].insert(0, {"check": "schema.json", "args": schema[0], "on_fail": schema[1]})
         for entry in want["acceptance"]:
             if entry["check"] == "model.threshold_from_validation":
