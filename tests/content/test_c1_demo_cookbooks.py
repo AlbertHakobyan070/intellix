@@ -128,7 +128,9 @@ def test_7_lit_review_needs_t2_and_a_cloud_policy():
 
 
 def test_8_argus_fallback_the_grants_assume():
-    assert next_routes("literature", ("argus",), decision_critical=False, argus_failed=True) == ("noetrix", "light_web", "model")
+    # ADR-0020: the vault first, then ARGUS; ARGUS failing after the vault leaves light web (granted), then labelled model
+    assert next_routes("literature", ("noetrix",), decision_critical=False) == ("argus",)
+    assert next_routes("literature", ("noetrix", "argus"), decision_critical=False, argus_failed=True) == ("light_web", "model")
 
 
 ITEM12_CODES = ("coverage_unjudged", "conflicts_unjudged", "not_in_vault", "model_knowledge", "noetrix_unavailable",
@@ -173,7 +175,7 @@ def _cb(path: str) -> str:
 
 def test_12_c1_demo_preflight_wording_l167():
     ab, hyp, lit = _cb("stats/ab_test.md"), _cb("stats/hypothesis_test.md"), _cb("research/lit_review.md")
-    assert "version: 2.3.2" in ab and "version: 1.11.1" in hyp and "version: 0.1.1" in lit
+    assert "version: 2.3.2" in ab and "version: 1.11.1" in hyp and "version: 0.1.2" in lit
     for phrase in ("`{metric, p, p_adjusted}`", "`family[0]` repeats `result.p`, `result.estimate`",
                    "locks no `mde_baseline_rate`", "The memo has a `## Pre-registration` section"):
         assert phrase in ab, phrase

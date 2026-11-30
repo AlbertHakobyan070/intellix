@@ -1057,7 +1057,7 @@ On the VPS, `runtime=runsc` (gVisor).
 | `procedure` (how did I / how to do X in library Y) | **Noetrix** `code` (name the library and course) | light web docs | — |
 | `definition` | **Noetrix** `concept` | labelled model knowledge | — |
 | `current_fact` (versions, prices, APIs, rules) | **light web** (ported ARGUS search + fetchers) | ARGUS if decision-critical | stale model memory |
-| `literature` (state of the art) | **ARGUS** deep research (`argus` queue, budgeted) | Noetrix books | — |
+| `literature` (state of the art) | **Noetrix** `synthesis` (ADR-0020) | ARGUS deep research (`argus` queue, budgeted), also on a vault gap: fewer than `VAULT_MIN_CITABLE` citable items | — |
 | `owner_context` (business meaning, preference, missing file) | **ask the owner** (batched, with a default) | memory of past decisions | a model guess |
 | `derivation` | **compute** (sympy + numeric cross-check) | Noetrix for the owner's notation | arithmetic in text |
 | `tooling` (library or API usage) | **light web** docs | Noetrix `code` | — |

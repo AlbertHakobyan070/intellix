@@ -24,6 +24,10 @@ Contract:
   ``conflict`` and adds ``conflict_uncitable`` to the bundle once (item 2); a judge id naming no item is dropped with
   no warning (no source disagreed). (6) A gap, a refusal or a failure takes the first of ``next_routes`` (ARGUS's
   failure widens it by ``ARGUS_FALLBACK``); none left ends the sub-question ``gap`` with the reason recorded, never a guess.
+  ADR-0020: a ``noetrix`` answer that ``vault_gap`` calls thin (fewer than ``VAULT_MIN_CITABLE`` citable items), with ``argus``
+  still open, goes to ``argus`` unjudged, the reason ``vault gap: ...``; one judge then reads both routes' citable items in the
+  one bundle. An ARGUS that adds nothing citable (a gap, a refusal or a failure, its warning named) leaves the vault's items to
+  that judge alone, and when they stand the bundle's ``route`` is ``noetrix``.
 - (7) One batch after every sub-question's routes: the ``ask_owner`` questions and one question per open ``method`` conflict.
   An answered question is one ``owner`` item (or resolves its conflict); a defaulted one gives no item (``owner_defaulted``).
 - (8) One bundle per sub-question as ``evidence_<id>`` (canonical JSON in the CAS, entry ``producer: "knowledge.program"``), its
@@ -70,6 +74,7 @@ from ds_agents.knowledge.router import (
     data_guard,
     next_routes,
     rules_route,
+    vault_gap,
 )
 from ds_agents.plan.canonical import jcs, nfc
 from ds_agents.plan.ir import Conflict
@@ -175,6 +180,7 @@ class _Q:
     cost: dict[str, float] = field(default_factory=dict)
     coverage: Literal["covered", "partial", "gap"] = "gap"
     end: str = ""                                       # why the routes ended, for route_reason
+    answered_by: Route | None = None                    # the bundle's route when it is not the last tried (ADR-0020)
     asked: QuestionItem | None = None
 
     def drop(self, code: str, n: int = 1) -> None:
@@ -290,19 +296,30 @@ class _Program:
                 q.end = "args.argus closes the only route"
                 return "gap"
         reason = q.reason
-        argus_failed = False
+        argus_failed = topped_up = False
+        start = 0
         while route is not None:
             self.decide(q, route, reason)
-            start = len(self.calls.suspect)
+            if not (topped_up and route == "argus"):        # a top-up's judge also reads the vault's calls (ADR-0020)
+                start = len(self.calls.suspect)
             outcome, why = await self.act(q, route)
             argus_failed = argus_failed or (route == "argus" and outcome == "failed")
             if outcome == "asked":
                 return outcome
+            if route == "noetrix" and outcome == "items" and "argus" in self.open_routes(q, False) and (
+                    gap := vault_gap(q.kind, sum(1 for i in q.items if citable(i)))):
+                route, reason, topped_up = "argus", gap, True     # ADR-0020: ARGUS tops up a thin vault answer, judged once
+                continue
+            stood = topped_up and route == "argus" and outcome != "items"
+            if stood:                                       # ADR-0020: ARGUS added nothing citable; the vault's items stand
+                outcome = "items"
             if outcome == "items" and q.kind != "derivation":
                 q.coverage = await self.judge(q, start)
                 if q.coverage != "gap":
+                    if stood:
+                        q.answered_by, q.end = "noetrix", f"after argus: {why}; the vault's items stand"
                     return outcome
-                why = "the sources do not cover the question"
+                why = why or "the sources do not cover the question"
                 if route == "noetrix":
                     q.warnings.add("not_in_vault")
             nxt = self.open_routes(q, argus_failed)
@@ -561,7 +578,7 @@ class _Program:
             last = q.tried[-1] if q.tried else None
             bundle = EvidenceBundle(
                 id=q.bundle_id, run_id=ctx.run.run_id, step_id=ctx.step.id, sub_question=q.sq.text, kind=q.kind,
-                route=last.route if last else ROUTE_TABLE[q.kind].primary,
+                route=q.answered_by or (last.route if last else ROUTE_TABLE[q.kind].primary),
                 route_reason=scrub_text(q.end or (last.reason if last else ""))[:200],
                 routes_tried=tuple(q.tried), coverage=q.coverage,
                 confidence=evidence.confidence(q.coverage, items, q.conflicts), items=items, conflicts=tuple(q.conflicts),

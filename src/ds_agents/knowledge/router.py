@@ -1,9 +1,9 @@
 """Question kinds, routes and the route table (docs/contracts/M6.md §2.1, §2.2, §2.5; M6-1 implements the functions).
 
 W0k-a freezes the data: ``RouteRule``, ``SubQuestion`` and ``RouteDecision`` (schemas ``route_rule``, ``sub_question``,
-``route_decision``), ``ROUTE_TABLE`` (the TRD's nine rows, M6-D7) and ``ARGUS_FALLBACK``. M6-1 adds the pure functions
-(``KEYWORDS``, ``features``, ``data_guard``, ``rules_route`` over rules_routing.csv, ``next_routes``); no clock,
-no network, no LLM.
+``route_decision``), ``ROUTE_TABLE`` (the TRD's nine rows, M6-D7; ``literature`` vault first, ADR-0020) and
+``ARGUS_FALLBACK``. M6-1 adds the pure functions (``KEYWORDS``, ``features``, ``data_guard``, ``rules_route`` over
+rules_routing.csv, ``next_routes``); ADR-0020 adds ``VAULT_MIN_CITABLE`` and ``vault_gap``; no clock, no network, no LLM.
 ``register`` (``knowledge.ask``, §4.1) stays a no-op until the researcher lane.
 """
 from __future__ import annotations
@@ -68,13 +68,24 @@ ROUTE_TABLE: dict[QuestionKind, RouteRule] = {rule.kind: rule for rule in (
     RouteRule(kind="procedure", primary="noetrix", then=("light_web",), never=(), preset="code"),
     RouteRule(kind="definition", primary="noetrix", then=("model",), never=(), preset="concept"),
     RouteRule(kind="current_fact", primary="light_web", then=("argus",), never=("model",), then_when="decision_critical"),
-    RouteRule(kind="literature", primary="argus", then=("noetrix",), never=(), preset="synthesis"),
+    RouteRule(kind="literature", primary="noetrix", then=("argus",), never=(), preset="synthesis"),   # ADR-0020: vault first
     RouteRule(kind="owner_context", primary="ask_owner", then=("memory",), never=("model",)),
     RouteRule(kind="derivation", primary="compute", then=("noetrix",), never=("model",), preset="concept"),
     RouteRule(kind="tooling", primary="light_web", then=("noetrix",), never=(), preset="code"),
 )}
 
 ARGUS_FALLBACK: tuple[Route, ...] = ("light_web", "noetrix", "model")      # ARGUS_INTEGRATION.md:76
+VAULT_MIN_CITABLE = 2                     # ADR-0020: fewer citable vault items is a gap that the rule's `argus` route tops up
+
+
+def vault_gap(kind: QuestionKind, n_citable: int) -> str | None:
+    """ADR-0020: the route reason when a vault answer of ``kind`` holding ``n_citable`` citable items (``evidence.citable``) is a
+    gap, else None. Only a rule whose primary is ``noetrix`` and whose ``then`` holds ``argus`` tops up (``literature``). It
+    counts verified quotes, never scores, and only decides whether ARGUS is asked; coverage is still judged by reading."""
+    rule = ROUTE_TABLE[kind]
+    if rule.primary != "noetrix" or "argus" not in rule.then or n_citable >= VAULT_MIN_CITABLE:
+        return None
+    return f"vault gap: {n_citable} citable item{'' if n_citable == 1 else 's'} < {VAULT_MIN_CITABLE}"
 
 
 KEYWORDS: MappingProxyType[str, tuple[str, ...]] = MappingProxyType({            # §2.5; the table's inputs are these booleans

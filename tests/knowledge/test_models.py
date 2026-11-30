@@ -413,7 +413,7 @@ def test_the_route_table_is_the_trds_nine_rows_as_data():
     assert list(ROUTE_TABLE) == list(get_args(router.QuestionKind)) and len(ROUTE_TABLE) == 9
     assert {k: (r.primary, r.then) for k, r in ROUTE_TABLE.items()} == {
         "empirical": ("compute", ()), "method": ("noetrix", ("model",)), "procedure": ("noetrix", ("light_web",)),
-        "definition": ("noetrix", ("model",)), "current_fact": ("light_web", ("argus",)), "literature": ("argus", ("noetrix",)),
+        "definition": ("noetrix", ("model",)), "current_fact": ("light_web", ("argus",)), "literature": ("noetrix", ("argus",)),
         "owner_context": ("ask_owner", ("memory",)), "derivation": ("compute", ("noetrix",)),
         "tooling": ("light_web", ("noetrix",))}
     assert ROUTE_TABLE["empirical"].never == ("model", "noetrix", "light_web", "argus")

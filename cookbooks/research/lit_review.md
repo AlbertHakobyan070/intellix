@@ -1,6 +1,6 @@
 ---
 id: research.lit_review
-version: 0.1.1
+version: 0.1.2
 title: "Research brief: the literature from ARGUS and a concept from the owner's vault, in one cited report"
 area: research
 status: draft
@@ -8,7 +8,7 @@ tier_min: T2
 desk: researcher.literature
 explain:
   plain: "Answers a literature question and explains one concept in a short brief. Every statement is tied to a source that was checked, and a question no source covers is said to be uncovered, never filled in from memory."
-  technical: "Two knowledge sub-questions routed by the D9 table (the literature question to ARGUS with the vault as its fallback, the concept to the owner's vault), then one reporter step. Citations must resolve to verified items, a source's numbers are left out, and each bundle's route and warnings are stated."
+  technical: "Two knowledge sub-questions routed by the D9 table (the literature question to the owner's vault first and to ARGUS for its gap, ADR-0020; the concept to the owner's vault), then one reporter step. Citations must resolve to verified items, a source's numbers are left out, and each bundle's route and warnings are stated."
 match:
   intents: [literature_review, research_brief]
   keywords: [literature review, state of the art, what does the literature say, research brief, recent papers]
@@ -73,6 +73,7 @@ knowledge:
 goldens:
   - goldens/compile_t2.yaml
 changelog:
+  - {version: 0.1.2, date: 2026-12-01, note: "ADR-0020 (owner's choice): the literature question goes to the owner's vault first and to ARGUS only on a vault gap (fewer than two citable items) or a vault failure, one bundle for both routes; wording only"}
   - {version: 0.1.1, date: 2026-12-01, note: "C1 demo preflight, L-167: the report step says this brief has no ## Result (its listed headings replace it) and that every factual sentence ends with a [^id] anchor whose claim is kind fact, value null, one source evidence:<bundle sha256>:<item id>"}
   - {version: 0.1.0, date: 2026-11-30, note: "C1 demo (e), ADR-0019: one knowledge step (literature to ARGUS, a concept to the vault) and one cited report"}
 ---
@@ -81,7 +82,7 @@ changelog:
 
 ## Purpose
 
-Answer one literature question and explain one concept in a short brief whose every factual sentence cites a source that was checked. The literature question goes to ARGUS, with the owner's vault as its fallback; the concept goes to the owner's vault. A question no citable source covers is reported as not covered, with its banner, and is never filled from memory.
+Answer one literature question and explain one concept in a short brief whose every factual sentence cites a source that was checked. The literature question goes to the owner's vault first, with ARGUS for what the vault does not cover; the concept goes to the owner's vault. A question no citable source covers is reported as not covered, with its banner, and is never filled from memory.
 
 ## When to use, when not
 
@@ -93,7 +94,7 @@ Do not use it for the project's own data: a question that names the data is `emp
 
 ### `research`
 
-A knowledge step (docs/contracts/M6.md section 2.3) is the researcher's fixed procedure, not an agent loop. Each sub-question's kind picks its routes from the D9 table. `literature` goes to ARGUS, and the vault takes it on a gap. On an ARGUS failure (`argus_off`, `argus_down`, `argus_refused_policy`, quota) the fallback is the vault, then light web, then labelled model knowledge, each a recorded route with a named degradation. `definition` goes to the vault, then to labelled model knowledge, which is never cited. Each sub-question gives one bundle, `evidence_<id>`. The step's `wall_s` is the ARGUS follow window: the client cancels the ARGUS run at that limit. The question texts are the params, never cut: ARGUS takes at most 300 characters, so a literature question of 301 to 400 characters compiles but the ARGUS route is named `argus_failed` and falls back to the vault, and a text over 400 fails V022.
+A knowledge step (docs/contracts/M6.md section 2.3) is the researcher's fixed procedure, not an agent loop. Each sub-question's kind picks its routes from the D9 table. `literature` goes to the owner's vault first (ADR-0020); ARGUS is asked only when the vault holds fewer than two citable items for the question, or the vault fails, and its items join the same bundle. When ARGUS then adds nothing citable (`argus_off`, `argus_down`, `argus_refused_policy`, quota), the vault's items stand; if the judge still finds a gap, the fallback is light web, then labelled model knowledge, each a recorded route with a named degradation. `definition` goes to the vault, then to labelled model knowledge, which is never cited. Each sub-question gives one bundle, `evidence_<id>`. The step's `wall_s` is the ARGUS follow window: the client cancels the ARGUS run at that limit. The question texts are the params, never cut: ARGUS takes at most 300 characters, so a literature question of 301 to 400 characters compiles but the ARGUS route is named `argus_failed` and falls back to the vault, and a text over 400 fails V022.
 
 ### `report`
 

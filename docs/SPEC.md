@@ -165,7 +165,7 @@ Each sub-question gets a **kind** and a **route**:
 | procedure / "how did I do X" | Noetrix (`code`, name the library) | light web | — |
 | definition | Noetrix (`concept`) | labelled model knowledge | — |
 | current fact (versions, prices, APIs, rules) | light web | ARGUS if decision-critical | model knowledge |
-| literature / state of the art | ARGUS | Noetrix books | — |
+| literature / state of the art | Noetrix (`synthesis`; ADR-0020) | ARGUS, also when the vault holds fewer than two citable items | — |
 | owner context / preference | ask the owner (with a default) | memory of past decisions | model knowledge |
 | derivation | compute (sympy + numeric check) | Noetrix for the owner's notation only | model knowledge |
 | tooling (library or API usage) | light web docs | Noetrix (`code`) | — |

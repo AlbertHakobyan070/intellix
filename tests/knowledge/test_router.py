@@ -32,7 +32,7 @@ SECTION_2_2 = {   # kind: (primary, then, never, preset, then_when)
     "procedure": ("noetrix", ("light_web",), (), "code", "always"),
     "definition": ("noetrix", ("model",), (), "concept", "always"),
     "current_fact": ("light_web", ("argus",), ("model",), None, "decision_critical"),
-    "literature": ("argus", ("noetrix",), (), "synthesis", "always"),
+    "literature": ("noetrix", ("argus",), (), "synthesis", "always"),       # ADR-0020: the vault first
     "owner_context": ("ask_owner", ("memory",), ("model",), None, "always"),
     "derivation": ("compute", ("noetrix",), ("model",), "concept", "always"),
     "tooling": ("light_web", ("noetrix",), (), "code", "always"),
@@ -71,6 +71,20 @@ def test_current_fact_decision_critical_after_argus_failed_still_has_the_vault_a
 
 def test_empirical_is_never_answered_from_a_source_or_the_model():
     assert next_routes("empirical", (), decision_critical=True, argus_failed=True) == ()
+
+
+def test_literature_goes_to_the_vault_first_and_argus_is_its_then_route():                  # ADR-0020
+    assert (ROUTE_TABLE["literature"].primary, ROUTE_TABLE["literature"].preset) == ("noetrix", "synthesis")
+    assert next_routes("literature", ("noetrix",), decision_critical=False) == ("argus",)
+    assert next_routes("literature", ("noetrix", "argus"), decision_critical=False, argus_failed=True) == ("light_web", "model")
+
+
+def test_a_vault_gap_is_fewer_than_vault_min_citable_citable_items_and_only_literature_tops_up():   # ADR-0020
+    assert router.VAULT_MIN_CITABLE == 2
+    assert router.vault_gap("literature", 0) == "vault gap: 0 citable items < 2"
+    assert router.vault_gap("literature", 1) == "vault gap: 1 citable item < 2"
+    assert router.vault_gap("literature", 2) is None and router.vault_gap("literature", 5) is None
+    assert [k for k in ROUTE_TABLE if router.vault_gap(k, 0)] == ["literature"]
 
 
 def test_the_csv_row_order_puts_every_model_refusing_kind_before_every_kind_that_may_fall_back_to_model():
