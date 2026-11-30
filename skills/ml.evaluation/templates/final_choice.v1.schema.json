@@ -25,7 +25,8 @@
         "fitted_on": {"type": "string", "description": "validation_folds (the check decides)"},
         "brier_before": {"type": "number"},
         "brier_after": {"type": "number"},
-        "n_bins": {"type": "integer"}
+        "n_bins": {"type": "integer"},
+        "n_oof_rows": {"type": "integer", "minimum": 1, "description": "the pooled out-of-fold rows the calibrator was fitted on; model.calibration_reported compares the method with the pre-registered calibration_method_rule"}
       }
     },
     "threshold": {
@@ -44,6 +45,7 @@
       "additionalProperties": false,
       "required": ["train", "validation", "relative_gap"],
       "properties": {"train": {"type": "number"}, "validation": {"type": "number"}, "relative_gap": {"type": "number"}}
-    }
+    },
+    "prereg": {"type": "object", "description": "the analyst charter's pre-registration echo (the step message's `# prereg` line, verbatim); stat.prereg_followed compares it"}
   }
 }

@@ -44,7 +44,11 @@ check reads is finite and in [0, 1] (``log_loss``: in [0, inf)). Anything else, 
   ``calibration`` is null (``calibration_null``), or any of ``method`` not isotonic or sigmoid, ``fitted_on`` not
   ``validation_folds``, ``brier_before`` or ``brier_after`` outside [0, 1], ``n_bins < 2`` (``details.failures`` names the
   fields). An absent ``calibration`` key, a non-object block, non-string text fields, non-finite Brier scores or a non-integer
-  ``n_bins`` is ``metrics_invalid``.
+  ``n_bins`` is ``metrics_invalid``. With the pre-registered ``rule`` (a key of ``CALIBRATION_RULES``; else ``metrics_invalid``)
+  it also ``fail``s when ``n_oof_rows`` (the pooled out-of-fold rows the calibrator was fitted on) is absent or below 1
+  (``n_oof_rows``), or when ``method`` is not the rule's (``rule``: sigmoid under the rule's row count, else isotonic); a
+  non-integer ``n_oof_rows`` is ``metrics_invalid``. ``rule`` None compares nothing, as before (live demo (c) run 5 fitted
+  isotonic on 960 rows under the locked rule, L-167).
 - ``check_threshold_from_validation(choice, rule=None, cost_ratio=None)`` (``model.threshold_from_validation``, retry):
   ``fail`` unless
   ``threshold.chosen_on == "validation_folds"`` (a string; else ``metrics_invalid``). With the pre-registered ``rule`` (one of
@@ -74,6 +78,8 @@ IMPLAUSIBLE_AUC = 0.95                    # 17.11 Q1 (c): Gini 0.90; a module co
 METRICS = ("pr_auc", "roc_auc", "log_loss", "brier", "f1", "balanced_accuracy")
 LOSSES = ("log_loss", "brier")
 CALIBRATORS = ("isotonic", "sigmoid")
+# the cookbook's `calibration_method_rule` values -> the pooled out-of-fold row count below which the rule asks for sigmoid
+CALIBRATION_RULES = {"sigmoid_if_pooled_oof_rows_below_1000_else_isotonic": 1000}
 VALIDATION_FOLDS = "validation_folds"
 THRESHOLD_RULES = ("f1_max", "youden", "cost")      # the cookbook's `threshold_rule` values (ml.tabular_classification 1.5.0)
 SUMMARY_RTOL = 1e-9
@@ -333,30 +339,40 @@ def check_holdout_scored_once(metrics: Any) -> dict[str, Any]:
     return _result(cid, "pass", "the holdout was scored once", {"n_scorings": n})
 
 
-def check_calibration_reported(choice: Any) -> dict[str, Any]:
+def check_calibration_reported(choice: Any, rule: Any = None) -> dict[str, Any]:
     """`model.calibration_reported` (module docstring; binds final_choice, 17.11 Q2)."""
     cid = "model.calibration_reported"
     try:
         _require(isinstance(choice, dict) and "calibration" in choice)
+        _require(rule is None or rule in CALIBRATION_RULES)
         cal = choice["calibration"]
         _require(cal is None or isinstance(cal, dict))
         if cal is not None:
             _require(isinstance(cal.get("method"), str) and isinstance(cal.get("fitted_on"), str))
             before, after = _number(cal.get("brier_before")), _number(cal.get("brier_after"))
             _require(_is_int(cal.get("n_bins")))
+            n_oof = cal.get("n_oof_rows")
+            _require(n_oof is None or _is_int(n_oof))
     except MetricsInvalid:
         return _error(cid)
     if cal is None:
         return _result(cid, "fail", "no calibrator was reported (calibration is null)", {"failures": ["calibration_null"]})
-    rules = (("method", cal["method"] in CALIBRATORS), ("fitted_on", cal["fitted_on"] == VALIDATION_FOLDS),
-             ("brier_before", 0.0 <= before <= 1.0), ("brier_after", 0.0 <= after <= 1.0), ("n_bins", cal["n_bins"] >= 2))
+    rules = [("method", cal["method"] in CALIBRATORS), ("fitted_on", cal["fitted_on"] == VALIDATION_FOLDS),
+             ("brier_before", 0.0 <= before <= 1.0), ("brier_after", 0.0 <= after <= 1.0), ("n_bins", cal["n_bins"] >= 2)]
+    expected = None
+    if rule is not None:
+        counted = n_oof is not None and n_oof >= 1
+        expected = None if not counted else "sigmoid" if n_oof < CALIBRATION_RULES[rule] else "isotonic"
+        rules += [("n_oof_rows", counted), ("rule", not counted or cal["method"] == expected)]
     failures = [field for field, ok in rules if not ok]
     details = {"failures": failures, "method": cal["method"] if cal["method"] in CALIBRATORS else None,
                "fitted_on_validation_folds": cal["fitted_on"] == VALIDATION_FOLDS, "brier_before": before, "brier_after": after,
-               "n_bins": cal["n_bins"]}
+               "n_bins": cal["n_bins"], "rule": rule, "n_oof_rows": n_oof, "expected_method": expected}
     if failures:
         return _result(cid, "fail", "the calibration block fails on " + ", ".join(failures) + " (method isotonic or sigmoid, "
-                                    "fitted on validation_folds, Brier scores in [0, 1], n_bins at least 2)", details)
+                                    "fitted on validation_folds, Brier scores in [0, 1], n_bins at least 2"
+                                    + (f"; under {rule}, n_oof_rows at least 1 and the method it names" if rule else "") + ")",
+                       details)
     return _result(cid, "pass", f"{cal['method']} calibration fitted on validation folds; Brier {before:.4f} before, "
                                 f"{after:.4f} after, {cal['n_bins']} bins", details)
 

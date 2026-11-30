@@ -89,10 +89,10 @@ def _plan_steps(env, params: dict | None = None) -> dict:
 
 def test_version_status_and_changelog() -> None:
     front = _front()
-    assert front["version"] == "1.5.0" and front["status"] == "stable"
+    assert front["version"] == "1.5.1" and front["status"] == "stable"
     last = front["changelog"][-1]
-    assert last["version"] == "1.5.0"
-    note = last["note"]
+    assert last["version"] == "1.5.1" and "calibration_method_rule" in last["note"] and "`prereg`" in last["note"]
+    note = next(e for e in front["changelog"] if e["version"] == "1.5.0")["note"]
     assert "C1" in note and "measured live T2 run" in note and "returns to draft" in note and "M1" in note
     assert len(front["goldens"]) == 2 and "goldens/tabular_trap_label_echo.yaml" in front["goldens"]
 

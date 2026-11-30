@@ -510,6 +510,41 @@ def test_calibration_reported_errors(choice) -> None:
     _error(ev.check_calibration_reported(choice))
 
 
+RULE = "sigmoid_if_pooled_oof_rows_below_1000_else_isotonic"
+
+
+@pytest.mark.parametrize("change,status,failures", [
+    ({"method": "isotonic", "n_oof_rows": 960}, "fail", ["rule"]),        # live demo (c) run 5 (L-167)
+    ({"method": "sigmoid", "n_oof_rows": 960}, "pass", []),
+    ({"method": "sigmoid", "n_oof_rows": 999}, "pass", []),
+    ({"method": "isotonic", "n_oof_rows": 1000}, "pass", []),               # boundary: 1000 rows is isotonic
+    ({"method": "sigmoid", "n_oof_rows": 1000}, "fail", ["rule"]),
+    ({"method": "isotonic", "n_oof_rows": None}, "fail", ["n_oof_rows"]),   # the count is required under a rule
+    ({"method": "sigmoid", "n_oof_rows": 0}, "fail", ["n_oof_rows"]),
+    ({"method": "temperature", "n_oof_rows": 1600}, "fail", ["method", "rule"]),
+])
+def test_calibration_reported_compares_the_method_with_the_preregistered_rule(change, status, failures) -> None:
+    choice = _calibrated(**change)
+    if change["n_oof_rows"] is None:
+        del choice["calibration"]["n_oof_rows"]
+    r = ev.check_calibration_reported(choice, rule=RULE)
+    assert (r["status"], r["details"]["failures"]) == (status, failures)
+    assert r["details"]["rule"] == RULE
+
+
+def test_calibration_reported_without_a_rule_compares_no_method() -> None:
+    r = ev.check_calibration_reported(_calibrated(method="isotonic", n_oof_rows=960))
+    assert (r["status"], r["details"]["rule"], r["details"]["expected_method"]) == ("pass", None, None)
+
+
+@pytest.mark.parametrize("choice,rule", [
+    (_calibrated(n_oof_rows=960.0), RULE), (_calibrated(n_oof_rows=True), RULE), (_calibrated(n_oof_rows="960"), None),
+    (_calibrated(n_oof_rows=1600), "isotonic_always"),
+])
+def test_calibration_reported_rule_errors(choice, rule) -> None:
+    _error(ev.check_calibration_reported(choice, rule=rule))
+
+
 # --- model.threshold_from_validation -------------------------------------------------------------------------------------------
 
 
@@ -748,7 +783,8 @@ EXPECTED = {   # id -> (function, binds, on_fail_default, blocking_default)
                                          {"tuning": "$artifact.tuning_metrics", "baselines": "$artifact.baseline_metrics",
                                           "baseline": "$args.baseline", "margin": "$args.margin"}, "warn", False),
     "model.holdout_scored_once": ("check_holdout_scored_once", {"metrics": "$artifact.metrics"}, "abort", True),
-    "model.calibration_reported": ("check_calibration_reported", {"choice": "$artifact.final_choice"}, "retry", True),
+    "model.calibration_reported": ("check_calibration_reported", {"choice": "$artifact.final_choice", "rule": "$args.rule"},
+                                   "retry", True),
     "model.threshold_from_validation": ("check_threshold_from_validation",
                                         {"choice": "$artifact.final_choice", "rule": "$args.rule",
                                          "cost_ratio": "$args.cost_ratio"},

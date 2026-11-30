@@ -11,7 +11,8 @@
     "fitted_on": "validation_folds",
     "brier_before": 0.182,
     "brier_after": 0.171,
-    "n_bins": 10
+    "n_bins": 10,
+    "n_oof_rows": 1600
   },
   "threshold": {
     "value": 0.34,

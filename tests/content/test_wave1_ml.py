@@ -413,8 +413,8 @@ def test_the_split_floor_gates_and_binds_its_args() -> None:
     assert _entry(spec, "features", "leak.feature_after_label")["on_fail"] == "gate"
     assert _entry(spec, "features", "leak.preprocessing_in_pipeline")["on_fail"] == "gate"
     assert {i["name"] for i in _step(spec, "split")["inputs"]} >= {"dataset", "profile", "cv_choice"}
-    assert spec["version"] == "1.5.0" and spec["changelog"][-1]["version"] == "1.5.0"
-    note = spec["changelog"][-4]["note"]   # 1.3.2's
+    assert spec["version"] == "1.5.1" and spec["changelog"][-1]["version"] == "1.5.1"
+    note = next(e for e in spec["changelog"] if e["version"] == "1.3.2")["note"]
     assert "purged_keys" in note and "fold form" in note
     # Revision 14 T2's floor clause: every step with a leak.temporal_split entry declares purged_keys (table.parquet)
     for step in spec["steps"]:
@@ -470,7 +470,7 @@ def test_the_evaluation_pack_text_names_every_required_template_field() -> None:
     """live 2026-11-30 (L-167): no cell reads a template; demo (c) wrote `baseline_metrics: [{model}]` for `models: [{name}]`."""
     pack = ROOT / "skills" / "ml.evaluation"
     skill = (pack / "SKILL.md").read_text(encoding="utf-8")
-    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.0.1"
+    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.0.2"
     for name in ("cv_metrics.v1", "final_choice.v1", "classification_metrics.v1"):
         template = json.loads((pack / "templates" / f"{name}.schema.json").read_bytes())
         missing = sorted(f for f in _required_fields(template, template.get("$defs", {})) if f"`{f}`" not in skill)

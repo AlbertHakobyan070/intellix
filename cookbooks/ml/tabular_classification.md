@@ -1,6 +1,6 @@
 ---
 id: ml.tabular_classification
-version: 1.5.0
+version: 1.5.1
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
 status: stable
@@ -214,7 +214,7 @@ steps:
     side_effect_max: L1
     acceptance:
       - {check: schema.json, args: {output: final_choice, schema: final_choice.v1}, on_fail: retry}
-      - {check: model.calibration_reported, when: "params.calibrate == true", on_fail: retry}
+      - {check: model.calibration_reported, args: {rule: $prereg.calibration_method_rule}, when: "params.calibrate == true", on_fail: retry}
       - {check: model.threshold_from_validation, args: {rule: $prereg.threshold_rule, cost_ratio: $prereg.cost_ratio}, on_fail: retry}
       - {check: model.train_test_gap, args: {max_relative_gap: 0.15}, on_fail: warn}
       - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: true}
@@ -301,6 +301,7 @@ changelog:
   - {version: 1.3.3, date: 2026-11-24, note: "budgets compile at T2: split, features, evaluate and explain author the sandbox_cpu_s their sandbox.exec grant needs (C008), and the step walls and CPU are resized to the T2 caps (V011: every wall at or above its eta prior, tune's CPU pays 2 CPUs of the small profile, tune_budget_minutes max 9 so the longest path fits 0.85 x 3600); back to draft: it never compiled and still does not (V009, V010: the ML-b skill packs, checks and schemas are absent), it has no goldens and its budgets are unmeasured - stable again after ML-b, the goldens and one measured live run (L-154)"}
   - {version: 1.4.0, date: 2026-11-26, note: "ML-b (M5b Revision 17 with 17.11): compiles at T2, and every front-matter number binds (T2 wall_s 3600; the profile step's sandbox_cpu_s 90); the profile step refuses a continuous target (dq.target_categorical, allowed binary and multiclass, abort), so a regression table never reaches family_select; split checks the holdout fingerprint recipe before the lock and hands schema.scheme_matches_choice the table record by reference (a bare name made it error on every run); evaluate becomes finalize (calibrator, threshold and gap on validation folds, retry-able) and score (the holdout once, ask_owner on any failure); features, baselines, tune, finalize and explain receive holdout_keys and purged_keys; explain refits the frozen pipeline per outer fold (finalize's model has seen every CV row); the fold form (cv_scheme's small row) is spelled out for fitting, finalize and score; model.implausible_score reads ROC AUC against the pack's constant (no args), model.beats_baseline_with_margin uses the corrected SE of paired fold differences, leak.suspicious_correlation's threshold lives in the pack; the card resolves its citations; scikit-learn 1.9.1 only (no LightGBM, CatBoost, Optuna or SHAP); one golden, the known-signal table (the four trap goldens listed before were never written: traps 5-9 and 21 are bench rows); still draft until one measured live T2 run (17.9)"}
   - {version: 1.5.0, date: 2026-11-30, note: "promoted to stable for checkpoint C1's live demo job (c) (ADR-0019 item 2(c)), by the lead's ruling that the C1 live demo run is the measured live T2 run the 1.x changelog asked for; if that run fails its acceptance the cookbook returns to draft. The threshold rule (threshold_rule: f1_max, youden or cost, with cost_ratio required only for cost) and the calibration method rule (sigmoid under 1000 calibration rows, else isotonic) are locked in the pre-registration, and model.threshold_from_validation compares the reported rule with the pre-registered one; schema.json checks on baselines and finalize (retry) and on score (gate, never retried); pr_auc is average_precision_score; the features step drops id columns; a trap golden on trap 9's label echo and a truth block on the known-signal golden. Named limitation M1: the steps before score receive the full table including the holdout labels, and holdout exclusion rests on the analyst's recorded keys, not on a platform guard; the model card says so"}
+  - {version: 1.5.1, date: 2026-11-30, note: "finalize can pass (live demo (c) run 5, L-167): final_choice.v1 takes the analyst charter's root `prereg` echo, which stat.prereg_followed needs on every confirmatory result.json (the template refused it, so no run could pass finalize); finalize hands the pre-registered calibration_method_rule to model.calibration_reported, which now fails a method the rule does not name for the reported pooled out-of-fold rows (`n_oof_rows`; run 5 fitted isotonic on 960 rows); ml.evaluation 1.0.2. Still stable: the C1 demo run stays the measured run"}
 ---
 
 # Tabular classification
@@ -445,7 +446,9 @@ Caruana 2005), never one calibrator per fold (`CalibratedClassifierCV`'s
 ensemble of per-fold calibrators is not used). It is sigmoid (Platt) when those
 pooled out-of-fold rows number fewer than 1000 (isotonic overfits a small
 sample), isotonic otherwise; the pre-registered `calibration_method_rule`
-(`sigmoid_if_pooled_oof_rows_below_1000_else_isotonic`) fixes this before any fit.
+(`sigmoid_if_pooled_oof_rows_below_1000_else_isotonic`) fixes this before any fit;
+`final_choice` records those rows as `calibration.n_oof_rows`, and `model.calibration_reported` compares
+the method with the rule.
 The deliverable `model` is the refitted pipeline with that calibrator on top
 (`FrozenEstimator` takes the place of the removed `cv="prefit"`). The
 operating threshold is chosen on out-of-fold predictions by the pre-registered

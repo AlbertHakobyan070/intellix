@@ -5472,3 +5472,18 @@ task named no test paths.
    is missing. Templates and checks unchanged.
 4. Named gap C1-G2, not fixed here: under `redacted` the checks.run filter (M5a §7.3) withholds a `schema.json` message, whose
    text is template-only, so a fix round learns nothing about which field failed. A change needs a security review.
+
+### 18.16 Erratum (2026-11-30, the lead with the owner's go, checkpoint C1, L-167): `final_choice.v1` takes the `prereg` echo; the calibration rule is checked
+
+1. Compile stage 6 (M5a 4.2) gives every confirmatory analyst step with a `result.json` output the gating
+   `stat.prereg_followed`, which needs a `prereg` member in one of those outputs. `finalize`'s only `result.json` is
+   `final_choice`, and `final_choice.v1` was `additionalProperties: false` at the root, so no run could pass `finalize` (live
+   demo (c) run 5 gated there with `no_member`). `final_choice.v1` now has an optional root `prereg` (an object: the analyst
+   charter's echo of the `# prereg` line). Nothing else at any depth is added; the no-holdout-field rule stands.
+2. The pre-registered `calibration_method_rule` (`sigmoid_if_pooled_oof_rows_below_1000_else_isotonic`) had no check: run 5
+   fitted isotonic on 960 pooled out-of-fold rows. `final_choice.v1`'s `calibration` gains an optional `n_oof_rows` (an
+   integer, at least 1), and `model.calibration_reported` takes `rule` (`$args.rule`, default null): with a rule it fails when
+   `n_oof_rows` is absent or below 1, or the method is not the one the rule names for that count. The count is the analyst's
+   statement, like every number in the pack (§17.5's residual). `ml.tabular_classification` 1.5.0 → 1.5.1 hands
+   `$prereg.calibration_method_rule` to the check in `finalize`; `ml.evaluation` 1.0.1 → 1.0.2 names both fields in its text.
+   The trap 21 twin's `final_choice` gains `n_oof_rows: 1600` (2000 rows minus the 400-row holdout, no purge).

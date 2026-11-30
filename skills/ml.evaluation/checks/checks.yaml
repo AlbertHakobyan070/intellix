@@ -52,6 +52,8 @@ model.calibration_reported:                            # 17.11 Q2: the finalize 
   entry: evaluation_checks:check_calibration_reported
   binds:
     choice: "$artifact.final_choice"
+    rule: "$args.rule"
+  args: {rule: null}                                   # omitted: the method is not compared with a rule (the check says so)
   on_fail_default: retry
   blocking_default: true
   citation: "Niculescu-Mizil & Caruana 2005, ICML; Zadrozny & Elkan 2002, KDD"
