@@ -111,8 +111,13 @@ async def lifted(rig, cas_dir):
 def wired(monkeypatch, tmp_path):
     """The command's collaborators replaced; `wired.journal` is what `load_journal` returns."""
     state = SimpleNamespace(journal=None)
-    monkeypatch.setitem(tools._IMPLS, "report.render", None)     # recorded, then removed: the undo drops the report.render that
-    tools._IMPLS.pop("report.render")                            # production_deps registers, in the table a test installed too
+    from ds_agents.knowledge import argus_client, evidence, noetrix, router
+    from ds_agents.services import librarian
+    from ds_agents.tools import data_tools
+    knowledge_tools = [n for m in (noetrix, data_tools, argus_client, evidence, router, librarian) for n in m.TOOLS]
+    for name in ("report.render", *knowledge_tools):             # recorded, then removed: the undo drops what production_deps and
+        monkeypatch.setitem(tools._IMPLS, name, None)            # knowledge.setup register, in the table a test installed too
+        tools._IMPLS.pop(name)
 
     class Conn:
         async def __aenter__(self):
