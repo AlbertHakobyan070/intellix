@@ -8852,3 +8852,5 @@ today's prose as the tail, and their tests pin the codes. Every other check keep
 - It also lets the same codes and counts through under `cloud_ok`, where pack check messages are fixed text today. Otherwise
   a private project would see more than a cloud project.
 - Counts never pass under `redacted` below the small-cell bound (10), above the step's unit bound, or in a blind step.
+
+See also `docs/contracts/M6.md` section 21 item 2: `GroundingReport` gains `conflicts_hidden` and `banners_unstated`, and `report_prompt` appends their counts only when either is above zero (amends sections 10.4 and 11.3; M6-D47).
