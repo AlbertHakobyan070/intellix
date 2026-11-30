@@ -68,6 +68,17 @@ V2 rule is unchanged, and ``DataPolicyFilter(FILTER_V2)`` and ``(FILTER_V1)`` gi
   (``small_cell_n > 0``, ``max_n`` an int ``>= small_cell_n``) and every value 0 or in ``[small_cell_n, max_n]``, shown as the
   parsed ints (no zero padding), else ``<code> (counts withheld)``. Any other message keeps V2's rule (fails closed).
   ``details`` and ``citation`` are never read.
+
+FILTER_V4 (M6 §10.4, additive: the lead's ruling for checkpoint C1; ``DataPolicyFilter()`` uses it). Every V1, V2 and V3 rule is
+unchanged, and ``DataPolicyFilter(FILTER_V3)`` and earlier give their old outputs byte for byte.
+- ``input:evidence.json:<name>`` under ``cloud_ok`` and ``redacted`` is the platform-fields view of the text validated as
+  ``knowledge.evidence.EvidenceBundle`` (parsed with ``_json_loads``): ``jcs({id, coverage, conflicts: [{id, items, status,
+  default}], warnings: [{code, banner}], items: [{id, source_kind, quote_verified}]})`` in the bundle's order, ``banner`` the
+  code's ``evidence.BANNERS`` text (null when it has none). No quote, title, URL, note, sub-question or other source text. A
+  text that does not validate, or that has a conflict id not of the platform's form ``c<n>`` (``_CONFLICT_ID``; ``Conflict.id``
+  is an unbounded string and a kernel can collect an evidence.json), is ``[metadata only: evidence.json
+  (not_an_evidence_bundle)]`` (``NOT_AN_EVIDENCE_BUNDLE``).
+  ``local_only`` returns ``scrub_text(text)`` as before; ``filtered_json`` stays None. ``artifact.read`` is unchanged (withheld).
 """
 from __future__ import annotations
 
@@ -89,12 +100,14 @@ from ds_agents.checks.models import (
     PLATFORM_CHECK_IDS,
     CheckResult,
 )
+from ds_agents.knowledge.evidence import BANNERS, EvidenceBundle
 from ds_agents.plan.canonical import CanonicalizationError, jcs, nfc
 from ds_agents.plan.ir import DataPolicy, Frozen, ImageDigestStr, Json, MethodChoice, NameStr, NonNegInt, PosInt, Sha256Str
 from ds_agents.redact import scrub_text, secret_values
 from ds_agents.sandboxd.contract import SandboxError, ShowLimits
 
-__all__ = ["ENAME", "FILTER_V1", "FILTER_V2", "FILTER_V3", "PROFILED_KINDS", "PY312_BUILTIN_EXCEPTIONS", "RULES",
+__all__ = ["ENAME", "FILTER_V1", "FILTER_V2", "FILTER_V3", "FILTER_V4", "NOT_AN_EVIDENCE_BUNDLE", "PROFILED_KINDS",
+           "PY312_BUILTIN_EXCEPTIONS", "RULES",
            "DataPolicyFilter", "FilterSettings", "aggregate_ok", "blind_cause", "column_alias", "flagged_columns",
            "flagged_labels", "scrub_values", "show_limits", "unit_bound", "validate_profile"]
 
@@ -136,6 +149,7 @@ FILTER_V1 = FilterSettings(
 
 FILTER_V2 = replace(FILTER_V1, version=2)        # M5a §7.7: the same limits; the new rules dispatch on the version
 FILTER_V3 = replace(FILTER_V2, version=3)        # M6 §10.4 and M5a Revision 22 (M6 Erratum 3, 19.6): one version, two rules
+FILTER_V4 = replace(FILTER_V3, version=4)        # M6 §10.4, additive (checkpoint C1): the evidence.json input view
 
 AGG_MIME = "application/vnd.dsa.aggregate+json"
 _ENAME_WITHHELD = "<ename withheld>"
@@ -152,6 +166,8 @@ _MSG_CLOUD = "message withheld: data_policy cloud_ok"
 _MSG_REDACTED = "message withheld: data_policy redacted"
 _COUNTS_WITHHELD = "(counts withheld)"
 _WITHHELD_REDACTED = "data_policy redacted"
+NOT_AN_EVIDENCE_BUNDLE = "[metadata only: evidence.json (not_an_evidence_bundle)]"
+_CONFLICT_ID = re.compile(r"c[1-9][0-9]{0,3}")      # the researcher's ids (researcher.py: f"c{n}"); anything else fails closed
 _ARTIFACT_READ = "[withheld: read data through sandbox.exec, where it is masked; profiles arrive in the contract message]"
 
 
@@ -660,7 +676,25 @@ def _rule_input(text: str, source: str, policy: DataPolicy, rules: FilterSetting
         return f"[withheld: egress_rule_missing:{source}]"
     if m.group(1) == "profile.json":
         return _profile_json(text, policy, rules)   # Revision 9: "as profiler.profile"
+    if m.group(1) == "evidence.json" and rules.version >= 4:
+        return _evidence_view(text)
     return f"[metadata only: {m.group(1)}]"
+
+
+def _evidence_view(text: str) -> str:
+    """FILTER_V4: the platform fields of a validated `EvidenceBundle`, never a source's text; else the named metadata text."""
+    try:
+        b = EvidenceBundle.model_validate(_json_loads(text))
+        if any(_CONFLICT_ID.fullmatch(c.id) is None for c in b.conflicts):
+            return NOT_AN_EVIDENCE_BUNDLE
+        return jcs({
+            "id": b.id, "coverage": b.coverage,
+            "conflicts": [{"id": c.id, "items": list(c.items), "status": c.status, "default": c.default} for c in b.conflicts],
+            "warnings": [{"code": w, "banner": BANNERS[w]} for w in b.warnings],
+            "items": [{"id": i.id, "source_kind": i.source_kind, "quote_verified": i.quote_verified} for i in b.items],
+        }).decode("utf-8")
+    except (ValueError, RecursionError, CanonicalizationError):
+        return NOT_AN_EVIDENCE_BUNDLE
 
 
 # --- FILTER_V2 (M5a §7.7, Revision 12's M5-F rulings) ----------------------------------------------------------------------
@@ -932,9 +966,9 @@ RULES: dict[str, Rule] = {
 
 class DataPolicyFilter:
     """`engine.runtime.EgressFilter` (M3b §6.1) with §6.3's rules and, from FILTER_V2, M5a §7.7's, and from FILTER_V3, M6 §10.4's
-    and M5a Revision 22's; see the module docstring."""
+    and M5a Revision 22's, and from FILTER_V4, the evidence.json view (M6 §10.4); see the module docstring."""
 
-    def __init__(self, rules: FilterSettings = FILTER_V3) -> None:
+    def __init__(self, rules: FilterSettings = FILTER_V4) -> None:
         self.rules = rules
 
     def _kind(self, source: str) -> str | None:

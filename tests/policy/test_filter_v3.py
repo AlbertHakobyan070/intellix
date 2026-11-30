@@ -12,7 +12,7 @@ from ds_agents.policy import data_policy as dp
 from ds_agents.policy.data_policy import FILTER_V1, FILTER_V2, FILTER_V3, DataPolicyFilter, show_limits
 from ds_agents.redact import scrub_text
 
-V3 = DataPolicyFilter()
+V3 = DataPolicyFilter(FILTER_V3)                 # FILTER_V4 is the default from checkpoint C1; these cases pin V3
 V2 = DataPolicyFilter(FILTER_V2)
 V1 = DataPolicyFilter(FILTER_V1)
 PACK, PLAT = "viz.limitations_present", "report.limitations_present"
@@ -43,7 +43,7 @@ def rows_negative(monkeypatch):
 
 # --- R22.5 and 19.6: one version, the default ------------------------------------------------------------------------------
 
-def test_v3_is_the_default_and_v2_with_a_new_version():
+def test_v3_is_v2_with_a_new_version():
     assert V3.rules is FILTER_V3 and FILTER_V3 == dataclasses.replace(FILTER_V2, version=3)
     assert V2.rules is FILTER_V2 and V1.rules is FILTER_V1
 

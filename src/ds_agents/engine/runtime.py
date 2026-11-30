@@ -63,11 +63,12 @@ Contract:
   read-only snapshot of the attempt's earlier ok durable tool bodies by call_seq (not refusals, errors, `ask_owner`,
   `prereg.deviate` or external writes); replay gives the same map because recorded bodies are served.
 - Input previews (M5-F rulings 11, 16, 17 and 23; Revision 13 rulings 14, 15, 21 and S5): `input_source` names an input's filter
-  source. A `result.json`, `spec.json` or `method_choice.json` input, and a model-written `report.md`, reaches the filter whole up
-  to `PROFILE_MAX_BYTES` (else `[withheld: input_too_large]`) and is cut as a profile is; a result-rule input gets the limits of
-  the producer attempt it is bound from (`producer_view`). The attempt's flagged sets are the `pii` columns and labels of every
-  profile the step or a transitive ancestor reads; a too large or invalid such profile withholds every result-rule preview under
-  `cloud_ok` and `redacted`, by name. Each new filter keyword is passed only when it differs from its default.
+  source. A `result.json`, `spec.json`, `method_choice.json` or `evidence.json` input, and a model-written `report.md`, reaches
+  the filter whole up to `PROFILE_MAX_BYTES` (else `[withheld: input_too_large]`) and is cut as a profile is (an `evidence.json`
+  that is not a valid bundle is named `not_an_evidence_bundle`); a result-rule input gets the limits of the producer attempt it
+  is bound from (`producer_view`). The attempt's flagged sets are the `pii` columns and labels of every profile the step or a
+  transitive ancestor reads; a too large or invalid such profile withholds every result-rule preview under `cloud_ok` and
+  `redacted`, by name. Each new filter keyword is passed only when it differs from its default.
 - Acceptance and artifacts (M5a 7.2 to 7.4; Revision 13 rulings 1, 5, 6, 8, 12, 13, 16, 17, 19 and 20; M5-F ruling 13; N6, N7,
   N9, S4, S6): a submit, and a tool step's call, runs each check through `deps.checks` with the attempt's resolved claims and
   `calls`, and decides on the report's effective status. Each outcome's `CheckResult` is a CAS blob; only its `checks.run`
@@ -190,6 +191,7 @@ from ds_agents.plan.ir import (
 from ds_agents.plan.tables import resolved
 from ds_agents.policy.data_policy import (
     FILTER_V1,
+    NOT_AN_EVIDENCE_BUNDLE,
     blind_cause,
     column_alias,
     flagged_columns,
@@ -233,7 +235,8 @@ FILTER_WINDOW_CHARS = 16 * PREVIEW_CHARS    # what the egress filter sees of an 
 WITHHELD = "[withheld: egress_filter_missing]"
 RULE_MISSING = "[withheld: egress_rule_missing:"
 _RESULT_RULE = re.compile(r"input:(?:result|spec|method_choice)\.json:.+", re.DOTALL)    # FILTER_V2's result rule: reads producer
-_WHOLE = re.compile(r"input:(?:result\.json|spec\.json|method_choice\.json|method_choice\.platform|report\.model):.+", re.DOTALL)
+_WHOLE = re.compile(r"input:(?:result\.json|spec\.json|method_choice\.json|method_choice\.platform|report\.model|evidence\.json)"
+                    r":.+", re.DOTALL)
 _USAGE = ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens")
 INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ignore_instructions", re.compile(r"(?i)\bignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+"
@@ -1532,9 +1535,12 @@ class _Attempt:
         return kw
 
     def note_withheld(self, shown: str) -> None:
-        """A filtered text that is the filter's own `egress_rule_missing` withholding is a named degradation (M4b section 4)."""
+        """A filtered text that is the filter's own `egress_rule_missing` withholding is a named degradation (M4b section 4), and
+        so is FILTER_V4's text for an `evidence.json` that is not a valid bundle (M6 §10.4)."""
         if shown.startswith(RULE_MISSING):
             self.degrade("egress_rule_missing")
+        elif shown == NOT_AN_EVIDENCE_BUNDLE:
+            self.degrade("not_an_evidence_bundle")
 
     def input_kind(self, binding: Any) -> str:
         """The kind of the artifact bound to `binding` (`_input_kind` over the attempt's plan)."""
