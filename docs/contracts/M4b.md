@@ -2876,3 +2876,5 @@ closed; the card says where the values are (the console on the PC), so the owner
 
 Done in the lead's commit 8aed028: the `gate_payload.v1.json` regeneration (the `notes` array), `gate.js` rendering
 `body.notes`, and `cards.py`'s hint that replaces the `/task` hint.
+
+**Note (checkpoint C1): golden tier and data policy.** A golden (`cli_cookbook.Golden`) has a `tier` (default: the cookbook's `tier_min`; a lower tier is `golden_invalid`) and may set `data_policy` (default `local_only`). `dsa cookbook test --live` stays T1: a golden whose effective tier is above T1 is `golden_invalid` under `--live`.
