@@ -108,8 +108,8 @@ async def test_data_kind_finds_no_cookbook_by_a_parent_kind_or_a_name_that_only_
 
 async def test_the_real_book_lists_its_tabular_recipes_for_a_table():
     _, body = await listed("/api/recipes?data_kind=tabular")
-    assert ids(body) == sorted(ids(body))                                # every fit is great
-    assert set(ids(body)) == {"profile_my_data", "chart_my_data", "compare_groups", "ab_test_readout"}
+    great = sorted(["profile_my_data", "chart_my_data", "compare_groups", "ab_test_readout"])
+    assert ids(body) == [*great, "predict_yes_no"]                       # by fit (great, then with_care), then id
 
 
 @pytest.mark.parametrize(("query", "field"), [("fit=best", "fit"), ("area=Stats", "area"), ("data_kind=Tabular", "data_kind"),
