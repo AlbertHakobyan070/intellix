@@ -1,6 +1,6 @@
 ---
 name: ml.evaluation
-version: 1.0.0
+version: 1.0.1
 description: Report cross-validated baselines and the tuned model fold by fold, fix the calibrator, threshold and train/validation gap on validation folds, score the holdout once, and let the platform trace every number and gate an implausible score.
 provides:
   checks: [checks/evaluation_checks.py]
@@ -32,6 +32,25 @@ a model, so every number below is the analyst's statement, traced for internal c
 - **`classification_metrics.v1`** (score). The one scoring of the holdout: its fingerprint, `n_scorings`, the primary metric
   with its bootstrap CI, the secondary metrics (the holdout Brier score among them), the baselines' holdout scores and the
   slices.
+
+**The fields.** No cell can read a template, so these are their fields; every one is required unless marked optional, and
+`schema.json` retries the step when one is missing or misnamed. `schema_version` is the integer `1` in all three;
+`primary_metric` is one of `pr_auc`, `roc_auc`, `log_loss`, `brier`, `f1`, `balanced_accuracy`.
+
+- `cv_metrics.v1`: `schema_version`, `primary_metric`, `greater_is_better`, `n_folds`, `repeats`, `seed` (integers),
+  `models` (a non-empty list, never a key named after the artifact), `tuning` (`null` at baselines; at tune an object with
+  `scheme`, `inner_n_splits`, `search`, `n_candidates`, `budget_s`). Each entry of `models`: `name` (`dummy_most_frequent`,
+  ...), `family`, `params` (an object, `{}` when none), `folds` (each with `fold`, `repeat` (0-based integers), `train` and
+  `validation`, both scores objects carrying `roc_auc` and the primary metric) and `summary` (`{<metric>: {mean, sd, n}}`).
+- `final_choice.v1` (no other key at any level): `schema_version`, `primary_metric`, `positive_class`; `model` with `name`
+  and `family`; `calibration` with `method` (`isotonic` or `sigmoid`), `fitted_on` (`"validation_folds"`), `brier_before`,
+  `brier_after` and `n_bins`, or `null`; `threshold` with `value`, `chosen_on` (`"validation_folds"`), `cost_ratio` (a
+  number or `null`) and `rule` (`f1_max`, `youden` or `cost`); `train_validation_gap` with `train`, `validation` and
+  `relative_gap`.
+- `classification_metrics.v1`: `schema_version`, `primary_metric`, `positive_class`; `model` with `name` and `family`;
+  `holdout` with `fingerprint` (the 64-hex holdout fingerprint), `n_rows`, `n_scorings`, `primary` (with `value`, `ci_low`,
+  `ci_high`, `ci_method`, `n_boot`, `seed`), `secondary` (an object keyed by metric) and `baselines` (an object keyed by
+  model name); `slices`, a list (`[]` when none) of objects with `column`, `level`, `n` and `primary`.
 
 ## 2. Procedure
 

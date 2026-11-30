@@ -5451,3 +5451,24 @@ task named no test paths.
    `contracts/golden/data_profile.<cookbook id>.json` when that file exists, else the shared `contracts/golden/data_profile.v1.json`;
    an explicit `profile` argument still serves every recipe. `data_profile.ml.tabular_classification.json` is the kernel profile
    of that cookbook's known-signal golden table.
+
+### 18.15 Erratum (2026-11-30, the lead, checkpoint C1, L-167): a masked `DSA_CHECKS` line; `split_spec.v1`'s fields in the pack text
+
+1. §3 step 3 said the `DSA_CHECKS` line survives `mask_pii` because it holds only ids, statuses and hex; the "not verified"
+   note in the bake-off section left that open. Live demo (c) showed otherwise: under `redacted` presidio read the line as
+   `DSA_CHECKS {"<ORGANIZATION>"}`. Step 4 now reads: under masking, one line holding a mask token (`<[A-Z][A-Z_]*>`, the
+   replacement `dsa_kernel.pii.mask` writes) is not compared at all, and `checks.json`, bound by the collected sha256, alone
+   gives the ids and statuses; every other line failure is still `checks_output_invalid: line`. Unmasked rounds are unchanged.
+   Code: `tools/check_tools.py` (c5, 21c7339).
+2. `ml.validation_design` 1.1.0 → 1.1.1 (amends the split_spec.v1 entry of the L-33 bump): no cell can read a pack's template,
+   so step 6 of the pack text now names every field `split_spec.v1.schema.json` requires (`schema_version`, `method_choice`,
+   `scheme`, `n_splits`, `repeats`, `tuning`, `holdout`, `holdout_fingerprint`, `holdout_fingerprint_basis`,
+   `fold_assignment_digest`, `checks`, `seed`) and its optional ones; `test_wave1_ml` fails when a required field is missing
+   from the text. The template is unchanged.
+3. `ml.evaluation` 1.0.0 → 1.0.1, the same cause: demo (c) run 3 passed `split` and `features`, then its `baselines` output
+   read `{"baseline_metrics": [{"model": ...}]}` where `cv_metrics.v1` has `models: [{name, ...}]`, so
+   `model.implausible_score` gave `metrics_invalid` and the step gated for review. §1 of the pack text now names every field
+   `cv_metrics.v1`, `final_choice.v1` and `classification_metrics.v1` require, at every depth; `test_wave1_ml` fails when one
+   is missing. Templates and checks unchanged.
+4. Named gap C1-G2, not fixed here: under `redacted` the checks.run filter (M5a §7.3) withholds a `schema.json` message, whose
+   text is template-only, so a fix round learns nothing about which field failed. A change needs a security review.

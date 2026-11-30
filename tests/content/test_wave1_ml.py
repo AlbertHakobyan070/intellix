@@ -453,3 +453,25 @@ def test_every_table_scheme_is_a_concrete_template_scheme() -> None:
     concrete = {c for s in schemes for c in COMPOUND_SCHEMES.get(s, (s,))}
     assert concrete <= enum and not set(COMPOUND_SCHEMES) & enum
     assert {"repeated_stratified_kfold", "repeated_kfold"} <= enum
+
+
+def _required_fields(node: dict, defs: dict) -> set[str]:
+    """Every property name a schema requires, at any depth ($ref, items and anyOf/oneOf followed)."""
+    names = set(node.get("required", ()))
+    if "$ref" in node:
+        names |= _required_fields(defs[node["$ref"].split("/")[-1]], defs)
+    for child in [*node.get("properties", {}).values(), node.get("items"), *node.get("anyOf", ()), *node.get("oneOf", ())]:
+        if isinstance(child, dict):
+            names |= _required_fields(child, defs)
+    return names
+
+
+def test_the_evaluation_pack_text_names_every_required_template_field() -> None:
+    """live 2026-11-30 (L-167): no cell reads a template; demo (c) wrote `baseline_metrics: [{model}]` for `models: [{name}]`."""
+    pack = ROOT / "skills" / "ml.evaluation"
+    skill = (pack / "SKILL.md").read_text(encoding="utf-8")
+    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.0.1"
+    for name in ("cv_metrics.v1", "final_choice.v1", "classification_metrics.v1"):
+        template = json.loads((pack / "templates" / f"{name}.schema.json").read_bytes())
+        missing = sorted(f for f in _required_fields(template, template.get("$defs", {})) if f"`{f}`" not in skill)
+        assert missing == [], (name, missing)
