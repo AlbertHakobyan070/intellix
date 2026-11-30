@@ -51,8 +51,9 @@ Set the temp variables to a folder on `A:`, as in the session runbook, and run f
 12. Run the catalogue test: `python -m pytest -q tests/content/test_catalogue_compiles.py`. Every `stable` cookbook must
     compile with each golden; there is no exception list. A cookbook that cannot is `draft`.
 13. Run ruff on any Python you touched: `ruff check <files>`.
-14. The hermetic gate in CI runs the goldens and the determinism checks for every cookbook, so a change to one cannot break
-    another unnoticed. Push the branch and wait for it to pass; a red gate blocks the merge.
+14. The hermetic gate in CI (`dsa bench hermetic --without-pg`) runs the goldens and the determinism checks for every `stable`
+    cookbook, so a change to one cannot break another unnoticed; a `draft` is not run until it is promoted. Push the branch and
+    wait for it to pass; a red gate blocks the merge.
 
 ## 5. Methodologist review
 

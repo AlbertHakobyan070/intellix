@@ -6,7 +6,8 @@ Contract:
   `not_run` only under `--without-pg` (21.2 item 1: the Mac job has no Postgres).
 - `cookbook_goldens` and `plan_determinism` come from one child round per `hash_seeds` entry (`python -m ds_agents.bench.hermetic
   <root>` with `PYTHONHASHSEED` set): the child runs `dsa cookbook test`'s pure half (`cli_cookbook.run_pure`, which also compiles
-  each golden `COMPILES` times in-process and asserts one digest) for every cookbook of the catalogue. `cookbook_goldens` passes
+  each golden `COMPILES` times in-process and asserts one digest) for every `stable` cookbook of the catalogue (a draft is never
+  run: the owner's ruling of 2026-12-01, L-167; a cookbook that does not load still fails). `cookbook_goldens` passes
   when every golden passed in every round and every cookbook could be tested (a cookbook that does not load, lists no goldens or
   is refused counts as a failure, never skipped); `plan_determinism` passes when each golden's digest is the same in every round.
 - `security_injection` runs the gate's files under pytest in a child; any non-zero exit (a missing file included) fails.
@@ -50,7 +51,8 @@ def _child_main(root: Path) -> int:
     for issue in catalogue.issues if catalogue else ():
         if issue.path.startswith("cookbooks/"):
             errors[issue.path] = f"{issue.code}: {issue.message}"
-    for cookbook_id in sorted(catalogue.cookbooks) if catalogue else ():
+    stable = sorted(cid for cid, cb in catalogue.cookbooks.items() if cb.spec.status == "stable") if catalogue else []
+    for cookbook_id in stable:
         try:
             reports = run_pure(root, cookbook_id, checkout=root)
         except CookbookTestError as error:

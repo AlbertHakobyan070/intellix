@@ -457,7 +457,10 @@ def test_the_results_and_grounding_judges_score_visible_evidence_and_claim_text(
 def test_the_forecast_ml_and_acquisition_desks_state_their_corrected_rules():
     _has("analyst.time_series.md", "not a win over the seasonal naive forecast", "say the interval is conservative",
          "only when the step or the data says a missing timestamp means none")
-    _has("analyst.ml.md", "sha256 of their sorted keys must equal", "the baseline's fold standard deviation")
+    _has("analyst.ml.md", 'Copy `holdout.fingerprint` from `PREREG["holdout_fingerprint"]`',
+         "recomputes it from `holdout_keys` and `purged_keys`", "never hash the keys yourself",
+         "corrected standard error of the paired fold differences")
+    assert "sha256 of their sorted keys" not in " ".join(text("analyst.ml.md").split())
     _has("data_engineer.acquisition.md", "lossless types")
 
 

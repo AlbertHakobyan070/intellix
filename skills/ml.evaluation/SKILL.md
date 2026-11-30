@@ -1,6 +1,6 @@
 ---
 name: ml.evaluation
-version: 1.0.2
+version: 1.0.3
 description: Report cross-validated baselines and the tuned model fold by fold, fix the calibrator, threshold and train/validation gap on validation folds, score the holdout once, and let the platform trace every number and gate an implausible score.
 provides:
   checks: [checks/evaluation_checks.py]
@@ -51,6 +51,13 @@ a model, so every number below is the analyst's statement, traced for internal c
   `holdout` with `fingerprint` (the 64-hex holdout fingerprint), `n_rows`, `n_scorings`, `primary` (with `value`, `ci_low`,
   `ci_high`, `ci_method`, `n_boot`, `seed`), `secondary` (an object keyed by metric) and `baselines` (an object keyed by
   model name); `slices`, a list (`[]` when none) of objects with `column`, `level`, `n` and `primary`.
+  - `baselines` maps a baseline name to its holdout primary score as a plain number: refit each pre-registered baseline on the
+    `train_keys` rows to get it. Those predictions do not count in `n_scorings`, which counts the frozen `model` only.
+  - `secondary` maps a metric to its holdout value as a plain number, never an object, a list or null; curves go only in
+    `evaluation_figures` or in a root key of your own. `slices[].level` is a string, an integer, a boolean or null; `slices` is `[]` unless the step names fairness columns.
+  - `train_keys` (finalize) and `scored_keys` (score) are Parquet tables with exactly one column, named and typed as
+    `holdout_keys.columns[0]` (a `_row` column or integer keys stay int64, never strings), with no label, score, prediction or fold
+    column. `scored_keys` lists each holdout key once; `train_keys` lists the rows the model was refitted on (zero rows in the fold form).
 
 ## 2. Procedure
 

@@ -416,7 +416,7 @@ def test_the_split_floor_gates_and_binds_its_args() -> None:
     assert _entry(spec, "features", "leak.feature_after_label")["on_fail"] == "gate"
     assert _entry(spec, "features", "leak.preprocessing_in_pipeline")["on_fail"] == "gate"
     assert {i["name"] for i in _step(spec, "split")["inputs"]} >= {"dataset", "profile", "cv_choice"}
-    assert spec["version"] == "1.5.1" and spec["changelog"][-1]["version"] == "1.5.1"
+    assert spec["version"] == "1.5.2" and spec["changelog"][-1]["version"] == "1.5.2"
     note = next(e for e in spec["changelog"] if e["version"] == "1.3.2")["note"]
     assert "purged_keys" in note and "fold form" in note
     # Revision 14 T2's floor clause: every step with a leak.temporal_split entry declares purged_keys (table.parquet)
@@ -473,8 +473,23 @@ def test_the_evaluation_pack_text_names_every_required_template_field() -> None:
     """live 2026-11-30 (L-167): no cell reads a template; demo (c) wrote `baseline_metrics: [{model}]` for `models: [{name}]`."""
     pack = ROOT / "skills" / "ml.evaluation"
     skill = (pack / "SKILL.md").read_text(encoding="utf-8")
-    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.0.2"
+    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.0.3"
     for name in ("cv_metrics.v1", "final_choice.v1", "classification_metrics.v1"):
         template = json.loads((pack / "templates" / f"{name}.schema.json").read_bytes())
         missing = sorted(f for f in _required_fields(template, template.get("$defs", {})) if f"`{f}`" not in skill)
         assert missing == [], (name, missing)
+
+
+def test_live_demo_c_preflight_wording_is_in_the_analyst_texts() -> None:
+    """1.5.2 / ml.evaluation 1.0.3 (L-167): the analyst reads only the charter, its cookbook section and the pack SKILL."""
+    skill = " ".join((ROOT / "skills" / "ml.evaluation" / "SKILL.md").read_text(encoding="utf-8").split())
+    book = " ".join((ROOT / "cookbooks" / "ml" / "tabular_classification.md").read_text(encoding="utf-8").split())
+    for phrase in ("exactly one column", "`holdout_keys.columns[0]`", "never strings", "lists each holdout key once",
+                   "refit each pre-registered baseline on the `train_keys` rows", "do not count in `n_scorings`",
+                   "a plain number", "never an object, a list or null", "`slices` is `[]` unless"):
+        assert phrase in skill, phrase
+    for phrase in ("is not the inner CV", "write `tuning.scheme` as `split_spec.tuning`", "`inner_n_splits` as the search's `cv`",
+                   '`calibration_method_rule` in `PREREG["locked"]`',
+                   "`positive_class` is the rarest class unless the owner set one"):
+        assert phrase in book, phrase
+    assert "HGB's `early_stopping` on its internal `validation_fraction` is the inner split" not in book

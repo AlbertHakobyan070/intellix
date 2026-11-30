@@ -1,5 +1,5 @@
-"""C1 demo cookbooks (ADR-0019 items 1 and 2(d)(e)): stats.hypothesis_test 1.11.0 (a `ground` knowledge step at T2 and above)
-and research.lit_review 0.1.0 (one knowledge step, one cited report).
+"""C1 demo cookbooks (ADR-0019 items 1 and 2(d)(e)): stats.hypothesis_test 1.11.1 (a `ground` knowledge step at T2 and above)
+and research.lit_review 0.1.1 (one knowledge step, one cited report).
 
 Hermetic: `compile_plan` as the cookbook test's pure half calls it (`cli_cookbook._context()`, the offline snapshot,
 `allow_draft`). Asserted here: the T1 plan of hypothesis_test is unchanged (V012 drops `ground`); at T2 `cloud_ok` the step is a
@@ -165,3 +165,19 @@ def test_10_a_disagreement_under_where_sources_disagree_is_not_hidden():
 def test_11_lit_review_report_requires_every_claim_cited():
     report = steps(one(compile_(LIT, LIT_PARAMS, tier="T2", policy="cloud_ok")).plan, LIT)["report"]
     assert "report.claims_cited" in {c.id for c in report.checks}
+
+
+def _cb(path: str) -> str:
+    return (ROOT / "cookbooks" / path).read_text(encoding="utf-8")
+
+
+def test_12_c1_demo_preflight_wording_l167():
+    ab, hyp, lit = _cb("stats/ab_test.md"), _cb("stats/hypothesis_test.md"), _cb("research/lit_review.md")
+    assert "version: 2.3.2" in ab and "version: 1.11.1" in hyp and "version: 0.1.1" in lit
+    for phrase in ("`{metric, p, p_adjusted}`", "`family[0]` repeats `result.p`, `result.estimate`",
+                   "locks no `mde_baseline_rate`", "The memo has a `## Pre-registration` section"):
+        assert phrase in ab, phrase
+    assert "the sha256 on that bundle's `# Inputs` line, never an item's `content_sha256`" in item12()
+    assert "- `conflict_uncitable`: \"" + BANNERS["conflict_uncitable"] in item12()
+    assert "This brief has no `## Result`" in lit
+    assert "anchored by `[^<id>]` at the sentence's end" in lit

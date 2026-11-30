@@ -1,6 +1,6 @@
 ---
 id: ml.tabular_classification
-version: 1.5.1
+version: 1.5.2
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
 status: stable
@@ -302,6 +302,7 @@ changelog:
   - {version: 1.4.0, date: 2026-11-26, note: "ML-b (M5b Revision 17 with 17.11): compiles at T2, and every front-matter number binds (T2 wall_s 3600; the profile step's sandbox_cpu_s 90); the profile step refuses a continuous target (dq.target_categorical, allowed binary and multiclass, abort), so a regression table never reaches family_select; split checks the holdout fingerprint recipe before the lock and hands schema.scheme_matches_choice the table record by reference (a bare name made it error on every run); evaluate becomes finalize (calibrator, threshold and gap on validation folds, retry-able) and score (the holdout once, ask_owner on any failure); features, baselines, tune, finalize and explain receive holdout_keys and purged_keys; explain refits the frozen pipeline per outer fold (finalize's model has seen every CV row); the fold form (cv_scheme's small row) is spelled out for fitting, finalize and score; model.implausible_score reads ROC AUC against the pack's constant (no args), model.beats_baseline_with_margin uses the corrected SE of paired fold differences, leak.suspicious_correlation's threshold lives in the pack; the card resolves its citations; scikit-learn 1.9.1 only (no LightGBM, CatBoost, Optuna or SHAP); one golden, the known-signal table (the four trap goldens listed before were never written: traps 5-9 and 21 are bench rows); still draft until one measured live T2 run (17.9)"}
   - {version: 1.5.0, date: 2026-11-30, note: "promoted to stable for checkpoint C1's live demo job (c) (ADR-0019 item 2(c)), by the lead's ruling that the C1 live demo run is the measured live T2 run the 1.x changelog asked for; if that run fails its acceptance the cookbook returns to draft. The threshold rule (threshold_rule: f1_max, youden or cost, with cost_ratio required only for cost) and the calibration method rule (sigmoid under 1000 calibration rows, else isotonic) are locked in the pre-registration, and model.threshold_from_validation compares the reported rule with the pre-registered one; schema.json checks on baselines and finalize (retry) and on score (gate, never retried); pr_auc is average_precision_score; the features step drops id columns; a trap golden on trap 9's label echo and a truth block on the known-signal golden. Named limitation M1: the steps before score receive the full table including the holdout labels, and holdout exclusion rests on the analyst's recorded keys, not on a platform guard; the model card says so"}
   - {version: 1.5.1, date: 2026-11-30, note: "finalize can pass (live demo (c) run 5, L-167): final_choice.v1 takes the analyst charter's root `prereg` echo, which stat.prereg_followed needs on every confirmatory result.json (the template refused it, so no run could pass finalize); finalize hands the pre-registered calibration_method_rule to model.calibration_reported, which now fails a method the rule does not name for the reported pooled out-of-fold rows (`n_oof_rows`; run 5 fitted isotonic on 960 rows); ml.evaluation 1.0.2. Still stable: the C1 demo run stays the measured run"}
+  - {version: 1.5.2, date: 2026-12-01, note: "live demo (c) preflight, L-167: wording only, no plan or check change. The analyst texts say how to write holdout.fingerprint (copy PREREG, never hash), the one-column typed train_keys and scored_keys, baselines and secondary as plain numbers, slices levels, the tuning scheme and inner_n_splits, the calibration rule read from PREREG locked, positive_class as the rarest class unless set, and the corrected standard error margin; ml.evaluation 1.0.3. Still stable"}
 ---
 
 # Tabular classification
@@ -427,7 +428,8 @@ competitive with Bayesian optimisation (Li et al. 2018). Fix `n_iter` from a
 timed pilot fit **before** the search, so that its fits fit
 `tune_budget_minutes * 60` seconds on the small profile (a larger profile
 divides the cell time by its CPU count), and never raise it after seeing scores.
-HGB's `early_stopping` on its internal `validation_fraction` is the inner split.
+HGB's `early_stopping` holds out rows inside each inner fit and is not the inner CV: write `tuning.scheme` as `split_spec.tuning` and
+`inner_n_splits` as the search's `cv` (at least 2).
 In the fold form the whole search runs inside each outer training set.
 The tuned model must beat the default boosting baseline by more than one
 corrected standard error of the paired fold differences (Nadeau & Bengio 2003)
@@ -440,7 +442,7 @@ Every choice that may be retried is fixed here, before anything reads a holdout
 label. The chosen pipeline (the tuned model, or the best baseline when `tune` is
 off or degraded) is refitted on the training rows, all rows minus `holdout_keys`
 and `purged_keys`, and those rows are written as `train_keys`. When
-`calibrate`, ONE calibrator is fitted on the pooled out-of-fold predictions of the CV
+the step says to calibrate, fit by the `calibration_method_rule` in `PREREG["locked"]`: ONE calibrator is fitted on the pooled out-of-fold predictions of the CV
 (every CV row predicted once by a model that did not see it; Niculescu-Mizil &
 Caruana 2005), never one calibrator per fold (`CalibratedClassifierCV`'s
 ensemble of per-fold calibrators is not used). It is sigmoid (Platt) when those
@@ -459,7 +461,7 @@ param is required only for `cost`). `final_choice` records the rule as
 `threshold.rule` and the ratio as `threshold.cost_ratio`, and
 `model.threshold_from_validation` compares `threshold.rule` with
 `$prereg.threshold_rule` and, for `cost`, `threshold.cost_ratio` with `$prereg.cost_ratio` (exact equality), retrying the step on a difference: the rule is never
-picked after the scores are seen. The train/validation gap is computed. All of it goes into `final_choice` (final_choice.v1), which has no
+picked after the scores are seen. The train/validation gap is computed. `positive_class` is the rarest class unless the owner set one, in `final_choice` and in `metrics` alike. All of it goes into `final_choice` (final_choice.v1), which has no
 holdout field. In the fold form `final_choice` fixes the procedure (family and
 hyper-parameter search, calibration method, threshold rule and cost ratio), not
 values read from outer-fold labels; `train_keys` has zero rows; `model` is that

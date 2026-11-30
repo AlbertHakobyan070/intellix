@@ -1,6 +1,6 @@
 ---
 id: stats.ab_test
-version: 2.3.1
+version: 2.3.2
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
@@ -214,6 +214,7 @@ changelog:
   - {version: 2.2.0, date: 2026-11-25, note: "L-155 follow-up: the analysis's power is wired: locked in the pre-registration as target_power and bound to stat.power_reported, which fails an MDE stated at another power (it was bound by no step, and its texts said so); a design declares daily_units (required_if design), the new units a day over all arms, and stat.power_recomputed recomputes duration_days as 7 ceil(n_total / (7 daily_units)) (the design converted n into days from a traffic no param held); the design spec records daily_units (ab_design.v1) and the duration is the required n_total's; a spec that disagrees with the params is told their registered values (the design step is shown no params); the daily_units plain text says it is not daily visits or daily active users; the power texts say what now reads it"}
   - {version: 2.3.0, date: 2026-11-26, note: "M5b Revision 16's open root fix and its addendum A (wave 25b): the design step is shown its registered design, the args stat.power_recomputed is bound to, in the contract's # Design params section (the runtime adds it; under redacted a guardrail shows its column alias, which the check maps back), and the design procedure tells the executor to read it there; stat.power_recomputed binds the metric_type param, which picks its formula (it derived continuous from sd set), so a binary design with sd set, or a continuous one with baseline_rate set, is spec_invalid (reason metric_type); step 1 names the metric type and its baseline"}
   - {version: 2.3.1, date: 2026-11-26, note: "the lead's forbidden_if ruling (M3a 2.4 note of 2026-11-26): baseline_rate declares forbidden_if metric_type != 'binary' and sd forbidden_if metric_type != 'continuous', so the compiler refuses a baseline the metric type does not use (C003, naming the param) where stat.power_recomputed's spec_invalid (reason metric_type) was the only guard; the check stays the backstop"}
+  - {version: 2.3.2, date: 2026-12-01, note: "C1 demo preflight, L-167: analyze step 2 names the family member shape {metric, p, p_adjusted}, the metric names from PREREG and what family[0] repeats; step 3 says p0 is the pooled rate (no mde_baseline_rate is locked); step 5 requires a ## Pre-registration section in the memo"}
 ---
 
 # A/B test
@@ -273,17 +274,21 @@ the plan gate with its `why_not`; the owner may pick an alternative on a tie, wh
    control). Name the direction in the memo with the arm names. For a one-sided test `p` is the one-sided p and `ci` stays the
    two-sided 1 - alpha interval (`stat.effect_ci_present`); `stat.effect_orientation` recomputes the estimate from the rows.
 2. Guardrails: the same estimator per guardrail; Holm across the family {primary, guardrails} (Holm 1979). `result.family`
-   lists every member with its `p` and `p_adjusted`, the primary first, each metric once. The decision rests on the primary's
+   lists every member as `{metric, p, p_adjusted}`, the primary first, each metric once; `metric` is the column name as `PREREG`
+   gives it (`primary_metric` first, then each of `guardrails` in order). `family[0]` repeats `result.p`, `result.estimate`
+   (when numeric) and `result.method_used` (`stat.multiplicity_applied` compares each). The decision rests on the primary's
    Holm-adjusted p, not its raw p. When no test ran on the primary (`method_used: none`), its row carries `p` and `p_adjusted`
    null and the guardrails are Holm-adjusted with the primary's p taken as 1.
 3. Report the MDE the achieved sample had at the primary's Holm threshold alpha / m (m = 1 + the number of guardrails, the
    length of `result.family`) and the pre-registered `target_power` (`stat.power_reported` fails another power), so a null
-   result is read against it.
+   result is read against it. For a binary metric `p0` is the two arms' pooled rate; this plan locks no `mde_baseline_rate`.
 4. Exploratory cuts (segments, secondary metrics) go in a separate, labelled block without corrections and without decisions
    resting on them.
 5. Seed every resampling step. Write `result` with every number, the `MethodChoice`, the `prereg` echo and the artifact
    references, then the memo from `skills/stats.test_selection/templates/ab_result.md`: the first sentence is the decision, the
-   second the effect with its interval on the business scale. The memo states what the design could detect, what was not tested
+   second the effect with its interval on the business scale. The memo has a `## Pre-registration` section, written from
+   `PREREG`, naming the primary metric, H1's alpha and sidedness, `holm`, and the stop rule (`report.prereg_adherence` gates
+   on it). The memo states what the design could detect, what was not tested
    and the limitations (novelty or primacy effects, seasonality in the window, segment heterogeneity).
 
 ## Interpretation language

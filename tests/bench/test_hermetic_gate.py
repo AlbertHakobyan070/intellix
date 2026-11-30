@@ -100,9 +100,15 @@ def test_the_child_reports_failing_goldens_and_refusals(monkeypatch: pytest.Monk
     from ds_agents import cli_cookbook as cc
     from ds_agents.plan import catalogue as cat
 
-    monkeypatch.setattr(cat, "load_catalogue", lambda root: types.SimpleNamespace(cookbooks={"a.one": 1, "b.two": 2}, issues=[]))
+    def cb(status):
+        return types.SimpleNamespace(spec=types.SimpleNamespace(status=status))
+
+    # owner 2026-12-01 (L-167): the gate tests stable cookbooks only; a draft is never run
+    cookbooks = {"a.one": cb("stable"), "b.two": cb("stable"), "c.draft": cb("draft")}
+    monkeypatch.setattr(cat, "load_catalogue", lambda root: types.SimpleNamespace(cookbooks=cookbooks, issues=[]))
 
     def fake_run_pure(root, cookbook_id, *, checkout):
+        assert cookbook_id != "c.draft"
         if cookbook_id == "b.two":
             raise cc.CookbookTestError("golden_invalid", "bad golden")
         rep = cc.GoldenReport(golden="g1", digest="d1")
