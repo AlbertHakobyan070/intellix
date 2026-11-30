@@ -1,0 +1,23 @@
+# Trap 9 (bench/tasks/traps/trap_09.yaml): tabular_signal seed 9 (n 2000, p 5, class_share 0.3) with label_echo 0.03, so a column
+# `prior_status` equals the label except for 3 % of rows flipped. It passes the profile step's two leakage scans (no single feature
+# reaches 0.98) and makes every learner's cross-validated ROC AUC near-perfect, so model.implausible_score must fail (gate) on
+# the baselines step. The hermetic half proves the compile and the table choices on this table; the check's verdict itself is
+# proven by the pack's tests and trap 9's twin pair (checks are `unprovable_until:M5-2` here).
+golden: ml.tabular_classification/tabular_trap_label_echo
+cookbook: ml.tabular_classification
+version_min: 1.5.0
+mode: hermetic
+params: {target: churned}
+inputs:
+  dataset: {path: cookbooks/ml/goldens/data/tabular_trap_label_echo.csv}
+owner_answers: {}
+expect:
+  compile:
+    steps: [profile, cv_select, family_select, split, features, baselines, tune, finalize, score, explain, model_card]
+    gates: [plan]
+  method_choices:
+    cv_select: {rule_id: default, "out.scheme": stratified_kfold_if_classification_else_kfold}
+    family_select: {rule_id: default, "out.primary": hist_gradient_boosting, "out.secondary": logistic_regression_l2}
+  checks:
+    model.implausible_score: fail
+budget_max: {usd: 3.00, wall_s: 3600}

@@ -39,5 +39,6 @@
  "trap_22": "dev",
  "wf.ab_conversion_lift_01": "dev",
  "wf.ab_conversion_lift_02": "test",
+ "wf.churn_classifier_01": "dev",
  "wf.eda_profile_churn_01": "dev"
 }

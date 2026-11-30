@@ -49,7 +49,7 @@ def test_the_shipped_smoke_list_names_one_dev_task_per_stable_wave_1_t2_cookbook
     catalogue = load_catalogue(ROOT)
     stable = {c for c in smoke.WAVE1 if c in catalogue.cookbooks and catalogue.cookbooks[c].spec.status == "stable"
               and "T2" in catalogue.cookbooks[c].spec.budgets}
-    assert stable == {"eda.profile", "stats.ab_test"}
+    assert stable == {"eda.profile", "stats.ab_test", "ml.tabular_classification"}
     assert stable <= {c for task in tasks.values() for c in task.expected.cookbooks}
     assert all(m.split(i) == "dev" and task.tier == "T2" and task.suite == "workflow" for i, task in tasks.items())
 

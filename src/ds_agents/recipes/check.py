@@ -1,7 +1,8 @@
 """``python -m ds_agents.recipes.check [--live]``: the Recipe Book's checks (docs/contracts/M5b.md section 9.2; M5b-D10).
 
 Contract:
-- `check_recipes(book, catalogue, *, profile)` is the hermetic half (no model, no network, no database), one `RecipeIssue` per
+- `check_recipes(book, catalogue, *, profile=None, root=None)` is the hermetic half (no model, no network,
+  no database), one `RecipeIssue` per
   failed rule, by recipe:
   - `template_slot_undefined`: a `{name}` of `template` is not a slot;
   - `cookbook_unknown`: `cookbook` is not in the catalogue (a cookbook file with load issues is left out of it);
@@ -18,7 +19,9 @@ Contract:
     engines snapshot are `dsa cookbook test`'s (`cli_cookbook`), with no profile (Revision 4). A `NeedsChoice` is compiled
     again with each tie taken at its first option, for the next rule;
   - `table_no_row`: a compiled `tables.evaluate` step of the cookbook whose inputs read the profile step's output (`$profile`)
-    gives no row on the fixture profile (`fixture_profile`: `contracts/golden/data_profile.v1.json`) by section 8.3 (b)'s rule:
+    gives no row on the fixture profile by section 8.3 (b)'s rule (lead ruling 2026-11-30, C1: an explicit `profile` argument
+    is used for every recipe; otherwise `fixture_profile(root, cookbook)` is the cookbook's own
+    `contracts/golden/data_profile.<cookbook>.json` when that file exists, else the shared `data_profile.v1.json`):
     its inputs resolved by `cli_cookbook`'s pure-half resolver, then `plan.tables.evaluate_table`; a reference with no value
     fails as no row;
   - `example_routes_elsewhere`: the deterministic T1 candidate path (`agents.intake.rules_classification` with one attachment
@@ -73,9 +76,13 @@ _SLOT_REF = re.compile(r"\{([^{}]*)\}")
 _OWNER_GATE = "owner:gate_" + "0" * 26              # a tie taken at its first option, as an owner would (never journaled)
 
 
-def fixture_profile(root: Path) -> dict[str, Any]:
-    """The fixture profile of the table rule: the `data_profile.v1` golden."""
-    return json.loads((root / "contracts" / "golden" / "data_profile.v1.json").read_text(encoding="utf-8"))
+def fixture_profile(root: Path, cookbook: str | None = None) -> dict[str, Any]:
+    """The fixture profile of the table rule: the cookbook's own `data_profile.<cookbook>.json` golden when it exists, else the
+    shared `data_profile.v1` golden."""
+    golden = root / "contracts" / "golden"
+    own = golden / f"data_profile.{cookbook}.json"
+    path = own if cookbook is not None and own.is_file() else golden / "data_profile.v1.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _values(recipe: Recipe) -> dict[str, Any]:
@@ -175,11 +182,17 @@ def _check_one(loaded: LoadedRecipe, catalogue: Catalogue, context: Any, snapsho
     return issues
 
 
-def check_recipes(book: RecipeBook, catalogue: Catalogue, *, profile: Mapping[str, Any]) -> list[RecipeIssue]:
-    """Section 9.2's hermetic rules over every loaded recipe (the module contract)."""
+def check_recipes(book: RecipeBook, catalogue: Catalogue, *, profile: Mapping[str, Any] | None = None,
+                  root: Path | None = None) -> list[RecipeIssue]:
+    """Section 9.2's hermetic rules over every loaded recipe (the module contract). An explicit `profile` serves every recipe;
+    without one, `root` is needed and each recipe gets `fixture_profile(root, its cookbook)`."""
+    if profile is None and root is None:
+        raise ValueError("check_recipes needs a profile or a root")
     context = pure._context()
     snapshot = pure._snapshot(context)
-    return [issue for loaded in book.recipes for issue in _check_one(loaded, catalogue, context, snapshot, profile)]
+    return [issue for loaded in book.recipes
+            for issue in _check_one(loaded, catalogue, context, snapshot,
+                                    profile if profile is not None else fixture_profile(root, loaded.recipe.cookbook))]
 
 
 async def live_check(book: RecipeBook, catalogue: Catalogue, *, classify: Classify, draft: Draft) -> list[RecipeIssue]:
@@ -257,7 +270,7 @@ def main(argv: list[str] | None = None, *, root: Path | None = None, catalogue: 
     root = root or Path(ds_agents.__file__).resolve().parents[2]          # the checkout (src/ds_agents/__init__.py)
     book = load_recipes(root)
     catalogue = catalogue if catalogue is not None else load_catalogue(root)
-    issues = [*book.issues, *check_recipes(book, catalogue, profile=fixture_profile(root) if profile is None else profile)]
+    issues = [*book.issues, *check_recipes(book, catalogue, profile=profile, root=root)]
     if args.live:
         issues += asyncio.run(_live(book, catalogue))
     for issue in issues:

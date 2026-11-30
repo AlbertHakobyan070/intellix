@@ -59,6 +59,7 @@ model.threshold_from_validation:
   entry: evaluation_checks:check_threshold_from_validation
   binds:
     choice: "$artifact.final_choice"
+    rule: "$args.rule"
   on_fail_default: retry
   blocking_default: true
   citation: "Cawley & Talbot 2010, JMLR 11:2079; Hastie, Tibshirani & Friedman 2009, section 7.2"

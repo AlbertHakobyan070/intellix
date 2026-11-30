@@ -27,7 +27,7 @@ PROFILE = fixture_profile(ROOT)
 
 SHIPPED = {"compare_groups": ("stats", "stats.hypothesis_test"),
            "ab_test_readout": ("stats", "stats.ab_test"), "chart_my_data": ("viz", "viz.chart"),
-           "profile_my_data": ("eda", "eda.profile")}
+           "profile_my_data": ("eda", "eda.profile"), "predict_yes_no": ("ml", "ml.tabular_classification")}
 
 
 def serialise(value) -> bytes:
@@ -123,14 +123,14 @@ def test_the_shipped_recipes_load_and_pass_every_hermetic_rule():
     book = load_recipes(ROOT)
     assert book.issues == ()
     assert {r.recipe.id: (r.area, r.recipe.cookbook) for r in book.recipes} == SHIPPED
-    assert check_recipes(book, CATALOGUE, profile=PROFILE) == []
+    assert check_recipes(book, CATALOGUE, root=ROOT) == []
 
 
 def test_the_shipped_recipes_pass_after_a_json_round_trip():
     """The JSON form (the golden, M7-12's `RecipeEntry.recipe`) writes `example: null`: null is no value, not a value."""
     book = load_recipes(ROOT)
     again = [dataclasses.replace(r, recipe=Recipe.model_validate_json(r.recipe.model_dump_json())) for r in book.recipes]
-    assert check_recipes(dataclasses.replace(book, recipes=tuple(again)), CATALOGUE, profile=PROFILE) == []
+    assert check_recipes(dataclasses.replace(book, recipes=tuple(again)), CATALOGUE, root=ROOT) == []
 
 
 def test_the_shipped_content_keeps_the_methodology_review_fixes():
@@ -157,7 +157,7 @@ def test_every_stable_wave_1_cookbook_that_loads_has_a_recipe():
 def test_the_loader_lists_cookbook_slots_and_example_filterable_by_data_kind():
     tabular = [r.recipe.id for r in load_recipes(ROOT).recipes
                if "tabular" in CATALOGUE.cookbooks[r.recipe.cookbook].spec.match.data_kinds]
-    assert sorted(tabular) == ["chart_my_data", "profile_my_data"]
+    assert sorted(tabular) == ["chart_my_data", "predict_yes_no", "profile_my_data"]
     chart = next(r for r in load_recipes(ROOT).recipes if r.recipe.id == "chart_my_data")
     assert chart.path == "recipes/viz/chart_my_data.md" and chart.recipe.example_request
     assert set(chart.recipe.slots) <= {"dataset", *CATALOGUE.cookbooks["viz.chart"].spec.params}
@@ -356,3 +356,26 @@ def test_live_calls_send_intakes_and_the_planners_messages_through_acomplete(mon
     assert "T1 catalogue." in m1[0]["content"] and m1[1]["content"] == text
     assert "T2 catalogue." in m2[0]["content"] and '<data source="request" provenance="owner"' in m2[1]["content"]
     assert text in m2[1]["content"] and k1["engines"] is engines and k2["skip_grounding"] is True
+
+
+def test_a_recipe_is_checked_against_its_cookbooks_own_fixture_profile():
+    cid = "ml.tabular_classification"
+    own = fixture_profile(ROOT, cid)
+    assert own != PROFILE and own["target"]["type"] == "binary"
+    # no own file: the shared one
+    assert fixture_profile(ROOT, "stats.hypothesis_test") == PROFILE and fixture_profile(ROOT) == PROFILE
+    (loaded,) = [r for r in load_recipes(ROOT).recipes if r.recipe.cookbook == cid]
+    assert check_recipes(dataclasses.replace(load_recipes(ROOT), recipes=(loaded,)), CATALOGUE, root=ROOT) == []
+    # the shared A/B profile gives cv_select no row: it is the own fixture that makes the rule meaningful
+    shared = check_recipes(dataclasses.replace(load_recipes(ROOT), recipes=(loaded,)), CATALOGUE, profile=PROFILE)
+    assert {i.code for i in shared} == {"table_no_row"}
+
+
+def test_a_cookbook_without_its_own_fixture_still_uses_the_shared_profile(tmp_path):
+    (tmp_path / "contracts" / "golden").mkdir(parents=True)
+    (tmp_path / "contracts" / "golden" / "data_profile.v1.json").write_text('{"shared": true}', encoding="utf-8")
+    (tmp_path / "contracts" / "golden" / "data_profile.ml.other.json").write_text('{"own": true}', encoding="utf-8")
+    assert fixture_profile(tmp_path, "stats.ab_test") == {"shared": True} == fixture_profile(tmp_path)
+    assert fixture_profile(tmp_path, "ml.other") == {"own": True}
+    with pytest.raises(ValueError):
+        check_recipes(load_recipes(ROOT), CATALOGUE)

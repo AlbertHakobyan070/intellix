@@ -25,5 +25,9 @@ expect:
     model.implausible_score: pass
     model.calibration_reported: pass
     model.holdout_scored_once: pass
+  # The oracle's ROC AUC on this very table (the true coefficients scored on its rows, Mann-Whitney), computed from the CSV; a tuned
+  # model scored on the holdout (about 400 rows, SE near 0.02) lands below it, so the tolerance is 0.05. result.json's top-level
+  # `roc_auc` is the key `dsa cookbook test --live` reads (T1 runs only today); the hermetic half never reads a truth block.
+  truth: {roc_auc: 0.8455, tolerance: {roc_auc: 0.05}}
   deliverables: [model, model_card]
 budget_max: {usd: 3.00, wall_s: 3600}

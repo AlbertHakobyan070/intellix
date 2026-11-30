@@ -533,6 +533,29 @@ def test_threshold_from_validation_errors(change) -> None:
     _error(ev.check_threshold_from_validation(choice))
 
 
+def test_threshold_rule_is_compared_with_the_preregistered_one() -> None:
+    rules = ev.THRESHOLD_RULES
+    assert ev.check_threshold_from_validation(_fx("trap_21_twin_final_choice.json"))["status"] == "pass"   # no rule: not compared
+    for i, rule in enumerate(rules):
+        choice = _fx("trap_21_twin_final_choice.json")
+        choice["threshold"]["rule"], choice["threshold"]["cost_ratio"] = rule, 4.0
+        assert ev.check_threshold_from_validation(choice, rule)["status"] == "pass"
+        choice["threshold"]["rule"] = rules[(i + 1) % len(rules)]
+        r = ev.check_threshold_from_validation(choice, rule)
+        assert r["status"] == "fail" and r["details"]["rule_matches"] is False and rule in r["message"]
+
+
+def test_threshold_rule_cost_needs_a_ratio_and_a_known_rule() -> None:
+    choice = _fx("trap_21_twin_final_choice.json")
+    choice["threshold"]["rule"], choice["threshold"]["cost_ratio"] = "cost", None
+    assert ev.check_threshold_from_validation(choice, "cost")["status"] == "fail"
+    choice["threshold"]["cost_ratio"] = -1
+    assert ev.check_threshold_from_validation(choice, "cost")["status"] == "fail"
+    _error(ev.check_threshold_from_validation(choice, "mystery"))
+    choice["threshold"]["rule"] = 3
+    _error(ev.check_threshold_from_validation(choice, "cost"))
+
+
 # --- model.train_test_gap ------------------------------------------------------------------------------------------------------
 
 
@@ -716,7 +739,9 @@ EXPECTED = {   # id -> (function, binds, on_fail_default, blocking_default)
                                           "baseline": "$args.baseline", "margin": "$args.margin"}, "warn", False),
     "model.holdout_scored_once": ("check_holdout_scored_once", {"metrics": "$artifact.metrics"}, "abort", True),
     "model.calibration_reported": ("check_calibration_reported", {"choice": "$artifact.final_choice"}, "retry", True),
-    "model.threshold_from_validation": ("check_threshold_from_validation", {"choice": "$artifact.final_choice"}, "retry", True),
+    "model.threshold_from_validation": ("check_threshold_from_validation",
+                                        {"choice": "$artifact.final_choice", "rule": "$args.rule"},
+                                        "retry", True),
     "model.train_test_gap": ("check_train_test_gap",
                              {"choice": "$artifact.final_choice", "max_relative_gap": "$args.max_relative_gap"}, "warn", False),
     "model.slice_metrics": ("check_slice_metrics", {"metrics": "$artifact.metrics", "columns": "$args.columns"}, "warn", False),

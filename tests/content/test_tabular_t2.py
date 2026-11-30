@@ -22,6 +22,7 @@ Hermetic: files, `compile_plan` as `dsa cookbook test`'s pure half calls it (`cl
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import importlib.util
 import json
@@ -123,6 +124,11 @@ Q2_STEPS = yaml.safe_load("""
 """)
 
 
+# 1.5.0 (C4-CLS): the output-schema check each Q2 step gained, (args, on_fail)
+C4_SCHEMA = {"finalize": ({"output": "final_choice", "schema": "final_choice.v1"}, "retry"),
+             "score": ({"output": "metrics", "schema": "classification_metrics.v1"}, "gate")}
+
+
 def _front() -> dict:
     text = COOKBOOK.read_text(encoding="utf-8").replace("\r\n", "\n")
     return yaml.safe_load(text.split("\n---\n", 1)[0][4:])
@@ -217,17 +223,17 @@ def test_the_compiled_graph_splits_evaluate_into_finalize_and_score(env) -> None
 # --- 17.4.2 and 17.11's cookbook edits ----------------------------------------------------------------------------------------
 
 
-def test_the_version_stays_draft_and_the_front_matter_numbers_bind() -> None:
+def test_the_stable_1_5_front_matter_numbers_bind() -> None:
     front = _front()
-    assert front["version"] == "1.4.0" and front["status"] == "draft"
+    assert front["version"] == "1.5.0" and front["status"] == "stable"
     assert front["budgets"]["T2"] == {"usd": 3.0, "wall_s": 3600}
     assert _steps()["profile"]["budget"] == {"wall_s": 120, "sandbox_cpu_s": 90}
     assert set(front["eta_priors"]) == set(_steps()) - {"cv_select", "family_select"}
-    assert front["goldens"] == ["goldens/tabular_known_signal.yaml"]
+    assert front["goldens"] == ["goldens/tabular_known_signal.yaml", "goldens/tabular_trap_label_echo.yaml"]
     produced = {s["id"]: {o["name"] for o in s.get("outputs") or []} for s in front["steps"]}
     assert "model" in produced["finalize"] and "metrics" in produced["score"]
     assert {p["name"] for p in front["produces"]} == {"split_spec", "model", "metrics", "model_card"}
-    assert front["changelog"][-1]["version"] == "1.4.0"
+    assert front["changelog"][-1]["version"] == "1.5.0"
 
 
 def test_the_split_step_checks_the_fingerprint_recipe_after_its_schema() -> None:
@@ -249,6 +255,12 @@ def test_finalize_and_score_are_q2s_steps_verbatim() -> None:
     steps = _steps()
     assert "evaluate" not in steps
     for want in Q2_STEPS:
+        want = copy.deepcopy(want)                 # C4: 1.5.0 adds schema.json (first) and the rule arg, nothing else
+        schema, args = C4_SCHEMA[want["id"]], {"rule": "$prereg.threshold_rule"}
+        want["acceptance"].insert(0, {"check": "schema.json", "args": schema[0], "on_fail": schema[1]})
+        for entry in want["acceptance"]:
+            if entry["check"] == "model.threshold_from_validation":
+                entry["args"] = args
         assert steps[want["id"]] == want, want["id"]
 
 
@@ -454,7 +466,7 @@ def test_the_known_signal_goldens_table_choices_hold_on_the_kernel_profile(env) 
 
     catalogue = env[0]
     _, goldens = cc.load_goldens(ROOT, catalogue, CID)
-    (golden,) = goldens
+    golden = next(g for g in goldens if g.golden.endswith("/tabular_known_signal"))
     plan = _compile(env, dict(golden.params)).plan
     pstep = cc._profile_step(plan, CID)
     args = {k: v for k, v in pstep.args.items() if k != "dataset"}

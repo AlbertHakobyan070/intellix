@@ -1,9 +1,9 @@
 ---
 id: ml.tabular_classification
-version: 1.4.0
+version: 1.5.0
 title: Tabular classification — split, baselines, tuned gradient boosting, calibration, explanation, model card
 area: ml
-status: draft
+status: stable
 tier_min: T2
 desk: analyst.ml
 match:
@@ -11,19 +11,68 @@ match:
   keywords: [classification, classifier, predict whether, churn, fraud, propensity, probability of, binary target]
   data_kinds: [tabular]
   question_kinds: [empirical]
+explain:
+  plain: "Builds a model that predicts which of a few classes a row belongs to (will this customer leave, will this loan default), and tells you honestly how well it will work on new data. The test rows are set aside and locked before any model is tried, and they are scored exactly once."
+  technical: "Profile with leakage scans, then a table-chosen validation scheme and model family; the analyst cuts and fingerprints the holdout, fits preprocessing inside a per-fold pipeline, reports four baselines with fold spread, tunes by nested random search, fixes calibrator and threshold on validation folds, scores the holdout once, explains by per-fold permutation importance, and writes a model card. Confirmatory and pre-registered; a near-perfect cross-validated score gates as a leakage symptom."
 params:
-  target: {type: column_ref, required: true}
-  positive_class: {type: string, default: null, description: "the class whose probability is reported; default = the rarest"}
-  time_column: {type: column_ref, default: null, description: "observation time; forces forward-chaining validation"}
-  group_column: {type: column_ref, default: null, description: "entity key with repeated rows (customer, device)"}
-  label_time_column: {type: column_ref, default: null, description: "when the label became known; enables the feature look-ahead check"}
-  metric: {type: enum, values: [pr_auc, roc_auc, log_loss, brier, f1, balanced_accuracy], default: pr_auc}
-  calibrate: {type: bool, default: true}
-  explain: {type: bool, default: true}
-  tune: {type: bool, default: true}
-  tune_budget_minutes: {type: int, default: 8, min: 1, max: 9}
-  forecast_horizon: {type: duration, default: null, description: "label look-ahead; the embargo when time_column is set"}
-  fairness_columns: {type: column_list, default: [], description: "protected attributes to slice the evaluation by"}
+  target: {type: column_ref, required: true, description: "the column to predict",
+    label: "Column to predict",
+    explain: {plain: "The column holding the answer you want predicted, such as whether the customer left. It must have a small number of distinct values.",
+      technical: "The categorical target (binary or multiclass); a continuous target is refused at the profile step."}}
+  positive_class: {type: string, default: null, description: "the class whose probability is reported; default = the rarest",
+    label: "Class to report",
+    explain: {plain: "The outcome whose probability you want, such as churned. Leave it empty and the rarer outcome is used.",
+      technical: "The class whose predicted probability is calibrated, thresholded and scored; empty means the class with the smallest share."}}
+  time_column: {type: column_ref, default: null, description: "observation time; forces forward-chaining validation",
+    label: "Date column",
+    explain: {plain: "If rows are observed over time, the column with the date. The test rows are then always later than the training rows.",
+      technical: "Observation time; the validation scheme becomes forward chaining with an embargo of the label look-ahead, and the holdout is the latest block."}}
+  group_column: {type: column_ref, default: null, description: "entity key with repeated rows (customer, device)",
+    label: "Repeated-entity column",
+    explain: {plain: "If the same customer or device appears in several rows, the column that identifies it. All rows of one entity then stay on the same side of the split.",
+      technical: "Entity key; grouped folds keep every row of an entity in one fold, and leak.split_disjoint checks the holdout against it."}}
+  label_time_column: {type: column_ref, default: null, description: "when the label became known; enables the feature look-ahead check",
+    label: "Outcome-known date column",
+    explain: {plain: "If you know when each outcome became known, give that date column. A feature recorded after the outcome is then caught.",
+      technical: "Label time; enables leak.feature_after_label, which flags features whose timestamps follow the label's."}}
+  metric: {type: enum, values: [pr_auc, roc_auc, log_loss, brier, f1, balanced_accuracy], default: pr_auc, description: "pr_auc is scikit-learn's average_precision_score (the step-wise sum), never the trapezoid area under the PR curve",
+    label: "Score to optimise",
+    explain: {plain: "The single number the model is judged by. The default rewards finding the rare class without too many false alarms.",
+      technical: "The primary metric, fixed in the pre-registration; the area under the precision-recall curve is scikit-learn's average precision, never the trapezoid area."},
+    value_labels: {pr_auc: "Precision-recall area (rare classes)", roc_auc: "ROC area", log_loss: "Log loss (lower is better)", brier: "Brier score (lower is better)", f1: "F1 at the chosen cut-off", balanced_accuracy: "Balanced accuracy"}}
+  threshold_rule: {type: enum, values: [f1_max, youden, cost], default: f1_max, description: "how the operating threshold is chosen on out-of-fold predictions; locked in the pre-registration",
+    label: "How the cut-off is chosen",
+    explain: {plain: "Where to draw the line between predicting yes and no. It is chosen on validation data and written down before the test rows are scored.",
+      technical: "Operating-threshold rule on out-of-fold predictions: maximise F1, maximise Youden's J (sensitivity plus specificity minus one), or minimise expected cost at the cost ratio. Pre-registered; the finalize check compares the reported rule with it."},
+    value_labels: {f1_max: "Best balance of precision and recall", youden: "Best balance of catching and not over-flagging (Youden)", cost: "Lowest cost, given the cost ratio"}}
+  cost_ratio: {type: float, required_if: "params.threshold_rule == 'cost'", description: "cost of a false negative over the cost of a false positive; needed only when threshold_rule is cost",
+    label: "Cost of a miss versus a false alarm",
+    explain: {plain: "Needed only when the cut-off is chosen by cost: how many times worse a missed case is than a false alarm.",
+      technical: "Cost of a false negative divided by the cost of a false positive; the threshold minimises the expected cost on out-of-fold predictions. Pre-registered with the rule."}}
+  calibrate: {type: bool, default: true, description: "fit a probability calibrator on validation folds",
+    label: "Calibrate probabilities",
+    explain: {plain: "Adjusts the model's probabilities so that a stated 30 percent really happens about 30 percent of the time.",
+      technical: "A calibrator fitted on validation folds: sigmoid below a thousand calibration rows, isotonic otherwise (pre-registered). Resampling and class weights are not used while this is on."}}
+  explain: {type: bool, default: true, description: "compute permutation importance and partial dependence",
+    label: "Explain the model",
+    explain: {plain: "Adds which columns the model relies on and how each changes its predictions.",
+      technical: "Permutation importance and partial dependence with ICE curves on each outer fold's validation rows, correlated features clustered."}}
+  tune: {type: bool, default: true, description: "tune the boosting model by nested random search",
+    label: "Tune the model",
+    explain: {plain: "Searches for better model settings. Slower; the tuned model is kept only if it clearly beats the untuned one.",
+      technical: "Nested RandomizedSearchCV inside the training folds with a pilot-timed number of iterations; kept only if it beats the default boosting baseline by more than one corrected standard error."}}
+  tune_budget_minutes: {type: int, default: 8, min: 1, max: 9, description: "wall-clock budget of the tuning search",
+    label: "Tuning time limit (minutes)",
+    explain: {plain: "How long the search for better settings may run, at most.",
+      technical: "Sizes the search's iteration count from a timed pilot fit; the step's wall and CPU budgets are derived from it."}}
+  forecast_horizon: {type: duration, default: null, description: "label look-ahead; the embargo when time_column is set",
+    label: "How far ahead the outcome looks",
+    explain: {plain: "If the outcome is measured some time after the row (churn within three months), that period. Rows too close to the test block are dropped.",
+      technical: "Label look-ahead; the embargo between training and holdout when a date column is set, and the purge of rows whose label window reaches into the holdout."}}
+  fairness_columns: {type: column_list, default: [], description: "protected attributes to slice the evaluation by",
+    label: "Groups to compare",
+    explain: {plain: "Columns such as age band or region. The results are reported separately for each group so a weak spot is visible.",
+      technical: "Protected or business attributes; the holdout scores are sliced by each level with its size, and model.slice_metrics warns on a missing slice."}}
 requires:
   - {name: dataset, kind: dataset.tabular, contract: tabular.v1}
 produces:
@@ -38,6 +87,9 @@ preregistration:
   holdout_fingerprint: $steps.split.split_spec.holdout_fingerprint
   baselines: [dummy_most_frequent, dummy_stratified, logistic_regression_l2, gradient_boosting_default]
   threshold_policy: chosen_on_validation_folds_never_on_holdout
+  threshold_rule: $params.threshold_rule
+  cost_ratio: $params.cost_ratio
+  calibration_method_rule: sigmoid_if_calibration_rows_below_1000_else_isotonic
   outcome_blind_profile: false
 skills: [ml.validation_design, ml.model_family, fe.engineering, ml.evaluation, ml.explainability]
 steps:
@@ -123,6 +175,7 @@ steps:
     tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
+      - {check: schema.json, args: {output: baseline_metrics, schema: cv_metrics.v1}, on_fail: retry}
       - {check: model.baselines_present, args: {required: [dummy_most_frequent, dummy_stratified, logistic_regression_l2, gradient_boosting_default]}, on_fail: retry}
       - {check: model.cv_fold_std_reported, on_fail: retry}
       - {check: model.implausible_score, on_fail: gate}
@@ -160,8 +213,9 @@ steps:
     tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
+      - {check: schema.json, args: {output: final_choice, schema: final_choice.v1}, on_fail: retry}
       - {check: model.calibration_reported, when: "params.calibrate == true", on_fail: retry}
-      - {check: model.threshold_from_validation, on_fail: retry}
+      - {check: model.threshold_from_validation, args: {rule: $prereg.threshold_rule}, on_fail: retry}
       - {check: model.train_test_gap, args: {max_relative_gap: 0.15}, on_fail: warn}
       - {check: critic, rubric: skills/ml.validation_design/rubrics/validation.v1.md, min_score: 0.7, blocking: true}
     budget: {usd: 0.20, tokens: 80000, wall_s: 170, tool_calls: 10, sandbox_cpu_s: 120}
@@ -179,6 +233,7 @@ steps:
     tools: [sandbox.exec, artifact.write]
     side_effect_max: L1
     acceptance:
+      - {check: schema.json, args: {output: metrics, schema: classification_metrics.v1}, on_fail: gate}
       - {check: model.holdout_fingerprint_match, args: {expected: $prereg.holdout_fingerprint}, on_fail: abort}
       - {check: model.holdout_scored_once, on_fail: abort}
       - {check: model.slice_metrics, args: {columns: $params.fairness_columns}, on_fail: warn}
@@ -238,13 +293,14 @@ eta_priors:
 knowledge:
   noetrix_queries: ["cross-validation scheme time series split group k-fold", "target encoding leakage nested", "precision recall AUC imbalanced classification", "probability calibration isotonic Platt", "SHAP values correlated features caveat"]
   argus: never
-goldens: [goldens/tabular_known_signal.yaml]
+goldens: [goldens/tabular_known_signal.yaml, goldens/tabular_trap_label_echo.yaml]
 changelog:
   - {version: 1.3.0, date: 2026-11-01, note: "table-driven CV and model-family choice, holdout fingerprint in the pre-registration, leakage checks as hard gates, critic rubric"}
   - {version: 1.3.1, date: 2026-11-12, note: "grant lines follow the M5 agent profiles (M5a W0c: tool names renamed or removed)"}
   - {version: 1.3.2, date: 2026-11-23, note: "validation floor (M5b section 7): split's leak.temporal_split and leak.split_disjoint gate and read the staged rows and holdout_keys, schema.scheme_matches_choice gates scheme drift, leak.feature_after_label stays on features only, leak.preprocessing_in_pipeline gates; split always writes purged_keys (zero rows when nothing is purged), and under the small row holdout_keys takes the fold form (key, fold), checked fold by fold"}
   - {version: 1.3.3, date: 2026-11-24, note: "budgets compile at T2: split, features, evaluate and explain author the sandbox_cpu_s their sandbox.exec grant needs (C008), and the step walls and CPU are resized to the T2 caps (V011: every wall at or above its eta prior, tune's CPU pays 2 CPUs of the small profile, tune_budget_minutes max 9 so the longest path fits 0.85 x 3600); back to draft: it never compiled and still does not (V009, V010: the ML-b skill packs, checks and schemas are absent), it has no goldens and its budgets are unmeasured - stable again after ML-b, the goldens and one measured live run (L-154)"}
   - {version: 1.4.0, date: 2026-11-26, note: "ML-b (M5b Revision 17 with 17.11): compiles at T2, and every front-matter number binds (T2 wall_s 3600; the profile step's sandbox_cpu_s 90); the profile step refuses a continuous target (dq.target_categorical, allowed binary and multiclass, abort), so a regression table never reaches family_select; split checks the holdout fingerprint recipe before the lock and hands schema.scheme_matches_choice the table record by reference (a bare name made it error on every run); evaluate becomes finalize (calibrator, threshold and gap on validation folds, retry-able) and score (the holdout once, ask_owner on any failure); features, baselines, tune, finalize and explain receive holdout_keys and purged_keys; explain refits the frozen pipeline per outer fold (finalize's model has seen every CV row); the fold form (cv_scheme's small row) is spelled out for fitting, finalize and score; model.implausible_score reads ROC AUC against the pack's constant (no args), model.beats_baseline_with_margin uses the corrected SE of paired fold differences, leak.suspicious_correlation's threshold lives in the pack; the card resolves its citations; scikit-learn 1.9.1 only (no LightGBM, CatBoost, Optuna or SHAP); one golden, the known-signal table (the four trap goldens listed before were never written: traps 5-9 and 21 are bench rows); still draft until one measured live T2 run (17.9)"}
+  - {version: 1.5.0, date: 2026-11-30, note: "promoted to stable for checkpoint C1's live demo job (c) (ADR-0019 item 2(c)), by the lead's ruling that the C1 live demo run is the measured live T2 run the 1.x changelog asked for; if that run fails its acceptance the cookbook returns to draft. The threshold rule (threshold_rule: f1_max, youden or cost, with cost_ratio required only for cost) and the calibration method rule (sigmoid under 1000 calibration rows, else isotonic) are locked in the pre-registration, and model.threshold_from_validation compares the reported rule with the pre-registered one; schema.json checks on baselines and finalize (retry) and on score (gate, never retried); pr_auc is average_precision_score; the features step drops id columns; a trap golden on trap 9's label echo and a truth block on the known-signal golden. Named limitation M1: the steps before score receive the full table including the holdout labels, and holdout exclusion rests on the analyst's recorded keys, not on a platform guard; the model card says so"}
 ---
 
 # Tabular classification
@@ -331,7 +387,12 @@ available before the row's observation time. `TargetEncoder` keeps the point of
 ordered target statistics (a row's own label never encodes it) only because its
 `fit_transform` cross-fits, so it must sit inside the `Pipeline`:
 `fit(X).transform(X)` on training data is a leak (Micci-Barreca 2001;
-Prokhorenkova et al. 2018). The step receives `holdout_keys` and `purged_keys`,
+Prokhorenkova et al. 2018). The profile marks a column whose every value is
+distinct (a string or integer key such as `customer_id`) with role `id`: the step
+drops every role `id` column, and any identifier-like column with a distinct share
+above 0.9, from the features before the pipeline is built (a row key can only
+memorise rows), and names the dropped columns in the `feature_report` and in the
+model card. The step receives `holdout_keys` and `purged_keys`,
 and every fit uses the CV rows only (all rows minus both sets). In the fold
 form the CV rows are all rows and the outer folds are `holdout_keys`' `fold`
 column; every fit and every inner search stays inside an outer training set.
@@ -348,7 +409,9 @@ purge): `DummyClassifier` (most frequent and stratified), L2 logistic
 regression, and `HistGradientBoostingClassifier` at defaults
 (`gradient_boosting_default`). Report each fold's train and validation scores
 for the primary metric, the secondary ones and `roc_auc`, and the fold mean ±
-SD. `model.implausible_score` reads the cross-validated ROC AUC whatever the
+SD. The `pr_auc` of the primary metric, here and everywhere below, is scikit-learn's
+`average_precision_score`, not the trapezoid area under the PR curve (which is
+optimistic on a step-shaped curve; Saito & Rehmsmeier 2015). `model.implausible_score` reads the cross-validated ROC AUC whatever the
 primary metric is, and gates when any model's mean reaches 0.95 (Gini 0.90;
 ml.evaluation's constant): a near-perfect score is treated as a leakage symptom
 first (Kapoor & Narayanan 2023). In the fold form the folds are inner folds inside
@@ -376,12 +439,22 @@ Every choice that may be retried is fixed here, before anything reads a holdout
 label. The chosen pipeline (the tuned model, or the best baseline when `tune` is
 off or degraded) is refitted on the training rows, all rows minus `holdout_keys`
 and `purged_keys`, and those rows are written as `train_keys`. When
-`calibrate`, an isotonic or Platt calibrator is cross-fitted on validation folds
-(Niculescu-Mizil & Caruana 2005): `CalibratedClassifierCV(estimator, cv=k)`, or
-a calibrator fitted on out-of-fold predictions (`FrozenEstimator` takes the
-place of the removed `cv="prefit"`). The operating threshold is chosen on
-out-of-fold predictions for the stated cost ratio, and the train/validation gap
-is computed. All of it goes into `final_choice` (final_choice.v1), which has no
+`calibrate`, a calibrator is cross-fitted on validation folds
+(Niculescu-Mizil & Caruana 2005): sigmoid (Platt) when there are fewer than 1000 calibration rows (the
+CV rows the calibrator sees across its validation folds; isotonic overfits a
+small sample), isotonic otherwise; the pre-registered
+`calibration_method_rule` fixes this before any fit. Use
+`CalibratedClassifierCV(estimator, cv=k)`, or a calibrator fitted on out-of-fold
+predictions (`FrozenEstimator` takes the place of the removed `cv="prefit"`). The
+operating threshold is chosen on out-of-fold predictions by the pre-registered
+`threshold_rule`: `f1_max` (the threshold with the highest F1), `youden` (the
+highest sensitivity + specificity - 1) or `cost` (the lowest expected cost at
+`cost_ratio`, the cost of a false negative over that of a false positive; the
+param is required only for `cost`). `final_choice` records the rule as
+`threshold.rule` and the ratio as `threshold.cost_ratio`, and
+`model.threshold_from_validation` compares `threshold.rule` with
+`$prereg.threshold_rule`, retrying the step on a difference: the rule is never
+picked after the scores are seen. The train/validation gap is computed. All of it goes into `final_choice` (final_choice.v1), which has no
 holdout field. In the fold form `final_choice` fixes the procedure (family and
 hyper-parameter search, calibration method, threshold rule and cost ratio), not
 values read from outer-fold labels; `train_keys` has zero rows; `model` is that
@@ -394,7 +467,7 @@ everything else is decided. `model.holdout_fingerprint_match` recomputes the
 fingerprint from `holdout_keys` and `purged_keys` and aborts when it differs from
 the pre-registered one, when the keys written as `scored_keys` are not the
 holdout, or when `train_keys` meets the holdout or the purge. Report the primary
-metric with a bootstrap CI, ROC and PR curves, a calibration curve with the
+metric (`pr_auc` is `average_precision_score`, also on each bootstrap resample) with a bootstrap CI, ROC and PR curves, a calibration curve with the
 holdout Brier score, and slices by `fairness_columns` with their sizes. In the
 fold form, apply the frozen procedure on each outer training set (calibrator and
 threshold fitted inside it), predict its outer fold once, and write every row
@@ -424,7 +497,11 @@ The reporter writes the card (Mitchell et al. 2019): intended use, data and
 split (with the fingerprint), metrics with intervals and baselines (from
 `score`), calibration and the threshold (from `final_choice`), slices,
 limitations, the `MethodChoice` records for the split and the family, and the
-retraining trigger. Every source it cites must resolve.
+retraining trigger. Every source it cites must resolve. Under its limitations
+section the card states that the steps before `score` (`features`, `baselines`,
+`tune`, `finalize`) receive the full table including the holdout labels, and that
+holdout exclusion is asserted by the analyst's recorded keys (`holdout_keys` and
+`purged_keys`, checked by fingerprint), not enforced by the platform.
 
 ## Interpretation language
 

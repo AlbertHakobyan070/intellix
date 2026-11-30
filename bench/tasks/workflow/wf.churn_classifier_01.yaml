@@ -1,0 +1,18 @@
+id: wf.churn_classifier_01
+suite: workflow
+tier: T2
+version: 1
+title: Build and evaluate a churn classifier on a clean customer table
+request: >
+  Build a churn classifier on the attached customer table and tell me how well it will work on new customers. The target is `churned`.
+attachments:
+  - {name: customers.csv, generator: tabular_signal, seed: 41, params: {n: 2000, p: 5, class_share: 0.3}}
+owner_answers: {target: churned}
+gates: auto_approve
+expected:
+  tier: T2
+  cookbooks: [ml.tabular_classification]
+  checks: {leak.target_in_features: pass, model.implausible_score: pass, model.holdout_scored_once: pass}
+  deliverables: [model, model_card]
+budget_max: {usd: 3.00, wall_s: 3600, questions: 1}
+tags: [ml, classification, smoke]
