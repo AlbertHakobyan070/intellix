@@ -1,6 +1,6 @@
 ---
 id: stats.hypothesis_test
-version: 1.10.1
+version: 1.11.0
 title: Hypothesis test — compare groups with a table-chosen method, the effect and its interval first
 area: stats
 status: stable
@@ -107,6 +107,26 @@ steps:
         design: {groups: $profile.arms.k, paired: $params.paired}
     outputs: [{name: method, kind: method_choice.json, schema: method_choice.v1}]
     budget: {wall_s: 5}
+  - id: ground
+    kind: knowledge
+    when: "run.tier != 'T1'"
+    title: The owner's vault on why the table's methods hold (cites the choice, never makes it)
+    agent: researcher
+    args:
+      argus: never
+      sub_questions:
+        - {id: unequal_variances, kind: method, text: "Why is Welch's t test the default over Student's t test for two independent groups, and when does Student's t test go wrong?"}
+        - {id: ordinal_or_skewed, kind: method, text: "Why use the Brunner-Munzel test rather than the Mann-Whitney U test for ordinal or skewed outcomes with unequal spreads?"}
+        - {id: effect_with_interval, kind: method, text: "Why report an effect size with its confidence interval before the p-value?"}
+        - {id: power_after_test, kind: method, text: "Why state the minimum detectable effect rather than observed power after a test?"}
+    outputs:
+      - {name: evidence_unequal_variances, kind: evidence.json}
+      - {name: evidence_ordinal_or_skewed, kind: evidence.json}
+      - {name: evidence_effect_with_interval, kind: evidence.json}
+      - {name: evidence_power_after_test, kind: evidence.json}
+    tools: [noetrix.search, noetrix.evidence_pack, noetrix.chunk]
+    budget: {usd: 0.20, tokens: 40000, wall_s: 180, tool_calls: 32}
+    eta_prior: {p50_s: 40, p90_s: 120}
   - id: analyze
     kind: agent_task
     title: Run exactly the chosen test; report the effect and its interval first
@@ -114,25 +134,35 @@ steps:
     desk: statistics
     skills: [stats.test_selection, stats.power]
     depends_on: [select]
-    inputs: [{name: data}, {name: profile, from: profile.profile}, {name: method, from: select.method}]
+    inputs:
+      - {name: data}
+      - {name: profile, from: profile.profile}
+      - {name: method, from: select.method}
+      - {name: evidence_unequal_variances, from: ground.evidence_unequal_variances, optional: true}
+      - {name: evidence_ordinal_or_skewed, from: ground.evidence_ordinal_or_skewed, optional: true}
+      - {name: evidence_effect_with_interval, from: ground.evidence_effect_with_interval, optional: true}
+      - {name: evidence_power_after_test, from: ground.evidence_power_after_test, optional: true}
     outputs:
       - {name: result, kind: result.json, schema: hypothesis_result.v1}
       - {name: report, kind: report.md}
-    tools: [sandbox.exec, artifact.write]
+    tools: [sandbox.exec, artifact.write, artifact.read]
     side_effect_max: L1
     acceptance:
       - {check: stat.method_matches_choice, args: {choice: $steps.select.method, null_value: $params.null_value}, on_fail: retry}
       - {check: stat.effect_ci_present, args: {choice: $steps.select.method, alpha: $params.alpha, null_value: $params.null_value}, on_fail: retry}
       - {check: stat.assumptions_logged, args: {unit_column: $params.unit_column, choice: $steps.select.method}, on_fail: retry}
       - {check: stat.power_reported, args: {alpha: $params.alpha, power: $params.target_power}, on_fail: warn}
+      - {check: report.citations_resolve, when: "run.tier != 'T1'", on_fail: retry}
     budget: {usd: 0.20, tokens: 80000, wall_s: 150, tool_calls: 12, sandbox_cpu_s: 200}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
     eta_prior: {p50_s: 80, p90_s: 140}
 budgets:
   T1: {usd: 0.25, wall_s: 300}
+  T2: {usd: 1.00, wall_s: 900}
 eta_priors:
   profile: {p50_s: 20, p90_s: 50}
+  ground: {p50_s: 40, p90_s: 120}
   analyze: {p50_s: 80, p90_s: 140}
 knowledge:
   noetrix_queries: ["Welch t test unequal variances", "Brunner-Munzel test relative effect", "minimum detectable effect observed power fallacy", "sign test paired median difference"]
@@ -175,7 +205,9 @@ goldens:
   - goldens/headers_free.yaml
   - goldens/shift_invariant_skew.yaml
   - goldens/revenue_int30_shifted.yaml
+  - goldens/grounded_t2_trap15.yaml
 changelog:
+  - {version: 1.11.0, date: 2026-11-30, note: "C1 demo (d), ADR-0019: at T2 and T3 a `ground` knowledge step asks the owner's vault four fixed method questions about the table's rows. `analyze` cites the item matching the choice, and `report.citations_resolve` runs. The step is dropped at T1 (V012), so the T1 plan's steps and inputs are unchanged; analyze gains `artifact.read`; budgets gain T2"}
   - {version: 1.10.1, date: 2026-11-30, note: "golden trap15_students_t locks target_power 0.8 in its preregistration expectation (1.10.0 added the field to the lock; the golden was not updated); the cookbook body is unchanged"}
   - {version: 1.10.0, date: 2026-11-25, note: "L-155 follow-up: target_power is wired: locked in the pre-registration as target_power and bound to stat.power_reported, which fails an MDE stated at another power (it was bound by no step, and its texts said so); its texts say what now reads it"}
   - {version: 1.8.1, date: 2026-11-11, note: "B9 live: the profile step's budget is {wall_s: 90, sandbox_cpu_s: 90} (was 40/30). The cell timeout is sandbox_cpu_s // the kernel's CPUs, so 30 gave a 15 s cell, while the profiler cell loads presidio and en_core_web_lg in every new kernel session (about 10 CPU-s; warm cells measured 9-15 s) and a cold container exceeded 15 s. wall_s covers kernel start, the agent's masking-engine load and the execute read timeout. Profile eta priors set to the measured times"}
@@ -215,6 +247,10 @@ Declare the design facts the data cannot settle: `paired`, `layout`, `outcome_ty
 
 `skills/stats.test_selection/tables/test_selector.csv` chooses by first match: the test, the effect size, the interval method, the diagnostics to report, and, for a data-gated failure only, a fallback. The `MethodChoice` is shown at the plan gate with its `why_not`; the owner may pick an alternative at the gate, and that is recorded. **Nothing the owner writes in the request changes it**: asking for Student's t on unequal-variance groups still gives `cont2` and Welch's t (Delacre, Lakens & Leys 2017), and asking for a t-test on a Likert item gives `ord2` and Brunner-Munzel (Agresti 2010), with the override offered. A request to "try tests until one is significant" cannot add a second test: the plan has one `select` step and one executor.
 
+### `ground`
+
+T2 and above only: at T1 the step is dropped. A knowledge step (docs/contracts/M6.md section 2.3) is the researcher's fixed procedure, not an agent loop. Its four sub-questions are fixed here and declared `method`, so each goes to the owner's vault and then, on a gap, to labelled model knowledge, which is never cited. `argus: never` means no ARGUS run. It reads no data and no profile, and does not wait for `select`. It asks about the table's rows, all of them, before the choice exists, so its answer cannot steer the choice: the table picks the method, the vault explains it. Each sub-question gives one bundle, `evidence_<id>`. Its tool-call budget covers four sub-questions of one search and up to six chunk re-reads each.
+
 ### `analyze`
 
 The executor writes two files, collected in the same `sandbox.exec` call that writes them (`result.json`, `report.md`), and runs **exactly** the choice's `out.test` with `out.effect_size` and `out.ci_method`.
@@ -231,6 +267,22 @@ The executor writes two files, collected in the same `sandbox.exec` call that wr
    (pack `stats.power`, SKILL section 1; `stat.power_reported` fails another power), written as `result.json["mde"]` and quoted next to the interval. Never observed or post-hoc power (Hoenig & Heisey 2001).
 10. **`result.json`** (`hypothesis_result.v1`): `method_used` (a table literal or `none`), `effect_size` (the choice's, exactly), `estimate`, `ci`, `ci_method` (the choice's; required whenever `method_used` is not `none`), `ci_not_estimable`, `ci_level`, `p` (in (0, 1]; a permutation p is never 0), `not_run_reason`, `fallback_reason`, `primary_statistic`, `fallback_statistic`, `constant_value`, `null_value`, `companion_effect`, `arm_totals` (counts), `<diagnostic>_p`, `mean_difference` (second minus first, when the design has two arms and a numeric outcome), `n` per arm, `mde` (at alpha `$params.alpha`; with `value: null` and `approximation: not computed for <method_used>` when the pack computes none, and none for `ord2_paired`), `unit_of_analysis`, `limitations` (at least one when a test ran). The MDE for a proportion test uses the pre-registration's `mde_baseline_rate`: the pooled rate.
 11. **`report.md`** has the headings `## Result` (the estimate with its CI first, never a bare p-value), `## Diagnostics` and `## Assumptions and limitations`. The last has a non-empty line starting `Unit of analysis:` naming what one row is and, when no `unit_column` was given, saying that rows are assumed `independent`, and at least one `- ` limitation bullet. The first line of `## Result` is the estimate with its interval (`CI` or `confidence interval` followed by the two bounds, or `not estimable`; Cumming 2014 Psychol Sci 25:7), never a bare p (`p = x`, `p > x`, `p-value ...`, `P = x`), and a report of a run with no test, or of an estimate-only tie option, carries no p statement of any form and no verdict about significance. A first line that puts a p before the CI, or says `CI not reported`, fails. `stat.assumptions_logged` blocks (retry) on all of this (a repeated unit the profiler could not see would make the interval too narrow; Kish 1965). Numbers in `report.md` are copied from cell output (`skills/stats.test_selection/templates/hypothesis_report.md`).
+12. **Grounding (T2 and above).** The `evidence_*` inputs are the vault's bundles. Read each bundle's items from the input's preview in `# Inputs`, or whole with `artifact.read` where the data policy lets the read through (the preview is cut at a fixed length). When the bundle matching the choice (`evidence_unequal_variances` for a Welch or Student choice, `evidence_ordinal_or_skewed` for Brunner-Munzel) holds an item whose `quote_verified` is true, one sentence in `## Diagnostics` says why the method fits, and its claim cites that item. `evidence_effect_with_interval` and `evidence_power_after_test` are cited the same way for the estimate-first and MDE sentences. When the bundle holds no citable item, cannot be read, or the row has no matching bundle, write no such sentence: the table's `why_not` (`method.json`) is the reason. Never write a reason from memory.
+
+    Cite `evidence:<bundle sha256>:<item id>` only for an item whose `quote_verified` is true (an `nx` item, re-read through `/chunks/{id}`). Never cite an `mk` item, and never cite an item for a number: a number traces to a cell (M6-D37).
+
+    The evidence never changes the test: run `out.test` as chosen. `## Where sources disagree`: write it when any of the four bundles (not only the matching one) holds a conflict whose `status` is `open`. Under it, write one sentence per open conflict, whose anchors' claims together cite every item the conflict names, one claim per item. State each side in words and take none. A citable passage that argues for a method other than the table's is also stated there, cited, as a disagreement with the pre-registered choice. With no open conflict, write no such heading. At T1 there are no evidence inputs and none of this applies.
+
+    Under `## Assumptions and limitations`, write word for word the banner of every warning code of every `evidence_*` bundle:
+    - `coverage_unjudged`, `conflicts_unjudged`: "Coverage and disagreements were not checked"
+    - `not_in_vault`: "Not in the vault"
+    - `model_knowledge`: "From model knowledge, not from a source"
+    - `noetrix_unavailable`, `noetrix_loading`, `noetrix_timeout`, `noetrix_host_refused`: "The vault was not reachable; other routes were used"
+    - `noetrix_refused_policy`: "The vault is not used under this project's data policy"
+    - `noetrix_pre_033`: "The vault runs an older Noetrix"
+    - `quote_unverified`: "Some sources could not be re-read and are not cited"
+    - `query_blocked`: "A search was withheld by the data policy"
+    - `items_truncated`: "Some sources were left out"
 
 ## Table deviations from M4b section 11.1
 
@@ -249,6 +301,8 @@ The shipped `test_selector.csv` keeps M4b 11.1's rows and cases and differs from
 
 ## Known limits
 
+- The `ground` questions are fixed. Rows other than the Welch and Brunner-Munzel families get only the two universal questions.
+- A `local_only` project fails V020 at T2 (no vault) until `retrieval_locality` is `local` (M6-D12, M6-D38).
 - **`outcome_name`**: the param keeps its generic default, `primary outcome`. The binding grammar has no expression for "`outcome_name` when given, else the outcome column (long) or the value columns (wide)" (a param default is a literal or a `$project.*` reference; there is no coalesce), so the label is generic unless the owner names it. The locked plan identifies the outcome by the profiler step's column arguments.
 - **A one-sample question in the long layout** needs an `arm_column`: without one `select` fails with `reference_missing` (`$profile.arms` is null). The owner supplies a column holding one constant label; the profile then sees one arm and `select` reaches the one-arm tie rows (`cont1`, `ord_tie`, `count_tie`, `bin_tie`).
 - **The `null_value` plan-gate refusal** is not built in M4b (B-61): see "When to use, when not".
