@@ -315,12 +315,14 @@ def test_every_service_keeps_a_memory_limit():
     assert SERVICES["api"]["mem_limit"] == "1g" and SERVICES["cloudflared"]["mem_limit"] == "256m"
 
 
-M10_1 = {"backup-dump", "backup", "drill-db", "drill-restore", "drill-verify", "restore-db", "restore-cas"}  # M10-1, profiles only
+M10_1 = {"backup-dump", "backup", "drill-db", "drill-restore", "drill-verify", "restore-db", "restore-cas"}  # M10-1 profiles
 
 
 def test_m7_adds_two_services_and_one_network_and_no_volume():
-    assert set(SERVICES) - M10_1 == {"postgres", "migrate", "gateway", "orchestrator", "sandboxd", "egress", "api", "cloudflared"}
-    assert set(COMPOSE["volumes"]) - {"dsa_drill_pg", "dsa_drill_cas"} == {"dsa_pg", "dsa_cas", "dsa_projects", "dsa_egress_grants", "dsa_egress_log"}
+    assert set(SERVICES) - M10_1 == {"postgres", "migrate", "gateway", "orchestrator", "sandboxd", "egress", "api",
+                                     "cloudflared"}
+    assert set(COMPOSE["volumes"]) - {"dsa_drill_pg", "dsa_drill_cas"} == {"dsa_pg", "dsa_cas", "dsa_projects",
+        "dsa_egress_grants", "dsa_egress_log"}
     for name in ("postgres", "migrate", "gateway", "orchestrator", "sandboxd", "egress"):
         assert SERVICES[name]["networks"] == ["dsa_core"], name
     assert [n for n, spec in SERVICES.items() if any("docker.sock" in v for v in spec.get("volumes", []))] == ["sandboxd"]

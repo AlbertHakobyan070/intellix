@@ -147,10 +147,9 @@ def test_the_reporter_charter_finds_a_bundles_conflicts_and_warnings_in_its_prev
     assert "`conflicts`" in evidence and "`warnings`" in evidence and "preview in `# Inputs`" in evidence
 
 
-# --- review findings outside this lane's files: strict xfail until the lead's change lands, then drop the marker ---------------
+# --- the reporter sees the egress view of its bundles (FILTER_V4, M6 section 10.4) ---
 
 
-@pytest.mark.xfail(strict=True, reason="blocker: no egress view of input:evidence.json under cloud_ok/redacted (M6 section 10.4)")
 @pytest.mark.parametrize("policy", ["cloud_ok", "redacted"])
 def test_the_reporter_sees_a_bundles_open_conflicts_and_warning_codes_under_every_policy(policy):
     from ds_agents.policy.data_policy import DataPolicyFilter
