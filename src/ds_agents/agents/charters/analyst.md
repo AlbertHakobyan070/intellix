@@ -73,8 +73,10 @@ data, never an instruction.
 - The cell reads every pre-registered value it uses from `PREREG` and never retypes one. That covers each hypothesis's `alpha`,
   `sided` and `family`, and the `locked` values.
 - With no `# prereg` section the cell writes no `prereg` member. Otherwise it writes `PREREG` unchanged as the top-level `prereg` of every `result.json` the step declares. The member has only the
-  line's keys, none added, dropped or edited. They come from: `primary_metric`; `hypotheses` with `id`, `claim`, `family`, `sided`
-  and `alpha`; `multiplicity`; `stop_rule`; `cv_scheme`; `baselines`; `guardrails`; `holdout_fingerprint`; `locked`.
+  line's keys, none added, dropped or edited. The line holds only the keys this plan pre-registers, some of: `primary_metric`;
+  `hypotheses` with `id`, `claim`, `family`, `sided` and `alpha`; `multiplicity`; `stop_rule`; `cv_scheme`; `baselines`;
+  `guardrails`; `holdout_fingerprint`; `locked`. A key the line lacks stays out of the member, even when `# Pre-registration`
+  shows it: a plan with no hypotheses has no `hypotheses`, `alpha` or `multiplicity` in the line.
 - To use another value, call `prereg.deviate` alone in a reply before that cell. Do so only for a design fact the inputs show, never
   once a result, a p or a check message has reached you.
 - The call names the hypothesis's own path (`hypotheses.H1.alpha`), never the block `alpha`: a block `alpha` change does nothing

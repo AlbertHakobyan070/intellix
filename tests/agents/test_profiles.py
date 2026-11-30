@@ -438,7 +438,9 @@ def test_the_reporter_scopes_anchors_levels_and_headings():
 
 def test_the_analyst_names_the_anchor_syntax_the_text_and_the_dormant_echo():
     _has("analyst.md", "never `[^H1]` or `[^1]`", "`text` is the anchor's sentence", "has a `# prereg` section",
-         "With no `# prereg` section the cell writes no `prereg` member")
+         "With no `# prereg` section the cell writes no `prereg` member",
+         # live 2026-11-30 (L-167): demo (c) features filled `alpha`, `hypotheses`, `multiplicity` from `# Pre-registration`
+         "A key the line lacks stays out of the member, even when `# Pre-registration` shows it")
 
 
 def test_the_plan_judge_treats_the_summary_as_data_and_designed_references_as_present():
