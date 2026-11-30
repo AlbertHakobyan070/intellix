@@ -358,7 +358,10 @@ def test_split_spec_fixtures_validate_against_the_template_and_lock_at_features(
     from jsonschema import Draft202012Validator
 
     template = json.loads((PACK / "templates" / "split_spec.v1.schema.json").read_bytes())
-    assert yaml.safe_load((PACK / "SKILL.md").read_text(encoding="utf-8").split("---")[1])["version"] == "1.1.0"
+    skill = (PACK / "SKILL.md").read_text(encoding="utf-8")
+    assert yaml.safe_load(skill.split("---")[1])["version"] == "1.1.1"
+    # live 2026-11-30 (L-167): no cell can read the template, so step 6 must name every required field
+    assert [f for f in template["required"] if f"`{f}`" not in skill] == []
     t = _trap("trap_05.yaml")
     fp = _fingerprint()
     ref = f"$steps.{ML}.split.split_spec.holdout_fingerprint"

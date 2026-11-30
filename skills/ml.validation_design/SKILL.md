@@ -1,6 +1,6 @@
 ---
 name: ml.validation_design
-version: 1.1.0
+version: 1.1.1
 description: Choose the cross-validation and holdout scheme from the data profile (time, entities, imbalance, size), fingerprint the holdout before training, nest tuning, and run the leakage checks before any model is fitted.
 provides:
   tables: [tables/cv_scheme.csv]
@@ -113,7 +113,21 @@ stated the planner asks before the lock.
    is leakage.
 6. **Emit `split_spec.v1`** (`templates/split_spec.v1.schema.json`): the scheme, the
    fold assignment digest, the holdout fingerprint and its basis (step 2), the
-   embargo and the checks' results. Every later model step cites it.
+   embargo and the checks' results. Every later model step cites it. The template
+   is not readable from a cell, so these are its fields; every one marked
+   required must be present, and `schema.json` retries the step otherwise:
+   - required: `schema_version` (the integer `1`); `method_choice` (the `cv_choice`
+     input record, copied whole); `scheme` (step 3); `n_splits` and `repeats`
+     (integers, at least 1); `tuning` (`nested`, `nested_forward_chaining` or
+     `inner_validation_split`); `holdout` (a short string naming it, such as
+     `stratified_20pct`, or `outer_folds` under the small row);
+     `holdout_fingerprint` and `holdout_fingerprint_basis` (step 2, the basis with
+     exactly its nine keys); `fold_assignment_digest` (64 lowercase hex); `seed`
+     (the integer seed the splitters used); `checks` (a list, `[]` when you ran
+     none, of `{"check_id": "leak.<name>", "status": "pass"|"warn"|"fail"|"error"}`
+     for leakage checks you ran yourself; the platform runs its own after);
+   - optional: `embargo` (a duration string, a number or `null`), `time_column`,
+     `group_column`, `stratify_column` (a column name or `null`).
 
 ## 3. What to report
 
