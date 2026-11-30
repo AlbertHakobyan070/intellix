@@ -874,6 +874,22 @@ async def test_an_unmasked_round_still_refuses_a_line_whose_check_id_differs(rnd
     await assert_ends(rnd, "error", "checks_output_invalid: line", spec_of("fx.alpha"))
 
 
+async def test_a_masked_round_whose_whole_line_the_masker_rewrote_takes_the_results_from_the_file(rnd):
+    # live 2026-11-30 (L-167): a redacted project's split checks line read 'DSA_CHECKS {"<ORGANIZATION>"}'
+    rnd.client.mutate_line = lambda line: 'DSA_CHECKS {"<ORGANIZATION>"}'
+    assert messages(await rnd.run(spec_of("fx.alpha"))) == [("pass", "ok")]
+
+
+@pytest.mark.parametrize("mutate", [lambda line: 'DSA_CHECKS {"<ORGANIZATION>"}',
+                                    lambda line: 'DSA_CHECKS {"<ORGANIZATION>"}\nDSA_CHECKS {"<ORGANIZATION>"}'],
+                         ids=["unmasked_round", "twice"])
+async def test_a_rewritten_line_is_refused_unmasked_or_twice(rnd, mutate):
+    if mutate("").count("DSA_CHECKS") == 1:
+        rnd.ctx.run.data_policy = "local_only"
+    rnd.client.mutate_line = mutate
+    await assert_ends(rnd, "error", "checks_output_invalid: line", spec_of("fx.alpha"))
+
+
 async def test_a_blob_missing_from_the_cas_ends_the_attempt_checks_output_invalid(rnd):
     run = rnd.client.execute
 
