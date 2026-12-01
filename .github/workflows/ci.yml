@@ -16,6 +16,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: uv sync --extra dev --extra checks --python 3.12
       - run: uv run ruff check src tests prototypes scripts
+      # config.paths() puts the skills at DS_AGENTS_HOME/app/skills (default A:/DS_Agents, the PC's): give the checkout a home
+      # whose `app` is this workspace, so tests that load a skill pack's tables find them here (L-167)
+      - run: |
+          mkdir -p "$RUNNER_TEMP/dsa_home"
+          ln -sfn "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dsa_home/app"
+          echo "DS_AGENTS_HOME=$RUNNER_TEMP/dsa_home" >> "$GITHUB_ENV"
       # The three known macOS/arm64 deviations, which pass on the PC (L-154): an arm64 float oracle and two light_web
       # child-process cases (macOS adds __CF_USER_TEXT_ENCODING and LC_CTYPE to a child's environment).
       - run: >-
