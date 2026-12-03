@@ -175,7 +175,7 @@ def _cb(path: str) -> str:
 
 def test_12_c1_demo_preflight_wording_l167():
     ab, hyp, lit = _cb("stats/ab_test.md"), _cb("stats/hypothesis_test.md"), _cb("research/lit_review.md")
-    assert "version: 2.3.2" in ab and "version: 1.11.1" in hyp and "version: 0.1.2" in lit
+    assert "version: 2.3.3" in ab and "version: 1.11.1" in hyp and "version: 0.1.2" in lit
     for phrase in ("`{metric, p, p_adjusted}`", "`family[0]` repeats `result.p`, `result.estimate`",
                    "locks no `mde_baseline_rate`", "The memo has a `## Pre-registration` section"):
         assert phrase in ab, phrase

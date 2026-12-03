@@ -1,6 +1,6 @@
 ---
 id: stats.ab_test
-version: 2.3.2
+version: 2.3.3
 title: A/B test — design, or confirmatory analysis of a randomised experiment
 area: stats
 status: stable
@@ -190,7 +190,8 @@ steps:
       - {check: report.limitations_present, on_fail: retry}
       - {check: report.prereg_adherence, on_fail: gate}
       - {check: critic, rubric: skills/stats.test_selection/rubrics/ab.v1.md, min_score: 0.7, blocking: true}
-    budget: {usd: 0.20, tokens: 80000, wall_s: 150, tool_calls: 12, sandbox_cpu_s: 200}
+    # 0.21 (was 0.20): the most V011 allows at T1 (0.85 x the 0.25 T1 ceiling); live demo (b) 2026-12-03 spent 0.15 on two analyst turns (~0.07 each) and was refused the third (L-168)
+    budget: {usd: 0.21, tokens: 80000, wall_s: 150, tool_calls: 12, sandbox_cpu_s: 200}
     retry: {max_attempts: 2, on: [transient, acceptance_failed], fresh_context: true}
     on_exhausted: ask_owner
     eta_prior: {p50_s: 90, p90_s: 140}
@@ -215,6 +216,7 @@ changelog:
   - {version: 2.3.0, date: 2026-11-26, note: "M5b Revision 16's open root fix and its addendum A (wave 25b): the design step is shown its registered design, the args stat.power_recomputed is bound to, in the contract's # Design params section (the runtime adds it; under redacted a guardrail shows its column alias, which the check maps back), and the design procedure tells the executor to read it there; stat.power_recomputed binds the metric_type param, which picks its formula (it derived continuous from sd set), so a binary design with sd set, or a continuous one with baseline_rate set, is spec_invalid (reason metric_type); step 1 names the metric type and its baseline"}
   - {version: 2.3.1, date: 2026-11-26, note: "the lead's forbidden_if ruling (M3a 2.4 note of 2026-11-26): baseline_rate declares forbidden_if metric_type != 'binary' and sd forbidden_if metric_type != 'continuous', so the compiler refuses a baseline the metric type does not use (C003, naming the param) where stat.power_recomputed's spec_invalid (reason metric_type) was the only guard; the check stays the backstop"}
   - {version: 2.3.2, date: 2026-12-01, note: "C1 demo preflight, L-167: analyze step 2 names the family member shape {metric, p, p_adjusted}, the metric names from PREREG and what family[0] repeats; step 3 says p0 is the pooled rate (no mde_baseline_rate is locked); step 5 requires a ## Pre-registration section in the memo"}
+  - {version: 2.3.3, date: 2026-12-03, note: "L-168: the analyze step's usd cap is 0.21 (was 0.20), the most V011 allows under the 0.25 T1 ceiling: live demo (b) spent 0.15 on two analyst turns and was refused the third, it needed 0.2022 for that turn; a per-tier step cap (T2 has 1.20) is a contract change left for after C1"}
 ---
 
 # A/B test

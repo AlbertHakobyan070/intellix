@@ -638,3 +638,36 @@ def test_the_guard_limits_length_refuses_secrets_everywhere_and_flagged_names_on
         assert isinstance(query_guard(secret, data_policy=policy, flagged=()), Refusal)
     assert isinstance(query_guard("Median TENURE?", data_policy="redacted", flagged={"tenure"}), Refusal)
     assert query_guard("Median TENURE?", data_policy="cloud_ok", flagged={"tenure"}) == "Median TENURE?"
+
+
+# --- Noetrix 0.34 chunk shape: metadata nested, no provenance (the hit carries it) ----------------------------------------
+
+_TEXT = "The two-sample t test compares the means of two independent groups."
+_REAL_034_CHUNK = {"id": "c1", "kind": "chunk", "text": _TEXT,
+                   "metadata": {"chapter": "Two-sample t test", "heading": "Two-sample t test", "file_type": "pdf",
+                                "source_file": "Stats.pdf", "page_start": 115, "page_end": 116, "vault_path": "V"}}
+
+
+async def _shaped(chunk):
+    return (await gate_for(FakeNoetrix(chunks={"c1": chunk})).chunk(**KW, chunk_id="c1")).data
+
+
+async def test_a_034_chunk_reply_maps_its_metadata_source_file_heading_and_pages():
+    d = await _shaped(_REAL_034_CHUNK)
+    assert (d["source_file"], d["heading"], d["pages"], d["provenance"]) == ("Stats.pdf", "Two-sample t test", [115, 116], None)
+    one = await _shaped({**_REAL_034_CHUNK, "metadata": {"page_start": 7, "page_end": 7}})
+    assert one["pages"] == [7] and one["source_file"] is None
+
+
+@pytest.mark.parametrize("hit_provenance, verified", [("source", True), ("authored", True), ("generated", False), (None, False)])
+async def test_a_034_chunk_without_provenance_is_verified_by_the_hits_provenance(hit_provenance, verified):
+    chunk = await _shaped(_REAL_034_CHUNK)
+    hit = {"lookup_available": True, "provenance": hit_provenance}
+    assert noetrix.chunk_verified(hit, "compares the means of two independent groups.", chunk) is verified
+
+
+async def test_the_chunks_own_provenance_wins_over_the_hits():
+    chunk = await _shaped({**_REAL_034_CHUNK, "provenance": "authored"})
+    assert noetrix.chunk_verified({"lookup_available": True, "provenance": "generated"}, "compares the means", chunk) is True
+    chunk = await _shaped({**_REAL_034_CHUNK, "provenance": "generated"})
+    assert noetrix.chunk_verified({"lookup_available": True, "provenance": "source"}, "compares the means", chunk) is False
